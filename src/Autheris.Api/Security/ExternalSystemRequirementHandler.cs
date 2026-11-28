@@ -89,10 +89,9 @@ public sealed class ExternalSystemRequirementHandler(
             return;
         }
 
-        if (GatewayPolicies.HasAnyRole(user, GatewayPolicies.GovernanceAdminRoles))
-        {
-            context.Succeed(requirement);
-        }
+        // Interactive human caller passed ConsentDecisionGuard; actual capacity (DataOwner, Deputy,
+        // GovernanceFallback, ItAdmin, or GovernanceAdmin) is verified against the target request by ApproverEligibility.
+        context.Succeed(requirement);
     }
 
     private static void HandleRevoke(
