@@ -111,6 +111,11 @@ public static class EntraTokenPolicy
         {
             TokenAccessScope.MarkReadOnly(identity);
         }
+        else if (scopes.Count > 0 && options.AccessReviewScopes is { Count: > 0 } consentOnlyScopes &&
+                 scopes.All(s => consentOnlyScopes.Any(c => TokenAccessScope.IsSameScope(c, s))))
+        {
+            TokenAccessScope.MarkConsentOnly(identity);
+        }
 
         return null;
     }

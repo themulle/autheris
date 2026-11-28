@@ -32,6 +32,7 @@ public static class ApiErrorCodes
     public const string TenantClaimInvalid = "TENANT_CLAIM_INVALID";
     public const string ConsentTenantInvalid = "CONSENT_TENANT_INVALID";
     public const string ReadOnlyToken = "READ_ONLY_TOKEN";
+    public const string ConsentOnlyToken = "CONSENT_ONLY_TOKEN";
     public const string CsrfValidationFailed = "CSRF_VALIDATION_FAILED";
     public const string UntrustedOrigin = "UNTRUSTED_ORIGIN";
     public const string ResourceNotFound = "RESOURCE_NOT_FOUND";
