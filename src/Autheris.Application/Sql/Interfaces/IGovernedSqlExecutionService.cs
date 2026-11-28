@@ -147,6 +147,8 @@ public sealed record GovernedSqlQueryRequest(
     internal ResultByteBudget? ResultByteBudget { get; init; }
 
     internal Autheris.Application.Common.Quota.QueryCostAdmission? Admission { get; init; }
+    /// <summary>The verified keyset continuation decoded from <see cref="NextToken"/> (internal; never bound from client input).</summary>
+    internal Autheris.Application.Sql.Paging.WebSqlKeysetContinuation? Keyset { get; init; }
 
     /// <summary>
     /// Opt-in dataset facts: called once, right after the statement passed governance and before any row is read, with the

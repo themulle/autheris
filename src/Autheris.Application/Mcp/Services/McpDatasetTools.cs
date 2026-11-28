@@ -203,11 +203,13 @@ public static class McpDatasetTools
     public static bool IsHiddenFromReadOnlySession(string? toolName) =>
         string.Equals(toolName, RequestAccess, StringComparison.OrdinalIgnoreCase);
 
+    internal const string QueryGraphQlResultSentence = " The result is the POST /graphql body. A failure answers {error:{code,message}, errors:[...]} with the GraphQL errors list; data next to errors is a normal result.";
+
     public static IEnumerable<McpToolDefinition> Definitions()
     {
         yield return new McpToolDefinition(
             Name: QueryGraphQl,
-            Description: "Default tool for reading data. Runs a read-only GraphQL query against the gateway: filter (where), sort (orderBy), page (first, offset) and follow relations between datasets. Get the field names and an example query from describe_dataset.",
+            Description: "Default tool for reading data. Runs a read-only GraphQL query against the gateway: filter (where), sort (orderBy), page (first, offset) and follow relations between datasets. Get the field names and an example query from describe_dataset." + QueryGraphQlResultSentence,
             InputJsonSchema: """
             {
               "type": "object",
@@ -315,15 +317,21 @@ public static class McpDatasetTools
 
         yield return new McpToolDefinition(
             Name: QuerySql,
-            Description: "Executes a governed SQL query with row-level security, column masking, and tenant isolation under the caller's context. Results are capped at Mcp:MaxResultRows; pass optional 'limit' and follow the returned 'cursor' (when 'hasMore' is true) to retrieve subsequent pages of a deterministic ORDER BY query. Pass values as named 'parameters' bound to @name placeholders instead of SQL literals; a cursor is only valid with the same query and parameters. An optional 'view' narrows and sorts the result of the fixed query (filter, orderBy, totalCount); it can only use the output columns the query names and never reads more than the query." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_PARAMETER_MISSING", "QUERY_TIMEOUT", "TOKEN_BUDGET_EXCEEDED"),
+            Description: "Executes a governed SQL query with row-level security, column masking, and tenant isolation under the caller's context. The result is the POST /api/v1/sql body: typed 'columns' (name, type, nullable, masked), 'rows', 'rowCount', 'truncated', 'page' and 'next'. Without 'page' the query pages at Mcp:MaxResultRows; a 'page.size' above it is reduced (_meta.pageSizeCapped). A 'next' token (present when more rows exist) is followed with the same 'sql', 'parameters' and 'dataSource'; use a deterministic ORDER BY. Pass values as named 'parameters' bound to @name placeholders instead of SQL literals. An optional 'view' narrows and sorts the result of the fixed query (filter, orderBy, totalCount); it can only use the output columns the query names and never reads more than the query." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_PARAMETER_MISSING", "SQL_PAGING_TOKEN_INVALID", "QUERY_TIMEOUT", "TOKEN_BUDGET_EXCEEDED"),
             InputJsonSchema: """
             {
               "type": "object",
-              "required": ["query"],
+              "required": ["sql"],
               "properties": {
-                "query": { "type": "string", "description": "SQL SELECT query to execute against the gateway." },
-                "limit": { "type": "integer", "minimum": 1, "description": "Optional maximum rows per page (capped server-side to Mcp:MaxResultRows)." },
-                "cursor": { "type": "string", "description": "Optional signed continuation cursor returned by a previous query_sql call." },
+                "sql": { "type": "string", "description": "SQL SELECT query to execute against the gateway." },
+                "dataSource": { "type": "string", "description": "Optional data source name, as in POST /api/v1/sql; default is the gateway's default source." },
+                "page": {
+                  "type": ["object", "null"],
+                  "description": "Optional page window, as in POST /api/v1/sql. 'size' above Mcp:MaxResultRows is reduced.",
+                  "properties": { "size": { "type": "integer", "minimum": 1, "description": "Rows per page." } },
+                  "additionalProperties": false
+                },
+                "next": { "type": "string", "description": "Optional signed continuation token from the 'next' of a previous query_sql result. Paging is offset based up to the offset limit; a statement ordered by exactly the table's declared primary key then continues by key and can be read to the end; other ordered statements stop at the offset limit (`pagingUnavailable: offset_limit`)." },
                 "view": {
                   "type": ["object", "null"],
                   "description": "Optional structured view over the result of the query, for grids: filter (and/or/not of conditions {column, op, value|values}; ops eq, ne, in, notIn, contains, startsWith, endsWith, gt, gte, lt, lte, between, isNull, isNotNull), orderBy ([{column, direction asc|desc}]) and totalCount (true adds totalCount to the result). Columns are output columns of the query; values are bound. The query must name its output columns and have no ORDER BY without LIMIT.",

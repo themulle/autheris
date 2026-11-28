@@ -30,9 +30,6 @@ internal readonly record struct McpRowShorteningOutcome(McpRowShorteningStatus S
 /// </summary>
 internal static class McpRowShortening
 {
-    /// <summary>Longest continuation token the codec accepts; a longer offer is ignored.</summary>
-    private const int MaxCursorLength = 512;
-
     private static readonly JsonSerializerOptions Relaxed = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public static bool AppliesTo(string toolName) => RowsProperty(toolName) is not null;
@@ -102,7 +99,7 @@ internal static class McpRowShortening
             }
 
             mints++;
-            return resume(rows) is { Length: > 0 and <= MaxCursorLength } token ? token : null;
+            return resume(rows) is { Length: > 0 and <= Autheris.Application.Sql.Paging.WebSqlPageTokenCodec.MaxTokenLength } token ? token : null;
         }
 
         var cursor = Mint(kept);
@@ -184,16 +181,27 @@ internal static class McpRowShortening
             return;
         }
 
-        root["hasMore"] = true;
+        // The WebSQL body has no hasMore: a cut page says so with truncated, and its continuation is next (replaced, or absent).
+        root["truncated"] = true;
         if (cursor is null)
         {
             root.Remove("next");
-            root.Remove("cursor");
+        }
+        else if (root.ContainsKey("next"))
+        {
+            root["next"] = cursor;
         }
         else
         {
-            root["next"] = cursor;
-            root["cursor"] = cursor;
+            var pageIndex = root.IndexOf("page");
+            if (pageIndex >= 0)
+            {
+                root.Insert(pageIndex + 1, "next", cursor);
+            }
+            else
+            {
+                root["next"] = cursor;
+            }
         }
     }
 

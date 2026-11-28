@@ -15,7 +15,7 @@ public sealed partial class McpQuerySqlPagingTests
     private static string ViewArgs(string view) =>
         JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["query"] = ViewSql,
+            ["sql"] = ViewSql,
             ["parameters"] = new { min = 1 },
             ["view"] = JsonDocument.Parse(view).RootElement.Clone()
         });
