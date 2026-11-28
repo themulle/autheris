@@ -85,9 +85,17 @@ public static class EntraTokenPolicy
                 return "App-only tokens require an assigned application role ('roles').";
             }
 
+            var appClientId = azp ?? appid ?? principal.FindFirst("client_id")?.Value;
             switch (options.AppOnlyTokens)
             {
                 case AppOnlyTokenAccess.Deny:
+                    if (!string.IsNullOrWhiteSpace(appClientId) &&
+                        options.AppOnlyClientIds.Contains(appClientId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        TokenAccessScope.MarkReadOnly(identity);
+                        break;
+                    }
+
                     return "App-only tokens are not accepted.";
                 case AppOnlyTokenAccess.ReadOnly:
                     TokenAccessScope.MarkReadOnly(identity);

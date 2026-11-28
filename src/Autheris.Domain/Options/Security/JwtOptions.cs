@@ -339,6 +339,12 @@ public sealed class EntraIdAuthOptions
 
     /// <summary>How app-only tokens (client credentials, no signed-in person) are treated. Defaults to ReadOnly.</summary>
     public AppOnlyTokenAccess AppOnlyTokens { get; init; } = AppOnlyTokenAccess.ReadOnly;
+
+    /// <summary>
+    /// Client IDs permitted to present read-only app-only tokens even when <see cref="AppOnlyTokens"/> is
+    /// <see cref="AppOnlyTokenAccess.Deny"/> (for example, a consent observer service principal).
+    /// </summary>
+    public List<string> AppOnlyClientIds { get; init; } = [];
 }
 
 public enum AppOnlyTokenAccess
