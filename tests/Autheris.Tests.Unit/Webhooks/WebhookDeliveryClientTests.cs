@@ -468,4 +468,96 @@ public sealed class WebhookDeliveryClientTests
         f.Logger.All.ShouldContain("X-Bad");
         f.Logger.All.ShouldNotContain("X-Injected");
     }
+
+    [Fact]
+    public async Task Delivery_ToTrustedPrivateNetwork_WhenWebhooksIsTrustedIntegration_Succeeds()
+    {
+        var options = new GatewayOptions
+        {
+            Webhooks = new WebhooksOptions { RequireSecret = true, DefaultTimeoutSeconds = 5 },
+            Egress = new OutboundEgressOptions
+            {
+                TrustedIntegrations = [Autheris.Application.Security.EgressIntegrations.Webhooks],
+                TrustedInternalNetworks = ["10.0.0.0/8"]
+            }
+        };
+        var handler = new WebhookCapturingHandler();
+        var logger = new WebhookCapturingLogger<WebhookDeliveryClient>();
+        var clock = new WebhookManualTime(Start);
+        var client = new WebhookDeliveryClient(
+            new HttpClient(handler),
+            Options.Create(options),
+            new WebhookRetryPolicy(options.Webhooks, clock, () => 1.0),
+            logger,
+            new TestHostEnvironment("Production"),
+            clock);
+
+        var result = await client.DeliverAsync(Message(), Target(url: "https://10.20.30.40/hooks/consent"), CancellationToken.None);
+
+        result.Decision.Outcome.ShouldBe(WebhookRetryOutcome.Success);
+        handler.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Delivery_ToPrivateNetwork_WhenWebhooksNotInTrustedIntegrations_IsRejected()
+    {
+        var options = new GatewayOptions
+        {
+            Webhooks = new WebhooksOptions { RequireSecret = true, DefaultTimeoutSeconds = 5 },
+            Egress = new OutboundEgressOptions
+            {
+                TrustedIntegrations = [Autheris.Application.Security.EgressIntegrations.OpenMetadata],
+                TrustedInternalNetworks = ["10.0.0.0/8"]
+            }
+        };
+        var handler = new WebhookCapturingHandler();
+        var logger = new WebhookCapturingLogger<WebhookDeliveryClient>();
+        var clock = new WebhookManualTime(Start);
+        var client = new WebhookDeliveryClient(
+            new HttpClient(handler),
+            Options.Create(options),
+            new WebhookRetryPolicy(options.Webhooks, clock, () => 1.0),
+            logger,
+            new TestHostEnvironment("Production"),
+            clock);
+
+        var result = await client.DeliverAsync(Message(), Target(url: "https://10.20.30.40/hooks/consent"), CancellationToken.None);
+
+        result.Decision.Outcome.ShouldBe(WebhookRetryOutcome.Permanent);
+        result.Decision.ErrorCode.ShouldBe(WebhookDeliveryErrorCodes.EgressDenied);
+        handler.Calls.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("https://127.0.0.1/hooks/consent")]
+    [InlineData("https://169.254.169.254/latest/meta-data")]
+    public async Task Delivery_ToLoopbackOrMetadata_EvenWhenWebhooksTrusted_IsAlwaysRejected(string forbiddenUrl)
+    {
+        var options = new GatewayOptions
+        {
+            Webhooks = new WebhooksOptions { RequireSecret = true, DefaultTimeoutSeconds = 5 },
+            Egress = new OutboundEgressOptions
+            {
+                TrustedIntegrations = [Autheris.Application.Security.EgressIntegrations.Webhooks],
+                TrustedInternalNetworks = ["10.0.0.0/8"],
+                TrustedInternalHosts = ["127.0.0.1", "169.254.169.254"]
+            }
+        };
+        var handler = new WebhookCapturingHandler();
+        var logger = new WebhookCapturingLogger<WebhookDeliveryClient>();
+        var clock = new WebhookManualTime(Start);
+        var client = new WebhookDeliveryClient(
+            new HttpClient(handler),
+            Options.Create(options),
+            new WebhookRetryPolicy(options.Webhooks, clock, () => 1.0),
+            logger,
+            new TestHostEnvironment("Production"),
+            clock);
+
+        var result = await client.DeliverAsync(Message(), Target(url: forbiddenUrl), CancellationToken.None);
+
+        result.Decision.Outcome.ShouldBe(WebhookRetryOutcome.Permanent);
+        result.Decision.ErrorCode.ShouldBe(WebhookDeliveryErrorCodes.EgressDenied);
+        handler.Calls.ShouldBeEmpty();
+    }
 }

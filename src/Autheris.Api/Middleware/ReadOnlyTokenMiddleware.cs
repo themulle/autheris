@@ -35,6 +35,18 @@ public sealed class ReadOnlyTokenMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
+        if (context.User.IsConsentOnly())
+        {
+            if (IsPermittedForConsentOnly(context))
+            {
+                await _next(context).ConfigureAwait(false);
+                return;
+            }
+
+            await ApiProblems.WriteAsync(context, StatusCodes.Status403Forbidden, ApiErrorCodes.ConsentOnlyToken, "This token is limited to the consent API.", context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
         if (!context.User.IsReadOnly() || IsPermitted(context))
         {
             await _next(context).ConfigureAwait(false);
@@ -42,6 +54,21 @@ public sealed class ReadOnlyTokenMiddleware
         }
 
         await ApiProblems.WriteAsync(context, StatusCodes.Status403Forbidden, ApiErrorCodes.ReadOnlyToken, "This token only permits read access.", context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private static bool IsPermittedForConsentOnly(HttpContext context)
+    {
+        var path = context.Request.Path;
+        if (GatewayEndpointMetadata.HasUnsafeRawDelimiters(path.Value))
+        {
+            return false;
+        }
+
+        return path.StartsWithSegments("/api/v1/consent", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/v1/catalog/search", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/v1/catalog/search/", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/auth/session", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/auth/session/", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool IsPermitted(HttpContext context)
