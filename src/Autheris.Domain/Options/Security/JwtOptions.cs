@@ -341,8 +341,8 @@ public sealed class EntraIdAuthOptions
     public AppOnlyTokenAccess AppOnlyTokens { get; init; } = AppOnlyTokenAccess.ReadOnly;
 
     /// <summary>
-    /// Client IDs permitted to present read-only app-only tokens even when <see cref="AppOnlyTokens"/> is
-    /// <see cref="AppOnlyTokenAccess.Deny"/> (for example, a consent observer service principal).
+    /// Client IDs permitted to present read-only app-only tokens even when AppOnlyTokens is Deny
+    /// (for example, a consent observer service principal).
     /// </summary>
     public List<string> AppOnlyClientIds { get; init; } = [];
 }
