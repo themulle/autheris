@@ -72,7 +72,11 @@ public sealed class WebhookDeliveryClient
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _environment = environment;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _egressValidator = egressValidator ?? ((uri, isDev, ct) => EgressUrlPolicy.ValidateResolvedAsync(uri, isDev, ct));
+        _egressValidator = egressValidator ?? ((uri, isDev, ct) =>
+        {
+            var allowlist = EgressAllowlist.Create(_options.Value.Egress, EgressIntegrations.Webhooks);
+            return EgressUrlPolicy.ValidateResolvedAsync(uri, isDev, allowlist, ct);
+        });
     }
 
     public async Task<WebhookDeliveryAttemptResult> DeliverAsync(WebhookOutboxMessage message, ResolvedWebhookTarget target, CancellationToken ct)
