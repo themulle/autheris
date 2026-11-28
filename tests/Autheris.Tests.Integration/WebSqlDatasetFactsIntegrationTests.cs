@@ -113,7 +113,7 @@ public sealed class WebSqlDatasetFactsIntegrationTests : IClassFixture<DatasetFa
         await using var mcp = await McpTestClient.ConnectAsync(_fixture.Client());
 
         var (isError, payload) = await McpTestClient.CallJsonAsync(mcp, "query_sql",
-            new { query = Sql, parameters = new { marker = -1 }, datasetFacts = true });
+            new { sql = Sql, parameters = new { marker = -1 }, datasetFacts = true });
 
         isError.ShouldBeFalse(payload.ToString());
         payload.GetProperty("datasetFacts").GetRawText().ShouldBe(sql.RootElement.GetProperty("datasetFacts").GetRawText());
@@ -125,7 +125,7 @@ public sealed class WebSqlDatasetFactsIntegrationTests : IClassFixture<DatasetFa
     {
         await using var mcp = await McpTestClient.ConnectAsync(_fixture.Client());
 
-        var (isError, payload) = await McpTestClient.CallJsonAsync(mcp, "query_sql", new { query = Sql, parameters = new { marker = -1 } });
+        var (isError, payload) = await McpTestClient.CallJsonAsync(mcp, "query_sql", new { sql = Sql, parameters = new { marker = -1 } });
 
         isError.ShouldBeFalse(payload.ToString());
         payload.TryGetProperty("datasetFacts", out _).ShouldBeFalse();
