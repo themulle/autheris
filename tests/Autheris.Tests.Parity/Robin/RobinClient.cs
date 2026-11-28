@@ -473,6 +473,15 @@ public static class RobinAssert
             return actual.StartsWith(expected, StringComparison.Ordinal);
         }
 
+        // Zone-less database TIMESTAMP / DATETIME2 columns (DateTimeKind.Unspecified) are emitted without a trailing 'Z'
+        // by WebSqlValueWriter; match them against the oracle's UTC wall-clock string ("2025-05-05T05:05:05" vs "2025-05-05T05:05:05Z").
+        if (expected.EndsWith('Z')
+            && System.Text.RegularExpressions.Regex.IsMatch(expected, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+            && string.Equals(actual, expected[..^1], StringComparison.Ordinal))
+        {
+            return true;
+        }
+
         return string.Equals(actual, expected, StringComparison.Ordinal);
     }
 
