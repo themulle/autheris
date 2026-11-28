@@ -88,7 +88,7 @@ MAIN_DURATIONS=()
 
 if command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]; then
   export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-  RUNS_JSON="$(gh run list --workflow ci.yml --status success --limit 200 --json event,createdAt,updatedAt 2>/dev/null || echo "[]")"
+  RUNS_JSON="$(gh run list --workflow ci.yml --status success --limit 200 --json event,createdAt,startedAt,updatedAt 2>/dev/null || echo "[]")"
   # gh lists newest first, so the first RUNS rows per event type are the most recent ones.
   while IFS=$'\t' read -r event mins; do
     [ -z "$event" ] && continue
@@ -97,7 +97,7 @@ if command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]; the
     elif [ "$event" = "push" ] && [ "${#MAIN_DURATIONS[@]}" -lt "$RUNS" ]; then
       MAIN_DURATIONS+=("$mins")
     fi
-  done < <(echo "$RUNS_JSON" | jq -r --arg since "$SINCE" '.[] | select(.createdAt != null and .updatedAt != null) | select($since == "" or (.createdAt[0:10] >= $since)) | [ .event, (((.updatedAt | fromdateiso8601) - (.createdAt | fromdateiso8601)) / 60.0 | .*100 | round / 100) ] | @tsv')
+  done < <(echo "$RUNS_JSON" | jq -r --arg since "$SINCE" '.[] | select((.startedAt // .createdAt) != null and .updatedAt != null) | select($since == "" or (.createdAt[0:10] >= $since)) | [ .event, (((.updatedAt | fromdateiso8601) - ((.startedAt // .createdAt) | fromdateiso8601)) / 60.0 | .*100 | round / 100) ] | @tsv')
 fi
 
 PR_MEDIAN="$(calc_median "${PR_DURATIONS[@]}")"
