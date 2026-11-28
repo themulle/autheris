@@ -24,6 +24,7 @@ internal sealed record GovernedRewrite(
     IReadOnlyList<Autheris.Domain.Interfaces.MaskedColumnAuditEntry>? MaskedColumnsAudit = null,
     string? MetricViewHiddenCountAlias = null,
     int MetricViewMinGroupSize = 0,
+    IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>? DatasetFacts = null,
     UnknownColumnProbe? ColumnProbe = null);
 
 /// <summary>
