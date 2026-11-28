@@ -323,7 +323,7 @@ public static class McpDatasetTools
               "properties": {
                 "query": { "type": "string", "description": "SQL SELECT query to execute against the gateway." },
                 "limit": { "type": "integer", "minimum": 1, "description": "Optional maximum rows per page (capped server-side to Mcp:MaxResultRows)." },
-                "cursor": { "type": "string", "description": "Optional signed continuation cursor returned by a previous query_sql call." },
+                "cursor": { "type": "string", "description": "Signed continuation cursor (`next`) from a previous query_sql call. Paging is offset based up to the offset limit; a statement ordered by exactly the table's declared primary key then continues by key and can be read to the end; other ordered statements stop at the offset limit (`pagingUnavailable: offset_limit`)." },
                 "datasetFacts": { "type": "boolean", "description": "Optional. true adds datasetFacts: per table the statement reads (only tables you can see) the dataset, its tags and rowFilterApplied (a row filter defined by the data owner or by consent applies to you; it does not mean all rows are returned, and tenant isolation, virtual and mandatory filters are not reported), and truncated (the result was cut by a governed limit)." },
                 "parameters": {
                   "type": ["object", "null"],
