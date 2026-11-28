@@ -101,6 +101,22 @@ public sealed partial class McpToolExecutionHandler
             return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, McpSqlParameters.InvalidMessage);
         }
 
+        // The optional structured view narrows and sorts the result of the fixed statement; a refused view never reaches the pipeline.
+        Autheris.Application.Sql.View.WebSqlViewPlan? viewPlan = null;
+        if (root.TryGetProperty("view", out var viewProp) && viewProp.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+        {
+            try
+            {
+                viewPlan = Autheris.Application.Sql.View.WebSqlViewComposer.Plan(sql, viewProp, ct);
+            }
+            catch (Autheris.Application.Sql.View.WebSqlViewException)
+            {
+                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Invalid view specification.");
+            }
+        }
+
+        GovernedSqlQueryRequest WithView(GovernedSqlQueryRequest request) => viewPlan is null ? request : viewPlan.Apply(request);
+
         // The executed page size: never above Mcp:MaxResultRows, the WebSQL maximum or the scope clamp, and never above what was asked.
         var cap = McpRowCap.ResolveCap(_gatewayOptions?.Mcp?.MaxResultRows ?? McpRowCap.DefaultCap);
         if (maxAllowedRows < cap)
@@ -127,8 +143,18 @@ public sealed partial class McpToolExecutionHandler
         Action<IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>>? onFacts = datasetFacts ? f => accessFacts = f : null;
         try
         {
+            // The count is its own governed statement over the same fixed statement and filter (never the page window).
+            long? totalCount = null;
+            if (viewPlan?.ApplyCount(new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp)) is { } countRequest)
+            {
+                var countResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(countRequest, userPrincipal, tenantId, ct).ConfigureAwait(false);
+                totalCount = countResult.Rows.Count == 1 && countResult.Rows[0].Count == 1
+                    ? Convert.ToInt64(countResult.Rows[0].Values.First(), System.Globalization.CultureInfo.InvariantCulture)
+                    : throw new InvalidOperationException("The total count statement returned no single value.");
+            }
+
             GovernedSqlResult sqlResult;
-            var pagedRequest = new GovernedSqlQueryRequest(
+            var pagedRequest = WithView(new GovernedSqlQueryRequest(
                 sql,
                 Parameters: parameters,
                 DataSourceName: dataSource,
@@ -139,7 +165,7 @@ public sealed partial class McpToolExecutionHandler
                 NextToken: next)
             {
                 OnDatasetFacts = onFacts,
-            };
+            });
             var fallbackTruncated = false;
             try
             {
@@ -148,10 +174,10 @@ public sealed partial class McpToolExecutionHandler
             catch (SqlPagingUnsupportedException) when (!paging)
             {
                 sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(
-                    new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp)
+                    WithView(new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp)
                     {
                         OnDatasetFacts = onFacts,
-                    },
+                    }),
                     userPrincipal,
                     tenantId,
                     ct).ConfigureAwait(false);
@@ -196,7 +222,7 @@ public sealed partial class McpToolExecutionHandler
                 factsResponse = Autheris.Application.Sql.Tree.SqlDatasetFacts.ToResponse(tables, sqlResult.Truncated);
             }
 
-            return Autheris.Application.Sql.WebSqlResultJson.Serialize(sqlResult, factsResponse);
+            return Autheris.Application.Sql.WebSqlResultJson.Serialize(sqlResult, factsResponse, totalCount);
         }
         catch (Exception ex) when (ex is SqlPagingTokenInvalidException or SqlPagingUnsupportedException)
         {

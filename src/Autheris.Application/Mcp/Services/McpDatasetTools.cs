@@ -317,7 +317,7 @@ public static class McpDatasetTools
 
         yield return new McpToolDefinition(
             Name: QuerySql,
-            Description: "Executes a governed SQL query with row-level security, column masking, and tenant isolation under the caller's context. The result is the POST /api/v1/sql body: typed 'columns' (name, type, nullable, masked), 'rows', 'rowCount', 'truncated', 'page' and 'next'. Without 'page' the query pages at Mcp:MaxResultRows; a 'page.size' above it is reduced (_meta.pageSizeCapped). A 'next' token (present when more rows exist) is followed with the same 'sql', 'parameters' and 'dataSource'; use a deterministic ORDER BY. Pass values as named 'parameters' bound to @name placeholders instead of SQL literals." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_PARAMETER_MISSING", "SQL_PAGING_TOKEN_INVALID", "QUERY_TIMEOUT", "TOKEN_BUDGET_EXCEEDED"),
+            Description: "Executes a governed SQL query with row-level security, column masking, and tenant isolation under the caller's context. The result is the POST /api/v1/sql body: typed 'columns' (name, type, nullable, masked), 'rows', 'rowCount', 'truncated', 'page' and 'next'. Without 'page' the query pages at Mcp:MaxResultRows; a 'page.size' above it is reduced (_meta.pageSizeCapped). A 'next' token (present when more rows exist) is followed with the same 'sql', 'parameters' and 'dataSource'; use a deterministic ORDER BY. Pass values as named 'parameters' bound to @name placeholders instead of SQL literals. An optional 'view' narrows and sorts the result of the fixed query (filter, orderBy, totalCount); it can only use the output columns the query names and never reads more than the query." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_PARAMETER_MISSING", "SQL_PAGING_TOKEN_INVALID", "QUERY_TIMEOUT", "TOKEN_BUDGET_EXCEEDED"),
             InputJsonSchema: """
             {
               "type": "object",
@@ -332,6 +332,16 @@ public static class McpDatasetTools
                   "additionalProperties": false
                 },
                 "next": { "type": "string", "description": "Optional signed continuation token from the 'next' of a previous query_sql result. Paging is offset based up to the offset limit; a statement ordered by exactly the table's declared primary key then continues by key and can be read to the end; other ordered statements stop at the offset limit (`pagingUnavailable: offset_limit`)." },
+                "view": {
+                  "type": ["object", "null"],
+                  "description": "Optional structured view over the result of the query, for grids: filter (and/or/not of conditions {column, op, value|values}; ops eq, ne, in, notIn, contains, startsWith, endsWith, gt, gte, lt, lte, between, isNull, isNotNull), orderBy ([{column, direction asc|desc}]) and totalCount (true adds totalCount to the result). Columns are output columns of the query; values are bound. The query must name its output columns and have no ORDER BY without LIMIT.",
+                  "additionalProperties": false,
+                  "properties": {
+                    "filter": { "type": "object" },
+                    "orderBy": { "type": "array", "items": { "type": "object" } },
+                    "totalCount": { "type": "boolean" }
+                  }
+                },
                 "datasetFacts": { "type": "boolean", "description": "Optional. true adds datasetFacts: per table the statement reads (only tables you can see) the dataset, its tags and rowFilterApplied (a row filter defined by the data owner or by consent applies to you; it does not mean all rows are returned, and tenant isolation, virtual and mandatory filters are not reported), and truncated (the result was cut by a governed limit)." },
                 "parameters": {
                   "type": ["object", "null"],
