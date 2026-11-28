@@ -48,6 +48,18 @@ public sealed partial class McpHttpContractEndToEndTests
         body["errors"]?[0]?["extensions"]?["code"]?.GetValue<string>()
         ?? throw new Xunit.Sdk.XunitException($"The /graphql body has no first error code: {body.ToJsonString()}");
 
+    private static JsonNode? ExtensionsWithoutMutableRateLimit(JsonNode? extensions)
+    {
+        if (extensions is null) return null;
+        var clone = extensions.DeepClone();
+        if (clone["cost"] is JsonObject cost)
+        {
+            cost.Remove("rateLimitRemaining");
+            cost.Remove("rateLimitResetSeconds");
+        }
+        return clone;
+    }
+
     [Fact]
     public async Task QueryGraphQl_First500_DataAndExtensionsEqualGraphQl()
     {
@@ -62,7 +74,7 @@ public sealed partial class McpHttpContractEndToEndTests
         http.Status.ShouldBe(200, http.Text);
         mcp.Body["data"]![field]!.AsArray().Count.ShouldBe(500);
         JsonNode.DeepEquals(mcp.Body["data"], http.Body["data"]).ShouldBeTrue();
-        JsonNode.DeepEquals(mcp.Body["extensions"], http.Body["extensions"]).ShouldBeTrue($"MCP {mcp.Text} vs HTTP {http.Text}");
+        JsonNode.DeepEquals(ExtensionsWithoutMutableRateLimit(mcp.Body["extensions"]), ExtensionsWithoutMutableRateLimit(http.Body["extensions"])).ShouldBeTrue($"MCP {mcp.Text} vs HTTP {http.Text}");
         mcp.Body.AsObject().ContainsKey("truncated").ShouldBeFalse();
         mcp.Body.AsObject().ContainsKey("rowCap").ShouldBeFalse();
     }
@@ -80,7 +92,7 @@ public sealed partial class McpHttpContractEndToEndTests
         mcp.IsError.ShouldBeFalse(mcp.Text);
         http.Status.ShouldBe(200, http.Text);
         JsonNode.DeepEquals(mcp.Body["data"], http.Body["data"]).ShouldBeTrue();
-        JsonNode.DeepEquals(mcp.Body["extensions"], http.Body["extensions"]).ShouldBeTrue($"MCP {mcp.Text} vs HTTP {http.Text}");
+        JsonNode.DeepEquals(ExtensionsWithoutMutableRateLimit(mcp.Body["extensions"]), ExtensionsWithoutMutableRateLimit(http.Body["extensions"])).ShouldBeTrue($"MCP {mcp.Text} vs HTTP {http.Text}");
     }
 
     [Fact]
