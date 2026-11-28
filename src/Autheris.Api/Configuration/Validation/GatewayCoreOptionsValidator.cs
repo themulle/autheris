@@ -110,6 +110,19 @@ public sealed class GatewayCoreOptionsValidator : IValidateOptions<GatewayOption
 
         var failures = new List<string>();
 
+        // Issue #1280: a scope must not appear in both ReadOnlyScopes and AccessReviewScopes.
+        if (opts.Authentication?.EntraId is { AccessReviewScopes.Count: > 0 } entraAuth)
+        {
+            var roScopes = entraAuth.GetEffectiveReadOnlyScopes();
+            foreach (var review in entraAuth.AccessReviewScopes)
+            {
+                if (roScopes.Any(ro => TokenAccessScope.IsSameScope(ro, review)))
+                {
+                    failures.Add($"Gateway:Authentication:EntraId:AccessReviewScopes scope '{review}' must not also appear in ReadOnlyScopes.");
+                }
+            }
+        }
+
         // 130 (BC-130-9): a time zone function without the closed zone set must not be admitted by configuration.
         if (opts.WebSql?.AdditionalAllowedFunctions is { Count: > 0 } additional &&
             additional.Any(TrinoSqlEngine.SqlFunctionAllowlists.IsTimeZoneFunctionName))

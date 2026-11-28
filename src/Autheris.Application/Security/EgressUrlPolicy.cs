@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 /// </summary>
 public static class EgressUrlPolicy
 {
-    public static void ValidateStatic(Uri uri, bool isDev = false, bool enforceHttps = true)
+    public static void ValidateStatic(Uri uri, bool isDev = false, bool enforceHttps = true, EgressAllowlist? allowlist = null)
     {
         ArgumentNullException.ThrowIfNull(uri);
 
@@ -32,7 +32,7 @@ public static class EgressUrlPolicy
         if (IPAddress.TryParse(host, out var directIp))
         {
             var normIp = EgressAddressRules.Normalize(directIp);
-            if (EgressAddressRules.IsAlwaysForbidden(normIp) || (!isDev && EgressAddressRules.IsPrivate(normIp)))
+            if (!EgressAddressRules.IsAddressPermitted(normIp, isDev, hostTrusted: false, allowlist ?? EgressAllowlist.Empty))
             {
                 throw WithResolvedIp(new SecurityException("Outbound access to a restricted IP address is strictly forbidden."), directIp);
             }
@@ -47,9 +47,13 @@ public static class EgressUrlPolicy
         }
     }
 
-    public static async Task ValidateResolvedAsync(Uri uri, bool isDev, CancellationToken ct = default)
+    public static Task ValidateResolvedAsync(Uri uri, bool isDev, CancellationToken ct = default) =>
+        ValidateResolvedAsync(uri, isDev, allowlist: null, ct);
+
+    public static async Task ValidateResolvedAsync(Uri uri, bool isDev, EgressAllowlist? allowlist, CancellationToken ct = default)
     {
-        ValidateStatic(uri, isDev);
+        var effectiveAllowlist = allowlist ?? EgressAllowlist.Empty;
+        ValidateStatic(uri, isDev, enforceHttps: true, allowlist: effectiveAllowlist);
         if (isDev)
         {
             return;
@@ -79,10 +83,11 @@ public static class EgressUrlPolicy
             throw WithReason(GenericResolutionException(host), "unresolved");
         }
 
+        var hostTrusted = effectiveAllowlist.IsHostTrusted(host);
         foreach (var ip in addresses)
         {
             var normIp = EgressAddressRules.Normalize(ip);
-            if (EgressAddressRules.IsAlwaysForbidden(normIp) || EgressAddressRules.IsPrivate(normIp))
+            if (!EgressAddressRules.IsAddressPermitted(normIp, isDevelopment: false, hostTrusted, effectiveAllowlist))
             {
                 throw WithResolvedIp(GenericResolutionException(host), ip);
             }

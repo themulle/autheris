@@ -242,7 +242,9 @@ public static partial class ConsentWorkflowAdminEndpoints
 
         try
         {
-            EgressUrlPolicy.ValidateStatic(parsedUrl, environment.IsDevelopment());
+            var egress = context.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()?.Value.Egress;
+            var allowlist = EgressAllowlist.Create(egress, EgressIntegrations.Webhooks);
+            EgressUrlPolicy.ValidateStatic(parsedUrl, environment.IsDevelopment(), allowlist: allowlist);
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or ArgumentException)
         {
