@@ -331,7 +331,7 @@ public static class McpDatasetTools
                   "properties": { "size": { "type": "integer", "minimum": 1, "description": "Rows per page." } },
                   "additionalProperties": false
                 },
-                "next": { "type": "string", "description": "Optional signed continuation token from the 'next' of a previous query_sql result." },
+                "next": { "type": "string", "description": "Optional signed continuation token from the 'next' of a previous query_sql result. Paging is offset based up to the offset limit; a statement ordered by exactly the table's declared primary key then continues by key and can be read to the end; other ordered statements stop at the offset limit (`pagingUnavailable: offset_limit`)." },
                 "datasetFacts": { "type": "boolean", "description": "Optional. true adds datasetFacts: per table the statement reads (only tables you can see) the dataset, its tags and rowFilterApplied (a row filter defined by the data owner or by consent applies to you; it does not mean all rows are returned, and tenant isolation, virtual and mandatory filters are not reported), and truncated (the result was cut by a governed limit)." },
                 "parameters": {
                   "type": ["object", "null"],

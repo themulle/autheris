@@ -8,6 +8,7 @@ using TrinoSqlEngine.Ast.Emit;
 /// <param name="Compiled">The only SQL text that may reach a command: the output of <c>ISqlEngine.Compile</c>, every value bound.</param>
 /// <param name="DeliveredRowLimit">Rows handed to the caller; the statement reads one more as probe (0 = no probe).</param>
 /// <param name="VirtualFilters">Virtual filters applied per referenced table (audit).</param>
+/// <param name="KeysetPage">The page continues a keyset token: its statement carries seek slots and no page offset slot.</param>
 /// <param name="CallerAttributes">129 (BC-129-15): the caller attributes resolved per referenced table (audit only: ids, outcomes, reason codes).</param>
 internal sealed record GovernedRewrite(
     CompiledSql Compiled,
@@ -25,7 +26,8 @@ internal sealed record GovernedRewrite(
     string? MetricViewHiddenCountAlias = null,
     int MetricViewMinGroupSize = 0,
     IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>? DatasetFacts = null,
-    UnknownColumnProbe? ColumnProbe = null);
+    UnknownColumnProbe? ColumnProbe = null,
+    bool KeysetPage = false);
 
 /// <summary>
 /// What the executor needs to name an unknown column after the provider rejected the statement: the original client text and the catalog

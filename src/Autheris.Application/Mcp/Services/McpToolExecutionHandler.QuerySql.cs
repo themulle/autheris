@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Sql.Errors;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.Paging;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.Application.Tenancy;
@@ -78,7 +79,7 @@ public sealed partial class McpToolExecutionHandler
             }
 
             next = nextProp.GetString();
-            if (string.IsNullOrWhiteSpace(next) || next.Length > 512)
+            if (string.IsNullOrWhiteSpace(next) || next.Length > Autheris.Application.Sql.Paging.WebSqlPageTokenCodec.MaxTokenLength)
             {
                 return McpToolError.FailSql(new SqlPagingTokenInvalidException()).ContentJson;
             }
