@@ -84,6 +84,17 @@ public sealed partial class McpToolExecutionHandler
             }
         }
 
+        var datasetFacts = false;
+        if (root.TryGetProperty("datasetFacts", out var factsProp) && factsProp.ValueKind != JsonValueKind.Null)
+        {
+            if (factsProp.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'datasetFacts' must be a boolean.");
+            }
+
+            datasetFacts = factsProp.ValueKind == JsonValueKind.True;
+        }
+
         if (!McpSqlParameters.TryRead(root, out var parameters))
         {
             return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, McpSqlParameters.InvalidMessage);
@@ -111,6 +122,8 @@ public sealed partial class McpToolExecutionHandler
         }
 
         var paging = pageGiven || next is not null;
+        IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>? accessFacts = null;
+        Action<IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>>? onFacts = datasetFacts ? f => accessFacts = f : null;
         try
         {
             GovernedSqlResult sqlResult;
@@ -122,7 +135,10 @@ public sealed partial class McpToolExecutionHandler
                 Transport: SqlTransports.Mcp,
                 // A token request without page.size lets the executor take size and offset from the verified token, as POST /api/v1/sql does.
                 Page: next is not null && requestedSize is null ? null : new SqlPageWindow(0, executedSize, 1),
-                NextToken: next);
+                NextToken: next)
+            {
+                OnDatasetFacts = onFacts,
+            };
             var fallbackTruncated = false;
             try
             {
@@ -131,7 +147,10 @@ public sealed partial class McpToolExecutionHandler
             catch (SqlPagingUnsupportedException) when (!paging)
             {
                 sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(
-                    new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp),
+                    new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp)
+                    {
+                        OnDatasetFacts = onFacts,
+                    },
                     userPrincipal,
                     tenantId,
                     ct).ConfigureAwait(false);
@@ -165,7 +184,18 @@ public sealed partial class McpToolExecutionHandler
                 McpRowContinuation.ReportPageSizeCapped();
             }
 
-            return Autheris.Application.Sql.WebSqlResultJson.Serialize(sqlResult);
+            IReadOnlyDictionary<string, object?>? factsResponse = null;
+            if (datasetFacts)
+            {
+                var tables = await Autheris.Application.Sql.Tree.SqlDatasetFacts.ResolveAsync(
+                    _catalogVisibility,
+                    new Autheris.Application.Catalog.Interfaces.CatalogCaller(userPrincipal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
+                    accessFacts,
+                    ct).ConfigureAwait(false);
+                factsResponse = Autheris.Application.Sql.Tree.SqlDatasetFacts.ToResponse(tables, sqlResult.Truncated);
+            }
+
+            return Autheris.Application.Sql.WebSqlResultJson.Serialize(sqlResult, factsResponse);
         }
         catch (Exception ex) when (ex is SqlPagingTokenInvalidException or SqlPagingUnsupportedException)
         {

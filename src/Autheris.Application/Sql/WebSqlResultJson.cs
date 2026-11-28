@@ -97,7 +97,7 @@ public static class WebSqlResultJson
     /// The WebSQL body of a buffered result: typed <c>columns</c>, object <c>rows</c> in column order, the paging members and
     /// <c>indexHints</c>. Never the original SQL, the elapsed time or a result-cache outcome.
     /// </summary>
-    public static string Serialize(GovernedSqlResult result)
+    public static string Serialize(GovernedSqlResult result, IReadOnlyDictionary<string, object?>? datasetFacts = null)
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -144,6 +144,12 @@ public static class WebSqlResultJson
             w.WriteEndArray();
 
             WritePaging(w, result.RowCount, result.Truncated, result.Page, result.Next, result.PagingUnavailable);
+            if (datasetFacts is not null)
+            {
+                w.WritePropertyName("datasetFacts");
+                JsonSerializer.Serialize(w, datasetFacts);
+            }
+
             WriteIndexHints(w, result.IndexHints);
             w.WriteEndObject();
         }

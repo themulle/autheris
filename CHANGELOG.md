@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - MCP `query_sql` takes `sql`, `dataSource`, `parameters`, `page.size` and `next` and returns the `POST /api/v1/sql` body; `query_graphql` returns the `POST /graphql` body and errors without the MCP row cap; `_meta.pageSizeCapped` (#1208).
 
+### Security
+- `GET /api/v1/consent/events` answers only registered external systems; every person gets `404` instead of the tenant's whole event feed (#1284).
+
 ## [2.1.2] - 2026-11-27
 
 Full release: ships the `autheris-full` container image and the signed module archive (including the dbt module).
