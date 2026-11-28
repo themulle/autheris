@@ -296,7 +296,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     activeConsents,
                     sunsetRules,
                     tableLookup,
-                    compileDataSource: null, runCompileParity: false, simulatedTarget: false,
+                    compileDataSource: endpoint.DataSource ?? item.DataSource, runCompileParity: true, simulatedTarget: targetPrincipal != null,
                     ct).ConfigureAwait(false);
 
                 VerifyOrPopulateDeclaredReferencedTables(

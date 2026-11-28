@@ -259,7 +259,8 @@ public sealed class QueryAnalysisSqlCompileParityTests
             [QueryAnalysisItem.FromSqlEndpoint(endpoint), QueryAnalysisItem.FromProcedure(procedure, "SELECT id FROM demo.main.t")],
             SqlCompileParityHarness.Caller());
 
-        check.Calls.ShouldBe(0);
+        // Issue #1240: SQL endpoint items run the governed compile parity check; stored procedures still do not.
+        check.Calls.ShouldBe(1);
     }
 
     [Theory]
@@ -371,5 +372,41 @@ public sealed class QueryAnalysisSqlCompileParityTests
         doc.RootElement.GetProperty("blocksExecution").GetBoolean().ShouldBeTrue();
         doc.RootElement.GetProperty("function").GetString().ShouldBe("pg_sleep");
         doc.RootElement.TryGetProperty("construct", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SqlEndpoint_DisallowedFunctionOrComment_ReportsBlockingCompileParityDiagnostic()
+    {
+        var h = Create();
+        var user = SqlCompileParityHarness.Caller();
+        var badFn = QueryAnalysisItem.FromSqlEndpoint(
+            new SqlEndpointDefinition("ep_bad_fn", "summary", PgSleep, DataSource: SqlCompileParityHarness.DataSource));
+        var badComment = QueryAnalysisItem.FromSqlEndpoint(
+            new SqlEndpointDefinition("ep_comment", "summary", NestedComment, DataSource: SqlCompileParityHarness.DataSource));
+
+        var fnResult = await h.Analysis.AnalyzeQueriesAsync([badFn], user);
+        var commentResult = await h.Analysis.AnalyzeQueriesAsync([badComment], user);
+
+        Blocking(fnResult, "SQL_FUNCTION_NOT_PERMITTED").Function.ShouldBe("pg_sleep");
+        fnResult.ValidationReport.IsValid.ShouldBeFalse();
+        Blocking(commentResult, "SQL_COMMENT_NOT_PERMITTED");
+        commentResult.ValidationReport.IsValid.ShouldBeFalse();
+        h.Connections.CreateCalls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SqlEndpoint_ValidStatement_PassesCompileParityWithoutExecuting()
+    {
+        var h = Create();
+        var user = SqlCompileParityHarness.Caller();
+        var ok = QueryAnalysisItem.FromSqlEndpoint(
+            new SqlEndpointDefinition("ep_ok", "summary", "SELECT id, region FROM demo.main.t", DataSource: SqlCompileParityHarness.DataSource));
+
+        var result = await h.Analysis.AnalyzeQueriesAsync([ok], user);
+
+        result.ValidationReport.IsValid.ShouldBeTrue();
+        result.ValidationReport.Diagnostics.ShouldNotContain(d => d.BlocksExecution);
+        h.Connections.CreateCalls.ShouldBeEmpty();
     }
 }
