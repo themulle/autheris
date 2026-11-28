@@ -454,7 +454,8 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
 
                 bool isConnection = IsConnectionField(field, fieldDef);
                 bool isSyntheticConnectionContainer = currentType is not null &&
-                    ((currentType.Name.EndsWith("Connection", StringComparison.Ordinal) && field.Name.Value == "edges") ||
+                    ((currentType.Name.EndsWith("Connection", StringComparison.Ordinal) &&
+                      (field.Name.Value == "edges" || field.Name.Value == "nodes" || field.Name.Value == "pageInfo")) ||
                      (currentType.Name.EndsWith("Edge", StringComparison.Ordinal) && field.Name.Value == "node"));
 
                 if (isSyntheticConnectionContainer)
@@ -723,7 +724,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                                                (currentType != null && (currentType == schema.QueryType ||
                                                                         currentType == schema.MutationType ||
                                                                         currentType == schema.SubscriptionType));
-                            bool isVerifiedSingle = isRootField || IsVerifiedSingleObjectRelation(currentType, field.Name.Value, fieldDef);
+                            bool isVerifiedSingle = isRootField || isSyntheticConnectionContainer || IsVerifiedSingleObjectRelation(currentType, field.Name.Value, fieldDef);
                             int rowMultiplier = isVerifiedSingle
                                 ? (_costOptions?.CostPerSingleRowLookup ?? 1)
                                 : _defaultListMultiplier;

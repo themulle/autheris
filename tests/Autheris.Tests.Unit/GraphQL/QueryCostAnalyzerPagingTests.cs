@@ -18,13 +18,38 @@ public sealed class QueryCostAnalyzerPagingTests
     {
         public int Id { get; set; }
 
+        public string? Name { get; set; }
+
         public List<Row> GetChildren(string? where = null, string? orderBy = null, int? first = 100, int? offset = 0) => [];
+    }
+
+    public sealed class RowEdge
+    {
+        public string Cursor { get; set; } = string.Empty;
+
+        public Row Node { get; set; } = new();
+    }
+
+    public sealed class RowPageInfo
+    {
+        public bool HasNextPage { get; set; }
+
+        public string? EndCursor { get; set; }
+    }
+
+    public sealed class RowConnection
+    {
+        public List<RowEdge> Edges { get; set; } = [];
+
+        public RowPageInfo PageInfo { get; set; } = new();
     }
 
     public sealed class Query
     {
         // The catalog shape: where, orderBy, first and offset.
         public List<Row> GetRows(string? where = null, string? orderBy = null, int? first = 100, int? offset = 0) => [];
+
+        public RowConnection GetRowsConnection(int? first = 100, string? after = null) => new();
 
         // Another field with a page size: no range check of its own at this layer, so it keeps the conservative pricing.
         public List<Row> GetPlain(int first = 10) => [];
@@ -230,5 +255,21 @@ public sealed class QueryCostAnalyzerPagingTests
 
         Small("{ rows(first: 1) { children { id } } }").ShouldBe(Small("{ rows(first: 1) { children(first: 100) { id } } }"));
         Small("{ rows(first: 1) { children { id } } }").ShouldBeGreaterThan(Small("{ rows(first: 1) { children(first: 50) { id } } }"));
+    }
+
+    [Fact]
+    public async Task ConnectionPage_TenRows_FitsWithinStandardMaxCostPerQuery_AndLargePageExceedsIt()
+    {
+        // Issue #1288: synthetic Relay wrappers (edges, node, pageInfo) must not be multiplied by
+        // defaultListMultiplier on top of the Connection's own page-size multiplier.
+        var schema = await SchemaAsync();
+        const string tenRowQuery = "query($first: Int = 10, $after: String) { rowsConnection(first: $first, after: $after) { edges { cursor node { id name } } pageInfo { hasNextPage endCursor } } }";
+        const string largeQuery = "query($first: Int = 500, $after: String) { rowsConnection(first: $first, after: $after) { edges { cursor node { id name } } pageInfo { hasNextPage endCursor } } }";
+
+        var tenRowCost = Cost(schema, tenRowQuery);
+        var largeCost = Cost(schema, largeQuery);
+
+        tenRowCost.ShouldBeLessThanOrEqualTo(250);
+        largeCost.ShouldBeGreaterThan(250);
     }
 }
