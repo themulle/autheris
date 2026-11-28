@@ -13,6 +13,7 @@ public static class TokenAccessScope
 {
     public const string ClaimType = "autheris:access_mode";
     public const string ReadOnlyValue = "read";
+    public const string ConsentOnlyValue = "consent_only";
     public const string Issuer = "Autheris:TokenAccessScope";
 
     /// <summary>Capability scope a token must carry for DML (read from validated claims only); it is not a data scope.</summary>
@@ -38,6 +39,9 @@ public static class TokenAccessScope
     public static bool IsReadOnly(this ClaimsPrincipal? principal) =>
         principal?.HasClaim(c => c.Type == ClaimType && c.Value == ReadOnlyValue && c.Issuer == Issuer) == true;
 
+    public static bool IsConsentOnly(this ClaimsPrincipal? principal) =>
+        principal?.HasClaim(c => c.Type == ClaimType && c.Value == ConsentOnlyValue && c.Issuer == Issuer) == true;
+
     /// <summary>
     /// Checks whether the principal carries the specified delegated scope (comparing bare names).
     /// </summary>
@@ -57,6 +61,15 @@ public static class TokenAccessScope
         if (!identity.HasClaim(c => c.Type == ClaimType && c.Issuer == Issuer))
         {
             identity.AddClaim(new Claim(ClaimType, ReadOnlyValue, ClaimValueTypes.String, Issuer));
+        }
+    }
+
+    public static void MarkConsentOnly(ClaimsIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        if (!identity.HasClaim(c => c.Type == ClaimType && c.Issuer == Issuer))
+        {
+            identity.AddClaim(new Claim(ClaimType, ConsentOnlyValue, ClaimValueTypes.String, Issuer));
         }
     }
 
