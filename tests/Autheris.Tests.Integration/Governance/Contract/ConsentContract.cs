@@ -642,6 +642,44 @@ public abstract class ConsentContract : GovernanceContractBase
             Limit: 10));
         sincePage.Items.Select(x => x.Id).Should().Equal(r3.Id);
     }
+
+    [RequiresContainerRuntimeFact]
+    public async Task GetConsentPage_filters_by_grantees_set_with_keyset_paging()
+    {
+        if (!Store.IsAvailable) return;
+
+        var table = await SeedTableAsync("grantees_page");
+        var userSid = new Sid("S-1-5-21-900-101");
+        var group1Sid = new Sid("S-1-5-21-900-201");
+        var group2Sid = new Sid("S-1-5-21-900-202");
+        var otherGroupSid = new Sid("S-1-5-21-900-299");
+
+        var cUser = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, userSid, GranteeType.User));
+        var cGroup1 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, group1Sid, GranteeType.Group));
+        var cGroup2 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, group2Sid, GranteeType.Group));
+        var cOther = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, otherGroupSid, GranteeType.Group));
+
+        var seen = new List<Guid>();
+        Guid? after = null;
+        for (var i = 0; i < 6; i++)
+        {
+            var page = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(
+                Tenant: Store.TenantA,
+                Table: table.Identifier,
+                Grantees: [userSid.Value, group1Sid.Value.ToLowerInvariant(), group2Sid.Value],
+                AfterId: after,
+                PageSize: 1));
+            seen.AddRange(page.Items.Select(c => c.Id));
+            after = page.NextAfterId;
+            if (after is null)
+            {
+                break;
+            }
+        }
+
+        seen.Should().BeEquivalentTo([cUser.Id, cGroup1.Id, cGroup2.Id]);
+        seen.Should().NotContain(cOther.Id);
+    }
 }
 
 [Collection(GovernancePostgresCollection.Name)]

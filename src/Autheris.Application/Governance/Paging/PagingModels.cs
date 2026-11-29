@@ -86,6 +86,7 @@ public sealed record AuditLogPage(IReadOnlyList<AuditLogEntry> Items, long? Next
 
 /// <summary>Keyset page request over the consents of one tenant, ordered by id. <see cref="AfterId"/> is exclusive.</summary>
 /// <param name="DomainId">When set, only grants on tables assigned to this governance domain (joined in the query, never truncated).</param>
+/// <param name="Grantees">When non-empty, matches consents whose normalized grantee SID is in this set (capped at <see cref="MaxGranteeFilterCount"/>; takes precedence over <see cref="Grantee"/>).</param>
 public sealed record ConsentPageQuery(
     TenantId Tenant,
     TableIdentifier? Table = null,
@@ -95,10 +96,12 @@ public sealed record ConsentPageQuery(
     Guid? AfterId = null,
     int PageSize = ConsentPageQuery.DefaultPageSize,
     Autheris.Domain.Model.PermissionGrantKind? GrantKind = Autheris.Domain.Model.PermissionGrantKind.Data,
-    Guid? DomainId = null)
+    Guid? DomainId = null,
+    IReadOnlyList<string>? Grantees = null)
 {
     public const int DefaultPageSize = 100;
     public const int MaxPageSize = 500;
+    public const int MaxGranteeFilterCount = 256;
 
     public int EffectivePageSize => Math.Clamp(PageSize, 1, MaxPageSize);
 }
