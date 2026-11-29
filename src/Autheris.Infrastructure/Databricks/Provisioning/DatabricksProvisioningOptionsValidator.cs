@@ -44,47 +44,12 @@ public static class DatabricksProvisioningOptionsValidator
             }
 
             Validate(name, connection.Databricks, provisioning, options.Databricks, queryPrincipals);
-            if (provisioning.DriftMode == DatabricksDriftMode.Revert)
+            if (provisioning.DriftMode == DatabricksDriftMode.Revert && UcRevertPreconditions.Violation(options, name) is { } violation)
             {
-                ValidateRevert(name, provisioning, options);
+                throw Fail(name, violation);
             }
         }
     }
-
-    /// <summary>
-    /// Reverting foreign privileges needs every principal that may legitimately hold a privilege on the managed tables to be known:
-    /// no other provisioning-managed data source may allow one of the schemas (its consents would account for privileges this source
-    /// cannot see), and no Databricks data source may run queries with a personal access token (that principal cannot be named).
-    /// </summary>
-    private static void ValidateRevert(string name, DatabricksProvisioningOptions provisioning, GatewayOptions options)
-    {
-        var schemas = UcSecurableNames.AllowedSchemaSet(provisioning.AllowedSchemas);
-        foreach (var (otherName, other) in options.DataSources.Connections)
-        {
-            if (other?.Databricks is not { } db || !DataSourceProvider.Is(other.Provider, DatabaseDialect.Databricks))
-            {
-                continue;
-            }
-
-            if (UsesPersonalAccessToken(db.Auth))
-            {
-                throw Fail(name, "Provisioning.DriftMode Revert is not accepted while a Databricks data source runs queries with a personal access token; that principal cannot be told apart from a foreign one.");
-            }
-
-            if (!string.Equals(otherName, name, StringComparison.OrdinalIgnoreCase) &&
-                db.Provisioning is { } otherProvisioning &&
-                UcSecurableNames.AllowedSchemaSet(otherProvisioning.AllowedSchemas).Overlaps(schemas))
-            {
-                throw Fail(name, "Provisioning.DriftMode Revert needs allowed schemas that no other provisioning-managed data source allows.");
-            }
-        }
-    }
-
-    private static bool UsesPersonalAccessToken(DatabricksAuthOptions? auth) =>
-        auth is not null &&
-        (auth.Mode == DatabricksAuthMode.Pat ||
-         !string.IsNullOrWhiteSpace(auth.PatRef) ||
-         auth.Tenants.Values.Any(t => !string.IsNullOrWhiteSpace(t?.PatRef)));
 
     private static void Validate(string name, DatabricksDataSourceOptions db, DatabricksProvisioningOptions provisioning, DatabricksOptions global, IReadOnlySet<string> queryPrincipals)
     {

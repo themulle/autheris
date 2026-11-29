@@ -73,6 +73,7 @@ public sealed partial class UcProvisioningReconciler
     {
         var revert = db.Provisioning?.DriftMode == DatabricksDriftMode.Revert;
         UcRevertGuard? guard = null;
+        HashSet<string>? lenient = null;
         var repaired = new Dictionary<UcPrivilegeKey, (UcKeyStatus, string?)>();
         if (_state.LastDriftCheck.TryGetValue(dataSource, out var last) && now - last < DriftCheckInterval)
         {
@@ -107,17 +108,29 @@ public sealed partial class UcProvisioningReconciler
 
             var foreign = ForeignPrivileges(securable.Key.SecurableType, securable.Key.FullName, actual, accounted);
             await ReportForeignAsync(dataSource, tenant, securable.Key.SecurableType, securable.Key.FullName, foreign, ct).ConfigureAwait(false);
-            if (revert && securable.Key.SecurableType == UcSecurableType.Table && foreign.Count > 0)
+            if (!revert || securable.Key.SecurableType != UcSecurableType.Table)
             {
-                guard ??= await RevertGuardAsync(dataSource, db, tenant, desired, now, ct).ConfigureAwait(false);
-                if (guard.Allows(securable.Key.FullName))
-                {
-                    await RevertForeignAsync(dataSource, tenant, securable.Key.FullName, foreign, ct).ConfigureAwait(false);
-                }
-                else
-                {
-                    UcProvisioningMetrics.Count("revert", "skipped", foreign.Count);
-                }
+                continue;
+            }
+
+            // Removal is stricter than reporting: a pair that matches an accounted one up to case is kept.
+            lenient ??= new HashSet<string>(accounted.Pairs, StringComparer.OrdinalIgnoreCase);
+            var removable = foreign
+                .Where(f => !lenient.Contains(Pair(UcSecurableType.Table, securable.Key.FullName, f.Principal, f.Privilege)))
+                .ToList();
+            if (removable.Count == 0)
+            {
+                continue;
+            }
+
+            guard ??= await RevertGuardAsync(dataSource, db, tenant, desired, now, ct).ConfigureAwait(false);
+            if (guard.Allows(securable.Key.FullName))
+            {
+                await RevertForeignAsync(dataSource, tenant, securable.Key.FullName, removable, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                UcProvisioningMetrics.Count("revert", "skipped", removable.Count);
             }
         }
 
@@ -162,6 +175,13 @@ public sealed partial class UcProvisioningReconciler
     private async Task<UcRevertGuard> RevertGuardAsync(
         string dataSource, DatabricksDataSourceOptions db, TenantId tenant, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
     {
+        // The startup rules are checked again: a configuration that changed at runtime never removes anything.
+        if (UcRevertPreconditions.Violation(options.CurrentValue, dataSource) is not null)
+        {
+            logger.LogWarning("Reverting drift on {DataSource} is skipped: the current configuration does not meet the Revert preconditions.", dataSource);
+            return UcRevertGuard.None;
+        }
+
         if (!UcSecurableNames.TryNormalizeSegment(db.Catalog, out var catalog) ||
             !await ConsentSetIsStableAsync(dataSource, tenant, desired, now, "revert", ct).ConfigureAwait(false))
         {

@@ -278,6 +278,42 @@ public sealed class UcProvisioningRevertTests
     }
 
     [Fact]
+    public async Task Configuration_that_breaks_the_preconditions_at_runtime_removes_nothing()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        var options = Options(drift: DatabricksDriftMode.Revert, queryClientId: "query-sp");
+        options.DataSources.Connections["pat-source"] = new DataSourceConnectionOptions
+        {
+            Provider = "databricks",
+            Databricks = new DatabricksDataSourceOptions
+            {
+                Host = DatabricksTestSupport.Host,
+                WarehouseId = "wh-9",
+                Auth = new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://pat" }
+            }
+        };
+        _options.CurrentValue = options;
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Privilege_that_matches_an_accounted_one_up_to_case_is_kept()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "Analysts").Add(UcPrivileges.Select);
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "Analysts", UcPrivileges.Select).ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Report_mode_never_removes()
     {
         _options.CurrentValue = Options(drift: DatabricksDriftMode.Report, queryClientId: "query-sp");
