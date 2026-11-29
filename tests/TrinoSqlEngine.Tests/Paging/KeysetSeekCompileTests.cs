@@ -407,4 +407,38 @@ public class KeysetSeekCompileTests
             masked.Compile("SELECT id, created_at FROM crm.events ORDER BY created_at ASC NULLS LAST, id", key,
                 KeysetTestEnv.Seek(nullsLast.KeysetKey.ShapeHash, null, 1)));
     }
+
+    [Theory]
+    [MemberData(nameof(AllKeysetDialects))]
+    [Trait("Category", "Security")]
+    public void StructuredViewDerivedTable_KeysetSeek_WorksAcrossAllDialectsWithLeadingColumnAndNulls(
+        TargetSqlDialect dialect, bool ascNullsFirst, bool descNullsFirst)
+    {
+        _ = ascNullsFirst;
+        var env = new KeysetTestEnv(dialect).Table("events", [], "id:integer", "created_at:timestamp", "region:varchar");
+        const string viewSql =
+            "SELECT * FROM (\nSELECT id, created_at, region FROM crm.events WHERE id > 0\n) AS v " +
+            "WHERE v.region = 'EU' ORDER BY v.created_at DESC, v.id ASC";
+        var key = KeysetTestEnv.Key("id");
+        var ts = new DateTime(2026, 3, 15, 12, 0, 0, DateTimeKind.Utc);
+
+        var first = env.Compile(viewSql, key);
+        Assert.NotNull(first.KeysetKey);
+        Assert.Equal(["created_at", "id"], first.KeysetKey!.Columns.ToArray());
+        Assert.Equal([1, 0], first.KeysetKey.OutputOrdinals.ToArray());
+        Assert.Equal(1, first.KeysetKey.LeadingCount);
+
+        var nextNonNull = env.Compile(viewSql, key, KeysetTestEnv.Seek(first.KeysetKey.ShapeHash, ts, 42));
+        Assert.Equal(!descNullsFirst, nextNonNull.Sql.Contains("IS NULL", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, nextNonNull.Parameters.Count(p => p.Origin == ParameterOrigin.KeysetSeek));
+
+        var nextNull = env.Compile(viewSql, key, KeysetTestEnv.Seek(first.KeysetKey.ShapeHash, null, 42));
+        Assert.Equal(descNullsFirst, nextNull.Sql.Contains("IS NOT NULL", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("IS NULL", nextNull.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(nextNull.Parameters, p => p.Origin == ParameterOrigin.KeysetSeek);
+
+        // Null in trailing PK is rejected.
+        Assert.Throws<KeysetSeekRejectedException>(() =>
+            env.Compile(viewSql, key, KeysetTestEnv.Seek(first.KeysetKey.ShapeHash, ts, null)));
+    }
 }

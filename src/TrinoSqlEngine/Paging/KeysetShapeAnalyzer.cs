@@ -13,12 +13,14 @@ internal readonly record struct KeysetShape(
     ImmutableArray<SqlIdentifier> ColumnIdentifiers,
     int LeadingCount,
     NamedTableSource? Table,
+    SqlIdentifier? OuterQualifier,
     string? Reason);
 
 /// <summary>
-/// Decides, on the user tree, whether a root SELECT is a single-table read ordered by zero or more leading non-key columns
-/// followed by the full declared primary key (every column once, plain column references), so that "rows after the last row"
-/// is a well-defined NULL-safe seek predicate (issue #1238).
+/// Decides, on the user tree, whether a root SELECT is a single-table read (or a 1-level structured-view wrapper
+/// <c>SELECT * FROM (&lt;single-table-select&gt;) AS v [WHERE ...] ORDER BY ...</c>, issue #1294) ordered by zero or more
+/// leading non-key columns followed by the full declared primary key (every column once, plain column references), so that
+/// "rows after the last row" is a well-defined NULL-safe seek predicate (issue #1238).
 /// </summary>
 internal static class KeysetShapeAnalyzer
 {
@@ -35,13 +37,44 @@ internal static class KeysetShapeAnalyzer
         }
 
         if (userTree is not SelectStatement { With: null, Pagination: null, OrderBy: { } orderBy, Body: QuerySpecification spec }
-            || spec.Distinct || spec.GroupBy is not null || spec.Having is not null
-            || spec.From is not NamedTableSource table)
+            || spec.Distinct || spec.GroupBy is not null || spec.Having is not null)
         {
             return Reject(KeysetUnavailableReasons.Shape);
         }
 
-        foreach (var projection in spec.Projections)
+        NamedTableSource table;
+        QuerySpecification projectionSpec;
+        SqlIdentifier? outerQualifier = null;
+
+        if (spec.From is NamedTableSource directTable)
+        {
+            table = directTable;
+            projectionSpec = spec;
+        }
+        else if (spec.Projections is [WildcardSelectItem { Qualifier: null }]
+            && spec.From is SubqueryTableSource
+            {
+                Alias: { } derivedAlias,
+                ColumnAliases: null,
+                Subquery: SelectStatement
+                {
+                    With: null,
+                    Pagination: null,
+                    OrderBy: null,
+                    Body: QuerySpecification { Distinct: false, GroupBy: null, Having: null, From: NamedTableSource innerTable } innerSpec
+                }
+            })
+        {
+            table = innerTable;
+            projectionSpec = innerSpec;
+            outerQualifier = derivedAlias;
+        }
+        else
+        {
+            return Reject(KeysetUnavailableReasons.Shape);
+        }
+
+        foreach (var projection in projectionSpec.Projections)
         {
             if (ContainsWindow(projection))
             {
@@ -69,7 +102,16 @@ internal static class KeysetShapeAnalyzer
         for (int idx = 0; idx < orderBy.Elements.Count; idx++)
         {
             var element = orderBy.Elements[idx];
-            if (element.Expression is not ColumnReference reference || !QualifierMatches(reference.Name, table))
+            if (element.Expression is not ColumnReference reference)
+            {
+                return Reject(KeysetUnavailableReasons.NotPrimaryKey);
+            }
+
+            bool qualifierOk = outerQualifier is not null
+                ? (reference.Name.Parts.Count == 1
+                    || (reference.Name.Parts.Count == 2 && string.Equals(reference.Name.Parts[0].Value, outerQualifier.Value, StringComparison.OrdinalIgnoreCase)))
+                : QualifierMatches(reference.Name, table);
+            if (!qualifierOk)
             {
                 return Reject(KeysetUnavailableReasons.NotPrimaryKey);
             }
@@ -111,7 +153,7 @@ internal static class KeysetShapeAnalyzer
             identifiers.Add(identifier);
         }
 
-        foreach (var projection in spec.Projections)
+        foreach (var projection in projectionSpec.Projections)
         {
             // ORDER BY binds output aliases first: an alias that spells a keyset column must be that very column.
             if (projection is ColumnSelectItem { Alias: { } alias } item && seen.Contains(alias.Value)
@@ -128,6 +170,7 @@ internal static class KeysetShapeAnalyzer
             identifiers.ToImmutable(),
             leadingCount,
             table,
+            outerQualifier,
             null);
     }
 
@@ -152,7 +195,7 @@ internal static class KeysetShapeAnalyzer
     /// <summary>The identifier a key column reference of the root block is qualified with: the alias, else the simple table name.</summary>
     public static SqlIdentifier QualifierOf(NamedTableSource table) => table.Alias ?? table.Name.Parts[^1];
 
-    private static KeysetShape Reject(string reason) => new(default, default, default, default, 0, null, reason);
+    private static KeysetShape Reject(string reason) => new(default, default, default, default, 0, null, null, reason);
 
     private static bool QualifierMatches(SqlQualifiedName name, NamedTableSource table)
     {

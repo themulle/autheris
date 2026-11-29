@@ -28,7 +28,7 @@ internal static class KeysetSeekInjector
             throw new KeysetSeekRejectedException();
         }
 
-        var qualifier = KeysetShapeAnalyzer.QualifierOf(shape.Table);
+        var qualifier = shape.OuterQualifier ?? KeysetShapeAnalyzer.QualifierOf(shape.Table);
         Expression Column(int i) => new ColumnReference(new SqlQualifiedName(new[] { qualifier, shape.ColumnIdentifiers[i] }));
         Expression Slot(int i) => new KeysetSeekParameterExpression(i, types[i]!.Value, columnTypes[i]);
 

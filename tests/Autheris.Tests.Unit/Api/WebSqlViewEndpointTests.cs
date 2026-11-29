@@ -240,6 +240,46 @@ public sealed class WebSqlViewEndpointTests
         badService.Requests.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Paged_view_with_free_sort_appends_declared_primary_key_tie_breaker()
+    {
+        var tableRepo = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository([
+            new Autheris.Domain.Model.TableMetadata
+            {
+                Identifier = new TableIdentifier("erp", "sales", "auftraege"),
+                Table = new Autheris.Domain.Model.Table
+                {
+                    Id = Guid.NewGuid(),
+                    SourceName = "erp",
+                    SchemaName = "sales",
+                    TableName = "auftraege",
+                    IsActive = true
+                },
+                Columns =
+                [
+                    new Autheris.Domain.Model.TableColumn { ColumnName = "id", DataType = "integer" },
+                    new Autheris.Domain.Model.TableColumn { ColumnName = "werk", DataType = "text" },
+                    new Autheris.Domain.Model.TableColumn { ColumnName = "betrag", DataType = "decimal" }
+                ],
+                PrimaryKeyColumns = ["id"]
+            }
+        ]);
+
+        // Paged view with free sort appends missing projected PK column as ASC tie-breaker.
+        var (pagedService, _, pagedStatus) = await PostAsync(
+            Body("""{ "orderBy": [ { "column": "betrag", "direction": "desc" } ] }""", """, "page": { "size": 50 }"""),
+            tableRepo: tableRepo);
+        pagedStatus.ShouldBe(StatusCodes.Status200OK);
+        pagedService.Requests.Single().Sql.ShouldEndWith("ORDER BY v.betrag DESC, v.id ASC");
+
+        // Unpaged view does not alter the client's ORDER BY.
+        var (unpagedService, _, unpagedStatus) = await PostAsync(
+            Body("""{ "orderBy": [ { "column": "betrag", "direction": "desc" } ] }"""),
+            tableRepo: tableRepo);
+        unpagedStatus.ShouldBe(StatusCodes.Status200OK);
+        unpagedService.Requests.Single().Sql.ShouldEndWith("ORDER BY v.betrag DESC");
+    }
+
     private sealed class RecordingService : IGovernedSqlExecutionService
     {
         public List<GovernedSqlQueryRequest> Requests { get; } = [];

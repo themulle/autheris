@@ -116,12 +116,16 @@ public sealed partial class McpToolExecutionHandler
             }
 
             var effectiveViewDataSource = dataSource ?? webSqlOptions.DefaultDataSourceName;
+            bool viewPagingRequested = pageGiven || next is not null;
             try
             {
                 viewPlan = await Autheris.Application.Sql.View.WebSqlViewComposer.PlanAsync(
                     sql,
                     viewProp,
                     (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(_metadataRepo, effectiveViewDataSource, parts, token),
+                    viewPagingRequested
+                        ? (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(_metadataRepo, effectiveViewDataSource, parts, token)
+                        : null,
                     ct).ConfigureAwait(false);
             }
             catch (Autheris.Application.Sql.View.WebSqlViewException)
