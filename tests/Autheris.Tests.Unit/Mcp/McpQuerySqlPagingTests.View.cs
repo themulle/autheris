@@ -42,7 +42,7 @@ public sealed partial class McpQuerySqlPagingTests
 
     [Theory]
     [InlineData("""{ "filter": { "column": "email", "op": "eq", "value": "x" } }""")]
-    [InlineData("""{ "groupBy": ["name"] }""")]
+    [InlineData("""{ "groupBy": [] }""")]
     [InlineData("""{ "orderBy": [ { "column": "nope" } ] }""")]
     [Trait("Category", "Security")]
     public async Task QuerySql_RefusedView_IsInvalidParamsAndNothingRuns(string view)

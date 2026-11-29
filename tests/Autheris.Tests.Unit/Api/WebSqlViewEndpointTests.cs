@@ -116,7 +116,8 @@ public sealed class WebSqlViewEndpointTests
 
     [Theory]
     [InlineData("""{ "filter": { "column": "geheim", "op": "eq", "value": 1 } }""")]
-    [InlineData("""{ "groupBy": ["werk"] }""")]
+    [InlineData("""{ "groupBy": [] }""")]
+    [InlineData("""{ "having": [] }""")]
     [InlineData("""{ "filter": { "column": "werk", "op": "regex", "value": "x" } }""")]
     [InlineData("""[1]""")]
     [Trait("Category", "Security")]
@@ -278,6 +279,28 @@ public sealed class WebSqlViewEndpointTests
             tableRepo: tableRepo);
         unpagedStatus.ShouldBe(StatusCodes.Status200OK);
         unpagedService.Requests.Single().Sql.ShouldEndWith("ORDER BY v.betrag DESC");
+    }
+
+    [Fact]
+    public async Task GroupBy_and_aggregates_compose_into_governed_request_with_group_total_count()
+    {
+        var (service, root, status) = await PostAsync(Body("""
+            { "filter": { "column": "werk", "op": "eq", "value": "Ehingen" },
+              "groupBy": ["werk"],
+              "aggregates": [
+                { "fn": "sum", "column": "betrag", "as": "summe" },
+                { "fn": "count", "as": "anzahl" }
+              ],
+              "orderBy": [ { "column": "summe", "direction": "desc" } ],
+              "totalCount": true }
+            """));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        root.GetProperty("totalCount").GetInt64().ShouldBe(42);
+        var req = service.Requests.Single();
+        req.Sql.ShouldBe("SELECT v.werk, SUM(v.betrag) AS summe, COUNT(*) AS anzahl FROM (\n" + Stored + "\n) AS v WHERE v.werk = @__gql_tf_0 GROUP BY v.werk ORDER BY summe DESC");
+        req.GatewayParameters!["@__gql_tf_0"].ShouldBe("Ehingen");
+        service.BufferedRequests.Single().Sql.ShouldStartWith("SELECT COUNT(*) AS total_count FROM (\nSELECT v.werk FROM (");
     }
 
     private sealed class RecordingService : IGovernedSqlExecutionService

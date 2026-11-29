@@ -150,6 +150,32 @@ public sealed class UcProvisioningStore(
         return result;
     }
 
+    public async Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct)
+    {
+        var source = RequireDataSource(dataSource);
+        var endedBefore = now.ToUniversalTime().AddDays(-1).ToString("O", CultureInfo.InvariantCulture);
+        await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            "SELECT DISTINCT c.tenant_id FROM CONSENTS c LEFT JOIN TABLES t ON c.table_id = t.id" +
+            " WHERE c.is_revoked = 0 AND c.valid_to > @endedBefore" +
+            " AND (c.object_pattern IS NOT NULL OR LOWER(t.source_name) = @dataSource)" +
+            " ORDER BY c.tenant_id";
+        cmd.AddBound("@dataSource", source);
+        cmd.AddBound("@endedBefore", endedBefore);
+        var result = new List<TenantId>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            if (!reader.IsDBNull(0) && TenantId.TryParse(reader.GetString(0), out var tenant) && !TenantId.IsReserved(tenant))
+            {
+                result.Add(tenant);
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>PostgreSQL reads one MVCC snapshot; SQL Server uses snapshot isolation when the database allows it.</summary>
     private async Task<IsolationLevel> ReadIsolationAsync(DbConnection conn, CancellationToken ct)
     {

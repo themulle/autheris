@@ -24,7 +24,12 @@ public enum DatabricksDriftMode
     /// <summary>Foreign privileges are reported and never removed.</summary>
     Report = 0,
 
-    /// <summary>Foreign privileges on managed securables are removed (opt-in per data source). Reserved: rejected at startup until available.</summary>
+    /// <summary>
+    /// Foreign privileges on managed tables are removed (opt-in per data source, Enforce only); foreign privileges on schemas are
+    /// reported as with <see cref="Report"/>. A table is only reported while a consent on it cannot be provisioned or planned, or an
+    /// allow pattern consent matches it. Startup rejects it when another provisioning-managed data source allows one of the schemas
+    /// or any Databricks data source queries with a personal access token.
+    /// </summary>
     Revert = 1
 }
 
@@ -52,7 +57,7 @@ public sealed class DatabricksProvisioningOptions
     /// </summary>
     public IReadOnlyList<string> AllowedSchemas { get; init; } = [];
 
-    /// <summary>How foreign privileges on managed securables are handled; only Report (the default) is accepted today.</summary>
+    /// <summary>How foreign privileges on managed securables are handled: Report (the default) or Revert (tables only).</summary>
     public DatabricksDriftMode DriftMode { get; init; } = DatabricksDriftMode.Report;
 
     /// <summary>Seconds between two reconcile cycles (10 to 300).</summary>

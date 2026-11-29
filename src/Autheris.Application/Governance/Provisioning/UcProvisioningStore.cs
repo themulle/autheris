@@ -156,6 +156,13 @@ public interface IUcProvisioningStore
     /// </summary>
     Task<IReadOnlyList<Consent>> ListTableConsentsAsync(TenantId tenant, string dataSource, DateTimeOffset now, CancellationToken ct);
 
+    /// <summary>
+    /// Every tenant that holds a non-revoked consent that has not ended before <paramref name="now"/> minus one day: a table consent on a
+    /// table of <paramref name="dataSource"/>, or a pattern consent on any source. Reserved or invalid tenant ids are skipped. Used before
+    /// reverting drift, so a privilege another tenant's consent may account for is never removed.
+    /// </summary>
+    Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct);
+
     Task<IReadOnlyList<UcLedgerEntry>> ListLedgerAsync(string dataSource, CancellationToken ct);
 
     /// <summary>The data sources that still hold ledger rows (including sources that are no longer provisioning-managed).</summary>
@@ -203,6 +210,9 @@ public sealed class UnavailableUcProvisioningStore : IUcProvisioningStore
 
     public Task<IReadOnlyList<Consent>> ListTableConsentsAsync(TenantId tenant, string dataSource, DateTimeOffset now, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Consent>>([]);
+
+    public Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<TenantId>>([]);
 
     public Task<IReadOnlyList<UcLedgerEntry>> ListLedgerAsync(string dataSource, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<UcLedgerEntry>>([]);
