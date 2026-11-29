@@ -44,6 +44,9 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     private readonly QueryAnalysisSettings _queryAnalysisSettings;
     private readonly int _maxRootFields;
     private readonly ISqlCompileParityCheck? _compileCheck;
+    private readonly Autheris.Application.Identity.IGroupSidResolver? _groupSidResolver;
+    private readonly Autheris.Application.Identity.IIdentityRealmRegistry? _realmRegistry;
+    private readonly TimeProvider _timeProvider;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public QueryAnalysisService(
@@ -64,9 +67,15 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         IOptions<QueryAnalysisSettings>? queryAnalysisSettings = null,
         IConfiguration? configuration = null,
         // Optional only so unit tests can construct the service without it; production composition always supplies the check.
-        ISqlCompileParityCheck? compileCheck = null)
+        ISqlCompileParityCheck? compileCheck = null,
+        Autheris.Application.Identity.IGroupSidResolver? groupSidResolver = null,
+        Autheris.Application.Identity.IIdentityRealmRegistry? realmRegistry = null,
+        TimeProvider? timeProvider = null)
     {
         _compileCheck = compileCheck;
+        _groupSidResolver = groupSidResolver;
+        _realmRegistry = realmRegistry;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         // The default is the secure list, never "off".
         _restrictedScopes = restrictedScopes ?? Autheris.Domain.Security.RestrictedScopePolicy.Default;
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
@@ -112,6 +121,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         IRateLimiterService? rateLimiterService = null,
         IOptions<QueryAnalysisSettings>? queryAnalysisSettings = null)
     {
+        _timeProvider = TimeProvider.System;
         // The default is the secure list, never "off".
         _restrictedScopes = restrictedScopes ?? Autheris.Domain.Security.RestrictedScopePolicy.Default;
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
@@ -188,6 +198,19 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
 
         var effectivePrincipal = targetPrincipal ?? callerPrincipal;
         var effectiveSid = ResolvePrincipalSid(effectivePrincipal) ?? callerSid.Value;
+        ClaimsPrincipal compilePrincipal = effectivePrincipal;
+        IReadOnlySet<Sid>? resolvedSimulatedGroups = null;
+        if (targetPrincipal != null)
+        {
+            var simulatedResolution = await ResolveSimulatedTargetForDryRunAsync(
+                callerPrincipal,
+                targetPrincipal,
+                effectiveSid.Value,
+                ct).ConfigureAwait(false);
+            effectivePrincipal = simulatedResolution.EffectivePrincipal;
+            compilePrincipal = simulatedResolution.DryRunCompilePrincipal;
+            resolvedSimulatedGroups = simulatedResolution.ResolvedGroupSids;
+        }
 
         var allTables = await CatalogTablePageReader.ReadAllAsync(
             _metadataRepository,
@@ -195,7 +218,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             static t => t.Table.IsActive,
             ct: ct).ConfigureAwait(false);
         var tableLookup = BuildTableLookup(allTables);
-        var activeConsents = await LoadActiveConsentsAsync(effectivePrincipal, effectiveSid.Value, ct).ConfigureAwait(false);
+        var activeConsents = await LoadActiveConsentsAsync(effectivePrincipal, effectiveSid.Value, resolvedSimulatedGroups, ct).ConfigureAwait(false);
         var sunsetRules = await LoadSunsettingRulesAsync(ct).ConfigureAwait(false);
 
         // A simulated target never gets administrator semantics (hidden datasets, Clear columns, no mandatory filters), whatever roles
@@ -290,13 +313,14 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     endpoint.RawSql,
                     queryName,
                     effectivePrincipal,
+                    compilePrincipal,
                     effectiveSid.Value,
                     isAdmin,
                     scopeContext,
                     activeConsents,
                     sunsetRules,
                     tableLookup,
-                    compileDataSource: endpoint.DataSource ?? item.DataSource, runCompileParity: true, simulatedTarget: targetPrincipal != null,
+                    compileDataSource: endpoint.DataSource ?? item.DataSource, runCompileParity: true,
                     ct).ConfigureAwait(false);
 
                 VerifyOrPopulateDeclaredReferencedTables(
@@ -337,13 +361,14 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                         item.ProcedureSqlBody!,
                         queryName,
                         effectivePrincipal,
+                        compilePrincipal,
                         effectiveSid.Value,
                         isAdmin,
                         scopeContext,
                         activeConsents,
                         sunsetRules,
                         tableLookup,
-                        compileDataSource: null, runCompileParity: false, simulatedTarget: false,
+                        compileDataSource: null, runCompileParity: false,
                         ct).ConfigureAwait(false);
 
                     VerifyOrPopulateDeclaredReferencedTables(
@@ -418,13 +443,14 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     item.SqlQuery!,
                     queryName,
                     effectivePrincipal,
+                    compilePrincipal,
                     effectiveSid.Value,
                     isAdmin,
                     scopeContext,
                     activeConsents,
                     sunsetRules,
                     tableLookup,
-                    compileDataSource: item.DataSource, runCompileParity: true, simulatedTarget: targetPrincipal != null,
+                    compileDataSource: item.DataSource, runCompileParity: true,
                     ct).ConfigureAwait(false);
 
                 MergeOutcome(
@@ -824,11 +850,13 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     private async Task<IReadOnlyList<Consent>> LoadActiveConsentsAsync(
         ClaimsPrincipal principal,
         Sid subjectSid,
+        IReadOnlySet<Sid>? resolvedGroupSids,
         CancellationToken ct)
     {
         var roles = principal.GetUserRoles();
         var tenantId = principal.GetTenantId();
-        var subjects = principal.GetGroupSids().Append(subjectSid).Distinct().ToList();
+        var groupSids = resolvedGroupSids ?? principal.GetGroupSids();
+        var subjects = groupSids.Append(subjectSid).Distinct().ToList();
         return await _consentRepository.GetAllActiveConsentsForSubjectsAsync(
             subjects,
             roles,
