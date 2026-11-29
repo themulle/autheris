@@ -241,7 +241,8 @@ public sealed class StepSqlLintTests
                 (49, "table_write_policies"),
                 (50, "external_system_role"),
                 (51, "consents_request_generation"),
-                (52, "uc_provisioning")
+                (52, "uc_provisioning"),
+                (53, "uc_drift_revert_intents")
             ]);
         }
     }
