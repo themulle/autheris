@@ -36,6 +36,21 @@ internal sealed class SqlCompileParityHarness
     public QueryAnalysisService Analysis { get; }
 
     public SqlCompileParityHarness(ISqlCompileParityCheck? compileCheck = null, params Consent[] consents)
+        : this(compileCheck, groupSidResolver: null, realmRegistry: null, consents)
+    {
+    }
+
+    public static SqlCompileParityHarness WithResolver(
+        Autheris.Application.Identity.IGroupSidResolver groupSidResolver,
+        Autheris.Application.Identity.IIdentityRealmRegistry realmRegistry,
+        params Consent[] consents) =>
+        new(compileCheck: null, groupSidResolver, realmRegistry, consents);
+
+    private SqlCompileParityHarness(
+        ISqlCompileParityCheck? compileCheck,
+        Autheris.Application.Identity.IGroupSidResolver? groupSidResolver,
+        Autheris.Application.Identity.IIdentityRealmRegistry? realmRegistry,
+        Consent[] consents)
     {
         var tables = new InMemoryTableMetadataRepository([DemoTable()]);
         var consentRepository = new InMemoryConsentRepository(consents);
@@ -59,7 +74,9 @@ internal sealed class SqlCompileParityHarness
             tables,
             consentRepository,
             Audit,
-            compileCheck: compileCheck ?? new GovernedSqlCompileParityCheck(Governed));
+            compileCheck: compileCheck ?? new GovernedSqlCompileParityCheck(Governed),
+            groupSidResolver: groupSidResolver,
+            realmRegistry: realmRegistry);
     }
 
     public static ClaimsPrincipal Caller(string sid = "S-1-USER", string tenant = "tenant-a", params string[] roles)
@@ -74,17 +91,17 @@ internal sealed class SqlCompileParityHarness
         return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")));
     }
 
-    /// <summary>A simulated target as the endpoint builds it, with a completed group resolution (see the report: an unmarked target is denied by the pipeline).</summary>
-    public static ClaimsPrincipal Target(string sid) =>
-        Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(QueryAnalysisService.CreateSimulatedTargetPrincipal(sid, null, "tenant-a"));
+    /// <summary>A simulated target exactly as the analyze endpoint builds it: unmarked (no pipeline resolution marker).</summary>
+    public static ClaimsPrincipal Target(string sid, IEnumerable<string>? roles = null) =>
+        QueryAnalysisService.CreateSimulatedTargetPrincipal(sid, roles, "tenant-a");
 
     /// <summary>Allow consent: id, region and amount clear, masked_col masked, secret_col denied.</summary>
-    public static Consent AllowConsent(string sid = "S-1-USER") => new()
+    public static Consent AllowConsent(string sid = "S-1-USER", GranteeType granteeType = GranteeType.User) => new()
     {
         TenantId = TenantA,
         TableIdentifier = new TableIdentifier("demo", "main", "t"),
         Effect = ConsentEffect.Allow,
-        GranteeType = GranteeType.User,
+        GranteeType = granteeType,
         GranteeSid = new Sid(sid),
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
         ValidTo = DateTimeOffset.UtcNow.AddDays(5),
@@ -153,4 +170,14 @@ internal sealed class FakeCompileParityCheck(SqlCompileParityFailure? failure = 
         Calls++;
         return exception is null ? Task.FromResult(failure) : Task.FromException<SqlCompileParityFailure?>(exception);
     }
+}
+
+internal sealed class StubGroupSidResolver(Autheris.Application.Identity.GroupResolution resolution) : Autheris.Application.Identity.IGroupSidResolver
+{
+    public ValueTask<Autheris.Application.Identity.GroupResolution> ResolveAsync(
+        ClaimsPrincipal normalized,
+        Autheris.Domain.Identity.IdentityRealm realm,
+        TenantId tenant,
+        string scheme,
+        CancellationToken ct) => ValueTask.FromResult(resolution);
 }

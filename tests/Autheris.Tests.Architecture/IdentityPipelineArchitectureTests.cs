@@ -134,4 +134,29 @@ public sealed class IdentityPipelineArchitectureTests
         apiTypes.ShouldNotContain(t => t.Name == "ClaimsNormalizationMiddleware");
         apiTypes.ShouldContain(t => t.FullName == "Autheris.Api.Security.IdentityPipeline", "positive control");
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    [Trait("SecurityCondition", "SEC-AUTH-06a")]
+    public void Only_authorized_owners_mint_GroupResolutionClaims_marker()
+    {
+        string[] allowedOwners =
+        [
+            "Autheris.Api.Security.IdentityPipeline",
+            "Autheris.Application.Mcp.Services.McpProtocolHandler",
+            "Autheris.Application.ConsentRequests.RealmExternalApproverResolver",
+            // Issue #1270: dry-run simulated target principal for governed SQL compile parity (private, never returned).
+            "Autheris.Application.Governance.Analysis.QueryAnalysisService"
+        ];
+
+        var violations = Callers(
+            i => i.Operand is MethodReference m
+                 && m.DeclaringType.FullName == "Autheris.Domain.Identity.GroupResolutionClaims"
+                 && m.Name == "CreateMarker",
+            allowedOwners,
+            out var allowedHits);
+
+        allowedHits.ShouldBeGreaterThan(0, "positive control: authorized owners mint the pipeline marker");
+        violations.ShouldBeEmpty("GroupResolutionClaims.CreateMarker may only be called by the identity pipeline and approved internal dry-run/session owners: " + string.Join(", ", violations));
+    }
 }

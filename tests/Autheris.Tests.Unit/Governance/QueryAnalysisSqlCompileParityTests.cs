@@ -12,6 +12,7 @@ using Autheris.Application.Sql.Errors;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -145,34 +146,115 @@ public sealed class QueryAnalysisSqlCompileParityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Simulation_SkipsCompileCheck_WithInformationalDiagnostic()
+    public async Task Simulation_RunsCompileCheck_MatchesExecutionVerdictForTarget()
     {
-        var check = new FakeCompileParityCheck(new SqlCompileParityFailure("SQL_POLICY_DENIED", "Denied.", null, null, null, null, null));
-        var h = new SqlCompileParityHarness(check, SqlCompileParityHarness.AllowConsent("S-1-TARGET"));
+        var h = new SqlCompileParityHarness(compileCheck: null, SqlCompileParityHarness.AllowConsent("S-1-TARGET"));
         var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
+        var target = SqlCompileParityHarness.Target("S-1-TARGET");
 
-        var result = await h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, SqlCompileParityHarness.Target("S-1-TARGET"));
+        Autheris.Domain.Identity.GroupResolutionClaims.HasPipelineMarker(target).ShouldBeFalse();
 
-        check.Calls.ShouldBe(0);
-        var info = result.ValidationReport.Diagnostics.Single(d => d.Code == QueryDiagnosticCodes.CompileCheckNotRunForSimulation);
-        info.BlocksExecution.ShouldBeFalse();
-        info.Column.ShouldBeNull();
-        result.ValidationReport.IsValid.ShouldBeTrue();
+        var allowed = await h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, target);
+        allowed.ValidationReport.IsValid.ShouldBeTrue();
+        allowed.ValidationReport.Diagnostics.ShouldNotContain(d => d.BlocksExecution);
+
+        var maskedFilter = await h.AnalyzeAsync(MaskedFilter, caller, target);
+        Blocking(maskedFilter, "FILTER_ON_MASKED_COLUMN").ShouldNotBeNull();
+        maskedFilter.ValidationReport.IsValid.ShouldBeFalse();
+
+        var badFn = await h.AnalyzeAsync(PgSleep, caller, target);
+        Blocking(badFn, "SQL_FUNCTION_NOT_PERMITTED").Function.ShouldBe("pg_sleep");
+        badFn.ValidationReport.IsValid.ShouldBeFalse();
+        h.Connections.CreateCalls.ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task Simulation_UsesTargetVisibility_NotCaller()
     {
-        // the caller sees the table, the target has no consent: the catalog stage answers for the target
-        var check = new FakeCompileParityCheck();
-        var h = new SqlCompileParityHarness(check, SqlCompileParityHarness.AllowConsent());
+        // the caller sees the table, the target has no consent: both compile parity and catalog stage answer for the target
+        var h = new SqlCompileParityHarness(compileCheck: null, SqlCompileParityHarness.AllowConsent());
         var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
 
         var result = await h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, SqlCompileParityHarness.Target("S-1-OTHER"));
 
-        check.Calls.ShouldBe(0);
+        Blocking(result, "SQL_POLICY_DENIED").ShouldNotBeNull();
+        result.ValidationReport.IsValid.ShouldBeFalse();
         result.AccessRequirements.MissingConsents.ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Simulation_ResolvesTargetGroupsViaResolver_ForCompileAndConsents()
+    {
+        const string groupSid = "S-1-5-21-1000-2000-3000-500";
+        var realm = new Autheris.Domain.Identity.IdentityRealm(
+            "workforce-ad",
+            Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce,
+            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed, SqlCompileParityHarness.TenantA),
+            Autheris.Domain.Identity.RealmGroupSource.Resolver);
+        var registry = Substitute.For<Autheris.Application.Identity.IIdentityRealmRegistry>();
+        registry.GetDefaultRealm().Returns(realm);
+        var resolver = new StubGroupSidResolver(new Autheris.Application.Identity.GroupResolution(
+            new System.Collections.Generic.HashSet<Sid> { new(groupSid) },
+            Autheris.Domain.Identity.GroupResolutionStatus.Complete,
+            "resolver",
+            DateTimeOffset.UtcNow.AddMinutes(5)));
+
+        var h = SqlCompileParityHarness.WithResolver(
+            resolver,
+            registry,
+            SqlCompileParityHarness.AllowConsent(groupSid, GranteeType.Group));
+        var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
+        var target = SqlCompileParityHarness.Target("S-1-GROUP-USER");
+
+        var allowed = await h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, target);
+        allowed.ValidationReport.IsValid.ShouldBeTrue();
+        allowed.AccessRequirements.MissingConsents.ShouldBeEmpty();
+
+        var masked = await h.AnalyzeAsync(MaskedFilter, caller, target);
+        Blocking(masked, "FILTER_ON_MASKED_COLUMN").ShouldNotBeNull();
+        masked.ValidationReport.IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Simulation_DegradedGroupResolution_FailsClosedInCompileCheck()
+    {
+        var realm = new Autheris.Domain.Identity.IdentityRealm(
+            "workforce-ad",
+            Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce,
+            new Autheris.Domain.Identity.TenantBindingSpecification(Autheris.Domain.Identity.TenantBindingKind.Fixed, SqlCompileParityHarness.TenantA),
+            Autheris.Domain.Identity.RealmGroupSource.Resolver);
+        var registry = Substitute.For<Autheris.Application.Identity.IIdentityRealmRegistry>();
+        registry.GetDefaultRealm().Returns(realm);
+        var resolver = new StubGroupSidResolver(new Autheris.Application.Identity.GroupResolution(
+            new System.Collections.Generic.HashSet<Sid>(),
+            Autheris.Domain.Identity.GroupResolutionStatus.Degraded,
+            "resolver",
+            DateTimeOffset.UtcNow.AddMinutes(1)));
+
+        // Even with a direct user consent, degraded group resolution must fail closed (matching execution).
+        var h = SqlCompileParityHarness.WithResolver(
+            resolver,
+            registry,
+            SqlCompileParityHarness.AllowConsent("S-1-TARGET"));
+        var caller = SqlCompileParityHarness.Caller(roles: "governance:simulate");
+
+        var result = await h.AnalyzeAsync("SELECT id FROM demo.main.t", caller, SqlCompileParityHarness.Target("S-1-TARGET"));
+
+        Blocking(result, "SQL_POLICY_DENIED").ShouldNotBeNull();
+        result.ValidationReport.IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void CreateSimulatedTargetPrincipal_NeverMintsPipelineMarker()
+    {
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("S-1-TARGET", ["Analyst"], "tenant-a");
+
+        Autheris.Domain.Identity.GroupResolutionClaims.HasPipelineMarker(target).ShouldBeFalse();
+        Autheris.Domain.Identity.GroupResolutionClaims.Read(target).ShouldBe(Autheris.Domain.Identity.GroupResolutionStatus.Degraded);
     }
 
     [Fact]
