@@ -11,6 +11,7 @@ using System.Linq;
 public sealed class WebSqlViewException : Exception
 {
     public const string ErrorCode = "SQL_VIEW_INVALID";
+    public const string ViewNotAllowedCode = "SQL_VIEW_NOT_ALLOWED";
 
     public WebSqlViewException(string message)
         : base(message)

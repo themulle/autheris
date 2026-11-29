@@ -27,15 +27,30 @@ public sealed class WebSqlViewEndpointTests
 {
     private const string Stored = "SELECT id, werk, betrag FROM erp.sales.auftraege WHERE betrag >= @min";
 
-    private static (DefaultHttpContext Context, MemoryStream Response) CreateContext(string body)
+    private static (DefaultHttpContext Context, MemoryStream Response) CreateContext(
+        string body,
+        string? scope = null,
+        Autheris.Application.Common.Interfaces.ITableMetadataRepository? tableRepo = null)
     {
-        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
+        var services = new ServiceCollection();
+        if (tableRepo is not null)
+        {
+            services.AddSingleton(tableRepo);
+        }
+
+        var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         context.Request.Path = "/api/v1/sql";
         context.Request.Method = "POST";
         context.Request.ContentType = "application/json";
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentLength = context.Request.Body.Length;
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user_1"), new Claim("tenant_id", "tenant_a")], "Test"));
+        var claims = new List<Claim> { new("sub", "user_1"), new("tenant_id", "tenant_a") };
+        if (scope is not null)
+        {
+            claims.Add(new Claim("scp", scope));
+        }
+
+        context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
         var response = new MemoryStream();
         context.Response.Body = response;
         return (context, response);
@@ -44,12 +59,16 @@ public sealed class WebSqlViewEndpointTests
     private static string Body(string view, string? extra = null) =>
         $$"""{ "sql": "{{Stored}}", "parameters": { "min": 5 }, "view": {{view}} {{extra}} }""";
 
-    private static async Task<(RecordingService Service, JsonElement Root, int Status)> PostAsync(string body)
+    private static async Task<(RecordingService Service, JsonElement Root, int Status)> PostAsync(
+        string body,
+        GatewayOptions? options = null,
+        string? scope = null,
+        Autheris.Application.Common.Interfaces.ITableMetadataRepository? tableRepo = null)
     {
         var service = new RecordingService();
-        var (context, response) = CreateContext(body);
+        var (context, response) = CreateContext(body, scope, tableRepo);
 
-        await WebSqlEndpoints.HandleWebSqlRequest(context, service, Options.Create(new GatewayOptions()), NullLoggerFactory.Instance);
+        await WebSqlEndpoints.HandleWebSqlRequest(context, service, Options.Create(options ?? new GatewayOptions()), NullLoggerFactory.Instance);
 
         response.Position = 0;
         var root = response.Length == 0 ? default : JsonDocument.Parse(response).RootElement.Clone();
@@ -137,6 +156,88 @@ public sealed class WebSqlViewEndpointTests
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         service.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Restricted_scope_refuses_view_with_403_before_composition_with_counter_checks()
+    {
+        var options = new GatewayOptions { GraphQL = new GraphQLOptions { TableRootsOnlyScopes = ["App.Read"] } };
+
+        // Restricted scope (matched case-insensitively by bare name) with a valid view -> 403 SQL_VIEW_NOT_ALLOWED.
+        var (blockedService, blockedRoot, blockedStatus) = await PostAsync(
+            Body("""{ "filter": { "column": "werk", "op": "eq", "value": "Ehingen" } }"""),
+            options,
+            scope: "api://erp/app.read");
+        blockedStatus.ShouldBe(StatusCodes.Status403Forbidden);
+        blockedRoot.GetProperty("code").GetString().ShouldBe("SQL_VIEW_NOT_ALLOWED");
+        blockedService.Requests.ShouldBeEmpty();
+        blockedService.BufferedRequests.ShouldBeEmpty();
+
+        // Refused BEFORE view composition: even a malformed view answers 403 SQL_VIEW_NOT_ALLOWED (never 400 SQL_VIEW_INVALID).
+        var (malformedService, malformedRoot, malformedStatus) = await PostAsync(
+            Body("""{ "unsupported": true }"""),
+            options,
+            scope: "App.Read");
+        malformedStatus.ShouldBe(StatusCodes.Status403Forbidden);
+        malformedRoot.GetProperty("code").GetString().ShouldBe("SQL_VIEW_NOT_ALLOWED");
+        malformedService.Requests.ShouldBeEmpty();
+
+        // Counter-check 1: the same restricted scope can still run fixed statements without a view.
+        var (plainService, _, plainStatus) = await PostAsync(
+            $$"""{ "sql": "{{Stored}}", "parameters": { "min": 5 } }""",
+            options,
+            scope: "App.Read");
+        plainStatus.ShouldBe(StatusCodes.Status200OK);
+        plainService.Requests.Count.ShouldBe(1);
+
+        // Counter-check 2: an unrestricted scope can still send a view.
+        var (allowedService, _, allowedStatus) = await PostAsync(
+            Body("""{ "filter": { "column": "werk", "op": "eq", "value": "Ehingen" } }"""),
+            options,
+            scope: "Data.Read");
+        allowedStatus.ShouldBe(StatusCodes.Status200OK);
+        allowedService.Requests.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Select_star_over_single_catalog_table_resolves_columns_for_view()
+    {
+        var tableRepo = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository([
+            new Autheris.Domain.Model.TableMetadata
+            {
+                Identifier = new TableIdentifier("erp", "sales", "auftraege"),
+                Table = new Autheris.Domain.Model.Table
+                {
+                    Id = Guid.NewGuid(),
+                    SourceName = "erp",
+                    SchemaName = "sales",
+                    TableName = "auftraege",
+                    IsActive = true
+                },
+                Columns =
+                [
+                    new Autheris.Domain.Model.TableColumn { ColumnName = "id", DataType = "integer" },
+                    new Autheris.Domain.Model.TableColumn { ColumnName = "werk", DataType = "text" },
+                    new Autheris.Domain.Model.TableColumn { ColumnName = "betrag", DataType = "decimal" }
+                ]
+            }
+        ]);
+
+        var (okService, _, okStatus) = await PostAsync(
+            """{ "sql": "SELECT * FROM erp.sales.auftraege", "view": { "filter": { "column": "werk", "op": "eq", "value": "Ehingen" }, "orderBy": [ { "column": "betrag", "direction": "desc" } ] } }""",
+            tableRepo: tableRepo);
+        okStatus.ShouldBe(StatusCodes.Status200OK);
+        okService.Requests.Single().Sql.ShouldContain("WHERE v.werk = @__gql_tf_0 ORDER BY v.betrag DESC");
+
+        // Unknown column on SELECT * is still refused before reaching the pipeline.
+        var (badService, badRoot, badStatus) = await PostAsync(
+            """{ "sql": "SELECT * FROM erp.sales.auftraege", "view": { "filter": { "column": "geheim", "op": "eq", "value": 1 } } }""",
+            tableRepo: tableRepo);
+        badStatus.ShouldBe(StatusCodes.Status400BadRequest);
+        badRoot.GetProperty("code").GetString().ShouldBe("SQL_VIEW_INVALID");
+        badService.Requests.ShouldBeEmpty();
     }
 
     private sealed class RecordingService : IGovernedSqlExecutionService

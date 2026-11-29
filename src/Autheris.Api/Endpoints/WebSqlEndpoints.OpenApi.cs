@@ -356,7 +356,7 @@ public static partial class WebSqlEndpoints
                 ,
                 ("400", ProblemResponse("Invalid request. Codes include SQL_SYNTAX_ERROR, SQL_PARAMETER_MISSING, SQL_LIST_PARAM_*, SQL_PAGING_TOKEN_INVALID, SQL_PAGING_UNSUPPORTED, SQL_VIEW_INVALID, BAD_REQUEST.")),
                 ("401", Obj(("description", "Not authenticated"))),
-                ("403", ProblemResponse("Rejected by the security policy. Codes include SQL_POLICY_DENIED, SQL_POLICY_VIOLATION, FILTER_ON_MASKED_COLUMN, AGGREGATION_ON_MASKED_COLUMN.")),
+                ("403", ProblemResponse("Rejected by the security policy. Codes include SQL_POLICY_DENIED, SQL_POLICY_VIOLATION, FILTER_ON_MASKED_COLUMN, AGGREGATION_ON_MASKED_COLUMN, SQL_VIEW_NOT_ALLOWED.")),
                 ("406", Obj(("description", "The Accept header names no supported format (no body)."))),
                 ("409", ProblemResponse("Conflict (DML only).")),
                 ("413", ProblemResponse("Request body too large.")),
