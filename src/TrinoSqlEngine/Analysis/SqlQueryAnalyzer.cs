@@ -23,6 +23,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
     private readonly List<FilterColumnReference> _filterColumnReferences = new();
     private readonly List<FilterColumnReference> _windowColumnReferences = new();
     private readonly List<FilterColumnReference> _groupByColumnReferences = new();
+    private readonly List<FilterColumnReference> _projectionColumnReferences = new();
     private readonly Stack<HashSet<string>> _cteScopeStack = new();
     private readonly List<string> _functionCalls = new();
     private readonly HashSet<string> _seenFunctionCalls = new(StringComparer.Ordinal);
@@ -122,6 +123,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
             HasRootOffset = _hasRootOffset,
             CrossJoins = _crossJoins.ToArray(),
             GroupByColumnReferences = _groupByColumnReferences.Count > 0 ? _groupByColumnReferences.ToArray() : null,
+            ProjectionColumnReferences = _projectionColumnReferences.Count > 0 ? _projectionColumnReferences.ToArray() : null,
             WrittenColumns = _writtenColumns.Count > 0 ? _writtenColumns.ToArray() : null,
             IsMerge = _isMerge
         };
@@ -138,6 +140,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         _joinColumnReferences.Clear();
         _filterColumnReferences.Clear();
         _windowColumnReferences.Clear();
+        _projectionColumnReferences.Clear();
         _cteScopeStack.Clear();
         _cteScopeStack.Push(new HashSet<string>(StringComparer.Ordinal));
         _functionCalls.Clear();
@@ -400,6 +403,18 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         if (context.groupBy() != null)
         {
             ExtractFilterColumnReferences(context.groupBy(), _groupByColumnReferences);
+        }
+
+        var allSelectItems = context.selectItem();
+        if (allSelectItems != null)
+        {
+            foreach (var item in allSelectItems)
+            {
+                if (item is SqlBaseParser.SelectSingleContext single && single.expression() != null)
+                {
+                    ExtractFilterColumnReferences(single.expression(), _projectionColumnReferences);
+                }
+            }
         }
 
         if (_isRootQuerySpecification && _currentSubqueryDepth == 0)

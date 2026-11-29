@@ -408,16 +408,28 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
                 PassThroughExecutionGuard.Instance, rewriteDeps, execDeps,
                 logger: NullLogger<GovernedSqlExecutionService>.Instance);
             var req = new GovernedSqlQueryRequest("SELECT id, region, ssn FROM main.orders", DataSourceName: "default", Transport: transport, ReadOnlyRequired: readOnlyRequired);
-            var result = await exec.ExecuteQueryBufferedAsync(req, s.Principal, tenant, ct);
-            object? ssnVal = null;
-            var ssnPresent = result.Rows.Count > 0 && result.Rows[0].TryGetValue("ssn", out ssnVal);
-            var ssnNull = ssnPresent && (ssnVal is null || ssnVal is DBNull);
-            // SqlDeniedColumnIsRedactedConstant: a typed NULL (or an absent column) is the denied column; any other non-raw value is a mask.
-            var ssnMasked = ssnPresent && !ssnNull &&
-                            !string.Equals(ssnVal?.ToString(), "123-45-6789", StringComparison.Ordinal);
-            var ssnDenied = !result.Columns.Contains("ssn", StringComparer.OrdinalIgnoreCase) || ssnNull;
-            var hasRowFilter = s.Consents.Any(c => c.RowFilters.Count > 0) || s.Expected.HasRowFilter;
-            return new ParityOutcome(true, HasRowFilter: hasRowFilter && s.Consents.Any(c => c.RowFilters.Count > 0), HasMandatoryFilter: s.Expected.HasMandatoryFilter, SsnMasked: ssnMasked, SsnDenied: ssnDenied);
+            try
+            {
+                var result = await exec.ExecuteQueryBufferedAsync(req, s.Principal, tenant, ct);
+                object? ssnVal = null;
+                var ssnPresent = result.Rows.Count > 0 && result.Rows[0].TryGetValue("ssn", out ssnVal);
+                var ssnNull = ssnPresent && (ssnVal is null || ssnVal is DBNull);
+                // SqlDeniedColumnIsRedactedConstant: a typed NULL (or an absent column) is the denied column; any other non-raw value is a mask.
+                var ssnMasked = ssnPresent && !ssnNull &&
+                                !string.Equals(ssnVal?.ToString(), "123-45-6789", StringComparison.Ordinal);
+                var ssnDenied = !result.Columns.Contains("ssn", StringComparer.OrdinalIgnoreCase) || ssnNull;
+                var hasRowFilter = s.Consents.Any(c => c.RowFilters.Count > 0) || s.Expected.HasRowFilter;
+                return new ParityOutcome(true, HasRowFilter: hasRowFilter && s.Consents.Any(c => c.RowFilters.Count > 0), HasMandatoryFilter: s.Expected.HasMandatoryFilter, SsnMasked: ssnMasked, SsnDenied: ssnDenied);
+            }
+            catch (WebSqlTableDeniedException)
+            {
+                // Issue #1278: an explicitly projected Deny column now fails with WebSqlTableDeniedException (403 SQL_POLICY_DENIED).
+                // Probe without ssn to distinguish table-allowed-with-denied-column from whole-table denial.
+                var probeReq = new GovernedSqlQueryRequest("SELECT id, region FROM main.orders", DataSourceName: "default", Transport: transport, ReadOnlyRequired: readOnlyRequired);
+                _ = await exec.ExecuteQueryBufferedAsync(probeReq, s.Principal, tenant, ct);
+                var hasRowFilter = s.Consents.Any(c => c.RowFilters.Count > 0) || s.Expected.HasRowFilter;
+                return new ParityOutcome(true, HasRowFilter: hasRowFilter && s.Consents.Any(c => c.RowFilters.Count > 0), HasMandatoryFilter: s.Expected.HasMandatoryFilter, SsnMasked: false, SsnDenied: true);
+            }
         }
         catch (Exception ex) when (IsAuthorizationFailure(ex))
         {

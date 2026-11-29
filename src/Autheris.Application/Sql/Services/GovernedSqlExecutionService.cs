@@ -394,6 +394,20 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
                     throw ColumnPolicyViolation(lvl,
                         $"Security Policy Violation: Column '{col.ColumnName}' in table '{target.FullName}' is protected by static redaction or access policy ('{ruleDesc}') and cannot be used in a filter predicate (WHERE/HAVING/ORDER BY). Filtering or sorting on masked or denied columns would run against the redacted value and is forbidden to prevent oracle inference attacks.");
                 }
+
+                // Issue #1278: an explicitly projected or grouped Deny column is refused with 403 SQL_POLICY_DENIED instead of returning 200/NULL.
+                if (lvl == ColumnAccessLevel.Deny)
+                {
+                    bool isExplicitlyProjected = metadata.ProjectionColumnReferences is { Count: > 0 } projRefs &&
+                        projRefs.Any(pc => ReferencesColumn(pc.TableOrAlias, pc.ColumnName, col.ColumnName, target));
+                    bool isUsedInGroupBy = metadata.GroupByColumnReferences is { Count: > 0 } groupRefs &&
+                        groupRefs.Any(gc => ReferencesColumn(gc.TableOrAlias, gc.ColumnName, col.ColumnName, target));
+                    if (isExplicitlyProjected || isUsedInGroupBy)
+                    {
+                        throw new WebSqlTableDeniedException(
+                            $"Security Policy Violation: Access to column '{col.ColumnName}' in table '{target.FullName}' is denied by access policy.");
+                    }
+                }
             }
         }
     }
