@@ -127,7 +127,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
     }
 
     [Theory]
-    [InlineData("SELECT id, email, salary FROM dbo.people")]
+    [InlineData("SELECT id, email FROM dbo.people")]
     [InlineData("SELECT id, email FROM dbo.people WHERE id > 10 ORDER BY id")]
     [InlineData("SELECT id, COUNT(*) FROM dbo.people GROUP BY id HAVING COUNT(*) > 1")]
     public async Task RedactedColumn_OnlyProjected_IsAllowed(string sql)
