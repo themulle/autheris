@@ -171,7 +171,7 @@ public sealed partial class QueryAnalysisService
             }
         }
 
-        return new ClaimsPrincipal(new ClaimsIdentity(claims, SimulatedTargetAuthenticationType));
+        return CreatePrincipalFromClaims(claims, SimulatedTargetAuthenticationType);
     }
 
     private IdentityRealm? ResolveSimulatedTargetRealm(ClaimsPrincipal callerPrincipal, Sid targetSid)
@@ -242,7 +242,7 @@ public sealed partial class QueryAnalysisService
         claims.Add(GroupResolutionClaims.CreateExpiresAt(expiresAt));
         claims.Add(GroupResolutionClaims.CreateMarker());
 
-        return new ClaimsPrincipal(new ClaimsIdentity(claims, SimulatedTargetAuthenticationType));
+        return CreatePrincipalFromClaims(claims, SimulatedTargetAuthenticationType);
     }
 
     private static ClaimsPrincipal StripAdminAndSimulationRoles(ClaimsPrincipal principal)
@@ -254,7 +254,7 @@ public sealed partial class QueryAnalysisService
         }
 
         var filtered = principal.Claims.Where(static c => !(IsRoleClaimType(c.Type) && IsAdminOrSimulationRole(c.Value)));
-        return new ClaimsPrincipal(new ClaimsIdentity(filtered, principal.Identity?.AuthenticationType ?? SimulatedTargetAuthenticationType));
+        return CreatePrincipalFromClaims(filtered, principal.Identity?.AuthenticationType ?? SimulatedTargetAuthenticationType);
     }
 
     private static bool IsPipelineControlledClaim(string claimType) =>
