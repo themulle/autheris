@@ -180,8 +180,12 @@ public sealed class RestrictedScopeResolveAccessArchitectureTests
             .OrderBy(k => k, StringComparer.Ordinal)
             .ToList();
 
-        // The GraphQL table-roots-only restriction matches the token scopes against its configured list (Issue #1198).
-        callers.ShouldBe(["Autheris.Api.Security.RealmTokenScopePolicy", "Autheris.GraphQL.Interceptors.TableRootsOnlyScopeMiddleware"]);
+        // The GraphQL table-roots-only (#1198) and WebSQL view (#1295) scope restrictions match token scopes against their configured list.
+        callers.ShouldBe([
+            "Autheris.Api.Security.RealmTokenScopePolicy",
+            "Autheris.Application.Sql.View.WebSqlViewScopePolicy",
+            "Autheris.GraphQL.Interceptors.TableRootsOnlyScopeMiddleware"
+        ]);
     }
 
     [Fact]
