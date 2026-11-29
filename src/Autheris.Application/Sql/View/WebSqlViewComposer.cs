@@ -29,9 +29,13 @@ public static class WebSqlViewComposer
     public const int MaxFilterLeaves = TreeFilterClauseBuilder.MaxLeafCount;
     public const int MaxStringValueLength = TreeFilterClauseBuilder.MaxStringValueLength;
     public const int MaxOrderByColumns = 8;
+    public const int MaxGroupByColumns = 8;
+    public const int MaxAggregates = 16;
+    public const int MaxAliasLength = 64;
     public const int MaxViewJsonDepth = 32;
 
     private const string DerivedAlias = "v";
+    private const string GroupCountAlias = "g";
     private const string TotalCountColumn = "total_count";
 
     /// <summary>
@@ -97,32 +101,150 @@ public static class WebSqlViewComposer
         var target = new ViewTarget(outputs, parameters);
         string? where = parsed.Filter is null ? null : TreeFilterRenderer.Render(parsed.Filter, target);
 
-        var orderBy = new StringBuilder();
-        foreach (var order in parsed.OrderBy)
+        bool isGroupedOrAggregated = parsed.GroupBy.Count > 0 || parsed.Aggregates.Count > 0;
+        string source = "FROM (\n" + innerSql + "\n) AS " + DerivedAlias;
+
+        if (!isGroupedOrAggregated)
         {
-            if (orderBy.Length > 0)
+            var orderBy = new StringBuilder();
+            foreach (var order in parsed.OrderBy)
             {
-                orderBy.Append(", ");
+                if (orderBy.Length > 0)
+                {
+                    orderBy.Append(", ");
+                }
+
+                orderBy.Append(target.Column(order.Column)).Append(order.Descending ? " DESC" : " ASC");
             }
 
-            orderBy.Append(target.Column(order.Column)).Append(order.Descending ? " DESC" : " ASC");
+            var select = new StringBuilder("SELECT * ").Append(source);
+            var count = new StringBuilder("SELECT COUNT(*) AS ").Append(TotalCountColumn).Append(' ').Append(source);
+            if (where is not null)
+            {
+                select.Append(" WHERE ").Append(where);
+                count.Append(" WHERE ").Append(where);
+            }
+
+            if (orderBy.Length > 0)
+            {
+                select.Append(" ORDER BY ").Append(orderBy);
+            }
+
+            return new WebSqlViewPlan(select.ToString(), parsed.TotalCount ? count.ToString() : null, parameters);
         }
 
-        string source = "FROM (\n" + innerSql + "\n) AS " + DerivedAlias;
-        var select = new StringBuilder("SELECT * ").Append(source);
-        var count = new StringBuilder("SELECT COUNT(*) AS ").Append(TotalCountColumn).Append(' ').Append(source);
+        // Issue #1293: validate aggregate aliases against output columns (no collision).
+        var outputNames = new HashSet<string>(outputs.Select(static o => o.Name), StringComparer.OrdinalIgnoreCase);
+        var aggregateAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var agg in parsed.Aggregates)
+        {
+            if (outputNames.Contains(agg.Alias))
+            {
+                throw WebSqlViewException.ForColumn("An aggregate alias must not collide with an output column of the statement:", agg.Alias);
+            }
+
+            aggregateAliases[agg.Alias] = agg.Alias;
+        }
+
+        var groupBySet = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var groupByCols = new StringBuilder();
+        var projections = new StringBuilder();
+        foreach (var groupCol in parsed.GroupBy)
+        {
+            var rendered = target.Column(groupCol);
+            groupBySet[groupCol] = rendered;
+            if (groupByCols.Length > 0)
+            {
+                groupByCols.Append(", ");
+            }
+
+            groupByCols.Append(rendered);
+
+            if (projections.Length > 0)
+            {
+                projections.Append(", ");
+            }
+
+            projections.Append(rendered);
+        }
+
+        foreach (var agg in parsed.Aggregates)
+        {
+            if (projections.Length > 0)
+            {
+                projections.Append(", ");
+            }
+
+            if (agg.Column is null)
+            {
+                projections.Append("COUNT(*) AS ").Append(agg.Alias);
+            }
+            else
+            {
+                projections.Append(agg.Function).Append('(').Append(target.Column(agg.Column)).Append(") AS ").Append(agg.Alias);
+            }
+        }
+
+        var groupedOrderBy = new StringBuilder();
+        foreach (var order in parsed.OrderBy)
+        {
+            string orderExpr;
+            if (groupBySet.TryGetValue(order.Column, out var groupedColExpr))
+            {
+                orderExpr = groupedColExpr;
+            }
+            else if (aggregateAliases.TryGetValue(order.Column, out var aggAlias))
+            {
+                orderExpr = aggAlias;
+            }
+            else
+            {
+                throw WebSqlViewException.ForColumn("When groupBy or aggregates is used, view.orderBy may only name a groupBy column or an aggregate alias:", order.Column);
+            }
+
+            if (groupedOrderBy.Length > 0)
+            {
+                groupedOrderBy.Append(", ");
+            }
+
+            groupedOrderBy.Append(orderExpr).Append(order.Descending ? " DESC" : " ASC");
+        }
+
+        var groupedSelect = new StringBuilder("SELECT ").Append(projections).Append(' ').Append(source);
         if (where is not null)
         {
-            select.Append(" WHERE ").Append(where);
-            count.Append(" WHERE ").Append(where);
+            groupedSelect.Append(" WHERE ").Append(where);
         }
 
-        if (orderBy.Length > 0)
+        if (groupByCols.Length > 0)
         {
-            select.Append(" ORDER BY ").Append(orderBy);
+            groupedSelect.Append(" GROUP BY ").Append(groupByCols);
         }
 
-        return new WebSqlViewPlan(select.ToString(), parsed.TotalCount ? count.ToString() : null, parameters);
+        if (groupedOrderBy.Length > 0)
+        {
+            groupedSelect.Append(" ORDER BY ").Append(groupedOrderBy);
+        }
+
+        string? groupedCountSql = null;
+        if (parsed.TotalCount)
+        {
+            if (groupByCols.Length == 0)
+            {
+                throw new WebSqlViewException("view.totalCount cannot be combined with aggregates without groupBy.");
+            }
+
+            var innerGroups = new StringBuilder("SELECT ").Append(groupByCols).Append(' ').Append(source);
+            if (where is not null)
+            {
+                innerGroups.Append(" WHERE ").Append(where);
+            }
+
+            innerGroups.Append(" GROUP BY ").Append(groupByCols);
+            groupedCountSql = $"SELECT COUNT(*) AS {TotalCountColumn} FROM (\n{innerGroups}\n) AS {GroupCountAlias}";
+        }
+
+        return new WebSqlViewPlan(groupedSelect.ToString(), groupedCountSql, parameters);
     }
 
     /// <summary>
@@ -343,6 +465,8 @@ public static class WebSqlViewComposer
     private static ParsedView ParseView(JsonElement view)
     {
         TreeFilter? filter = null;
+        var groupBy = new List<string>();
+        var aggregates = new List<ViewAggregate>();
         var orderBy = new List<TreeOrder>();
         bool totalCount = false;
         int leaves = 0;
@@ -353,6 +477,12 @@ public static class WebSqlViewComposer
             {
                 case "filter":
                     filter = ParseFilter(member.Value, 0, ref leaves);
+                    break;
+                case "groupBy":
+                    groupBy = ParseGroupBy(member.Value);
+                    break;
+                case "aggregates":
+                    aggregates = ParseAggregates(member.Value);
                     break;
                 case "orderBy":
                     orderBy = ParseOrderBy(member.Value);
@@ -366,11 +496,145 @@ public static class WebSqlViewComposer
                     totalCount = member.Value.GetBoolean();
                     break;
                 default:
-                    throw new WebSqlViewException("The view has a member that is not supported. Supported: filter, orderBy, totalCount.");
+                    throw new WebSqlViewException("The view has a member that is not supported. Supported: filter, groupBy, aggregates, orderBy, totalCount.");
             }
         }
 
-        return new ParsedView(filter, orderBy, totalCount);
+        return new ParsedView(filter, groupBy, aggregates, orderBy, totalCount);
+    }
+
+    private static List<string> ParseGroupBy(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            throw new WebSqlViewException("view.groupBy must be a non-empty array of column names.");
+        }
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in element.EnumerateArray())
+        {
+            if (result.Count >= MaxGroupByColumns)
+            {
+                throw new WebSqlViewException($"view.groupBy has more than {MaxGroupByColumns} entries.");
+            }
+
+            if (item.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.GetString()))
+            {
+                throw new WebSqlViewException("Each view.groupBy entry must be a non-empty column name.");
+            }
+
+            var column = item.GetString()!;
+            if (!seen.Add(column))
+            {
+                throw new WebSqlViewException("A column may appear only once in view.groupBy.");
+            }
+
+            result.Add(column);
+        }
+
+        if (result.Count == 0)
+        {
+            throw new WebSqlViewException("view.groupBy must be a non-empty array of column names.");
+        }
+
+        return result;
+    }
+
+    private static List<ViewAggregate> ParseAggregates(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            throw new WebSqlViewException("view.aggregates must be a non-empty array.");
+        }
+
+        var result = new List<ViewAggregate>();
+        var seenAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in element.EnumerateArray())
+        {
+            if (result.Count >= MaxAggregates)
+            {
+                throw new WebSqlViewException($"view.aggregates has more than {MaxAggregates} entries.");
+            }
+
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new WebSqlViewException("Each view.aggregates entry must be an object.");
+            }
+
+            string? fn = null;
+            string? column = null;
+            bool hasColumn = false;
+            string? alias = null;
+            foreach (var member in item.EnumerateObject())
+            {
+                switch (member.Name)
+                {
+                    case "fn" when member.Value.ValueKind == JsonValueKind.String:
+                        fn = member.Value.GetString()?.ToLowerInvariant() switch
+                        {
+                            "sum" => "SUM",
+                            "avg" => "AVG",
+                            "min" => "MIN",
+                            "max" => "MAX",
+                            "count" => "COUNT",
+                            _ => throw new WebSqlViewException("view.aggregates fn must be one of: sum, avg, min, max, count.")
+                        };
+                        break;
+                    case "column" when member.Value.ValueKind == JsonValueKind.String:
+                        hasColumn = true;
+                        column = member.Value.GetString();
+                        break;
+                    case "column" when member.Value.ValueKind == JsonValueKind.Null:
+                        hasColumn = true;
+                        column = null;
+                        break;
+                    case "as" when member.Value.ValueKind == JsonValueKind.String:
+                        alias = member.Value.GetString();
+                        break;
+                    default:
+                        throw new WebSqlViewException("A view.aggregates entry has a member that is not supported. Supported: fn, column, as.");
+                }
+            }
+
+            if (fn is null)
+            {
+                throw new WebSqlViewException("Each view.aggregates entry needs fn (sum, avg, min, max, count).");
+            }
+
+            if (fn != "COUNT")
+            {
+                if (string.IsNullOrWhiteSpace(column))
+                {
+                    throw new WebSqlViewException($"Aggregate '{fn.ToLowerInvariant()}' requires a column.");
+                }
+            }
+            else if (hasColumn && column is not null && string.IsNullOrWhiteSpace(column))
+            {
+                throw new WebSqlViewException("Aggregate 'count' column must be a non-empty column name or omitted.");
+            }
+
+            if (string.IsNullOrEmpty(alias) || alias.Length > MaxAliasLength || !IsPlainIdentifier(alias)
+                || alias.StartsWith("__gql_", StringComparison.OrdinalIgnoreCase)
+                || alias.StartsWith("__param_", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new WebSqlViewException("Each view.aggregates entry needs a valid 'as' identifier alias.");
+            }
+
+            if (!seenAliases.Add(alias))
+            {
+                throw new WebSqlViewException("Each aggregate 'as' alias must be unique.");
+            }
+
+            result.Add(new ViewAggregate(fn, column, alias));
+        }
+
+        if (result.Count == 0)
+        {
+            throw new WebSqlViewException("view.aggregates must be a non-empty array.");
+        }
+
+        return result;
     }
 
     private static List<TreeOrder> ParseOrderBy(JsonElement element)
@@ -646,7 +910,27 @@ public static class WebSqlViewComposer
 
     private readonly record struct OutputColumn(string Name, bool Quoted);
 
-    private sealed record ParsedView(TreeFilter? Filter, List<TreeOrder> OrderBy, bool TotalCount);
+    private sealed record ViewAggregate(string Function, string? Column, string Alias);
+
+    private sealed record ParsedView(TreeFilter? Filter, List<string> GroupBy, List<ViewAggregate> Aggregates, List<TreeOrder> OrderBy, bool TotalCount);
+
+    private static bool IsPlainIdentifier(string name)
+    {
+        if (name.Length == 0 || !(char.IsAsciiLetter(name[0]) || name[0] == '_'))
+        {
+            return false;
+        }
+
+        foreach (char c in name)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c == '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Resolves a column name only against the stored statement's output columns and binds values under gateway-owned names.</summary>
     private sealed class ViewTarget(IReadOnlyList<OutputColumn> outputs, Dictionary<string, object?> parameters) : ITreeFilterTarget
@@ -697,24 +981,6 @@ public static class WebSqlViewComposer
         public string LikeSpecials => "%_";
 
         public bool AlwaysEmitLikeEscape => true;
-
-        private static bool IsPlainIdentifier(string name)
-        {
-            if (name.Length == 0 || !(char.IsAsciiLetter(name[0]) || name[0] == '_'))
-            {
-                return false;
-            }
-
-            foreach (char c in name)
-            {
-                if (!(char.IsAsciiLetterOrDigit(c) || c == '_'))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
     }
 }
 

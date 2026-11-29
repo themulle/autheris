@@ -175,8 +175,55 @@ public class WebSqlViewComposerTests
         }
     }
 
+    [Fact]
+    public void GroupBy_and_aggregates_compose_expected_sql_and_order_by_alias()
+    {
+        var grouped = Plan("""
+            { "filter": { "column": "werk", "op": "in", "values": ["Ehingen", "Nenzing"] },
+              "groupBy": ["werk", "kunde"],
+              "aggregates": [
+                { "fn": "sum", "column": "betrag", "as": "total_betrag" },
+                { "fn": "avg", "column": "betrag", "as": "avg_betrag" },
+                { "fn": "min", "column": "datum", "as": "first_date" },
+                { "fn": "max", "column": "datum", "as": "last_date" },
+                { "fn": "count", "as": "row_count" },
+                { "fn": "count", "column": "kunde", "as": "non_null_kunde" }
+              ],
+              "orderBy": [ { "column": "total_betrag", "direction": "desc" }, { "column": "werk" } ],
+              "totalCount": true }
+            """);
+
+        grouped.Sql.ShouldStartWith("SELECT v.werk, v.kunde, SUM(v.betrag) AS total_betrag, AVG(v.betrag) AS avg_betrag, MIN(v.datum) AS first_date, MAX(v.datum) AS last_date, COUNT(*) AS row_count, COUNT(v.kunde) AS non_null_kunde FROM (\n" + Stored + "\n) AS v WHERE ");
+        grouped.Sql.ShouldEndWith(" GROUP BY v.werk, v.kunde ORDER BY total_betrag DESC, v.werk ASC");
+        grouped.CountSql!.ShouldStartWith("SELECT COUNT(*) AS total_count FROM (\nSELECT v.werk, v.kunde FROM (\n" + Stored + "\n) AS v WHERE ");
+        grouped.CountSql.ShouldEndWith(" GROUP BY v.werk, v.kunde\n) AS g");
+
+        // Grand total (aggregates without groupBy).
+        var grandTotal = Plan("""{ "aggregates": [ { "fn": "count", "as": "n" } ] }""");
+        grandTotal.Sql.ShouldBe("SELECT COUNT(*) AS n FROM (\n" + Stored + "\n) AS v");
+        grandTotal.CountSql.ShouldBeNull();
+    }
+
     [Theory]
-    [InlineData("""{ "groupBy": ["werk"] }""")]
+    [InlineData("""{ "groupBy": ["geheim"] }""")]
+    [InlineData("""{ "groupBy": ["werk", "WERK"] }""")]
+    [InlineData("""{ "aggregates": [ { "fn": "sum", "column": "betrag", "as": "werk" } ] }""")]
+    [InlineData("""{ "aggregates": [ { "fn": "sum", "column": "betrag", "as": "__gql_bad" } ] }""")]
+    [InlineData("""{ "aggregates": [ { "fn": "sum", "column": "betrag", "as": "bad-alias" } ] }""")]
+    [InlineData("""{ "aggregates": [ { "fn": "sum", "column": "betrag", "as": "a" }, { "fn": "count", "as": "A" } ] }""")]
+    [InlineData("""{ "aggregates": [ { "fn": "sum", "as": "s" } ] }""")]
+    [InlineData("""{ "aggregates": [ { "fn": "median", "column": "betrag", "as": "m" } ] }""")]
+    [InlineData("""{ "aggregates": [ { "fn": "sum", "column": "geheim", "as": "s" } ] }""")]
+    [InlineData("""{ "groupBy": ["werk"], "aggregates": [ { "fn": "count", "as": "n" } ], "orderBy": [ { "column": "kunde" } ] }""")]
+    [InlineData("""{ "aggregates": [ { "fn": "count", "as": "n" } ], "totalCount": true }""")]
+    [Trait("Category", "Security")]
+    public void GroupBy_and_aggregates_invalid_shapes_and_collisions_are_refused(string view)
+    {
+        Refused(view);
+    }
+
+    [Theory]
+    [InlineData("""{ "groupBy": [] }""")]
     [InlineData("""{ "aggregates": [] }""")]
     [InlineData("""{ "sql": "SELECT 1" }""")]
     [InlineData("""{ "filter": { "column": "werk", "op": "regex", "value": "a" } }""")]
