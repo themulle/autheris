@@ -457,6 +457,25 @@ public abstract class UcProvisioningContract : GovernanceContractBase
         traces.ShouldContain(reverted.TraceId);
         traces.ShouldNotContain(stale.TraceId);
     }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task ClaimFence_blocks_stale_holder_even_when_new_holder_writes_nothing_else()
+    {
+        if (!Store.IsAvailable) return;
+
+        var source = NewSource();
+        await Repo.ClaimFenceAsync(source, 5, CancellationToken.None);
+        await Repo.ClaimFenceAsync(source, 5, CancellationToken.None);
+
+        await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
+            Repo.ClaimFenceAsync(source, 4, CancellationToken.None));
+
+        await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
+            Repo.SaveLedgerAsync(source, 4, [Entry(source)], [Audit(Store.TenantA, source + ":main.sales.orders")], CancellationToken.None));
+
+        (await Repo.ListLedgerAsync(source, CancellationToken.None)).ShouldBeEmpty();
+    }
 }
 
 [Collection(GovernancePostgresCollection.Name)]

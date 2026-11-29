@@ -685,4 +685,31 @@ public sealed class UcProvisioningReconcilerTests
         UcProvisioningMetrics.OverdueRevokes.ShouldBe(1);
         _store.Ledger.Count.ShouldBe(1);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Two_holders_new_holder_with_no_changes_claims_fence_and_blocks_stale_holder()
+    {
+        // Issue #1322: holder 1 runs with token 1; holder 2 acquires token 2 and runs a no-op cycle (no consents, no ledger changes).
+        // Because holder 2 claimed the fence at cycle start, holder 1's subsequent cycle and direct store writes are rejected.
+        await RunAsync(fencingToken: 1);
+        await RunAsync(fencingToken: 2);
+
+        _store.FenceClaims.ShouldContain(Source + ":2");
+
+        await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() => RunAsync(fencingToken: 1));
+
+        var staleEntry = new UcLedgerEntry
+        {
+            DataSource = Source,
+            SecurableType = UcSecurableType.Table,
+            FullName = Table,
+            Principal = "analysts",
+            PrincipalExternalId = GroupOid,
+            Privilege = UcPrivileges.Select,
+            State = UcLedgerState.Pending
+        };
+        await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
+            _store.SaveLedgerAsync(Source, 1, [staleEntry], [], CancellationToken.None));
+    }
 }

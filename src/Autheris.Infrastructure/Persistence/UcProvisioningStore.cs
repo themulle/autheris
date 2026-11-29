@@ -224,6 +224,20 @@ public sealed class UcProvisioningStore(
         return result;
     }
 
+    public Task ClaimFenceAsync(string dataSource, long fencingToken, CancellationToken ct)
+    {
+        var source = RequireDataSource(dataSource);
+        return _repository.WriteWithAuditAsync(
+            async (conn, tx) =>
+            {
+                await FenceAsync(conn, tx, source, fencingToken, ct).ConfigureAwait(false);
+                return true;
+            },
+            static applied => applied,
+            [],
+            ct);
+    }
+
     public Task SaveLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
     {
         var (source, ordered) = PrepareLedger(dataSource, entries, audit);

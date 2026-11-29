@@ -169,6 +169,14 @@ public interface IUcProvisioningStore
     Task<IReadOnlyList<string>> ListLedgerDataSourcesAsync(CancellationToken ct);
 
     /// <summary>
+    /// Issue #1322: fenced no-op write at the start of a source cycle. Records <paramref name="fencingToken"/> on
+    /// <paramref name="dataSource"/> and throws <see cref="Autheris.Application.State.FencingTokenRejectedException"/>
+    /// if a higher token is already recorded, so any later write from an older holder is rejected even when the new
+    /// holder writes nothing else in this cycle.
+    /// </summary>
+    Task ClaimFenceAsync(string dataSource, long fencingToken, CancellationToken ct);
+
+    /// <summary>
     /// Inserts or replaces ledger rows of <paramref name="dataSource"/> by their key, with the audit entries, in one transaction that
     /// first checks <paramref name="fencingToken"/> against the data source's fence (a lower token than the highest seen throws
     /// <see cref="Autheris.Application.State.FencingTokenRejectedException"/>).
@@ -219,6 +227,9 @@ public sealed class UnavailableUcProvisioningStore : IUcProvisioningStore
 
     public Task<IReadOnlyList<string>> ListLedgerDataSourcesAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>([]);
+
+    public Task ClaimFenceAsync(string dataSource, long fencingToken, CancellationToken ct) =>
+        throw Unavailable();
 
     public Task SaveLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) =>
         throw Unavailable();
