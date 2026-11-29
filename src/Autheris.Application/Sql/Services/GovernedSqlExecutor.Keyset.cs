@@ -71,7 +71,8 @@ public sealed partial class GovernedSqlExecutor
             checked((int)((nextOffset / page.Size) + 1)),
             key.ShapeHash,
             values,
-            TimeSpan.FromMinutes(_options.Value.WebSql.Paging?.TokenLifetimeMinutes ?? 15));
+            TimeSpan.FromMinutes(_options.Value.WebSql.Paging?.TokenLifetimeMinutes ?? 15),
+            key.LeadingCount);
     }
 
     /// <summary>
@@ -105,6 +106,7 @@ public sealed partial class GovernedSqlExecutor
             checked((int)(((page.Offset + rowsKept) / page.Size) + 1)),
             key.ShapeHash,
             values,
-            TimeSpan.FromMinutes(_options.Value.WebSql.Paging?.TokenLifetimeMinutes ?? 15));
+            TimeSpan.FromMinutes(_options.Value.WebSql.Paging?.TokenLifetimeMinutes ?? 15),
+            key.LeadingCount);
     }
 }

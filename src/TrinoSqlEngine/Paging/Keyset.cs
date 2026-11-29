@@ -14,13 +14,19 @@ using System.Text;
 public sealed record KeysetCandidate(ImmutableArray<string> KeyColumns);
 
 /// <summary>
-/// The compiler-resolved keyset shape of an eligible statement: key columns in ORDER BY order with their directions, the
-/// output ordinal of each key in the result row, and a hash of the shape (names, directions and catalog types).
+/// The compiler-resolved keyset shape of an eligible statement: keyset columns in ORDER BY order (zero or more leading non-key
+/// columns followed by the full declared primary key) with their directions, the output ordinal of each column in the result row,
+/// a hash of the shape (names, directions, null placement and catalog types), and the count of leading non-key columns.
 /// </summary>
-public sealed record KeysetKeyInfo(ImmutableArray<string> Columns, ImmutableArray<bool> Descending, ImmutableArray<int> OutputOrdinals, string ShapeHash);
+public sealed record KeysetKeyInfo(
+    ImmutableArray<string> Columns,
+    ImmutableArray<bool> Descending,
+    ImmutableArray<int> OutputOrdinals,
+    string ShapeHash,
+    int LeadingCount = 0);
 
-/// <summary>A server-issued continuation: the shape hash the values were issued for and the last row's key values.</summary>
-public sealed record KeysetSeek(string ShapeHash, ImmutableArray<object> Values);
+/// <summary>A server-issued continuation: the shape hash the values were issued for and the last row's key values (leading non-key values may be null).</summary>
+public sealed record KeysetSeek(string ShapeHash, ImmutableArray<object?> Values);
 
 /// <summary>The seek continuation does not fit the statement. Fail closed; the message carries no value and no column name.</summary>
 public sealed class KeysetSeekRejectedException : SecurityException
@@ -50,15 +56,21 @@ public static class KeysetLimits
 
 internal static class KeysetShapeHash
 {
-    /// <summary>Lowercase hex of the first 8 bytes of SHA-256 over <c>column:a|d:catalogtype</c> joined with <c>|</c>.</summary>
-    public static string Compute(ImmutableArray<string> columns, ImmutableArray<bool> descending, ImmutableArray<string> catalogTypes)
+    /// <summary>Lowercase hex of the first 8 bytes of SHA-256 over <c>column:a|d:f|l:catalogtype</c> joined with <c>|</c>.</summary>
+    public static string Compute(
+        ImmutableArray<string> columns,
+        ImmutableArray<bool> descending,
+        ImmutableArray<bool> nullsFirst,
+        ImmutableArray<string> catalogTypes)
     {
         var sb = new StringBuilder();
         for (int i = 0; i < columns.Length; i++)
         {
             if (i > 0) sb.Append('|');
-            sb.Append(columns[i].ToLowerInvariant()).Append(':').Append(descending[i] ? 'd' : 'a').Append(':')
-              .Append(catalogTypes[i].Trim().ToLowerInvariant());
+            sb.Append(columns[i].ToLowerInvariant())
+              .Append(':').Append(descending[i] ? 'd' : 'a')
+              .Append(':').Append(nullsFirst[i] ? 'f' : 'l')
+              .Append(':').Append(catalogTypes[i].Trim().ToLowerInvariant());
         }
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));

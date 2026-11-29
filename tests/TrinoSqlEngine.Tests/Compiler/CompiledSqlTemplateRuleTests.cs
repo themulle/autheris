@@ -330,15 +330,15 @@ public class CompiledSqlTemplateRuleTests
             Slot(0, ParameterOrigin.KeysetSeek, "keyset:0", type: SqlParameterType.Int32),
             Slot(1, ParameterOrigin.KeysetSeek, "keyset:1", type: SqlParameterType.String));
 
-        var ok = template.Rebind(Values(), keysetValues: ImmutableArray.Create<object>(5, "x"));
+        var ok = template.Rebind(Values(), keysetValues: ImmutableArray.Create<object?>(5, "x"));
         Assert.Equal(5, ok.Parameters[0].Value);
         Assert.Equal("x", ok.Parameters[1].Value);
 
         Assert.Throws<SecurityException>(() => template.Rebind(Values()));
-        Assert.Throws<SecurityException>(() => template.Rebind(Values(), keysetValues: ImmutableArray.Create<object>(5)));
-        Assert.Throws<SecurityException>(() => template.Rebind(Values(), keysetValues: ImmutableArray.Create<object>(5L, "x")));
-        Assert.Throws<SecurityException>(() => template.Rebind(Values(), keysetValues: ImmutableArray.Create<object>(5, 6)));
-        Assert.Throws<SecurityException>(() => template.Rebind(Values(), keysetValues: default(ImmutableArray<object>)));
+        Assert.Throws<SecurityException>(() => template.Rebind(Values(), keysetValues: ImmutableArray.Create<object?>(5)));
+        Assert.Throws<SecurityException>(() => template.Rebind(Values(), keysetValues: ImmutableArray.Create<object?>(5L, "x")));
+        Assert.Throws<SecurityException>(() => template.Rebind(Values(), keysetValues: ImmutableArray.Create<object?>(5, 6)));
+        Assert.Throws<SecurityException>(() => template.Rebind(Values(), keysetValues: default(ImmutableArray<object?>)));
     }
 
     [Fact]
@@ -347,7 +347,7 @@ public class CompiledSqlTemplateRuleTests
     {
         var withoutSlot = Template("k", "SELECT 1");
 
-        Assert.Throws<SecurityException>(() => withoutSlot.Rebind(Values(), keysetValues: ImmutableArray.Create<object>(1)));
+        Assert.Throws<SecurityException>(() => withoutSlot.Rebind(Values(), keysetValues: ImmutableArray.Create<object?>(1)));
         Assert.Empty(withoutSlot.Rebind(Values()).Parameters);
     }
 }

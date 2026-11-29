@@ -71,7 +71,7 @@ internal sealed class KeysetTestEnv
 
     public static KeysetCandidate Key(params string[] columns) => new([.. columns]);
 
-    public static KeysetSeek Seek(string hash, params object[] values) => new(hash, [.. values]);
+    public static KeysetSeek Seek(string hash, params object?[] values) => new(hash, [.. values]);
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
     {

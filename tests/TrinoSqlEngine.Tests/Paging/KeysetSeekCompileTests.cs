@@ -124,8 +124,8 @@ public class KeysetSeekCompileTests
         string hash = Hash(env, Sql, "id");
         var key = KeysetTestEnv.Key("id");
         Assert.Throws<KeysetSeekRejectedException>(() => env.Compile(Sql, key, KeysetTestEnv.Seek(hash, 1, 2)));
-        Assert.Throws<KeysetSeekRejectedException>(() => env.Compile(Sql, key, new KeysetSeek(hash, ImmutableArray<object>.Empty)));
-        Assert.Throws<KeysetSeekRejectedException>(() => env.Compile(Sql, key, new KeysetSeek(hash, [null!])));
+        Assert.Throws<KeysetSeekRejectedException>(() => env.Compile(Sql, key, new KeysetSeek(hash, ImmutableArray<object?>.Empty)));
+        Assert.Throws<KeysetSeekRejectedException>(() => env.Compile(Sql, key, new KeysetSeek(hash, [null])));
         Assert.Throws<KeysetSeekRejectedException>(() => env.Compile(Sql, key, KeysetTestEnv.Seek(hash, 1.5)));
         Assert.Throws<KeysetSeekRejectedException>(() => env.Compile(Sql, key, KeysetTestEnv.Seek(hash, new object())));
         Assert.Throws<KeysetSeekRejectedException>(() => env.Compile(Sql, key, KeysetTestEnv.Seek(hash, true)));
@@ -326,5 +326,85 @@ public class KeysetSeekCompileTests
         var compiled = env.Compile("SELECT id FROM crm.customers ORDER BY name", KeysetTestEnv.Key("id"));
         Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey, compiled.KeysetUnavailable);
         Assert.Equal(env.Compile("SELECT id FROM crm.customers ORDER BY name", null).Sql, compiled.Sql);
+    }
+
+    public static IEnumerable<object[]> AllKeysetDialects() =>
+    [
+        [TargetSqlDialect.PostgreSql, false, true],
+        [TargetSqlDialect.Oracle, false, true],
+        [TargetSqlDialect.SqlServer, true, false],
+        [TargetSqlDialect.Databricks, true, false],
+        [TargetSqlDialect.DuckDb, false, false]
+    ];
+
+    [Theory]
+    [MemberData(nameof(AllKeysetDialects))]
+    [Trait("Category", "Security")]
+    public void LeadingNonKeyColumn_NullSafeSeekPredicate_MatchesDialectNullPlacement(
+        TargetSqlDialect dialect, bool ascNullsFirst, bool descNullsFirst)
+    {
+        var env = new KeysetTestEnv(dialect).Table("events", [], "id:integer", "created_at:timestamp");
+        const string ascSql = "SELECT id, created_at FROM crm.events ORDER BY created_at ASC, id ASC";
+        const string descSql = "SELECT id, created_at FROM crm.events ORDER BY created_at DESC, id ASC";
+        var key = KeysetTestEnv.Key("id");
+        var ts = new DateTime(2026, 3, 15, 12, 0, 0, DateTimeKind.Utc);
+
+        var ascFirst = env.Compile(ascSql, key);
+        Assert.NotNull(ascFirst.KeysetKey);
+        Assert.Equal(["created_at", "id"], ascFirst.KeysetKey!.Columns.ToArray());
+
+        // Non-null leading cursor value: when NULLs are LAST, predicate includes OR created_at IS NULL; when NULLs are FIRST, it does not.
+        var ascNonNull = env.Compile(ascSql, key, KeysetTestEnv.Seek(ascFirst.KeysetKey.ShapeHash, ts, 42));
+        Assert.Equal(!ascNullsFirst, ascNonNull.Sql.Contains("IS NULL", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, ascNonNull.Parameters.Count(p => p.Origin == ParameterOrigin.KeysetSeek));
+
+        // Null leading cursor value: when NULLs are FIRST, emits IS NOT NULL; when NULLs are LAST, omits first disjunct and emits IS NULL AND id > @slot.
+        var ascNull = env.Compile(ascSql, key, KeysetTestEnv.Seek(ascFirst.KeysetKey.ShapeHash, null, 42));
+        Assert.Equal(ascNullsFirst, ascNull.Sql.Contains("IS NOT NULL", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("IS NULL", ascNull.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(ascNull.Parameters, p => p.Origin == ParameterOrigin.KeysetSeek);
+
+        // DESC direction: verify dialect-specific default NULL placement.
+        var descFirst = env.Compile(descSql, key);
+        Assert.NotNull(descFirst.KeysetKey);
+        var descNonNull = env.Compile(descSql, key, KeysetTestEnv.Seek(descFirst.KeysetKey!.ShapeHash, ts, 42));
+        Assert.Equal(!descNullsFirst, descNonNull.Sql.Contains("IS NULL", StringComparison.OrdinalIgnoreCase));
+        var descNull = env.Compile(descSql, key, KeysetTestEnv.Seek(descFirst.KeysetKey.ShapeHash, null, 42));
+        Assert.Equal(descNullsFirst, descNull.Sql.Contains("IS NOT NULL", StringComparison.OrdinalIgnoreCase));
+
+        // Null in the trailing primary key column is always rejected (fail closed).
+        Assert.Throws<KeysetSeekRejectedException>(() =>
+            env.Compile(ascSql, key, KeysetTestEnv.Seek(ascFirst.KeysetKey.ShapeHash, ts, null)));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void LeadingNonKeyColumn_ExplicitNullOrderingChangesShapeHash_AndMaskedLeadingColumnIsRejected()
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql).Table("events", [], "id:integer", "created_at:timestamp");
+        var key = KeysetTestEnv.Key("id");
+
+        var nullsLast = env.Compile("SELECT id, created_at FROM crm.events ORDER BY created_at ASC NULLS LAST, id", key);
+        var nullsFirst = env.Compile("SELECT id, created_at FROM crm.events ORDER BY created_at ASC NULLS FIRST, id", key);
+        Assert.NotNull(nullsLast.KeysetKey);
+        Assert.NotNull(nullsFirst.KeysetKey);
+        Assert.NotEqual(nullsLast.KeysetKey!.ShapeHash, nullsFirst.KeysetKey!.ShapeHash);
+
+        // Cross-shape continuation is rejected.
+        Assert.Throws<KeysetSeekRejectedException>(() =>
+            env.Compile("SELECT id, created_at FROM crm.events ORDER BY created_at ASC NULLS FIRST, id", key,
+                KeysetTestEnv.Seek(nullsLast.KeysetKey.ShapeHash, null, 1)));
+
+        // Unprojected leading column is not eligible.
+        var unprojected = env.Compile("SELECT id FROM crm.events ORDER BY created_at ASC, id", key);
+        Assert.Equal(KeysetUnavailableReasons.KeyNotProjected, unprojected.KeysetUnavailable);
+
+        // Masked leading column is rejected at continuation time.
+        var masked = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("events", [], "id:integer", "created_at:timestamp")
+            .Mask("events", "created_at");
+        Assert.Throws<KeysetSeekRejectedException>(() =>
+            masked.Compile("SELECT id, created_at FROM crm.events ORDER BY created_at ASC NULLS LAST, id", key,
+                KeysetTestEnv.Seek(nullsLast.KeysetKey.ShapeHash, null, 1)));
     }
 }

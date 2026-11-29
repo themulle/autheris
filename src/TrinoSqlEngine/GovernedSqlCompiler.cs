@@ -415,7 +415,8 @@ internal sealed class GovernedSqlCompiler
         {
             if (value is null)
             {
-                throw new KeysetSeekRejectedException();
+                // Leading non-key columns may be null; AnalyzeKeyset rejects null for trailing primary key columns.
+                continue;
             }
 
             SqlParameterType type;
@@ -464,9 +465,17 @@ internal sealed class GovernedSqlCompiler
             (reason, catalogTypes) = ResolveKeyTypes(request, typed, shape);
         }
 
+        System.Collections.Immutable.ImmutableArray<bool> nullsFirst = default;
         if (reason is null)
         {
-            hash = KeysetShapeHash.Compute(shape.Columns, shape.Descending, catalogTypes);
+            var nf = System.Collections.Immutable.ImmutableArray.CreateBuilder<bool>(shape.Columns.Length);
+            for (int i = 0; i < shape.Columns.Length; i++)
+            {
+                nf.Add(KeysetShapeAnalyzer.EffectiveNullsFirst(request.TargetDialect, shape.Descending[i], shape.NullOrders[i]));
+            }
+
+            nullsFirst = nf.MoveToImmutable();
+            hash = KeysetShapeHash.Compute(shape.Columns, shape.Descending, nullsFirst, catalogTypes);
         }
 
         if (request.KeysetSeek is not { } seek)
@@ -479,13 +488,27 @@ internal sealed class GovernedSqlCompiler
             throw new KeysetSeekRejectedException();
         }
 
-        var types = System.Collections.Immutable.ImmutableArray.CreateBuilder<SqlParameterType>(seek.Values.Length);
-        foreach (var value in seek.Values)
+        var types = System.Collections.Immutable.ImmutableArray.CreateBuilder<SqlParameterType?>(seek.Values.Length);
+        for (int i = 0; i < seek.Values.Length; i++)
         {
-            types.Add(DbCommandCompiledSqlBinder.InferType(value));
+            var value = seek.Values[i];
+            if (value is null)
+            {
+                // Trailing primary key columns must always be non-null.
+                if (i >= shape.LeadingCount)
+                {
+                    throw new KeysetSeekRejectedException();
+                }
+
+                types.Add(null);
+            }
+            else
+            {
+                types.Add(DbCommandCompiledSqlBinder.InferType(value));
+            }
         }
 
-        var injected = KeysetSeekInjector.Inject(tree, shape, types.MoveToImmutable(), catalogTypes);
+        var injected = KeysetSeekInjector.Inject(tree, shape, nullsFirst, types.MoveToImmutable(), catalogTypes);
         return new KeysetAnalysis(injected, shape, null, hash);
     }
 
@@ -559,7 +582,7 @@ internal sealed class GovernedSqlCompiler
 
             if (reason is null)
             {
-                key = new KeysetKeyInfo(keyset.Shape.Columns, keyset.Shape.Descending, ordinals, keyset.ShapeHash);
+                key = new KeysetKeyInfo(keyset.Shape.Columns, keyset.Shape.Descending, ordinals, keyset.ShapeHash, keyset.Shape.LeadingCount);
             }
         }
 
