@@ -4,6 +4,7 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.ConsentRequests.Events;
@@ -42,6 +43,9 @@ public sealed class UcProvisioningStore(
     private const string SsLedger = "dbo.UC_PROVISIONED_PRIVILEGES";
     private const string PgFeedback = "uc_grant_provisioning";
     private const string SsFeedback = "dbo.UC_GRANT_PROVISIONING";
+    private const string PgRevertIntents = "uc_drift_revert_intents";
+    private const string SsRevertIntents = "dbo.UC_DRIFT_REVERT_INTENTS";
+    private const string RevertIntentColumns = "id, data_source, tenant_id, full_name, pairs_json, fencing_token, created_at";
 
     private const string LedgerColumns =
         "id, data_source, securable_type, full_name, principal, principal_external_id, privilege, state, attempts, next_attempt_at, " +
@@ -85,6 +89,8 @@ public sealed class UcProvisioningStore(
     private string Feedback => IsSqlServer ? SsFeedback : PgFeedback;
 
     private string Fence => IsSqlServer ? SsFence : PgFence;
+
+    private string RevertIntents => IsSqlServer ? SsRevertIntents : PgRevertIntents;
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
@@ -235,6 +241,91 @@ public sealed class UcProvisioningStore(
             },
             static applied => applied,
             [],
+            ct);
+    }
+
+    public async Task<IReadOnlyList<UcRevertIntent>> ListRevertIntentsAsync(string dataSource, CancellationToken ct)
+    {
+        var source = RequireDataSource(dataSource);
+        await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT " + RevertIntentColumns + " FROM " + RevertIntents + " WHERE data_source = @dataSource ORDER BY created_at, id";
+        cmd.AddBound("@dataSource", source);
+        var result = new List<UcRevertIntent>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result.Add(ReadRevertIntent(reader));
+        }
+
+        return result;
+    }
+
+    public Task SaveRevertIntentAsync(
+        string dataSource, long fencingToken, UcRevertIntent intent, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        ArgumentNullException.ThrowIfNull(audit);
+        var source = RequireDataSource(dataSource);
+        var tenantValue = RequireTenant(intent.Tenant);
+        if (!string.Equals(RequireDataSource(intent.DataSource), source, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The revert intent must belong to the data source.", nameof(intent));
+        }
+
+        if (intent.Id == Guid.Empty ||
+            string.IsNullOrWhiteSpace(intent.FullName) || intent.FullName.Length > UcSecurableNames.MaxFullNameLength ||
+            intent.Pairs is null || intent.Pairs.Count == 0 || intent.CreatedAt == default)
+        {
+            throw new ArgumentException("The revert intent has an empty or malformed field.", nameof(intent));
+        }
+
+        var pairsJson = JsonSerializer.Serialize(intent.Pairs);
+        return _repository.WriteWithAuditAsync(
+            async (conn, tx) =>
+            {
+                await FenceAsync(conn, tx, source, fencingToken, ct).ConfigureAwait(false);
+                await using var cmd = Command(
+                    conn,
+                    tx,
+                    "INSERT INTO " + RevertIntents + " (" + RevertIntentColumns + ") VALUES (@id, @dataSource, @tenantId, @fullName, @pairsJson, @fencingToken, @createdAt)");
+                cmd.AddBound("@id", intent.Id.ToString("D"));
+                cmd.AddBound("@dataSource", source);
+                cmd.AddBound("@tenantId", tenantValue);
+                cmd.AddBound("@fullName", intent.FullName);
+                cmd.AddBound("@pairsJson", pairsJson);
+                cmd.AddBound("@fencingToken", fencingToken);
+                cmd.AddBound("@createdAt", intent.CreatedAt);
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                return true;
+            },
+            static applied => applied,
+            audit,
+            ct);
+    }
+
+    public Task CompleteRevertIntentAsync(
+        string dataSource, long fencingToken, Guid intentId, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(audit);
+        var source = RequireDataSource(dataSource);
+        if (intentId == Guid.Empty)
+        {
+            throw new ArgumentException("A non-empty intent id is required.", nameof(intentId));
+        }
+
+        return _repository.WriteWithAuditAsync(
+            async (conn, tx) =>
+            {
+                await FenceAsync(conn, tx, source, fencingToken, ct).ConfigureAwait(false);
+                await using var cmd = Command(conn, tx, "DELETE FROM " + RevertIntents + " WHERE id = @id AND data_source = @dataSource");
+                cmd.AddBound("@id", intentId.ToString("D"));
+                cmd.AddBound("@dataSource", source);
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                return true;
+            },
+            static applied => applied,
+            audit,
             ct);
     }
 
@@ -622,6 +713,19 @@ public sealed class UcProvisioningStore(
         ConsentWorkflowSql.ReadOptionalString(reader, 4),
         ConsentWorkflowSql.ReadOptionalTimestamp(reader, 5) ?? DateTimeOffset.UnixEpoch,
         ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6));
+
+    private static UcRevertIntent ReadRevertIntent(DbDataReader reader)
+    {
+        var pairs = JsonSerializer.Deserialize<List<UcRevertPair>>(reader.GetString(4)) ?? [];
+        return new UcRevertIntent(
+            Guid.Parse(reader.GetString(0)),
+            reader.GetString(1),
+            StoredTenant.Parse(reader.GetString(2)),
+            reader.GetString(3),
+            pairs,
+            reader.GetInt64(5),
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 6) ?? DateTimeOffset.UnixEpoch);
+    }
 
     // ---- guards ----
 

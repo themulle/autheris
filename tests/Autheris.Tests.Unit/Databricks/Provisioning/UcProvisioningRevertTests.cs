@@ -615,6 +615,64 @@ public sealed class UcProvisioningRevertTests
         Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Process_exit_after_update_is_completed_with_observed_outcome_on_next_drift_check()
+    {
+        await RunAsync();
+        var intentRemoved = new UcRevertIntent(
+            Guid.NewGuid(),
+            Source,
+            Tenant,
+            Table,
+            [new UcRevertPair("intruders", "MODIFY"), new UcRevertPair("still-there", "SELECT")],
+            1,
+            Now);
+        await _store.SaveRevertIntentAsync(Source, 1, intentRemoved, [], CancellationToken.None);
+
+        // Simulate state after a process exit: "intruders" was removed before exit, "still-there" remained.
+        _client.Set(UcSecurableType.Table, Table, "still-there").Add("SELECT");
+        // Even in Report mode, open REVERTING intents left by a previous process are still completed with their observed outcome.
+        _options.CurrentValue = Options(drift: DatabricksDriftMode.Report, queryClientId: "query-sp");
+
+        // Fresh UcProvisioningState simulates a brand-new process after restart.
+        var restartedState = new UcProvisioningState();
+        await new UcProvisioningReconciler(_options, _store, _client, _context, NullLogger<UcProvisioningReconciler>.Instance, _time, restartedState)
+            .ExecuteAsync(new ClusterJobContext(2, null!), CancellationToken.None);
+
+        _store.RevertIntents.ShouldBeEmpty();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTED").ShouldBe(1);
+        var unknown = _store.Audit.Where(a => a.Decision == "REVERT_UNKNOWN").ToList();
+        unknown.Count.ShouldBe(1);
+        unknown[0].DetailsJson.ShouldContain("NOT_REMOVED");
+        _store.Audit.ShouldAllBe(a => !a.DetailsJson.Contains("intruders") && !a.DetailsJson.Contains("still-there"));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Failed_outcome_write_leaves_intent_open_and_next_drift_check_completes_it()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        _store.CompleteRevertIntentFailure = new InvalidOperationException("transient db failure");
+
+        // ExecuteAsync isolates per-source persistence failures; the UC update succeeded while the outcome write failed.
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeFalse();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(1);
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTED").ShouldBe(0);
+        _store.RevertIntents.Count.ShouldBe(1);
+
+        // Database recovers: next drift check observes the privilege is gone, audits REVERTED, and deletes the open intent.
+        _store.CompleteRevertIntentFailure = null;
+        await RunAfterIntervalAsync();
+
+        _store.RevertIntents.ShouldBeEmpty();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTED").ShouldBe(1);
+        _store.Audit.ShouldAllBe(a => !a.DetailsJson.Contains("intruders"));
+    }
+
     private sealed class LostLease : Autheris.Application.State.IDistributedLease
     {
         private readonly CancellationTokenSource _lost = new();
