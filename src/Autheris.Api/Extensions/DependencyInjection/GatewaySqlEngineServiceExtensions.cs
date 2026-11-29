@@ -76,6 +76,10 @@ public static class GatewaySqlEngineServiceExtensions
         services.AddSingleton<Autheris.Application.Sql.Paging.IWebSqlPageTokenCodec, Autheris.Application.Sql.Paging.WebSqlPageTokenCodec>();
         // Off by default (WebSql:ResultCacheMaxMegabytes = 0); without the epoch services the cache never serves a result.
         services.AddSingleton<Autheris.Application.Sql.ResultCache.IWebSqlResultCache, Autheris.Application.Sql.ResultCache.WebSqlResultCache>();
+        // Issue #1172: Governed WebSQL result materialization in DuckDB (reuses per-source ResultCacheTtlSeconds opt-in).
+        services.AddSingleton<Autheris.Application.Sql.Materialization.WebSqlMaterializationHandleCodec>();
+        services.AddSingleton<Autheris.Application.Sql.Materialization.WebSqlMaterializationStore>();
+        services.AddScoped<Autheris.Application.Sql.Materialization.IWebSqlMaterializationService, Autheris.Application.Sql.Materialization.WebSqlMaterializationService>();
         services.AddScoped<GovernedSqlRewriteDependencies>();
         services.AddScoped<GovernedSqlExecutionDependencies>();
         services.TryAddSingleton<Autheris.Application.Policy.WriteGrants.IWriteBudgetStore, Autheris.Infrastructure.RateLimiting.InMemoryWriteBudgetStore>();

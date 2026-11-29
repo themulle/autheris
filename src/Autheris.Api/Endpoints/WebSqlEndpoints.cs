@@ -33,7 +33,8 @@ public static partial class WebSqlEndpoints
         string? Next = null,
         string? ResultCache = null,
         JsonElement? View = null,
-        bool? DatasetFacts = null);
+        bool? DatasetFacts = null,
+        bool? Materialize = null);
 
     public static IEndpointRouteBuilder MapWebSqlEndpoints(this IEndpointRouteBuilder app, GatewayOptions? gatewayOptions = null)
     {
@@ -82,6 +83,19 @@ public static partial class WebSqlEndpoints
         webSql.MapDelete("/api/sql/statements/{statementId}", HandleWebSqlStatementCancelRequest)
            .WithName("CancelWebSqlStatement")
            .WithReadOnlyTokenAccess(HttpMethods.Delete, strictRawPath: true)
+           .RequireAuthorization()
+           .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
+
+        // Issue #1172: Governed WebSQL result materialization in DuckDB + status probe.
+        webSql.MapPost("/api/v1/sql/materializations", HandleWebSqlMaterializeRequest)
+           .WithName("MaterializeGovernedWebSqlV1")
+           .WithReadOnlyTokenAccess(HttpMethods.Post)
+           .WithRequestBodyLimit(2 * 1024 * 1024)
+           .RequireAuthorization()
+           .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
+
+        webSql.MapGet("/api/v1/sql/materializations/{handle}", HandleWebSqlMaterializationStatusRequest)
+           .WithName("GetWebSqlMaterializationStatusV1")
            .RequireAuthorization()
            .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
