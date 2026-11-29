@@ -204,12 +204,16 @@ public static partial class WebSqlEndpoints
 
             var tableRepo = httpContext.RequestServices?.GetService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>();
             var effectiveViewDataSource = dataSource ?? gatewayOptions.Value.WebSql?.DefaultDataSourceName;
+            bool viewPagingRequested = bodyDto?.Page != null || bodyDto?.Next != null;
             try
             {
                 viewPlan = await Autheris.Application.Sql.View.WebSqlViewComposer.PlanAsync(
                     sql,
                     viewElement,
                     (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(tableRepo, effectiveViewDataSource, parts, token),
+                    viewPagingRequested
+                        ? (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(tableRepo, effectiveViewDataSource, parts, token)
+                        : null,
                     ct).ConfigureAwait(false);
             }
             catch (Autheris.Application.Sql.View.WebSqlViewException ex)

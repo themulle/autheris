@@ -343,6 +343,17 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     {
         var ordinals = new int[keys.Length];
         Array.Fill(ordinals, -1);
+
+        // Issue #1294: unwrap 1-level structured-view wrapper (SELECT * FROM (<single-table-select>) AS v) to its inner projections.
+        if (body is QuerySpecification
+            {
+                Projections: [WildcardSelectItem { Qualifier: null }],
+                From: SubqueryTableSource { ColumnAliases: null, Subquery.Body: QuerySpecification innerBody }
+            })
+        {
+            body = innerBody;
+        }
+
         if (body is not QuerySpecification { From: NamedTableSource table } spec || IsCte(table.Name))
         {
             return ImmutableArray.Create(ordinals);

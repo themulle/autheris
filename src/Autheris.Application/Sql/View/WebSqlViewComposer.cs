@@ -65,14 +65,23 @@ public static partial class WebSqlViewComposer
         return ComposePlan(innerSql, outputs, view);
     }
 
+    public static Task<WebSqlViewPlan> PlanAsync(
+        string storedSql,
+        JsonElement view,
+        Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>?>>? resolveWildcardColumns,
+        CancellationToken cancellationToken = default) =>
+        PlanAsync(storedSql, view, resolveWildcardColumns, resolvePrimaryKeyColumns: null, cancellationToken);
+
     /// <summary>
-    /// Issue #1295: async overload that resolves <c>SELECT *</c> / <c>SELECT t.*</c> over a single governed base table through
-    /// the catalog when <paramref name="resolveWildcardColumns"/> is provided.
+    /// Issue #1295 / #1294: async overload that resolves <c>SELECT *</c> / <c>SELECT t.*</c> over a single governed base table through
+    /// the catalog when <paramref name="resolveWildcardColumns"/> is provided, and optionally appends declared primary key columns
+    /// as deterministic <c>ASC</c> tie-breakers for paged views when <paramref name="resolvePrimaryKeyColumns"/> is provided.
     /// </summary>
     public static async Task<WebSqlViewPlan> PlanAsync(
         string storedSql,
         JsonElement view,
         Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>?>>? resolveWildcardColumns,
+        Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>?>>? resolvePrimaryKeyColumns,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(storedSql);
@@ -89,11 +98,21 @@ public static partial class WebSqlViewComposer
             wildcardColumns = await resolveWildcardColumns(tableParts, cancellationToken).ConfigureAwait(false);
         }
 
+        IReadOnlyList<string>? tieBreakColumns = null;
+        if (resolvePrimaryKeyColumns is not null && TryGetSingleBaseTable(select, out var baseTableParts))
+        {
+            tieBreakColumns = await resolvePrimaryKeyColumns(baseTableParts, cancellationToken).ConfigureAwait(false);
+        }
+
         var outputs = ExtractValidatedOutputs(select, wildcardColumns is null ? null : _ => wildcardColumns);
-        return ComposePlan(innerSql, outputs, view);
+        return ComposePlan(innerSql, outputs, view, tieBreakColumns);
     }
 
-    private static WebSqlViewPlan ComposePlan(string innerSql, IReadOnlyList<OutputColumn> outputs, JsonElement view)
+    private static WebSqlViewPlan ComposePlan(
+        string innerSql,
+        IReadOnlyList<OutputColumn> outputs,
+        JsonElement view,
+        IReadOnlyList<string>? tieBreakColumns = null)
     {
         var parsed = ParseView(view);
 
@@ -107,6 +126,7 @@ public static partial class WebSqlViewComposer
         if (!isGroupedOrAggregated)
         {
             var orderBy = new StringBuilder();
+            var orderedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var order in parsed.OrderBy)
             {
                 if (orderBy.Length > 0)
@@ -115,6 +135,24 @@ public static partial class WebSqlViewComposer
                 }
 
                 orderBy.Append(target.Column(order.Column)).Append(order.Descending ? " DESC" : " ASC");
+                orderedNames.Add(order.Column);
+            }
+
+            // Issue #1294: when a paged view sorts by free columns over a single governed table with a declared primary key,
+            // append any projected PK columns not already in orderBy as ASC tie-breakers so keyset continuation applies beyond MaxOffset.
+            if (parsed.OrderBy.Count > 0 && tieBreakColumns is { Count: > 0 })
+            {
+                var outputSet = new HashSet<string>(outputs.Select(static o => o.Name), StringComparer.OrdinalIgnoreCase);
+                var missingPks = tieBreakColumns.Where(pk => !orderedNames.Contains(pk)).ToList();
+                if (missingPks.Count > 0
+                    && missingPks.All(outputSet.Contains)
+                    && parsed.OrderBy.Count + missingPks.Count <= MaxOrderByColumns)
+                {
+                    foreach (var pk in missingPks)
+                    {
+                        orderBy.Append(", ").Append(target.Column(pk)).Append(" ASC");
+                    }
+                }
             }
 
             var select = new StringBuilder("SELECT * ").Append(source);
@@ -214,6 +252,19 @@ public static partial class WebSqlViewComposer
         }
 
         return names;
+    }
+
+    private static bool TryGetSingleBaseTable(SelectStatement select, out IReadOnlyList<string> tableParts)
+    {
+        tableParts = Array.Empty<string>();
+        if (select.With is not null || select.Pagination is not null || select.OrderBy is not null
+            || select.Body is not QuerySpecification { Distinct: false, GroupBy: null, Having: null, From: NamedTableSource namedTable })
+        {
+            return false;
+        }
+
+        tableParts = namedTable.Name.Parts.Select(static p => p.Value).ToArray();
+        return true;
     }
 
     private static bool TryGetSingleWildcardBaseTable(SelectStatement select, out IReadOnlyList<string> tableParts)
