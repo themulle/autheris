@@ -12,7 +12,8 @@ using Autheris.Domain.Options;
 /// <summary>
 /// Startup validation of the Unity Catalog provisioning section of every Databricks data source. Fails closed: a dedicated
 /// OAuth M2M principal with a secret reference that differs from every query principal, one valid tenant, a non-empty list of
-/// allowed schemas inside the data source catalog and a bounded reconcile interval.
+/// allowed schemas inside the data source catalog and a bounded reconcile interval. <c>DriftMode = Revert</c> additionally needs
+/// schemas that no other provisioning-managed data source allows and no Databricks data source that queries with a personal access token.
 /// </summary>
 public static class DatabricksProvisioningOptionsValidator
 {
@@ -43,8 +44,47 @@ public static class DatabricksProvisioningOptionsValidator
             }
 
             Validate(name, connection.Databricks, provisioning, options.Databricks, queryPrincipals);
+            if (provisioning.DriftMode == DatabricksDriftMode.Revert)
+            {
+                ValidateRevert(name, provisioning, options);
+            }
         }
     }
+
+    /// <summary>
+    /// Reverting foreign privileges needs every principal that may legitimately hold a privilege on the managed tables to be known:
+    /// no other provisioning-managed data source may allow one of the schemas (its consents would account for privileges this source
+    /// cannot see), and no Databricks data source may run queries with a personal access token (that principal cannot be named).
+    /// </summary>
+    private static void ValidateRevert(string name, DatabricksProvisioningOptions provisioning, GatewayOptions options)
+    {
+        var schemas = UcSecurableNames.AllowedSchemaSet(provisioning.AllowedSchemas);
+        foreach (var (otherName, other) in options.DataSources.Connections)
+        {
+            if (other?.Databricks is not { } db || !DataSourceProvider.Is(other.Provider, DatabaseDialect.Databricks))
+            {
+                continue;
+            }
+
+            if (UsesPersonalAccessToken(db.Auth))
+            {
+                throw Fail(name, "Provisioning.DriftMode Revert is not accepted while a Databricks data source runs queries with a personal access token; that principal cannot be told apart from a foreign one.");
+            }
+
+            if (!string.Equals(otherName, name, StringComparison.OrdinalIgnoreCase) &&
+                db.Provisioning is { } otherProvisioning &&
+                UcSecurableNames.AllowedSchemaSet(otherProvisioning.AllowedSchemas).Overlaps(schemas))
+            {
+                throw Fail(name, "Provisioning.DriftMode Revert needs allowed schemas that no other provisioning-managed data source allows.");
+            }
+        }
+    }
+
+    private static bool UsesPersonalAccessToken(DatabricksAuthOptions? auth) =>
+        auth is not null &&
+        (auth.Mode == DatabricksAuthMode.Pat ||
+         !string.IsNullOrWhiteSpace(auth.PatRef) ||
+         auth.Tenants.Values.Any(t => !string.IsNullOrWhiteSpace(t?.PatRef)));
 
     private static void Validate(string name, DatabricksDataSourceOptions db, DatabricksProvisioningOptions provisioning, DatabricksOptions global, IReadOnlySet<string> queryPrincipals)
     {
@@ -53,9 +93,9 @@ public static class DatabricksProvisioningOptionsValidator
             throw Fail(name, "Provisioning.Mode must be Off, DryRun or Enforce.");
         }
 
-        if (provisioning.DriftMode != DatabricksDriftMode.Report)
+        if (!Enum.IsDefined(provisioning.DriftMode))
         {
-            throw Fail(name, "Provisioning.DriftMode must be Report; reverting foreign privileges is not available yet.");
+            throw Fail(name, "Provisioning.DriftMode must be Report or Revert.");
         }
 
         if (provisioning.ReconcileIntervalSeconds is < MinReconcileIntervalSeconds or > MaxReconcileIntervalSeconds)

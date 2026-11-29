@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - `describe_my_access` without a target, `GET /api/v1/me/limits` and a "Your limits" section of the MCP query guide return the effective query limits of the calling token (concurrency, rows, offset, list values, timeouts, GraphQL bounds), each with its source (installation, tier or scope). Only the caller's own values are exposed (#1274).
+- Unity Catalog provisioning accepts `Provisioning:DriftMode = Revert` (opt-in per Databricks data source, `Enforce` only): foreign privileges on managed tables are removed after a fenced `REVERTING` audit entry and audited as `REVERTED` only after a confirming read (`REVERT_FAILED` otherwise, retried at the next drift check). Schemas are still only reported. A table is only reported while a consent on it cannot be provisioned or planned, or an allow pattern consent matches it; nothing is reverted while the consent set changes. Startup rejects `Revert` when another provisioning-managed data source allows one of the schemas or any Databricks data source queries with a personal access token (#1244).
 - `Analytics:Aggregation:DefaultTimeZone` (default `UTC`, validated at startup) sets the zone of a time bucket whose `timeZone` is omitted or null; an explicit `timeZone` still wins. The typed aggregate schema default and the MCP query guide follow the configured value (#1190).
 
 ### Changed

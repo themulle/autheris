@@ -146,10 +146,76 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     }
 
     [Fact]
-    public void Revert_drift_mode_is_not_accepted_yet()
+    public void Revert_drift_mode_is_accepted()
     {
-        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(drift: DatabricksDriftMode.Revert))))
-            .Message.ShouldContain("Report");
+        Should.NotThrow(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(drift: DatabricksDriftMode.Revert))));
+    }
+
+    [Theory]
+    [InlineData(DatabricksDriftMode.Revert, DatabricksDriftMode.Report)]
+    [InlineData(DatabricksDriftMode.Report, DatabricksDriftMode.Revert)]
+    public void Revert_on_a_schema_another_provisioning_source_allows_is_rejected(DatabricksDriftMode first, DatabricksDriftMode second)
+    {
+        var options = WithOther(Options(Provisioning(drift: first)), "other", Source(Provisioning(
+            allowedSchemas: ["MAIN.Sales"], drift: second, auth: new DatabricksAuthOptions { ClientId = "prov-sp-2", ClientSecretRef = "kv://prov-2" })));
+
+        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(options)).Message.ShouldContain("Revert");
+    }
+
+    [Fact]
+    public void Report_on_a_schema_shared_by_two_provisioning_sources_passes()
+    {
+        var options = WithOther(Options(Provisioning()), "other", Source(Provisioning(
+            auth: new DatabricksAuthOptions { ClientId = "prov-sp-2", ClientSecretRef = "kv://prov-2" })));
+
+        Should.NotThrow(() => DatabricksProvisioningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Revert_with_disjoint_schemas_on_two_provisioning_sources_passes()
+    {
+        var options = WithOther(Options(Provisioning(drift: DatabricksDriftMode.Revert)), "other", Source(Provisioning(
+            allowedSchemas: ["main.finance"], drift: DatabricksDriftMode.Revert, auth: new DatabricksAuthOptions { ClientId = "prov-sp-2", ClientSecretRef = "kv://prov-2" })));
+
+        Should.NotThrow(() => DatabricksProvisioningOptionsValidator.Validate(options));
+    }
+
+    public static TheoryData<DatabricksAuthOptions> PatQueryAuth => new()
+    {
+        new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://pat" },
+        new DatabricksAuthOptions { ClientId = "q-sp", ClientSecretRef = "kv://q", PatRef = "kv://pat" },
+        new DatabricksAuthOptions
+        {
+            ClientId = "q-sp",
+            ClientSecretRef = "kv://q",
+            Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions> { ["acme"] = new() { PatRef = "kv://tenant-pat" } }
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(PatQueryAuth))]
+    public void Revert_while_a_databricks_source_queries_with_a_personal_access_token_is_rejected(DatabricksAuthOptions auth)
+    {
+        var options = WithOther(Options(Provisioning(drift: DatabricksDriftMode.Revert)), "pat-source", new DataSourceConnectionOptions
+        {
+            Provider = "databricks",
+            Databricks = new DatabricksDataSourceOptions { Host = DatabricksTestSupport.Host, WarehouseId = "wh-3", Auth = auth }
+        });
+
+        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(options)).Message.ShouldContain("personal access token");
+    }
+
+    [Theory]
+    [MemberData(nameof(PatQueryAuth))]
+    public void Report_while_a_databricks_source_queries_with_a_personal_access_token_passes(DatabricksAuthOptions auth)
+    {
+        var options = WithOther(Options(Provisioning()), "pat-source", new DataSourceConnectionOptions
+        {
+            Provider = "databricks",
+            Databricks = new DatabricksDataSourceOptions { Host = DatabricksTestSupport.Host, WarehouseId = "wh-3", Auth = auth }
+        });
+
+        Should.NotThrow(() => DatabricksProvisioningOptionsValidator.Validate(options));
     }
 
     [Fact]
@@ -203,6 +269,27 @@ public sealed class DatabricksProvisioningOptionsValidationTests
             ReconcileIntervalSeconds = interval,
             Auth = auth ?? new DatabricksAuthOptions { Mode = DatabricksAuthMode.OAuthM2M, ClientId = "prov-sp", ClientSecretRef = "kv://dbx-prov-secret" }
         };
+
+    private static DataSourceConnectionOptions Source(DatabricksProvisioningOptions provisioning) => new()
+    {
+        Provider = "databricks",
+        Databricks = new DatabricksDataSourceOptions
+        {
+            Host = DatabricksTestSupport.Host,
+            WarehouseId = "wh-2",
+            Catalog = "main",
+            Auth = new DatabricksAuthOptions { ClientId = "sp-2", ClientSecretRef = "kv://sp-2" },
+            Provisioning = provisioning
+        }
+    };
+
+    private static GatewayOptions WithOther(GatewayOptions options, string name, DataSourceConnectionOptions other) => new()
+    {
+        DataSources = new SqlDataSourceOptions
+        {
+            Connections = new Dictionary<string, DataSourceConnectionOptions>(options.DataSources.Connections, StringComparer.OrdinalIgnoreCase) { [name] = other }
+        }
+    };
 
     private static GatewayOptions Options(DatabricksProvisioningOptions? provisioning) => new()
     {

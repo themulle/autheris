@@ -41,8 +41,16 @@ internal sealed class FakeUcStore : IUcProvisioningStore
 
     public long LastToken { get; private set; }
 
+    /// <summary>When it returns true for a write's audit entries, the write fails as a stale lease holder's fenced write does.</summary>
+    public Func<IReadOnlyList<AuditLogEntry>, bool>? RejectFenced { get; set; }
+
     public Task SaveLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
     {
+        if (RejectFenced?.Invoke(audit) == true)
+        {
+            throw new Autheris.Application.State.FencingTokenRejectedException("uc-provisioning:" + dataSource, fencingToken);
+        }
+
         LastToken = fencingToken;
         foreach (var entry in entries)
         {
@@ -125,6 +133,9 @@ internal sealed class FakeUcClient : IUnityCatalogPermissionsClient
 
     public string? ResolveFailure { get; set; }
 
+    /// <summary>External ids whose SCIM lookup fails (only these; other lookups succeed).</summary>
+    public HashSet<string> FailResolveFor { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Renames a principal the way Unity Catalog does: its privileges move with it.</summary>
     public void Rename(string from, string to)
     {
@@ -195,6 +206,12 @@ internal sealed class FakeUcClient : IUnityCatalogPermissionsClient
         {
             throw new UcProvisioningException(failure);
         }
+
+        if (FailResolveFor.Contains(externalId))
+        {
+            throw new UcProvisioningException(UcErrorCodes.Unavailable);
+        }
+
         return Task.FromResult(Principals.TryGetValue(externalId, out var r) ? r : UcPrincipalResolution.NotFound);
     }
 
@@ -258,7 +275,8 @@ internal static class UcProvisioningScenario
     public const string OtherOid = "0f9d7c11-1b2a-4f9d-9a5e-8b0c4b5e6f0e";
 
     public static GatewayOptions Options(
-        DatabricksProvisioningMode mode = DatabricksProvisioningMode.Enforce, DatabricksDriftMode drift = DatabricksDriftMode.Report, string tenant = "acme") => new()
+        DatabricksProvisioningMode mode = DatabricksProvisioningMode.Enforce, DatabricksDriftMode drift = DatabricksDriftMode.Report, string tenant = "acme",
+        string? queryClientId = null) => new()
     {
         DataSources = new SqlDataSourceOptions
         {
@@ -272,6 +290,7 @@ internal static class UcProvisioningScenario
                         Host = DatabricksTestSupport.Host,
                         WarehouseId = "wh-1",
                         Catalog = "main",
+                        Auth = new DatabricksAuthOptions { ClientId = queryClientId, ClientSecretRef = queryClientId is null ? null : "kv://query" },
                         Provisioning = new DatabricksProvisioningOptions
                         {
                             Mode = mode,
@@ -312,9 +331,11 @@ internal static class UcProvisioningScenario
         string table = "orders",
         string grantee = GroupOid,
         ConsentEffect effect = ConsentEffect.Allow,
-        TimeSpan? validFor = null) => new()
+        TimeSpan? validFor = null,
+        IReadOnlyList<string>? columns = null) => new()
         {
             TableIdentifier = TableId(table),
+            TargetColumns = columns,
             DataSource = Source,
             Effect = effect,
             TenantId = Tenant,
