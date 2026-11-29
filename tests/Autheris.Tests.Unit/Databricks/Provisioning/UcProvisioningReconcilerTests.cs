@@ -16,6 +16,7 @@ using static Autheris.Tests.Unit.Databricks.Provisioning.UcProvisioningScenario;
 /// ledger before it is added; "provisioned" is reported only after a confirming read; planning failures change nothing.
 /// </summary>
 [Trait("Category", "Security")]
+[Collection(UcProvisioningScenario.ReconcilerCollection)]
 public sealed class UcProvisioningReconcilerTests
 {
     private const string Table = "main.sales.orders";

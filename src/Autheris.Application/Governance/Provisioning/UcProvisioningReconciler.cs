@@ -107,6 +107,7 @@ public sealed partial class UcProvisioningReconciler(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly UcProvisioningState _state = state ?? new UcProvisioningState();
     private long _fencingToken;
+    private Autheris.Application.State.IDistributedLease? _lease;
 
     /// <summary>The configured provisioning sections (name, Databricks options, provisioning options).</summary>
     public static IEnumerable<(string Name, DatabricksDataSourceOptions Databricks, DatabricksProvisioningOptions Provisioning)> ProvisionedSources(GatewayOptions gateway)
@@ -125,6 +126,7 @@ public sealed partial class UcProvisioningReconciler(
     {
         ArgumentNullException.ThrowIfNull(context);
         _fencingToken = context.FencingToken;
+        _lease = context.Lease;
         var sources = ProvisionedSources(options.CurrentValue).ToList();
         long overdue = 0;
         foreach (var (name, db, provisioning) in sources)
@@ -219,7 +221,7 @@ public sealed partial class UcProvisioningReconciler(
         // renewal or revocation committed meanwhile), revokes wait for the next cycle so a consent missed by a read is never revoked.
         var unwanted = ledger.Count(row => IsUnwanted(row, desired));
         var deferRevokes = provisioning.Mode != DatabricksProvisioningMode.Off && unwanted > 0 &&
-                           !await ConsentSetIsStableAsync(name, tenant, desired, now, ct).ConfigureAwait(false);
+                           !await ConsentSetIsStableAsync(name, tenant, desired, now, "revoke", ct).ConfigureAwait(false);
         long overdue;
         if (deferRevokes)
         {
@@ -247,7 +249,7 @@ public sealed partial class UcProvisioningReconciler(
         // Drift is read back only against a stable desired state; re-applied privileges report their own status.
         if (provisioning.Mode == DatabricksProvisioningMode.Enforce && !deferRevokes)
         {
-            var repaired = await CheckDriftAsync(name, tenant, desired, now, ct).ConfigureAwait(false);
+            var repaired = await CheckDriftAsync(name, db, tenant, desired, now, ct).ConfigureAwait(false);
             if (repaired.Count > 0)
             {
                 var merged = keys.ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -268,7 +270,7 @@ public sealed partial class UcProvisioningReconciler(
         return outcome.OverdueRevokes;
     }
 
-    private async Task<bool> ConsentSetIsStableAsync(string name, TenantId tenant, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> ConsentSetIsStableAsync(string name, TenantId tenant, UcDesiredState desired, DateTimeOffset now, string operation, CancellationToken ct)
     {
         var again = (await store.ListTableConsentsAsync(tenant, name, now, ct).ConfigureAwait(false))
             .Where(c => c.TenantId == tenant && c.IsActive(now))
@@ -277,7 +279,7 @@ public sealed partial class UcProvisioningReconciler(
         var stable = again.SetEquals(desired.Consents.Select(p => p.Consent.Id));
         if (!stable)
         {
-            UcProvisioningMetrics.Count("revoke", "deferred");
+            UcProvisioningMetrics.Count(operation, "deferred");
         }
 
         return stable;

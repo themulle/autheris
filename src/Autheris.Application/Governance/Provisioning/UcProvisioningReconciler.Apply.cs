@@ -73,7 +73,10 @@ public sealed partial class UcProvisioningReconciler
                 current[row] = await CurrentNameAsync(dataSource, row, names, ct).ConfigureAwait(false);
             }
 
-            var (gone, errors, after) = await RemoveAsync(dataSource, securable.Key.SecurableType, securable.Key.FullName, due, current, ct).ConfigureAwait(false);
+            var changes = due.GroupBy(row => current[row], StringComparer.Ordinal)
+                .Select(g => new UcPermissionChange(g.Key, [], g.Select(row => row.Privilege).Distinct(StringComparer.Ordinal).ToList()))
+                .ToList();
+            var (gone, errors, after) = await RemoveAsync(dataSource, securable.Key.SecurableType, securable.Key.FullName, changes, ct).ConfigureAwait(false);
             var removed = new List<UcLedgerEntry>();
             var pending = new List<UcLedgerEntry>();
             var audit = new List<AuditLogEntry>();
@@ -124,11 +127,8 @@ public sealed partial class UcProvisioningReconciler
     /// Returns whether the securable is gone, the error code per principal and the confirming read (null when it failed).
     /// </summary>
     private async Task<(bool Gone, Dictionary<string, string> Errors, IReadOnlyList<UcPrivilegeAssignment>? After)> RemoveAsync(
-        string dataSource, UcSecurableType type, string fullName, IReadOnlyList<UcLedgerEntry> due, IReadOnlyDictionary<UcLedgerEntry, string> current, CancellationToken ct)
+        string dataSource, UcSecurableType type, string fullName, IReadOnlyList<UcPermissionChange> changes, CancellationToken ct)
     {
-        var changes = due.GroupBy(row => current[row], StringComparer.Ordinal)
-            .Select(g => new UcPermissionChange(g.Key, [], g.Select(row => row.Privilege).Distinct(StringComparer.Ordinal).ToList()))
-            .ToList();
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {

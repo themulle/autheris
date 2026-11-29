@@ -12,7 +12,8 @@ using Autheris.Domain.Options;
 /// <summary>
 /// Startup validation of the Unity Catalog provisioning section of every Databricks data source. Fails closed: a dedicated
 /// OAuth M2M principal with a secret reference that differs from every query principal, one valid tenant, a non-empty list of
-/// allowed schemas inside the data source catalog and a bounded reconcile interval.
+/// allowed schemas inside the data source catalog and a bounded reconcile interval. <c>DriftMode = Revert</c> additionally needs
+/// <c>Mode = Enforce</c> and the preconditions of <see cref="UcRevertPreconditions"/>.
 /// </summary>
 public static class DatabricksProvisioningOptionsValidator
 {
@@ -43,6 +44,10 @@ public static class DatabricksProvisioningOptionsValidator
             }
 
             Validate(name, connection.Databricks, provisioning, options.Databricks, queryPrincipals);
+            if (provisioning.DriftMode == DatabricksDriftMode.Revert && UcRevertPreconditions.Violation(options, name) is { } violation)
+            {
+                throw Fail(name, violation);
+            }
         }
     }
 
@@ -53,9 +58,14 @@ public static class DatabricksProvisioningOptionsValidator
             throw Fail(name, "Provisioning.Mode must be Off, DryRun or Enforce.");
         }
 
-        if (provisioning.DriftMode != DatabricksDriftMode.Report)
+        if (!Enum.IsDefined(provisioning.DriftMode))
         {
-            throw Fail(name, "Provisioning.DriftMode must be Report; reverting foreign privileges is not available yet.");
+            throw Fail(name, "Provisioning.DriftMode must be Report or Revert.");
+        }
+
+        if (provisioning.DriftMode == DatabricksDriftMode.Revert && provisioning.Mode != DatabricksProvisioningMode.Enforce)
+        {
+            throw Fail(name, "Provisioning.DriftMode Revert needs Provisioning.Mode Enforce; drift is only read back while enforcing.");
         }
 
         if (provisioning.ReconcileIntervalSeconds is < MinReconcileIntervalSeconds or > MaxReconcileIntervalSeconds)
