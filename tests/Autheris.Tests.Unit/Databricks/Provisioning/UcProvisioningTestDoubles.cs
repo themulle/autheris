@@ -16,6 +16,8 @@ internal sealed class FakeUcStore : IUcProvisioningStore
     public List<AuditLogEntry> Audit { get; } = [];
     public List<string> Writes { get; } = [];
     public List<string> FenceClaims { get; } = [];
+    public List<UcRevertIntent> RevertIntents { get; } = [];
+    public Exception? CompleteRevertIntentFailure { get; set; }
 
     /// <summary>Runs before every consent read (to simulate a change that commits between two reads of one cycle).</summary>
     public Action<int>? BeforeList { get; set; }
@@ -74,6 +76,46 @@ internal sealed class FakeUcStore : IUcProvisioningStore
     {
         EnforceFence(dataSource, fencingToken);
         FenceClaims.Add(dataSource + ":" + fencingToken);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<UcRevertIntent>> ListRevertIntentsAsync(string dataSource, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<UcRevertIntent>>(RevertIntents
+            .Where(i => string.Equals(i.DataSource, dataSource, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(i => i.CreatedAt)
+            .ThenBy(i => i.Id)
+            .ToList());
+
+    public Task SaveRevertIntentAsync(
+        string dataSource, long fencingToken, UcRevertIntent intent, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
+    {
+        if (RejectFenced?.Invoke(audit) == true)
+        {
+            throw new Autheris.Application.State.FencingTokenRejectedException("uc-provisioning:" + dataSource, fencingToken);
+        }
+
+        EnforceFence(dataSource, fencingToken);
+        RevertIntents.Add(intent);
+        Audit.AddRange(audit);
+        return Task.CompletedTask;
+    }
+
+    public Task CompleteRevertIntentAsync(
+        string dataSource, long fencingToken, Guid intentId, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
+    {
+        if (CompleteRevertIntentFailure is { } failure)
+        {
+            return Task.FromException(failure);
+        }
+
+        if (RejectFenced?.Invoke(audit) == true)
+        {
+            throw new Autheris.Application.State.FencingTokenRejectedException("uc-provisioning:" + dataSource, fencingToken);
+        }
+
+        EnforceFence(dataSource, fencingToken);
+        RevertIntents.RemoveAll(i => i.Id == intentId && string.Equals(i.DataSource, dataSource, StringComparison.OrdinalIgnoreCase));
+        Audit.AddRange(audit);
         return Task.CompletedTask;
     }
 

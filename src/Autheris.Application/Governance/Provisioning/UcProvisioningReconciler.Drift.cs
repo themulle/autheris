@@ -89,6 +89,7 @@ public sealed partial class UcProvisioningReconciler
         }
 
         _state.LastDriftCheck[dataSource] = now;
+        await CompleteOpenRevertIntentsAsync(dataSource, ct).ConfigureAwait(false);
         var revert = new UcRevertCheck(db.Provisioning?.DriftMode == DatabricksDriftMode.Revert);
         var ledger = await store.ListLedgerAsync(dataSource, ct).ConfigureAwait(false);
         var accounted = await AccountedPrincipalsAsync(desired, ct).ConfigureAwait(false);
@@ -124,6 +125,56 @@ public sealed partial class UcProvisioningReconciler
         }
 
         return repaired;
+    }
+
+    /// <summary>
+    /// Issue #1321: completes any open <c>REVERTING</c> intents left behind by a process exit or a failed outcome write by
+    /// observing the table's current Unity Catalog grants and auditing the observed outcome (<c>REVERTED</c>, <c>REVERT_UNKNOWN</c>
+    /// with <c>NOT_REMOVED</c>, or <c>SECURABLE_GONE</c>) in the same fenced transaction that deletes the intent.
+    /// Foreign principals appear in the audit only as opaque per-process ids.
+    /// </summary>
+    private async Task CompleteOpenRevertIntentsAsync(string dataSource, CancellationToken ct)
+    {
+        var openIntents = await store.ListRevertIntentsAsync(dataSource, ct).ConfigureAwait(false);
+        foreach (var intent in openIntents)
+        {
+            var gone = false;
+            IReadOnlyList<UcPrivilegeAssignment> actual = [];
+            try
+            {
+                actual = await client.GetPermissionsAsync(dataSource, UcSecurableType.Table, intent.FullName, ct).ConfigureAwait(false);
+            }
+            catch (UcProvisioningException ex) when (ex.Code == UcErrorCodes.NotFound)
+            {
+                gone = true;
+            }
+            catch (UcProvisioningException ex)
+            {
+                UcProvisioningMetrics.Count("drift", "failed");
+                logger.LogWarning("Completing an open drift-revert intent on {DataSource} failed ({Code}).", dataSource, ex.Code);
+                continue;
+            }
+
+            var audit = new List<AuditLogEntry>(intent.Pairs.Count);
+            foreach (var pair in intent.Pairs)
+            {
+                var key = ForeignKey(UcSecurableType.Table, intent.FullName, pair.Principal, pair.Privilege);
+                if (gone)
+                {
+                    audit.Add(Audit(intent.Tenant, AuditEventTypes.GrantProvisioningDrift, "SECURABLE_GONE", dataSource, key, []));
+                }
+                else if (!Holds(actual, pair.Principal, pair.Privilege))
+                {
+                    audit.Add(Audit(intent.Tenant, AuditEventTypes.GrantProvisioningDrift, "REVERTED", dataSource, key, []));
+                }
+                else
+                {
+                    audit.Add(Audit(intent.Tenant, AuditEventTypes.GrantProvisioningFailed, "REVERT_UNKNOWN", dataSource, key, [], "NOT_REMOVED"));
+                }
+            }
+
+            await store.CompleteRevertIntentAsync(dataSource, _fencingToken, intent.Id, audit, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The state of reverting within one drift check: the guard is built once, before the first removal.</summary>
@@ -316,7 +367,15 @@ public sealed partial class UcProvisioningReconciler
         string dataSource, TenantId tenant, string fullName, IReadOnlyList<(string Principal, string Privilege)> foreign, DateTimeOffset now, CancellationToken ct)
     {
         var intent = foreign.Select(f => Audit(tenant, AuditEventTypes.GrantProvisioningDrift, "REVERTING", dataSource, ForeignKey(UcSecurableType.Table, fullName, f.Principal, f.Privilege), [])).ToList();
-        await store.SaveLedgerAsync(dataSource, _fencingToken, [], intent, ct).ConfigureAwait(false);
+        var revertIntent = new UcRevertIntent(
+            Guid.NewGuid(),
+            dataSource,
+            tenant,
+            fullName,
+            foreign.Select(static f => new UcRevertPair(f.Principal, f.Privilege)).ToList(),
+            _fencingToken,
+            now);
+        await store.SaveRevertIntentAsync(dataSource, _fencingToken, revertIntent, intent, ct).ConfigureAwait(false);
 
         var changes = foreign.GroupBy(f => f.Principal, StringComparer.Ordinal)
             .Select(g => new UcPermissionChange(g.Key, [], g.Select(f => f.Privilege).Distinct(StringComparer.Ordinal).ToList()))
@@ -332,7 +391,7 @@ public sealed partial class UcProvisioningReconciler
         {
             // The update may or may not have been applied: the announcement gets an outcome before the cancellation propagates.
             var unknown = foreign.Select(f => Audit(tenant, AuditEventTypes.GrantProvisioningFailed, "REVERT_UNKNOWN", dataSource, ForeignKey(UcSecurableType.Table, fullName, f.Principal, f.Privilege), [], "CANCELLED")).ToList();
-            await store.SaveLedgerAsync(dataSource, _fencingToken, [], unknown, CancellationToken.None).ConfigureAwait(false);
+            await store.CompleteRevertIntentAsync(dataSource, _fencingToken, revertIntent.Id, unknown, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 
@@ -363,8 +422,8 @@ public sealed partial class UcProvisioningReconciler
         UcProvisioningMetrics.Count("revert", "ok", reverted.Count);
         UcProvisioningMetrics.Count("revert", "failed", foreign.Count - reverted.Count);
 
-        // The changes are made: their outcome is written even when the cycle is being cancelled.
-        await store.SaveLedgerAsync(dataSource, _fencingToken, [], audit, CancellationToken.None).ConfigureAwait(false);
+        // The changes are made: their outcome is written and the open intent deleted even when the cycle is being cancelled.
+        await store.CompleteRevertIntentAsync(dataSource, _fencingToken, revertIntent.Id, audit, CancellationToken.None).ConfigureAwait(false);
 
         // A reverted finding is gone: if it comes back it is a new finding and is reported again.
         if (reverted.Count > 0 && _state.ReportedForeign.TryGetValue(ForeignSlot(dataSource, UcSecurableType.Table, fullName), out var reported))

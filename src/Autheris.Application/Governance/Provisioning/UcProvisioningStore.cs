@@ -81,6 +81,22 @@ public sealed record UcGrantFeedback(
 /// <summary>A feedback transition announced to consumers as a consent event: provisioned, or provisioning failed.</summary>
 public sealed record UcFeedbackEvent(Guid ConsentId, TableIdentifier Table, bool Provisioned, DateTimeOffset OccurredAt);
 
+/// <summary>A single (principal, privilege) pair scheduled for drift removal on a Unity Catalog table.</summary>
+public readonly record struct UcRevertPair(string Principal, string Privilege);
+
+/// <summary>
+/// Issue #1321: an open drift-revert intent persisted before updating Unity Catalog and deleted in the same transaction
+/// as its outcome audit entry. Principal names live in the intent row only until completion and never appear in audit logs.
+/// </summary>
+public sealed record UcRevertIntent(
+    Guid Id,
+    string DataSource,
+    TenantId Tenant,
+    string FullName,
+    IReadOnlyList<UcRevertPair> Pairs,
+    long FencingToken,
+    DateTimeOffset CreatedAt);
+
 /// <summary>Wire names of the provisioning enums as stored in the governance database.</summary>
 public static class UcProvisioningStoreNames
 {
@@ -202,6 +218,21 @@ public interface IUcProvisioningStore
     Task SaveFeedbackAsync(
         TenantId tenant, string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
         IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct);
+
+    /// <summary>Issue #1321: lists all open drift-revert intents of <paramref name="dataSource"/> in creation order.</summary>
+    Task<IReadOnlyList<UcRevertIntent>> ListRevertIntentsAsync(string dataSource, CancellationToken ct);
+
+    /// <summary>
+    /// Issue #1321: persists an open drift-revert intent together with its <c>REVERTING</c> audit entries in one fenced transaction.
+    /// </summary>
+    Task SaveRevertIntentAsync(
+        string dataSource, long fencingToken, UcRevertIntent intent, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct);
+
+    /// <summary>
+    /// Issue #1321: deletes an open drift-revert intent together with its outcome audit entries in one fenced transaction.
+    /// </summary>
+    Task CompleteRevertIntentAsync(
+        string dataSource, long fencingToken, Guid intentId, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct);
 }
 
 /// <summary>
@@ -249,6 +280,17 @@ public sealed class UnavailableUcProvisioningStore : IUcProvisioningStore
     public Task SaveFeedbackAsync(
         TenantId tenant, string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
         IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct) =>
+        throw Unavailable();
+
+    public Task<IReadOnlyList<UcRevertIntent>> ListRevertIntentsAsync(string dataSource, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<UcRevertIntent>>([]);
+
+    public Task SaveRevertIntentAsync(
+        string dataSource, long fencingToken, UcRevertIntent intent, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) =>
+        throw Unavailable();
+
+    public Task CompleteRevertIntentAsync(
+        string dataSource, long fencingToken, Guid intentId, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) =>
         throw Unavailable();
 
     private static InvalidOperationException Unavailable() =>

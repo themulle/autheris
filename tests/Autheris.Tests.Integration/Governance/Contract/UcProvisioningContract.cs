@@ -476,6 +476,48 @@ public abstract class UcProvisioningContract : GovernanceContractBase
 
         (await Repo.ListLedgerAsync(source, CancellationToken.None)).ShouldBeEmpty();
     }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Revert_intents_persist_and_complete_atomically_with_fencing_and_audit()
+    {
+        if (!Store.IsAvailable) return;
+
+        var source = NewSource();
+        var intent = new UcRevertIntent(
+            Guid.NewGuid(),
+            source,
+            Store.TenantA,
+            "main.sales.orders",
+            [new UcRevertPair("intruders", "MODIFY"), new UcRevertPair("visitors", "SELECT")],
+            10,
+            Now);
+        var revertingAudit = Audit(Store.TenantA, source + ":main.sales.orders");
+
+        await Repo.SaveRevertIntentAsync(source, 10, intent, [revertingAudit], CancellationToken.None);
+
+        var open = await Repo.ListRevertIntentsAsync(source, CancellationToken.None);
+        open.Count.ShouldBe(1);
+        open[0].Id.ShouldBe(intent.Id);
+        open[0].Tenant.ShouldBe(Store.TenantA);
+        open[0].FullName.ShouldBe("main.sales.orders");
+        open[0].FencingToken.ShouldBe(10);
+        open[0].Pairs.ShouldBe(intent.Pairs);
+
+        // Stale token cannot save or complete an intent.
+        await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
+            Repo.CompleteRevertIntentAsync(source, 9, intent.Id, [Audit(Store.TenantA, source + ":main.sales.orders")], CancellationToken.None));
+        (await Repo.ListRevertIntentsAsync(source, CancellationToken.None)).Count.ShouldBe(1);
+
+        // Valid token deletes the intent and writes the outcome audit in one transaction.
+        var outcomeAudit = Audit(Store.TenantA, source + ":main.sales.orders");
+        await Repo.CompleteRevertIntentAsync(source, 11, intent.Id, [outcomeAudit], CancellationToken.None);
+        (await Repo.ListRevertIntentsAsync(source, CancellationToken.None)).ShouldBeEmpty();
+
+        var traces = (await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 500, tenantId: Store.TenantA)).Select(a => a.TraceId).ToHashSet();
+        traces.ShouldContain(revertingAudit.TraceId);
+        traces.ShouldContain(outcomeAudit.TraceId);
+    }
 }
 
 [Collection(GovernancePostgresCollection.Name)]

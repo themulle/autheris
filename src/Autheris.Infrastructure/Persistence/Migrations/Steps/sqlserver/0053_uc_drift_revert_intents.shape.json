@@ -1,0 +1,6 @@
+{
+  "ops": [
+    {"op": "addTable", "table": "UC_DRIFT_REVERT_INTENTS", "newTable": {"name": "UC_DRIFT_REVERT_INTENTS", "columns": [{"name": "id", "type": "NVARCHAR", "family": "string", "nullable": false}, {"name": "data_source", "type": "NVARCHAR", "family": "string", "nullable": false}, {"name": "tenant_id", "type": "NVARCHAR", "family": "string", "nullable": false}, {"name": "full_name", "type": "NVARCHAR", "family": "string", "nullable": false}, {"name": "pairs_json", "type": "NVARCHAR", "family": "string", "nullable": false}, {"name": "fencing_token", "type": "BIGINT", "family": "integer", "nullable": false}, {"name": "created_at", "type": "DATETIMEOFFSET", "family": "datetime", "nullable": false}], "primaryKey": ["id"], "indexes": []}},
+    {"op": "addIndex", "table": "UC_DRIFT_REVERT_INTENTS", "name": "IX_UC_DRIFT_REVERT_INTENTS_SOURCE", "unique": false, "columns": ["data_source", "created_at"]}
+  ]
+}

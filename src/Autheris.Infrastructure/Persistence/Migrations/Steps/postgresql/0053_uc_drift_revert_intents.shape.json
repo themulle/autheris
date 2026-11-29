@@ -1,0 +1,6 @@
+{
+  "ops": [
+    {"op": "addTable", "table": "uc_drift_revert_intents", "newTable": {"name": "uc_drift_revert_intents", "columns": [{"name": "id", "type": "CHARACTER VARYING(36)", "family": "string", "nullable": false}, {"name": "data_source", "type": "CHARACTER VARYING(128)", "family": "string", "nullable": false}, {"name": "tenant_id", "type": "CHARACTER VARYING(128)", "family": "string", "nullable": false}, {"name": "full_name", "type": "CHARACTER VARYING(400)", "family": "string", "nullable": false}, {"name": "pairs_json", "type": "TEXT", "family": "string", "nullable": false}, {"name": "fencing_token", "type": "BIGINT", "family": "integer", "nullable": false}, {"name": "created_at", "type": "TIMESTAMP WITH TIME ZONE", "family": "datetime", "nullable": false}], "primaryKey": ["id"], "indexes": []}},
+    {"op": "addIndex", "table": "uc_drift_revert_intents", "name": "ix_uc_drift_revert_intents_source", "unique": false, "columns": ["data_source", "created_at"]}
+  ]
+}
