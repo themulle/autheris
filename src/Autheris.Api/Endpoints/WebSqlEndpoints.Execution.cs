@@ -242,6 +242,28 @@ public static partial class WebSqlEndpoints
         bool formatArrays = httpContext.Request.Query.TryGetValue("format", out var formatVal) &&
                             string.Equals(formatVal.ToString(), "arrays", StringComparison.OrdinalIgnoreCase);
 
+        // Issue #1172: Materialize request ("materialize": true) or follow-up query referencing materialized."<handle>".
+        var materializationService = httpContext.RequestServices?.GetService<Autheris.Application.Sql.Materialization.IWebSqlMaterializationService>();
+        if (bodyDto?.Materialize == true)
+        {
+            await ExecuteMaterializeCoreAsync(httpContext, materializationService, sql, parameters, dataSource, transport, user, tenantId, logger, ct).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            if (Autheris.Application.Sql.Materialization.WebSqlMaterializationSqlRewriter.TryExtractMaterializationReference(sql, out var matHandle, out var matRewrittenSql))
+            {
+                await ExecuteMaterializedFollowUpAsync(httpContext, materializationService, matRewrittenSql, matHandle, bodyDto?.Page?.Size, formatArrays, user, tenantId, logger, ct).ConfigureAwait(false);
+                return;
+            }
+        }
+        catch (WebSqlPolicyException ex)
+        {
+            await WriteWebSqlErrorAsync(httpContext, ex, logger, ct).ConfigureAwait(false);
+            return;
+        }
+
         TimeSpan? waitTimeout = null;
         if (httpContext.Request.Query.TryGetValue("wait_timeout", out var queryVal) && !string.IsNullOrWhiteSpace(queryVal))
         {

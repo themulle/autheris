@@ -315,6 +315,17 @@ A client that keeps the statement fixed (an app version, a saved report) can sen
 - A view on a statement that reads more than one data source (cross-source) is refused.
 - MCP: `query_sql` takes the same `view` object as an optional argument, and returns `totalCount` when asked.
 
+### 4.5.10 Result Materialization in DuckDB (`POST /api/v1/sql/materializations`)
+
+For interactive filter/sort/group/page follow-up queries (for example AG-Grid server-side row models) over slow sources such as Databricks, a governed WebSQL statement can be materialized once into a node-local, identity- and tenant-isolated in-memory DuckDB copy:
+
+- **Opt-in & budgets**: Reuses per-source `DataSources:Connections:<name>:ResultCacheTtlSeconds > 0` (ceiling 1 h, `AutherisEnforced` only; delegated sources and per-user credential sources are refused) and `Gateway:WebSql:ResultCacheMaxMegabytes > 0`. Per-copy caps follow `CrossSource:MaxStagedRowsPerTable` (default 50,000 rows) and `CrossSource:MaxStagedBytesPerTable` (default 32 MiB); per-user and global memory caps use LRU eviction.
+- **Materialize**: `POST /api/v1/sql/materializations` (or `POST /api/v1/sql` with `"materialize": true`) executes the governed statement once (applying RLS, column masking and denied-column checks), captures authoritative governance and table epochs, and returns `{ handle, expiresAt, rowCount, truncated, nodeId, columns }` with `Cache-Control: no-store`. Lifetimes enforce both an idle TTL (15 min) and the absolute TTL ceiling (up to 1 h).
+- **Follow-up queries**: Reference the opaque signed handle in `POST /api/v1/sql` via `SELECT ... FROM materialized."<handle>" WHERE ... ORDER BY ... LIMIT ...`. Follow-up statements are read-only `SELECT` queries executed in a sandboxed DuckDB session (`enable_external_access=false`, `SqlFunctionAllowlists.DuckDb`, no DML/DDL) and audited with `served_from=materialization`, `materialization_id`, and `source_statement_digest`.
+- **Status probe**: `GET /api/v1/sql/materializations/{handle}` validates caller binding, TTL, and live governance epochs without returning row data (`200` with `{ expiresAt, rowCount, truncated, nodeId }`, or `410`).
+- **Missing or invalid handles (`410 MATERIALIZATION_EXPIRED`)**: Any expired, evicted, governance-invalidated, unknown, tampered, or foreign handle returns `410 Gone` with `{ status: 410, code: "MATERIALIZATION_EXPIRED", reason: "ttl | evicted | governance_changed | unavailable", title: "..." }` and `Cache-Control: no-store` (audited). Foreign, tampered, or unknown handles always receive the same `reason: "unavailable"` response so handle existence cannot be probed across identities or tenants.
+- **Client pattern**: On `410 MATERIALIZATION_EXPIRED`, re-materialize the source query **once** and retry the follow-up query **once**; never loop.
+
 ---
 
 ## 5. Configuration Example
