@@ -15,6 +15,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
     public Dictionary<(TenantId Tenant, Guid Consent), UcGrantFeedback> Feedback { get; } = [];
     public List<AuditLogEntry> Audit { get; } = [];
     public List<string> Writes { get; } = [];
+    public List<string> FenceClaims { get; } = [];
 
     /// <summary>Runs before every consent read (to simulate a change that commits between two reads of one cycle).</summary>
     public Action<int>? BeforeList { get; set; }
@@ -53,9 +54,28 @@ internal sealed class FakeUcStore : IUcProvisioningStore
         Task.FromResult<IReadOnlyList<string>>(Ledger.Keys.Select(k => k.Source).Distinct().ToList());
 
     public long LastToken { get; private set; }
+    private readonly Dictionary<string, long> _fences = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>When it returns true for a write's audit entries, the write fails as a stale lease holder's fenced write does.</summary>
     public Func<IReadOnlyList<AuditLogEntry>, bool>? RejectFenced { get; set; }
+
+    private void EnforceFence(string dataSource, long fencingToken)
+    {
+        if (_fences.TryGetValue(dataSource, out var highest) && fencingToken < highest)
+        {
+            throw new Autheris.Application.State.FencingTokenRejectedException("uc-provisioning:" + dataSource, fencingToken);
+        }
+
+        _fences[dataSource] = fencingToken;
+        LastToken = fencingToken;
+    }
+
+    public Task ClaimFenceAsync(string dataSource, long fencingToken, CancellationToken ct)
+    {
+        EnforceFence(dataSource, fencingToken);
+        FenceClaims.Add(dataSource + ":" + fencingToken);
+        return Task.CompletedTask;
+    }
 
     public Task SaveLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
     {
@@ -64,7 +84,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
             throw new Autheris.Application.State.FencingTokenRejectedException("uc-provisioning:" + dataSource, fencingToken);
         }
 
-        LastToken = fencingToken;
+        EnforceFence(dataSource, fencingToken);
         foreach (var entry in entries)
         {
             Ledger[(entry.DataSource, entry.Key)] = Ledger.TryGetValue((entry.DataSource, entry.Key), out var old) ? entry with { Id = old.Id } : entry;
@@ -77,7 +97,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
 
     public Task DeleteLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
     {
-        LastToken = fencingToken;
+        EnforceFence(dataSource, fencingToken);
         foreach (var entry in entries)
         {
             Ledger.Remove((entry.DataSource, entry.Key));
@@ -115,7 +135,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
         }
 
         Events.AddRange(events);
-        LastToken = fencingToken;
+        EnforceFence(dataSource, fencingToken);
         foreach (var row in rows)
         {
             Feedback[(tenant, row.ConsentId)] = row;

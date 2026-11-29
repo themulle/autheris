@@ -150,6 +150,19 @@ public sealed partial class UcProvisioningReconciler(
         UcProvisioningMetrics.SetOverdueRevokes(overdue);
     }
 
+    private async Task ClaimFenceOrFailAsync(string dataSource, CancellationToken ct)
+    {
+        try
+        {
+            await store.ClaimFenceAsync(dataSource, _fencingToken, ct).ConfigureAwait(false);
+        }
+        catch (FencingTokenRejectedException)
+        {
+            UcProvisioningMetrics.Count("fence_claim", "rejected");
+            throw;
+        }
+    }
+
     /// <summary>The overdue revokes of a source whose cycle failed, so the gauge never drops them.</summary>
     private async Task<long> CountOverdueAsync(string name, CancellationToken ct)
     {
@@ -208,6 +221,10 @@ public sealed partial class UcProvisioningReconciler(
 
     private async Task<long> ReconcileSourceAsync(string name, DatabricksDataSourceOptions db, DatabricksProvisioningOptions provisioning, CancellationToken ct)
     {
+        // Issue #1322: record this holder's fencing token in the store before reading or acting on the source,
+        // so any stale holder's later writes are rejected even when this cycle has nothing else to write.
+        await ClaimFenceOrFailAsync(name, ct).ConfigureAwait(false);
+
         var now = _time.GetUtcNow();
         var tenant = UcProvisioningPlanner.ProvisioningTenant(provisioning)
             ?? throw new UcProvisioningException(UcErrorCodes.Configuration);
