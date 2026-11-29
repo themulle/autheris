@@ -80,6 +80,7 @@ public static partial class ConsentApiEndpoints
         bool? includeInactive = null,
         bool? clamped = null,
         string? kind = null,
+        bool? includeGroups = null,
         [FromServices] IOptionsMonitor<GatewayOptions>? gatewayOptions = null,
         [FromServices] Autheris.Application.Governance.Provisioning.IUcProvisioningStore? provisioningStore = null,
         CancellationToken ct = default)
@@ -118,6 +119,7 @@ public static partial class ConsentApiEndpoints
 
         var (tenantId, userSid, _, isServicePrincipal, _, isPrivReader) = ResolveCaller(context);
         var effectiveGrantee = string.IsNullOrWhiteSpace(grantee) ? null : grantee;
+        IReadOnlyList<string>? effectiveGrantees = null;
         if (!isServicePrincipal && !isPrivReader)
         {
             if (!userSid.HasValue)
@@ -125,7 +127,34 @@ public static partial class ConsentApiEndpoints
                 return Results.Ok(new { items = Array.Empty<ConsentGrantDto>(), nextCursor = (string?)null, totalCount = 0 });
             }
 
-            effectiveGrantee = userSid.Value.Value;
+            if (includeGroups == true)
+            {
+                // Issue #1325: only the caller's own SID and identity-pipeline-resolved group SIDs, never a group SID from the query string.
+                var groupSids = context.User.GetGroupSids();
+                var list = new List<string>(1 + Math.Min(groupSids.Count, ConsentPageQuery.MaxGranteeFilterCount - 1))
+                {
+                    userSid.Value.Value
+                };
+                foreach (var groupSid in groupSids)
+                {
+                    if (list.Count >= ConsentPageQuery.MaxGranteeFilterCount)
+                    {
+                        break;
+                    }
+
+                    if (!string.Equals(groupSid.Value, userSid.Value.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        list.Add(groupSid.Value);
+                    }
+                }
+
+                effectiveGrantee = null;
+                effectiveGrantees = list;
+            }
+            else
+            {
+                effectiveGrantee = userSid.Value.Value;
+            }
         }
 
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
@@ -139,7 +168,8 @@ public static partial class ConsentApiEndpoints
                 includeInactive == true,
                 after,
                 pageSize ?? ConsentPageQuery.DefaultPageSize,
-                GrantKind: kindFilter),
+                GrantKind: kindFilter,
+                Grantees: effectiveGrantees),
             clamped == true,
             now,
             ct).ConfigureAwait(false);
@@ -195,8 +225,9 @@ public static partial class ConsentApiEndpoints
         }
 
         var (tenantId, userSid, _, isServicePrincipal, isClusterAdmin, isPrivReader) = ResolveCaller(context);
+        var callerGroupSids = context.User.GetGroupSids();
         var consent = await consentRepo.GetConsentByIdAsync(id, ct).ConfigureAwait(false);
-        if (consent is null || !CanReadGrant(consent, tenantId, userSid, isServicePrincipal, isClusterAdmin, isPrivReader))
+        if (consent is null || !CanReadGrant(consent, tenantId, userSid, isServicePrincipal, isClusterAdmin, isPrivReader, callerGroupSids))
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Consent grant '{id}' was not found.", context);
         }

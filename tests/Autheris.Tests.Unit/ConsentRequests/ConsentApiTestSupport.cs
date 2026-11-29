@@ -167,7 +167,8 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         string tenantId,
         string subjectOrClient,
         string[]? roles = null,
-        string[]? scopes = null)
+        string[]? scopes = null,
+        string[]? groupSids = null)
     {
         var claims = new List<Claim> { new("tenant_id", tenantId) };
         if (mode == "app")
@@ -180,6 +181,14 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         {
             claims.Add(new Claim(ClaimTypes.PrimarySid, subjectOrClient));
             claims.Add(new Claim(ClaimTypes.NameIdentifier, subjectOrClient));
+        }
+
+        if (groupSids is not null)
+        {
+            foreach (var g in groupSids)
+            {
+                claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g));
+            }
         }
 
         if (roles is not null)
@@ -301,7 +310,8 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         string? table = null,
         string? grantee = null,
         bool? includeInactive = null,
-        string? kind = null)
+        string? kind = null,
+        bool? includeGroups = null)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.ConsentRead)).Succeeded)
         {
@@ -320,7 +330,8 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
             table: table,
             grantee: grantee,
             includeInactive: includeInactive,
-            kind: kind);
+            kind: kind,
+            includeGroups: includeGroups);
         return await ExecuteResultAsync(ctx, result);
     }
 

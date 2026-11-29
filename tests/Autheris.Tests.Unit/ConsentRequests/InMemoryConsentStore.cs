@@ -251,14 +251,25 @@ internal sealed class InMemoryConsentStore(
         return Task.CompletedTask;
     }
 
-    public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) =>
-        Task.FromResult(new ConsentPage(
+    public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
+    {
+        HashSet<string>? granteeSet = query.Grantees is { Count: > 0 }
+            ? query.Grantees
+                .Where(g => !string.IsNullOrWhiteSpace(g))
+                .Select(g => g.Trim())
+                .Take(ConsentPageQuery.MaxGranteeFilterCount)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        return Task.FromResult(new ConsentPage(
             Consents.Where(c => c.TenantId == query.Tenant
                 && (query.IncludeInactive || !c.IsRevoked)
                 && (query.GrantKind is null || c.GrantKind == query.GrantKind)
                 && (query.Table is null || c.TableIdentifier.Equals(query.Table.Value))
-                && (string.IsNullOrWhiteSpace(query.Grantee) || string.Equals(c.GranteeSid?.Value, query.Grantee, StringComparison.OrdinalIgnoreCase))).ToList(),
+                && (string.IsNullOrWhiteSpace(query.Grantee) || string.Equals(c.GranteeSid?.Value, query.Grantee, StringComparison.OrdinalIgnoreCase))
+                && (granteeSet is null || (c.GranteeSid is { } sid && granteeSet.Contains(sid.Value.Trim())))).ToList(),
             null));
+    }
 
     public Task<IReadOnlyList<Consent>> GetActiveUnmaskGrantsForSubjectsAsync(
         IEnumerable<Sid> subjects,

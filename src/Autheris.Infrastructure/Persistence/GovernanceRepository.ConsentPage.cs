@@ -41,10 +41,53 @@ public partial class GovernanceRepository
             where.Append(" AND c.grantee_type = @gtype");
         }
 
-        var granteeNorm = string.IsNullOrWhiteSpace(query.Grantee) ? null : ConsentSubjectFilter.Normalize(query.Grantee.Trim());
-        if (granteeNorm != null)
+        List<string>? granteesNorm = null;
+        if (query.Grantees is { Count: > 0 } rawGrantees)
         {
-            where.Append(" AND c.grantee_sid_norm = @gnorm");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            granteesNorm = new List<string>(Math.Min(rawGrantees.Count, ConsentPageQuery.MaxGranteeFilterCount));
+            foreach (var raw in rawGrantees)
+            {
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    continue;
+                }
+
+                var norm = ConsentSubjectFilter.Normalize(raw.Trim());
+                if (seen.Add(norm))
+                {
+                    granteesNorm.Add(norm);
+                    if (granteesNorm.Count >= ConsentPageQuery.MaxGranteeFilterCount)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        string? granteeNorm = null;
+        if (granteesNorm is { Count: > 0 })
+        {
+            where.Append(" AND c.grantee_sid_norm IN (");
+            for (int i = 0; i < granteesNorm.Count; i++)
+            {
+                if (i > 0)
+                {
+                    where.Append(", ");
+                }
+
+                where.Append("@gn").Append(i);
+            }
+
+            where.Append(')');
+        }
+        else
+        {
+            granteeNorm = string.IsNullOrWhiteSpace(query.Grantee) ? null : ConsentSubjectFilter.Normalize(query.Grantee.Trim());
+            if (granteeNorm != null)
+            {
+                where.Append(" AND c.grantee_sid_norm = @gnorm");
+            }
         }
 
         if (!query.IncludeInactive)
@@ -87,7 +130,14 @@ public partial class GovernanceRepository
                 cmd.AddBound("@gtype", type.ToString());
             }
 
-            if (granteeNorm != null)
+            if (granteesNorm is { Count: > 0 })
+            {
+                for (int i = 0; i < granteesNorm.Count; i++)
+                {
+                    cmd.AddBound($"@gn{i}", granteesNorm[i]);
+                }
+            }
+            else if (granteeNorm != null)
             {
                 cmd.AddBound("@gnorm", granteeNorm);
             }

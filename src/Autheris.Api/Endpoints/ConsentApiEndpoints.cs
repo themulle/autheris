@@ -190,7 +190,8 @@ public static partial class ConsentApiEndpoints
         Sid? callerSid,
         bool isServicePrincipal,
         bool isCrossTenantAdmin,
-        bool isPrivReader)
+        bool isPrivReader,
+        IReadOnlySet<Sid>? callerGroupSids = null)
     {
         if (!isCrossTenantAdmin && consent.TenantId != callerTenantId)
         {
@@ -202,7 +203,16 @@ public static partial class ConsentApiEndpoints
             return true;
         }
 
-        return callerSid.HasValue && consent.GranteeSid == callerSid.Value;
+        if (callerSid.HasValue && consent.GranteeSid == callerSid.Value)
+        {
+            return true;
+        }
+
+        // Issue #1325: a person may open a group grant when the identity pipeline resolved that group for the request.
+        return consent.GranteeType == GranteeType.Group &&
+            consent.GranteeSid.HasValue &&
+            callerGroupSids is { Count: > 0 } &&
+            callerGroupSids.Contains(consent.GranteeSid.Value);
     }
 
     internal static bool TryExtractIdempotencyKey(HttpContext context, out string key, out IResult? error)
