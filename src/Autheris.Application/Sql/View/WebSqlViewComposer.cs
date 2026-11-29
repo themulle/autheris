@@ -23,15 +23,19 @@ using TrinoSqlEngine.Ast.Nodes;
 /// the cost gate and the audit apply to the stored statement unchanged, and the outer query can read nothing but the derived table.
 /// Columns are resolved against the output columns the stored statement names; every value is a bound parameter.
 /// </summary>
-public static class WebSqlViewComposer
+public static partial class WebSqlViewComposer
 {
     public const int MaxFilterDepth = TreeSqlCompiler.MaxFilterDepth;
     public const int MaxFilterLeaves = TreeFilterClauseBuilder.MaxLeafCount;
     public const int MaxStringValueLength = TreeFilterClauseBuilder.MaxStringValueLength;
     public const int MaxOrderByColumns = 8;
+    public const int MaxGroupByColumns = 8;
+    public const int MaxAggregates = 16;
+    public const int MaxAliasLength = 64;
     public const int MaxViewJsonDepth = 32;
 
     private const string DerivedAlias = "v";
+    private const string GroupCountAlias = "g";
     private const string TotalCountColumn = "total_count";
 
     /// <summary>
@@ -97,32 +101,39 @@ public static class WebSqlViewComposer
         var target = new ViewTarget(outputs, parameters);
         string? where = parsed.Filter is null ? null : TreeFilterRenderer.Render(parsed.Filter, target);
 
-        var orderBy = new StringBuilder();
-        foreach (var order in parsed.OrderBy)
+        bool isGroupedOrAggregated = parsed.GroupBy.Count > 0 || parsed.Aggregates.Count > 0;
+        string source = "FROM (\n" + innerSql + "\n) AS " + DerivedAlias;
+
+        if (!isGroupedOrAggregated)
         {
-            if (orderBy.Length > 0)
+            var orderBy = new StringBuilder();
+            foreach (var order in parsed.OrderBy)
             {
-                orderBy.Append(", ");
+                if (orderBy.Length > 0)
+                {
+                    orderBy.Append(", ");
+                }
+
+                orderBy.Append(target.Column(order.Column)).Append(order.Descending ? " DESC" : " ASC");
             }
 
-            orderBy.Append(target.Column(order.Column)).Append(order.Descending ? " DESC" : " ASC");
+            var select = new StringBuilder("SELECT * ").Append(source);
+            var count = new StringBuilder("SELECT COUNT(*) AS ").Append(TotalCountColumn).Append(' ').Append(source);
+            if (where is not null)
+            {
+                select.Append(" WHERE ").Append(where);
+                count.Append(" WHERE ").Append(where);
+            }
+
+            if (orderBy.Length > 0)
+            {
+                select.Append(" ORDER BY ").Append(orderBy);
+            }
+
+            return new WebSqlViewPlan(select.ToString(), parsed.TotalCount ? count.ToString() : null, parameters);
         }
 
-        string source = "FROM (\n" + innerSql + "\n) AS " + DerivedAlias;
-        var select = new StringBuilder("SELECT * ").Append(source);
-        var count = new StringBuilder("SELECT COUNT(*) AS ").Append(TotalCountColumn).Append(' ').Append(source);
-        if (where is not null)
-        {
-            select.Append(" WHERE ").Append(where);
-            count.Append(" WHERE ").Append(where);
-        }
-
-        if (orderBy.Length > 0)
-        {
-            select.Append(" ORDER BY ").Append(orderBy);
-        }
-
-        return new WebSqlViewPlan(select.ToString(), parsed.TotalCount ? count.ToString() : null, parameters);
+        return ComposeGroupedPlan(outputs, parsed, target, source, where, parameters);
     }
 
     /// <summary>
@@ -343,6 +354,8 @@ public static class WebSqlViewComposer
     private static ParsedView ParseView(JsonElement view)
     {
         TreeFilter? filter = null;
+        var groupBy = new List<string>();
+        var aggregates = new List<ViewAggregate>();
         var orderBy = new List<TreeOrder>();
         bool totalCount = false;
         int leaves = 0;
@@ -353,6 +366,12 @@ public static class WebSqlViewComposer
             {
                 case "filter":
                     filter = ParseFilter(member.Value, 0, ref leaves);
+                    break;
+                case "groupBy":
+                    groupBy = ParseGroupBy(member.Value);
+                    break;
+                case "aggregates":
+                    aggregates = ParseAggregates(member.Value);
                     break;
                 case "orderBy":
                     orderBy = ParseOrderBy(member.Value);
@@ -366,11 +385,11 @@ public static class WebSqlViewComposer
                     totalCount = member.Value.GetBoolean();
                     break;
                 default:
-                    throw new WebSqlViewException("The view has a member that is not supported. Supported: filter, orderBy, totalCount.");
+                    throw new WebSqlViewException("The view has a member that is not supported. Supported: filter, groupBy, aggregates, orderBy, totalCount.");
             }
         }
 
-        return new ParsedView(filter, orderBy, totalCount);
+        return new ParsedView(filter, groupBy, aggregates, orderBy, totalCount);
     }
 
     private static List<TreeOrder> ParseOrderBy(JsonElement element)
@@ -646,7 +665,27 @@ public static class WebSqlViewComposer
 
     private readonly record struct OutputColumn(string Name, bool Quoted);
 
-    private sealed record ParsedView(TreeFilter? Filter, List<TreeOrder> OrderBy, bool TotalCount);
+    private sealed record ViewAggregate(string Function, string? Column, string Alias);
+
+    private sealed record ParsedView(TreeFilter? Filter, List<string> GroupBy, List<ViewAggregate> Aggregates, List<TreeOrder> OrderBy, bool TotalCount);
+
+    private static bool IsPlainIdentifier(string name)
+    {
+        if (name.Length == 0 || !(char.IsAsciiLetter(name[0]) || name[0] == '_'))
+        {
+            return false;
+        }
+
+        foreach (char c in name)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c == '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Resolves a column name only against the stored statement's output columns and binds values under gateway-owned names.</summary>
     private sealed class ViewTarget(IReadOnlyList<OutputColumn> outputs, Dictionary<string, object?> parameters) : ITreeFilterTarget
@@ -697,24 +736,6 @@ public static class WebSqlViewComposer
         public string LikeSpecials => "%_";
 
         public bool AlwaysEmitLikeEscape => true;
-
-        private static bool IsPlainIdentifier(string name)
-        {
-            if (name.Length == 0 || !(char.IsAsciiLetter(name[0]) || name[0] == '_'))
-            {
-                return false;
-            }
-
-            foreach (char c in name)
-            {
-                if (!(char.IsAsciiLetterOrDigit(c) || c == '_'))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
     }
 }
 

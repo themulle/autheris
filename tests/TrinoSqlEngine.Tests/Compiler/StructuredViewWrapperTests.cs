@@ -168,4 +168,39 @@ public class StructuredViewWrapperTests
         Assert.True(conformedTs is DateTime or DateTimeOffset);
         Assert.False(ClientBindFamilyCheck.TryConform(tsFromSlot.RequiredFamily!.Value, "not-a-timestamp", tsKind, out _));
     }
+
+    [Theory]
+    [MemberData(nameof(AllDialects))]
+    [Trait("Category", "Security")]
+    public void Grouped_and_aggregated_view_enforces_row_rules_and_refuses_masked_columns_across_all_dialects(TargetSqlDialect dialect)
+    {
+        var h = Harness();
+        const string innerWithAmount = "SELECT id, region, amount, email FROM orders WHERE amount > __param_min";
+
+        // Valid groupBy + aggregates + orderBy alias compiles and keeps the inner row policy bound.
+        // On fenced dialects (PostgreSQL, SQL Server, Oracle), SUM is permitted under a row policy; on unfenced dialects (DuckDB, Databricks),
+        // RowPolicyErrorGuard intentionally allows MIN/MAX/COUNT while refusing overflow-prone SUM under a row policy.
+        bool fenced = dialect is TargetSqlDialect.PostgreSql or TargetSqlDialect.SqlServer or TargetSqlDialect.Oracle;
+        var aggList = fenced
+            ? "SUM(v.amount) AS total_amount, COUNT(*) AS row_count"
+            : "MIN(v.amount) AS total_amount, COUNT(*) AS row_count";
+        var groupedSql = $"SELECT v.region, {aggList} FROM (\n{innerWithAmount}\n) AS v WHERE v.region = __param_gw_tf_0 GROUP BY v.region ORDER BY total_amount DESC";
+        var compiled = h.Compile(dialect, groupedSql);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.ClientNamed && p.SourceName == "gw_tf_0");
+        Assert.DoesNotContain("EU", compiled.Sql, StringComparison.Ordinal);
+
+        // Group totalCount wrapper compiles cleanly on every dialect.
+        var countSql = $"SELECT COUNT(*) AS total_count FROM (\nSELECT v.region FROM (\n{innerWithAmount}\n) AS v WHERE v.region = __param_gw_tf_0 GROUP BY v.region\n) AS g";
+        var compiledCount = h.Compile(dialect, countSql);
+        Assert.Contains(compiledCount.Parameters, p => p.Origin == ParameterOrigin.Policy);
+
+        // Masked output column in GROUP BY or aggregate is refused (AGGREGATION_ON_MASKED_COLUMN).
+        Assert.ThrowsAny<System.Security.SecurityException>(() =>
+            h.Compile(dialect, $"SELECT v.email, COUNT(*) AS row_count FROM (\n{innerWithAmount}\n) AS v GROUP BY v.email"));
+        Assert.ThrowsAny<System.Security.SecurityException>(() =>
+            h.Compile(dialect, $"SELECT v.region, COUNT(v.email) AS email_count FROM (\n{innerWithAmount}\n) AS v GROUP BY v.region"));
+        Assert.ThrowsAny<System.Security.SecurityException>(() =>
+            h.Compile(dialect, $"SELECT MAX(v.email) AS max_email FROM (\n{innerWithAmount}\n) AS v"));
+    }
 }

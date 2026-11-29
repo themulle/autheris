@@ -146,14 +146,24 @@ public static partial class WebSqlEndpoints
         schemas["WebSqlView"] = Obj(
             ("type", "object"),
             ("description",
-                "Optional structured view over the result of the fixed statement, for server-side data grids. It only narrows and sorts that result; it never reads more than the statement and is not SQL. " +
-                "Columns are the output columns the statement names (no wildcard, every expression aliased, no ORDER BY without LIMIT), otherwise 400 SQL_VIEW_INVALID. " +
-                "Row rules, tenant, consent and masks apply to the statement unchanged; a masked column in filter or orderBy is refused (403 FILTER_ON_MASKED_COLUMN). " +
+                "Optional structured view over the result of the fixed statement, for server-side data grids. It only narrows, groups, aggregates and sorts that result; it never reads more than the statement and is not SQL. " +
+                "Columns are the output columns the statement names (or active catalog columns for SELECT * over a single governed table; every expression aliased, no ORDER BY without LIMIT), otherwise 400 SQL_VIEW_INVALID. " +
+                "Row rules, tenant, consent and masks apply to the statement unchanged; a masked column in filter or orderBy is refused (403 FILTER_ON_MASKED_COLUMN), and in groupBy or aggregates is refused (403 AGGREGATION_ON_MASKED_COLUMN). " +
                 $"Limits: filter depth {Autheris.Application.Sql.View.WebSqlViewComposer.MaxFilterDepth}, {Autheris.Application.Sql.View.WebSqlViewComposer.MaxFilterLeaves} conditions, " +
-                $"{Autheris.Application.Sql.View.WebSqlViewComposer.MaxStringValueLength} characters per string, {Autheris.Application.Sql.View.WebSqlViewComposer.MaxOrderByColumns} sort columns. " +
-                "Add a unique column last in orderBy for stable paging. groupBy and aggregates are not supported yet."),
+                $"{Autheris.Application.Sql.View.WebSqlViewComposer.MaxStringValueLength} characters per string, {Autheris.Application.Sql.View.WebSqlViewComposer.MaxGroupByColumns} groupBy columns, " +
+                $"{Autheris.Application.Sql.View.WebSqlViewComposer.MaxAggregates} aggregates, {Autheris.Application.Sql.View.WebSqlViewComposer.MaxOrderByColumns} sort columns. " +
+                "Add a unique column last in orderBy for stable paging."),
             ("properties", Obj(
                 ("filter", Ref("WebSqlViewCondition")),
+                ("groupBy", Obj(("type", "array"), ("items", Prim("string", "An output column of the statement to group by.")))),
+                ("aggregates", Obj(("type", "array"), ("items", Obj(
+                    ("type", "object"),
+                    ("required", new[] { "fn", "as" }),
+                    ("properties", Obj(
+                        ("fn", Obj(("type", "string"), ("enum", new[] { "sum", "avg", "min", "max", "count" }))),
+                        ("column", Prim("string", "Output column to aggregate (optional for count; emits COUNT(*) when omitted).")),
+                        ("as", Prim("string", "Unique identifier alias that must not collide with any output column of the statement.")))),
+                    ("additionalProperties", false))))),
                 ("orderBy", Obj(("type", "array"), ("items", Obj(
                     ("type", "object"),
                     ("required", new[] { "column" }),
@@ -161,7 +171,7 @@ public static partial class WebSqlEndpoints
                         ("column", Prim("string")),
                         ("direction", Obj(("type", "string"), ("enum", new[] { "asc", "desc" }))))),
                     ("additionalProperties", false))))),
-                ("totalCount", Prim("boolean", "True adds totalCount to the result (a second governed statement over the same statement and filter; JSON only, not with wait_timeout or Parquet).")))),
+                ("totalCount", Prim("boolean", "True adds totalCount to the result (a second governed statement over the same statement and filter, or group count when groupBy is set; JSON only, not with wait_timeout, Parquet, or ungrouped aggregates).")))),
             ("additionalProperties", false),
             ("example", System.Text.Json.Nodes.JsonNode.Parse(
                 """{"filter":{"and":[{"column":"werk","op":"in","values":["Ehingen","Nenzing"]},{"column":"kunde","op":"contains","value":"bau"},{"column":"betrag","op":"gte","value":10000}]},"orderBy":[{"column":"betrag","direction":"desc"},{"column":"auftrag"}],"totalCount":true}""")!));
