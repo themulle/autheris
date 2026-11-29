@@ -81,7 +81,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                      (!string.IsNullOrEmpty(targetAlias) && colName.Equals(targetAlias, StringComparison.OrdinalIgnoreCase))) &&
                     HasMaskingForTable(normalizedTableName))
                 {
-                    throw new SecurityException($"Whole-row reference to '{colName}' in {clause} is forbidden because table '{normalizedTableName}' contains masked columns.");
+                    throw new WholeRowReferenceException($"Whole-row reference to '{colName}' in {clause} is forbidden because table '{normalizedTableName}' contains masked columns.");
                 }
             }
             else if (node is UsingJoinCondition usingCond)
@@ -124,7 +124,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                         HasMaskingForTable(qualNorm) ||
                         HasMaskingForTable(qualSimple))
                     {
-                        throw new SecurityException($"Whole-row reference to '{wildcard.Qualifier}.*' in {clause} is forbidden because table '{normalizedTableName}' contains masked columns.");
+                        throw new WholeRowReferenceException($"Whole-row reference to '{wildcard.Qualifier}.*' in {clause} is forbidden because table '{normalizedTableName}' contains masked columns.");
                     }
                 }
             }

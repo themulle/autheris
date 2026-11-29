@@ -120,7 +120,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     if (columns != null && columns.Any(c => c.Equals(name, StringComparison.OrdinalIgnoreCase)))
                         continue; // a real column that merely shares the table's name
 
-                    throw new SecurityException("A whole-row reference in a SELECT list is forbidden because the table contains masked columns.");
+                    throw new WholeRowReferenceException("A whole-row reference in a SELECT list is forbidden because the table contains masked columns.");
                 }
 
                 continue;

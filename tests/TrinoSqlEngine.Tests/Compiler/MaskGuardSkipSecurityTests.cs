@@ -152,7 +152,7 @@ public class MaskGuardSkipSecurityTests
                     var cols = columns.Get(tbl);
                     if (cols != null && cols.Any(c => c.Equals(name, StringComparison.OrdinalIgnoreCase)))
                         continue;
-                    throw new SecurityException("whole row");
+                    throw new WholeRowReferenceException("whole row");
                 }
 
                 continue;
@@ -289,8 +289,8 @@ public class MaskGuardSkipSecurityTests
     [InlineData("SELECT id FROM entitlements INTERSECT SELECT max(email) FROM orders", "MaskedAggregationException")]
     [InlineData("SELECT id FROM entitlements EXCEPT SELECT max(email) FROM orders", "MaskedAggregationException")]
     [InlineData("SELECT sum(l.email) FROM entitlements e, LATERAL (SELECT email FROM orders) l", "MaskedAggregationException")]
-    [InlineData("SELECT o FROM orders o", "SecurityException")]
-    [InlineData("SELECT id, to_json(o) FROM orders o", "SecurityException")]
+    [InlineData("SELECT o FROM orders o", "WholeRowReferenceException")]
+    [InlineData("SELECT id, to_json(o) FROM orders o", "WholeRowReferenceException")]
     public void MaskedVariant_IsRejected_UnmaskedVariantIsAccepted(string sql, string expected)
     {
         Assert.Equal(expected, Actual(sql, provider: true, set: true));
@@ -325,7 +325,7 @@ public class MaskGuardSkipSecurityTests
     [InlineData("SELECT to_json(o) FROM orders o")]
     public void SetListsTableButProviderIsEmpty_GuardStillRuns(string sql)
     {
-        Assert.Equal("SecurityException", Actual(sql, provider: false, set: true));
+        Assert.Equal("WholeRowReferenceException", Actual(sql, provider: false, set: true));
     }
 
     [Fact]
@@ -439,7 +439,7 @@ public class MaskGuardSkipSecurityTests
             var items = Enumerable.Range(0, count).Select(i => i == position ? "o" : "id");
             string sql = $"SELECT {string.Join(", ", items)} FROM orders o";
 
-            Assert.Equal("SecurityException", Actual(sql, provider: true, set: true));
+            Assert.Equal("WholeRowReferenceException", Actual(sql, provider: true, set: true));
         }
     }
 
@@ -509,7 +509,7 @@ public class MaskGuardSkipSecurityTests
             Assert.Equal("ok", Compile(engine, "SELECT id, status FROM orders", masked));
             Assert.Equal("MaskedAggregationException", Compile(engine, "SELECT sum(email) FROM orders", masked));   // rejecting, then accepted
             Assert.Equal("ok", Compile(engine, "SELECT sum(amount) FROM orders", masked));
-            Assert.Equal("SecurityException", Compile(engine, "SELECT o FROM orders o", masked));
+            Assert.Equal("WholeRowReferenceException", Compile(engine, "SELECT o FROM orders o", masked));
             Assert.Equal("ok", Compile(engine, "SELECT max(email), max(id) FROM orders", clean));   // unmasked after masked: accepted (max: sum over text is rejected by the #310 type guard)
             Assert.Equal("ok", Compile(engine, "SELECT id FROM entitlements", masked));
         }

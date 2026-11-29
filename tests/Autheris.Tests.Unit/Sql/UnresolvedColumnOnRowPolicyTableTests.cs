@@ -126,12 +126,39 @@ public sealed class UnresolvedColumnOnRowPolicyTableTests
     public async Task UnknownSpelledAsTableAlias_OnFullyVisibleTable_IsNeverNamed()
     {
         // A name the statement defines itself is never echoed as an unknown column. (UNNEST alias lists are not supported by the compiler,
-        // so they never reach the guard. On a table with masked columns a table alias spelled like a column is answered earlier by the
-        // whole-row guard, which is outside this refusal.)
+        // so they never reach the guard.)
         var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(), "SELECT id FROM orders nope WHERE nope = 'x'");
 
         error.ShouldBeOfType<WebSqlTableDeniedException>();
         UnknownColumnNamingTests.Body(error).ShouldContain("SQL_POLICY_DENIED");
+        UnknownColumnNamingTests.Body(error).ShouldNotContain("nope");
+    }
+
+    [Fact]
+    public Task UnknownSpelledAsTableAlias_OnTableWithDeniedColumn_AnswersLikeDeniedColumn() =>
+        AssertLooksLikeDeniedColumnAsync(
+            "SELECT id FROM orders nope WHERE nope = 'x'",
+            "SELECT id FROM orders nope WHERE secret = 'x'");
+
+    [Fact]
+    public Task UnknownSpelledAsTableAliasInSelectList_OnTableWithDeniedColumn_AnswersLikeDeniedColumn() =>
+        AssertLooksLikeDeniedColumnAsync(
+            "SELECT nope FROM orders nope",
+            "SELECT id FROM orders nope WHERE secret = 'x'");
+
+    [Fact]
+    public async Task UnknownSpelledAsTableAlias_OnTableWithMaskedColumn_AnswersPolicyDenied()
+    {
+        var masked = new Dictionary<string, Dictionary<string, ColumnAccessLevel>>
+        {
+            ["orders"] = new() { ["secret"] = ColumnAccessLevel.Mask }
+        };
+
+        var error = await RefusalAsync(UnknownColumnNamingTests.Rewriter(masked), "SELECT id FROM orders nope WHERE nope = 'x'");
+
+        error.ShouldBeOfType<WebSqlTableDeniedException>();
+        UnknownColumnNamingTests.Body(error).ShouldContain("SQL_POLICY_DENIED");
+        UnknownColumnNamingTests.Body(error).ShouldNotContain("SQL_POLICY_VIOLATION");
         UnknownColumnNamingTests.Body(error).ShouldNotContain("nope");
     }
 

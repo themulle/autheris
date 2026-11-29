@@ -4,6 +4,7 @@ using System.Security;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
+using TrinoSqlEngine.Ast.Security;
 using TrinoSqlEngine.Governance;
 using Xunit;
 using static TrinoSqlEngine.Tests.Compiler.PolicyFixtures;
@@ -165,10 +166,10 @@ public class TypedGuardMutationTests
     public void WholeRowReferences_ToATableWithMaskedColumns_AreRejectedInAPredicate()
     {
         MaskEmail();
-        Assert.Contains("Whole-row reference", Rejected<SecurityException>("SELECT id FROM orders o WHERE o IS NOT NULL"), StringComparison.Ordinal);
-        Assert.Contains("Whole-row reference", Rejected<SecurityException>("SELECT id FROM orders WHERE orders IS NOT NULL"), StringComparison.Ordinal);
-        Assert.Contains("Whole-row reference", Rejected<SecurityException>("SELECT id FROM orders WHERE EXISTS (SELECT orders.* FROM entitlements)"), StringComparison.Ordinal);
-        Assert.Contains("Whole-row reference", Rejected<SecurityException>("SELECT id FROM orders o WHERE EXISTS (SELECT o.* FROM entitlements)"), StringComparison.Ordinal);
+        Assert.Contains("Whole-row reference", Rejected<WholeRowReferenceException>("SELECT id FROM orders o WHERE o IS NOT NULL"), StringComparison.Ordinal);
+        Assert.Contains("Whole-row reference", Rejected<WholeRowReferenceException>("SELECT id FROM orders WHERE orders IS NOT NULL"), StringComparison.Ordinal);
+        Assert.Contains("Whole-row reference", Rejected<WholeRowReferenceException>("SELECT id FROM orders WHERE EXISTS (SELECT orders.* FROM entitlements)"), StringComparison.Ordinal);
+        Assert.Contains("Whole-row reference", Rejected<WholeRowReferenceException>("SELECT id FROM orders o WHERE EXISTS (SELECT o.* FROM entitlements)"), StringComparison.Ordinal);
         Assert.Equal(SqlStatementClass.Select, Compile("SELECT id FROM orders WHERE EXISTS (SELECT * FROM entitlements e WHERE e.orderid = orders.id)").StatementClass);
     }
 
