@@ -3,6 +3,7 @@ using System.Security;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
+using TrinoSqlEngine.Ast.Security;
 using TrinoSqlEngine.Ast.Visitors;
 using TrinoSqlEngine.Governance;
 using Xunit;
@@ -363,7 +364,7 @@ public class AstSecurityVisitorGuardUnitTests
         Action<AstSecurityVisitorOptionsBuilder> masked = b => b.MaskedTables.Add("dbo.Orders");
         var v = Visitor((t, c) => false, masked);
         string Whole(string table, string? alias, SqlNode scope) =>
-            Assert.Throws<SecurityException>(() => Call<object?>(v, "CheckNoMaskedColumnReferences", table, alias, scope, "WHERE")).Message;
+            Assert.Throws<WholeRowReferenceException>(() => Call<object?>(v, "CheckNoMaskedColumnReferences", table, alias, scope, "WHERE")).Message;
         Assert.Equal("Whole-row reference to 'dbo.Orders' in WHERE is forbidden because table 'dbo.Orders' contains masked columns.".Replace("'dbo.Orders' in", "'Orders' in"), Whole("dbo.Orders", null, Col("Orders")));
         Assert.Contains("Whole-row reference to 'dbo.Orders'", Whole("dbo.Orders", null, Col("dbo", "Orders").Name.Parts.Count == 2 ? Col("dbo.Orders") : Col("x")), StringComparison.Ordinal);
         Assert.Contains("Whole-row reference to 'o'", Whole("dbo.Orders", "o", Col("o")), StringComparison.Ordinal);
@@ -374,7 +375,7 @@ public class AstSecurityVisitorGuardUnitTests
         var off = Visitor((t, c) => false, b => { b.MaskedTables.Add("dbo.Orders"); b.WholeRow = false; });
         AssertClean(Col("Orders"), off);
         var columns = Visitor((t, c) => t == "dbo.Orders" && c == "ssn", b => b.Columns = t => new[] { "id", "ssn" });
-        Assert.Contains("Whole-row reference", Assert.Throws<SecurityException>(() => Call<object?>(columns, "CheckNoMaskedColumnReferences", "dbo.Orders", null, Col("Orders"), "WHERE")).Message, StringComparison.Ordinal);
+        Assert.Contains("Whole-row reference", Assert.Throws<WholeRowReferenceException>(() => Call<object?>(columns, "CheckNoMaskedColumnReferences", "dbo.Orders", null, Col("Orders"), "WHERE")).Message, StringComparison.Ordinal);
         var columnsClean = Visitor((t, c) => false, b => b.Columns = t => new[] { "id", "name" });
         AssertClean(Col("Orders"), columnsClean);
         var nullColumns = Visitor((t, c) => false, b => b.Columns = t => null);
@@ -386,7 +387,7 @@ public class AstSecurityVisitorGuardUnitTests
     {
         var v = Visitor((t, c) => false, b => b.MaskedTables.Add("dbo.Orders"));
         string Wild(string? alias, string table, params string[] qualifier) =>
-            Assert.Throws<SecurityException>(() => Call<object?>(v, "CheckNoMaskedColumnReferences", table, alias, new WildcardSelectItem(new SqlQualifiedName(qualifier)), "WHERE")).Message;
+            Assert.Throws<WholeRowReferenceException>(() => Call<object?>(v, "CheckNoMaskedColumnReferences", table, alias, new WildcardSelectItem(new SqlQualifiedName(qualifier)), "WHERE")).Message;
         Assert.Equal("Whole-row reference to 'Orders.*' in WHERE is forbidden because table 'dbo.Orders' contains masked columns.", Wild(null, "dbo.Orders", "Orders"));
         Assert.Equal("Whole-row reference to 'dbo.Orders.*' in WHERE is forbidden because table 'dbo.Orders' contains masked columns.", Wild(null, "dbo.Orders", "dbo", "Orders"));
         Assert.Contains("Whole-row reference to 'o.*'", Wild("o", "dbo.Orders", "o"), StringComparison.Ordinal);
@@ -394,16 +395,16 @@ public class AstSecurityVisitorGuardUnitTests
         AssertClean(new WildcardSelectItem(null), v);
         AssertClean(new WildcardSelectItem(new SqlQualifiedName("other")), v);
         var other = Visitor((t, c) => false, b => b.MaskedTables.Add("t2"));
-        Assert.Contains("Whole-row reference to 't2.*'", Assert.Throws<SecurityException>(() =>
+        Assert.Contains("Whole-row reference to 't2.*'", Assert.Throws<WholeRowReferenceException>(() =>
             Call<object?>(other, "CheckNoMaskedColumnReferences", "dbo.Orders", null, new WildcardSelectItem(new SqlQualifiedName("t2")), "WHERE")).Message, StringComparison.Ordinal);
         // a wildcard of the target is only a violation when the target has masks
         var noMasks = Visitor((t, c) => false);
         AssertClean(new WildcardSelectItem(new SqlQualifiedName("Orders")), noMasks);
         AssertClean(new WildcardSelectItem(new SqlQualifiedName("o")), noMasks);
         var aliasOnlyMasked = Visitor((t, c) => false, b => b.MaskedTables.Add("dbo.Orders"));
-        Assert.Throws<SecurityException>(() => Call<object?>(aliasOnlyMasked, "CheckNoMaskedColumnReferences", "dbo.Orders", "al", new WildcardSelectItem(new SqlQualifiedName("al")), "WHERE"));
-        Assert.Throws<SecurityException>(() => Call<object?>(aliasOnlyMasked, "CheckNoMaskedColumnReferences", "dbo.Orders", "al", new WildcardSelectItem(new SqlQualifiedName("x", "al")), "WHERE"));
-        Assert.Throws<SecurityException>(() => Call<object?>(aliasOnlyMasked, "CheckNoMaskedColumnReferences", "dbo.Orders", "", new WildcardSelectItem(new SqlQualifiedName("Orders")), "WHERE"));
+        Assert.Throws<WholeRowReferenceException>(() => Call<object?>(aliasOnlyMasked, "CheckNoMaskedColumnReferences", "dbo.Orders", "al", new WildcardSelectItem(new SqlQualifiedName("al")), "WHERE"));
+        Assert.Throws<WholeRowReferenceException>(() => Call<object?>(aliasOnlyMasked, "CheckNoMaskedColumnReferences", "dbo.Orders", "al", new WildcardSelectItem(new SqlQualifiedName("x", "al")), "WHERE"));
+        Assert.Throws<WholeRowReferenceException>(() => Call<object?>(aliasOnlyMasked, "CheckNoMaskedColumnReferences", "dbo.Orders", "", new WildcardSelectItem(new SqlQualifiedName("Orders")), "WHERE"));
     }
 
     [Fact]

@@ -884,9 +884,11 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         {
             compiled = CompileStatement(rawSql, request, ct, ReferenceEquals(clientSql, rawSql));
         }
-        catch (TrinoSqlEngine.Ast.Security.RowPolicyExpressionRejectedException)
+        catch (Exception ex) when (ex is TrinoSqlEngine.Ast.Security.RowPolicyExpressionRejectedException
+            or TrinoSqlEngine.Ast.Security.WholeRowReferenceException)
         {
-            // an unresolvable column reference must not answer with the guard's code (see UnresolvedColumnAnswer); any other cause keeps it
+            // an unresolvable column reference (or a table/alias name used like a column on a masked/denied table) must not answer with
+            // the guard's own code (see UnresolvedColumnAnswer); any other cause keeps it
             var answer = UnresolvedColumnAnswer(rawSql, ReferenceEquals(clientSql, rawSql), metadata.StatementType == SqlStatementType.Select && !isDml,
                 distinctCatalogs.Count, targetSqlDialect, decisions, decidedTableMetadata);
             if (answer is null)
