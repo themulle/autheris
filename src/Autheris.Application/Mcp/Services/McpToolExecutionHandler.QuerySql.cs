@@ -105,9 +105,24 @@ public sealed partial class McpToolExecutionHandler
         Autheris.Application.Sql.View.WebSqlViewPlan? viewPlan = null;
         if (root.TryGetProperty("view", out var viewProp) && viewProp.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
         {
+            // Issue #1295: per-scope disable (reuses #1198 TableRootsOnlyScopes) — rejected before view composition.
+            if (Autheris.Application.Sql.View.WebSqlViewScopePolicy.IsViewDisabled(userPrincipal, _gatewayOptions?.GraphQL?.TableRootsOnlyScopes))
+            {
+                return CreateMcpError(
+                    sessionContext.TenantId,
+                    tool.Name,
+                    Autheris.Application.Sql.View.WebSqlViewException.ViewNotAllowedCode,
+                    Autheris.Application.Sql.View.WebSqlViewScopePolicy.RefusalMessage);
+            }
+
+            var effectiveViewDataSource = dataSource ?? webSqlOptions.DefaultDataSourceName;
             try
             {
-                viewPlan = Autheris.Application.Sql.View.WebSqlViewComposer.Plan(sql, viewProp, ct);
+                viewPlan = await Autheris.Application.Sql.View.WebSqlViewComposer.PlanAsync(
+                    sql,
+                    viewProp,
+                    (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(_metadataRepo, effectiveViewDataSource, parts, token),
+                    ct).ConfigureAwait(false);
             }
             catch (Autheris.Application.Sql.View.WebSqlViewException)
             {

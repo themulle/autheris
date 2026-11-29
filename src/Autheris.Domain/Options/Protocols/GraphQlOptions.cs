@@ -57,10 +57,12 @@ public sealed class GraphQLOptions
     /// <c>&lt;table&gt;_aggregate</c> and <c>&lt;table&gt;Connection</c>, plus <c>__typename</c>. Any other known root
     /// field (the legacy <c>table(...)</c> root, catalog, consent and compliance roots, <c>__schema</c>/<c>__type</c>,
     /// federation roots) and every mutation or subscription operation (WebSocket included) is rejected before validation
-    /// with <c>ROOT_FIELD_NOT_ALLOWED</c> and HTTP 403. A scope entry matches by bare name, case-insensitively
+    /// with <c>ROOT_FIELD_NOT_ALLOWED</c> and HTTP 403. For WebSQL (<c>POST /api/v1/sql</c> and MCP <c>query_sql</c>),
+    /// listed scopes are restricted to fixed statements without a structured <c>view</c> (rejected before composition
+    /// with <c>SQL_VIEW_NOT_ALLOWED</c> and HTTP 403). A scope entry matches by bare name, case-insensitively
     /// (<c>Agent.Read</c> equals <c>api://app/agent.read</c>); a token carrying any listed scope is restricted.
-    /// Applies to GraphQL only (including the GraphQL tools of MCP); REST, OData, WebSQL and the other MCP tools of the
-    /// scope are unaffected. Entries must be single scope names without whitespace. Empty (default) = off.
+    /// REST, OData and plain WebSQL statements without <c>view</c> are unaffected. Entries must be single scope names
+    /// without whitespace. Empty (default) = off.
     /// </summary>
     public List<string> TableRootsOnlyScopes { get; init; } = [];
 

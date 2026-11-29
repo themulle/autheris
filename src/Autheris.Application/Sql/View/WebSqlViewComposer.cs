@@ -3,9 +3,11 @@ namespace Autheris.Application.Sql.View;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
 using Autheris.Application.Sql.Tree;
@@ -36,7 +38,17 @@ public static class WebSqlViewComposer
     /// Parses and validates <paramref name="view"/> against the output columns of <paramref name="storedSql"/> and returns the plan.
     /// Throws <see cref="WebSqlViewException"/> for anything that is not a valid view of this statement (fail closed).
     /// </summary>
-    public static WebSqlViewPlan Plan(string storedSql, JsonElement view, CancellationToken cancellationToken = default)
+    public static WebSqlViewPlan Plan(string storedSql, JsonElement view, CancellationToken cancellationToken = default) =>
+        Plan(storedSql, view, resolveWildcardColumns: null, cancellationToken);
+
+    /// <summary>
+    /// Synchronous overload with an optional catalog column resolver for <c>SELECT *</c> / <c>SELECT t.*</c> over a single governed table.
+    /// </summary>
+    public static WebSqlViewPlan Plan(
+        string storedSql,
+        JsonElement view,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>?>? resolveWildcardColumns,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(storedSql);
 
@@ -45,7 +57,40 @@ public static class WebSqlViewComposer
             throw new WebSqlViewException("The view must be an object.");
         }
 
-        var outputs = DescribeStoredStatement(storedSql, out var innerSql, cancellationToken);
+        var outputs = DescribeStoredStatement(storedSql, resolveWildcardColumns, out var innerSql, cancellationToken);
+        return ComposePlan(innerSql, outputs, view);
+    }
+
+    /// <summary>
+    /// Issue #1295: async overload that resolves <c>SELECT *</c> / <c>SELECT t.*</c> over a single governed base table through
+    /// the catalog when <paramref name="resolveWildcardColumns"/> is provided.
+    /// </summary>
+    public static async Task<WebSqlViewPlan> PlanAsync(
+        string storedSql,
+        JsonElement view,
+        Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>?>>? resolveWildcardColumns,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(storedSql);
+
+        if (view.ValueKind != JsonValueKind.Object)
+        {
+            throw new WebSqlViewException("The view must be an object.");
+        }
+
+        var (select, innerSql) = ParseStoredSelect(storedSql, cancellationToken);
+        IReadOnlyList<string>? wildcardColumns = null;
+        if (resolveWildcardColumns is not null && TryGetSingleWildcardBaseTable(select, out var tableParts))
+        {
+            wildcardColumns = await resolveWildcardColumns(tableParts, cancellationToken).ConfigureAwait(false);
+        }
+
+        var outputs = ExtractValidatedOutputs(select, wildcardColumns is null ? null : _ => wildcardColumns);
+        return ComposePlan(innerSql, outputs, view);
+    }
+
+    private static WebSqlViewPlan ComposePlan(string innerSql, IReadOnlyList<OutputColumn> outputs, JsonElement view)
+    {
         var parsed = ParseView(view);
 
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -81,10 +126,21 @@ public static class WebSqlViewComposer
     }
 
     /// <summary>
-    /// Validates that the stored statement is one SELECT whose output columns are all named, and returns them. The statement text is the
-    /// authority of what can be read; nothing is added to it here.
+    /// Validates that the stored statement is one SELECT whose output columns are all named (or <c>SELECT *</c> over a single
+    /// governed base table resolved via catalog), and returns them. The statement text is the authority of what can be read.
     /// </summary>
-    private static IReadOnlyList<OutputColumn> DescribeStoredStatement(string storedSql, out string innerSql, CancellationToken ct)
+    private static IReadOnlyList<OutputColumn> DescribeStoredStatement(
+        string storedSql,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>?>? resolveWildcardColumns,
+        out string innerSql,
+        CancellationToken ct)
+    {
+        var (select, trimmed) = ParseStoredSelect(storedSql, ct);
+        innerSql = trimmed;
+        return ExtractValidatedOutputs(select, resolveWildcardColumns);
+    }
+
+    private static (SelectStatement Select, string InnerSql) ParseStoredSelect(string storedSql, CancellationToken ct)
     {
         string trimmed = SqlParameterExtractor.StripComments(storedSql).Trim().TrimEnd(';').Trim();
         if (trimmed.Length == 0)
@@ -120,7 +176,18 @@ public static class WebSqlViewComposer
             throw new WebSqlViewException("The view cannot be applied to a statement with ORDER BY and no LIMIT; sort with view.orderBy instead.");
         }
 
-        var names = OutputNames(select.Body);
+        return (select, trimmed);
+    }
+
+    private static IReadOnlyList<OutputColumn> ExtractValidatedOutputs(
+        SelectStatement select,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>?>? resolveWildcardColumns)
+    {
+        var cteNames = select.With is null
+            ? null
+            : new HashSet<string>(select.With.Ctes.Select(static c => c.Name.Value), StringComparer.OrdinalIgnoreCase);
+
+        var names = OutputNames(select.Body, cteNames, resolveWildcardColumns, allowWildcard: true);
         if (names is null || names.Count == 0)
         {
             throw new WebSqlViewException("The view needs a statement that names its output columns (no wildcard, every expression aliased).");
@@ -135,11 +202,37 @@ public static class WebSqlViewComposer
             }
         }
 
-        innerSql = trimmed;
         return names;
     }
 
-    private static List<OutputColumn>? OutputNames(QueryBody body)
+    private static bool TryGetSingleWildcardBaseTable(SelectStatement select, out IReadOnlyList<string> tableParts)
+    {
+        tableParts = Array.Empty<string>();
+        if (select.Body is not QuerySpecification { From: NamedTableSource namedTable } spec)
+        {
+            return false;
+        }
+
+        if (!spec.Projections.Any(static p => p is WildcardSelectItem))
+        {
+            return false;
+        }
+
+        if (select.With is not null && namedTable.Name.Parts.Count == 1 &&
+            select.With.Ctes.Any(c => string.Equals(c.Name.Value, namedTable.Name.Parts[0].Value, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        tableParts = namedTable.Name.Parts.Select(static p => p.Value).ToArray();
+        return true;
+    }
+
+    private static List<OutputColumn>? OutputNames(
+        QueryBody body,
+        HashSet<string>? cteNames,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>?>? resolveWildcardColumns,
+        bool allowWildcard)
     {
         switch (body)
         {
@@ -148,6 +241,42 @@ public static class WebSqlViewComposer
                 var names = new List<OutputColumn>(spec.Projections.Count);
                 foreach (var item in spec.Projections)
                 {
+                    if (item is WildcardSelectItem wildcard)
+                    {
+                        if (!allowWildcard || resolveWildcardColumns is null || spec.From is not NamedTableSource namedTable)
+                        {
+                            return null;
+                        }
+
+                        if (cteNames is not null && namedTable.Name.Parts.Count == 1 && cteNames.Contains(namedTable.Name.Parts[0].Value))
+                        {
+                            return null;
+                        }
+
+                        if (!WildcardMatchesTable(wildcard.Qualifier, namedTable))
+                        {
+                            return null;
+                        }
+
+                        var catalogColumns = resolveWildcardColumns(namedTable.Name.Parts.Select(static p => p.Value).ToArray());
+                        if (catalogColumns is null || catalogColumns.Count == 0)
+                        {
+                            return null;
+                        }
+
+                        foreach (var colName in catalogColumns)
+                        {
+                            if (string.IsNullOrWhiteSpace(colName))
+                            {
+                                return null;
+                            }
+
+                            names.Add(new OutputColumn(colName, false));
+                        }
+
+                        continue;
+                    }
+
                     if (item is not ColumnSelectItem column)
                     {
                         return null;
@@ -171,10 +300,44 @@ public static class WebSqlViewComposer
                 return names;
             }
             case SetOperationQuery setOperation:
-                return OutputNames(setOperation.Left);
+                return OutputNames(setOperation.Left, cteNames, resolveWildcardColumns: null, allowWildcard: false);
             default:
                 return null;
         }
+    }
+
+    private static bool WildcardMatchesTable(SqlQualifiedName? qualifier, NamedTableSource table)
+    {
+        if (qualifier is null)
+        {
+            return true;
+        }
+
+        if (table.Alias is { } alias)
+        {
+            return qualifier.Parts.Count == 1 &&
+                   string.Equals(qualifier.Parts[0].Value, alias.Value, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (qualifier.Parts.Count == 1)
+        {
+            return string.Equals(qualifier.Parts[0].Value, table.Name.Parts[^1].Value, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (qualifier.Parts.Count == table.Name.Parts.Count)
+        {
+            for (var i = 0; i < qualifier.Parts.Count; i++)
+            {
+                if (!string.Equals(qualifier.Parts[i].Value, table.Name.Parts[i].Value, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private static ParsedView ParseView(JsonElement view)

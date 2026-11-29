@@ -106,4 +106,66 @@ public class StructuredViewWrapperTests
 
         Assert.Contains("LIKE", compiled.Sql, StringComparison.OrdinalIgnoreCase);
     }
+
+    public static IEnumerable<object[]> AllDialects() =>
+    [
+        [TargetSqlDialect.PostgreSql],
+        [TargetSqlDialect.SqlServer],
+        [TargetSqlDialect.Oracle],
+        [TargetSqlDialect.DuckDb],
+        [TargetSqlDialect.Databricks]
+    ];
+
+    [Theory]
+    [MemberData(nameof(AllDialects))]
+    [Trait("Category", "Security")]
+    public void Temporal_comparison_through_derived_table_propagates_bind_family_across_all_dialects(TargetSqlDialect dialect)
+    {
+        var h = Harness();
+        var (idType, tenantType, regionType, amountType, dateType, tsType) = dialect switch
+        {
+            TargetSqlDialect.SqlServer => ("int", "nvarchar(64)", "nvarchar(20)", "decimal(18,2)", "date", "datetime2"),
+            TargetSqlDialect.Oracle => ("NUMBER(10)", "VARCHAR2(64)", "VARCHAR2(20)", "NUMBER(18,2)", "DATE", "TIMESTAMP"),
+            _ => ("integer", "varchar", "varchar", "decimal(18,2)", "date", "timestamp")
+        };
+        var catalog = new InMemoryTableCatalog(
+        [
+            new TableCatalogEntry(Orders, System.Collections.Immutable.ImmutableArray.Create(
+                new CatalogColumn("Id", idType),
+                new CatalogColumn("TenantId", tenantType),
+                new CatalogColumn("Region", regionType),
+                new CatalogColumn("Amount", amountType),
+                new CatalogColumn("order_date", dateType),
+                new CatalogColumn("created_at", tsType)),
+                "TenantId", 1)
+        ], "dbo");
+
+        const string sql =
+            "SELECT * FROM (\nSELECT id, order_date, created_at FROM orders WHERE amount > __param_min\n) AS v " +
+            "WHERE v.order_date >= __param_gw_tf_0 AND v.created_at BETWEEN __param_gw_tf_1 AND __param_gw_tf_2 " +
+            "ORDER BY v.created_at DESC";
+
+        var compiled = h.Compile(dialect, sql, catalog: catalog);
+
+        // Row policy still enforced inside the derived table and temporal bind families propagate through AS v.
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
+        var dateSlot = Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.ClientNamed && p.SourceName == "gw_tf_0");
+        var tsFromSlot = Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.ClientNamed && p.SourceName == "gw_tf_1");
+        var tsToSlot = Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.ClientNamed && p.SourceName == "gw_tf_2");
+
+        Assert.Equal(BindFamily.Temporal, dateSlot.RequiredFamily);
+        Assert.Equal(BindFamily.Temporal, tsFromSlot.RequiredFamily);
+        Assert.Equal(BindFamily.Temporal, tsToSlot.RequiredFamily);
+
+        var dateKind = ColumnBindAdapter.TemporalKind(dialect, dateSlot.ColumnType);
+        var tsKind = ColumnBindAdapter.TemporalKind(dialect, tsFromSlot.ColumnType);
+
+        Assert.True(ClientBindFamilyCheck.TryConform(dateSlot.RequiredFamily!.Value, "2026-03-15", dateKind, out var conformedDate));
+        Assert.True(conformedDate is DateOnly or DateTime);
+        Assert.False(ClientBindFamilyCheck.TryConform(dateSlot.RequiredFamily!.Value, "not-a-date", dateKind, out _));
+
+        Assert.True(ClientBindFamilyCheck.TryConform(tsFromSlot.RequiredFamily!.Value, "2026-03-15T12:30:00Z", tsKind, out var conformedTs));
+        Assert.True(conformedTs is DateTime or DateTimeOffset);
+        Assert.False(ClientBindFamilyCheck.TryConform(tsFromSlot.RequiredFamily!.Value, "not-a-timestamp", tsKind, out _));
+    }
 }

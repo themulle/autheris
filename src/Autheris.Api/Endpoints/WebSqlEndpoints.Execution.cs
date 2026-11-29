@@ -190,9 +190,27 @@ public static partial class WebSqlEndpoints
         Autheris.Application.Sql.View.WebSqlViewPlan? viewPlan = null;
         if (bodyDto?.View is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } viewElement)
         {
+            // Issue #1295: per-scope disable (reuses #1198 TableRootsOnlyScopes) — 403 before view composition.
+            if (Autheris.Application.Sql.View.WebSqlViewScopePolicy.IsViewDisabled(httpContext.User, gatewayOptions.Value.GraphQL?.TableRootsOnlyScopes))
+            {
+                await ApiProblems.WriteAsync(
+                    httpContext,
+                    StatusCodes.Status403Forbidden,
+                    Autheris.Application.Sql.View.WebSqlViewException.ViewNotAllowedCode,
+                    Autheris.Application.Sql.View.WebSqlViewScopePolicy.RefusalMessage,
+                    ct);
+                return;
+            }
+
+            var tableRepo = httpContext.RequestServices?.GetService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>();
+            var effectiveViewDataSource = dataSource ?? gatewayOptions.Value.WebSql?.DefaultDataSourceName;
             try
             {
-                viewPlan = Autheris.Application.Sql.View.WebSqlViewComposer.Plan(sql, viewElement, ct);
+                viewPlan = await Autheris.Application.Sql.View.WebSqlViewComposer.PlanAsync(
+                    sql,
+                    viewElement,
+                    (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(tableRepo, effectiveViewDataSource, parts, token),
+                    ct).ConfigureAwait(false);
             }
             catch (Autheris.Application.Sql.View.WebSqlViewException ex)
             {

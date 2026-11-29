@@ -128,6 +128,53 @@ public class WebSqlViewComposerTests
         Plan("""{ "orderBy": [ { "column": "a" } ] }""", "SELECT a FROM erp.sales.x; -- trailing comment");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Select_star_over_single_governed_table_resolves_catalog_columns_and_refuses_unsafe_shapes()
+    {
+        static IReadOnlyList<string>? Resolver(IReadOnlyList<string> parts) =>
+            parts.Count == 3 && parts[0] == "erp" && parts[1] == "sales" && parts[2] == "auftraege"
+                ? ["auftrag", "kunde", "werk", "betrag"]
+                : null;
+
+        var starPlan = WebSqlViewComposer.Plan(
+            "SELECT * FROM erp.sales.auftraege",
+            Json("""{ "filter": { "column": "werk", "op": "eq", "value": "Ehingen" }, "orderBy": [ { "column": "betrag", "direction": "desc" } ] }"""),
+            Resolver);
+        starPlan.Sql.ShouldContain("WHERE v.werk = @__gql_tf_0 ORDER BY v.betrag DESC");
+
+        var qualifiedPlan = WebSqlViewComposer.Plan(
+            "SELECT a.* FROM erp.sales.auftraege a",
+            Json("""{ "filter": { "column": "kunde", "op": "contains", "value": "bau" } }"""),
+            Resolver);
+        qualifiedPlan.Sql.ShouldContain("WHERE v.kunde LIKE @__gql_tf_0 ESCAPE '!'");
+
+        // Non-catalog column is refused.
+        Should.Throw<WebSqlViewException>(() => WebSqlViewComposer.Plan(
+            "SELECT * FROM erp.sales.auftraege",
+            Json("""{ "filter": { "column": "geheim", "op": "eq", "value": 1 } }"""),
+            Resolver));
+
+        // Joins, CTE shadowing, subqueries, duplicate columns, mismatched qualifier, set ops, and unknown tables stay refused.
+        string[] refusedStatements =
+        [
+            "SELECT * FROM erp.sales.auftraege a JOIN erp.sales.kunden k ON a.kunde = k.id",
+            "WITH auftraege AS (SELECT 1 AS auftrag) SELECT * FROM auftraege",
+            "SELECT * FROM (SELECT auftrag FROM erp.sales.auftraege) s",
+            "SELECT *, werk FROM erp.sales.auftraege",
+            "SELECT x.* FROM erp.sales.auftraege a",
+            "SELECT * FROM erp.sales.auftraege UNION ALL SELECT * FROM erp.sales.auftraege",
+            "SELECT * FROM erp.sales.unknown"
+        ];
+        foreach (var stmt in refusedStatements)
+        {
+            Should.Throw<WebSqlViewException>(() => WebSqlViewComposer.Plan(
+                stmt,
+                Json("""{ "filter": { "column": "auftrag", "op": "isNull" } }"""),
+                Resolver));
+        }
+    }
+
     [Theory]
     [InlineData("""{ "groupBy": ["werk"] }""")]
     [InlineData("""{ "aggregates": [] }""")]

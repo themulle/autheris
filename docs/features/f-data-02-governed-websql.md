@@ -275,7 +275,7 @@ Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) w
 | Status | Codes |
 |---|---|
 | 400 | `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`, `SQL_PAGING_UNSUPPORTED`, `SQL_VIEW_INVALID`, `BAD_REQUEST` |
-| 403 | `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN` |
+| 403 | `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`, `SQL_VIEW_NOT_ALLOWED` |
 | 422 | `SQL_CONSTRUCT_NOT_SUPPORTED`, `SQL_LIMIT_EXCEEDED`, `SQL_TIMEZONE_ARGUMENT` |
 | 429 | `RATE_LIMIT_EXCEEDED`, `QUERY_COST_QUOTA_EXCEEDED` (with `Retry-After`) |
 | 504 | `SQL_TIMEOUT` |
@@ -302,7 +302,8 @@ A client that keeps the statement fixed (an app version, a saved report) can sen
 - `view.filter`: one condition or a group `and`, `or` (non-empty arrays) or `not`. A condition is `{ column, op, value }` (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `startsWith`, `endsWith`), `{ column, op, values }` (`in`, `notIn`, `between` with exactly two values) or `{ column, op }` (`isNull`, `isNotNull`). Values are string, number or boolean; a null, object or array value is refused (use `isNull`). `contains`, `startsWith` and `endsWith` match literally (wildcards in the value are escaped). Letter case follows the data source collation, and null ordering follows the source.
 - `view.orderBy`: up to 8 `{ column, direction }` entries (`asc` default, or `desc`). The gateway adds no tie-break column; end the list with a unique column for stable paging.
 - `view.totalCount: true` adds `totalCount` (rows of the view before paging) to the response. It is a second governed statement over the same fixed statement and filter, JSON only (not with `wait_timeout` or Parquet).
-- Columns are resolved only against the output columns the stored statement names. The statement must name every output column (no `*`, every expression aliased, unique names), must be a single `SELECT`, and must not have an `ORDER BY` without `LIMIT`. Otherwise the view is refused with 400 `SQL_VIEW_INVALID`, as is an unknown or non-output column, an unknown member or op, `groupBy` or `aggregates` (not supported yet), or a limit exceeded: filter depth 15, 64 conditions, 1000 list values, 1024 characters per string, 8 sort columns.
+- Columns are resolved against the output columns the stored statement names, or against the active catalog columns when the statement is `SELECT *` / `SELECT t.*` over a single governed base table. Every expression must be aliased, output column names must be unique, the statement must be a single `SELECT`, and it must not have an `ORDER BY` without `LIMIT`. Otherwise the view is refused with 400 `SQL_VIEW_INVALID`, as is an unknown or non-output column, an unknown member or op, `groupBy` or `aggregates` (not supported yet), or a limit exceeded: filter depth 15, 64 conditions, 1000 list values, 1024 characters per string, 8 sort columns.
+- Per-scope disable: token scopes listed in `Gateway:GraphQL:TableRootsOnlyScopes` cannot send `view` over `POST /api/v1/sql` or MCP `query_sql` and receive 403 `SQL_VIEW_NOT_ALLOWED` before view composition; plain fixed statements without `view` remain allowed.
 - A masked output column in `filter` or `orderBy` is refused (403 `FILTER_ON_MASKED_COLUMN`) for every value and operator.
 - Paging works as in 4.5.4. The page token is bound to the wrapped statement and to the view values, so it does not continue under another filter. Continuation beyond `Paging:MaxOffset` is not available yet (`pagingUnavailable: offset_limit`).
 - A view on a statement that reads more than one data source (cross-source) is refused.
