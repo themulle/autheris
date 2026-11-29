@@ -178,6 +178,37 @@ public sealed class UnknownColumnNamingTests
         }
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("SELECT secret FROM orders")]
+    [InlineData("SELECT o.secret FROM orders o")]
+    [InlineData("SELECT COALESCE(secret, 'x') AS s FROM orders")]
+    [InlineData("WITH c AS (SELECT secret FROM orders) SELECT * FROM c")]
+    [InlineData("SELECT id FROM orders GROUP BY secret")]
+    public async Task ExplicitlyProjectedOrGroupedDeniedColumn_IsRejectedWithPolicyDenied(string sql)
+    {
+        var levels = new Dictionary<string, Dictionary<string, ColumnAccessLevel>> { ["orders"] = new() { ["secret"] = ColumnAccessLevel.Deny } };
+        var rewriter = Rewriter(levels);
+
+        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => RewriteAsync(rewriter, sql));
+
+        SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
+        mapped.Status.ShouldBe(403);
+        mapped.Code.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
+    }
+
+    [Theory]
+    [InlineData("SELECT id AS secret FROM orders")]
+    [InlineData("SELECT * FROM orders")]
+    public async Task AliasNamedLikeDeniedColumn_OrWildcard_IsNotRejectedAsExplicitProjection(string sql)
+    {
+        var levels = new Dictionary<string, Dictionary<string, ColumnAccessLevel>> { ["orders"] = new() { ["secret"] = ColumnAccessLevel.Deny } };
+        var rewriter = Rewriter(levels);
+
+        var rewrite = await RewriteAsync(rewriter, sql);
+        rewrite.Compiled.Sql.ShouldNotBeNullOrWhiteSpace();
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task PolicyDenied_Body_NeverCarriesAName_WhenAnyTableHidesAColumn()

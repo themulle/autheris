@@ -123,19 +123,24 @@ public sealed class WebSqlUnknownColumnIntegrationTests : IClassFixture<Governed
         var allowed = await PostSqlAsync("SELECT id, note FROM ledger", enforcing);   // control: the consent is honoured on this host
         allowed.Status.ShouldBe(HttpStatusCode.OK, allowed.Body);
 
-        // Projection: a Deny column that is only projected is nullified by design, never returned.
+        // Issue #1278: an explicitly projected Deny column is refused with 403 SQL_POLICY_DENIED instead of returning 200/NULL.
         var projected = await PostSqlAsync("SELECT ssn FROM ledger", enforcing);
-        projected.Status.ShouldBe(HttpStatusCode.OK, projected.Body);
+        projected.Status.ShouldBe(HttpStatusCode.Forbidden, projected.Body);
         projected.Body.ShouldNotContain("111-11-1111");
+        projected.Body.ShouldNotContain("ssn");
         using (var doc = JsonDocument.Parse(projected.Body))
         {
+            doc.RootElement.GetProperty("code").GetString().ShouldBe("SQL_POLICY_DENIED");
+        }
+
+        // Wildcard SELECT * still executes safely with the Deny column nullified (never returning the raw value).
+        var wildcard = await PostSqlAsync("SELECT * FROM ledger", enforcing);
+        wildcard.Status.ShouldBe(HttpStatusCode.OK, wildcard.Body);
+        wildcard.Body.ShouldNotContain("111-11-1111");
+        using (var doc = JsonDocument.Parse(wildcard.Body))
+        {
             var ssn = doc.RootElement.GetProperty("columns").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "ssn");
-            ssn.GetProperty("masked").GetBoolean().ShouldBeTrue(projected.Body);
-            var values = doc.RootElement.GetProperty("rows").EnumerateArray()
-                .SelectMany(r => r.ValueKind == JsonValueKind.Object ? r.EnumerateObject().Select(p => p.Value) : r.EnumerateArray())
-                .ToList();
-            values.ShouldNotBeEmpty(projected.Body);
-            values.ShouldAllBe(v => v.ValueKind == JsonValueKind.Null, projected.Body);
+            ssn.GetProperty("masked").GetBoolean().ShouldBeTrue(wildcard.Body);
         }
 
         // Filter: a Deny column in a predicate is refused, and the refusal must not tell it apart from a column that does not exist.

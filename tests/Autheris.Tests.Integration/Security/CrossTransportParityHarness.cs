@@ -384,40 +384,30 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             var sqlOptions = Options.Create(new GatewayOptions
             {
                 WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "default" },
-                DataSources = new SqlDataSourceOptions
-                {
-                    Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        ["default"] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = connectionString, DefaultSchema = "main" }
-                    }
-                }
+                DataSources = new SqlDataSourceOptions { Connections = new(StringComparer.OrdinalIgnoreCase) { ["default"] = new() { Provider = "PostgreSql", ConnectionString = connectionString, DefaultSchema = "main" } } }
             });
-            var catalog = new InMemoryCatalogProvider(metaRepo);
-            var policyFactory = new GovernancePolicyFactory(catalog, metaRepo, sqlOptions);
-            var rewriteDeps = new GovernedSqlRewriteDependencies(
-                resolution, metaRepo, null, consentRepo, FastSqlEngine.Default, policyFactory,
-                null, NullConsentCacheService.Instance, mandatory, null, profiles, null,
-                typed, null, pdp);
-            var execDeps = new GovernedSqlExecutionDependencies(
-                ConnectionFactory: new SqlConnectionFactory(new DevelopmentEnvironment()),
-                TransportGate: AllowingTransportGate.Instance,
-                AuditDigester: new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(sqlOptions, null, new DevelopmentEnvironment()),
-                ConcurrencyGate: new TableReadConcurrencyGate());
-            var exec = new GovernedSqlExecutionService(
-                sqlOptions, new AuditWriter(auditRepo, NullLogger<AuditWriter>.Instance),
-                PassThroughExecutionGuard.Instance, rewriteDeps, execDeps,
-                logger: NullLogger<GovernedSqlExecutionService>.Instance);
+            var policyFactory = new GovernancePolicyFactory(new InMemoryCatalogProvider(metaRepo), metaRepo, sqlOptions);
+            var rewriteDeps = new GovernedSqlRewriteDependencies(resolution, metaRepo, null, consentRepo, FastSqlEngine.Default, policyFactory, null, NullConsentCacheService.Instance, mandatory, null, profiles, null, typed, null, pdp);
+            var execDeps = new GovernedSqlExecutionDependencies(ConnectionFactory: new SqlConnectionFactory(new DevelopmentEnvironment()), TransportGate: AllowingTransportGate.Instance, AuditDigester: new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(sqlOptions, null, new DevelopmentEnvironment()), ConcurrencyGate: new TableReadConcurrencyGate());
+            var exec = new GovernedSqlExecutionService(sqlOptions, new AuditWriter(auditRepo, NullLogger<AuditWriter>.Instance), PassThroughExecutionGuard.Instance, rewriteDeps, execDeps, logger: NullLogger<GovernedSqlExecutionService>.Instance);
             var req = new GovernedSqlQueryRequest("SELECT id, region, ssn FROM main.orders", DataSourceName: "default", Transport: transport, ReadOnlyRequired: readOnlyRequired);
-            var result = await exec.ExecuteQueryBufferedAsync(req, s.Principal, tenant, ct);
-            object? ssnVal = null;
-            var ssnPresent = result.Rows.Count > 0 && result.Rows[0].TryGetValue("ssn", out ssnVal);
-            var ssnNull = ssnPresent && (ssnVal is null || ssnVal is DBNull);
-            // SqlDeniedColumnIsRedactedConstant: a typed NULL (or an absent column) is the denied column; any other non-raw value is a mask.
-            var ssnMasked = ssnPresent && !ssnNull &&
-                            !string.Equals(ssnVal?.ToString(), "123-45-6789", StringComparison.Ordinal);
-            var ssnDenied = !result.Columns.Contains("ssn", StringComparer.OrdinalIgnoreCase) || ssnNull;
             var hasRowFilter = s.Consents.Any(c => c.RowFilters.Count > 0) || s.Expected.HasRowFilter;
-            return new ParityOutcome(true, HasRowFilter: hasRowFilter && s.Consents.Any(c => c.RowFilters.Count > 0), HasMandatoryFilter: s.Expected.HasMandatoryFilter, SsnMasked: ssnMasked, SsnDenied: ssnDenied);
+            try
+            {
+                var result = await exec.ExecuteQueryBufferedAsync(req, s.Principal, tenant, ct);
+                object? ssnVal = null;
+                var ssnPresent = result.Rows.Count > 0 && result.Rows[0].TryGetValue("ssn", out ssnVal);
+                var ssnNull = ssnPresent && (ssnVal is null || ssnVal is DBNull);
+                var ssnMasked = ssnPresent && !ssnNull && !string.Equals(ssnVal?.ToString(), "123-45-6789", StringComparison.Ordinal);
+                var ssnDenied = !result.Columns.Contains("ssn", StringComparer.OrdinalIgnoreCase) || ssnNull;
+                return new ParityOutcome(true, HasRowFilter: hasRowFilter && s.Consents.Any(c => c.RowFilters.Count > 0), HasMandatoryFilter: s.Expected.HasMandatoryFilter, SsnMasked: ssnMasked, SsnDenied: ssnDenied);
+            }
+            catch (WebSqlTableDeniedException)
+            {
+                // #1278: explicitly projected Deny column throws 403; probe without ssn to separate column-deny from table-deny.
+                await exec.ExecuteQueryBufferedAsync(req with { Sql = "SELECT id, region FROM main.orders" }, s.Principal, tenant, ct);
+                return new ParityOutcome(true, HasRowFilter: hasRowFilter && s.Consents.Any(c => c.RowFilters.Count > 0), HasMandatoryFilter: s.Expected.HasMandatoryFilter, SsnMasked: false, SsnDenied: true);
+            }
         }
         catch (Exception ex) when (IsAuthorizationFailure(ex))
         {

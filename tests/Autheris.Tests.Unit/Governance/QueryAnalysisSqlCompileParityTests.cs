@@ -397,11 +397,12 @@ public sealed class QueryAnalysisSqlCompileParityTests
         var hidden = await h.AnalyzeAsync("SELECT secret_col FROM demo.main.t", user);
         var missing = await h.AnalyzeAsync("SELECT nope_col FROM demo.main.t", user);
 
-        // a hidden column answers exactly like a missing one, and nothing the compile reports names a column of a table that hides one
-        hidden.ValidationReport.Diagnostics.Select(d => (d.Code, d.BlocksExecution))
-            .ShouldBe(missing.ValidationReport.Diagnostics.Select(d => (d.Code, d.BlocksExecution)));
+        // Issue #1278: an explicitly projected Deny column is rejected with blocking SQL_POLICY_DENIED (never leaking column name/hint),
+        // and nothing the compile reports names an unknown column on a table that hides one.
         hidden.ValidationReport.IsValid.ShouldBeFalse();
+        hidden.ValidationReport.Diagnostics.ShouldContain(d => d.Code == "SQL_POLICY_DENIED" && d.BlocksExecution);
         hidden.ValidationReport.Diagnostics.Where(d => d.BlocksExecution).ShouldAllBe(d => d.Column == null && d.Hint == null);
+        missing.ValidationReport.Diagnostics.Where(d => d.BlocksExecution).ShouldAllBe(d => d.Column == null && d.Hint == null);
     }
 
     [Fact]
