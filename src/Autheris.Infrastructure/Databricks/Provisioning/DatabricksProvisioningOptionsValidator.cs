@@ -13,7 +13,7 @@ using Autheris.Domain.Options;
 /// Startup validation of the Unity Catalog provisioning section of every Databricks data source. Fails closed: a dedicated
 /// OAuth M2M principal with a secret reference that differs from every query principal, one valid tenant, a non-empty list of
 /// allowed schemas inside the data source catalog and a bounded reconcile interval. <c>DriftMode = Revert</c> additionally needs
-/// schemas that no other provisioning-managed data source allows and no Databricks data source that queries with a personal access token.
+/// <c>Mode = Enforce</c> and the preconditions of <see cref="UcRevertPreconditions"/>.
 /// </summary>
 public static class DatabricksProvisioningOptionsValidator
 {
@@ -61,6 +61,11 @@ public static class DatabricksProvisioningOptionsValidator
         if (!Enum.IsDefined(provisioning.DriftMode))
         {
             throw Fail(name, "Provisioning.DriftMode must be Report or Revert.");
+        }
+
+        if (provisioning.DriftMode == DatabricksDriftMode.Revert && provisioning.Mode != DatabricksProvisioningMode.Enforce)
+        {
+            throw Fail(name, "Provisioning.DriftMode Revert needs Provisioning.Mode Enforce; drift is only read back while enforcing.");
         }
 
         if (provisioning.ReconcileIntervalSeconds is < MinReconcileIntervalSeconds or > MaxReconcileIntervalSeconds)

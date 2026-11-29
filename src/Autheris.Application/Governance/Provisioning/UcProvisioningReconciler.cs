@@ -107,6 +107,7 @@ public sealed partial class UcProvisioningReconciler(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly UcProvisioningState _state = state ?? new UcProvisioningState();
     private long _fencingToken;
+    private Autheris.Application.State.IDistributedLease? _lease;
 
     /// <summary>The configured provisioning sections (name, Databricks options, provisioning options).</summary>
     public static IEnumerable<(string Name, DatabricksDataSourceOptions Databricks, DatabricksProvisioningOptions Provisioning)> ProvisionedSources(GatewayOptions gateway)
@@ -125,6 +126,7 @@ public sealed partial class UcProvisioningReconciler(
     {
         ArgumentNullException.ThrowIfNull(context);
         _fencingToken = context.FencingToken;
+        _lease = context.Lease;
         var sources = ProvisionedSources(options.CurrentValue).ToList();
         long overdue = 0;
         foreach (var (name, db, provisioning) in sources)

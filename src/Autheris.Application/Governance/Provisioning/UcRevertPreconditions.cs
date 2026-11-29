@@ -7,8 +7,9 @@ using Autheris.Domain.Options;
 
 /// <summary>
 /// The configuration a data source needs before foreign privileges may be reverted (<see cref="DatabricksDriftMode.Revert"/>): every
-/// principal that may legitimately hold a privilege on its managed tables must be known. Checked at startup and again before every
-/// revert, so a configuration that changed at runtime never removes anything.
+/// principal that may legitimately hold a privilege on its managed tables must be known. No other provisioning-managed data source may
+/// allow one of its schemas, and no Databricks data source may query with a personal access token or on behalf of users. Checked at
+/// startup and again before every table is reverted, so a configuration that changed at runtime never removes anything.
 /// </summary>
 public static class UcRevertPreconditions
 {
@@ -34,6 +35,11 @@ public static class UcRevertPreconditions
                 return "Provisioning.DriftMode Revert is not accepted while a Databricks data source runs queries with a personal access token; that principal cannot be told apart from a foreign one.";
             }
 
+            if (UsesOnBehalfOf(db.Auth))
+            {
+                return "Provisioning.DriftMode Revert is not accepted while a Databricks data source runs queries on behalf of users; their direct privileges may be justified by consents this data source cannot see.";
+            }
+
             if (!string.Equals(otherName, dataSource, StringComparison.OrdinalIgnoreCase) &&
                 db.Provisioning is { } otherProvisioning &&
                 UcSecurableNames.AllowedSchemaSet(otherProvisioning.AllowedSchemas).Overlaps(schemas))
@@ -44,6 +50,9 @@ public static class UcRevertPreconditions
 
         return null;
     }
+
+    private static bool UsesOnBehalfOf(DatabricksAuthOptions? auth) =>
+        auth is not null && (auth.Mode == DatabricksAuthMode.OAuthObo || auth.Obo is not null);
 
     private static bool UsesPersonalAccessToken(DatabricksAuthOptions? auth) =>
         auth is not null &&

@@ -148,7 +148,7 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     [Fact]
     public void Revert_drift_mode_is_accepted()
     {
-        Should.NotThrow(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(drift: DatabricksDriftMode.Revert))));
+        Should.NotThrow(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(drift: DatabricksDriftMode.Revert, mode: DatabricksProvisioningMode.Enforce))));
     }
 
     [Theory]
@@ -156,8 +156,8 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     [InlineData(DatabricksDriftMode.Report, DatabricksDriftMode.Revert)]
     public void Revert_on_a_schema_another_provisioning_source_allows_is_rejected(DatabricksDriftMode first, DatabricksDriftMode second)
     {
-        var options = WithOther(Options(Provisioning(drift: first)), "other", Source(Provisioning(
-            allowedSchemas: ["MAIN.Sales"], drift: second, auth: new DatabricksAuthOptions { ClientId = "prov-sp-2", ClientSecretRef = "kv://prov-2" })));
+        var options = WithOther(Options(Provisioning(drift: first, mode: DatabricksProvisioningMode.Enforce)), "other", Source(Provisioning(
+            allowedSchemas: ["MAIN.Sales"], drift: second, mode: DatabricksProvisioningMode.Enforce, auth: new DatabricksAuthOptions { ClientId = "prov-sp-2", ClientSecretRef = "kv://prov-2" })));
 
         Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(options)).Message.ShouldContain("Revert");
     }
@@ -174,10 +174,38 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     [Fact]
     public void Revert_with_disjoint_schemas_on_two_provisioning_sources_passes()
     {
-        var options = WithOther(Options(Provisioning(drift: DatabricksDriftMode.Revert)), "other", Source(Provisioning(
-            allowedSchemas: ["main.finance"], drift: DatabricksDriftMode.Revert, auth: new DatabricksAuthOptions { ClientId = "prov-sp-2", ClientSecretRef = "kv://prov-2" })));
+        var options = WithOther(Options(Provisioning(drift: DatabricksDriftMode.Revert, mode: DatabricksProvisioningMode.Enforce)), "other", Source(Provisioning(
+            allowedSchemas: ["main.finance"], drift: DatabricksDriftMode.Revert, mode: DatabricksProvisioningMode.Enforce, auth: new DatabricksAuthOptions { ClientId = "prov-sp-2", ClientSecretRef = "kv://prov-2" })));
 
         Should.NotThrow(() => DatabricksProvisioningOptionsValidator.Validate(options));
+    }
+
+    [Theory]
+    [InlineData(DatabricksProvisioningMode.DryRun)]
+    [InlineData(DatabricksProvisioningMode.Off)]
+    public void Revert_outside_enforce_is_rejected(DatabricksProvisioningMode mode)
+    {
+        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(Options(Provisioning(drift: DatabricksDriftMode.Revert, mode: mode))))
+            .Message.ShouldContain("Enforce");
+    }
+
+    public static TheoryData<DatabricksAuthOptions> OboQueryAuth => new()
+    {
+        new DatabricksAuthOptions { Mode = DatabricksAuthMode.OAuthObo, Obo = new DatabricksOboOptions { ClientId = "obo-app", ClientSecretRef = "kv://obo" } },
+        new DatabricksAuthOptions { ClientId = "q-sp", ClientSecretRef = "kv://q", Obo = new DatabricksOboOptions { ClientId = "obo-app", ClientSecretRef = "kv://obo" } }
+    };
+
+    [Theory]
+    [MemberData(nameof(OboQueryAuth))]
+    public void Revert_while_a_databricks_source_queries_on_behalf_of_users_is_rejected(DatabricksAuthOptions auth)
+    {
+        var options = WithOther(Options(Provisioning(drift: DatabricksDriftMode.Revert, mode: DatabricksProvisioningMode.Enforce)), "obo-source", new DataSourceConnectionOptions
+        {
+            Provider = "databricks",
+            Databricks = new DatabricksDataSourceOptions { Host = DatabricksTestSupport.Host, WarehouseId = "wh-4", Auth = auth }
+        });
+
+        Should.Throw<ValidationException>(() => DatabricksProvisioningOptionsValidator.Validate(options)).Message.ShouldContain("on behalf of");
     }
 
     public static TheoryData<DatabricksAuthOptions> PatQueryAuth => new()
@@ -196,7 +224,7 @@ public sealed class DatabricksProvisioningOptionsValidationTests
     [MemberData(nameof(PatQueryAuth))]
     public void Revert_while_a_databricks_source_queries_with_a_personal_access_token_is_rejected(DatabricksAuthOptions auth)
     {
-        var options = WithOther(Options(Provisioning(drift: DatabricksDriftMode.Revert)), "pat-source", new DataSourceConnectionOptions
+        var options = WithOther(Options(Provisioning(drift: DatabricksDriftMode.Revert, mode: DatabricksProvisioningMode.Enforce)), "pat-source", new DataSourceConnectionOptions
         {
             Provider = "databricks",
             Databricks = new DatabricksDataSourceOptions { Host = DatabricksTestSupport.Host, WarehouseId = "wh-3", Auth = auth }

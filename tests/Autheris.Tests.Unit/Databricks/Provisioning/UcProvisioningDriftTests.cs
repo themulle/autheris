@@ -15,6 +15,7 @@ using static Autheris.Tests.Unit.Databricks.Provisioning.UcProvisioningScenario;
 /// once while they stand and never removed; privileges that a consent, Autheris or a configured principal accounts for are not foreign.
 /// </summary>
 [Trait("Category", "Security")]
+[Collection(UcProvisioningScenario.ReconcilerCollection)]
 public sealed class UcProvisioningDriftTests
 {
     private const string Table = "main.sales.orders";

@@ -403,6 +403,60 @@ public abstract class UcProvisioningContract : GovernanceContractBase
             Repo.SaveLedgerAsync(source, 1, [Entry(source) with { LastErrorCode = new string('E', 65) }], [], CancellationToken.None));
         (await Repo.ListLedgerAsync(source, CancellationToken.None)).ShouldBeEmpty();
     }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Consent_tenants_lists_every_tenant_with_an_active_consent_on_the_source()
+    {
+        if (!Store.IsAvailable) return;
+
+        var source = NewSource();
+        var table = await SeedTableAsync(source, "orders");
+        await GrantAsync(table.Identifier, Store.TenantA);
+        await GrantAsync(table.Identifier, Store.TenantB);
+        var elsewhere = NewSource();
+        var other = await SeedTableAsync(elsewhere, "orders");
+        await GrantAsync(other.Identifier, Store.TenantA);
+
+        (await Repo.ListConsentTenantsAsync(source, DateTimeOffset.UtcNow, CancellationToken.None))
+            .OrderBy(t => t.Value, StringComparer.Ordinal)
+            .ShouldBe(new[] { Store.TenantA, Store.TenantB }.OrderBy(t => t.Value, StringComparer.Ordinal));
+        (await Repo.ListConsentTenantsAsync(NewSource(), DateTimeOffset.UtcNow, CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Revert_audit_entries_are_fenced_like_ledger_writes()
+    {
+        if (!Store.IsAvailable) return;
+
+        var source = NewSource();
+        AuditLogEntry Revert(string eventType, string decision) => new()
+        {
+            TenantId = Store.TenantA,
+            OccurredAt = Now,
+            EventType = eventType,
+            ActorSid = new Sid("system:uc-provisioning"),
+            TargetTable = source + ":main.sales.orders",
+            Decision = decision,
+            TraceId = Guid.NewGuid().ToString("N"),
+            DetailsJson = "{}"
+        };
+
+        var reverting = Revert(AuditEventTypes.GrantProvisioningDrift, "REVERTING");
+        var reverted = Revert(AuditEventTypes.GrantProvisioningDrift, "REVERTED");
+        var stale = Revert(AuditEventTypes.GrantProvisioningFailed, "REVERT_FAILED");
+
+        await Repo.SaveLedgerAsync(source, 9, [], [reverting], CancellationToken.None);
+        await Repo.SaveLedgerAsync(source, 9, [], [reverted], CancellationToken.None);
+        await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
+            Repo.SaveLedgerAsync(source, 8, [], [stale], CancellationToken.None));
+
+        var traces = (await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 500, tenantId: Store.TenantA)).Select(a => a.TraceId).ToHashSet();
+        traces.ShouldContain(reverting.TraceId);
+        traces.ShouldContain(reverted.TraceId);
+        traces.ShouldNotContain(stale.TraceId);
+    }
 }
 
 [Collection(GovernancePostgresCollection.Name)]

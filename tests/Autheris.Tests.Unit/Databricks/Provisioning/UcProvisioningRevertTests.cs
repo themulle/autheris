@@ -18,6 +18,7 @@ using static Autheris.Tests.Unit.Databricks.Provisioning.UcProvisioningScenario;
 /// and audited as reverted or failed.
 /// </summary>
 [Trait("Category", "Security")]
+[Collection(UcProvisioningScenario.ReconcilerCollection)]
 public sealed class UcProvisioningRevertTests
 {
     private const string Table = "main.sales.orders";
@@ -314,6 +315,294 @@ public sealed class UcProvisioningRevertTests
     }
 
     [Fact]
+    public async Task On_behalf_of_query_source_at_runtime_removes_nothing()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        var options = Options(drift: DatabricksDriftMode.Revert, queryClientId: "query-sp");
+        options.DataSources.Connections["obo-source"] = new DataSourceConnectionOptions
+        {
+            Provider = "databricks",
+            Databricks = new DatabricksDataSourceOptions
+            {
+                Host = DatabricksTestSupport.Host,
+                WarehouseId = "wh-8",
+                Auth = new DatabricksAuthOptions { Mode = DatabricksAuthMode.OAuthObo, Obo = new DatabricksOboOptions { ClientId = "obo-app", ClientSecretRef = "kv://obo" } }
+            }
+        };
+        _options.CurrentValue = options;
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Consent_of_another_tenant_on_the_table_blocks_the_revert()
+    {
+        _store.Consents.Add(Grant(Now, grantee: OtherOid, tenant: new Autheris.Domain.Common.TenantId("globex")));
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "partners").Add(UcPrivileges.Select);
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "partners", UcPrivileges.Select).ShouldBeTrue();
+        Reverted.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Allow_pattern_consent_of_another_tenant_blocks_the_revert()
+    {
+        var pattern = new Consent
+        {
+            ObjectPattern = Source + ".sales.*",
+            DataSource = Source,
+            Effect = ConsentEffect.Allow,
+            TenantId = new Autheris.Domain.Common.TenantId("globex"),
+            GranteeType = GranteeType.Group,
+            GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
+            GrantKind = PermissionGrantKind.Data,
+            ValidFrom = Now.AddDays(-1),
+            ValidTo = Now.AddDays(30)
+        };
+        _store.Consents.Add(pattern);
+        _context.PatternConsents.Add(pattern);
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "partners").Add(UcPrivileges.Select);
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "partners", UcPrivileges.Select).ShouldBeTrue();
+        Reverted.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Broader_privilege_of_a_principal_with_a_wanted_privilege_is_kept()
+    {
+        _client.Set(UcSecurableType.Table, Table, "analysts").Add("ALL_PRIVILEGES");
+        await RunAsync();
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "analysts", "ALL_PRIVILEGES").ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Table_whose_wanted_privileges_are_not_all_in_place_is_only_reported()
+    {
+        await RunAsync();
+        _store.Consents.Add(Grant(Now, grantee: OtherOid));
+        _client.Principals[OtherOid] = Group("auditors", OtherOid);
+        _client.FailPrincipal = "auditors";
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Failed_pattern_read_removes_nothing_and_ends_the_check_normally()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        _context.FailPatternCallsFrom = _context.PatternCalls + 2;
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "FOREIGN").ShouldBe(1);
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Failed_consent_reads_remove_nothing_and_end_the_check_normally()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        var reads = 0;
+        _store.BeforeList = _ =>
+        {
+            if (++reads == 2)
+            {
+                throw new InvalidOperationException("read failed");
+            }
+        };
+
+        await RunAfterIntervalAsync();
+        _store.BeforeList = null;
+        _store.TenantListFailure = new InvalidOperationException("read failed");
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Unparsable_allow_pattern_blocks_every_table()
+    {
+        _context.PatternConsents.Add(new Consent
+        {
+            ObjectPattern = "not a pattern",
+            DataSource = Source,
+            Effect = ConsentEffect.Allow,
+            TenantId = Tenant,
+            GranteeType = GranteeType.Group,
+            GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
+            GrantKind = PermissionGrantKind.Data,
+            ValidFrom = Now.AddDays(-1),
+            ValidTo = Now.AddDays(30)
+        });
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
+        Reverted.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Tenant_query_principal_is_never_removed()
+    {
+        _options.CurrentValue = Options(
+            drift: DatabricksDriftMode.Revert,
+            queryClientId: "query-sp",
+            queryTenants: new Dictionary<string, DatabricksTenantPrincipalOptions> { ["acme"] = new() { ClientId = "tenant-sp", ClientSecretRef = "kv://t" } });
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "TENANT-SP").Add(UcPrivileges.Select);
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "TENANT-SP", UcPrivileges.Select).ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Ledger_privilege_of_another_or_orphaned_data_source_is_never_removed()
+    {
+        await RunAsync();
+        var foreignRow = new UcLedgerEntry
+        {
+            DataSource = "former",
+            SecurableType = UcSecurableType.Table,
+            FullName = Table,
+            Principal = "partners",
+            PrincipalExternalId = OtherOid,
+            Privilege = UcPrivileges.Select,
+            State = UcLedgerState.Applied,
+            CreatedAt = Now,
+            UpdatedAt = Now
+        };
+        _store.Ledger[("former", foreignRow.Key)] = foreignRow;
+        _client.Set(UcSecurableType.Table, Table, "partners").Add(UcPrivileges.Select);
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "partners", UcPrivileges.Select).ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Cancellation_after_the_update_still_audits_an_outcome()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        _client.CancelAfterUpdate = true;
+
+        await Should.ThrowAsync<OperationCanceledException>(RunAfterIntervalAsync);
+
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(1);
+        Audits(AuditEventTypes.GrantProvisioningFailed, "REVERT_UNKNOWN").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Dry_run_never_reverts()
+    {
+        await RunAsync();
+        _options.CurrentValue = Options(DatabricksProvisioningMode.DryRun, DatabricksDriftMode.Revert, queryClientId: "query-sp");
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+
+        await RunAfterIntervalAsync();
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Failing_revert_backs_off_and_is_reported_overdue_once()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        _client.IgnoreUpdates = true;
+
+        for (var i = 0; i < 8; i++)
+        {
+            await RunAfterIntervalAsync();
+        }
+
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBeLessThan(8);
+        Audits(AuditEventTypes.GrantProvisioningFailed, "REVERT_OVERDUE").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Foreign_principals_get_distinct_opaque_ids_in_the_audit()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        _client.Set(UcSecurableType.Table, Table, "visitors").Add("MODIFY");
+
+        await RunAfterIntervalAsync();
+
+        var ids = _store.Audit.Where(a => a.Decision == "REVERTED")
+            .Select(a => System.Text.Json.JsonDocument.Parse(a.DetailsJson).RootElement.GetProperty("PrincipalExternalId").GetString())
+            .ToList();
+        ids.Count.ShouldBe(2);
+        ids.Distinct().Count().ShouldBe(2);
+        _store.Audit.ShouldAllBe(a => !a.DetailsJson.Contains("intruders") && !a.DetailsJson.Contains("visitors"));
+    }
+
+    [Fact]
+    public async Task Lost_lease_removes_nothing()
+    {
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        await using var lease = new LostLease();
+        _time.Advance(UcProvisioningReconciler.DriftCheckInterval + TimeSpan.FromSeconds(1));
+
+        await new UcProvisioningReconciler(_options, _store, _client, _context, NullLogger<UcProvisioningReconciler>.Instance, _time, _state)
+            .ExecuteAsync(new ClusterJobContext(1, lease), CancellationToken.None);
+
+        _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
+        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Consent_set_is_checked_again_before_each_table()
+    {
+        _store.Consents.Add(Grant(Now, table: "customers"));
+        await RunAsync();
+        _client.Set(UcSecurableType.Table, Table, "intruders").Add("MODIFY");
+        _client.Set(UcSecurableType.Table, "main.sales.customers", "intruders").Add("MODIFY");
+        var reads = 0;
+        _store.BeforeList = _ =>
+        {
+            // Plan, stability before the first table, stability before the second table.
+            if (++reads == 3)
+            {
+                _store.Consents.Add(Grant(Now, table: "returns", grantee: OtherOid));
+            }
+        };
+
+        await RunAfterIntervalAsync();
+
+        Reverted.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Report_mode_never_removes()
     {
         _options.CurrentValue = Options(drift: DatabricksDriftMode.Report, queryClientId: "query-sp");
@@ -324,5 +613,26 @@ public sealed class UcProvisioningRevertTests
 
         _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
         Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
+    }
+
+    private sealed class LostLease : Autheris.Application.State.IDistributedLease
+    {
+        private readonly CancellationTokenSource _lost = new();
+
+        public LostLease() => _lost.Cancel();
+
+        public string ResourceKey => "governance:uc-provisioning";
+
+        public long Token => 1;
+
+        public CancellationToken LeaseLost => _lost.Token;
+
+        public DateTimeOffset LastConfirmedAt => DateTimeOffset.UnixEpoch;
+
+        public ValueTask DisposeAsync()
+        {
+            _lost.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 }
