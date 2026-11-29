@@ -19,6 +19,7 @@ internal static class WebSqlKeysetValueCodec
         encoded = string.Empty;
         string? result = value switch
         {
+            null or DBNull => "null:",
             byte b => "u1:" + b.ToString(CultureInfo.InvariantCulture),
             short s => "i2:" + s.ToString(CultureInfo.InvariantCulture),
             int i => "i4:" + i.ToString(CultureInfo.InvariantCulture),
@@ -41,9 +42,9 @@ internal static class WebSqlKeysetValueCodec
         return true;
     }
 
-    public static bool TryDecode(string? encoded, out object value)
+    public static bool TryDecode(string? encoded, out object? value)
     {
-        value = null!;
+        value = null;
         if (string.IsNullOrEmpty(encoded) || encoded.Length > MaxEntryLength)
         {
             return false;
@@ -60,6 +61,13 @@ internal static class WebSqlKeysetValueCodec
 
         switch (tag)
         {
+            case "null":
+                if (body.Length == 0)
+                {
+                    value = null;
+                    return true;
+                }
+                return false;
             case "u1":
                 if (byte.TryParse(body, IntegerStyle, CultureInfo.InvariantCulture, out var b)
                     && b.ToString(CultureInfo.InvariantCulture) == body)
@@ -146,9 +154,9 @@ internal static class WebSqlKeysetValueCodec
         _ => "N"
     };
 
-    private static bool TryDecodeDateTime(string body, out object value)
+    private static bool TryDecodeDateTime(string body, out object? value)
     {
-        value = null!;
+        value = null;
         int sep = body.IndexOf(':', StringComparison.Ordinal);
         if (sep <= 0 || !TryParseTicks(body.AsSpan(0, sep), out long ticks))
         {
@@ -168,9 +176,9 @@ internal static class WebSqlKeysetValueCodec
         return true;
     }
 
-    private static bool TryDecodeDateTimeOffset(string body, out object value)
+    private static bool TryDecodeDateTimeOffset(string body, out object? value)
     {
-        value = null!;
+        value = null;
         int sep = body.IndexOf(':', StringComparison.Ordinal);
         if (sep <= 0 || !TryParseTicks(body.AsSpan(0, sep), out long ticks))
         {

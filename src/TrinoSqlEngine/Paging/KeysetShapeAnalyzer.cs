@@ -9,13 +9,16 @@ using TrinoSqlEngine.Ast.Nodes;
 internal readonly record struct KeysetShape(
     ImmutableArray<string> Columns,
     ImmutableArray<bool> Descending,
+    ImmutableArray<NullOrdering> NullOrders,
     ImmutableArray<SqlIdentifier> ColumnIdentifiers,
+    int LeadingCount,
     NamedTableSource? Table,
     string? Reason);
 
 /// <summary>
-/// Decides, on the user tree, whether a root SELECT is a single-table read ordered exactly by the declared primary key
-/// (every key column once, plain column references), so that "rows after the last row" is a well-defined seek predicate.
+/// Decides, on the user tree, whether a root SELECT is a single-table read ordered by zero or more leading non-key columns
+/// followed by the full declared primary key (every column once, plain column references), so that "rows after the last row"
+/// is a well-defined NULL-safe seek predicate (issue #1238).
 /// </summary>
 internal static class KeysetShapeAnalyzer
 {
@@ -46,46 +49,71 @@ internal static class KeysetShapeAnalyzer
             }
         }
 
+        if (orderBy.Elements.Count > KeysetLimits.MaxKeyColumns)
+        {
+            return Reject(KeysetUnavailableReasons.KeyTooWide);
+        }
+
+        if (orderBy.Elements.Count < candidate.KeyColumns.Length)
+        {
+            return Reject(KeysetUnavailableReasons.NotPrimaryKey);
+        }
+
+        int leadingCount = orderBy.Elements.Count - candidate.KeyColumns.Length;
         var columns = ImmutableArray.CreateBuilder<string>(orderBy.Elements.Count);
         var descending = ImmutableArray.CreateBuilder<bool>(orderBy.Elements.Count);
+        var nullOrders = ImmutableArray.CreateBuilder<NullOrdering>(orderBy.Elements.Count);
         var identifiers = ImmutableArray.CreateBuilder<SqlIdentifier>(orderBy.Elements.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var element in orderBy.Elements)
+
+        for (int idx = 0; idx < orderBy.Elements.Count; idx++)
         {
+            var element = orderBy.Elements[idx];
             if (element.Expression is not ColumnReference reference || !QualifierMatches(reference.Name, table))
             {
                 return Reject(KeysetUnavailableReasons.NotPrimaryKey);
             }
 
             var identifier = reference.Name.Parts[^1];
-            string? key = null;
+            string? matchedKey = null;
             foreach (var name in candidate.KeyColumns)
             {
                 if (string.Equals(name, identifier.Value, StringComparison.OrdinalIgnoreCase))
                 {
-                    key = name;
+                    matchedKey = name;
                     break;
                 }
             }
 
-            if (key is null || !seen.Add(key))
+            bool isTrailingPkSlot = idx >= leadingCount;
+            if (isTrailingPkSlot)
+            {
+                if (matchedKey is null)
+                {
+                    return Reject(KeysetUnavailableReasons.NotPrimaryKey);
+                }
+            }
+            else if (matchedKey is not null)
+            {
+                // A primary key column appearing before a non-key column cannot leave the full PK as the trailing suffix.
+                return Reject(KeysetUnavailableReasons.NotPrimaryKey);
+            }
+
+            var canonicalName = matchedKey ?? identifier.Value;
+            if (!seen.Add(canonicalName))
             {
                 return Reject(KeysetUnavailableReasons.NotPrimaryKey);
             }
 
-            columns.Add(key);
+            columns.Add(canonicalName);
             descending.Add(element.Direction == SortDirection.Descending);
+            nullOrders.Add(element.NullOrder);
             identifiers.Add(identifier);
-        }
-
-        if (columns.Count != candidate.KeyColumns.Length)
-        {
-            return Reject(KeysetUnavailableReasons.NotPrimaryKey);
         }
 
         foreach (var projection in spec.Projections)
         {
-            // ORDER BY binds output aliases first: an alias that spells a key column must be that very column.
+            // ORDER BY binds output aliases first: an alias that spells a keyset column must be that very column.
             if (projection is ColumnSelectItem { Alias: { } alias } item && seen.Contains(alias.Value)
                 && !(item.Expression is ColumnReference same && string.Equals(same.Name.Parts[^1].Value, alias.Value, StringComparison.OrdinalIgnoreCase)))
             {
@@ -93,13 +121,38 @@ internal static class KeysetShapeAnalyzer
             }
         }
 
-        return new KeysetShape(columns.ToImmutable(), descending.ToImmutable(), identifiers.ToImmutable(), table, null);
+        return new KeysetShape(
+            columns.ToImmutable(),
+            descending.ToImmutable(),
+            nullOrders.ToImmutable(),
+            identifiers.ToImmutable(),
+            leadingCount,
+            table,
+            null);
     }
+
+    /// <summary>Effective NULL placement for a dialect, direction and explicit NULLS FIRST/LAST clause.</summary>
+    public static bool EffectiveNullsFirst(TargetSqlDialect dialect, bool descending, NullOrdering nullOrder) =>
+        nullOrder switch
+        {
+            NullOrdering.First => true,
+            NullOrdering.Last => false,
+            _ => dialect switch
+            {
+                // PostgreSQL & Oracle treat NULL as larger than every non-null value: ASC -> NULLS LAST, DESC -> NULLS FIRST.
+                TargetSqlDialect.PostgreSql or TargetSqlDialect.Oracle => descending,
+                // SQL Server & Databricks (Spark SQL) treat NULL as smaller than every non-null value: ASC -> NULLS FIRST, DESC -> NULLS LAST.
+                TargetSqlDialect.SqlServer or TargetSqlDialect.Databricks => !descending,
+                // DuckDB default_null_order = NULLS_LAST for both ASC and DESC.
+                TargetSqlDialect.DuckDb => false,
+                _ => descending
+            }
+        };
 
     /// <summary>The identifier a key column reference of the root block is qualified with: the alias, else the simple table name.</summary>
     public static SqlIdentifier QualifierOf(NamedTableSource table) => table.Alias ?? table.Name.Parts[^1];
 
-    private static KeysetShape Reject(string reason) => new(default, default, default, null, reason);
+    private static KeysetShape Reject(string reason) => new(default, default, default, default, 0, null, reason);
 
     private static bool QualifierMatches(SqlQualifiedName name, NamedTableSource table)
     {

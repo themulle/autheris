@@ -27,8 +27,29 @@ public class KeysetShapeAnalyzerTests
     }
 
     [Fact]
-    public void OrderByNonKeyColumn_NotEligible() =>
-        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey, Analyze("SELECT id FROM crm.t ORDER BY name, id", "id").Reason);
+    public void LeadingNonKeyFollowedByPk_Eligible()
+    {
+        var shape = Analyze("SELECT id, created_at, name FROM crm.t ORDER BY created_at DESC NULLS LAST, name ASC, id", "id");
+        Assert.Null(shape.Reason);
+        Assert.Equal(["created_at", "name", "id"], shape.Columns.ToArray());
+        Assert.Equal([true, false, false], shape.Descending.ToArray());
+        Assert.Equal([TrinoSqlEngine.Ast.Nodes.NullOrdering.Last, TrinoSqlEngine.Ast.Nodes.NullOrdering.Default, TrinoSqlEngine.Ast.Nodes.NullOrdering.Default], shape.NullOrders.ToArray());
+        Assert.Equal(2, shape.LeadingCount);
+    }
+
+    [Fact]
+    public void OrderByNonKeyWithoutTrailingPk_NotEligible()
+    {
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey, Analyze("SELECT id FROM crm.t ORDER BY name", "id").Reason);
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey, Analyze("SELECT id, name FROM crm.t ORDER BY id, name", "id").Reason);
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey, Analyze("SELECT a, b, c FROM crm.t ORDER BY a, c, b", "a", "b").Reason);
+    }
+
+    [Fact]
+    public void LeadingPlusPkExceedingMaxColumns_NotEligible() =>
+        Assert.Equal(
+            KeysetUnavailableReasons.KeyTooWide,
+            Analyze("SELECT * FROM crm.t ORDER BY c1, c2, c3, c4, c5, c6, c7, c8, id", "id").Reason);
 
     [Fact]
     public void OrderByMissingPkColumn_NotEligible() =>

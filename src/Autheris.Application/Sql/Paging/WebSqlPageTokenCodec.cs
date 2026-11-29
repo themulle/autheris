@@ -24,7 +24,7 @@ public sealed record WebSqlPageTokenPayload(
     [property: JsonPropertyName("h"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? h = null,
     [property: JsonPropertyName("k"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? k = null);
 
-public sealed record WebSqlKeysetContinuation(string ShapeHash, ImmutableArray<object> Values);
+public sealed record WebSqlKeysetContinuation(string ShapeHash, ImmutableArray<object?> Values);
 
 public sealed record WebSqlDecodedPageToken(
     long Offset,
@@ -62,7 +62,8 @@ public interface IWebSqlPageTokenCodec
         int pageNumber,
         string shapeHash,
         IReadOnlyList<object?> keyValues,
-        TimeSpan lifetime);
+        TimeSpan lifetime,
+        int leadingCount = 0);
 
     WebSqlDecodedPageToken DecodeToken(
         string token,
@@ -133,7 +134,8 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         int pageNumber,
         string shapeHash,
         IReadOnlyList<object?> keyValues,
-        TimeSpan lifetime)
+        TimeSpan lifetime,
+        int leadingCount = 0)
     {
         ArgumentNullException.ThrowIfNull(sql);
         ArgumentNullException.ThrowIfNull(user);
@@ -149,6 +151,7 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         }
 
         if (keyValues.Count is < 1 or > MaxKeyValues
+            || leadingCount < 0 || leadingCount >= keyValues.Count
             || !IsShapeHash(shapeHash)
             || size <= 0 || size > MaxPageSize
             || pageNumber <= 0
@@ -161,6 +164,12 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
         var encodedKeys = new string[keyValues.Count];
         for (int i = 0; i < encodedKeys.Length; i++)
         {
+            // Trailing primary key columns (i >= leadingCount) must never be null.
+            if (i >= leadingCount && keyValues[i] is null or DBNull)
+            {
+                return null;
+            }
+
             if (!WebSqlKeysetValueCodec.TryEncode(keyValues[i], out encodedKeys[i]!))
             {
                 return null;
@@ -298,7 +307,7 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
             throw new SqlPagingTokenInvalidException();
         }
 
-        var values = ImmutableArray.CreateBuilder<object>(payload.k.Length);
+        var values = ImmutableArray.CreateBuilder<object?>(payload.k.Length);
         foreach (string entry in payload.k)
         {
             if (!WebSqlKeysetValueCodec.TryDecode(entry, out var value))

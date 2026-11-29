@@ -28,6 +28,7 @@ public sealed class WebSqlKeysetValueCodecTests
     {
         WebSqlKeysetValueCodec.TryEncode(value, out var encoded).ShouldBeTrue();
         WebSqlKeysetValueCodec.TryDecode(encoded, out var decoded).ShouldBeTrue();
+        decoded.ShouldNotBeNull();
         decoded.GetType().ShouldBe(value.GetType());
         decoded.ShouldBe(value);
         if (value is DateTimeOffset dto)
@@ -45,6 +46,7 @@ public sealed class WebSqlKeysetValueCodecTests
         var value = new DateTime(2024, 1, 2, 3, 4, 5, 6, kind);
         WebSqlKeysetValueCodec.TryEncode(value, out var encoded).ShouldBeTrue();
         WebSqlKeysetValueCodec.TryDecode(encoded, out var decoded).ShouldBeTrue();
+        decoded.ShouldNotBeNull();
         ((DateTime)decoded).Kind.ShouldBe(kind);
         ((DateTime)decoded).Ticks.ShouldBe(value.Ticks);
     }
@@ -55,17 +57,29 @@ public sealed class WebSqlKeysetValueCodecTests
         WebSqlKeysetValueCodec.TryEncode(1.50m, out var encoded).ShouldBeTrue();
         encoded.ShouldBe("dec:1.50");
         WebSqlKeysetValueCodec.TryDecode(encoded, out var decoded).ShouldBeTrue();
+        decoded.ShouldNotBeNull();
         ((decimal)decoded).ToString(CultureInfo.InvariantCulture).ShouldBe("1.50");
     }
 
     [Fact]
-    public void Unsupported_Double_Bool_Bytes_Null_Rejected()
+    public void Null_And_DbNull_RoundTrip()
+    {
+        WebSqlKeysetValueCodec.TryEncode(null, out var encodedNull).ShouldBeTrue();
+        encodedNull.ShouldBe("null:");
+        WebSqlKeysetValueCodec.TryDecode(encodedNull, out var decodedNull).ShouldBeTrue();
+        decodedNull.ShouldBeNull();
+
+        WebSqlKeysetValueCodec.TryEncode(DBNull.Value, out var encodedDbNull).ShouldBeTrue();
+        encodedDbNull.ShouldBe("null:");
+        WebSqlKeysetValueCodec.TryDecode("null:extra", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Unsupported_Double_Bool_Bytes_Rejected()
     {
         WebSqlKeysetValueCodec.TryEncode(1.5d, out _).ShouldBeFalse();
         WebSqlKeysetValueCodec.TryEncode(true, out _).ShouldBeFalse();
         WebSqlKeysetValueCodec.TryEncode(new byte[] { 1 }, out _).ShouldBeFalse();
-        WebSqlKeysetValueCodec.TryEncode(null, out _).ShouldBeFalse();
-        WebSqlKeysetValueCodec.TryEncode(DBNull.Value, out _).ShouldBeFalse();
     }
 
     [Theory]

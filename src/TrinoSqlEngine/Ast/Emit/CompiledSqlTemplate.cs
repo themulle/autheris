@@ -86,7 +86,7 @@ public sealed record CompiledSqlTemplate(
 
     private const string KeysetSourcePrefix = "keyset:";
 
-    private static object KeysetValueFor(SqlSlot slot, ImmutableArray<object>? keysetValues)
+    private static object KeysetValueFor(SqlSlot slot, ImmutableArray<object?>? keysetValues)
     {
         if (keysetValues is not { IsDefault: false } values
             || slot.SourceName is null
@@ -107,7 +107,7 @@ public sealed record CompiledSqlTemplate(
     }
 
     /// <summary>Rebinds the slots with the values of the current request.</summary>
-    public CompiledSql Rebind(IReadOnlyDictionary<string, PolicyValue> policyValues, long? pageOffset = null, long maxOffset = 1_000_000, ImmutableArray<object>? keysetValues = null)
+    public CompiledSql Rebind(IReadOnlyDictionary<string, PolicyValue> policyValues, long? pageOffset = null, long maxOffset = 1_000_000, ImmutableArray<object?>? keysetValues = null)
     {
         if (pageOffset.HasValue && (pageOffset.Value < 0 || pageOffset.Value > maxOffset))
         {
