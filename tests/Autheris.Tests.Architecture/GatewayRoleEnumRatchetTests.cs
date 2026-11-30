@@ -25,6 +25,7 @@ public sealed class GatewayRoleEnumRatchetTests
         "DataProductSync",
         "CatalogArtifactUploader",
         "DeputySync",
+        "ConsentReviewer",
     };
 
     [Fact]

@@ -35,25 +35,19 @@ public sealed class ReadOnlyTokenMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (context.User.IsConsentOnly())
+        if (context.User.IsConsentOnly() && !IsPermittedForConsentOnly(context))
         {
-            if (IsPermittedForConsentOnly(context))
-            {
-                await _next(context).ConfigureAwait(false);
-                return;
-            }
-
             await ApiProblems.WriteAsync(context, StatusCodes.Status403Forbidden, ApiErrorCodes.ConsentOnlyToken, "This token is limited to the consent API.", context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
-        if (!context.User.IsReadOnly() || IsPermitted(context))
+        if (context.User.IsReadOnly() && !IsPermitted(context))
         {
-            await _next(context).ConfigureAwait(false);
+            await ApiProblems.WriteAsync(context, StatusCodes.Status403Forbidden, ApiErrorCodes.ReadOnlyToken, "This token only permits read access.", context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
-        await ApiProblems.WriteAsync(context, StatusCodes.Status403Forbidden, ApiErrorCodes.ReadOnlyToken, "This token only permits read access.", context.RequestAborted).ConfigureAwait(false);
+        await _next(context).ConfigureAwait(false);
     }
 
     private static bool IsPermittedForConsentOnly(HttpContext context)
@@ -64,11 +58,57 @@ public sealed class ReadOnlyTokenMiddleware
             return false;
         }
 
-        return path.StartsWithSegments("/api/v1/consent", StringComparison.OrdinalIgnoreCase)
+        if (path.StartsWithSegments("/api/v1/consent", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/v1/catalog/search", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/v1/catalog/search/", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/auth/session", StringComparison.OrdinalIgnoreCase)
-            || path.Equals("/api/auth/session/", StringComparison.OrdinalIgnoreCase);
+            || path.Equals("/api/auth/session/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IsSafeReadMethod(context.Request)
+            && (path.Equals("/api/v1/governance/deputies", StringComparison.OrdinalIgnoreCase)
+                || IsOwnerContainerGrantsPath(path));
+    }
+
+    private static bool IsSafeReadMethod(HttpRequest request)
+    {
+        if (request.Headers.TryGetValue("X-Original-Method", out var origMethod) && !string.IsNullOrWhiteSpace(origMethod))
+        {
+            var om = origMethod.ToString().Trim().ToUpperInvariant();
+            if (om is not "GET" and not "HEAD" and not "OPTIONS")
+            {
+                return false;
+            }
+        }
+
+        if (request.Headers.TryGetValue("X-Forwarded-Method", out var fwdMethod) && !string.IsNullOrWhiteSpace(fwdMethod))
+        {
+            var fm = fwdMethod.ToString().Trim().ToUpperInvariant();
+            if (fm is not "GET" and not "HEAD" and not "OPTIONS")
+            {
+                return false;
+            }
+        }
+
+        return HttpMethods.IsGet(request.Method)
+            || HttpMethods.IsHead(request.Method)
+            || HttpMethods.IsOptions(request.Method);
+    }
+
+    private static bool IsOwnerContainerGrantsPath(PathString path)
+    {
+        if (!path.StartsWithSegments("/api/v1/governance/containers", StringComparison.OrdinalIgnoreCase, out var remaining)
+            || !remaining.HasValue)
+        {
+            return false;
+        }
+
+        var segments = remaining.Value.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length == 3
+            && Guid.TryParse(segments[1], out _)
+            && string.Equals(segments[2], "grants", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool IsPermitted(HttpContext context)

@@ -109,9 +109,13 @@ public static partial class ConsentApiEndpoints
         var isServicePrincipal = ExternalApiPermissions.IsServicePrincipal(user);
         var clientId = ExternalApiPermissions.GetClientId(user);
         var userSid = user.GetUserSid();
+        var isConsentReviewer = user.IsConsentOnly()
+            && !isServicePrincipal
+            && GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ConsentReviewer]);
         var isPrivReader = isClusterAdmin
             || GatewayPolicies.HasAnyRequestRole(context, GatewayPolicies.AdminOnlyRoles)
-            || GatewayPolicies.HasAnyRequestRole(context, GatewayPolicies.AuditReadRoles);
+            || GatewayPolicies.HasAnyRequestRole(context, GatewayPolicies.AuditReadRoles)
+            || isConsentReviewer;
         return (tenantId, userSid, clientId, isServicePrincipal, isClusterAdmin, isPrivReader);
     }
 
