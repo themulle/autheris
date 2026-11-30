@@ -229,30 +229,9 @@ public static partial class ConsentWorkflowAdminEndpoints
     {
         if (body is null
             || string.IsNullOrWhiteSpace(body.Name)
-            || string.IsNullOrWhiteSpace(body.ClientId)
-            || string.IsNullOrWhiteSpace(body.WebhookUrl))
+            || string.IsNullOrWhiteSpace(body.ClientId))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "name, clientId, and webhookUrl are required.");
-        }
-
-        if (!Uri.TryCreate(body.WebhookUrl, UriKind.Absolute, out var parsedUrl))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "webhookUrl must be a valid absolute URL.");
-        }
-
-        try
-        {
-            var egress = context.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()?.Value.Egress;
-            var allowlist = EgressAllowlist.Create(egress, EgressIntegrations.Webhooks);
-            EgressUrlPolicy.ValidateStatic(parsedUrl, environment.IsDevelopment(), allowlist: allowlist);
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or ArgumentException)
-        {
-            return SafeErrorResults.Problem(
-                StatusCodes.Status422UnprocessableEntity,
-                ApiErrorCodes.BadRequest,
-                "webhookUrl violates outbound egress policy.",
-                context);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "name and clientId are required.");
         }
 
         var requestedRole = (ExternalWorkflowSystemRole?)null;
@@ -269,30 +248,6 @@ public static partial class ConsentWorkflowAdminEndpoints
         var (tenantId, actorSid) = ResolveTenantAndActor(context);
         var existing = await configRepo.GetExternalWorkflowSystemAsync(tenantId, id, ct).ConfigureAwait(false);
 
-        string protectedSecret;
-        if (!string.IsNullOrEmpty(body.WebhookSecret))
-        {
-            var protector = context.RequestServices.GetService<IWebhookSecretProtector>();
-            if (protector is null || !protector.IsAvailable)
-            {
-                return SafeErrorResults.Problem(
-                    StatusCodes.Status503ServiceUnavailable,
-                    ApiErrorCodes.ServiceUnavailable,
-                    "The webhook secret protector is not available.",
-                    context);
-            }
-
-            protectedSecret = protector.Protect(tenantId.Value, id.ToString("D"), body.WebhookSecret);
-        }
-        else if (existing is not null && !string.IsNullOrEmpty(existing.WebhookSecretProtected))
-        {
-            protectedSecret = existing.WebhookSecretProtected;
-        }
-        else
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "webhookSecret is required when creating a new external workflow system.");
-        }
-
         ExternalWorkflowSystemRole role;
         try
         {
@@ -303,13 +258,79 @@ public static partial class ConsentWorkflowAdminEndpoints
             return SafeErrorResults.Problem(StatusCodes.Status409Conflict, ex.ErrorCode, ExternalSystemRoleConflictDetail, context);
         }
 
+        var hasWebhookUrl = !string.IsNullOrWhiteSpace(body.WebhookUrl);
+        string normalizedWebhookUrl;
+        string protectedSecret;
+        if (!hasWebhookUrl)
+        {
+            if (role != ExternalWorkflowSystemRole.Observer)
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "name, clientId, and webhookUrl are required.");
+            }
+
+            if (!string.IsNullOrEmpty(body.WebhookSecret))
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "webhookSecret cannot be set without webhookUrl.");
+            }
+
+            normalizedWebhookUrl = string.Empty;
+            protectedSecret = string.Empty;
+        }
+        else
+        {
+            if (!Uri.TryCreate(body.WebhookUrl, UriKind.Absolute, out var parsedUrl))
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "webhookUrl must be a valid absolute URL.");
+            }
+
+            try
+            {
+                var egress = context.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()?.Value.Egress;
+                var allowlist = EgressAllowlist.Create(egress, EgressIntegrations.Webhooks);
+                EgressUrlPolicy.ValidateStatic(parsedUrl, environment.IsDevelopment(), allowlist: allowlist);
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or ArgumentException)
+            {
+                return SafeErrorResults.Problem(
+                    StatusCodes.Status422UnprocessableEntity,
+                    ApiErrorCodes.BadRequest,
+                    "webhookUrl violates outbound egress policy.",
+                    context);
+            }
+
+            if (!string.IsNullOrEmpty(body.WebhookSecret))
+            {
+                var protector = context.RequestServices.GetService<IWebhookSecretProtector>();
+                if (protector is null || !protector.IsAvailable)
+                {
+                    return SafeErrorResults.Problem(
+                        StatusCodes.Status503ServiceUnavailable,
+                        ApiErrorCodes.ServiceUnavailable,
+                        "The webhook secret protector is not available.",
+                        context);
+                }
+
+                protectedSecret = protector.Protect(tenantId.Value, id.ToString("D"), body.WebhookSecret);
+            }
+            else if (existing is not null && !string.IsNullOrEmpty(existing.WebhookSecretProtected))
+            {
+                protectedSecret = existing.WebhookSecretProtected;
+            }
+            else
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "webhookSecret is required when configuring a webhook.");
+            }
+
+            normalizedWebhookUrl = body.WebhookUrl!.Trim();
+        }
+
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var system = new ExternalWorkflowSystem(
             id,
             tenantId.Value,
             body.Name.Trim(),
             body.ClientId.Trim(),
-            body.WebhookUrl.Trim(),
+            normalizedWebhookUrl,
             protectedSecret,
             body.Enabled ?? true,
             existing?.CreatedBy ?? actorSid,
@@ -516,7 +537,8 @@ public static partial class ConsentWorkflowAdminEndpoints
         tenantId = system.TenantId,
         name = system.Name,
         clientId = system.ClientId,
-        webhookUrl = system.WebhookUrl,
+        webhookUrl = system.HasWebhook ? system.WebhookUrl : null,
+        delivery = system.HasWebhook ? "push" : "pull",
         enabled = system.Enabled,
         createdBy = system.CreatedBy,
         createdAt = system.CreatedAt,
@@ -564,8 +586,8 @@ public static partial class ConsentWorkflowAdminEndpoints
     public sealed record UpsertExternalSystemRequest(
         string Name,
         string ClientId,
-        string WebhookUrl,
-        string? WebhookSecret,
+        string? WebhookUrl = null,
+        string? WebhookSecret = null,
         bool? Enabled = true,
         string? Role = null);
 

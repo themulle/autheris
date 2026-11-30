@@ -190,6 +190,11 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
             return;
         }
 
+        if (system.IsPullOnlyObserver)
+        {
+            return;
+        }
+
         string? secret = ResolveSecret(system);
         if (string.IsNullOrEmpty(secret))
         {

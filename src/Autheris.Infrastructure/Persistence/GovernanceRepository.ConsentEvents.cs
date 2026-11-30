@@ -180,6 +180,13 @@ WITH picked AS (
       AND d.dead_lettered_at IS NULL
       AND d.next_attempt_at <= @now
       AND (d.lease_until IS NULL OR d.lease_until <= @now)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM EXTERNAL_WORKFLOW_SYSTEMS s
+          WHERE s.id = d.external_system_id
+            AND s.system_role = 'OBSERVER'
+            AND s.webhook_url = ''
+      )
     ORDER BY d.next_attempt_at
     LIMIT @limit
     FOR UPDATE SKIP LOCKED
@@ -204,6 +211,13 @@ WITH picked AS (
       AND d.dead_lettered_at IS NULL
       AND d.next_attempt_at <= @now
       AND (d.lease_until IS NULL OR d.lease_until <= @now)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM dbo.EXTERNAL_WORKFLOW_SYSTEMS s
+          WHERE s.id = d.external_system_id
+            AND s.system_role = 'OBSERVER'
+            AND s.webhook_url = ''
+      )
     ORDER BY d.next_attempt_at
 )
 UPDATE picked

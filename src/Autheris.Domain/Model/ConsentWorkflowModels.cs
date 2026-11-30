@@ -368,6 +368,12 @@ public sealed record ExternalWorkflowSystem(
 
     /// <summary>True for an enabled workflow system; an observer or an unknown role never acts as a workflow system.</summary>
     public bool IsActiveWorkflow => Enabled && Role == ExternalWorkflowSystemRole.Workflow;
+
+    /// <summary>True when this system has a configured outbound webhook URL.</summary>
+    public bool HasWebhook => !string.IsNullOrWhiteSpace(WebhookUrl);
+
+    /// <summary>True for an active observer that polls the event feed without an outbound webhook.</summary>
+    public bool IsPullOnlyObserver => IsActiveObserver && !HasWebhook;
 }
 
 public sealed record AssertedApprover(
