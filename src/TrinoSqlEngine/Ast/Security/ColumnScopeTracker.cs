@@ -54,6 +54,7 @@ internal abstract class ColumnScopeTracker(ITableCatalog catalog) : SqlAstRewrit
         _scopes.Push(sources);
         try
         {
+            OnScopeEntered(node);
             return base.VisitQuerySpecification(node);
         }
         finally
@@ -62,6 +63,8 @@ internal abstract class ColumnScopeTracker(ITableCatalog catalog) : SqlAstRewrit
             _scopes.Pop();
         }
     }
+
+    protected virtual void OnScopeEntered(QuerySpecification node) { }
 
     private IReadOnlyList<Source>? _lastBlock;
 

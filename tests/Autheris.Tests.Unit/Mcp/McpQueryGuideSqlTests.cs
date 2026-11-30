@@ -72,7 +72,8 @@ public sealed class McpQueryGuideSqlTests
             "321", "6 lists", "7777", "555", "12345", "47 s", "4321", "9 minutes",
             "IN (@", "`next`", "`pagingUnavailable`", "order_by_required", "statement_has_limit", "offset_limit",
             "FILTER_ON_MASKED_COLUMN", "AGGREGATION_ON_MASKED_COLUMN", "convert_timezone", "application/problem+json",
-            "/api/v1/sql/openapi.json", "SQL_PAGING_TOKEN_INVALID", "ORDER BY"
+            "/api/v1/sql/openapi.json", "SQL_PAGING_TOKEN_INVALID", "ORDER BY",
+            "LEFT JOIN LATERAL", "OUTER APPLY", "CROSS APPLY"
         })
         {
             guide.ShouldContain(expected);

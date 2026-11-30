@@ -206,10 +206,16 @@ public class CompileApiTests
 
     [Fact]
     [RowPolicyGuardOff]
-    public void Lateral_IsRejected_AsNotSupportedOnSqlServer()
+    public void Lateral_CompilesToApplyOnSqlServer_AndRejectsNonTrivialOn()
     {
+        var cross = Compile("SELECT o.id FROM orders o CROSS JOIN LATERAL (SELECT 1 AS x FROM entitlements e WHERE e.orderid = o.id) l");
+        Assert.Contains("CROSS APPLY (", cross.Sql);
+
+        var outer = Compile("SELECT o.id, l.x FROM orders o LEFT JOIN LATERAL (SELECT e.id AS x FROM entitlements e WHERE e.orderid = o.id ORDER BY e.id DESC LIMIT 1) l ON true");
+        Assert.Contains("OUTER APPLY (SELECT TOP (1)", outer.Sql);
+
         var ex = Assert.Throws<SqlCompileNotSupportedException>(() =>
-            Compile("SELECT o.id FROM orders o CROSS JOIN LATERAL (SELECT 1 AS x FROM entitlements e WHERE e.orderid = o.id) l"));
+            Compile("SELECT o.id FROM orders o LEFT JOIN LATERAL (SELECT e.id AS x FROM entitlements e WHERE e.orderid = o.id LIMIT 1) l ON l.x > 0"));
         Assert.Equal(SqlCompileNotSupportedReason.Construct, ex.Reason);
     }
 

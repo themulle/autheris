@@ -312,6 +312,11 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             builder.Append("DISTINCT ");
         }
 
+        GenerateQuerySpecificationRemainder(spec, ref builder, context, emitOracleFence);
+    }
+
+    protected void GenerateQuerySpecificationRemainder(QuerySpecification spec, ref ValueStringBuilder builder, SqlEmitterContext context, bool emitOracleFence = false)
+    {
         bool prevPred = context.InPredicateContext;
         // Wunsch 4: restore the outer projection context; a scalar subquery in a projection used to reset it to false,
         // so later boolean projections were no longer wrapped (SQL Server, Oracle).
@@ -526,7 +531,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         }
     }
 
-    private void AppendColumnAliasList(ref ValueStringBuilder builder, IReadOnlyList<SqlIdentifier>? aliases, SqlEmitterContext context)
+    protected void AppendColumnAliasList(ref ValueStringBuilder builder, IReadOnlyList<SqlIdentifier>? aliases, SqlEmitterContext context)
     {
         if (aliases == null || aliases.Count == 0) return;
         builder.Append(" (");

@@ -49,7 +49,7 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         SupportsNullsFirstLast: false,                             // emulated with CASE by the generator
         Booleans: BooleanRepresentation.Integer01,
         SupportsMerge: true,
-        SupportsLateral: false,                                    // T-SQL uses APPLY; LATERAL is rejected
+        SupportsLateral: true,                                     // compiled to CROSS APPLY / OUTER APPLY by SqlServerDialectGenerator
         SupportsGroupingSets: true,
         SupportsFilterClause: false,
         SupportsTryCast: true,
