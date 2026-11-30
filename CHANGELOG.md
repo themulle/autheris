@@ -6,16 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-11-30
+
+Full release: ships the `autheris-full` container image and the signed module archive (including the dbt module).
+
 ### Added
+- Unity Catalog provisioning for Databricks data sources (PostgreSQL and SQL Server migration `0052_uc_provisioning`): desired-state planner, fenced ledger, per-consent provisioning feedback and consent events, drift detection and repair, and SCIM grantee resolution (#1122, #1233, #1237, #1242, #1245, #1247, #1253, #1267, #1272).
+- Unity Catalog provisioning accepts `Provisioning:DriftMode = Revert` (opt-in per Databricks data source, requires `Mode = Enforce`): foreign privileges on managed tables are removed after a fenced `REVERTING` audit entry and audited as `REVERTED` only after a confirming read (`REVERT_FAILED` with backoff and one `REVERT_OVERDUE` otherwise; `REVERT_UNKNOWN` when the cycle is cancelled after the update). Schemas are only reported. Foreign principals appear in the audit only as opaque per-process ids (#1244).
+- Persistent UC drift-revert intents (PostgreSQL and SQL Server migration `0053_uc_drift_revert_intents`): open `REVERTING` intents left by a process exit or failed outcome write are completed with their observed outcome (`REVERTED`, `REVERT_UNKNOWN` with `NOT_REMOVED`, or `SECURABLE_GONE`) on the next drift check without storing principal names in audit logs (#1321).
+- UC provisioning claims its per-source fencing token via a fenced no-op write at the start of every source cycle so a new lease holder immediately blocks stale holders even on no-op cycles (#1322).
+- Governed DuckDB result materialization for WebSQL interactive follow-up queries: `POST /api/v1/sql/materializations`, `GET /api/v1/sql/materializations/{handle}`, `FROM materialized."<handle>"`, `410 MATERIALIZATION_EXPIRED`, and `Cache-Control: no-store` (#1172).
+- WebSQL structured `view` over fixed stored statements: optional filter, sort, total count, `view.groupBy` and `view.aggregates`, keyset continuation with automatic PK tie-breaker, per-scope view disable, and leading non-key `ORDER BY` with NULL-safe keyset seek (#1203, #1238, #1269, #1293, #1294, #1295).
+- WebSQL optional filter reduction, typed timestamp parameters, and opt-in dataset facts for WebSQL, `query_sql`, and GraphQL (#1194, #1202, #1268, #1289).
+- Flat `<table>_groups` GraphQL aggregation selection (one row per group) and `Analytics:Aggregation:DefaultTimeZone` (default `UTC`, validated at startup) for time buckets (#1182, #1190).
+- Consent API: `GET /api/v1/consent/grants?includeGroups=true` and `GET /api/v1/consent/grants/{id}` allow a person to list and read grants of their own authenticated group SIDs (#1325).
 - `describe_my_access` without a target, `GET /api/v1/me/limits` and a "Your limits" section of the MCP query guide return the effective query limits of the calling token (concurrency, rows, offset, list values, timeouts, GraphQL bounds), each with its source (installation, tier or scope). Only the caller's own values are exposed (#1274).
-- Unity Catalog provisioning accepts `Provisioning:DriftMode = Revert` (opt-in per Databricks data source, requires `Mode = Enforce`): foreign privileges on managed tables are removed after a fenced `REVERTING` audit entry and audited as `REVERTED` only after a confirming read (`REVERT_FAILED` with backoff and one `REVERT_OVERDUE` otherwise; `REVERT_UNKNOWN` when the cycle is cancelled after the update). Schemas are only reported. Kept are every privilege of a principal that holds a wanted privilege on the table, and all foreign privileges of a table whose wanted privileges are not all in place, on which a consent of the provisioning tenant cannot be provisioned or planned, on which another tenant holds an allow consent, or which an allow pattern consent matches. Lease, configuration and consent-set stability are checked again before each table. Foreign principals appear in the audit only as opaque per-process ids. Startup rejects `Revert` when another provisioning-managed data source allows one of the schemas or any Databricks data source queries with a personal access token or on behalf of users (#1244).
-- `Analytics:Aggregation:DefaultTimeZone` (default `UTC`, validated at startup) sets the zone of a time bucket whose `timeZone` is omitted or null; an explicit `timeZone` still wins. The typed aggregate schema default and the MCP query guide follow the configured value (#1190).
+- MCP improvements: `query_sql` parameter support, `describe_dataset` relations and aggregate/connection/variable type names, token-budget whole-row shortening, unified error envelopes with specific codes, and query guide served whenever any query tool is enabled (#1186, #1191, #1192, #1209, #1210, #1211).
+- Query analysis compile parity checks for SQL endpoint definitions and simulated targets, plus execution verdict reporting for ad-hoc SQL (#1204, #1240, #1270).
+- Authentication controls: allow named `AppOnlyClientIds` as read-only when `AppOnlyTokens=Deny`, restrict delegated `AccessReviewScopes` tokens to the consent API, and restrict configured token scopes to table root fields (#1198, #1280, #1281).
 
 ### Changed
 - MCP `query_sql` takes `sql`, `dataSource`, `parameters`, `page.size` and `next` and returns the `POST /api/v1/sql` body; `query_graphql` returns the `POST /graphql` body and errors without the MCP row cap; `_meta.pageSizeCapped` (#1208).
+- WebSQL rejects explicitly projected or grouped `ColumnAccessLevel.Deny` columns with `403 SQL_POLICY_DENIED` (while `SELECT *` and aliases remain allowed) and routes whole-row guard rejections through the unknown-vs-denied path (#1278).
+
+### Fixed
+- WebSQL error diagnostics name rejected functions, constructs, comments, and unknown columns; zone-less timestamps serialize without a `Z` suffix; metric views apply aggregation minimum group size and negated-filter rules (#1200, #1205, #1223).
+- GraphQL fixes: connection `totalCount` returns the governed total; stop multiplying synthetic connection wrappers by `defaultListMultiplier`; reject `and: null` like `or: null`; precise validation errors for fully visible tables while shielding variable coercion errors; sibling root fields share table read slots (#1189, #1199, #1221, #1258, #1288).
+- Interactive data owners can pass `ConsentDecide` without `GovernanceAdmin`; consent API rate limits apply per person rather than per client (#1279, #1283).
+- Webhook delivery and registration honor the egress allow-list for private addresses (#1282).
+- `search_catalog` `join_relations` are populated from stored table relations (#1185).
 
 ### Security
 - `GET /api/v1/consent/events` answers only registered external systems; every person gets `404` instead of the tenant's whole event feed (#1284).
+- AI output guardrails applied for GraphQL and WebSQL with agent tokens, and Trino, named SQL query, and Arrow read paths guarded for agent tokens (#1228, #1264).
+- Refuse optional client filters in `UPDATE` and `DELETE` statements (#1239).
+- Metric query errors no longer reveal whether a metric exists; MCP semantic resources withhold catalog text of masked columns (#1224, #1234).
 
 ## [2.1.2] - 2026-11-27
 
