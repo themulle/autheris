@@ -172,10 +172,16 @@ jobs:
           bash scripts/release/extract-changelog.sh "$VERSION" > dist/RELEASE_NOTES.md
           cp dist/RELEASE_NOTES.md artifacts/
 
+      - name: Export query language references
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          ./dist/linux-x64/Autheris.Api export-query-reference --out artifacts --version "$RELEASE_TAG"
+
       - name: Generate SHA256SUMS
         run: |
           cd artifacts
-          sha256sum Autheris-* autheris-* > SHA256SUMS
+          sha256sum Autheris-* autheris-* websql-reference.md graphql-reference.md > SHA256SUMS
           cat SHA256SUMS
 
       - name: Attest Build Provenance (SLSA)

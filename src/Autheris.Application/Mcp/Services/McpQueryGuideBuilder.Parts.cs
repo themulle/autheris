@@ -10,7 +10,7 @@ using Autheris.Application.Analytics;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Domain.Options;
 
-internal static partial class McpQueryGuideBuilder
+public static partial class McpQueryGuideBuilder
 {
     internal const string SkillName = "autheris-query";
     internal const string SkillFileName = "SKILL.md";

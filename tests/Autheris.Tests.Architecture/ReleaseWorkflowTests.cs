@@ -21,6 +21,22 @@ public sealed class ReleaseWorkflowTests
     }
 
     [Fact]
+    public void Release_exports_and_checksums_query_language_references()
+    {
+        var releasePath = Path.Combine(RepositoryScan.RepoRoot, ".github", "workflows", "release.yml");
+        File.Exists(releasePath).ShouldBeTrue();
+        var content = File.ReadAllText(releasePath);
+
+        content.ShouldContain("./dist/linux-x64/Autheris.Api export-query-reference --out artifacts --version \"$RELEASE_TAG\"");
+        content.ShouldContain("sha256sum Autheris-* autheris-* websql-reference.md graphql-reference.md > SHA256SUMS");
+
+        var exportIndex = content.IndexOf("export-query-reference", StringComparison.Ordinal);
+        var checksumIndex = content.IndexOf("sha256sum Autheris-*", StringComparison.Ordinal);
+        exportIndex.ShouldBeGreaterThan(0);
+        checksumIndex.ShouldBeGreaterThan(exportIndex, "Query language references must be exported before generating SHA256SUMS.");
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public void Docker_publish_passes_version_and_never_tags_prerelease_latest_or_getting_started()
     {
