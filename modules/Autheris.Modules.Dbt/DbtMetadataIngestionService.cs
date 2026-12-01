@@ -379,10 +379,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
         var pendingModelUpdates = new List<PendingModelUpdate>();
         var pendingGoldenQueries = new List<(TableMetadata Metadata, DbtGoldenQueryMeta Meta)>();
-        foreach (var model in models)
+        foreach (var rawModel in models)
         {
             ct.ThrowIfCancellationRequested();
 
+            var model = DbtSourceMetaMerger.ApplySourceGovernanceDefaults(rawModel, warnings);
             var tableId = model.ToTableIdentifier();
             var ownerTeam = model.Meta.GetValueOrDefault("owner");
 
@@ -623,6 +624,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     }
 
                     var targetKind = caller.IsClusterAdmin ? resolvedKind : existingMeta.Table.ObjectKind;
+                    var isSourceNode = string.Equals(model.Materialization, "source", StringComparison.OrdinalIgnoreCase);
                     var updatedTableObj = existingMeta.Table with
                     {
                         SourceType = resolvedSourceType,
@@ -630,6 +632,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         DbtUniqueId = model.UniqueId,
                         Description = model.Description ?? existingMeta.Table.Description,
                         LongDescription = model.Meta.GetValueOrDefault("long_description") ?? existingMeta.Table.LongDescription,
+                        SourceDescription = isSourceNode ? DbtSourceMetaMerger.SanitizeSourceDescription(model.SourceDescription) : existingMeta.Table.SourceDescription,
+                        SourceMeta = isSourceNode ? DbtSourceMetaMerger.BuildDisplaySourceMeta(model.SourceMeta) : existingMeta.Table.SourceMeta,
                         MinGroupSize = newMinGroupSize,
                         NonPersonal = newNonPersonal,
                         RequiredFilterColumns = reqCols,

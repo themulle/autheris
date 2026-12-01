@@ -135,6 +135,8 @@ public sealed record Table
     public string DisplayName { get; init; } = string.Empty;
     public string? Description { get; init; }
     public string? LongDescription { get; init; }
+    public string? SourceDescription { get; init; }
+    public IReadOnlyDictionary<string, string>? SourceMeta { get; init; }
     public LocalizedTexts Texts { get; init; } = LocalizedTexts.Empty;
     public string? DocumentationSource { get; init; }
     public bool IsActive { get; init; } = true;

@@ -798,15 +798,15 @@ internal static class CatalogBatchUpsertHelper
         }
     }
 
-    private const string InsertTableIfAbsentSqlPg = @"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure)
-VALUES (@id, @sourceType, @domain, @schema, @tableName, @displayName, @active, @dst, @httpJson, @plugin, @desc, @longDesc, @docSource, @requiredFilterColumnsJson, @textsJson, @minGroupSize, @nonPersonal, @dbtUniqueId, @objectKind, @metricViewCountMeasure)
+    private const string InsertTableIfAbsentSqlPg = @"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure, source_description, source_meta_json)
+VALUES (@id, @sourceType, @domain, @schema, @tableName, @displayName, @active, @dst, @httpJson, @plugin, @desc, @longDesc, @docSource, @requiredFilterColumnsJson, @textsJson, @minGroupSize, @nonPersonal, @dbtUniqueId, @objectKind, @metricViewCountMeasure, @sourceDescription, @sourceMetaJson)
 ON CONFLICT DO NOTHING";
 
     private const string InsertTableIfAbsentSqlSs = @"MERGE dbo.TABLES WITH (HOLDLOCK) AS t
 USING (SELECT @domain AS source_name, @schema AS schema_name, @tableName AS table_name) AS s
 ON LOWER(t.source_name) = LOWER(s.source_name) AND LOWER(t.schema_name) = LOWER(s.schema_name) AND LOWER(t.table_name) = LOWER(s.table_name)
-WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure)
-    VALUES (@id, @sourceType, @domain, @schema, @tableName, @displayName, @active, @dst, @httpJson, @plugin, @desc, @longDesc, @docSource, @requiredFilterColumnsJson, @textsJson, @minGroupSize, @nonPersonal, @dbtUniqueId, @objectKind, @metricViewCountMeasure);";
+WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure, source_description, source_meta_json)
+    VALUES (@id, @sourceType, @domain, @schema, @tableName, @displayName, @active, @dst, @httpJson, @plugin, @desc, @longDesc, @docSource, @requiredFilterColumnsJson, @textsJson, @minGroupSize, @nonPersonal, @dbtUniqueId, @objectKind, @metricViewCountMeasure, @sourceDescription, @sourceMetaJson);";
 
     private static async Task<int> ExecuteTableWriteRowAsync(
         DbConnection conn,
@@ -850,6 +850,8 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
             _ => throw new ArgumentOutOfRangeException(nameof(metadata), metadata.Table.ObjectKind, "Unsupported DiscoveryObjectKind for persistence.")
         });
         upsertCmd.AddBound("@metricViewCountMeasure", (object?)metadata.Table.MetricViewCountMeasure ?? DBNull.Value);
+        upsertCmd.AddBound("@sourceDescription", (object?)metadata.Table.SourceDescription ?? DBNull.Value);
+        upsertCmd.AddBound("@sourceMetaJson", (object?)CatalogTablePersistedProjection.SerializeSourceMeta(metadata.Table.SourceMeta) ?? DBNull.Value);
         return await upsertCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

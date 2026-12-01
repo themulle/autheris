@@ -51,6 +51,15 @@ public sealed record DbtModelDefinition(
     /// <summary>Raw <c>meta.golden_queries</c> declaration; null when the node declares none (the dataset's dbt entries are then removed).</summary>
     public DbtGoldenQueryMeta? GoldenQueries { get; init; }
 
+    /// <summary>dbt source name declared on a source node (<c>sources[*].source_name</c>); null when absent.</summary>
+    public string? SourceName { get; init; }
+
+    /// <summary>dbt source-level description declared on a source node (<c>sources[*].source_description</c>); null when absent.</summary>
+    public string? SourceDescription { get; init; }
+
+    /// <summary>dbt source-level metadata declared on a source node (<c>sources[*].source_meta</c>, with <c>config.meta</c> fallback); null when absent.</summary>
+    public IReadOnlyDictionary<string, string>? SourceMeta { get; init; }
+
     private readonly string? _physicalName;
 
     /// <summary>Issue #666: the physical table name (dbt alias for models, identifier for sources); defaults to <see cref="Name"/>.</summary>

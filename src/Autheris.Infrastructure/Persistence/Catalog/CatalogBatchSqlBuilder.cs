@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
@@ -84,7 +85,7 @@ internal static class CatalogBatchSqlBuilder
         }
 
         var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
-        var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(rows.Count, 22, 0, dbDialect, 50);
+        var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(rows.Count, 24, 0, dbDialect, 50);
 
         for (var offset = 0; offset < rows.Count; offset += subChunkSize)
         {
@@ -95,7 +96,7 @@ internal static class CatalogBatchSqlBuilder
             var sb = new StringBuilder();
             if (repo.IsPostgreSql)
             {
-                sb.Append(@"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure) VALUES ");
+                sb.Append(@"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure, source_description, source_meta_json) VALUES ");
             }
             else
             {
@@ -129,7 +130,9 @@ internal static class CatalogBatchSqlBuilder
                   .Append(", @nonPersonal").Append(suffix)
                   .Append(", @dbtUniqueId").Append(suffix)
                   .Append(", @objectKind").Append(suffix)
-                  .Append(", @metricViewCountMeasure").Append(suffix).Append(')');
+                  .Append(", @metricViewCountMeasure").Append(suffix)
+                  .Append(", @sourceDescription").Append(suffix)
+                  .Append(", @sourceMetaJson").Append(suffix).Append(')');
 
                 var row = rows[offset + i];
                 var metadata = row.Metadata;
@@ -163,6 +166,8 @@ internal static class CatalogBatchSqlBuilder
                     _ => throw new ArgumentOutOfRangeException(nameof(rows), metadata.Table.ObjectKind, "Unsupported DiscoveryObjectKind for persistence.")
                 });
                 cmd.AddBound("@metricViewCountMeasure" + suffix, (object?)metadata.Table.MetricViewCountMeasure ?? DBNull.Value);
+                cmd.AddBound("@sourceDescription" + suffix, (object?)metadata.Table.SourceDescription ?? DBNull.Value);
+                cmd.AddBound("@sourceMetaJson" + suffix, (object?)CatalogTablePersistedProjection.SerializeSourceMeta(metadata.Table.SourceMeta) ?? DBNull.Value);
             }
 
             if (repo.IsPostgreSql)
@@ -186,11 +191,13 @@ internal static class CatalogBatchSqlBuilder
     non_personal = EXCLUDED.non_personal,
     dbt_unique_id = COALESCE(EXCLUDED.dbt_unique_id, TABLES.dbt_unique_id),
     object_kind = EXCLUDED.object_kind,
-    metric_view_count_measure = EXCLUDED.metric_view_count_measure");
+    metric_view_count_measure = EXCLUDED.metric_view_count_measure,
+    source_description = EXCLUDED.source_description,
+    source_meta_json = EXCLUDED.source_meta_json");
             }
             else
             {
-                sb.Append(@") AS s (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure)
+                sb.Append(@") AS s (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure, source_description, source_meta_json)
 ON t.id = s.id
 WHEN MATCHED THEN UPDATE SET
     source_type = s.source_type,
@@ -211,9 +218,11 @@ WHEN MATCHED THEN UPDATE SET
     non_personal = s.non_personal,
     dbt_unique_id = COALESCE(s.dbt_unique_id, t.dbt_unique_id),
     object_kind = s.object_kind,
-    metric_view_count_measure = s.metric_view_count_measure
-WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure)
-    VALUES (s.id, s.source_type, s.source_name, s.schema_name, s.table_name, s.display_name, s.is_active, s.data_source_type, s.http_endpoint_json, s.plugin_name, s.description, s.long_description, s.doc_source, s.required_filter_columns_json, s.texts_json, s.min_group_size, s.non_personal, s.dbt_unique_id, s.object_kind, s.metric_view_count_measure);");
+    metric_view_count_measure = s.metric_view_count_measure,
+    source_description = s.source_description,
+    source_meta_json = s.source_meta_json
+WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure, source_description, source_meta_json)
+    VALUES (s.id, s.source_type, s.source_name, s.schema_name, s.table_name, s.display_name, s.is_active, s.data_source_type, s.http_endpoint_json, s.plugin_name, s.description, s.long_description, s.doc_source, s.required_filter_columns_json, s.texts_json, s.min_group_size, s.non_personal, s.dbt_unique_id, s.object_kind, s.metric_view_count_measure, s.source_description, s.source_meta_json);");
             }
 
             cmd.CommandText = sb.ToString();

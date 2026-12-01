@@ -96,6 +96,8 @@ public sealed class CatalogGovernanceRatchetTests
             DisplayName = "Persisted",
             Description = "persisted description",
             LongDescription = "persisted long description",
+            SourceDescription = "persisted source description",
+            SourceMeta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["source_note"] = "persisted" },
             Texts = new LocalizedTexts(new Dictionary<string, LocalizedTextEntry> { ["de"] = new("Tabelle", "Beschreibung") }),
             DocumentationSource = "Admin",
             DbtUniqueId = "model.analytics.t",

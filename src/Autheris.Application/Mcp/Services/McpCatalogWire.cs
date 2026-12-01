@@ -54,7 +54,11 @@ public static class McpCatalogWire
             string.Equals(description.Kind, "table", StringComparison.Ordinal) ? null : description.Kind,
             description.Language,
             description.RequestedLanguage,
-            description.Size);
+            description.Size,
+            description.SourceDescription,
+            !string.IsNullOrEmpty(description.SourceDescription)
+                ? McpDatasetDescription.SourceMetadataUntrustedNotice
+                : null);
     }
 
     /// <summary>Id, display name (when it differs from the table name), first-sentence description, sensitivity and access status.</summary>
@@ -116,7 +120,11 @@ public sealed record McpBriefDatasetDescription(
     string? Kind,
     string? Language,
     string? RequestedLanguage,
-    McpDatasetSize? Size);
+    McpDatasetSize? Size,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SourceDescription = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SourceMetadataNotice = null);
 
 /// <summary>Issue #799: one entry of <c>list_datasets(format: "compact")</c>.</summary>
 public sealed record McpCompactDatasetSummary(

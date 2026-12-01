@@ -1,0 +1,6 @@
+{
+  "ops": [
+    { "op": "addColumn", "table": "tables", "column": { "name": "source_description", "type": "TEXT", "family": "string", "nullable": true } },
+    { "op": "addColumn", "table": "tables", "column": { "name": "source_meta_json", "type": "TEXT", "family": "string", "nullable": true } }
+  ]
+}

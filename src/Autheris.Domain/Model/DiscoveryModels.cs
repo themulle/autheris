@@ -112,6 +112,12 @@ public sealed record DiscoveryObject(
 
     /// <summary>Number of visible documents linked to this object before the output cap.</summary>
     public int DocumentCount { get; init; }
+
+    /// <summary>Sanitized dbt source-level description shared by tables of the source.</summary>
+    public string? SourceDescription { get; init; }
+
+    /// <summary>Sanitized, bounded non-governance dbt source-level metadata.</summary>
+    public IReadOnlyDictionary<string, string>? SourceMeta { get; init; }
 }
 
 /// <summary>

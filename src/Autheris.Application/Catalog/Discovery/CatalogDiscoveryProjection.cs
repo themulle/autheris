@@ -66,7 +66,9 @@ public static class CatalogDiscoveryProjection
             PrimaryKeyDirections: KeyDirections.AnyDescending(shape.PrimaryKeyDirections) ? KeyDirections.ToWire(shape.PrimaryKeyDirections) : null,
             RequiredFilterColumns: shape.RequiredFilterColumns.Count == 0 ? null : shape.RequiredFilterColumns,
             RequiredFilterColumnGroups: shape.RequiredFilterColumnGroups.Count == 0 ? null : shape.RequiredFilterColumnGroups,
-            Kind: obj.Kind.ToWireName());
+            Kind: obj.Kind.ToWireName(),
+            SourceDescription: obj.SourceDescription,
+            SourceMeta: obj.SourceMeta);
     }
 
     public static CatalogSearchHit ToSearchHit(DiscoveryObject obj, string? effectiveMode, string? language) =>

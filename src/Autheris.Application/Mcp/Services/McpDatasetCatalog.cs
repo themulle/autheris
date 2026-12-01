@@ -582,7 +582,10 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
                 RequestedLanguage: language,
                 PrimaryKeyOrder: keyView.PrimaryKeyOrder,
                 Size: DatasetSizeClassifier.Resolve(table),
-                SqlName: SqlNameOf(id, options?.Value));
+                SqlName: SqlNameOf(id, options?.Value))
+            {
+                SourceDescription = DiscoveryTextSanitizer.SanitizeSourceDescription(table.Table.SourceDescription)
+            };
             LogDescribeTiming(brief: true, examplesMs: 0, graphQlMs: 0, totalStart, relationCount: 0, exampleCount: 0);
             return narrowing is null ? briefResult : McpDescribeNarrowing.Apply(briefResult, narrowing);
         }
@@ -673,7 +676,11 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             RequestedLanguage: language,
             PrimaryKeyOrder: keyView.PrimaryKeyOrder,
             Size: DatasetSizeClassifier.Resolve(table),
-            SqlName: SqlNameOf(id, options?.Value));
+            SqlName: SqlNameOf(id, options?.Value))
+        {
+            SourceDescription = DiscoveryTextSanitizer.SanitizeSourceDescription(table.Table.SourceDescription),
+            SourceMeta = DiscoveryTextSanitizer.SanitizeSourceMeta(table.Table.SourceMeta)
+        };
 
         LogDescribeTiming(brief: false, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);
         return narrowing is null ? fullDescription : McpDescribeNarrowing.Apply(fullDescription, narrowing);

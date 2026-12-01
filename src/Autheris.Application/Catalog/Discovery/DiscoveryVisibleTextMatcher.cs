@@ -99,6 +99,11 @@ internal static class DiscoveryVisibleTextMatcher
         if (!string.IsNullOrWhiteSpace(table.Identifier.Domain)) yield return table.Identifier.Domain;
         if (!string.IsNullOrWhiteSpace(table.Identifier.Schema)) yield return table.Identifier.Schema;
         if (!string.IsNullOrWhiteSpace(table.Table.Description)) yield return table.Table.Description;
+        foreach (var sourceText in DiscoveryTextSanitizer.EnumerateSearchableSourceText(
+            table.Table.SourceDescription, table.Table.SourceMeta))
+        {
+            yield return sourceText;
+        }
         if (table.Table.Texts.Entries.Count > 0)
         {
             foreach (var entry in table.Table.Texts.Entries.Values)
@@ -199,6 +204,17 @@ internal static class DiscoveryVisibleTextMatcher
         if (!string.IsNullOrWhiteSpace(table.Identifier.TableName)) yield return table.Identifier.TableName;
         if (!string.IsNullOrWhiteSpace(projected.DisplayName)) yield return projected.DisplayName;
         if (!string.IsNullOrWhiteSpace(projected.Description)) yield return projected.Description;
+        if (!string.IsNullOrWhiteSpace(projected.SourceDescription)) yield return projected.SourceDescription;
+        if (projected.SourceMeta is { Count: > 0 })
+        {
+            foreach (var value in projected.SourceMeta.Values)
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    yield return value;
+                }
+            }
+        }
         if (!string.IsNullOrWhiteSpace(table.Table.DisplayName)) yield return table.Table.DisplayName;
         if (!string.IsNullOrWhiteSpace(table.Table.Description)) yield return table.Table.Description;
 

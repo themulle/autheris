@@ -212,7 +212,9 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             Indexes: keys.Indexes, DisplayName: tableDisplayName, Description: tableDescription, LongDescription: tableLongDescription, Language: lang,
             // Issue #390: parallel to PrimaryKeys; null unless a column is descending, and never for a key with a hidden column (Restrict drops it).
             PrimaryKeyDirections: KeyDirections.AnyDescending(keys.PrimaryKeyDirections) ? KeyDirections.ToWire(keys.PrimaryKeyDirections) : null,
-            Size: DatasetSizeClassifier.Resolve(metadata), Kind: metadata.Table.ObjectKind.ToWireName()));
+            Size: DatasetSizeClassifier.Resolve(metadata), Kind: metadata.Table.ObjectKind.ToWireName(),
+            SourceDescription: Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeSourceDescription(metadata.Table.SourceDescription),
+            SourceMeta: Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeSourceMeta(metadata.Table.SourceMeta)));
     }
 
     private async Task<string> ResolveTableSensitivityLabelAsync(TenantId tenant, TableMetadata table, CancellationToken ct)
@@ -440,7 +442,8 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             .Where(d => string.IsNullOrWhiteSpace(domain) || string.Equals(d.Identifier.Domain, domain, StringComparison.OrdinalIgnoreCase))
             .Where(d => d.Identifier.TableName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                         d.Identifier.Domain.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                        (d.Table.Description != null && d.Table.Description.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                        (d.Table.Description != null && d.Table.Description.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
+                        Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MatchesSourceText(d.Table.SourceDescription, d.Table.SourceMeta, q))
             .Select(t => ToSummary(t, context.Language))
             .Concat(procSummaries)
             .ToList();
@@ -524,7 +527,8 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             .Where(d => string.IsNullOrWhiteSpace(q) ||
                         d.Identifier.TableName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                         d.Identifier.Domain.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                        (d.Table.Description != null && d.Table.Description.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                        (d.Table.Description != null && d.Table.Description.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
+                        Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MatchesSourceText(d.Table.SourceDescription, d.Table.SourceMeta, q))
             .Select(d => new CatalogSearchHit(
                 TableIdentifier: d.Identifier,
                 DisplayName: $"{d.Identifier.Domain}.{d.Identifier.TableName}",

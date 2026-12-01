@@ -2,7 +2,9 @@ namespace Autheris.Application.Catalog.Discovery;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
+using System.Text.Json;
 using Autheris.Application.Docs.Services;
 
 /// <summary>
@@ -13,9 +15,149 @@ public static class DiscoveryTextSanitizer
 {
     public const int MaxDisplayNameRunes = 200;
     public const int MaxDescriptionRunes = 2000;
+    public const int MaxSourceDescriptionRunes = MaxDescriptionRunes * 4;
+    public const int MaxSourceMetaKeys = 32;
+    public const int MaxSourceMetaKeyRunes = 64;
+    public const int MaxSourceMetaValueRunes = 512;
+    public const int MaxSourceMetaJsonBytes = 4096;
     public const int MaxTagRunes = 64;
     public const int MaxTagCount = 20;
     public const int MaxMcpPayloadBytes = 64 * 1024;
+
+    private static readonly HashSet<string> ReservedSourceMetaKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "rls_filter",
+        "owner_email",
+        "autheris",
+        "pii",
+        "is_pii",
+        "sensitivity",
+        "classification_review",
+        "indexes",
+        "synthetic_samples",
+        "golden_queries",
+        "long_description",
+        "origin",
+        "history",
+        "requiredFilterColumns",
+        "requiredFilterColumnGroups"
+    };
+
+    public static bool IsReservedSourceMetaKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return true;
+        }
+
+        var trimmed = key.Trim();
+        return ReservedSourceMetaKeys.Contains(trimmed)
+            || trimmed.StartsWith("autheris.", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("required_filter_", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("release_", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string? SanitizeSourceDescription(string? input)
+    {
+        var clean = SanitizeText(input, MaxSourceDescriptionRunes, allowNewlinesAndTabs: true);
+        return string.IsNullOrEmpty(clean) ? null : clean;
+    }
+
+    public static IReadOnlyDictionary<string, string>? SanitizeSourceMeta(IReadOnlyDictionary<string, string>? sourceMeta)
+    {
+        if (sourceMeta is null || sourceMeta.Count == 0)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (rawKey, rawValue) in sourceMeta
+            .OrderBy(static kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static kv => kv.Key, StringComparer.Ordinal))
+        {
+            if (result.Count >= MaxSourceMetaKeys)
+            {
+                break;
+            }
+
+            if (string.IsNullOrWhiteSpace(rawKey))
+            {
+                continue;
+            }
+
+            if (IsReservedSourceMetaKey(rawKey))
+            {
+                continue;
+            }
+
+            var cleanKey = SanitizeText(rawKey, MaxSourceMetaKeyRunes, allowNewlinesAndTabs: false);
+            if (string.IsNullOrEmpty(cleanKey) || IsReservedSourceMetaKey(cleanKey) || result.ContainsKey(cleanKey))
+            {
+                continue;
+            }
+
+            var cleanValue = SanitizeText(rawValue, MaxSourceMetaValueRunes, allowNewlinesAndTabs: true);
+            if (string.IsNullOrEmpty(cleanValue))
+            {
+                continue;
+            }
+
+            result[cleanKey] = cleanValue;
+            if (JsonSerializer.SerializeToUtf8Bytes(result).Length > MaxSourceMetaJsonBytes)
+            {
+                result.Remove(cleanKey);
+                break;
+            }
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    public static IEnumerable<string> EnumerateSearchableSourceText(
+        string? sourceDescription,
+        IReadOnlyDictionary<string, string>? sourceMeta)
+    {
+        var cleanDesc = SanitizeSourceDescription(sourceDescription);
+        if (!string.IsNullOrWhiteSpace(cleanDesc))
+        {
+            yield return cleanDesc;
+        }
+
+        var cleanMeta = SanitizeSourceMeta(sourceMeta);
+        if (cleanMeta is null)
+        {
+            yield break;
+        }
+
+        foreach (var value in cleanMeta.Values)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                yield return value;
+            }
+        }
+    }
+
+    public static bool MatchesSourceText(
+        string? sourceDescription,
+        IReadOnlyDictionary<string, string>? sourceMeta,
+        string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return false;
+        }
+
+        foreach (var text in EnumerateSearchableSourceText(sourceDescription, sourceMeta))
+        {
+            if (text.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public static string? SanitizeText(string? input, int maxRunes = MaxDescriptionRunes, bool allowNewlinesAndTabs = false)
     {

@@ -67,9 +67,12 @@ internal static class DbtCatalogTableFactory
             }
         }
 
+        var effectiveModel = DbtSourceMetaMerger.ApplySourceGovernanceDefaults(model, warnings: null);
+        var isSource = string.Equals(effectiveModel.Materialization, "source", StringComparison.OrdinalIgnoreCase);
+
         var objectKind = DiscoveryObjectKind.Table;
         string? countMeasure = null;
-        if (applyObjectKind && !DbtObjectKindResolver.TryResolveForIngestion(model, warnings, out objectKind, out countMeasure))
+        if (applyObjectKind && !DbtObjectKindResolver.TryResolveForIngestion(effectiveModel, warnings, out objectKind, out countMeasure))
         {
             reason = DbtSyncSkipReasons.Ineligible;
             return false;
@@ -80,11 +83,13 @@ internal static class DbtCatalogTableFactory
             Id = Guid.NewGuid(),
             SourceType = sourceType,
             SourceName = connectionName,
-            SchemaName = model.Schema,
-            TableName = model.PhysicalName,
-            DisplayName = model.Name,
-            DbtUniqueId = model.UniqueId,
-            Description = model.Description,
+            SchemaName = effectiveModel.Schema,
+            TableName = effectiveModel.PhysicalName,
+            DisplayName = effectiveModel.Name,
+            DbtUniqueId = effectiveModel.UniqueId,
+            Description = effectiveModel.Description,
+            SourceDescription = isSource ? DbtSourceMetaMerger.SanitizeSourceDescription(effectiveModel.SourceDescription) : null,
+            SourceMeta = isSource ? DbtSourceMetaMerger.BuildDisplaySourceMeta(effectiveModel.SourceMeta) : null,
             IsActive = options.Dbt.ActivateNewTables,
             DataSourceType = DataSourceType.Sql,
             ObjectKind = objectKind,

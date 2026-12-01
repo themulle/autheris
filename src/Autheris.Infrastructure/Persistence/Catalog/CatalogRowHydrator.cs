@@ -59,6 +59,17 @@ internal static partial class CatalogRowHydrator
             nonPersonal = val is bool b ? b : Convert.ToInt32(val, CultureInfo.InvariantCulture) == 1;
         }
 
+        var sourceDescription = reader.FieldCount > o + 20 && !reader.IsDBNull(o + 20) ? reader.GetString(o + 20) : null;
+        IReadOnlyDictionary<string, string>? sourceMeta = null;
+        if (reader.FieldCount > o + 21 && !reader.IsDBNull(o + 21))
+        {
+            var parsedSourceMeta = ParseColumnMetaJson(reader.GetString(o + 21));
+            if (parsedSourceMeta.Count > 0)
+            {
+                sourceMeta = parsedSourceMeta;
+            }
+        }
+
         return new Table
         {
             Id = tableId,
@@ -73,6 +84,8 @@ internal static partial class CatalogRowHydrator
             PluginName = pluginName,
             Description = reader.IsDBNull(o + 10) ? null : reader.GetString(o + 10),
             LongDescription = reader.IsDBNull(o + 11) ? null : reader.GetString(o + 11),
+            SourceDescription = sourceDescription,
+            SourceMeta = sourceMeta,
             Texts = texts,
             DocumentationSource = reader.IsDBNull(o + 12) ? null : reader.GetString(o + 12),
             RequiredFilterColumns = reqFilters,
