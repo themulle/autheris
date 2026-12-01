@@ -18,7 +18,7 @@ public static partial class McpQueryGuideBuilder
     public static string Build(IReadPathSwitches? switches, GraphQLOptions? graphQlOptions = null, AggregationOptions? aggregationOptions = null, WebSqlOptions? webSqlOptions = null)
     {
         var parts = BuildParts(switches, graphQlOptions, aggregationOptions, webSqlOptions);
-        var sb = new StringBuilder(BuildGuideIntro(switches));
+        var sb = new StringBuilder(BuildGuideIntro(switches, webSqlOptions));
         foreach (var part in parts)
         {
             sb.Append(part.Content);

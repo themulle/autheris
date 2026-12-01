@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Linq;
 using Autheris.Api.Errors;
+using Autheris.Api.Mcp;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Sql;
 using Autheris.Domain.Options;
@@ -222,7 +223,7 @@ public sealed class McpQueryGuideSqlTests
         errors = end > 0 ? errors[..end] : errors;
 
         // The optional members named in the text must all be members of the problem allow-list.
-        foreach (var member in new[] { "line", "column", "limit", "hint", "retryAfterSeconds" })
+        foreach (var member in new[] { "line", "column", "limit", "hint", "function", "construct", "columnName", "retryAfterSeconds" })
         {
             errors.ShouldContain($"`{member}`");
             ApiProblems.AllowedExtensionKeys.ShouldContain(member);
@@ -230,5 +231,72 @@ public sealed class McpQueryGuideSqlTests
 
         errors.ShouldNotContain("estimatedCost");
         errors.ShouldNotContain("maxAllowedCost");
+    }
+
+    [Fact]
+    public void Issue1336_SqlSection_DocumentsV220ValueFormsCodesCommentsAndOffsetOrder()
+    {
+        var guide = Build(Enabled());
+
+        // Value forms: zone-less timestamp & convert_timezone without Z, zoned with Z, date, time.
+        guide.ShouldContain("`timestamp with time zone`");
+        guide.ShouldContain("without `Z`");
+        guide.ShouldContain("`date` values as `YYYY-MM-DD`");
+        guide.ShouldContain("`time` values as `HH:mm:ss`");
+
+        // Functions refused with 403 SQL_FUNCTION_NOT_PERMITTED (not SQL_POLICY_VIOLATION).
+        guide.ShouldContain("any other function is refused (403 `SQL_FUNCTION_NOT_PERMITTED`, with `function`)");
+
+        // Comments: -- and non-nested /* */ stripped, nested/disallowed return 400 SQL_COMMENT_NOT_PERMITTED.
+        guide.ShouldContain("400 `SQL_COMMENT_NOT_PERMITTED`");
+        guide.ShouldNotContain("nested block comment is a syntax error");
+
+        // Trino OFFSET before LIMIT / FETCH clause order.
+        guide.ShouldContain("`OFFSET n` before `LIMIT m` or `FETCH`");
+        guide.ShouldContain("`LIMIT m OFFSET n` fails with 400 `SQL_SYNTAX_ERROR`");
+        guide.ShouldContain("`LIMIT m OFFSET n` is a syntax error");
+
+        // Common error codes list.
+        guide.ShouldContain("`UNKNOWN_COLUMN`");
+        guide.ShouldContain("`SQL_COMMENT_NOT_PERMITTED`");
+        guide.ShouldContain("`SQL_FUNCTION_NOT_PERMITTED`");
+        guide.ShouldContain("`SQL_DATA_ERROR`");
+        guide.ShouldContain("`SQL_CONSTRUCT_NOT_SUPPORTED` (with `construct`)");
+    }
+
+    [Fact]
+    public void Issue1336_IntroAndResourceDescription_MentionSqlWhenEnabledAndRespectEffectiveToolSet()
+    {
+        var baseSwitches = ReadPathSwitches.From(new GatewayOptions());
+
+        // Guide intro: disabled WebSQL mentions only GraphQL; enabled WebSQL mentions both.
+        var noSqlGuide = McpQueryGuideBuilder.Build(baseSwitches, new GraphQLOptions(), webSqlOptions: new WebSqlOptions { Enabled = false });
+        noSqlGuide.ShouldContain("gateway's GraphQL query dialect");
+        noSqlGuide.ShouldNotContain("SQL (WebSQL) query dialect");
+
+        var bothGuide = McpQueryGuideBuilder.Build(baseSwitches, new GraphQLOptions(), webSqlOptions: Enabled());
+        bothGuide.ShouldContain("gateway's GraphQL and SQL (WebSQL) query dialects");
+
+        // Effective tool set with only query_sql: mentions SQL (WebSQL) and never GraphQL.
+        var sqlOnly = McpEffectiveToolSet.Create([McpDatasetTools.QuerySql], baseSwitches, session: null, isAuthBypassed: false);
+        var sqlOnlyGuide = McpQueryGuideBuilder.Build(sqlOnly, new GraphQLOptions(), webSqlOptions: Enabled());
+        sqlOnlyGuide.ShouldContain("gateway's SQL (WebSQL) query dialect");
+        sqlOnlyGuide.ShouldNotContain("GraphQL", Case.Insensitive);
+
+        // Resource description for autheris://api/docs/query-guide.
+        var bothDesc = GatewayMcpServer.NativeResourceList(baseSwitches, webSqlEnabled: true)
+            .Single(r => r.Uri == McpResourceProvider.QueryGuideDocUri).Description!;
+        bothDesc.ShouldContain("GraphQL");
+        bothDesc.ShouldContain("SQL (WebSQL)");
+
+        var gqlOnlyDesc = GatewayMcpServer.NativeResourceList(baseSwitches, webSqlEnabled: false)
+            .Single(r => r.Uri == McpResourceProvider.QueryGuideDocUri).Description!;
+        gqlOnlyDesc.ShouldContain("GraphQL");
+        gqlOnlyDesc.ShouldNotContain("SQL");
+
+        var sqlOnlyDesc = GatewayMcpServer.NativeResourceList(sqlOnly, webSqlEnabled: true)
+            .Single(r => r.Uri == McpResourceProvider.QueryGuideDocUri).Description!;
+        sqlOnlyDesc.ShouldContain("SQL (WebSQL)");
+        sqlOnlyDesc.ShouldNotContain("GraphQL", Case.Insensitive);
     }
 }

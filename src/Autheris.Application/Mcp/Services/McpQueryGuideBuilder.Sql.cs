@@ -9,9 +9,9 @@ using Autheris.Domain.Options;
 /// <summary>The WebSQL section of the agent query guide. Rendered only while WebSQL is enabled.</summary>
 public static partial class McpQueryGuideBuilder
 {
-    /// <summary>The sentence that states the single supported form of a row limit; tests pin it verbatim.</summary>
+    /// <summary>The sentence that states the single supported form of a row limit and its Trino clause order; tests pin it verbatim.</summary>
     internal const string LimitLiteralSentence =
-        "`LIMIT`, `OFFSET` and `FETCH` take integer literals only; a parameter in their place is not supported. Use `page.size` to choose the rows per call.";
+        "`OFFSET`, `LIMIT` and `FETCH` take integer literals only (in Trino order: `OFFSET n` before `LIMIT m` or `FETCH`; `LIMIT m OFFSET n` is a syntax error); a parameter in their place is not supported. Use `page.size` to choose the rows per call.";
 
     private static void AppendSql(StringBuilder sb, IReadPathSwitches? switches, WebSqlOptions? webSql)
     {
@@ -64,7 +64,7 @@ public static partial class McpQueryGuideBuilder
         }
 
         sb.AppendLine();
-        sb.AppendLine("- Use `LIMIT n`, not `TOP n`. Name tables `<dataSource>.<schema>.<table>`, or `<schema>.<table>` in the request's `dataSource` (or the gateway's default data source). Physical database- or server-qualified names are refused (`INVALID_IDENTIFIER_QUALIFICATION`).");
+        sb.AppendLine("- Use `LIMIT n`, not `TOP n`, and write `OFFSET n` before `LIMIT m` or `FETCH` (for example `OFFSET 10 LIMIT 50` or `OFFSET 10 ROWS FETCH NEXT 50 ROWS ONLY`; `LIMIT m OFFSET n` fails with 400 `SQL_SYNTAX_ERROR`). Name tables `<dataSource>.<schema>.<table>`, or `<schema>.<table>` in the request's `dataSource` (or the gateway's default data source). Physical database- or server-qualified names are refused (`INVALID_IDENTIFIER_QUALIFICATION`).");
         sb.AppendLine("- **Latest row per key:** use `LEFT JOIN LATERAL (SELECT ... FROM <table2> WHERE <table2>.<key> = <table1>.<key> ORDER BY <ts> DESC LIMIT 1) AS latest ON true` (or `CROSS JOIN LATERAL` to drop keys with no match). On SQL Server sources this compiles to `OUTER APPLY` / `CROSS APPLY` with `TOP (n)`; `ON` on `LEFT`/`INNER JOIN LATERAL` must be `ON true`.");
         sb.AppendLine();
     }
@@ -106,8 +106,8 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("### What Is Refused");
         sb.AppendLine("- **Masked columns** come back masked (`columns[].masked: true`). They cannot be used in `WHERE`, `JOIN ... ON` or `ORDER BY` (403 `FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (403 `AGGREGATION_ON_MASKED_COLUMN`).");
-        sb.AppendLine("- **Functions:** only functions the gateway permits for the data source's dialect; any other function is refused (403 `SQL_POLICY_VIOLATION`).");
-        sb.AppendLine("- **Comments:** `--` and `/* */` are accepted and never sent to the data source; a nested block comment is a syntax error. Optimizer hints are not passed on.");
+        sb.AppendLine("- **Functions:** only functions the gateway permits for the data source's dialect; any other function is refused (403 `SQL_FUNCTION_NOT_PERMITTED`, with `function`).");
+        sb.AppendLine("- **Comments:** single-line `--` and non-nested `/* */` comments are accepted on WebSQL and stripped before execution (never sent to the data source; optimizer hints are not passed on). Nested block comments — and any comment on surfaces where comments are disallowed — are refused (400 `SQL_COMMENT_NOT_PERMITTED`).");
         sb.AppendLine();
     }
 
@@ -132,8 +132,8 @@ public static partial class McpQueryGuideBuilder
     private static void AppendSqlErrors(StringBuilder sb)
     {
         sb.AppendLine("### Errors");
-        sb.AppendLine("- Errors are `application/problem+json`: `type` (`urn:autheris:error:<CODE>`), `title`, `status`, `detail`, `code`, `traceId`, `correlationId`, `instance`; some also carry the optional members `line`, `column`, `limit`, `hint` or `retryAfterSeconds`. Branch on `code`, never on `detail`.");
-        sb.AppendLine("- Common codes: 400 `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`; 403 `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`; 422 `SQL_CONSTRUCT_NOT_SUPPORTED`, `SQL_LIMIT_EXCEEDED`; 429 `RATE_LIMIT_EXCEEDED` (with `Retry-After`); 504 `SQL_TIMEOUT`.");
+        sb.AppendLine("- Errors are `application/problem+json`: `type` (`urn:autheris:error:<CODE>`), `title`, `status`, `detail`, `code`, `traceId`, `correlationId`, `instance`; some also carry the optional members `line`, `column`, `limit`, `hint`, `function`, `construct`, `columnName` or `retryAfterSeconds`. Branch on `code`, never on `detail`.");
+        sb.AppendLine("- Common codes: 400 `SQL_SYNTAX_ERROR`, `SQL_COMMENT_NOT_PERMITTED`, `UNKNOWN_COLUMN` (with `columnName` when all referenced tables are visible to the caller; hidden or denied columns return 403 `SQL_POLICY_DENIED`), `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`; 403 `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `SQL_FUNCTION_NOT_PERMITTED` (with `function`), `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`; 422 `SQL_CONSTRUCT_NOT_SUPPORTED` (with `construct`), `SQL_LIMIT_EXCEEDED`, `SQL_DATA_ERROR`; 429 `RATE_LIMIT_EXCEEDED` (with `Retry-After`); 504 `SQL_TIMEOUT`.");
         sb.AppendLine();
     }
 
