@@ -12,7 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Model;
 
-public static class DbtArtifactStreamingParser
+public static partial class DbtArtifactStreamingParser
 {
     public static async Task<IReadOnlyList<DbtModelDefinition>> ParseManifestStreamAsync(Stream stream, CancellationToken ct = default)
     {
@@ -35,375 +35,151 @@ public static class DbtArtifactStreamingParser
         var keyBuilders = new Dictionary<string, CatalogKeyDefinitionImport.Collector>(StringComparer.OrdinalIgnoreCase);
         // Issue #459: config.meta.indexes (fallback meta.indexes) per model/source unique id (takes precedence over key tests).
         var metaIndexBuilders = new Dictionary<string, CatalogKeyDefinitionImport.Collector>(StringComparer.OrdinalIgnoreCase);
-
-        // Parse JsonDocument asynchronously using streaming options
-        var jsonDocOptions = new JsonDocumentOptions
-        {
-            AllowTrailingCommas = true,
-            CommentHandling = JsonCommentHandling.Skip,
-            MaxDepth = 64
-        };
-
-        using var document = await JsonDocument.ParseAsync(stream, jsonDocOptions, ct).ConfigureAwait(false);
-        var root = document.RootElement;
         var testToModels = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
 
-        if (root.TryGetProperty("nodes", out var nodesElement) && nodesElement.ValueKind == JsonValueKind.Object)
+        string? metadataProjectName = null;
+        bool metadataSeen = false;
+
+        using var reader = new DbtManifestStreamReader(stream);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false) || reader.TokenType != JsonTokenType.StartObject)
         {
-            foreach (var nodeProperty in nodesElement.EnumerateObject())
+            throw new JsonException("Expected JSON object at dbt manifest root.");
+        }
+
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
             {
-                ct.ThrowIfCancellationRequested();
-                var node = nodeProperty.Value;
+                break;
+            }
 
-                // R-31: Inspect test nodes for relationship tests
-                if (nodeProperty.Name.StartsWith("test.", StringComparison.OrdinalIgnoreCase))
+            ct.ThrowIfCancellationRequested();
+
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                throw new JsonException($"Expected top-level PropertyName in dbt manifest, found {reader.TokenType}.");
+            }
+
+            if (reader.ValueTextEquals("metadata"u8))
+            {
+                await ReadNextRequiredAsync(reader, ct).ConfigureAwait(false);
+                metadataProjectName = await ReadMetadataProjectNameAsync(reader, ct).ConfigureAwait(false);
+                metadataSeen = true;
+            }
+            else if (reader.ValueTextEquals("nodes"u8))
+            {
+                await ReadNextRequiredAsync(reader, ct).ConfigureAwait(false);
+                if (reader.TokenType == JsonTokenType.StartObject)
                 {
-                    DbtRelationImport.CollectTest(node, root, relations, pending);
-
-                    CollectUniqueTest(nodeProperty.Name, node, keyBuilders, relations);
-
-                    // EXT-08: collect test target model mappings for circuit breaker attribution
-                    var testUniqueId = nodeProperty.Name;
-                    var targetModels = new List<string>();
-                    if (node.TryGetProperty("attached_node", out var anProp2) && anProp2.GetString() is string anStr && !string.IsNullOrWhiteSpace(anStr))
+                    while (await reader.ReadAsync(ct).ConfigureAwait(false))
                     {
-                        targetModels.Add(anStr);
-                    }
-                    if (node.TryGetProperty("depends_on", out var depProp2) &&
-                        depProp2.TryGetProperty("nodes", out var depNodes2) &&
-                        depNodes2.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var dn in depNodes2.EnumerateArray())
+                        if (reader.TokenType == JsonTokenType.EndObject)
                         {
-                            var dnStr = dn.GetString();
-                            if (!string.IsNullOrWhiteSpace(dnStr) &&
-                                (dnStr.StartsWith("model.", StringComparison.OrdinalIgnoreCase) ||
-                                 dnStr.StartsWith("source.", StringComparison.OrdinalIgnoreCase) ||
-                                 dnStr.StartsWith("seed.", StringComparison.OrdinalIgnoreCase)))
-                            {
-                                if (!targetModels.Contains(dnStr, StringComparer.OrdinalIgnoreCase))
-                                {
-                                    targetModels.Add(dnStr);
-                                }
-                            }
+                            break;
                         }
-                    }
-                    if (targetModels.Count > 0)
-                    {
-                        testToModels[testUniqueId] = targetModels;
-                    }
 
-                    continue;
-                }
-
-                // Issue #392: every model, seed and snapshot is a possible ref() target.
-                if (nodeProperty.Name.StartsWith("model.", StringComparison.OrdinalIgnoreCase) ||
-                    nodeProperty.Name.StartsWith("seed.", StringComparison.OrdinalIgnoreCase) ||
-                    nodeProperty.Name.StartsWith("snapshot.", StringComparison.OrdinalIgnoreCase))
-                {
-                    resolver.RegisterNode(
-                        nodeProperty.Name,
-                        node.TryGetProperty("name", out var idxName) && idxName.ValueKind == JsonValueKind.String ? idxName.GetString() ?? "" : "",
-                        ReadString(node, "package_name"),
-                        node.TryGetProperty("version", out var idxVersion) && idxVersion.ValueKind is JsonValueKind.Number or JsonValueKind.String
-                            ? idxVersion.ValueKind == JsonValueKind.String ? idxVersion.GetString() : idxVersion.GetRawText()
-                            : null);
-                }
-
-                // Only inspect model and seed nodes (e.g. "model.my_project.customers")
-                if (!nodeProperty.Name.StartsWith("model.", StringComparison.OrdinalIgnoreCase) &&
-                    !nodeProperty.Name.StartsWith("seed.", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var uniqueId = nodeProperty.Name;
-                var name = node.TryGetProperty("name", out var nameProp) ? nameProp.GetString() ?? "" : "";
-                var physicalName = ReadPhysicalName(node, "alias", name);
-                var database = node.TryGetProperty("database", out var dbProp) ? dbProp.GetString() ?? "" : "";
-                var schema = node.TryGetProperty("schema", out var schemaProp) ? schemaProp.GetString() ?? "" : "";
-                var description = node.TryGetProperty("description", out var descProp) ? descProp.GetString() : null;
-
-                // Materialization
-                var materialization = "table";
-                if (node.TryGetProperty("config", out var configProp) &&
-                    configProp.TryGetProperty("materialized", out var matProp))
-                {
-                    materialization = matProp.GetString() ?? "table";
-                }
-
-                // Contract Enforced
-                var contractEnforced = false;
-                if (node.TryGetProperty("contract", out var contractProp) &&
-                    contractProp.TryGetProperty("enforced", out var enfProp) &&
-                    enfProp.ValueKind == JsonValueKind.True)
-                {
-                    contractEnforced = true;
-                }
-
-                // Tags
-                var tags = new List<string>();
-                if (node.TryGetProperty("tags", out var tagsProp) && tagsProp.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var tag in tagsProp.EnumerateArray())
-                    {
-                        var tagStr = tag.GetString();
-                        if (!string.IsNullOrWhiteSpace(tagStr))
+                        ct.ThrowIfCancellationRequested();
+                        if (reader.TokenType != JsonTokenType.PropertyName)
                         {
-                            tags.Add(tagStr);
+                            throw new JsonException($"Expected node PropertyName in manifest nodes, found {reader.TokenType}.");
+                        }
+
+                        var uniqueId = reader.GetString();
+                        await ReadNextRequiredAsync(reader, ct).ConfigureAwait(false);
+
+                        if (uniqueId.StartsWith("test.", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await ReadTestNodeAsync(
+                                reader,
+                                uniqueId,
+                                metadataProjectName,
+                                metadataSeen,
+                                relations,
+                                pending,
+                                keyBuilders,
+                                testToModels,
+                                ct).ConfigureAwait(false);
+                        }
+                        else if (uniqueId.StartsWith("model.", StringComparison.OrdinalIgnoreCase) ||
+                                 uniqueId.StartsWith("seed.", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await ReadModelOrSeedNodeAsync(
+                                reader,
+                                uniqueId,
+                                resolver,
+                                relations,
+                                pending,
+                                keyBuilders,
+                                metaIndexBuilders,
+                                models,
+                                ct).ConfigureAwait(false);
+                        }
+                        else if (uniqueId.StartsWith("snapshot.", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await ReadSnapshotNodeAsync(reader, uniqueId, resolver, ct).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await reader.SkipValueAsync(ct).ConfigureAwait(false);
                         }
                     }
                 }
-
-                // Meta
-                var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (node.TryGetProperty("meta", out var metaProp) && metaProp.ValueKind == JsonValueKind.Object)
+                else
                 {
-                    foreach (var m in metaProp.EnumerateObject())
-                    {
-                        meta[m.Name] = JsonValueText.From(m.Value);
-                    }
+                    await reader.SkipValueAsync(ct).ConfigureAwait(false);
                 }
-
-                // R-31: Model-level constraints (foreign_key); issue #94: primary_key and unique
-                var modelKeys = GetBuilder(keyBuilders, uniqueId);
-                var ownDependsOn = DbtRelationReferenceResolution.ReadDependsOn(node);
-                if (node.TryGetProperty("constraints", out var modelConsProp) && modelConsProp.ValueKind == JsonValueKind.Array)
+            }
+            else if (reader.ValueTextEquals("sources"u8))
+            {
+                await ReadNextRequiredAsync(reader, ct).ConfigureAwait(false);
+                if (reader.TokenType == JsonTokenType.StartObject)
                 {
-                    foreach (var con in modelConsProp.EnumerateArray())
+                    while (await reader.ReadAsync(ct).ConfigureAwait(false))
                     {
-                        CollectKeyConstraint(modelKeys, con, columnName: null);
-                        if (con.TryGetProperty("type", out var typeProp) &&
-                            string.Equals(typeProp.GetString(), "foreign_key", StringComparison.OrdinalIgnoreCase))
+                        if (reader.TokenType == JsonTokenType.EndObject)
                         {
-                            var toRaw = ReadConstraintTarget(con);
-                            var childCols = ReadKeyArray(con, "columns");
-                            var parentCols = ReadKeyArray(con, "to_columns");
-                            var toModel = ExtractModelName(toRaw);
-                            var relName = RelationNameDefaults.ForParent(toModel);
-                            if (childCols.Count == 0 && con.TryGetProperty("expression", out _))
-                            {
-                                relations.Skip(relName, name, toModel, "UNSUPPORTED_FORM");
-                            }
-                            else if (string.IsNullOrWhiteSpace(toRaw))
-                            {
-                                relations.Skip(relName, name, toModel, "MISSING_TARGET");
-                            }
-                            else if (relations.Reserve() && relations.ReserveDependsOn(ownDependsOn.Count))
-                            {
-                                pending.Add(new DbtPendingRelation(toRaw, null, ownDependsOn, parentCols, childCols, null, uniqueId, name));
-                            }
-                        }
-                    }
-                }
-
-                // Columns
-                var columns = new Dictionary<string, DbtColumnDefinition>(StringComparer.OrdinalIgnoreCase);
-                var columnLevelPrimaryKey = new List<string>();
-                if (node.TryGetProperty("columns", out var colsProp) && colsProp.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var colProp in colsProp.EnumerateObject())
-                    {
-                        var colName = colProp.Name;
-                        var colVal = colProp.Value;
-                        var colType = colVal.TryGetProperty("data_type", out var dtProp) ? dtProp.GetString() : null;
-                        var colDesc = colVal.TryGetProperty("description", out var cdProp) ? cdProp.GetString() : null;
-
-                        var colTags = new List<string>();
-                        if (colVal.TryGetProperty("tags", out var ctProp) && ctProp.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var ctItem in ctProp.EnumerateArray())
-                            {
-                                var s = ctItem.GetString();
-                                if (!string.IsNullOrWhiteSpace(s)) colTags.Add(s);
-                            }
+                            break;
                         }
 
-                        var colMeta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (colVal.TryGetProperty("meta", out var cmProp) && cmProp.ValueKind == JsonValueKind.Object)
+                        ct.ThrowIfCancellationRequested();
+                        if (reader.TokenType != JsonTokenType.PropertyName)
                         {
-                            foreach (var cm in cmProp.EnumerateObject())
-                            {
-                                colMeta[cm.Name] = JsonValueText.From(cm.Value);
-                            }
+                            throw new JsonException($"Expected source PropertyName in manifest sources, found {reader.TokenType}.");
                         }
 
-                        // R-31: Column-level constraints (foreign_key)
-                        if (colVal.TryGetProperty("constraints", out var colConsProp) && colConsProp.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var con in colConsProp.EnumerateArray())
-                            {
-                                CollectKeyConstraint(modelKeys, con, columnName: colName, columnLevelPrimaryKey);
-                                if (con.TryGetProperty("type", out var typeProp) &&
-                                    string.Equals(typeProp.GetString(), "foreign_key", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    var toRaw = ReadConstraintTarget(con);
-                                    var toModel = ExtractModelName(toRaw);
-                                    var parentCols = new List<string>(1);
-                                    if (con.TryGetProperty("field", out var fP) && fP.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(fP.GetString()))
-                                    {
-                                        parentCols.Add(fP.GetString()!);
-                                    }
-                                    else
-                                    {
-                                        foreach (var tc in ReadKeyArray(con, "to_columns"))
-                                        {
-                                            if (!string.IsNullOrWhiteSpace(tc)) { parentCols.Add(tc); break; }
-                                        }
-                                    }
+                        var uniqueId = reader.GetString();
+                        await ReadNextRequiredAsync(reader, ct).ConfigureAwait(false);
 
-                                    var relName = RelationNameDefaults.ForParent(toModel);
-                                    if (string.IsNullOrWhiteSpace(toRaw))
-                                    {
-                                        relations.Skip(relName, name, toModel, "MISSING_TARGET");
-                                    }
-                                    else if (parentCols.Count == 0 && con.TryGetProperty("expression", out _))
-                                    {
-                                        relations.Skip(relName, name, toModel, "UNSUPPORTED_FORM");
-                                    }
-                                    else if (relations.Reserve() && relations.ReserveDependsOn(ownDependsOn.Count))
-                                    {
-                                        pending.Add(new DbtPendingRelation(toRaw, null, ownDependsOn, parentCols, [colName], null, uniqueId, name));
-                                    }
-                                }
-                            }
-                        }
-
-                        columns[colName] = new DbtColumnDefinition(colName, colType, colDesc, colTags, colMeta);
+                        await ReadSourceNodeAsync(
+                            reader,
+                            uniqueId,
+                            resolver,
+                            relations,
+                            metaIndexBuilders,
+                            models,
+                            ct).ConfigureAwait(false);
                     }
                 }
-
-                if (columnLevelPrimaryKey.Count > 0)
+                else
                 {
-                    modelKeys.AddPrimaryKey(columnLevelPrimaryKey);
+                    await reader.SkipValueAsync(ct).ConfigureAwait(false);
                 }
-
-                CollectMetaIndexes(uniqueId, node, metaIndexBuilders, relations);
-
-                // Depends On
-                var dependsOn = new List<string>();
-                if (node.TryGetProperty("depends_on", out var dependsProp) &&
-                    dependsProp.TryGetProperty("nodes", out var depNodesProp) &&
-                    depNodesProp.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var depNode in depNodesProp.EnumerateArray())
-                    {
-                        var s = depNode.GetString();
-                        if (!string.IsNullOrWhiteSpace(s)) dependsOn.Add(s);
-                    }
-                }
-
-                var (modelSamples, modelSamplesExceeded) = ExtractSyntheticSamplesFromNode(node, columns.Keys);
-                models.Add(new DbtModelDefinition(
-                    uniqueId,
-                    name,
-                    database,
-                    schema,
-                    materialization,
-                    description,
-                    tags,
-                    meta,
-                    columns,
-                    dependsOn,
-                    contractEnforced
-                )
-                {
-                    PhysicalName = physicalName,
-                    SyntheticSamples = modelSamples,
-                    SyntheticSamplesSizeExceeded = modelSamplesExceeded,
-                    GoldenQueries = DbtGoldenQueryMetaReader.Read(node, uniqueId, relations)
-                });
+            }
+            else
+            {
+                // Skip all unused top-level sections (macros, docs, parent_map, child_map, exposures, metrics, etc.) directly on the stream.
+                await ReadNextRequiredAsync(reader, ct).ConfigureAwait(false);
+                await reader.SkipValueAsync(ct).ConfigureAwait(false);
             }
         }
 
-        // B-04: Support source tables from dbt manifest
-        if (root.TryGetProperty("sources", out var sourcesElement) && sourcesElement.ValueKind == JsonValueKind.Object)
+        // Verify there is no trailing non-whitespace content after the root object.
+        if (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            foreach (var srcProp in sourcesElement.EnumerateObject())
-            {
-                ct.ThrowIfCancellationRequested();
-                var srcNode = srcProp.Value;
-                var uniqueId = srcProp.Name;
-                var name = srcNode.TryGetProperty("name", out var np) ? np.GetString() ?? "" : "";
-                var physicalName = ReadPhysicalName(srcNode, "identifier", name);
-                var database = srcNode.TryGetProperty("database", out var dbp) ? dbp.GetString() ?? "" : "";
-                var schema = srcNode.TryGetProperty("schema", out var sp) ? sp.GetString() ?? "" : "";
-                var description = srcNode.TryGetProperty("description", out var dp) ? dp.GetString() : null;
-
-                var tags = new List<string>();
-                if (srcNode.TryGetProperty("tags", out var tp) && tp.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var tag in tp.EnumerateArray())
-                    {
-                        var s = tag.GetString();
-                        if (!string.IsNullOrWhiteSpace(s)) tags.Add(s);
-                    }
-                }
-
-                var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (srcNode.TryGetProperty("meta", out var mp) && mp.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var m in mp.EnumerateObject())
-                    {
-                        meta[m.Name] = JsonValueText.From(m.Value);
-                    }
-                }
-
-                var columns = new Dictionary<string, DbtColumnDefinition>(StringComparer.OrdinalIgnoreCase);
-                if (srcNode.TryGetProperty("columns", out var cp) && cp.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var colProp in cp.EnumerateObject())
-                    {
-                        var colName = colProp.Name;
-                        var colVal = colProp.Value;
-                        var colType = colVal.TryGetProperty("data_type", out var dtp) ? dtp.GetString() : null;
-                        var colDesc = colVal.TryGetProperty("description", out var cdp) ? cdp.GetString() : null;
-                        var colTags = new List<string>();
-                        if (colVal.TryGetProperty("tags", out var ctp) && ctp.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var item in ctp.EnumerateArray()) if (item.GetString() is string s) colTags.Add(s);
-                        }
-                        var colMeta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (colVal.TryGetProperty("meta", out var cmp) && cmp.ValueKind == JsonValueKind.Object)
-                        {
-                            foreach (var cm in cmp.EnumerateObject()) colMeta[cm.Name] = JsonValueText.From(cm.Value);
-                        }
-                        columns[colName] = new DbtColumnDefinition(colName, colType, colDesc, colTags, colMeta);
-                    }
-                }
-
-                CollectMetaIndexes(uniqueId, srcNode, metaIndexBuilders, relations);
-
-                var sourceInfo = DbtSourceMetadataReader.Read(srcNode, uniqueId, relations);
-                resolver.RegisterSource(uniqueId, sourceInfo.SourceName ?? "", name, ReadString(srcNode, "package_name"));
-
-                var (srcSamples, srcSamplesExceeded) = ExtractSyntheticSamplesFromNode(srcNode, columns.Keys);
-                models.Add(new DbtModelDefinition(
-                    uniqueId,
-                    name,
-                    database,
-                    schema,
-                    "source",
-                    description,
-                    tags,
-                    meta,
-                    columns,
-                    [],
-                    false
-                )
-                {
-                    PhysicalName = physicalName,
-                    SyntheticSamples = srcSamples,
-                    SyntheticSamplesSizeExceeded = srcSamplesExceeded,
-                    GoldenQueries = DbtGoldenQueryMetaReader.Read(srcNode, uniqueId, relations),
-                    SourceName = sourceInfo.SourceName,
-                    SourceDescription = sourceInfo.SourceDescription,
-                    SourceMeta = sourceInfo.SourceMeta
-                });
-            }
+            throw new JsonException("Unexpected trailing JSON content after dbt manifest root object.");
         }
 
-        DbtRelationImport.ResolveAll(pending, resolver, relations);
+        DbtRelationImport.ResolveAll(pending, resolver, relations, metadataProjectName);
 
         for (var i = 0; i < models.Count; i++)
         {
@@ -422,13 +198,6 @@ public static class DbtArtifactStreamingParser
 
     private static string ReadConstraintTarget(JsonElement constraint) =>
         constraint.TryGetProperty("to", out var to) && to.ValueKind == JsonValueKind.String ? to.GetString() ?? "" : "";
-
-    /// <summary>Issue #666: the dbt alias (models, seeds) or identifier (sources); absent, null or blank falls back to the name, anything else is validated later.</summary>
-    private static string ReadPhysicalName(JsonElement owner, string property, string name) =>
-        ReadString(owner, property) is { } value && !string.IsNullOrWhiteSpace(value) ? value : name;
-
-    private static string? ReadString(JsonElement owner, string property) =>
-        owner.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     /// <summary>
     /// Reads an ordered string array for a relation key. At most <c>MaxKeyColumns + 1</c> elements are read (one more than allowed
@@ -573,16 +342,15 @@ public static class DbtArtifactStreamingParser
     }
 
     /// <summary>dbt <c>unique</c> and <c>unique_combination_of_columns</c> (or alias <c>unique_combination</c>) tests declare a unique constraint on the attached model.</summary>
-    private static void CollectUniqueTest(string testId, JsonElement node, Dictionary<string, CatalogKeyDefinitionImport.Collector> builders, RelationCollector warnings)
+    private static void CollectUniqueTestFromStream(
+        string testId,
+        string testName,
+        JsonElement kwargs,
+        string? attached,
+        IReadOnlyList<string> eligibleDependsOn,
+        Dictionary<string, CatalogKeyDefinitionImport.Collector> builders,
+        RelationCollector warnings)
     {
-        if (!node.TryGetProperty("test_metadata", out var testMetadata) ||
-            !testMetadata.TryGetProperty("name", out var nameProp) ||
-            nameProp.ValueKind != JsonValueKind.String)
-        {
-            return;
-        }
-
-        var testName = nameProp.GetString();
         var isUnique = string.Equals(testName, "unique", StringComparison.OrdinalIgnoreCase);
         var isCombination = string.Equals(testName, "unique_combination_of_columns", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(testName, "unique_combination", StringComparison.OrdinalIgnoreCase);
@@ -591,13 +359,10 @@ public static class DbtArtifactStreamingParser
             return;
         }
 
-        string? attached = node.TryGetProperty("attached_node", out var attachedProp) && attachedProp.ValueKind == JsonValueKind.String
-            ? attachedProp.GetString()
-            : null;
         if (string.IsNullOrWhiteSpace(attached))
         {
-            // I392-SC-04: without attached_node the key attaches only to the single eligible depends_on node (model, seed, snapshot or source).
-            var eligible = DbtRelationReferenceResolution.DistinctEligible(DbtRelationReferenceResolution.ReadDependsOn(node));
+            // Without attached_node the key attaches only to the single eligible depends_on node (model, seed, snapshot or source).
+            var eligible = DbtRelationReferenceResolution.DistinctEligible(eligibleDependsOn);
             if (eligible.Count != 1)
             {
                 warnings.Warn($"Key test '{DbtIdentifierSanitizer.ForLog(testId)}' skipped: AMBIGUOUS_ATTACHMENT");
@@ -607,7 +372,7 @@ public static class DbtArtifactStreamingParser
             attached = eligible[0];
         }
 
-        if (!testMetadata.TryGetProperty("kwargs", out var kwargs) || kwargs.ValueKind != JsonValueKind.Object)
+        if (kwargs.ValueKind != JsonValueKind.Object)
         {
             return;
         }
@@ -636,11 +401,12 @@ public static class DbtArtifactStreamingParser
 
     private static void CollectMetaIndexes(
         string uniqueId,
-        JsonElement node,
+        JsonElement? configMeta,
+        JsonElement? nodeMeta,
         Dictionary<string, CatalogKeyDefinitionImport.Collector> builders,
         RelationCollector warnings)
     {
-        if (!TryGetMetaIndexes(node, out var indexesElem))
+        if (!TryGetMetaIndexes(configMeta, nodeMeta, out var indexesElem))
         {
             return;
         }
@@ -758,19 +524,15 @@ public static class DbtArtifactStreamingParser
         return true;
     }
 
-    private static bool TryGetMetaIndexes(JsonElement node, out JsonElement indexesElem)
+    private static bool TryGetMetaIndexes(JsonElement? configMeta, JsonElement? nodeMeta, out JsonElement indexesElem)
     {
-        if (node.TryGetProperty("config", out var cfg) &&
-            cfg.ValueKind == JsonValueKind.Object &&
-            cfg.TryGetProperty("meta", out var cfgMeta) &&
-            cfgMeta.ValueKind == JsonValueKind.Object &&
+        if (configMeta is { ValueKind: JsonValueKind.Object } cfgMeta &&
             cfgMeta.TryGetProperty("indexes", out indexesElem))
         {
             return true;
         }
 
-        if (node.TryGetProperty("meta", out var meta) &&
-            meta.ValueKind == JsonValueKind.Object &&
+        if (nodeMeta is { ValueKind: JsonValueKind.Object } meta &&
             meta.TryGetProperty("indexes", out indexesElem))
         {
             return true;
@@ -853,16 +615,6 @@ public static class DbtArtifactStreamingParser
     private const int MaxSyntheticSampleStringLength = 256;
     private const int MaxSyntheticSampleRows = 50;
     private const int MaxSyntheticSampleArtifactBytes = 64 * 1024;
-
-    /// <summary>
-    /// Reads the <c>meta</c> object of a node and extracts inline synthetic samples against the node's columns.
-    /// </summary>
-    private static (IReadOnlyList<IReadOnlyDictionary<string, object?>>? Samples, bool SizeExceeded) ExtractSyntheticSamplesFromNode(
-        JsonElement node,
-        IReadOnlyCollection<string> modelColumns) =>
-        node.TryGetProperty("meta", out var metaProp) && metaProp.ValueKind == JsonValueKind.Object
-            ? ExtractSyntheticSamplesCore(metaProp, modelColumns)
-            : (null, false);
 
     /// <summary>
     /// Extracts inline synthetic sample rows from a dbt <c>meta.synthetic_samples</c> array. Only inline JSON arrays of

@@ -15,7 +15,21 @@ internal static class DbtGoldenQueryMetaReader
 
     public static DbtGoldenQueryMeta Read(JsonElement node, string uniqueId, RelationCollector warnings)
     {
-        if (!TryGetDeclaration(node, out var declaration))
+        JsonElement? configMeta = node.TryGetProperty("config", out var cfg) &&
+            cfg.ValueKind == JsonValueKind.Object &&
+            cfg.TryGetProperty("meta", out var cm) &&
+            cm.ValueKind == JsonValueKind.Object
+            ? cm
+            : null;
+        JsonElement? nodeMeta = node.TryGetProperty("meta", out var m) && m.ValueKind == JsonValueKind.Object
+            ? m
+            : null;
+        return Read(configMeta, nodeMeta, uniqueId, warnings);
+    }
+
+    public static DbtGoldenQueryMeta Read(JsonElement? configMeta, JsonElement? nodeMeta, string uniqueId, RelationCollector warnings)
+    {
+        if (!TryGetDeclaration(configMeta, nodeMeta, out var declaration))
         {
             return DbtGoldenQueryMeta.None;
         }
@@ -107,19 +121,15 @@ internal static class DbtGoldenQueryMetaReader
         return raw;
     }
 
-    private static bool TryGetDeclaration(JsonElement node, out JsonElement declaration)
+    private static bool TryGetDeclaration(JsonElement? configMeta, JsonElement? nodeMeta, out JsonElement declaration)
     {
-        if (node.TryGetProperty("config", out var cfg) &&
-            cfg.ValueKind == JsonValueKind.Object &&
-            cfg.TryGetProperty("meta", out var cfgMeta) &&
-            cfgMeta.ValueKind == JsonValueKind.Object &&
+        if (configMeta is { ValueKind: JsonValueKind.Object } cfgMeta &&
             cfgMeta.TryGetProperty("golden_queries", out declaration))
         {
             return true;
         }
 
-        if (node.TryGetProperty("meta", out var meta) &&
-            meta.ValueKind == JsonValueKind.Object &&
+        if (nodeMeta is { ValueKind: JsonValueKind.Object } meta &&
             meta.TryGetProperty("golden_queries", out declaration))
         {
             return true;
