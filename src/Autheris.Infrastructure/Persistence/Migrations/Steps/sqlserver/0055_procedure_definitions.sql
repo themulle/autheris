@@ -1,0 +1,26 @@
+-- Governance schema step 0055 (SQL Server): Git-synced procedure declarations (issue #1364).
+
+IF OBJECT_ID(N'dbo.PROCEDURE_DEFINITIONS', N'U') IS NULL
+CREATE TABLE dbo.PROCEDURE_DEFINITIONS (
+    tenant_id NVARCHAR(128) NOT NULL,
+    name NVARCHAR(128) NOT NULL,
+    yaml_content NVARCHAR(MAX) NOT NULL,
+    yaml_hash NVARCHAR(64) NOT NULL,
+    ddl_hash NVARCHAR(128) NULL,
+    product_schema NVARCHAR(128) NOT NULL,
+    product_name NVARCHAR(128) NOT NULL,
+    procedure_name NVARCHAR(256) NOT NULL,
+    data_source NVARCHAR(128) NOT NULL,
+    origin NVARCHAR(32) NOT NULL,
+    state NVARCHAR(32) NOT NULL,
+    commit_sha NVARCHAR(64) NOT NULL,
+    created_at DATETIMEOFFSET NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL,
+    CONSTRAINT PK_PROCEDURE_DEFINITIONS PRIMARY KEY (tenant_id, name)
+);
+-- batch
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_PROCEDURE_DEFINITIONS_STATE' AND object_id = OBJECT_ID(N'dbo.PROCEDURE_DEFINITIONS'))
+    CREATE INDEX IX_PROCEDURE_DEFINITIONS_STATE ON dbo.PROCEDURE_DEFINITIONS (state, updated_at);
+-- batch
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_PROCEDURE_DEFINITIONS_PRODUCT' AND object_id = OBJECT_ID(N'dbo.PROCEDURE_DEFINITIONS'))
+    CREATE INDEX IX_PROCEDURE_DEFINITIONS_PRODUCT ON dbo.PROCEDURE_DEFINITIONS (tenant_id, product_schema, product_name);

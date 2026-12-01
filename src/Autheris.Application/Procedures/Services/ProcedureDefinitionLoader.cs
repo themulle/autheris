@@ -56,7 +56,13 @@ public sealed class ProcedureDefinitionLoader
     /// <summary>INC-2 D-8: null resolves to required in every environment except exactly Development (fail-closed).</summary>
     private bool RequireDdlHash => Settings.RequireDdlHashForDeclared ?? _environment?.IsDevelopment() != true;
 
-    private bool AllowRlsNone => _environment?.IsDevelopment() == true;
+    internal bool AllowRlsNone => _environment?.IsDevelopment() == true;
+
+    internal int MaxTimeoutSeconds => Settings.MaxTimeoutSeconds;
+
+    /// <summary>Returns true when <paramref name="name"/> is currently owned by a file in the configured procedure directory.</summary>
+    internal bool IsDirectoryManaged(string name) =>
+        _fileToName.Values.Any(v => string.Equals(v, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Loads all declarations of the configured directory. Returns the number of registered procedures.</summary>
     public int LoadFromDirectory() => Scan(failOnLegacyFiles: true);

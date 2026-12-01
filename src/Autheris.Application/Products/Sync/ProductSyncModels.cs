@@ -40,6 +40,10 @@ public static class ProductSyncReasons
     public const string ReasonRequired = "REASON_REQUIRED";
     public const string Duplicate = "DUPLICATE_PRODUCT";
     public const string ProcedureNotBound = "PROCEDURE_NOT_BOUND";
+    public const string ProcedureNotEnabled = "PROCEDURE_NOT_ENABLED";
+    public const string ProcedurePolicyRejected = "PROCEDURE_POLICY_REJECTED";
+    public const string ProcedureContractIncomplete = "PROCEDURE_CONTRACT_INCOMPLETE";
+    public const string ProcedureTableNotRegistered = "PROCEDURE_TABLE_NOT_REGISTERED";
     public const string CommitInvalid = "COMMIT_INVALID";
     public const string ColumnUnknown = "COLUMN_UNKNOWN";
     public const string TooManyRetirements = "TOO_MANY_RETIREMENTS";
@@ -77,4 +81,6 @@ internal sealed record ProductSyncEntry(
     ProductLimits? Limits,
     string? Description,
     IReadOnlyList<ProductSyncClassification> Classifications,
-    ProcedureDefinition? Procedure = null);
+    ProcedureDefinition? Procedure = null,
+    string? RawYaml = null,
+    string? RawYamlHash = null);

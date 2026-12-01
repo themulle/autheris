@@ -336,6 +336,10 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetRequiredService<TRepository>() is GovernanceRepository governanceRepository
                 ? new TableWritePolicyStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>())
                 : EmptyTableWritePolicyRepository.Instance);
+        services.AddSingleton<Autheris.Application.Procedures.Interfaces.IProcedureDefinitionRepository>(sp =>
+            sp.GetRequiredService<TRepository>() is GovernanceRepository governanceRepository
+                ? new Autheris.Infrastructure.Persistence.Procedures.ProcedureDefinitionStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>())
+                : Autheris.Application.Procedures.Interfaces.EmptyProcedureDefinitionRepository.Instance);
         services.AddSingleton<Autheris.Application.Governance.Writes.TableWritePolicyService>(sp =>
             new Autheris.Application.Governance.Writes.TableWritePolicyService(
                 sp.GetRequiredService<ITableWritePolicyRepository>(),

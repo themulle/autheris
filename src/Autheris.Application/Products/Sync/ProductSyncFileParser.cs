@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Autheris.Application.Procedures.Services;
@@ -168,7 +169,10 @@ internal static partial class ProductSyncFileParser
         }
 
         var target = $"{definition.DataSource.Trim()}.{definition.ProcedureName.Trim()}".ToLowerInvariant();
-        return new ProductSyncEntry(index, schema, name, DataProductKind.Procedure, target, new Sid(definition.ProductOwner.Trim()), null, null, definition.Description ?? definition.Summary, [], definition);
+        var rawHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(file.Content)));
+        return new ProductSyncEntry(
+            index, schema, name, DataProductKind.Procedure, target, new Sid(definition.ProductOwner.Trim()),
+            null, null, definition.Description ?? definition.Summary, [], definition, file.Content, rawHash);
     }
 
     private static ProductSyncEntry ParseProduct(ProductSyncFile file, int index)
