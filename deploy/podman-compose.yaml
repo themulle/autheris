@@ -26,7 +26,7 @@ services:
   # 1. PostgreSQL (Real Enterprise Data Store for Invoices & Relational Data)
   # ----------------------------------------------------------------------------
   postgres:
-    image: docker.io/library/postgres:18-alpine
+    image: docker.io/library/postgres:19-alpine
     container_name: gqlgateway-postgres
     networks:
       - gateway-bench-net
@@ -332,7 +332,7 @@ services:
   # 8. Grafana (Dashboard Visualizations)
   # ----------------------------------------------------------------------------
   grafana:
-    image: docker.io/grafana/grafana:13.3.1
+    image: docker.io/grafana/grafana:13.3.2
     container_name: gqlgateway-grafana
     profiles:
       - monitoring
