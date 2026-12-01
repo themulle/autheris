@@ -121,7 +121,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         if (!list.Any(b => b is SqlEngineSemanticBackend))
         {
-            list.Add(new SqlEngineSemanticBackend(aggregationService, sqlExecutionService, list, analyticsOptions));
+            var dbx = list.OfType<DatabricksMetricViewSemanticBackend>().FirstOrDefault();
+            list.Add(new SqlEngineSemanticBackend(aggregationService, sqlExecutionService, dbx, analyticsOptions));
         }
 
         return list.OrderByDescending(b => b.Priority).ToList();
@@ -248,14 +249,14 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         foreach (var model in joinPlan.InvolvedModels)
         {
             var meta = resolvedTables[model.Name];
-            var (modelDecision, modelMetricConsent) = await ResolveMetricAndTableDecisionAsync(
+            var (modelDecision, modelMetricConsent) = await ResolveMetricAndTableDecisionCoreAsync(
                 principal,
                 userSid,
                 tenantId,
                 meta,
                 resolvedMetrics.Values.ToList(),
-                ct,
-                semanticModelName: model.Name).ConfigureAwait(false);
+                semanticModelName: model.Name,
+                ct).ConfigureAwait(false);
 
             if (!modelDecision.IsAllowed)
             {

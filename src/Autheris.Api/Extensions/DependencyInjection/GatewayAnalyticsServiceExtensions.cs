@@ -32,6 +32,7 @@ public static class GatewayAnalyticsServiceExtensions
         services.TryAddSingleton<IGovernedTableReadPlanner, GovernedTableReadPlanner>();
         services.AddSemanticCatalog();
         services.TryAddScoped<IGovernedAggregationService, GovernedAggregationService>();
+        services.TryAddScoped<DatabricksMetricViewSemanticBackend>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ISemanticQueryBackend, DatabricksMetricViewSemanticBackend>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ISemanticQueryBackend, SqlEngineSemanticBackend>());
         services.TryAddScoped<ISemanticMetricQueryService, SemanticMetricQueryService>();

@@ -269,7 +269,7 @@ public sealed class SemanticEntityJoinAndEvaluatorTests
         });
 
         var dbxBackend = new DatabricksMetricViewSemanticBackend(fakeSql);
-        var sqlBackend = new SqlEngineSemanticBackend(new NoOpAggregationService(), fakeSql, [dbxBackend]);
+        var sqlBackend = new SqlEngineSemanticBackend(new NoOpAggregationService(), fakeSql, dbxBackend);
 
         var refundRate = new DbtMetric("refund_rate", "ratio", "Refund rate", null, null, null, ["region"], ["refund_amount", "revenue"], new Dictionary<string, string>());
         var catalog = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase) { [refundRate.Name] = refundRate };

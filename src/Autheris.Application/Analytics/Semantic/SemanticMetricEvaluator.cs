@@ -14,13 +14,13 @@ using Autheris.Domain.Model;
 public static class SemanticMetricEvaluator
 {
     public static (IReadOnlyList<AggregationGroupRow> Groups, AggregationGroupRow? Totals) EnrichRows(
-        IReadOnlyList<AggregationGroupRow> groups,
+        IReadOnlyList<AggregationGroupRow> groupRows,
         AggregationGroupRow? totals,
         IReadOnlyDictionary<string, DbtMetric> allMetrics,
         IReadOnlyList<DbtSemanticModel> involvedModels,
         IReadOnlyList<string>? groupByDimensions)
     {
-        ArgumentNullException.ThrowIfNull(groups);
+        ArgumentNullException.ThrowIfNull(groupRows);
         ArgumentNullException.ThrowIfNull(allMetrics);
 
         var orderedMetrics = allMetrics.Values
@@ -35,7 +35,7 @@ public static class SemanticMetricEvaluator
             .ThenBy(static m => m.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var enrichedGroups = groups.Select(g => EnrichSingleRow(g, orderedMetrics)).ToList();
+        var enrichedGroups = groupRows.Select(g => EnrichSingleRow(g, orderedMetrics)).ToList();
         var enrichedTotals = totals is not null ? EnrichSingleRow(totals, orderedMetrics) : null;
 
         var cumulativeMetrics = orderedMetrics.Where(m => string.Equals(m.Type, "cumulative", StringComparison.OrdinalIgnoreCase)).ToList();

@@ -20,14 +20,23 @@ using Autheris.Domain.Security;
 
 public sealed partial class SemanticMetricQueryService
 {
-    private async Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionAsync(
+    private Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionAsync(
         ClaimsPrincipal principal,
         Sid userSid,
         TenantId tenantId,
         TableMetadata tableMetadata,
         IReadOnlyList<DbtMetric> metrics,
-        CancellationToken ct,
-        string? semanticModelName = null)
+        CancellationToken ct) =>
+        ResolveMetricAndTableDecisionCoreAsync(principal, userSid, tenantId, tableMetadata, metrics, semanticModelName: null, ct);
+
+    private async Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionCoreAsync(
+        ClaimsPrincipal principal,
+        Sid userSid,
+        TenantId tenantId,
+        TableMetadata tableMetadata,
+        IReadOnlyList<DbtMetric> metrics,
+        string? semanticModelName,
+        CancellationToken ct)
     {
         var table = tableMetadata.Identifier;
         var allSids = principal.GetAllUserSids();

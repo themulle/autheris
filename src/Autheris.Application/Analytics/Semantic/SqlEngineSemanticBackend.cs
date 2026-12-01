@@ -25,21 +25,18 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
 
     private readonly IGovernedAggregationService _aggregationService;
     private readonly IGovernedSqlExecutionService? _sqlService;
-    private readonly IReadOnlyList<ISemanticQueryBackend> _delegateBackends;
+    private readonly DatabricksMetricViewSemanticBackend? _databricksBackend;
     private readonly AnalyticsOptions _analyticsOptions;
 
     public SqlEngineSemanticBackend(
         IGovernedAggregationService aggregationService,
         IGovernedSqlExecutionService? sqlService = null,
-        IEnumerable<ISemanticQueryBackend>? delegateBackends = null,
+        DatabricksMetricViewSemanticBackend? databricksBackend = null,
         IOptions<AnalyticsOptions>? analyticsOptions = null)
     {
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));
         _sqlService = sqlService;
-        _delegateBackends = delegateBackends?
-            .Where(b => b is not SqlEngineSemanticBackend)
-            .OrderByDescending(b => b.Priority)
-            .ToList() ?? [];
+        _databricksBackend = databricksBackend;
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
     }
 
@@ -299,8 +296,10 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
                 Limit = null
             };
 
-            // Dispatch to highest-priority delegate backend (e.g., Databricks metric view) if it can handle this fact model.
-            var delegateBackend = _delegateBackends.FirstOrDefault(b => b.CanHandle(subPlan));
+            // Dispatch to Databricks metric view backend if it can handle this fact model.
+            ISemanticQueryBackend? delegateBackend = _databricksBackend is not null && _databricksBackend.CanHandle(subPlan)
+                ? _databricksBackend
+                : null;
             SemanticBackendResult subResult = delegateBackend is not null
                 ? await delegateBackend.ExecuteAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false)
                 : subPlan.Joins.Count == 0
