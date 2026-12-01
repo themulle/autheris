@@ -34,6 +34,11 @@ internal static class CatalogSearchDocumentBuilder
         Append(t.Table.DisplayName);
         Append(t.Table.Description);
         Append(t.Table.LongDescription);
+        foreach (var sourceText in Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.EnumerateSearchableSourceText(
+            t.Table.SourceDescription, t.Table.SourceMeta))
+        {
+            Append(sourceText);
+        }
         foreach (var (_, entry) in t.Table.Texts.Entries)
         {
             Append(entry.DisplayName);
@@ -86,6 +91,11 @@ internal static class CatalogSearchDocumentBuilder
         Add(Bm25Field.DisplayName, t.Table.DisplayName);
         Add(Bm25Field.ShortDescription, t.Table.Description);
         Add(Bm25Field.LongDescription, t.Table.LongDescription);
+        foreach (var sourceText in Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.EnumerateSearchableSourceText(
+            t.Table.SourceDescription, t.Table.SourceMeta))
+        {
+            Add(Bm25Field.LongDescription, sourceText);
+        }
 
         // All table translation texts (scrubbed), each in the field of its source text
         foreach (var (_, entry) in t.Table.Texts.Entries)

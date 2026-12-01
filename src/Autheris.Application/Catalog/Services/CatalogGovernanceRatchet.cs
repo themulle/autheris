@@ -47,6 +47,8 @@ public static class CatalogGovernanceRatchet
             DisplayName = !string.IsNullOrWhiteSpace(inTable.DisplayName) ? inTable.DisplayName : exTable.DisplayName,
             Description = inTable.Description ?? exTable.Description,
             LongDescription = inTable.LongDescription ?? exTable.LongDescription,
+            SourceDescription = inTable.SourceDescription ?? exTable.SourceDescription,
+            SourceMeta = inTable.SourceMeta is { Count: > 0 } ? inTable.SourceMeta : exTable.SourceMeta,
             Texts = inTable.Texts is { IsEmpty: false } ? inTable.Texts : exTable.Texts,
             DocumentationSource = inTable.DocumentationSource ?? exTable.DocumentationSource,
             IsActive = exTable.IsActive && inTable.IsActive,

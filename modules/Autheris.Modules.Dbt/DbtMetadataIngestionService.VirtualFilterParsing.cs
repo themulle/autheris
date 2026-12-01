@@ -226,80 +226,11 @@ public sealed partial class DbtMetadataIngestionService
         };
     }
 
-    private static ImmutableArray<string>? ParseMetaRequiredFilterColumns(IReadOnlyDictionary<string, string>? meta)
-    {
-        if (meta == null) return null;
-        if (!meta.TryGetValue("required_filter_columns", out var val) &&
-            !meta.TryGetValue("requiredFilterColumns", out val))
-        {
-            return null;
-        }
+    private static ImmutableArray<string>? ParseMetaRequiredFilterColumns(IReadOnlyDictionary<string, string>? meta) =>
+        DbtSourceMetaMerger.ParseMetaRequiredFilterColumns(meta);
 
-        if (string.IsNullOrWhiteSpace(val)) return ImmutableArray<string>.Empty;
-
-        try
-        {
-            using var doc = JsonDocument.Parse(val);
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-            {
-                var list = new List<string>();
-                foreach (var el in doc.RootElement.EnumerateArray())
-                {
-                    var s = el.GetString();
-                    if (!string.IsNullOrWhiteSpace(s)) list.Add(s);
-                }
-                return list.ToImmutableArray();
-            }
-        }
-        catch (JsonException)
-        {
-            // fallback to comma-separated
-        }
-
-        var parts = val.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return parts.ToImmutableArray();
-    }
-
-    private static ImmutableArray<ImmutableArray<string>>? ParseMetaRequiredFilterColumnGroups(IReadOnlyDictionary<string, string>? meta)
-    {
-        if (meta == null) return null;
-        if (!meta.TryGetValue("required_filter_column_groups", out var val) &&
-            !meta.TryGetValue("requiredFilterColumnGroups", out val))
-        {
-            return null;
-        }
-
-        if (string.IsNullOrWhiteSpace(val)) return ImmutableArray<ImmutableArray<string>>.Empty;
-
-        try
-        {
-            using var doc = JsonDocument.Parse(val);
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-            {
-                var outer = new List<ImmutableArray<string>>();
-                foreach (var groupEl in doc.RootElement.EnumerateArray())
-                {
-                    if (groupEl.ValueKind == JsonValueKind.Array)
-                    {
-                        var inner = new List<string>();
-                        foreach (var el in groupEl.EnumerateArray())
-                        {
-                            var s = el.GetString();
-                            if (!string.IsNullOrWhiteSpace(s)) inner.Add(s);
-                        }
-                        outer.Add(inner.ToImmutableArray());
-                    }
-                }
-                return outer.ToImmutableArray();
-            }
-        }
-        catch (JsonException)
-        {
-            // invalid format
-        }
-
-        return ImmutableArray<ImmutableArray<string>>.Empty;
-    }
+    private static ImmutableArray<ImmutableArray<string>>? ParseMetaRequiredFilterColumnGroups(IReadOnlyDictionary<string, string>? meta) =>
+        DbtSourceMetaMerger.ParseMetaRequiredFilterColumnGroups(meta);
 
     /// <summary>Stored required filter columns (a conjunction) missing from the incoming set; each one is a relaxation.</summary>
     private static List<string> RemovedRequiredFilterColumns(ImmutableArray<string> stored, ImmutableArray<string> incoming)

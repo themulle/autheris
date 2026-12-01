@@ -357,7 +357,8 @@ public sealed partial class McpDatasetCatalog
             {
                 Documents = linked.Documents,
                 Applications = linked.Applications,
-                DocumentsTruncated = linked.Truncated
+                DocumentsTruncated = linked.Truncated,
+                SourceDescription = obj.SourceDescription
             };
             LogDescribeTiming(brief, examplesMs: 0, graphQlMs: 0, totalStart, relationCount: 0, exampleCount: 0);
             return narrowing is null ? summaryDesc : McpDescribeNarrowing.Apply(summaryDesc, narrowing);
@@ -467,7 +468,9 @@ public sealed partial class McpDatasetCatalog
         {
             Documents = linked.Documents,
             Applications = linked.Applications,
-            DocumentsTruncated = linked.Truncated
+            DocumentsTruncated = linked.Truncated,
+            SourceDescription = obj.SourceDescription,
+            SourceMeta = brief ? null : obj.SourceMeta
         };
 
         LogDescribeTiming(brief, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);

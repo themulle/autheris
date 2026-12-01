@@ -457,6 +457,50 @@ public sealed class DbtSyncSkipUnchangedTests
     }
 
     [Fact]
+    public async Task SecondSync_WithChangedSourceDescriptionOrMeta_IsNotSkipped()
+    {
+        var h = new CountingHarness();
+        string SourceManifest(string sourceDescription, string tier) =>
+            JsonSerializer.Serialize(new
+            {
+                metadata = new { dbt_version = "1.8.0" },
+                nodes = new { },
+                sources = new Dictionary<string, object>
+                {
+                    ["source.proj.raw.customers"] = new
+                    {
+                        name = "customers",
+                        source_name = "crm",
+                        source_description = sourceDescription,
+                        source_meta = new Dictionary<string, string> { ["tier"] = tier },
+                        database = "warehouse",
+                        schema = "analytics",
+                        description = "Customer master",
+                        meta = new { },
+                        tags = Array.Empty<string>(),
+                        columns = new Dictionary<string, object>
+                        {
+                            ["id"] = new { name = "id", data_type = "integer", description = "id", tags = Array.Empty<string>(), meta = new { } }
+                        }
+                    }
+                }
+            });
+
+        await SyncAsync(h.Service, SourceManifest("CRM raw source", "silver"));
+        h.ResetCounters();
+
+        await SyncAsync(h.Service, SourceManifest("CRM raw source", "silver"));
+        h.UpsertCalls.ShouldBe(0);
+        h.CatalogVersionBumps.ShouldBe(0);
+
+        await SyncAsync(h.Service, SourceManifest("CRM raw source updated", "gold"));
+        h.UpsertCalls.ShouldBe(1);
+        h.UpsertedTableCount.ShouldBe(1);
+        h.Store["warehouse.analytics.customers"].Table.SourceDescription.ShouldBe("CRM raw source updated");
+        h.Store["warehouse.analytics.customers"].Table.SourceMeta!["tier"].ShouldBe("gold");
+    }
+
+    [Fact]
     public async Task SecondSync_With3000UnchangedTables_CompletesUnderOneMinuteWithZeroWrites()
     {
         const int tableCount = 3000;

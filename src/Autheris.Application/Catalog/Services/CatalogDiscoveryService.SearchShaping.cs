@@ -27,6 +27,12 @@ public sealed partial class CatalogDiscoveryService
           .Append(table.Table.DisplayName).Append(' ')
           .Append(table.Table.Description).Append(' ');
 
+        foreach (var sourceText in Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.EnumerateSearchableSourceText(
+            table.Table.SourceDescription, table.Table.SourceMeta))
+        {
+            sb.Append(sourceText).Append(' ');
+        }
+
         if (table.Table.Texts is not null)
         {
             foreach (var (_, entry) in table.Table.Texts.Entries)

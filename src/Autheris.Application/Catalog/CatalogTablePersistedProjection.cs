@@ -50,7 +50,7 @@ public sealed class CatalogTablePersistedProjection
     public static IReadOnlySet<string> CoveredProperties { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "Table.SourceType", "Table.SourceName", "Table.SchemaName", "Table.TableName", "Table.DisplayName", "Table.Description",
-        "Table.LongDescription", "Table.Texts", "Table.DocumentationSource", "Table.IsActive",
+        "Table.LongDescription", "Table.SourceDescription", "Table.SourceMeta", "Table.Texts", "Table.DocumentationSource", "Table.IsActive",
         "Table.DataSourceType", "Table.HttpEndpoint", "Table.PluginName", "Table.MinGroupSize", "Table.NonPersonal", "Table.RequiredFilterColumns",
         "Table.DbtUniqueId", "Table.ObjectKind", "Table.MetricViewCountMeasure",
         "TableColumn.ColumnName", "TableColumn.DisplayName", "TableColumn.DataType", "TableColumn.Collation", "TableColumn.LengthSemantics",
@@ -79,6 +79,7 @@ public sealed class CatalogTablePersistedProjection
         ["TABLES.texts_json"] = "table.texts", ["TABLES.min_group_size"] = "table.min_group_size", ["TABLES.non_personal"] = "table.non_personal",
         ["TABLES.dbt_unique_id"] = "table.dbt_unique_id", ["TABLES.object_kind"] = "table.object_kind",
         ["TABLES.metric_view_count_measure"] = "table.metric_view_count_measure",
+        ["TABLES.source_description"] = "table.source_description", ["TABLES.source_meta_json"] = "table.source_meta",
         ["TABLE_COLUMNS.id"] = "(surrogate id)", ["TABLE_COLUMNS.table_id"] = "(foreign key)", ["TABLE_COLUMNS.column_name"] = "column[name]",
         ["TABLE_COLUMNS.data_type"] = "column.data_type",
         ["TABLE_COLUMNS.description"] = "column.description", ["TABLE_COLUMNS.long_description"] = "column.long_description",
@@ -90,7 +91,8 @@ public sealed class CatalogTablePersistedProjection
 
     private static readonly HashSet<string> AdditiveTableFields = new(StringComparer.Ordinal)
     {
-        "table.display_name", "table.description", "table.long_description", "table.doc_source"
+        "table.display_name", "table.description", "table.long_description", "table.doc_source",
+        "table.source_description", "table.source_meta"
     };
 
     private static readonly HashSet<string> AdditiveColumnFields = new(StringComparer.Ordinal)
@@ -120,6 +122,8 @@ public sealed class CatalogTablePersistedProjection
         values["table.display_name"] = table.DisplayName;
         values["table.description"] = table.Description;
         values["table.long_description"] = table.LongDescription;
+        values["table.source_description"] = table.SourceDescription;
+        values["table.source_meta"] = SerializeSourceMeta(table.SourceMeta);
         values["table.doc_source"] = table.DocumentationSource;
         values["table.is_active"] = Flag(table.IsActive);
         values["table.data_source_type"] = ((int)table.DataSourceType).ToString(CultureInfo.InvariantCulture);
@@ -391,6 +395,30 @@ public sealed class CatalogTablePersistedProjection
                 throw new InvalidOperationException($"A column {kind} refers to a column that is not part of the table.");
             }
         }
+    }
+
+    public static string? SerializeSourceMeta(IReadOnlyDictionary<string, string>? sourceMeta)
+    {
+        if (sourceMeta is null || sourceMeta.Count == 0)
+        {
+            return null;
+        }
+
+        using var buffer = new System.IO.MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (var (key, value) in sourceMeta
+                .OrderBy(static kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(static kv => kv.Key, StringComparer.Ordinal))
+            {
+                writer.WriteString(key, value);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
     private static string Flag(bool value) => value ? "1" : "0";

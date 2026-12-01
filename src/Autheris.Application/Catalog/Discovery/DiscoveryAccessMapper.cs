@@ -132,6 +132,8 @@ public static class DiscoveryAccessMapper
         var tableDescription = DiscoveryTextSanitizer.SanitizeText(
             tableLocalized?.Description ?? table.Table.Description,
             DiscoveryTextSanitizer.MaxDescriptionRunes);
+        var sourceDescription = DiscoveryTextSanitizer.SanitizeSourceDescription(table.Table.SourceDescription);
+        var sourceMeta = DiscoveryTextSanitizer.SanitizeSourceMeta(table.Table.SourceMeta);
         var tags = DiscoveryTextSanitizer.SanitizeTags(table.CatalogTags);
 
         var owners = activeOwners
@@ -170,7 +172,9 @@ public static class DiscoveryAccessMapper
             Write: writeState,
             QueryShape: MapQueryShape(table, mappedCols))
         {
-            HiddenTextColumns = hiddenTextColumns ?? (IReadOnlySet<string>)new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            HiddenTextColumns = hiddenTextColumns ?? (IReadOnlySet<string>)new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            SourceDescription = sourceDescription,
+            SourceMeta = sourceMeta
         };
     }
 

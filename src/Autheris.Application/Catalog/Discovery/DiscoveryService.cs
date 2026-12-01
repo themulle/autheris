@@ -829,7 +829,8 @@ public sealed partial class DiscoveryService : IDiscoveryService
             table.Identifier.Domain.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             table.Identifier.Schema.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             (table.Table.DisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
-            (table.Table.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+            (table.Table.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            DiscoveryTextSanitizer.MatchesSourceText(table.Table.SourceDescription, table.Table.SourceMeta, query))
         {
             return true;
         }

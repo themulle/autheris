@@ -374,7 +374,8 @@ public static class DbtArtifactStreamingParser
 
                 CollectMetaIndexes(uniqueId, srcNode, metaIndexBuilders, relations);
 
-                resolver.RegisterSource(uniqueId, ReadString(srcNode, "source_name") ?? "", name, ReadString(srcNode, "package_name"));
+                var sourceInfo = DbtSourceMetadataReader.Read(srcNode, uniqueId, relations);
+                resolver.RegisterSource(uniqueId, sourceInfo.SourceName ?? "", name, ReadString(srcNode, "package_name"));
 
                 var (srcSamples, srcSamplesExceeded) = ExtractSyntheticSamplesFromNode(srcNode, columns.Keys);
                 models.Add(new DbtModelDefinition(
@@ -394,7 +395,10 @@ public static class DbtArtifactStreamingParser
                     PhysicalName = physicalName,
                     SyntheticSamples = srcSamples,
                     SyntheticSamplesSizeExceeded = srcSamplesExceeded,
-                    GoldenQueries = DbtGoldenQueryMetaReader.Read(srcNode, uniqueId, relations)
+                    GoldenQueries = DbtGoldenQueryMetaReader.Read(srcNode, uniqueId, relations),
+                    SourceName = sourceInfo.SourceName,
+                    SourceDescription = sourceInfo.SourceDescription,
+                    SourceMeta = sourceInfo.SourceMeta
                 });
             }
         }
