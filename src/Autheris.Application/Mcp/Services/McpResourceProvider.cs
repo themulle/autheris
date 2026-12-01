@@ -1,6 +1,7 @@
 namespace Autheris.Application.Mcp.Services;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -23,6 +24,9 @@ public sealed class McpResourceProvider : IMcpResourceProvider
     private const string EndpointsDocUri = "autheris://api/docs/endpoints";
     private const string McpToolsDocUri = "autheris://api/docs/mcp-tools";
     public const string QueryGuideDocUri = "autheris://api/docs/query-guide";
+    public const string SkillBaseUri = McpQueryGuideBuilder.SkillBaseUri;
+    public const string QuerySkillUri = SkillBaseUri + McpQueryGuideBuilder.SkillFileName;
+    public const string QuerySkillLimitsUri = SkillBaseUri + McpQueryGuideBuilder.YourLimitsFileName;
     private const string SchemaPrefix = "autheris://catalog/datasets/";
     private const string SchemaSuffix = "/schema";
     private const string Markdown = "text/markdown";
@@ -51,7 +55,53 @@ public sealed class McpResourceProvider : IMcpResourceProvider
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public bool IsResourceEnabled(string uri) => _switches?.IsResourceEnabled(uri) ?? true;
+    public bool IsResourceEnabled(string uri)
+    {
+        if (uri is not null && uri.StartsWith("skill://", StringComparison.OrdinalIgnoreCase))
+        {
+            return IsSkillUriEnabled(uri);
+        }
+
+        return _switches?.IsResourceEnabled(uri!) ?? true;
+    }
+
+    private bool IsSkillUriEnabled(string uri)
+    {
+        if (!TryExtractKnownSkillFile(uri, out var fileName))
+        {
+            return false;
+        }
+
+        if (!(_switches?.IsResourceEnabled(QueryGuideDocUri) ?? true))
+        {
+            return false;
+        }
+
+        if (string.Equals(fileName, McpQueryGuideBuilder.SkillFileName, StringComparison.Ordinal) ||
+            string.Equals(fileName, McpQueryGuideBuilder.YourLimitsFileName, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return _dispatcher.IsQueryGuidePartEnabled(fileName)
+            ?? McpQueryGuideBuilder.IsPartEnabled(fileName, graphQlOptions: null, webSqlOptions: null);
+    }
+
+    private static bool TryExtractKnownSkillFile(string? uri, out string fileName)
+    {
+        if (!string.IsNullOrEmpty(uri) && uri.StartsWith(SkillBaseUri, StringComparison.Ordinal))
+        {
+            var candidate = uri[SkillBaseUri.Length..];
+            if (McpQueryGuideBuilder.IsKnownSkillFile(candidate))
+            {
+                fileName = candidate;
+                return true;
+            }
+        }
+
+        fileName = string.Empty;
+        return false;
+    }
 
     private static readonly TableIdentifier DatasourcesTable = new("governance", "catalog", "datasources");
     private static readonly TableIdentifier ApiDescribeTable = new("governance", "api", "describe");
@@ -107,11 +157,16 @@ public sealed class McpResourceProvider : IMcpResourceProvider
     }
 
     /// <summary>
-    /// The static API documentation resources (OpenAPI document, endpoint and tool references). They carry no catalog data, so the token
-    /// budget, which would cut a JSON document in half, does not apply to them; ABAC, PII scrubbing and audit do.
+    /// The static API documentation resources (OpenAPI document, endpoint and tool references, and query guide skill files).
+    /// They carry no catalog data, so the token budget, which would cut a JSON document in half, does not apply to them;
+    /// ABAC, PII scrubbing and audit do.
     /// </summary>
     public static bool IsStaticDocumentation(string uri) =>
-        Is(uri, OpenApiUri) || Is(uri, EndpointsDocUri) || Is(uri, McpToolsDocUri) || Is(uri, QueryGuideDocUri);
+        Is(uri, OpenApiUri) ||
+        Is(uri, EndpointsDocUri) ||
+        Is(uri, McpToolsDocUri) ||
+        Is(uri, QueryGuideDocUri) ||
+        TryExtractKnownSkillFile(uri, out _);
 
     /// <summary>
     /// The fixed catalog-level resources (catalog summary, data source list, the caller's own access, static API documentation): they read no
@@ -121,9 +176,11 @@ public sealed class McpResourceProvider : IMcpResourceProvider
         Is(uri, CatalogSummaryUri) || Is(uri, CatalogDatasourcesUri) || Is(uri, MyAccessUri) || IsStaticDocumentation(uri);
 
     public bool IsNativeResource(string uri) =>
-        uri.StartsWith("autheris://catalog/", StringComparison.OrdinalIgnoreCase) ||
-        uri.StartsWith("autheris://governance/", StringComparison.OrdinalIgnoreCase) ||
-        uri.StartsWith("autheris://api/", StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrEmpty(uri) &&
+        (uri.StartsWith("autheris://catalog/", StringComparison.OrdinalIgnoreCase) ||
+         uri.StartsWith("autheris://governance/", StringComparison.OrdinalIgnoreCase) ||
+         uri.StartsWith("autheris://api/", StringComparison.OrdinalIgnoreCase) ||
+         uri.StartsWith("skill://", StringComparison.OrdinalIgnoreCase));
 
     public async Task<McpResourceContent> ReadAsync(string uri, McpSessionContext session, CancellationToken ct = default)
     {
@@ -241,14 +298,91 @@ public sealed class McpResourceProvider : IMcpResourceProvider
             return new McpResourceContent(uri, Markdown, guide + await CallerLimitsSectionAsync(session, ct).ConfigureAwait(false));
         }
 
+        if (TryExtractKnownSkillFile(uri, out var skillFile))
+        {
+            if (string.Equals(skillFile, McpQueryGuideBuilder.SkillFileName, StringComparison.Ordinal))
+            {
+                var (skillMarkdown, _) = await BuildQuerySkillAsync(session, ct).ConfigureAwait(false);
+                return new McpResourceContent(uri, Markdown, skillMarkdown);
+            }
+
+            if (string.Equals(skillFile, McpQueryGuideBuilder.YourLimitsFileName, StringComparison.Ordinal))
+            {
+                var limits = await CallerLimitsSectionAsync(session, ct).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(limits))
+                {
+                    throw new McpResourceNotFoundException(uri);
+                }
+
+                return new McpResourceContent(uri, Markdown, limits.TrimStart('\r', '\n'));
+            }
+
+            var parts = (await _dispatcher.GetQueryGuidePartsAsync(ct).ConfigureAwait(false)) ?? [];
+            foreach (var part in parts)
+            {
+                if (string.Equals(part.FileName, skillFile, StringComparison.Ordinal))
+                {
+                    return new McpResourceContent(uri, Markdown, part.Content);
+                }
+            }
+
+            throw new McpResourceNotFoundException(uri);
+        }
+
         throw new McpResourceNotFoundException(uri);
     }
 
-    /// <summary>The caller's own limits, or nothing when the session is anonymous or the limits cannot be resolved (never the installation defaults).</summary>
-    private async Task<string> CallerLimitsSectionAsync(McpSessionContext session, CancellationToken ct)
+    public async Task<McpSkillDescriptor?> GetQuerySkillAsync(McpSessionContext session, CancellationToken ct = default)
     {
-        var sid = session.UserSid ?? session.ServicePrincipalId;
-        if (_queryLimits is null || string.IsNullOrWhiteSpace(sid) || string.Equals(sid, AnonymousMcpClientSid, StringComparison.OrdinalIgnoreCase))
+        ArgumentNullException.ThrowIfNull(session);
+
+        if (!IsResourceEnabled(QuerySkillUri))
+        {
+            return null;
+        }
+
+        var (skillMarkdown, parts) = await BuildQuerySkillAsync(session, ct).ConfigureAwait(false);
+        var resources = new List<McpSkillResource>(parts.Count + 1)
+        {
+            McpQueryGuideBuilder.ComputeSkillResource(QuerySkillUri, skillMarkdown)
+        };
+        foreach (var part in parts)
+        {
+            resources.Add(McpQueryGuideBuilder.ComputeSkillResource(SkillBaseUri + part.FileName, part.Content));
+        }
+
+        return new McpSkillDescriptor(
+            QuerySkillUri,
+            McpQueryGuideBuilder.SkillName,
+            McpQueryGuideBuilder.SkillDescription,
+            resources);
+    }
+
+    private async Task<(string SkillMarkdown, IReadOnlyList<QueryGuidePart> Parts)> BuildQuerySkillAsync(
+        McpSessionContext session,
+        CancellationToken ct)
+    {
+        var staticParts = (await _dispatcher.GetQueryGuidePartsAsync(ct).ConfigureAwait(false)) ?? [];
+        var limits = await CallerLimitsSectionAsync(session, ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(limits))
+        {
+            return (McpQueryGuideBuilder.BuildSkillIndex(staticParts), staticParts);
+        }
+
+        var allParts = new List<QueryGuidePart>(staticParts.Count + 1);
+        allParts.AddRange(staticParts);
+        allParts.Add(new QueryGuidePart(
+            McpQueryGuideBuilder.YourLimitsFileName,
+            McpQueryGuideBuilder.YourLimitsTitle,
+            McpQueryGuideBuilder.YourLimitsSummary,
+            limits.TrimStart('\r', '\n')));
+        return (McpQueryGuideBuilder.BuildSkillIndex(allParts), allParts);
+    }
+
+    /// <summary>The caller's own limits, or nothing when the session is anonymous or the limits cannot be resolved (never the installation defaults).</summary>
+    internal async Task<string> CallerLimitsSectionAsync(McpSessionContext session, CancellationToken ct)
+    {
+        if (_queryLimits is null || IsAnonymousCaller(session))
         {
             return string.Empty;
         }
@@ -263,6 +397,19 @@ public sealed class McpResourceProvider : IMcpResourceProvider
         {
             return string.Empty;
         }
+    }
+
+    private static bool IsAnonymousCaller(McpSessionContext session)
+    {
+        var sid = session.UserSid ?? session.ServicePrincipalId;
+        if (string.IsNullOrWhiteSpace(sid) || string.Equals(sid, AnonymousMcpClientSid, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return string.IsNullOrWhiteSpace(session.UserSid) &&
+               (string.Equals(session.ServicePrincipalId, "anonymous-ai-agent", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(session.ServicePrincipalId, "unknown-agent", StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool Is(string uri, string expected) => string.Equals(uri, expected, StringComparison.OrdinalIgnoreCase);

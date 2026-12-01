@@ -131,6 +131,12 @@ public sealed class ReadPathSwitches : IReadPathSwitches
                 || (RestDataEndpointEnabled && IsToolEnabled(McpDatasetTools.QueryDataset));
         }
 
+        if (resourceUri.StartsWith("skill://", StringComparison.OrdinalIgnoreCase))
+        {
+            return resourceUri.StartsWith(McpResourceProvider.SkillBaseUri, StringComparison.Ordinal)
+                && IsResourceEnabled(McpResourceProvider.QueryGuideDocUri);
+        }
+
         // The dataset resource is rendered by describe_dataset, so it also follows that tool's DisabledTools entry.
         if (resourceUri.StartsWith("autheris://datasets/", StringComparison.OrdinalIgnoreCase))
         {

@@ -331,7 +331,7 @@ public sealed class McpQueryGuideTests
         var from = guide.IndexOf("## 7.", StringComparison.Ordinal);
         from.ShouldBeGreaterThan(0);
         var rest = guide[from..];
-        return rest[..rest.IndexOf("## Semantic Metrics", StringComparison.Ordinal)];
+        return rest[..rest.IndexOf("## Tool Errors", StringComparison.Ordinal)];
     }
 
     private static string Section(string guide, string start, string end)

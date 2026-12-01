@@ -17,32 +17,12 @@ internal static partial class McpQueryGuideBuilder
 {
     public static string Build(IReadPathSwitches? switches, GraphQLOptions? graphQlOptions = null, AggregationOptions? aggregationOptions = null, WebSqlOptions? webSqlOptions = null)
     {
-        var gql = graphQlOptions ?? new GraphQLOptions();
-        var agg = aggregationOptions ?? new AggregationOptions();
-        var sb = new StringBuilder();
-
-        sb.AppendLine("# Autheris Agent Query Guide");
-        sb.AppendLine();
-        sb.AppendLine("This guide describes the gateway's GraphQL query dialect and the query features currently enabled on this instance.");
-        sb.AppendLine();
-
-        AppendExecutionPaths(sb, switches, gql);
-        AppendPagingAndLimits(sb, gql);
-        AppendOrdering(sb);
-        AppendFilterOperators(sb);
-
-        AppendAggregationAndTimeBuckets(sb, gql, agg);
-        AppendMaskedColumnsAndRestrictedScopes(sb, switches);
-        AppendStoredQueriesWithVariables(sb);
-        AppendMetrics(sb);
-        AppendToolErrors(sb);
-
-        if (gql.Subscriptions.Enabled)
+        var parts = BuildParts(switches, graphQlOptions, aggregationOptions, webSqlOptions);
+        var sb = new StringBuilder(GuideIntro);
+        foreach (var part in parts)
         {
-            AppendSubscriptions(sb, gql);
+            sb.Append(part.Content);
         }
-
-        AppendSql(sb, switches, webSqlOptions);
 
         return sb.ToString();
     }
