@@ -25,7 +25,7 @@ using ModelContextProtocol.Server;
 /// stateless: every request runs with the identity of its own HTTP request); tools, resources and all governance
 /// (guardrails, ABAC, four-eyes, PII scrubbing, token budget, audit) stay in the gateway services.
 /// </summary>
-public static class GatewayMcpServer
+public static partial class GatewayMcpServer
 {
     public const string ServerName = "Autheris.McpServer";
     public const string DatasetResourceTemplate = "autheris://datasets/{dataset}";
@@ -42,12 +42,23 @@ public static class GatewayMcpServer
             return services;
         }
 
+        var switches = ReadPathSwitches.From(options);
         services.AddMcpServer(o =>
             {
                 o.ServerInfo = BuildServerInfo();
-                o.ServerInstructions = McpDatasetTools.BuildServerInstructions(ReadPathSwitches.From(options));
+                o.ServerInstructions = McpDatasetTools.BuildServerInstructions(switches);
+                ConfigureSkillsCapability(o, switches);
             })
-            .WithHttpTransport(t => t.SessionMode = HttpServerSessionMode.Stateless)
+            .WithHttpTransport(t =>
+            {
+                t.SessionMode = HttpServerSessionMode.Stateless;
+                t.ConfigureSessionOptions = (httpContext, o, _) =>
+                {
+                    var effectiveSwitches = httpContext.RequestServices.GetService<IReadPathSwitches>() ?? switches;
+                    ConfigureSkills(o, httpContext.RequestServices, effectiveSwitches, httpContext);
+                    return Task.CompletedTask;
+                };
+            })
             .WithListToolsHandler(ListToolsAsync)
             .WithCallToolHandler(CallToolAsync)
             .WithListResourcesHandler(ListResourcesAsync)
@@ -536,9 +547,9 @@ public static class GatewayMcpServer
     }
 
     /// <summary>SEC H-16: the caller of this request, from its authenticated principal (no session state is kept).</summary>
-    private static McpSessionContext Caller(IServiceProvider services)
+    internal static McpSessionContext Caller(IServiceProvider services, HttpContext? httpContext = null)
     {
-        var httpContext = services.GetRequiredService<IHttpContextAccessor>().HttpContext
+        httpContext ??= services.GetRequiredService<IHttpContextAccessor>().HttpContext
             ?? throw new McpProtocolException("No HTTP request context.", McpErrorCode.InternalError);
         var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value;
         var caller = McpEndpoints.ResolveCaller(httpContext, options.IsMcpAuthBypassed, options.CallerAttributes);

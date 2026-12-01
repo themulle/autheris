@@ -349,6 +349,12 @@ public sealed class ApiDispatcherService : IApiDispatcherService
     public Task<string> GetQueryGuideDocumentationAsync(CancellationToken ct = default) =>
         Task.FromResult(McpQueryGuideBuilder.Build(_switches, _graphQlOptions, _aggregationOptions, _webSqlOptions));
 
+    public Task<IReadOnlyList<QueryGuidePart>> GetQueryGuidePartsAsync(CancellationToken ct = default) =>
+        Task.FromResult(McpQueryGuideBuilder.BuildParts(_switches, _graphQlOptions, _aggregationOptions, _webSqlOptions));
+
+    public bool? IsQueryGuidePartEnabled(string fileName) =>
+        McpQueryGuideBuilder.IsPartEnabled(fileName, _graphQlOptions, _webSqlOptions);
+
     private static object BuildEndpointDescription(string endpoint, string method, bool dataBranchAllowed)
     {
         // A closed data endpoint falls through to the generic description of an unknown endpoint: no documentation, no confirmation.

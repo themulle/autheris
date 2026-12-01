@@ -27,4 +27,9 @@ public interface IApiDispatcherService
     Task<string> GetMcpToolsDocumentationAsync(CancellationToken ct = default);
 
     Task<string> GetQueryGuideDocumentationAsync(CancellationToken ct = default);
+
+    Task<IReadOnlyList<QueryGuidePart>> GetQueryGuidePartsAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<QueryGuidePart>>([]);
+
+    bool? IsQueryGuidePartEnabled(string fileName) => null;
 }
