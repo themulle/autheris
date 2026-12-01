@@ -9,7 +9,8 @@ public enum ProcedureCallTransport
     /// <summary>No transport declared (every caller that does not enter a scope): write procedures are refused.</summary>
     Unspecified = 0,
     Rest = 1,
-    Mcp = 2
+    Mcp = 2,
+    WebSql = 3
 }
 
 /// <summary>

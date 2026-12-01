@@ -160,11 +160,11 @@ public sealed partial class GovernedProcedureExecutionService
         return (plan.Select(p => p.Name).ToList(), rows, rows.Count > 0 && plan.Any(p => p.Level == ColumnAccessLevel.Mask));
     }
 
-    /// <summary>A write procedure runs only as a product, on REST or MCP, for a caller whose token permits writes.</summary>
+    /// <summary>A write procedure runs only as a product, on REST, MCP or WebSQL, for a caller whose token permits writes.</summary>
     private static bool WriteCallAllowed(ProcedureDefinition definition, ClaimsPrincipal user) =>
         definition.Mode == ProcedureMode.Write &&
         IsProduct(definition) &&
-        ProcedureCallScope.Transport is ProcedureCallTransport.Rest or ProcedureCallTransport.Mcp &&
+        ProcedureCallScope.Transport is ProcedureCallTransport.Rest or ProcedureCallTransport.Mcp or ProcedureCallTransport.WebSql &&
         !Autheris.Domain.Security.TokenAccessScope.IsReadOnly(user);
 
     private const int MaxWriteStringLength = 4096;

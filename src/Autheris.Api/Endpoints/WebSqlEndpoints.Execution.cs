@@ -185,6 +185,13 @@ public static partial class WebSqlEndpoints
             return;
         }
 
+        // Governed stored procedure CALL statements delegate directly to IProcedureExecutionService and never reach raw SQL compilation.
+        if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql))
+        {
+            await HandleWebSqlProcedureCallAsync(httpContext, sql, parameters, bodyDto, gatewayOptions, logger, ct).ConfigureAwait(false);
+            return;
+        }
+
         // An optional structured view narrows and sorts the result of the fixed statement. It is compiled to a wrapper around the statement
         // (the statement still decides what can be read); a refused view never reaches the governed pipeline.
         Autheris.Application.Sql.View.WebSqlViewPlan? viewPlan = null;

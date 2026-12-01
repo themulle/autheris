@@ -31,6 +31,30 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
             ? registered
             : null;
 
+    /// <summary>
+    /// Returns all active read-only registered procedures in stable ordinal name order for global schema generation
+    /// (such as GraphQL). Caller visibility and consent remain enforced per request at execution time.
+    /// </summary>
+    public static IReadOnlyList<RegisteredProcedure> ListActiveReadOnly(IProcedureRegistry? registry)
+    {
+        if (registry is null)
+        {
+            return [];
+        }
+
+        var result = new List<RegisteredProcedure>();
+        foreach (var registered in registry.GetAll())
+        {
+            if (registered.State == ProcedureState.Active && registered.Definition.Mode == ProcedureMode.Read)
+            {
+                result.Add(registered);
+            }
+        }
+
+        result.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Definition.Name, b.Definition.Name));
+        return result;
+    }
+
     private async Task<bool> IsVisibleAsync(RegisteredProcedure registered, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
     {
         if (registered.State != ProcedureState.Active)
