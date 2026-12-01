@@ -534,6 +534,19 @@ public static class CompileCacheKey
                 // The tenant VALUE is deliberately not part of the key: the template is value-free and rebound per request.
                 sb.Append("tenant(").Append(tenant.ParameterName).Append(',').Append(tenant.Type).Append(')');
                 return;
+            case KeysetCandidate candidate:
+                sb.Append("keyset(");
+                WriteKeyColumnList(sb, candidate.KeyColumns);
+                if (!candidate.AlternateKeys.IsDefaultOrEmpty)
+                {
+                    sb.Append(";alt=");
+                    foreach (var alt in candidate.AlternateKeys)
+                    {
+                        WriteKeyColumnList(sb, alt);
+                    }
+                }
+                sb.Append(')');
+                return;
         }
 
         var type = value.GetType();
@@ -558,6 +571,20 @@ public static class CompileCacheKey
         }
 
         sb.Append(')');
+    }
+
+    private static void WriteKeyColumnList(StringBuilder sb, ImmutableArray<string> columns)
+    {
+        sb.Append('[');
+        if (!columns.IsDefaultOrEmpty)
+        {
+            foreach (var col in columns)
+            {
+                Write(sb, col, false);
+                sb.Append(',');
+            }
+        }
+        sb.Append(']');
     }
 }
 

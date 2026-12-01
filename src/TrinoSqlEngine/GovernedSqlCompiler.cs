@@ -265,7 +265,7 @@ internal sealed class GovernedSqlCompiler
         typedLiterals = (SqlStatement)new IntegralOperandClassifier(policy.Catalog) { CancellationToken = token }.Visit(typedLiterals);
         var visitor = new AstSecurityVisitor(BuildOptions(request, typed, _engine.MaxQueryLength), typed)
         {
-            KeysetKeyColumns = keyset.Shape.Columns,
+            KeysetKeyColumns = keyset.RequiredColumns,
             CancellationToken = token
         };
         SqlStatement secured;
@@ -387,7 +387,12 @@ internal sealed class GovernedSqlCompiler
         return compiled;
     }
 
-    private readonly record struct KeysetAnalysis(SqlStatement Tree, KeysetShape Shape, string? Reason, string ShapeHash);
+    private readonly record struct KeysetAnalysis(
+        SqlStatement Tree,
+        KeysetShape Shape,
+        string? Reason,
+        string ShapeHash,
+        System.Collections.Immutable.ImmutableArray<string> RequiredColumns);
 
     /// <summary>
     /// A seek is accepted only as a server-issued continuation of a keyset candidate read: never without the candidate, never with a page
@@ -395,9 +400,9 @@ internal sealed class GovernedSqlCompiler
     /// </summary>
     private static CompileRequest ValidateKeysetRequest(CompileRequest request)
     {
-        if (request.Keyset is { KeyColumns.IsDefault: true })
+        if (request.Keyset is { KeyColumns.IsDefault: true } ks)
         {
-            request = request with { Keyset = new KeysetCandidate(System.Collections.Immutable.ImmutableArray<string>.Empty) };
+            request = request with { Keyset = ks with { KeyColumns = System.Collections.Immutable.ImmutableArray<string>.Empty } };
         }
 
         if (request.KeysetSeek is not { } seek)
@@ -442,7 +447,7 @@ internal sealed class GovernedSqlCompiler
     {
         if (request.Keyset is not { } candidate)
         {
-            return new KeysetAnalysis(tree, default, null, string.Empty);
+            return new KeysetAnalysis(tree, default, null, string.Empty, default);
         }
 
         Pass("keyset");
@@ -459,13 +464,15 @@ internal sealed class GovernedSqlCompiler
             reason = shape.Reason;
         }
 
-        System.Collections.Immutable.ImmutableArray<string> catalogTypes = default;
+        System.Collections.Immutable.ImmutableArray<string> bindTypes = default;
+        System.Collections.Immutable.ImmutableArray<string> shapeTypes = default;
         if (reason is null)
         {
-            (reason, catalogTypes) = ResolveKeyTypes(request, typed, shape);
+            (reason, bindTypes, shapeTypes) = ResolveKeyTypes(request, typed, shape);
         }
 
         System.Collections.Immutable.ImmutableArray<bool> nullsFirst = default;
+        System.Collections.Immutable.ImmutableArray<string> requiredColumns = default;
         if (reason is null)
         {
             var nf = System.Collections.Immutable.ImmutableArray.CreateBuilder<bool>(shape.Columns.Length);
@@ -475,12 +482,13 @@ internal sealed class GovernedSqlCompiler
             }
 
             nullsFirst = nf.MoveToImmutable();
-            hash = KeysetShapeHash.Compute(shape.Columns, shape.Descending, nullsFirst, catalogTypes);
+            hash = KeysetShapeHash.Compute(shape.Columns, shape.Descending, nullsFirst, shapeTypes);
+            requiredColumns = KeysetShapeAnalyzer.CollectRequiredColumns(shape);
         }
 
         if (request.KeysetSeek is not { } seek)
         {
-            return new KeysetAnalysis(tree, shape, reason, hash);
+            return new KeysetAnalysis(tree, shape, reason, hash, requiredColumns);
         }
 
         if (reason is not null || !string.Equals(seek.ShapeHash, hash, StringComparison.Ordinal) || seek.Values.Length != shape.Columns.Length)
@@ -494,7 +502,7 @@ internal sealed class GovernedSqlCompiler
             var value = seek.Values[i];
             if (value is null)
             {
-                // Trailing primary key columns must always be non-null.
+                // Trailing key columns must always be non-null.
                 if (i >= shape.LeadingCount)
                 {
                     throw new KeysetSeekRejectedException();
@@ -508,40 +516,112 @@ internal sealed class GovernedSqlCompiler
             }
         }
 
-        var injected = KeysetSeekInjector.Inject(tree, shape, nullsFirst, types.MoveToImmutable(), catalogTypes);
-        return new KeysetAnalysis(injected, shape, null, hash);
+        var injected = KeysetSeekInjector.Inject(tree, shape, nullsFirst, types.MoveToImmutable(), bindTypes);
+        return new KeysetAnalysis(injected, shape, null, hash, requiredColumns);
     }
 
-    private static (string? Reason, System.Collections.Immutable.ImmutableArray<string> Types) ResolveKeyTypes(CompileRequest request, TypedPolicyContext typed, KeysetShape shape)
+    private static (string? Reason, System.Collections.Immutable.ImmutableArray<string> BindTypes, System.Collections.Immutable.ImmutableArray<string> ShapeTypes) ResolveKeyTypes(CompileRequest request, TypedPolicyContext typed, KeysetShape shape)
     {
         if (request.TargetDialect is not (TargetSqlDialect.PostgreSql or TargetSqlDialect.SqlServer or TargetSqlDialect.DuckDb
             or TargetSqlDialect.Databricks or TargetSqlDialect.Oracle)
             || shape.Table is null
             || typed.Catalog.Resolve(shape.Table.Name) is not { IsMetricView: false } entry)
         {
-            return (KeysetUnavailableReasons.Shape, default);
+            return (KeysetUnavailableReasons.Shape, default, default);
         }
 
-        var types = System.Collections.Immutable.ImmutableArray.CreateBuilder<string>(shape.Columns.Length);
-        foreach (var key in shape.Columns)
+        var bindTypes = System.Collections.Immutable.ImmutableArray.CreateBuilder<string>(shape.Columns.Length);
+        var shapeTypes = System.Collections.Immutable.ImmutableArray.CreateBuilder<string>(shape.Columns.Length);
+        for (int i = 0; i < shape.Columns.Length; i++)
         {
-            string? dataType = ColumnDataTypeOf(entry, key);
-            if (dataType is null)
+            if (shape.LeadingCases.IsDefaultOrEmpty || shape.LeadingCases[i] is not { } leadingCase)
             {
-                return (KeysetUnavailableReasons.NotPrimaryKey, default);
+                string? dataType = ColumnDataTypeOf(entry, shape.Columns[i]);
+                if (dataType is null)
+                {
+                    return (KeysetUnavailableReasons.NotPrimaryKey, default, default);
+                }
+
+                // Oracle's NLS_SORT and NLS_COMP can make ORDER BY and the comparison operators disagree for text.
+                if (request.TargetDialect == TargetSqlDialect.Oracle
+                    && ColumnBindAdapter.Classify(dataType) is ColumnTypeClass.AnsiText or ColumnTypeClass.UnicodeText)
+                {
+                    return (KeysetUnavailableReasons.Shape, default, default);
+                }
+
+                bindTypes.Add(dataType);
+                shapeTypes.Add(dataType);
+                continue;
             }
 
-            // Oracle's NLS_SORT and NLS_COMP can make ORDER BY and the comparison operators disagree for text.
-            if (request.TargetDialect == TargetSqlDialect.Oracle
-                && ColumnBindAdapter.Classify(dataType) is ColumnTypeClass.AnsiText or ColumnTypeClass.UnicodeText)
+            string? firstDataType = null;
+            ColumnTypeClass? expectedClass = null;
+            var branchTypeList = new System.Text.StringBuilder();
+            foreach (var branch in leadingCase.Branches)
             {
-                return (KeysetUnavailableReasons.Shape, default);
+                if (branch.ColumnName is null) continue;
+                if (!TryValidateCaseBranchType(entry, branch.ColumnName, request.TargetDialect, ref firstDataType, ref expectedClass, branchTypeList, out var failReason))
+                {
+                    return (failReason, default, default);
+                }
             }
 
-            types.Add(dataType);
+            if (leadingCase.ElseColumnName is not null
+                && !TryValidateCaseBranchType(entry, leadingCase.ElseColumnName, request.TargetDialect, ref firstDataType, ref expectedClass, branchTypeList, out var elseFailReason))
+            {
+                return (elseFailReason, default, default);
+            }
+
+            if (firstDataType is null)
+            {
+                return (KeysetUnavailableReasons.Shape, default, default);
+            }
+
+            bindTypes.Add(firstDataType);
+            shapeTypes.Add(branchTypeList.ToString());
         }
 
-        return (null, types.MoveToImmutable());
+        return (null, bindTypes.MoveToImmutable(), shapeTypes.MoveToImmutable());
+    }
+
+    private static bool TryValidateCaseBranchType(
+        TableCatalogEntry entry,
+        string columnName,
+        TargetSqlDialect dialect,
+        ref string? firstDataType,
+        ref ColumnTypeClass? expectedClass,
+        System.Text.StringBuilder branchTypeList,
+        out string failReason)
+    {
+        string? dataType = ColumnDataTypeOf(entry, columnName);
+        if (dataType is null)
+        {
+            failReason = KeysetUnavailableReasons.NotPrimaryKey;
+            return false;
+        }
+
+        var typeClass = ColumnBindAdapter.Classify(dataType);
+        if (dialect == TargetSqlDialect.Oracle && typeClass is ColumnTypeClass.AnsiText or ColumnTypeClass.UnicodeText)
+        {
+            failReason = KeysetUnavailableReasons.Shape;
+            return false;
+        }
+
+        if (expectedClass is null)
+        {
+            expectedClass = typeClass;
+            firstDataType = dataType;
+        }
+        else if (expectedClass.Value != typeClass)
+        {
+            failReason = KeysetUnavailableReasons.Shape;
+            return false;
+        }
+
+        if (branchTypeList.Length > 0) branchTypeList.Append(',');
+        branchTypeList.Append(dataType.Trim().ToLowerInvariant());
+        failReason = string.Empty;
+        return true;
     }
 
     /// <summary>The keyset key of an eligible statement, or the reason it is unavailable. With a seek, any reason is a rejection.</summary>
@@ -556,9 +636,10 @@ internal sealed class GovernedSqlCompiler
         KeysetKeyInfo? key = null;
         if (reason is null)
         {
+            var required = keyset.RequiredColumns;
             var ordinals = visitor.RootKeysetOrdinals;
             var masks = visitor.OutputColumnMasks;
-            if (ordinals.IsDefaultOrEmpty || ordinals.Length != keyset.Shape.Columns.Length)
+            if (ordinals.IsDefaultOrEmpty || ordinals.Length != required.Length)
             {
                 reason = KeysetUnavailableReasons.KeyNotProjected;
             }
@@ -582,7 +663,44 @@ internal sealed class GovernedSqlCompiler
 
             if (reason is null)
             {
-                key = new KeysetKeyInfo(keyset.Shape.Columns, keyset.Shape.Descending, ordinals, keyset.ShapeHash, keyset.Shape.LeadingCount);
+                if (!keyset.Shape.HasLeadingCases)
+                {
+                    key = new KeysetKeyInfo(keyset.Shape.Columns, keyset.Shape.Descending, ordinals, keyset.ShapeHash, keyset.Shape.LeadingCount);
+                }
+                else
+                {
+                    var ordinalByColumn = new Dictionary<string, int>(required.Length, StringComparer.OrdinalIgnoreCase);
+                    for (int k = 0; k < required.Length; k++)
+                    {
+                        ordinalByColumn[required[k]] = ordinals[k];
+                    }
+
+                    var slotOrdinals = System.Collections.Immutable.ImmutableArray.CreateBuilder<int>(keyset.Shape.Columns.Length);
+                    var switches = System.Collections.Immutable.ImmutableArray.CreateBuilder<KeysetCaseSwitch?>(keyset.Shape.Columns.Length);
+                    for (int i = 0; i < keyset.Shape.Columns.Length; i++)
+                    {
+                        var leadingCase = keyset.Shape.LeadingCases[i];
+                        if (leadingCase is null)
+                        {
+                            slotOrdinals.Add(ordinalByColumn[keyset.Shape.Columns[i]]);
+                            switches.Add(null);
+                            continue;
+                        }
+
+                        var branches = System.Collections.Immutable.ImmutableArray.CreateBuilder<KeysetCaseBranch>(leadingCase.Branches.Length);
+                        foreach (var b in leadingCase.Branches)
+                        {
+                            int ord = b.ColumnName is null ? -1 : ordinalByColumn[b.ColumnName];
+                            branches.Add(new KeysetCaseBranch(b.ParameterName, b.LiteralValue, b.LiteralType, ord));
+                        }
+
+                        int elseOrd = leadingCase.ElseColumnName is null ? -1 : ordinalByColumn[leadingCase.ElseColumnName];
+                        slotOrdinals.Add(-1);
+                        switches.Add(new KeysetCaseSwitch(branches.MoveToImmutable(), elseOrd));
+                    }
+
+                    key = new KeysetKeyInfo(keyset.Shape.Columns, keyset.Shape.Descending, slotOrdinals.MoveToImmutable(), keyset.ShapeHash, keyset.Shape.LeadingCount, switches.MoveToImmutable());
+                }
             }
         }
 

@@ -29,7 +29,10 @@ internal static class KeysetSeekInjector
         }
 
         var qualifier = shape.OuterQualifier ?? KeysetShapeAnalyzer.QualifierOf(shape.Table);
-        Expression Column(int i) => new ColumnReference(new SqlQualifiedName(new[] { qualifier, shape.ColumnIdentifiers[i] }));
+        Expression SlotExpr(int i) =>
+            !shape.LeadingCases.IsDefaultOrEmpty && shape.LeadingCases[i] is { } leadingCase
+                ? new ParenthesizedExpression(QualifyCase(leadingCase.OriginalExpression, qualifier))
+                : new ColumnReference(new SqlQualifiedName(new[] { qualifier, shape.ColumnIdentifiers[i] }));
         Expression Slot(int i) => new KeysetSeekParameterExpression(i, types[i]!.Value, columnTypes[i]);
 
         Expression? seek = null;
@@ -46,25 +49,25 @@ internal static class KeysetSeekInjector
                 }
 
                 // When NULLs are FIRST, every non-null value comes strictly after NULL.
-                after = new UnaryExpression(UnaryOperator.IsNotNull, Column(i));
+                after = new UnaryExpression(UnaryOperator.IsNotNull, SlotExpr(i));
             }
             else
             {
-                var cmp = new BinaryExpression(Column(i), shape.Descending[i] ? BinaryOperator.LessThan : BinaryOperator.GreaterThan, Slot(i));
-                // Leading non-key columns may contain NULLs: when NULLs sort LAST, NULL rows also come strictly after a non-null cursor value.
-                // Trailing primary key columns are non-null, so plain comparison keeps index seeks clean.
+                var cmp = new BinaryExpression(SlotExpr(i), shape.Descending[i] ? BinaryOperator.LessThan : BinaryOperator.GreaterThan, Slot(i));
+                // Leading non-key columns or CASE expressions may evaluate to NULL: when NULLs sort LAST, NULL rows also come strictly after a non-null cursor value.
+                // Trailing key columns are non-null, so plain comparison keeps index seeks clean.
                 bool mayBeNull = i < shape.LeadingCount;
                 after = !mayBeNull || nullsFirst[i]
                     ? cmp
-                    : new ParenthesizedExpression(new BinaryExpression(cmp, BinaryOperator.Or, new UnaryExpression(UnaryOperator.IsNull, Column(i))));
+                    : new ParenthesizedExpression(new BinaryExpression(cmp, BinaryOperator.Or, new UnaryExpression(UnaryOperator.IsNull, SlotExpr(i))));
             }
 
             Expression? term = null;
             for (int j = 0; j < i; j++)
             {
                 Expression equal = types[j] is null
-                    ? new UnaryExpression(UnaryOperator.IsNull, Column(j))
-                    : new BinaryExpression(Column(j), BinaryOperator.Equal, Slot(j));
+                    ? new UnaryExpression(UnaryOperator.IsNull, SlotExpr(j))
+                    : new BinaryExpression(SlotExpr(j), BinaryOperator.Equal, Slot(j));
                 term = term is null ? equal : new BinaryExpression(term, BinaryOperator.And, equal);
             }
 
@@ -105,4 +108,22 @@ internal static class KeysetSeekInjector
 
         return false;
     }
+
+    private static CaseExpression QualifyCase(CaseExpression original, SqlIdentifier qualifier)
+    {
+        var whens = new WhenClause[original.WhenClauses.Count];
+        for (int i = 0; i < original.WhenClauses.Count; i++)
+        {
+            var clause = original.WhenClauses[i];
+            whens[i] = clause with { Result = QualifyResult(clause.Result, qualifier) };
+        }
+
+        var elseResult = original.ElseResult is null ? null : QualifyResult(original.ElseResult, qualifier);
+        return original with { WhenClauses = whens, ElseResult = elseResult };
+    }
+
+    private static Expression QualifyResult(Expression expr, SqlIdentifier qualifier) =>
+        expr is ColumnReference col
+            ? new ColumnReference(new SqlQualifiedName(new[] { qualifier, col.Name.Parts[^1] }))
+            : expr;
 }
