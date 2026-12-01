@@ -125,6 +125,8 @@ public sealed class GovernanceTestStore : IAsyncDisposable
         Services.GetRequiredService<Autheris.Application.Governance.Ownership.IDeputyRelationRepository>();
     public ITableWritePolicyRepository TableWritePolicies =>
         Services.GetRequiredService<ITableWritePolicyRepository>();
+    public Autheris.Application.Procedures.Interfaces.IProcedureDefinitionRepository ProcedureDefinitions =>
+        Services.GetRequiredService<Autheris.Application.Procedures.Interfaces.IProcedureDefinitionRepository>();
     public Autheris.Application.Governance.Provisioning.IUcProvisioningStore UcProvisioning =>
         Services.GetRequiredService<Autheris.Application.Governance.Provisioning.IUcProvisioningStore>();
 
