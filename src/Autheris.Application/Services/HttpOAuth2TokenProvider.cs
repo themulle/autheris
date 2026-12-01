@@ -1,0 +1,469 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Security;
+using Autheris.Domain.Diagnostics;
+using Autheris.Domain.Interfaces;
+using Autheris.Domain.Model;
+using Autheris.Domain.Options;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Autheris.Application.Services;
+
+/// <summary>
+/// Acquires and caches OAuth2 client-credentials access tokens per data source and tenant with
+/// single-flight refresh, failure backoff, and strict outbound egress/secret-namespace enforcement.
+/// </summary>
+public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, IDisposable
+{
+    public const string HttpClientName = "DeclarativeHttpOAuth2Token";
+
+    private const int MaxCacheEntries = 1_000;
+    private const int MaxTokenResponseBytes = 64 * 1024;
+    private const int DefaultExpiresInSeconds = 300;
+    private const int MinExpirySkewSeconds = 5;
+    private const int MaxExpirySkewSeconds = 300;
+    private const int MaxBackoffSeconds = 30;
+    private static readonly TimeSpan TokenRequestTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<HttpOAuth2TokenProvider> _logger;
+    private readonly IKeyVaultSecretProvider? _secretProvider;
+    private readonly IOptions<GatewayOptions>? _gatewayOptions;
+    private readonly IHostEnvironment? _environment;
+    private readonly TimeProvider _timeProvider;
+    private readonly Func<Uri, EgressAllowlist, CancellationToken, Task> _resolvedUrlValidator;
+
+    private readonly ConcurrentDictionary<string, CachedTokenEntry> _cache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, FailureBackoffEntry> _backoffs = new(StringComparer.Ordinal);
+
+    private sealed record CachedTokenEntry(string AccessToken, DateTimeOffset RefreshAfterUtc, DateTimeOffset AcquiredAtUtc);
+    private sealed record FailureBackoffEntry(int ConsecutiveFailures, DateTimeOffset NextRetryAllowedUtc);
+
+    [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex SafeOAuthErrorCodePattern();
+
+    public HttpOAuth2TokenProvider(
+        IHttpClientFactory httpClientFactory,
+        ILogger<HttpOAuth2TokenProvider> logger,
+        IKeyVaultSecretProvider? secretProvider = null,
+        IOptions<GatewayOptions>? gatewayOptions = null,
+        IHostEnvironment? environment = null,
+        TimeProvider? timeProvider = null)
+        : this(
+            httpClientFactory,
+            logger,
+            secretProvider,
+            gatewayOptions,
+            environment,
+            timeProvider,
+            static (uri, allowlist, ct) => EgressUrlPolicy.ValidateResolvedAsync(uri, isDev: false, allowlist: allowlist, ct: ct))
+    {
+    }
+
+    internal HttpOAuth2TokenProvider(
+        IHttpClientFactory httpClientFactory,
+        ILogger<HttpOAuth2TokenProvider> logger,
+        IKeyVaultSecretProvider? secretProvider,
+        IOptions<GatewayOptions>? gatewayOptions,
+        IHostEnvironment? environment,
+        TimeProvider? timeProvider,
+        Func<Uri, EgressAllowlist, CancellationToken, Task> resolvedUrlValidator)
+    {
+        _httpClientFactory = httpClientFactory;
+        _logger = logger;
+        _secretProvider = secretProvider;
+        _gatewayOptions = gatewayOptions;
+        _environment = environment;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _resolvedUrlValidator = resolvedUrlValidator;
+    }
+
+    public async Task<string> GetAccessTokenAsync(
+        HttpEndpointDescriptor descriptor,
+        string? tenantId = null,
+        bool forceRefresh = false,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+
+        var oauth2 = descriptor.OAuth2
+            ?? throw new SecurityException("Declarative HTTP OAuth2 configuration is missing (fail-closed).");
+
+        if (string.IsNullOrWhiteSpace(oauth2.ClientId))
+        {
+            throw new SecurityException("Declarative HTTP OAuth2 clientId is missing (fail-closed).");
+        }
+
+        if (string.IsNullOrWhiteSpace(descriptor.ApiKeySecretName))
+        {
+            throw new SecurityException("Declarative HTTP OAuth2 client secret reference is missing (fail-closed).");
+        }
+
+        var egressOptions = _gatewayOptions?.Value.Egress;
+        var tokenUri = HttpOAuth2TokenUrlPolicy.ValidateStatic(oauth2.TokenUrl, descriptor.BaseUrl, egressOptions);
+        var cacheKey = BuildCacheKey(descriptor, oauth2, tenantId);
+        var requestStartedAt = _timeProvider.GetUtcNow();
+
+        if (!forceRefresh &&
+            _cache.TryGetValue(cacheKey, out var cached) &&
+            requestStartedAt < cached.RefreshAfterUtc)
+        {
+            return cached.AccessToken;
+        }
+
+        var gate = GetOrCreateLock(cacheKey);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var now = _timeProvider.GetUtcNow();
+            if (_cache.TryGetValue(cacheKey, out var current))
+            {
+                if (!forceRefresh && now < current.RefreshAfterUtc)
+                {
+                    return current.AccessToken;
+                }
+
+                // Another concurrent caller already forced a refresh after this call began.
+                if (forceRefresh && current.AcquiredAtUtc > requestStartedAt && now < current.RefreshAfterUtc)
+                {
+                    return current.AccessToken;
+                }
+            }
+
+            if (!forceRefresh &&
+                _backoffs.TryGetValue(cacheKey, out var backoff) &&
+                now < backoff.NextRetryAllowedUtc)
+            {
+                throw new HttpOAuth2TokenException(
+                    "OAuth2 token endpoint is temporarily in failure backoff; retry later.");
+            }
+
+            var allowlist = EgressAllowlist.Create(egressOptions, EgressIntegrations.OAuth2TokenEndpoints);
+            await _resolvedUrlValidator(tokenUri, allowlist, ct).ConfigureAwait(false);
+
+            var clientSecret = ResolveClientSecret(descriptor.ApiKeySecretName);
+            var acquired = await RequestTokenAsync(tokenUri, oauth2, clientSecret, ct).ConfigureAwait(false);
+
+            _backoffs.TryRemove(cacheKey, out _);
+            StoreCacheEntry(cacheKey, acquired);
+            return acquired.AccessToken;
+        }
+        catch (HttpOAuth2TokenException)
+        {
+            RecordFailureBackoff(cacheKey);
+            throw;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (SecurityException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            RecordFailureBackoff(cacheKey);
+            _logger.LogWarning(
+                "Declarative HTTP OAuth2 token acquisition failed for endpoint {EndpointName} ({ExceptionType}).",
+                LogSanitizer.Sanitize(descriptor.Name),
+                ex.GetType().Name);
+            throw new HttpOAuth2TokenException(
+                SecretScrubber.Redact($"OAuth2 token request failed ({ex.GetType().Name})."),
+                innerException: null);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<CachedTokenEntry> RequestTokenAsync(
+        Uri tokenUri,
+        HttpOAuth2Config oauth2,
+        string clientSecret,
+        CancellationToken ct)
+    {
+        var formFields = new List<KeyValuePair<string, string>>
+        {
+            new("grant_type", "client_credentials")
+        };
+
+        if (!string.IsNullOrWhiteSpace(oauth2.Scope))
+        {
+            formFields.Add(new("scope", oauth2.Scope.Trim()));
+        }
+
+        if (oauth2.ClientAuthMethod == HttpOAuth2ClientAuthMethod.ClientSecretPost)
+        {
+            formFields.Add(new("client_id", oauth2.ClientId));
+            formFields.Add(new("client_secret", clientSecret));
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, tokenUri)
+        {
+            Content = new FormUrlEncodedContent(formFields)
+        };
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        if (oauth2.ClientAuthMethod == HttpOAuth2ClientAuthMethod.ClientSecretBasic)
+        {
+            var encodedCredentials = Convert.ToBase64String(
+                Encoding.UTF8.GetBytes($"{Uri.EscapeDataString(oauth2.ClientId)}:{Uri.EscapeDataString(clientSecret)}"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Basic", encodedCredentials);
+        }
+
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TokenRequestTimeout);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new HttpOAuth2TokenException("OAuth2 token request timed out.");
+        }
+
+        using (response)
+        {
+            if (IsRedirect(response.StatusCode))
+            {
+                throw new SecurityException("OAuth2 token endpoint returned an HTTP redirect, which is not permitted.");
+            }
+
+            var body = await ReadBoundedUtf8Async(response.Content, MaxTokenResponseBytes, timeoutCts.Token)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorCode = TryExtractSafeErrorCode(body);
+                var status = (int)response.StatusCode;
+                var msg = errorCode != null
+                    ? $"OAuth2 token endpoint rejected the request (HTTP {status}, error '{errorCode}')."
+                    : $"OAuth2 token endpoint rejected the request (HTTP {status}).";
+                throw new HttpOAuth2TokenException(msg, oauthErrorCode: errorCode, statusCode: status);
+            }
+
+            return ParseTokenResponse(body, oauth2.ExpirySkewSeconds);
+        }
+    }
+
+    private CachedTokenEntry ParseTokenResponse(string jsonBody, int configuredSkewSeconds)
+    {
+        if (string.IsNullOrWhiteSpace(jsonBody))
+        {
+            throw new HttpOAuth2TokenException("OAuth2 token endpoint returned an empty response.");
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(jsonBody);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new HttpOAuth2TokenException("OAuth2 token endpoint returned a non-object JSON payload.");
+        }
+
+        if (!doc.RootElement.TryGetProperty("access_token", out var tokenProp) ||
+            tokenProp.ValueKind != JsonValueKind.String)
+        {
+            throw new HttpOAuth2TokenException("OAuth2 token response did not include an access_token string.");
+        }
+
+        var accessToken = tokenProp.GetString()?.Trim();
+        if (string.IsNullOrWhiteSpace(accessToken) ||
+            accessToken.Contains('\r', StringComparison.Ordinal) ||
+            accessToken.Contains('\n', StringComparison.Ordinal))
+        {
+            throw new HttpOAuth2TokenException("OAuth2 token response contained an invalid access_token.");
+        }
+
+        var expiresInSeconds = DefaultExpiresInSeconds;
+        if (doc.RootElement.TryGetProperty("expires_in", out var expProp))
+        {
+            if (expProp.ValueKind == JsonValueKind.Number && expProp.TryGetInt32(out var parsedExp) && parsedExp > 0)
+            {
+                expiresInSeconds = parsedExp;
+            }
+            else if (expProp.ValueKind == JsonValueKind.String &&
+                     int.TryParse(expProp.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedStrExp) &&
+                     parsedStrExp > 0)
+            {
+                expiresInSeconds = parsedStrExp;
+            }
+        }
+
+        var skew = Math.Clamp(configuredSkewSeconds, MinExpirySkewSeconds, MaxExpirySkewSeconds);
+        var effectiveSkew = Math.Min(skew, expiresInSeconds / 2);
+        var effectiveLifetimeSeconds = Math.Max(1, expiresInSeconds - effectiveSkew);
+        var now = _timeProvider.GetUtcNow();
+        return new CachedTokenEntry(accessToken, now.AddSeconds(effectiveLifetimeSeconds), now);
+    }
+
+    private string ResolveClientSecret(string secretRef)
+    {
+        if (!DatasourceSecretRefPolicy.IsInDatasourceNamespace(secretRef))
+        {
+            throw new SecurityException("The declarative HTTP OAuth2 credential reference is outside the datasource secret namespace (fail-closed).");
+        }
+
+        return SecretReferenceResolver.Resolve(
+                   _secretProvider,
+                   secretRef,
+                   _environment,
+                   allowPlaintextInDevelopment: true,
+                   _logger,
+                   "declarative HTTP OAuth2 client secret")
+               ?? throw new SecurityException("The declarative HTTP OAuth2 client secret could not be resolved (fail-closed).");
+    }
+
+    private SemaphoreSlim GetOrCreateLock(string cacheKey)
+    {
+        if (_locks.Count >= MaxCacheEntries * 2)
+        {
+            // Keep lock table bounded by pruning unlocked entries without active cache items.
+            foreach (var key in _locks.Keys.Take(256))
+            {
+                if (!_cache.ContainsKey(key) && _locks.TryGetValue(key, out var sem) && sem.CurrentCount > 0)
+                {
+                    _locks.TryRemove(key, out _);
+                }
+            }
+        }
+
+        return _locks.GetOrAdd(cacheKey, static _ => new SemaphoreSlim(1, 1));
+    }
+
+    private void StoreCacheEntry(string cacheKey, CachedTokenEntry entry)
+    {
+        if (_cache.Count >= MaxCacheEntries)
+        {
+            var now = _timeProvider.GetUtcNow();
+            foreach (var kv in _cache)
+            {
+                if (now >= kv.Value.RefreshAfterUtc)
+                {
+                    _cache.TryRemove(kv.Key, out _);
+                }
+            }
+
+            if (_cache.Count >= MaxCacheEntries)
+            {
+                foreach (var oldest in _cache.OrderBy(kv => kv.Value.RefreshAfterUtc).Take(Math.Max(1, MaxCacheEntries / 10)))
+                {
+                    _cache.TryRemove(oldest.Key, out _);
+                }
+            }
+        }
+
+        _cache[cacheKey] = entry;
+    }
+
+    private void RecordFailureBackoff(string cacheKey)
+    {
+        var now = _timeProvider.GetUtcNow();
+        _backoffs.AddOrUpdate(
+            cacheKey,
+            _ => new FailureBackoffEntry(1, now.AddSeconds(1)),
+            (_, prev) =>
+            {
+                var nextFailures = Math.Min(prev.ConsecutiveFailures + 1, 10);
+                var delaySeconds = Math.Min(MaxBackoffSeconds, 1 << Math.Min(nextFailures - 1, 5));
+                return new FailureBackoffEntry(nextFailures, now.AddSeconds(delaySeconds));
+            });
+    }
+
+    private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? tenantId)
+    {
+        var normalizedTenant = string.IsNullOrWhiteSpace(tenantId) ? "default" : tenantId.Trim().ToLowerInvariant();
+        return string.Join(
+            '\0',
+            normalizedTenant,
+            descriptor.Id.ToString("N"),
+            oauth2.TokenUrl.Trim(),
+            oauth2.ClientId.Trim(),
+            descriptor.ApiKeySecretName ?? string.Empty,
+            oauth2.Scope?.Trim() ?? string.Empty,
+            ((int)oauth2.ClientAuthMethod).ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static bool IsRedirect(HttpStatusCode code) =>
+        code is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect or (HttpStatusCode)308;
+
+    private static string? TryExtractSafeErrorCode(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("error", out var errProp) &&
+                errProp.ValueKind == JsonValueKind.String)
+            {
+                var code = errProp.GetString()?.Trim();
+                if (!string.IsNullOrEmpty(code) && SafeOAuthErrorCodePattern().IsMatch(code))
+                {
+                    return code;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Non-JSON error body; never echo raw text.
+        }
+
+        return null;
+    }
+
+    private static async Task<string> ReadBoundedUtf8Async(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        await using var stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buffer = new byte[4096];
+        int total = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                throw new HttpOAuth2TokenException("OAuth2 token response exceeded maximum allowed size.");
+            }
+
+            ms.Write(buffer, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    public void Dispose()
+    {
+        foreach (var sem in _locks.Values)
+        {
+            sem.Dispose();
+        }
+        _locks.Clear();
+    }
+}

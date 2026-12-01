@@ -14,6 +14,7 @@ using Autheris.Application.Catalog;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Security;
+using Autheris.Application.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
@@ -41,6 +42,7 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
     private readonly ISqlConnectionFactory? _sqlConnectionFactory;
     private readonly IOptions<GatewayOptions>? _gateway;
     private readonly ISqlSourceDescriber? _sqlSourceDescriber;
+    private readonly IHttpOAuth2TokenProvider? _oauth2TokenProvider;
 
     public DatasourceTestingService(
         ITableMetadataRepository metadataRepository,
@@ -51,11 +53,13 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         ILogger<DatasourceTestingService>? logger = null,
         ISqlConnectionFactory? sqlConnectionFactory = null,
         IOptions<GatewayOptions>? gateway = null,
-        ISqlSourceDescriber? sqlSourceDescriber = null)
+        ISqlSourceDescriber? sqlSourceDescriber = null,
+        IHttpOAuth2TokenProvider? oauth2TokenProvider = null)
     {
         _sqlConnectionFactory = sqlConnectionFactory;
         _gateway = gateway;
         _sqlSourceDescriber = sqlSourceDescriber;
+        _oauth2TokenProvider = oauth2TokenProvider;
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
@@ -289,6 +293,7 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
 
         bool authApplied = false;
         string secretStatus = "None";
+        string? tokenAcquisitionStatus = null;
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
@@ -299,13 +304,117 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
             using var reqMsg = new HttpRequestMessage(HttpMethod.Head, probeUri);
 
             // Apply auth
-            if (endpoint.AuthMode == HttpAuthMode.StaticApiKey &&
-                !string.IsNullOrWhiteSpace(endpoint.ApiKeyHeaderName) &&
-                !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
+            if (endpoint.AuthMode == HttpAuthMode.OAuth2ClientCredentials)
+            {
+                if (_oauth2TokenProvider == null)
+                {
+                    sw.Stop();
+                    const string noProviderMsg = "OAuth2 token provider is not configured.";
+                    await AppendAuditAsync(AuditEventTypes.DatasourceTested, datasourceId, user, isSuccess: false, noProviderMsg, ct).ConfigureAwait(false);
+                    return new DatasourceTestResult(
+                        DatasourceId: datasourceId,
+                        Type: table.Table.DataSourceType,
+                        IsSuccess: false,
+                        HttpStatusCode: null,
+                        LatencyMs: sw.ElapsedMilliseconds,
+                        ErrorMessage: noProviderMsg,
+                        Diagnostics: new DatasourceDiagnostics(
+                            TargetHost: probeUri.Host,
+                            TargetPort: probeUri.Port,
+                            DnsResolutionSuccess: true,
+                            TlsHandshakeSuccess: false,
+                            TlsProtocolVersion: null,
+                            AuthHeaderApplied: false,
+                            SecretResolutionStatus: "TokenProviderNotConfigured",
+                            ProbeDetails: new Dictionary<string, string>
+                            {
+                                ["FailedStep"] = "token_acquisition",
+                                ["TokenAcquisition"] = "Failed"
+                            }));
+                }
+
+                try
+                {
+                    var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(
+                        endpoint,
+                        tenantId: null,
+                        forceRefresh: true,
+                        ct: cts.Token).ConfigureAwait(false);
+                    reqMsg.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+                    authApplied = true;
+                    secretStatus = "TokenAcquired";
+                    tokenAcquisitionStatus = "Success";
+                }
+                catch (Exception tokenEx) when (tokenEx is not AuditUnavailableException)
+                {
+                    sw.Stop();
+                    var redactedTokenErr = SecretScrubber.Redact(tokenEx.Message);
+                    var tokenDetails = new Dictionary<string, string>
+                    {
+                        ["FailedStep"] = "token_acquisition",
+                        ["TokenAcquisition"] = "Failed"
+                    };
+                    if (tokenEx is HttpOAuth2TokenException { OAuthErrorCode: { } oauthCode })
+                    {
+                        tokenDetails["OAuthErrorCode"] = oauthCode;
+                    }
+
+                    await AppendAuditAsync(AuditEventTypes.DatasourceTested, datasourceId, user, isSuccess: false, $"Token acquisition failed: {redactedTokenErr}", ct).ConfigureAwait(false);
+                    return new DatasourceTestResult(
+                        DatasourceId: datasourceId,
+                        Type: table.Table.DataSourceType,
+                        IsSuccess: false,
+                        HttpStatusCode: tokenEx is HttpOAuth2TokenException oauthEx ? oauthEx.StatusCode : null,
+                        LatencyMs: sw.ElapsedMilliseconds,
+                        ErrorMessage: $"Token acquisition failed: {redactedTokenErr}",
+                        Diagnostics: new DatasourceDiagnostics(
+                            TargetHost: probeUri.Host,
+                            TargetPort: probeUri.Port,
+                            DnsResolutionSuccess: true,
+                            TlsHandshakeSuccess: false,
+                            TlsProtocolVersion: null,
+                            AuthHeaderApplied: false,
+                            SecretResolutionStatus: tokenEx is SecurityException ? "BlockedBySsrfFilter" : "TokenAcquisitionFailed",
+                            ProbeDetails: tokenDetails));
+                }
+            }
+            else if (endpoint.AuthMode == HttpAuthMode.ClientCredentials &&
+                     !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
             {
                 if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(endpoint.ApiKeySecretName))
                 {
-                    // SR-H-03: never resolve references outside the datasource namespace (config keys, env vars, files).
+                    secretStatus = "SecretRefRejected";
+                }
+                else if (_secretProvider != null)
+                {
+                    try
+                    {
+                        var bytes = _secretProvider.GetSecretBytes(endpoint.ApiKeySecretName);
+                        if (bytes != null && bytes.Length > 0)
+                        {
+                            var tokenStr = Encoding.UTF8.GetString(bytes).Trim();
+                            reqMsg.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokenStr);
+                            authApplied = true;
+                            secretStatus = "Resolved";
+                        }
+                        else
+                        {
+                            secretStatus = "SecretEmptyOrNotFound";
+                        }
+                    }
+                    catch
+                    {
+                        secretStatus = "SecretNotFound";
+                    }
+                }
+            }
+            else if (endpoint.AuthMode == HttpAuthMode.StaticApiKey &&
+                     !string.IsNullOrWhiteSpace(endpoint.ApiKeyHeaderName) &&
+                     !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
+            {
+                if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(endpoint.ApiKeySecretName))
+                {
+                    // Never resolve references outside the datasource namespace (config keys, env vars, files).
                     secretStatus = "SecretRefRejected";
                 }
                 else if (_secretProvider != null)
@@ -366,7 +475,12 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
             {
                 using var getMsg = new HttpRequestMessage(HttpMethod.Get, probeUri);
                 getMsg.Headers.TryAddWithoutValidation("Range", "bytes=0-0");
-                if (authApplied && endpoint.ApiKeyHeaderName != null)
+                if (authApplied && reqMsg.Headers.Authorization != null)
+                {
+                    getMsg.Headers.Authorization = reqMsg.Headers.Authorization;
+                }
+                if (authApplied && endpoint.ApiKeyHeaderName != null &&
+                    !string.Equals(endpoint.ApiKeyHeaderName, "Authorization", StringComparison.OrdinalIgnoreCase))
                 {
                     reqMsg.Headers.TryGetValues(endpoint.ApiKeyHeaderName, out var vals);
                     if (vals != null)
@@ -387,6 +501,14 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
                 ["Method"] = response.RequestMessage?.Method.Method ?? "HEAD",
                 ["Scheme"] = probeUri.Scheme
             };
+            if (tokenAcquisitionStatus != null)
+            {
+                details["TokenAcquisition"] = tokenAcquisitionStatus;
+            }
+            if (!isSuccess)
+            {
+                details["FailedStep"] = "upstream_probe";
+            }
 
             var diagnostics = new DatasourceDiagnostics(
                 TargetHost: probeUri.Host,

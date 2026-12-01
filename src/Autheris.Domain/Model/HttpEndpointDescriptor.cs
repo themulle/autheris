@@ -17,8 +17,22 @@ public enum HttpAuthMode
     None = 0,
     StaticApiKey = 1,
     ClientCredentials = 2,
-    ForwardBearerToken = 3 // On-Behalf-Of
+    ForwardBearerToken = 3, // On-Behalf-Of
+    OAuth2ClientCredentials = 4
 }
+
+public enum HttpOAuth2ClientAuthMethod
+{
+    ClientSecretBasic = 0,
+    ClientSecretPost = 1
+}
+
+public sealed record HttpOAuth2Config(
+    string TokenUrl,
+    string ClientId,
+    string? Scope = null,
+    HttpOAuth2ClientAuthMethod ClientAuthMethod = HttpOAuth2ClientAuthMethod.ClientSecretBasic,
+    int ExpirySkewSeconds = 60);
 
 public enum HttpBatchType
 {
@@ -36,10 +50,11 @@ public sealed class HttpEndpointDescriptor
     public string PathTemplate { get; init; } = string.Empty; // e.g. "/api/v1/customers/{id}"
     public string Method { get; init; } = "GET";
 
-    // Auth & Header Delegation (SEC M-6: Default to None to prevent arbitrary token forwarding to external specs)
+    // Auth & Header Delegation (Default to None to prevent arbitrary token forwarding to external specs)
     public HttpAuthMode AuthMode { get; init; } = HttpAuthMode.None;
     public string? ApiKeyHeaderName { get; init; }
     public string? ApiKeySecretName { get; init; }
+    public HttpOAuth2Config? OAuth2 { get; init; }
     public IReadOnlyDictionary<string, string> ForwardHeaders { get; init; } = new Dictionary<string, string>();
 
     // Pushdown Rules

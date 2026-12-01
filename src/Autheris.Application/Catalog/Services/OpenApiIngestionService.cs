@@ -191,14 +191,15 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
             }
         }
 
-        // R-55: Handle Auth and Secret Storage in IKeyVaultSecretProvider
+        // Handle Auth and Secret Storage in IKeyVaultSecretProvider
         var effectiveAuthMode = HttpAuthMode.None;
         string? apiKeyHeaderName = null;
         string? apiKeySecretName = null;
+        HttpOAuth2Config? oauth2Config = null;
 
         if (auth != null)
         {
-            // SR-H-03: a client-supplied SecretRef must lie inside the domain's datasource namespace.
+            // A client-supplied SecretRef must lie inside the domain's datasource namespace.
             DatasourceSecretRefPolicy.ValidateClientRef(auth.SecretRef, DatasourceSecretRefPolicy.DomainPrefix(domain));
 
             if (string.Equals(auth.Type, "apiKey", StringComparison.OrdinalIgnoreCase))
@@ -227,10 +228,66 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                     _secretProvider.SetSecret(apiKeySecretName, System.Text.Encoding.UTF8.GetBytes(secretVal));
                 }
             }
-            else if (string.Equals(auth.Type, "oauth2", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(auth.Type, "oauth2", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(auth.Type, "oauth2_client_credentials", StringComparison.OrdinalIgnoreCase))
             {
-                effectiveAuthMode = HttpAuthMode.ClientCredentials;
-                apiKeySecretName = auth.SecretRef ?? $"datasource:{domain}:oauth2:{Guid.NewGuid():N}";
+                var isOAuth2TokenAcquisition =
+                    string.Equals(auth.Type, "oauth2_client_credentials", StringComparison.OrdinalIgnoreCase) ||
+                    !string.IsNullOrWhiteSpace(auth.TokenUrl) ||
+                    !string.IsNullOrWhiteSpace(auth.ClientId);
+
+                if (isOAuth2TokenAcquisition)
+                {
+                    if (string.IsNullOrWhiteSpace(auth.TokenUrl) || string.IsNullOrWhiteSpace(auth.ClientId))
+                    {
+                        return new OpenApiIngestionResult(
+                            Success: false,
+                            ServiceTitle: title,
+                            IngestedTablesCount: 0,
+                            IngestedColumnsCount: 0,
+                            IngestedTableNames: [],
+                            Warnings: ["OAuth2 client credentials authentication requires both tokenUrl and clientId."],
+                            ErrorMessage: "OAuth2 client credentials authentication requires both tokenUrl and clientId.");
+                    }
+
+                    try
+                    {
+                        Autheris.Application.Services.HttpOAuth2TokenUrlPolicy.ValidateStatic(
+                            auth.TokenUrl,
+                            serverUrl,
+                            _options?.Value.Egress);
+                    }
+                    catch (SecurityException ex)
+                    {
+                        var scrubbed = SecretScrubber.Redact(ex.Message);
+                        return new OpenApiIngestionResult(
+                            Success: false,
+                            ServiceTitle: title,
+                            IngestedTablesCount: 0,
+                            IngestedColumnsCount: 0,
+                            IngestedTableNames: [],
+                            Warnings: [$"OAuth2 tokenUrl violates outbound egress security policy: {scrubbed}"],
+                            ErrorMessage: $"OAuth2 tokenUrl violates outbound egress security policy: {scrubbed}");
+                    }
+
+                    var clientAuthMethod = string.Equals(auth.Scheme, "client_secret_post", StringComparison.OrdinalIgnoreCase)
+                        ? HttpOAuth2ClientAuthMethod.ClientSecretPost
+                        : HttpOAuth2ClientAuthMethod.ClientSecretBasic;
+
+                    effectiveAuthMode = HttpAuthMode.OAuth2ClientCredentials;
+                    apiKeyHeaderName = "Authorization";
+                    apiKeySecretName = auth.SecretRef ?? $"datasource:{domain}:oauth2:{Guid.NewGuid():N}";
+                    oauth2Config = new HttpOAuth2Config(
+                        TokenUrl: auth.TokenUrl.Trim(),
+                        ClientId: auth.ClientId.Trim(),
+                        Scope: string.IsNullOrWhiteSpace(auth.Scope) ? null : auth.Scope.Trim(),
+                        ClientAuthMethod: clientAuthMethod);
+                }
+                else
+                {
+                    effectiveAuthMode = HttpAuthMode.ClientCredentials;
+                    apiKeySecretName = auth.SecretRef ?? $"datasource:{domain}:oauth2:{Guid.NewGuid():N}";
+                }
 
                 var secretVal = auth.ClientSecret ?? auth.Value;
                 if (!dryRun && !string.IsNullOrEmpty(secretVal) && _secretProvider != null)
@@ -380,7 +437,8 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                             Method = "GET",
                             AuthMode = effectiveAuthMode,
                             ApiKeyHeaderName = apiKeyHeaderName,
-                            ApiKeySecretName = apiKeySecretName
+                            ApiKeySecretName = apiKeySecretName,
+                            OAuth2 = oauth2Config
                         }
                     },
                     Columns = effectiveColumns,

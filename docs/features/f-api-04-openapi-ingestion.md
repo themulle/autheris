@@ -54,6 +54,23 @@ curl -X POST "http://localhost:8080/api/governance/catalog/ingest-openapi?domain
 
 ---
 
-## 5. Configuration
+## 5. Configuration & Authentication Modes
 
 The ingestion endpoint has no dedicated options section. Calls to ingested upstream services are subject to the gateway egress policy (`Gateway:Egress`).
+
+### 5.1 Declarative HTTP Authentication Modes
+
+`HttpEndpointDescriptor.AuthMode` supports:
+
+- `None`: no upstream credential header is sent.
+- `StaticApiKey`: sends a vaulted API key from `IKeyVaultSecretProvider` in `ApiKeyHeaderName` (`type: "apiKey"`).
+- `ClientCredentials`: sends a vaulted static bearer token (`type: "http", scheme: "bearer"` or legacy `type: "oauth2"` without `tokenUrl`/`clientId`).
+- `ForwardBearerToken`: forwards the caller's bearer token (blocked for `ForwardAuth` identities and cross-source federation).
+- `OAuth2ClientCredentials`: acquires short-lived OAuth2 access tokens from `OAuth2.TokenUrl` using `grant_type=client_credentials` (`type: "oauth2"` with `tokenUrl` and `clientId`, or `type: "oauth2_client_credentials"`), with client authentication via HTTP Basic (`ClientSecretBasic`, default) or form body (`ClientSecretPost`, `scheme: "client_secret_post"`).
+
+### 5.2 OAuth2 Token Acquisition, Caching & Security Rules
+
+- **Credentials & Secret Namespace:** Only `TokenUrl`, `ClientId`, optional `Scope`, `ClientAuthMethod`, and `ExpirySkewSeconds` (default 60s) are stored on `HttpEndpointDescriptor.OAuth2`. The `client_secret` is vaulted exclusively in `IKeyVaultSecretProvider` under the tenant-scoped datasource namespace (`DatasourceSecretRefPolicy`) and never appears in descriptors, logs, audit records, or error messages (`SecretScrubber`).
+- **Token Cache & Retry:** Access tokens are cached in memory per data source and tenant until `expires_in - ExpirySkewSeconds` with single-flight refresh (concurrent reads on a cold cache issue one token request), one forced refresh and retry on upstream HTTP `401` (failing closed on a second `401`), and exponential back-off on token endpoint failures.
+- **Egress & SSRF Enforcement:** `TokenUrl` must be an absolute `https://` URL without user info or URI fragment, redirects (`3xx`) on token requests are rejected, and every call passes `EgressUrlPolicy` and `SsrfProtectionHandler`. The token host must either match the upstream data source host or be explicitly listed in `Gateway:Egress:TrustedInternalHosts` with `"OAuth2TokenEndpoints"` in `Gateway:Egress:TrustedIntegrations`.
+- **Cross-Source Federation:** `OAuth2ClientCredentials` is not included in the default `Gateway:WebSql:CrossSource:AllowedHttpAuthModes` list (`None`, `StaticApiKey`, `ClientCredentials`) and must be explicitly listed before federated WebSQL queries may read an OAuth2-authenticated HTTP source.
