@@ -196,7 +196,7 @@ public sealed class Issue1098PolicyAndGrantsTests
         });
 
         var registered = new AttributeValidatingConsentRepository(store, new NoOpMaterializationGuard());
-        using var unmaskResolver = new UnmaskGrantResolver(registered, new GovernanceEpochProvider(new FixedEpochStore()));
+        using var unmaskResolver = new UnmaskGrantResolver(registered, new GovernanceEpochProvider(new FixedEpochStore()), timeProvider: time);
 
         var protection = new EffectiveProtection(
             new ContainerRef(ContainerKind.Domain, Guid.NewGuid()),
