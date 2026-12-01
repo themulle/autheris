@@ -88,10 +88,12 @@ public sealed class ConsentAuthorityArchitectureTests
     }
 
     [Fact]
-    public void OwnerGrantSource_IsRemoved()
+    public void OwnerGrantSource_IsExplicitContainerOwnerGrant()
     {
-        Enum.GetNames<Autheris.Domain.Model.ConsentGrantSource>().ShouldNotContain("Owner");
-        Enum.GetNames<Autheris.Domain.Interfaces.GrantSourceKind>().ShouldNotContain("Owner");
-        Autheris.Domain.Model.ConsentWorkflowSqlMapping.TryParseGrantSource("OWNER", out _).ShouldBeFalse();
+        Enum.GetNames<Autheris.Domain.Model.ConsentGrantSource>().ShouldContain("Owner");
+        Enum.GetNames<Autheris.Domain.Interfaces.GrantSourceKind>().ShouldContain("Owner");
+        Enum.GetNames<Autheris.Application.Governance.Grants.GrantKind>().ShouldContain("Owner");
+        Autheris.Domain.Model.ConsentWorkflowSqlMapping.TryParseGrantSource("OWNER", out var parsed).ShouldBeTrue();
+        parsed.ShouldBe(Autheris.Domain.Model.ConsentGrantSource.Owner);
     }
 }

@@ -57,7 +57,9 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetService<ViewDowngradeGuard>(),
             sp.GetService<Autheris.Application.Governance.Policy.IAccessPolicySettingsProvider>(),
             null,
-            sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>()));
+            sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>(),
+            sp.GetService<IConsentRepository>(),
+            sp.GetService<ITableMetadataRepository>()));
         services.AddSingleton(sp => new ProductSyncService(
             sp.GetRequiredService<DataProductService>(),
             sp.GetRequiredService<IDataProductRepository>(),

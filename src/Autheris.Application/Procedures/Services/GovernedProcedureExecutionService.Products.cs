@@ -103,6 +103,7 @@ public sealed partial class GovernedProcedureExecutionService
         TenantId tenantId)
     {
         var (decision, meta, _) = decisions.Values.Single();
+        var hasOwnerGrant = decision.Grants.Any(static g => g.Source == GrantSourceKind.Owner);
         var classes = ProductColumnClasses(definition);
         var plan = new List<(int Index, string Name, ColumnAccessLevel Level, MaskingRule? Rule)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -124,7 +125,10 @@ public sealed partial class GovernedProcedureExecutionService
                 continue; // undeclared column: never exposed
             }
 
-            var level = ProductColumnAccess.Resolve(columnClass, decision.GetEffectiveColumnAccess(column, meta));
+            var effectiveLevel = decision.GetEffectiveColumnAccess(column, meta);
+            var level = hasOwnerGrant
+                ? effectiveLevel
+                : ProductColumnAccess.Resolve(columnClass, effectiveLevel);
             if (level == ColumnAccessLevel.Deny)
             {
                 continue;
