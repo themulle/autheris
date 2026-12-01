@@ -43,18 +43,21 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     private readonly SemanticTenancy _tenancy;
     private readonly IMemoryCache? _cache;
     private readonly TimeSpan _cacheTtl;
+    private readonly TimeProvider _timeProvider;
 
     public SemanticWebSqlExecutionService(
         ISemanticCatalogService catalogService,
         ISemanticMetricQueryService metricQueryService,
         IOptions<GatewayOptions>? gatewayOptions = null,
-        IMemoryCache? memoryCache = null)
+        IMemoryCache? memoryCache = null,
+        TimeProvider? timeProvider = null)
     {
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _metricQueryService = metricQueryService ?? throw new ArgumentNullException(nameof(metricQueryService));
         _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
         _cache = memoryCache;
         _cacheTtl = TimeSpan.FromSeconds(60);
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public bool CanHandle(string? sql) => SemanticWebSqlParser.IsSemanticQuery(sql);
@@ -181,7 +184,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
                 _cache!.TryGetValue<CachedSemanticExecution>(cacheKey, out var cached) &&
                 cached is not null)
             {
-                int ageSeconds = (int)Math.Max(0, (DateTimeOffset.UtcNow - cached.StoredAt).TotalSeconds);
+                int ageSeconds = (int)Math.Max(0, (_timeProvider.GetUtcNow() - cached.StoredAt).TotalSeconds);
                 request.ResultCache.OnOutcome?.Invoke(new WebSqlResultCacheOutcome(WebSqlResultCacheStatus.Hit, ageSeconds));
                 var (hitRows, hitTruncated) = ApplyPagingAndLimits(cached.AllRows, request, parsed);
                 return (cached.Columns, hitRows, hitTruncated, cached.Metadata);
@@ -261,7 +264,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         // Store in result cache and report cache outcome.
         if (cacheParticipating && cacheKey is not null)
         {
-            var entry = new CachedSemanticExecution(outputColumns, projectedRows, metadata, DateTimeOffset.UtcNow);
+            var entry = new CachedSemanticExecution(outputColumns, projectedRows, metadata, _timeProvider.GetUtcNow());
             _cache!.Set(cacheKey, entry, _cacheTtl);
             var status = request.ResultCache!.Mode == WebSqlResultCacheMode.Bypass
                 ? WebSqlResultCacheStatus.Bypass
