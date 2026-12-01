@@ -4,6 +4,7 @@ using Autheris.Application.Audit;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
+using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Paging;
 using Autheris.Application.Governance.Policy;
 using Autheris.Application.Governance.Protection;
@@ -90,6 +91,7 @@ public sealed partial class GovernanceDomainService(
         cacheInvalidators: cacheInvalidator is null ? null : () => [cacheInvalidator],
         timeProvider: timeProvider);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly OwnerGrantSynchronizer _ownerGrants = new(consents, tables, timeProvider: timeProvider);
     private readonly IDataProductRepository? _products = products;
     private readonly GatewayOptions? _gatewayOptions = gatewayOptions?.Value;
 
@@ -339,6 +341,10 @@ public sealed partial class GovernanceDomainService(
                 ErrorMessage: "Governance domain version does not match If-Match.");
         }
 
+        var tablesInDomain = before.OwnerGroupSid is not null
+            ? await _domains.ListDomainTablesAsync(tenant, domainId, IGovernanceDomainRepository.MaxPageSize * 10, ct).ConfigureAwait(false) ?? []
+            : [];
+
         var outcome = await RunAtomicWriteAsync<bool>(async innerCt =>
         {
             if (!await _domains.DeleteAsync(tenant, domainId, expectedVersion, innerCt).ConfigureAwait(false))
@@ -347,7 +353,15 @@ public sealed partial class GovernanceDomainService(
         }, ct).ConfigureAwait(false);
 
         if (outcome.Status == DomainServiceStatus.Deleted)
+        {
+            if (before.OwnerGroupSid is not null && tablesInDomain.Count > 0)
+            {
+                await _ownerGrants.SyncDomainOwnerChangeAsync(
+                    tenant, before.Name, before.OwnerGroupSid, newOwner: null, tablesInDomain, caller.UserSid, OwnerGrantSynchronizer.DomainDeletedReason, ct).ConfigureAwait(false);
+            }
+
             await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
+        }
         return outcome;
     }
 
@@ -401,7 +415,16 @@ public sealed partial class GovernanceDomainService(
         }, ct).ConfigureAwait(false);
 
         if (outcome.Status == DomainServiceStatus.Ok)
+        {
+            if (!OwnerGrantSynchronizer.SameOwner(before.OwnerGroupSid, ownerGroupSid))
+            {
+                var domainTables = await _domains.ListDomainTablesAsync(tenant, domainId, IGovernanceDomainRepository.MaxPageSize * 10, ct).ConfigureAwait(false) ?? [];
+                await _ownerGrants.SyncDomainOwnerChangeAsync(
+                    tenant, outcome.Value!.Name, before.OwnerGroupSid, ownerGroupSid, domainTables, caller.UserSid, ct: ct).ConfigureAwait(false);
+            }
+
             await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
+        }
         return outcome;
     }
 
@@ -510,6 +533,7 @@ public sealed partial class GovernanceDomainService(
         var distinctIds = rawIds.Distinct().ToList();
         var distinctDatasets = parsedDatasets.Distinct().ToList();
         var resolvedIds = new List<Guid>(distinctIds.Count + distinctDatasets.Count);
+        var resolvedTables = new List<TableMetadata>();
         if (distinctIds.Count > 0 || distinctDatasets.Count > 0)
         {
             var wantedIds = distinctIds.ToHashSet();
@@ -538,6 +562,7 @@ public sealed partial class GovernanceDomainService(
                 return delegatedError;
             }
 
+            resolvedTables = visibleMatched;
             resolvedIds.AddRange(distinctIds);
             foreach (var ds in distinctDatasets)
             {
@@ -546,11 +571,25 @@ public sealed partial class GovernanceDomainService(
         }
 
         var distinct = resolvedIds.Distinct().ToList();
+        var previousContainers = distinct.Count > 0
+            ? await _domains.GetContainersForTablesAsync(tenant, distinct, ct).ConfigureAwait(false)
+            : null;
         await RunAtomicAsync(async innerCt =>
         {
             await _domains.AssignTablesAsync(tenant, domainId, distinct, caller.UserSid, innerCt).ConfigureAwait(false);
             await RecordTableAssignmentAuditAsync(tenant, caller.UserSid, domain, distinct, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
+        if (resolvedTables.Count > 0)
+        {
+            await _ownerGrants.SyncTableAssignmentsAsync(
+                tenant,
+                domain,
+                resolvedTables,
+                previousContainers,
+                caller.UserSid,
+                ct).ConfigureAwait(false);
+        }
+
         await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
         return Ok(distinct.Count);
     }

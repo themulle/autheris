@@ -49,6 +49,13 @@ public sealed class GrantPolicy(
             return new GrantDecision(true, null, GrantClass.Standing, "Deny grants only restrict access and have no maximum.");
         }
 
+        if (r.Kind == GrantKind.Owner)
+        {
+            return r.GranteeType == GranteeType.Group
+                ? new GrantDecision(true, null, GrantClass.Standing, "Standing owner group grant.")
+                : GrantDecision.Deny(GrantErrorCodes.Indeterminate, "Owner grants apply only to owner groups.", GrantClass.Standing);
+        }
+
         var nowUtc = r.Now.ToUniversalTime();
         var isCapacityEvaluated = r.Capacity.HasValue || r.RequestKind.HasValue || r.SelfGrant;
 

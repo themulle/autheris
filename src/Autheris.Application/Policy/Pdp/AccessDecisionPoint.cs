@@ -361,9 +361,10 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             return TableAccessDecision.Denied(decision.Table, "Access denied: the data product is not available.") with { EvaluatedByPdp = true };
         }
 
-        if (product.Kind == DataProductKind.Procedure)
+        if (product.Kind == DataProductKind.Procedure || decision.Grants.Any(static g => g.Source == GrantSourceKind.Owner))
         {
-            // The columns of a procedure product are the declared outputs of the procedure; the procedure execution classifies them.
+            // Procedure columns are governed by procedure execution; an active owner grant record already
+            // carries clear access to the product's columns (subject to explicit denials and never-unmasked rules).
             return decision;
         }
 

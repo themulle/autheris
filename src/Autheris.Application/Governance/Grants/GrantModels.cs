@@ -13,7 +13,8 @@ public enum GrantKind
     ManifestPolicy,
     McpAdminGrant,
     BulkGrant,
-    Renewal
+    Renewal,
+    Owner
 }
 
 /// <summary>Sensitivity class of the matched tables and columns.</summary>

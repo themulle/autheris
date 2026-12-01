@@ -10,6 +10,7 @@ using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests.Events;
 using Autheris.Application.Governance.Caching;
+using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Policy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -54,11 +55,13 @@ public sealed partial class DataProductService(
     ViewDowngradeGuard? downgradeGuard = null,
     IAccessPolicySettingsProvider? policyProvider = null,
     IGovernanceCacheInvalidator? cacheInvalidator = null,
-    IGovernanceWriteInvalidator? writeInvalidator = null)
+    IGovernanceWriteInvalidator? writeInvalidator = null,
+    OwnerGrantSynchronizer? ownerGrants = null)
 {
     private readonly IProductCatalogStore? _catalogStore = catalogStore;
     private readonly ViewDowngradeGuard? _downgradeGuard = downgradeGuard;
     private readonly IAccessPolicySettingsProvider? _policyProvider = policyProvider;
+    private readonly OwnerGrantSynchronizer? _ownerGrants = ownerGrants;
     private readonly IGovernanceWriteInvalidator _writeInvalidator = writeInvalidator ?? new GovernanceWriteInvalidator(
         cacheInvalidators: cacheInvalidator is null ? null : () => [cacheInvalidator],
         timeProvider: timeProvider);
@@ -167,6 +170,11 @@ public sealed partial class DataProductService(
 
         var stored = outcome.Product ?? product;
         await PersistCatalogAsync(stored, ct).ConfigureAwait(false);
+        if (existing is null && _ownerGrants is not null && stored.OwnerGroupSid is { } initialOwner)
+        {
+            await _ownerGrants.SyncProductOwnerChangeAsync(caller.Tenant, stored, previousOwner: null, newOwner: initialOwner, caller.Sid, ct: ct).ConfigureAwait(false);
+        }
+
         await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
         var notified = definitionChanged
             ? await NotifyBaseOwnersAsync(stored, existing is null ? ProductEventTypes.Created : ProductEventTypes.Changed, now, ct).ConfigureAwait(false)
@@ -200,6 +208,12 @@ public sealed partial class DataProductService(
         var now = _time.GetUtcNow();
         var retired = await ReplaceAsync(product with { Status = DataProductStatus.Retired, UpdatedAt = now, Version = product.Version + 1 }, product.Version, ct).ConfigureAwait(false);
         await PersistCatalogAsync(retired, ct).ConfigureAwait(false);
+        if (_ownerGrants is not null && retired.OwnerGroupSid is { } retiredOwner)
+        {
+            await _ownerGrants.SyncProductOwnerChangeAsync(
+                caller.Tenant, retired, previousOwner: retiredOwner, newOwner: null, caller.Sid, OwnerGrantSynchronizer.ProductRetiredReason, ct).ConfigureAwait(false);
+        }
+
         await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
         var notified = await NotifyBaseOwnersAsync(retired, ProductEventTypes.Retired, now, ct).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.ProductRetired, caller, retired, new { baseOwnersNotified = notified }, now, ct).ConfigureAwait(false);
@@ -227,6 +241,12 @@ public sealed partial class DataProductService(
             product with { OwnerGroupSid = decision.OwnerGroupSid, UpdatedAt = now, Version = product.Version + 1 },
             product.Version, ct).ConfigureAwait(false);
         await PersistCatalogAsync(updated, ct).ConfigureAwait(false);
+        if (_ownerGrants is not null && !OwnerGrantSynchronizer.SameOwner(product.OwnerGroupSid, updated.OwnerGroupSid))
+        {
+            await _ownerGrants.SyncProductOwnerChangeAsync(
+                caller.Tenant, updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
+        }
+
         await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
         await AuditAsync(
             AuditEventTypes.OwnerGroupAssigned,

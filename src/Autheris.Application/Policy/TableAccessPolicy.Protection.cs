@@ -88,17 +88,29 @@ public sealed partial class TableAccessPolicy
             _realmRegistry,
             timeProvider: _timeProvider);
         var callerBaseline = isInternal ? ProtectionClass.Internal : ProtectionClass.Public;
-        if (query.Unmask is null)
-        {
-            var unmaskQuery = query;
-            query = query with { Unmask = new UnmaskCoverageSource(c => ResolveUnmaskCoverageAsync(unmaskQuery, groupsComplete, c)) };
-        }
         var baselineSatisfied = !effectiveTableClass.IsStricterThan(callerBaseline);
 
         var consentDecision = await ResolveConsentAsync(query, ct).ConfigureAwait(false);
         if (!consentDecision.IsAllowed && consentDecision.DenialKind == TableAccessDenialKind.ConsentDeny)
         {
             return consentDecision;
+        }
+
+        var hasActiveOwnerGrant = groupsComplete
+            && consentDecision.IsAllowed
+            && consentDecision.Grants.Any(static g => g.Source == GrantSourceKind.Owner);
+
+        if (hasActiveOwnerGrant)
+        {
+            query = query with
+            {
+                Unmask = new UnmaskCoverageSource(static _ => ValueTask.FromResult(new UnmaskCoverage(wholeTable: true, UnmaskCoverage.None.Columns)))
+            };
+        }
+        else if (query.Unmask is null)
+        {
+            var unmaskQuery = query;
+            query = query with { Unmask = new UnmaskCoverageSource(c => ResolveUnmaskCoverageAsync(unmaskQuery, groupsComplete, c)) };
         }
 
         if (baselineSatisfied)
@@ -114,6 +126,7 @@ public sealed partial class TableAccessPolicy
                 ConsentFilterRecipe = denyOnlyRecipe,
                 PolicyEpoch = consentDecision.PolicyEpoch,
                 CatalogEpoch = consentDecision.CatalogEpoch,
+                Grants = consentDecision.IsAllowed ? consentDecision.Grants : [],
                 Reasons = BuildBaselineReasons(effectiveTableClass, consentDecision)
             };
 
