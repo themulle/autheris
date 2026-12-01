@@ -341,6 +341,39 @@ public abstract class ConsentWorkflowEventsContract : GovernanceContractBase
     }
 
     /// <summary>
+    /// Issue #1343: a pull-only observer (no webhookUrl/webhookSecret) reads events from the feed while
+    /// ClaimDeliveriesAsync never claims rows for outbound webhook dispatch.
+    /// </summary>
+    [RequiresContainerRuntimeFact]
+    public async Task PullOnly_observer_reads_feed_without_claiming_webhook_deliveries()
+    {
+        if (!Store.IsAvailable) return;
+
+        var pullObserver = new ExternalWorkflowSystem(
+            Guid.NewGuid(),
+            Store.TenantA.Value,
+            "pull-observer",
+            "pull-observer-client",
+            WebhookUrl: string.Empty,
+            WebhookSecretProtected: string.Empty,
+            Enabled: true,
+            CreatedBy: "admin",
+            CreatedAt: FixedNow,
+            DisabledAt: null,
+            Role: ExternalWorkflowSystemRole.Observer);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(pullObserver);
+
+        await AppendAsync(Store.TenantA.Value, "pull-only-subject", null);
+
+        var feed = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 50, pullObserver.Id);
+        feed.Events.Select(e => e.SubjectId).Should().Contain("pull-only-subject");
+
+        var claimed = await Store.ConsentEventOutbox.ClaimDeliveriesAsync(
+            50, FixedNow.AddMinutes(1), TimeSpan.FromMinutes(1), "worker-pull-test");
+        claimed.Should().NotContain(c => c.ExternalSystemId == pullObserver.Id);
+    }
+
+    /// <summary>
     /// Issue #1161: a system that stops being an observer loses the tenant-wide feed it received as an observer and receives no
     /// further fan-out.
     /// </summary>
