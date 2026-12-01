@@ -168,7 +168,7 @@ public static partial class WebSqlViewComposer
                 select.Append(" ORDER BY ").Append(orderBy);
             }
 
-            return new WebSqlViewPlan(select.ToString(), parsed.TotalCount ? count.ToString() : null, parameters);
+            return new WebSqlViewPlan(select.ToString(), parsed.TotalCount ? count.ToString() : null, parameters, orderBy.Length > 0);
         }
 
         return ComposeGroupedPlan(outputs, parsed, target, source, where, parameters);
@@ -518,6 +518,7 @@ public static partial class WebSqlViewComposer
         string? op = null;
         JsonElement? value = null;
         JsonElement? values = null;
+        bool? caseInsensitive = null;
         JsonElement? and = null;
         JsonElement? or = null;
         JsonElement? not = null;
@@ -547,6 +548,14 @@ public static partial class WebSqlViewComposer
                     break;
                 case "values":
                     values = member.Value;
+                    break;
+                case "caseInsensitive":
+                    if (member.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    {
+                        throw new WebSqlViewException("caseInsensitive must be true or false.");
+                    }
+
+                    caseInsensitive = member.Value.GetBoolean();
                     break;
                 default:
                     throw new WebSqlViewException("A view filter node has a member that is not supported.");
@@ -591,11 +600,18 @@ public static partial class WebSqlViewComposer
             throw new WebSqlViewException("A view filter condition needs a column and an op.");
         }
 
-        return ParseCondition(column, op, value, values);
+        return ParseCondition(column, op, value, values, caseInsensitive);
     }
 
-    private static TreeFilter ParseCondition(string column, string op, JsonElement? value, JsonElement? values)
+    private static TreeFilter ParseCondition(string column, string op, JsonElement? value, JsonElement? values, bool? caseInsensitive)
     {
+        bool isTextPatternOp = op is "contains" or "startsWith" or "endsWith";
+        if (caseInsensitive.HasValue && !isTextPatternOp)
+        {
+            throw new WebSqlViewException("caseInsensitive is only supported for contains, startsWith and endsWith.");
+        }
+
+        bool ci = caseInsensitive == true;
         switch (op)
         {
             case "isNull":
@@ -615,11 +631,11 @@ public static partial class WebSqlViewComposer
             case "lte":
                 return new TreeComparison(column, TreeFilterOperator.Lte, RequireScalar(value, values));
             case "contains":
-                return new TreeComparison(column, TreeFilterOperator.Contains, RequireText(value, values));
+                return new TreeComparison(column, TreeFilterOperator.Contains, RequireText(value, values)) { CaseInsensitive = ci };
             case "startsWith":
-                return new TreeComparison(column, TreeFilterOperator.StartsWith, RequireText(value, values));
+                return new TreeComparison(column, TreeFilterOperator.StartsWith, RequireText(value, values)) { CaseInsensitive = ci };
             case "endsWith":
-                return new TreeComparison(column, TreeFilterOperator.EndsWith, RequireText(value, values));
+                return new TreeComparison(column, TreeFilterOperator.EndsWith, RequireText(value, values)) { CaseInsensitive = ci };
             case "in":
                 return new TreeComparison(column, TreeFilterOperator.In, RequireList(value, values, 1));
             case "notIn":
@@ -793,11 +809,12 @@ public static partial class WebSqlViewComposer
 /// <summary>The compiled view of one request: the wrapped statements and the gateway-owned values they bind.</summary>
 public sealed class WebSqlViewPlan
 {
-    internal WebSqlViewPlan(string sql, string? countSql, IReadOnlyDictionary<string, object?> parameters)
+    internal WebSqlViewPlan(string sql, string? countSql, IReadOnlyDictionary<string, object?> parameters, bool hasOrderBy = false)
     {
         Sql = sql;
         CountSql = countSql;
         Parameters = parameters;
+        HasOrderBy = hasOrderBy;
     }
 
     /// <summary>The stored statement wrapped with the view's filter and sort. Contains no value, only bind names.</summary>
@@ -805,6 +822,9 @@ public sealed class WebSqlViewPlan
 
     /// <summary>The wrapped total count statement, when the view asked for <c>totalCount</c>; null otherwise.</summary>
     public string? CountSql { get; }
+
+    /// <summary>True when the composed view emits an outer <c>ORDER BY</c> clause.</summary>
+    public bool HasOrderBy { get; }
 
     internal IReadOnlyDictionary<string, object?> Parameters { get; }
 

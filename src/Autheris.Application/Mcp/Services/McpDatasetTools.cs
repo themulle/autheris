@@ -325,7 +325,7 @@ public static class McpDatasetTools
                 "next": { "type": "string", "description": "Optional signed continuation token from the 'next' of a previous query_sql result. Paging is offset based up to the offset limit; a statement ordered by exactly the table's declared primary key then continues by key and can be read to the end; other ordered statements stop at the offset limit (`pagingUnavailable: offset_limit`)." },
                 "view": {
                   "type": ["object", "null"],
-                  "description": "Optional structured view over the result of the query, for grids: filter (and/or/not of conditions {column, op, value|values}; ops eq, ne, in, notIn, contains, startsWith, endsWith, gt, gte, lt, lte, between, isNull, isNotNull), orderBy ([{column, direction asc|desc}]) and totalCount (true adds totalCount to the result). Columns are output columns of the query; values are bound. The query must name its output columns and have no ORDER BY without LIMIT.",
+                  "description": "Optional structured view over the result of the query, for grids: filter (and/or/not of conditions {column, op, value|values, caseInsensitive?}; ops eq, ne, in, notIn, contains, startsWith, endsWith, gt, gte, lt, lte, between, isNull, isNotNull; caseInsensitive: true applies to contains/startsWith/endsWith), orderBy ([{column, direction asc|desc}]) and totalCount (true adds totalCount to the result). Columns are output columns of the query; values are bound. The query must name its output columns and have no ORDER BY without LIMIT.",
                   "additionalProperties": false,
                   "properties": {
                     "filter": { "type": "object" },

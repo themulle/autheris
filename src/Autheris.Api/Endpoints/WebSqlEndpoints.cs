@@ -23,7 +23,7 @@ public static partial class WebSqlEndpoints
     public const string GenericTimeoutMessage = "The SQL statement exceeded the execution time limit. Narrow the query (filter, fewer columns, LIMIT) or contact support with the trace id.";
     public const string GenericServerErrorMessage = "The SQL statement could not be executed. Contact support with the trace id.";
 
-    public sealed record WebSqlPageRequest(int? Size);
+    public sealed record WebSqlPageRequest(int? Size, long? Offset = null);
 
     public sealed record WebSqlRequestDto(
         string? Sql,

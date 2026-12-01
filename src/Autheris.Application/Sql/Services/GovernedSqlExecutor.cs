@@ -404,7 +404,8 @@ public sealed partial class GovernedSqlExecutor
             shapes = ClientListParameters.Shapes(clientValues, referenced);
             nullShapes = ClientListParameters.NullShapes(clientValues, referenced);
             rewrite = await _rewriter.RewriteCoreAsync(sqlForRewrite, user, tenantId, requestedDs, dmlContext, ct, request.RowLimit, probeExtraRow: true, plannedTableRead: request.PlannedTableRead, gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(request.GatewayParameters), clientLists: shapes, clientNulls: nullShapes, page: request.Page, readOnlyRequired: request.ReadOnlyRequired, transport: request.Transport,
-                keysetSeek: request.Keyset is { } k ? new TrinoSqlEngine.KeysetSeek(k.ShapeHash, k.Values) : null).ConfigureAwait(false);
+                keysetSeek: request.Keyset is { } k ? new TrinoSqlEngine.KeysetSeek(k.ShapeHash, k.Values) : null,
+                hasNextToken: request.NextToken != null).ConfigureAwait(false);
         }
         catch (Exception policyEx) when (IsAuditedRejection(policyEx, ct))
         {

@@ -89,11 +89,17 @@ public static partial class WebSqlEndpoints
         schemas["WebSqlPageRequest"] = Obj(
             ("type", "object"),
             ("required", new[] { "size" }),
-            ("properties", Obj(("size", Obj(
-                ("type", "integer"),
-                ("minimum", 1),
-                ("maximum", webSql.MaxAllowedRows),
-                ("description", "Rows per page. A paged statement needs a top-level ORDER BY ending in a unique column and no LIMIT or OFFSET of its own."))))));
+            ("properties", Obj(
+                ("size", Obj(
+                    ("type", "integer"),
+                    ("minimum", 1),
+                    ("maximum", webSql.MaxAllowedRows),
+                    ("description", "Rows per page. A paged statement needs a top-level ORDER BY ending in a unique column and no LIMIT or OFFSET of its own."))),
+                ("offset", Obj(
+                    ("type", "integer"),
+                    ("minimum", 0),
+                    ("maximum", webSql.Paging.MaxOffset),
+                    ("description", $"Optional starting row offset for structured view requests (0 to {webSql.Paging.MaxOffset}). Requires view.orderBy when greater than 0 and cannot be combined with next. Beyond {webSql.Paging.MaxOffset}, keyset continuation via next still applies."))))));
 
         schemas["WebSqlNext"] = Obj(
             ("type", "string"),
@@ -129,7 +135,7 @@ public static partial class WebSqlEndpoints
             ("description",
                 "One condition, or a group with exactly one of and, or, not. A condition has column, op and, depending on the op, value (eq, ne, gt, gte, lt, lte, contains, startsWith, endsWith) " +
                 "or values (in, notIn, between with exactly two). isNull and isNotNull take no value. Values are strings, numbers or booleans and are always bound. " +
-                "contains, startsWith and endsWith match literally (wildcards in the value are escaped); letter case follows the data source collation."),
+                "contains, startsWith and endsWith match literally (wildcards in the value are escaped); letter case follows the data source collation unless caseInsensitive is true."),
             ("properties", Obj(
                 ("column", Prim("string", "An output column of the statement, by name.")),
                 ("op", Obj(("type", "string"), ("enum", new[]
@@ -138,6 +144,7 @@ public static partial class WebSqlEndpoints
                 }))),
                 ("value", scalar),
                 ("values", Obj(("type", "array"), ("items", scalar))),
+                ("caseInsensitive", Prim("boolean", "Optional (default false). Supported only for contains, startsWith and endsWith; compares case-insensitively across all dialects.")),
                 ("and", Obj(("type", "array"), ("items", Ref("WebSqlViewCondition")))),
                 ("or", Obj(("type", "array"), ("items", Ref("WebSqlViewCondition")))),
                 ("not", Ref("WebSqlViewCondition")))),

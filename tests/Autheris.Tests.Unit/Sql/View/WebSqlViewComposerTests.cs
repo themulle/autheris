@@ -317,4 +317,55 @@ public class WebSqlViewComposerTests
         Autheris.Application.Sql.Paging.WebSqlPageTokenCodec.ComputeParametersHash(a.TokenBoundParameters)
             .ShouldNotBe(Autheris.Application.Sql.Paging.WebSqlPageTokenCodec.ComputeParametersHash(b.TokenBoundParameters));
     }
+
+    [Fact]
+    public void Case_insensitive_text_filters_emit_lower_like_with_lowercased_escaped_values()
+    {
+        var plan = Plan("""
+            { "filter": { "and": [
+                { "column": "kunde", "op": "contains", "value": "Bau GmbH", "caseInsensitive": true },
+                { "column": "werk", "op": "startsWith", "value": "50%_ÄÖÜ!", "caseInsensitive": true },
+                { "column": "auftrag", "op": "endsWith", "value": "END_!", "caseInsensitive": true },
+                { "column": "kunde", "op": "contains", "value": "ExactCase", "caseInsensitive": false } ] } }
+            """);
+
+        plan.Sql.ShouldContain("LOWER(v.kunde) LIKE @__gql_tf_0 ESCAPE '!'");
+        plan.Sql.ShouldContain("LOWER(v.werk) LIKE @__gql_tf_1 ESCAPE '!'");
+        plan.Sql.ShouldContain("LOWER(v.auftrag) LIKE @__gql_tf_2 ESCAPE '!'");
+        plan.Sql.ShouldContain("v.kunde LIKE @__gql_tf_3 ESCAPE '!'");
+        plan.Sql.ShouldNotContain("Bau");
+        plan.Sql.ShouldNotContain("ExactCase");
+
+        var values = plan.Apply(new GovernedSqlQueryRequest(Stored)).GatewayParameters!;
+        values["@__gql_tf_0"].ShouldBe("%bau gmbh%");
+        values["@__gql_tf_1"].ShouldBe("50!%!_äöü!!%");
+        values["@__gql_tf_2"].ShouldBe("%end!_!!");
+        values["@__gql_tf_3"].ShouldBe("%ExactCase%");
+    }
+
+    [Theory]
+    [InlineData("""{ "filter": { "column": "kunde", "op": "eq", "value": "bau", "caseInsensitive": true } }""")]
+    [InlineData("""{ "filter": { "column": "kunde", "op": "ne", "value": "bau", "caseInsensitive": false } }""")]
+    [InlineData("""{ "filter": { "column": "betrag", "op": "gt", "value": 10, "caseInsensitive": true } }""")]
+    [InlineData("""{ "filter": { "column": "werk", "op": "in", "values": ["A"], "caseInsensitive": true } }""")]
+    [InlineData("""{ "filter": { "column": "betrag", "op": "between", "values": [1, 2], "caseInsensitive": true } }""")]
+    [InlineData("""{ "filter": { "column": "kunde", "op": "isNull", "caseInsensitive": true } }""")]
+    [InlineData("""{ "filter": { "column": "kunde", "op": "contains", "value": "bau", "caseInsensitive": "true" } }""")]
+    [InlineData("""{ "filter": { "column": "kunde", "op": "contains", "value": "bau", "caseInsensitive": 1 } }""")]
+    [InlineData("""{ "filter": { "column": "kunde", "op": "contains", "value": "bau", "caseInsensitive": null } }""")]
+    [InlineData("""{ "filter": { "and": [ { "column": "kunde", "op": "contains", "value": "bau" } ], "caseInsensitive": true } }""")]
+    [Trait("Category", "Security")]
+    public void Case_insensitive_on_unsupported_op_or_invalid_type_is_refused(string view)
+    {
+        Refused(view);
+    }
+
+    [Fact]
+    public void HasOrderBy_reflects_whether_view_emits_outer_order_by()
+    {
+        Plan("""{ "filter": { "column": "werk", "op": "eq", "value": "Ehingen" } }""").HasOrderBy.ShouldBeFalse();
+        Plan("""{ "orderBy": [ { "column": "betrag", "direction": "desc" } ] }""").HasOrderBy.ShouldBeTrue();
+        Plan("""{ "groupBy": ["werk"], "aggregates": [ { "fn": "count", "as": "cnt" } ] }""").HasOrderBy.ShouldBeFalse();
+        Plan("""{ "groupBy": ["werk"], "aggregates": [ { "fn": "count", "as": "cnt" } ], "orderBy": [ { "column": "cnt", "direction": "desc" } ] }""").HasOrderBy.ShouldBeTrue();
+    }
 }

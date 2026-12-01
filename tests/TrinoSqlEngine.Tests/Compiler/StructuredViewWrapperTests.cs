@@ -203,4 +203,32 @@ public class StructuredViewWrapperTests
         Assert.ThrowsAny<System.Security.SecurityException>(() =>
             h.Compile(dialect, $"SELECT MAX(v.email) AS max_email FROM (\n{innerWithAmount}\n) AS v"));
     }
+
+    [Theory]
+    [MemberData(nameof(AllDialects))]
+    [Trait("Category", "Security")]
+    public void Case_insensitive_view_like_enforces_row_rules_and_refuses_masked_columns_across_all_dialects(TargetSqlDialect dialect)
+    {
+        var h = Harness();
+        var sql = Wrap("LOWER(v.region) LIKE __param_gw_tf_0 ESCAPE '!'");
+
+        // On SQL Server, the LIKE pattern parameter must be gateway-owned; without it compilation fails closed.
+        if (dialect == TargetSqlDialect.SqlServer)
+        {
+            Assert.ThrowsAny<System.Security.SecurityException>(() => h.Compile(dialect, sql));
+        }
+
+        var request = h.Request(dialect) with { GatewayLikePatternParameters = new HashSet<string> { "gw_tf_0" }.ToFrozenSet() };
+        var compiled = h.Engine.Compile(sql.AsMemory(), request, CancellationToken.None);
+
+        Assert.Contains("LOWER", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("LIKE", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.ClientNamed && p.SourceName == "gw_tf_0");
+        Assert.DoesNotContain("EU", compiled.Sql, StringComparison.Ordinal);
+
+        // Masked output column wrapped in LOWER(...) is still refused across all dialects.
+        var maskedSql = Wrap("LOWER(v.email) LIKE __param_gw_tf_0 ESCAPE '!'");
+        Assert.ThrowsAny<System.Security.SecurityException>(() => h.Engine.Compile(maskedSql.AsMemory(), request, CancellationToken.None));
+    }
 }

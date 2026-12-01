@@ -85,7 +85,7 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("### Paging (`page`, `next`)");
         sb.AppendLine(CultureInfo.InvariantCulture,
-            $"- Request a page with `\"page\": {{ \"size\": n }}` (1 to {webSql.MaxAllowedRows}). The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.");
+            $"- Request a page with `\"page\": {{ \"size\": n }}` (1 to {webSql.MaxAllowedRows}). On `POST /api/v1/sql` with `view`, `\"page\": {{ \"size\": n, \"offset\": k }}` (0 to {webSql.Paging.MaxOffset}, requires `view.orderBy` when `k > 0`, cannot be combined with `next`) starts directly at offset `k`. The answer carries `page` (`number`, `offset`, `size`) and, while more rows exist, `next`.");
         sb.AppendLine(CultureInfo.InvariantCulture,
             $"- For the following page send the same `sql`, `parameters` and `dataSource` with `\"next\": \"<token>\"`. `page` may be left out; if sent, its `size` must match. The token is signed and bound to the statement, the parameter values, the caller, the tenant, the data source and the transport, and it expires after {webSql.Paging.TokenLifetimeMinutes} minutes. Otherwise: 400 `SQL_PAGING_TOKEN_INVALID`.");
         sb.AppendLine("- A paged statement needs a top-level `ORDER BY` and no `LIMIT` or `OFFSET` of its own. End the `ORDER BY` with a unique column (for example the primary key); the gateway adds no ordering.");

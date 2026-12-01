@@ -303,6 +303,60 @@ public sealed class WebSqlViewEndpointTests
         service.BufferedRequests.Single().Sql.ShouldStartWith("SELECT COUNT(*) AS total_count FROM (\nSELECT v.werk FROM (");
     }
 
+    [Fact]
+    public async Task View_with_page_offset_within_max_offset_passes_offset_and_page_number()
+    {
+        var options = new GatewayOptions { WebSql = new WebSqlOptions { Paging = new WebSqlPagingOptions { MaxOffset = 10_000 } } };
+
+        var (service, _, status) = await PostAsync(
+            Body("""{ "orderBy": [ { "column": "id" } ] }""", """, "page": { "size": 100, "offset": 8000 }"""),
+            options);
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        var req = service.Requests.Single();
+        req.Page.ShouldNotBeNull();
+        req.Page!.Offset.ShouldBe(8000);
+        req.Page.Size.ShouldBe(100);
+        req.Page.Number.ShouldBe(81);
+
+        // Exact MaxOffset boundary is accepted.
+        var (atMaxService, _, atMaxStatus) = await PostAsync(
+            Body("""{ "orderBy": [ { "column": "id" } ] }""", """, "page": { "size": 100, "offset": 10000 }"""),
+            options);
+
+        atMaxStatus.ShouldBe(StatusCodes.Status200OK);
+        atMaxService.Requests.Single().Page!.Offset.ShouldBe(10_000);
+        atMaxService.Requests.Single().Page!.Number.ShouldBe(101);
+
+        // Zero offset with view without orderBy is accepted (same as omitting offset).
+        var (zeroService, _, zeroStatus) = await PostAsync(
+            Body("""{ }""", """, "page": { "size": 50, "offset": 0 }"""),
+            options);
+
+        zeroStatus.ShouldBe(StatusCodes.Status200OK);
+        zeroService.Requests.Single().Page!.Offset.ShouldBe(0);
+        zeroService.Requests.Single().Page!.Number.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("""{ "sql": "SELECT id, werk, betrag FROM erp.sales.auftraege ORDER BY id", "page": { "size": 50, "offset": 100 } }""", "BAD_REQUEST")]
+    [InlineData("""{ "sql": "SELECT id, werk, betrag FROM erp.sales.auftraege", "view": { "orderBy": [ { "column": "id" } ] }, "page": { "size": 50, "offset": 100 }, "next": "tok" }""", "BAD_REQUEST")]
+    [InlineData("""{ "sql": "SELECT id, werk, betrag FROM erp.sales.auftraege", "view": { "orderBy": [ { "column": "id" } ] }, "page": { "size": 50, "offset": -1 } }""", "BAD_REQUEST")]
+    [InlineData("""{ "sql": "SELECT id, werk, betrag FROM erp.sales.auftraege", "view": { "orderBy": [ { "column": "id" } ] }, "page": { "size": 50, "offset": 10001 } }""", "BAD_REQUEST")]
+    [InlineData("""{ "sql": "SELECT id, werk, betrag FROM erp.sales.auftraege", "view": { }, "page": { "size": 50, "offset": 100 } }""", "SQL_VIEW_INVALID")]
+    [Trait("Category", "Security")]
+    public async Task Invalid_page_offset_is_refused_with_400_before_pipeline(string body, string expectedCode)
+    {
+        var options = new GatewayOptions { WebSql = new WebSqlOptions { Paging = new WebSqlPagingOptions { MaxOffset = 10_000 } } };
+
+        var (service, root, status) = await PostAsync(body, options);
+
+        status.ShouldBe(StatusCodes.Status400BadRequest);
+        root.GetProperty("code").GetString().ShouldBe(expectedCode);
+        service.Requests.ShouldBeEmpty();
+        service.BufferedRequests.ShouldBeEmpty();
+    }
+
     private sealed class RecordingService : IGovernedSqlExecutionService
     {
         public List<GovernedSqlQueryRequest> Requests { get; } = [];

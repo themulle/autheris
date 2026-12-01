@@ -126,11 +126,11 @@ internal static class TreeFilterRenderer
                 return comparison.Operator == TreeFilterOperator.In ? $"{column} IN ({names})" : $"{column} NOT IN ({names})";
             }
             case TreeFilterOperator.Contains:
-                return Like(column, RequireText(comparison), "%", "%", target);
+                return Like(column, RequireText(comparison), "%", "%", target, comparison.CaseInsensitive);
             case TreeFilterOperator.StartsWith:
-                return Like(column, RequireText(comparison), string.Empty, "%", target);
+                return Like(column, RequireText(comparison), string.Empty, "%", target, comparison.CaseInsensitive);
             case TreeFilterOperator.EndsWith:
-                return Like(column, RequireText(comparison), "%", string.Empty, target);
+                return Like(column, RequireText(comparison), "%", string.Empty, target, comparison.CaseInsensitive);
             default:
                 throw new GatewayInvalidQueryException("Unsupported filter operator.");
         }
@@ -160,12 +160,14 @@ internal static class TreeFilterRenderer
         return symbol == "LIKE" && target.AlwaysEmitLikeEscape ? clause + $" ESCAPE {target.LikeEscapeLiteral}" : clause;
     }
 
-    private static string Like(string column, string text, string prefix, string suffix, ITreeFilterTarget target)
+    private static string Like(string column, string text, string prefix, string suffix, ITreeFilterTarget target, bool caseInsensitive = false)
     {
-        var escaped = EscapeLike(text, target);
+        var normalizedText = caseInsensitive ? text.ToLowerInvariant() : text;
+        var escaped = EscapeLike(normalizedText, target);
         var pattern = prefix + escaped + suffix;
-        var clause = $"{column} LIKE {target.AddParameter(pattern)}";
-        return target.AlwaysEmitLikeEscape || !string.Equals(escaped, text, StringComparison.Ordinal)
+        var lhs = caseInsensitive ? $"LOWER({column})" : column;
+        var clause = $"{lhs} LIKE {target.AddParameter(pattern)}";
+        return target.AlwaysEmitLikeEscape || !string.Equals(escaped, normalizedText, StringComparison.Ordinal)
             ? clause + $" ESCAPE {target.LikeEscapeLiteral}"
             : clause;
     }
