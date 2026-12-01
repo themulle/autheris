@@ -82,6 +82,18 @@ public sealed class ContainerVisibilitySnapshot
     public bool IsTableVisible(ContainerRef container, TableIdentifier table) =>
         SeesEverything || DataGrantedTables.Contains(table) || IsContainerVisible(container);
 
+    public bool IsTableVisible(EffectiveProtection protection, TableIdentifier table) =>
+        IsTableVisible(protection.Container, table)
+        || (protection.AssignedDomain is { } domain
+            && Containers.TryGetValue(domain, out var info)
+            && !info.IsSystemUnassigned
+            && IsContainerVisible(domain));
+
+    public bool HasOwnContainer(EffectiveProtection protection) =>
+        IsAvailable
+        && ((Containers.TryGetValue(protection.Container, out var primary) && !primary.IsSystemUnassigned)
+            || (protection.AssignedDomain is { } domain && Containers.TryGetValue(domain, out var assigned) && !assigned.IsSystemUnassigned));
+
     /// <summary>Access state shown on a container tile: <c>OPEN</c>, <c>GRANTED</c> or <c>NONE</c> (the caller adds <c>PENDING</c>).</summary>
     public string AccessState(ContainerRef container)
     {

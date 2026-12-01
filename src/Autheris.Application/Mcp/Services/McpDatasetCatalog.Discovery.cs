@@ -110,7 +110,10 @@ public sealed partial class McpDatasetCatalog
         if (access is null or DiscoveryAccessState.Granted && string.IsNullOrWhiteSpace(tag))
         {
             var visibleProcs = await _procedureCatalog.ListVisibleAsync(principal, principal.GetTenantId(), ct).ConfigureAwait(false);
-            foreach (var proc in visibleProcs.Where(p => p.Definition.Mode == ProcedureMode.Read && !string.IsNullOrWhiteSpace(p.Definition.ResultTable)))
+            foreach (var proc in visibleProcs.Where(p =>
+                p.Definition.Mode == ProcedureMode.Read &&
+                !string.IsNullOrWhiteSpace(p.Definition.ResultTable) &&
+                string.IsNullOrWhiteSpace(p.Definition.ProductSchema)))
             {
                 var def = proc.Definition;
                 var procId = $"procedure:{def.Name}";
@@ -166,7 +169,7 @@ public sealed partial class McpDatasetCatalog
             tableTotalCount = tablePage.TotalCount;
             foreach (var obj in tablePage.Items)
             {
-                if (obj.Kind == DiscoveryObjectKind.Procedure)
+                if (obj.Kind == DiscoveryObjectKind.Procedure && !Autheris.Application.Products.ProductSource.IsProductSource(obj.Domain))
                 {
                     continue;
                 }
@@ -207,9 +210,10 @@ public sealed partial class McpDatasetCatalog
     private async Task<McpDatasetSummary> BuildDiscoverySummaryAsync(DiscoveryObject obj, CancellationToken ct)
     {
         var id = new TableIdentifier(obj.Domain, obj.Schema, obj.Name);
+        var isProcedure = obj.Kind == DiscoveryObjectKind.Procedure;
         var visibleColumnCount = DiscoveryColumnVisibility.VisibleCount(obj);
         var summaryOnly = obj.Columns.Count == 0;
-        var graphQl = graphQlMap == null || summaryOnly ? null : await graphQlMap.GetTableAsync(id, ct).ConfigureAwait(false);
+        var graphQl = isProcedure || graphQlMap == null || summaryOnly ? null : await graphQlMap.GetTableAsync(id, ct).ConfigureAwait(false);
         var displayName = DiscoveryTextSanitizer.SanitizeText(obj.DisplayName, DiscoveryTextSanitizer.MaxDisplayNameRunes) ?? McpCatalogText.DisplayName(null, obj.Name);
         var description = DiscoveryTextSanitizer.SanitizeText(obj.Description, DiscoveryTextSanitizer.MaxDescriptionRunes);
         var status = MapDiscoveryAccessStatus(obj.Access);
@@ -225,7 +229,7 @@ public sealed partial class McpDatasetCatalog
             Kind: obj.Kind.ToWireName(),
             Size: null,
             DocumentCount: obj.DocumentCount > 0 ? obj.DocumentCount : null,
-            SqlName: obj.Kind == DiscoveryObjectKind.Procedure ? null : SqlNameOf(id, options?.Value));
+            SqlName: isProcedure ? null : SqlNameOf(id, options?.Value));
     }
 
     private async Task<McpDatasetSummary> BuildProcedureSummaryAsync(ClaimsPrincipal principal, string procId, RegisteredProcedure proc, CancellationToken ct)
@@ -328,6 +332,11 @@ public sealed partial class McpDatasetCatalog
         var dataOwner = ownerLabels.FirstOrDefault();
         var delegates = ownerLabels.Count > 1 ? ownerLabels.Skip(1).ToList() : null;
 
+        var isProcedure = obj.Kind == DiscoveryObjectKind.Procedure;
+        var procedureParameters = isProcedure ? MapProcedureParameters(obj.Parameters) : null;
+        var procedureOutputs = isProcedure ? MapProcedureOutputs(obj.Outputs) : null;
+        var procedureAccess = isProcedure && !brief ? ProcedureAccessPaths(obj) : null;
+
         if (obj.Columns.Count == 0)
         {
             var summaryDesc = new McpDatasetDescription(
@@ -343,7 +352,7 @@ public sealed partial class McpDatasetCatalog
                 Columns: [],
                 Examples: [],
                 GraphQl: null,
-                OtherAccess: null,
+                OtherAccess: procedureAccess,
                 Tags: obj.Tags,
                 DataOwner: dataOwner,
                 DataOwnerDelegates: delegates,
@@ -351,20 +360,22 @@ public sealed partial class McpDatasetCatalog
                 Indexes: null,
                 View: SummaryView,
                 Kind: obj.Kind.ToWireName(),
+                Parameters: procedureParameters,
                 Language: negotiatedLanguage,
                 RequestedLanguage: language,
-                SqlName: obj.Kind == DiscoveryObjectKind.Procedure ? null : SqlNameOf(id, options?.Value))
+                SqlName: isProcedure ? null : SqlNameOf(id, options?.Value))
             {
                 Documents = linked.Documents,
                 Applications = linked.Applications,
                 DocumentsTruncated = linked.Truncated,
-                SourceDescription = obj.SourceDescription
+                SourceDescription = obj.SourceDescription,
+                Outputs = procedureOutputs
             };
             LogDescribeTiming(brief, examplesMs: 0, graphQlMs: 0, totalStart, relationCount: 0, exampleCount: 0);
             return narrowing is null ? summaryDesc : McpDescribeNarrowing.Apply(summaryDesc, narrowing);
         }
 
-        var skipGraphQlMap = brief || (narrowing is not null && !narrowing.WantsColumns && !narrowing.WantsGraphQlBlock && !narrowing.WantsExamples);
+        var skipGraphQlMap = isProcedure || brief || (narrowing is not null && !narrowing.WantsColumns && !narrowing.WantsGraphQlBlock && !narrowing.WantsExamples);
         var graphQl = skipGraphQlMap || graphQlMap == null ? null : await graphQlMap.GetTableAsync(id, ct).ConfigureAwait(false);
         var graphQlColumns = (graphQl?.Columns ?? []).ToDictionary(c => c.ColumnName, StringComparer.OrdinalIgnoreCase);
 
@@ -422,7 +433,7 @@ public sealed partial class McpDatasetCatalog
 
         long examplesMs = 0;
         IReadOnlyList<McpDatasetExample> examples = [];
-        if (!brief && (narrowing is null || narrowing.WantsExamples))
+        if (!isProcedure && !brief && (narrowing is null || narrowing.WantsExamples))
         {
             var examplesStart = Stopwatch.GetTimestamp();
             examples = await LoadExamplesAsync(principal, id, graphQl, graphQlColumns, ExampleHiddenColumns(hiddenCols, graphQl, obj), ct).ConfigureAwait(false);
@@ -431,7 +442,7 @@ public sealed partial class McpDatasetCatalog
 
         long graphQlMs = 0;
         McpGraphQlAccess? graphQlAccess = null;
-        if (!brief && graphQl is not null && (narrowing is null || narrowing.WantsGraphQlBlock))
+        if (!isProcedure && !brief && graphQl is not null && (narrowing is null || narrowing.WantsGraphQlBlock))
         {
             var graphQlStart = Stopwatch.GetTimestamp();
             graphQlAccess = await GraphQlAccessAsync(principal, graphQl, columns, ct, hiddenCols, narrowing).ConfigureAwait(false);
@@ -451,30 +462,58 @@ public sealed partial class McpDatasetCatalog
             columns,
             examples,
             graphQlAccess,
-            brief ? null : DatasetAccess(id),
+            brief ? null : (isProcedure ? procedureAccess : DatasetAccess(id)),
             Tags: obj.Tags,
             DataOwner: dataOwner,
             DataOwnerDelegates: delegates,
             AccessStatus: accessStatus,
-            Indexes: shape.Indexes,
+            Indexes: isProcedure ? null : shape.Indexes,
             View: brief ? BriefView : null,
             Kind: obj.Kind.ToWireName(),
+            Parameters: procedureParameters,
             RequiredFilterColumns: shape.RequiredFilterColumns.Count == 0 ? null : shape.RequiredFilterColumns,
             RequiredFilterColumnGroups: shape.RequiredFilterColumnGroups.Count == 0 ? null : shape.RequiredFilterColumnGroups,
             Language: negotiatedLanguage,
             RequestedLanguage: language,
-            PrimaryKeyOrder: Autheris.Application.DataSources.Services.DatasetKeyProjection.KeyOrder(shape.PrimaryKeyColumns, shape.PrimaryKeyDirections),
-            SqlName: obj.Kind == DiscoveryObjectKind.Procedure ? null : SqlNameOf(id, options?.Value))
+            PrimaryKeyOrder: isProcedure ? null : Autheris.Application.DataSources.Services.DatasetKeyProjection.KeyOrder(shape.PrimaryKeyColumns, shape.PrimaryKeyDirections),
+            SqlName: isProcedure ? null : SqlNameOf(id, options?.Value))
         {
             Documents = linked.Documents,
             Applications = linked.Applications,
             DocumentsTruncated = linked.Truncated,
             SourceDescription = obj.SourceDescription,
-            SourceMeta = brief ? null : obj.SourceMeta
+            SourceMeta = brief ? null : obj.SourceMeta,
+            Outputs = procedureOutputs
         };
 
         LogDescribeTiming(brief, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);
         return narrowing is null ? fullResult : McpDescribeNarrowing.Apply(fullResult, narrowing);
+    }
+
+    private static IReadOnlyList<McpProcedureParameterInfo> MapProcedureParameters(IReadOnlyList<DiscoveryProcedureParameter>? parameters) =>
+        parameters is { Count: > 0 }
+            ? parameters.Select(static p => new McpProcedureParameterInfo(p.Name, p.Type, p.Type, p.Required, p.Description)).ToList()
+            : [];
+
+    private static IReadOnlyList<McpProcedureOutputInfo> MapProcedureOutputs(IReadOnlyList<DiscoveryProcedureOutput>? outputs) =>
+        outputs is { Count: > 0 }
+            ? outputs.Select(static o => new McpProcedureOutputInfo(o.Name, o.Type)).ToList()
+            : [];
+
+    private static IReadOnlyList<McpAccessPath> ProcedureAccessPaths(DiscoveryObject obj)
+    {
+        var procName = Autheris.Application.Products.ProductSource.IsProductSource(obj.Domain)
+            && obj.Name.IndexOf(Autheris.Application.Products.ProductSource.Separator, StringComparison.Ordinal) is >= 0 and var at
+            ? obj.Name[(at + Autheris.Application.Products.ProductSource.Separator.Length)..]
+            : obj.Name;
+        return
+        [
+            new McpAccessPath(
+                "MCP call_procedure",
+                "MCP",
+                "call_procedure",
+                $"Invoke procedure '{procName}' via call_procedure (not SQL).")
+        ];
     }
 
     private static string MapDiscoveryAccessStatus(DiscoveryAccessState state) => CatalogAccessStatus.Of(state);

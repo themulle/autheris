@@ -468,7 +468,7 @@ public sealed partial class PermissionRequestEngine
                 if ((_catalogVisibility is not null || _catalogVisibilityRepository is not null) &&
                     protection.Visibility == CatalogVisibilityMode.OnRequest)
                 {
-                    var visible = await HasCatalogVisibilityForTargetAsync(tenant, caller, protection.Container, table, ct).ConfigureAwait(false);
+                    var visible = await HasCatalogVisibilityForTargetAsync(tenant, caller, protection.Container, protection.AssignedDomain, table, ct).ConfigureAwait(false);
                     if (!visible)
                     {
                         throw new ConsentRequestException("TARGET_NOT_FOUND", "Target was not found.");
@@ -616,7 +616,7 @@ public sealed partial class PermissionRequestEngine
     }
 
     private async Task<bool> HasCatalogVisibilityForTargetAsync(
-        TenantId tenant, SecurityPrincipalContext caller, ContainerRef container, TableIdentifier table, CancellationToken ct)
+        TenantId tenant, SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedDomain, TableIdentifier table, CancellationToken ct)
     {
         if (caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||
             GroupResolutionClaims.HasAnyDegradedClaim(caller.Claims) ||
@@ -632,9 +632,19 @@ public sealed partial class PermissionRequestEngine
             return _capabilities?.IsItAdmin(caller.Principal, tenant) == true;
         }
 
+        if (assignedDomain is { Id: var domainId } && domainId != Guid.Empty && _domainRepository is not null)
+        {
+            var domain = await _domainRepository.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+            if (domain is { IsSystemUnassigned: false, Visibility: CatalogVisibilityMode.Open })
+            {
+                return true;
+            }
+        }
+
         if (_capabilities is not null &&
             (_capabilities.IsGovernance(caller.Principal, tenant) || _capabilities.IsItAdmin(caller.Principal, tenant) ||
-             (container.Id != Guid.Empty && await _capabilities.IsOwnerMemberAsync(caller, container, ct).ConfigureAwait(false))))
+             (container.Id != Guid.Empty && await _capabilities.IsOwnerMemberAsync(caller, container, ct).ConfigureAwait(false)) ||
+             (assignedDomain is { } domRef && domRef.Id != Guid.Empty && await _capabilities.IsOwnerMemberAsync(caller, domRef, ct).ConfigureAwait(false))))
         {
             return true;
         }
@@ -642,10 +652,15 @@ public sealed partial class PermissionRequestEngine
         var subjects = new HashSet<Sid>(caller.GroupSids) { caller.UserSid };
         if (caller.Principal is not null) subjects.UnionWith(caller.Principal.GetAllUserSids());
         var now = _time.GetUtcNow();
-        if (_catalogVisibilityRepository is not null && container.Id != Guid.Empty)
+        if (_catalogVisibilityRepository is not null && (container.Id != Guid.Empty || (assignedDomain is { } assigned && assigned.Id != Guid.Empty)))
         {
             var grants = await _catalogVisibilityRepository.ListActiveForSubjectsAsync(tenant, subjects, now, ct).ConfigureAwait(false);
-            if (grants.Any(g => g.ContainerKind == container.Kind && g.ContainerId == container.Id)) return true;
+            if (grants.Any(g =>
+                (container.Id != Guid.Empty && g.ContainerKind == container.Kind && g.ContainerId == container.Id) ||
+                (assignedDomain is { } dom && dom.Id != Guid.Empty && g.ContainerKind == dom.Kind && g.ContainerId == dom.Id)))
+            {
+                return true;
+            }
         }
 
         if (_consentRepository is not null)

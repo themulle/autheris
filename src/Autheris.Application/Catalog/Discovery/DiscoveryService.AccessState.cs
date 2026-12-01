@@ -456,6 +456,8 @@ public sealed partial class DiscoveryService
                 effectiveProtection: protection,
                 importSamplesAvailable: importSamplesAvailable);
 
+            mapped = ProcedureProductMetadataResolver.ApplyTo(mapped, table, caller.Tenant, _procedureRegistry);
+
             if (docLinks.TryGetValue(table.Identifier, out var linkView))
             {
                 mapped = linkView.ApplyTo(mapped);

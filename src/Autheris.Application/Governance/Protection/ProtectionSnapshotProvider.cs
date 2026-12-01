@@ -227,18 +227,31 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
 
         var tableId = tableMetadata.Table.Id;
         ContainerDefaults container;
+        ContainerRef? assignedDomain = null;
         if (_productRepository is not null &&
             string.Equals(tableMetadata.Table.SourceName, ProductSource.Name, StringComparison.OrdinalIgnoreCase))
         {
             var product = await _productRepository.GetProductByIdAsync(tenant, tableId, ct).ConfigureAwait(false);
-            container = product is not null
-                ? new ContainerDefaults(
+            if (product is not null)
+            {
+                container = new ContainerDefaults(
                     new ContainerRef(ContainerKind.DataProduct, product.Id),
                     product.OwnerGroupSid,
                     product.DefaultClass,
                     product.Visibility,
-                    IsValid: true)
-                : await _domainRepository.GetContainerForTableAsync(tenant, tableId, ct).ConfigureAwait(false);
+                    IsValid: true);
+                var domainContainer = await _domainRepository.GetContainerForTableAsync(tenant, tableId, ct).ConfigureAwait(false);
+                if (domainContainer.IsValid &&
+                    domainContainer.Container.Kind == ContainerKind.Domain &&
+                    domainContainer.Container.Id != Guid.Empty)
+                {
+                    assignedDomain = domainContainer.Container;
+                }
+            }
+            else
+            {
+                container = await _domainRepository.GetContainerForTableAsync(tenant, tableId, ct).ConfigureAwait(false);
+            }
         }
         else
         {
@@ -247,7 +260,10 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         var (tableProtection, columnProtections) = await _domainRepository.GetProtectionAsync(tenant, tableId, ct).ConfigureAwait(false);
         var columnNames = tableMetadata.Columns.Select(static c => c.ColumnName).ToList();
 
-        var resolved = EffectiveProtectionResolver.Resolve(container, tableProtection, columnProtections, columnNames);
+        var resolved = EffectiveProtectionResolver.Resolve(container, tableProtection, columnProtections, columnNames) with
+        {
+            AssignedDomain = assignedDomain
+        };
         var isNegative = !container.IsValid
             || (container.Container.Id == Guid.Empty && tableProtection is null && columnProtections.Count == 0);
 

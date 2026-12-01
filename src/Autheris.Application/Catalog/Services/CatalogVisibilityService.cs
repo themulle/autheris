@@ -546,12 +546,12 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
                 }
             }
 
-            if (!IsAssignedToOwnContainer(snapshot, protection.Container))
+            if (!snapshot.HasOwnContainer(protection))
             {
                 continue;
             }
 
-            var visible = snapshot.IsTableVisible(protection.Container, row.Identifier)
+            var visible = snapshot.IsTableVisible(protection, row.Identifier)
                 || await HasUnmaskGrantAsync(context, subjects, snapshot, protection, row, ct).ConfigureAwait(false);
             if (!visible)
             {
@@ -603,15 +603,6 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
 
         return false;
     }
-
-    /// <summary>
-    /// Issue #1066: true only when <paramref name="container"/> is one of the caller tenant's own containers in an available snapshot and
-    /// not the tenant's system <c>Unassigned</c> domain. A table without an explicit assignment never becomes visible through this rule.
-    /// </summary>
-    private static bool IsAssignedToOwnContainer(ContainerVisibilitySnapshot snapshot, ContainerRef container) =>
-        snapshot.IsAvailable
-        && snapshot.Containers.TryGetValue(container, out var info)
-        && !info.IsSystemUnassigned;
 
     private static bool IsOwnedByAnotherTenant(TableMetadata table, TenantId tenant) =>
         CatalogTenantOwnership.IsOwnedByAnotherTenant(table, tenant);

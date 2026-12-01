@@ -11,10 +11,18 @@ public static class ProductCatalogProjector
     /// The catalog object of an exposable product. Columns that can carry PII are marked sensitive; the object is inactive (so every
     /// decision denies) unless <see cref="ProductFreshness.IsExposable"/> holds.
     /// </summary>
-    public static TableMetadata Project(DataProduct product, DateTimeOffset? loadedAt, DateTimeOffset now)
+    public static TableMetadata Project(DataProduct product, DateTimeOffset? loadedAt, DateTimeOffset now) =>
+        Project(product, loadedAt, now, procedure: null);
+
+    /// <summary>
+    /// The catalog object of an exposable product. Procedure products are projected with <see cref="DiscoveryObjectKind.Procedure"/>,
+    /// samples disabled, and declared output columns when available from <paramref name="procedure"/>.
+    /// </summary>
+    public static TableMetadata Project(DataProduct product, DateTimeOffset? loadedAt, DateTimeOffset now, ProcedureDefinition? procedure)
     {
         ArgumentNullException.ThrowIfNull(product);
         var identifier = ProductSource.ObjectOf(product.Tenant, product.Schema, product.Name);
+        var isProcedure = product.Kind == DataProductKind.Procedure;
         var table = new Table
         {
             Id = product.Id,
@@ -22,16 +30,21 @@ public static class ProductCatalogProjector
             SchemaName = identifier.Schema,
             TableName = identifier.TableName,
             DisplayName = product.Name,
-            Description = product.Description,
+            Description = product.Description ?? (isProcedure ? procedure?.Description ?? procedure?.Summary : null),
             IsActive = ProductFreshness.IsExposable(product, loadedAt, now),
-            ObjectKind = DiscoveryObjectKind.Table
+            SamplesDisabled = isProcedure,
+            ObjectKind = isProcedure ? DiscoveryObjectKind.Procedure : DiscoveryObjectKind.Table
         };
-        var columns = product.Columns.Select(c => (Column: new TableColumn
-        {
-            TableId = product.Id,
-            ColumnName = c.Name,
-            DataType = c.DataType
-        }, c.Class)).ToList();
+        var columns = product.Columns.Count > 0
+            ? product.Columns.Select(c => (Column: new TableColumn
+            {
+                TableId = product.Id,
+                ColumnName = c.Name,
+                DataType = c.DataType
+            }, c.Class)).ToList()
+            : isProcedure && procedure is { DeclaredOutputs.Count: > 0 }
+                ? ProjectProcedureOutputs(product.Id, procedure)
+                : [];
         return new TableMetadata
         {
             Table = table,
@@ -41,5 +54,30 @@ public static class ProductCatalogProjector
             ColumnClassifications = ClassificationMetadata.AssignPii(
                 columns.Where(static x => x.Class != ProductColumnClass.NonPii).Select(static x => x.Column), "PRODUCT")
         };
+    }
+
+    private static System.Collections.Generic.List<(TableColumn Column, ProductColumnClass Class)> ProjectProcedureOutputs(
+        Guid productId,
+        ProcedureDefinition procedure)
+    {
+        var clearEligible = new System.Collections.Generic.HashSet<string>(procedure.ClearedResultColumns, StringComparer.OrdinalIgnoreCase);
+        var list = new System.Collections.Generic.List<(TableColumn Column, ProductColumnClass Class)>(procedure.DeclaredOutputs.Count);
+        foreach (var outputName in procedure.DeclaredOutputs)
+        {
+            var dataType = procedure.DeclaredOutputTypes.TryGetValue(outputName, out var declaredType) && !string.IsNullOrWhiteSpace(declaredType)
+                ? declaredType
+                : "unknown";
+            var colClass = clearEligible.Contains(outputName)
+                ? ProductColumnClass.PiiClearEligible
+                : ProductColumnClass.PiiMasked;
+            list.Add((new TableColumn
+            {
+                TableId = productId,
+                ColumnName = outputName,
+                DataType = dataType
+            }, colClass));
+        }
+
+        return list;
     }
 }

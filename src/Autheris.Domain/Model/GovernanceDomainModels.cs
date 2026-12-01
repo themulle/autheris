@@ -72,4 +72,5 @@ public sealed record EffectiveProtection(
     ProtectionClass DeclaredTableClass,
     string? TableMaskCategory,
     IReadOnlyDictionary<string, ColumnProtection> Columns,
-    CatalogVisibilityMode Visibility);
+    CatalogVisibilityMode Visibility,
+    ContainerRef? AssignedDomain = null);

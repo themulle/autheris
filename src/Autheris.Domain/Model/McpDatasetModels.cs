@@ -45,6 +45,11 @@ public sealed record McpProcedureParameterInfo(
     bool IsRequired,
     string? Description = null);
 
+/// <summary>Declared output column (name and type) for a stored procedure exposed via describe_dataset.</summary>
+public sealed record McpProcedureOutputInfo(
+    string Name,
+    string Type);
+
 /// <summary>A way to reach the gateway's data: protocol, HTTP method and URL. <see cref="Preferred"/> marks GraphQL.</summary>
 public sealed record McpAccessPath(
     string Protocol,
@@ -264,6 +269,10 @@ public sealed record McpDatasetDescription(
         !string.IsNullOrEmpty(SourceDescription) || SourceMeta is { Count: > 0 }
             ? SourceMetadataUntrustedNotice
             : null;
+
+    /// <summary>Declared output columns of a procedure dataset; null for non-procedures.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<McpProcedureOutputInfo>? Outputs { get; init; }
 }
 
 /// <summary>Issue #390: one primary key column in key order with its declared sort direction (<c>ASC</c> or <c>DESC</c>).</summary>

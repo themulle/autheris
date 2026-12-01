@@ -565,8 +565,8 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         var own = new Dictionary<TableIdentifier, IReadOnlySet<string>>();
         foreach (var obj in objs)
         {
-            // Procedures are added once below from the registered catalog (GRANTED, as list_datasets reports them), never twice.
-            if (obj.Kind == DiscoveryObjectKind.Procedure)
+            // Plain procedures are added once below from the registered catalog (GRANTED, as list_datasets reports them), never twice.
+            if (obj.Kind == DiscoveryObjectKind.Procedure && !Autheris.Application.Products.ProductSource.IsProductSource(obj.Domain))
             {
                 continue;
             }

@@ -56,10 +56,19 @@ internal static class DiscoveryProcedureResolver
             }
 
             // a product procedure is decided on its product object, never on the tables its SQL touches
-            var governedIds = string.IsNullOrWhiteSpace(proc.Definition.ProductSchema)
-                ? proc.GovernedTables()
-                : ProductObjects(proc.Definition, tenant);
+            var isProductProc = !string.IsNullOrWhiteSpace(proc.Definition.ProductSchema);
+            var governedIds = isProductProc
+                ? ProductObjects(proc.Definition, tenant)
+                : proc.GovernedTables();
             if (governedIds is null || governedIds.Count == 0)
+            {
+                continue;
+            }
+
+            // Procedure products already projected as ObjectKind.Procedure in visibleTables are surfaced directly (no duplicate entry).
+            if (isProductProc && governedIds.Count == 1 &&
+                nonHiddenById.TryGetValue(governedIds[0], out var productMeta) &&
+                productMeta.Table.ObjectKind == DiscoveryObjectKind.Procedure)
             {
                 continue;
             }
@@ -284,7 +293,11 @@ internal static class DiscoveryProcedureResolver
             Statistics: null,
             SamplesAvailable: false,
             IsHidden: false,
-            Write: null);
+            Write: null)
+        {
+            Parameters = ProcedureProductMetadataResolver.BuildParameters(def),
+            Outputs = ProcedureProductMetadataResolver.BuildOutputs(def)
+        };
     }
 
     private static IReadOnlyList<DiscoveryOwner> CollectOwners(
