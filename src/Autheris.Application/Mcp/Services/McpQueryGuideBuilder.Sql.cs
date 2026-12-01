@@ -7,7 +7,7 @@ using Autheris.Application.Sql;
 using Autheris.Domain.Options;
 
 /// <summary>The WebSQL section of the agent query guide. Rendered only while WebSQL is enabled.</summary>
-internal static partial class McpQueryGuideBuilder
+public static partial class McpQueryGuideBuilder
 {
     /// <summary>The sentence that states the single supported form of a row limit; tests pin it verbatim.</summary>
     internal const string LimitLiteralSentence =
@@ -22,7 +22,7 @@ internal static partial class McpQueryGuideBuilder
 
         sb.AppendLine("## SQL Queries (WebSQL)");
         sb.AppendLine();
-        sb.AppendLine("Governed SQL runs under the caller's row filters, column masks and consent, like GraphQL.");
+        sb.AppendLine("Governed SQL runs under the caller's row filters, column masks and consent.");
         sb.AppendLine();
 
         AppendSqlEntryPoints(sb, switches);
@@ -97,13 +97,7 @@ internal static partial class McpQueryGuideBuilder
     private static void AppendSqlView(StringBuilder sb, bool queryToolEnabled)
     {
         sb.AppendLine("### Structured View (`view`, for data grids)");
-        sb.AppendLine($"- An app keeps the statement fixed and sends the filter, sort and total count of a grid as an optional `view` object{(queryToolEnabled ? $" (`{McpDatasetTools.QuerySql}` takes the same `view` argument)" : string.Empty)}. The view is not SQL: it only narrows and sorts what the statement already returns and never reads more than the statement. Row rules, masks and consent apply to the statement as without a view.");
-        sb.AppendLine("- `view.filter` is one condition or a group `{ \"and\": [...] }`, `{ \"or\": [...] }` or `{ \"not\": {...} }`. A condition is `{ \"column\", \"op\", \"value\" }` (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `startsWith`, `endsWith`), `{ \"column\", \"op\", \"values\" }` (`in`, `notIn`, `between` with two values) or `{ \"column\", \"op\" }` (`isNull`, `isNotNull`). Values are string, number or boolean and are bound; `contains`, `startsWith` and `endsWith` match literally, and letter case follows the data source collation.");
-        sb.AppendLine("- `view.groupBy` is a non-empty array of up to 8 output column names. `view.aggregates` is a non-empty array of up to 16 `{ \"fn\": \"sum\" | \"avg\" | \"min\" | \"max\" | \"count\", \"column\"?, \"as\" }` entries (`column` is optional for `count` -> `COUNT(*)`; `as` must be a unique identifier that does not collide with any statement output column). When `groupBy` or `aggregates` is used, `view.orderBy` may name `groupBy` columns or aggregate `as` aliases; masked columns in `groupBy` or `aggregates` are refused (403 `AGGREGATION_ON_MASKED_COLUMN`).");
-        sb.AppendLine("- `view.orderBy` is `[{ \"column\", \"direction\": \"asc\" | \"desc\" }]`; end it with a unique column for stable paging. `view.totalCount: true` adds `totalCount` (rows or groups before paging; a second governed statement; not with `wait_timeout`, Parquet, or ungrouped aggregates).");
-        sb.AppendLine("- Columns are the output columns the statement names (or the active catalog columns for `SELECT *` / `SELECT t.*` over a single governed table). Every expression must be aliased, column names must be unique, and the statement must not have an `ORDER BY` without `LIMIT`. A masked column in `filter` or `orderBy` is refused (403 `FILTER_ON_MASKED_COLUMN`). Anything else outside this model (unknown column or op, a limit exceeded) is 400 `SQL_VIEW_INVALID`.");
-        sb.AppendLine("- Installations can disable `view` per token scope via `Gateway:GraphQL:TableRootsOnlyScopes`; tokens holding a listed scope receive 403 `SQL_VIEW_NOT_ALLOWED` when sending `view` (fixed statements without `view` remain allowed).");
-        sb.AppendLine("- Example: `{ \"sql\": \"SELECT auftrag, kunde, werk, betrag FROM erp.sales.auftraege WHERE datum >= @ab\", \"parameters\": { \"ab\": \"2026-01-01\" }, \"view\": { \"filter\": { \"and\": [ { \"column\": \"werk\", \"op\": \"in\", \"values\": [\"Ehingen\", \"Nenzing\"] }, { \"column\": \"betrag\", \"op\": \"gte\", \"value\": 10000 } ] }, \"orderBy\": [ { \"column\": \"betrag\", \"direction\": \"desc\" }, { \"column\": \"auftrag\" } ], \"totalCount\": true }, \"page\": { \"size\": 100 } }`.");
+        AppendSqlViewRules(sb, queryToolEnabled);
         sb.AppendLine();
     }
 
@@ -119,8 +113,7 @@ internal static partial class McpQueryGuideBuilder
     private static void AppendSqlTimeStamps(StringBuilder sb)
     {
         sb.AppendLine("### Time Stamps & Time Zones");
-        sb.AppendLine("- Date-time values are written in ISO 8601 with a `Z` suffix, for example `2026-03-01T12:00:00Z`. Values of `timestamp with time zone` columns are converted to UTC; values without a zone are written as stored, also with `Z`.");
-        sb.AppendLine("- `convert_timezone(from_zone, to_zone, ts)` and `convert_timezone(to_zone, zoned_ts)` return the wall-clock time in `to_zone`. Zones are IANA names (`Europe/Berlin`), given as string literals or scalar parameters. The result is a `timestamp` without zone, so it is also written with `Z`, although it is local time in `to_zone`. At most 8 calls per statement. Errors: `SQL_TIMEZONE_INVALID` (400), `SQL_TIMEZONE_ARGUMENT` (422), `SQL_FUNCTION_UNSUPPORTED_DIALECT` (422).");
+        AppendSqlTimeStampAndZoneRules(sb, includeFormatDetails: false);
         sb.AppendLine();
     }
 

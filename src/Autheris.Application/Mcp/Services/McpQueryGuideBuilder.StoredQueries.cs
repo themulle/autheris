@@ -2,7 +2,7 @@ namespace Autheris.Application.Mcp.Services;
 
 using System.Text;
 
-internal static partial class McpQueryGuideBuilder
+public static partial class McpQueryGuideBuilder
 {
     internal const string ListExample = """
         query OrdersPage($where: orders_filter, $orderBy: [orders_order_by!], $first: Int = 50, $offset: Int = 0) {

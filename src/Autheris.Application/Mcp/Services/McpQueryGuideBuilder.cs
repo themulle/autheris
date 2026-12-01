@@ -13,7 +13,7 @@ using Autheris.Domain.Options;
 /// matching <see cref="McpAccessHints"/>: null switches fail closed for tool names, and disabled
 /// features or tools are never named.
 /// </summary>
-internal static partial class McpQueryGuideBuilder
+public static partial class McpQueryGuideBuilder
 {
     public static string Build(IReadPathSwitches? switches, GraphQLOptions? graphQlOptions = null, AggregationOptions? aggregationOptions = null, WebSqlOptions? webSqlOptions = null)
     {
@@ -62,8 +62,8 @@ internal static partial class McpQueryGuideBuilder
         if (Tool(switches, McpDatasetTools.QuerySql))
         {
             sb.AppendLine($"- **SQL Query Tool:** `{McpDatasetTools.QuerySql}` executes governed SQL queries (input `sql`, `dataSource`, `page.size`, `next`, `parameters`; the result has the same fields as the governed SQL HTTP body). Pass values in `parameters` bound to `@name` placeholders (`IN (@ids)` for a list); a statement rejected with `SQL_LITERAL_NOT_PERMITTED` is resent with the value as a parameter; a `next` call repeats the same `parameters`.");
-            sb.AppendLine("- **Optional Filters:** `(@p IS NULL OR col = @p)` is an optional filter: JSON `null` drops it, an absent parameter is an error.");
-        sb.AppendLine("- **Selectable Sort:** `ORDER BY CASE @sort WHEN 'name' THEN name END, CASE @sort WHEN 'created' THEN created END, id`; end with a unique tie-breaker, a `null` sort orders by it alone.");
+            sb.AppendLine($"- **Optional Filters:** `{OptionalFilterPattern}` is an optional filter: JSON `null` drops it, an absent parameter is an error.");
+            sb.AppendLine($"- **Selectable Sort:** `{SelectableSortPattern}`; end with a unique tie-breaker, a `null` sort orders by it alone.");
             sb.AppendLine("- **Timestamp Parameters:** Date-time strings may end in `Z` or `+HH:mm`; they are converted to UTC.");
         }
 
@@ -120,11 +120,7 @@ internal static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("## 3. Key Order & Sorting (`orderBy`)");
         sb.AppendLine();
-        sb.AppendLine("- Pass `orderBy` as a list of single-field sort objects using `AutherisSortDirection` (`ASC` or `DESC`), e.g. `orderBy: [{ createdAt: DESC }, { id: ASC }]`.");
-        sb.AppendLine("- On the root list field (`<tableField>`), `orderBy` may name any column readable in clear text; the table's default key order is appended as a tie-breaker, so `first`/`offset` pages stay stable.");
-        sb.AppendLine("- On `<tableField>Connection`, `orderBy` may only name a prefix of the table's key columns in key order (the primary key, else the first unique index); each named key column may set its own direction. Any other `orderBy` is rejected with `INVALID_QUERY`. Without `orderBy` the connection pages in key order.");
-        sb.AppendLine("- A connection needs a primary key or unique index; without one it fails with `KEYSET_PAGINATION_UNAVAILABLE`.");
-        sb.AppendLine("- For a caller-chosen sort column, page the root list with `first`/`offset` (bounded by `MaxAllowedOffset`). For a table without a key, page by hand on a column with unique values: `where: { <col>: { gt: $last } }` with `orderBy: [{ <col>: ASC }]` and `first`, passing the last value of the previous page as `$last`.");
+        AppendOrderingRules(sb);
         sb.AppendLine();
     }
 
@@ -132,23 +128,7 @@ internal static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("## 4. Filter Operators (`where`)");
         sb.AppendLine();
-        sb.AppendLine("Filter predicates use typed `where` input objects with the following operators:");
-        sb.AppendLine();
-        sb.AppendLine("- **Comparison:** `eq`, `neq`, `gt`, `gte`, `lt`, `lte`");
-        sb.AppendLine("- **Set Membership:** `in`, `nin` (pass a non-null list)");
-        sb.AppendLine("- **Nullability:** `isNull` (`true` or `false`)");
-        sb.AppendLine("- **String Matching:** `contains`, `startsWith`, `endsWith`");
-        sb.AppendLine("- **Logical Combinators:** `and: [...]`, `or: [...]`, `not: { ... }`");
-        sb.AppendLine();
-        sb.AppendLine("```graphql");
-        sb.AppendLine("where: {");
-        sb.AppendLine("  and: [");
-        sb.AppendLine("    { status: { in: [\"PAID\", \"SHIPPED\"] } }");
-        sb.AppendLine("    { amount: { gte: 100 } }");
-        sb.AppendLine("    { cancelledAt: { isNull: true } }");
-        sb.AppendLine("  ]");
-        sb.AppendLine("}");
-        sb.AppendLine("```");
+        AppendFilterOperatorRules(sb);
         sb.AppendLine();
     }
 
@@ -198,13 +178,7 @@ internal static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("## 6. Masked Columns, Keys & Restricted Scopes");
         sb.AppendLine();
-        sb.AppendLine("- **Masked Columns (`access: mask`):** Values come back masked. A masked column cannot be used in `where`, `orderBy` or a join (`FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (`AGGREGATION_ON_MASKED_COLUMN`).");
-        sb.AppendLine("- **Keys Over Masked Columns:** The primary key, key order and indexes are listed even when a key column is masked, so a query can be planned along the key (for example a query that an app later runs under a scope where those columns are clear). Under this token, filter, order and join only on clear columns; a key or index over a denied or hidden column is not listed.");
-        if (Tool(switches, McpDatasetTools.DescribeMyAccess))
-        {
-            sb.AppendLine($"- **Restricted Scopes:** `{McpDatasetTools.DescribeMyAccess}` returns `restrictedScope: true` when this token carries a restricted scope (for example an agent scope). A column in `scopeClearRequiredColumns` is masked only for the restricted scope of this token; the same person reads it as the base rule says (for example in an app that runs with the person's own scope), so no access request is needed for it. Do not ask the person to request access for these columns.");
-        }
-
+        AppendMaskedColumnRules(sb, Tool(switches, McpDatasetTools.DescribeMyAccess));
         sb.AppendLine();
     }
 
