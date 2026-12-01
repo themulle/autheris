@@ -28,6 +28,7 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
     private readonly ILogger<DeclarativeHttpDataSourceExecutor> _logger;
     private readonly IKeyVaultSecretProvider? _secretProvider;
     private readonly IHostEnvironment? _environment;
+    private readonly IHttpOAuth2TokenProvider? _oauth2TokenProvider;
 
     private static readonly HashSet<string> DisallowedForwardHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -44,12 +45,14 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
         IHttpClientFactory httpClientFactory,
         ILogger<DeclarativeHttpDataSourceExecutor> logger,
         IKeyVaultSecretProvider? secretProvider = null,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        IHttpOAuth2TokenProvider? oauth2TokenProvider = null)
     {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _secretProvider = secretProvider;
         _environment = environment;
+        _oauth2TokenProvider = oauth2TokenProvider;
     }
 
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteAsync(
@@ -143,10 +146,12 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
             await ValidateDestinationUrl(url, ct);
             var method = new HttpMethod(descriptor.Method ?? "GET");
 
-            using var request = new HttpRequestMessage(method, url);
-            ApplyHeadersAndAuth(request, descriptor, context);
-
-            using var response = await SendWithRedirectProtectionAsync(client, request, descriptor, context, ct);
+            using var response = await SendWithAuthAndRetryAsync(
+                client,
+                () => new HttpRequestMessage(method, url),
+                descriptor,
+                context,
+                ct);
             response.EnsureSuccessStatusCode();
 
             var rawBytes = response.Content.Headers.ContentLength ?? 0;
@@ -369,12 +374,14 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
         await ValidateDestinationUrl(url, effectiveCt);
         var method = new HttpMethod(descriptor.Method ?? "GET");
 
-        using var request = new HttpRequestMessage(method, url);
-        ApplyHeadersAndAuth(request, descriptor, context);
-
         _logger.LogDebug("Executing Declarative HTTP {Method} {Url} for {Table}", method, url, context.Metadata.Identifier);
 
-        using var response = await SendWithRedirectProtectionAsync(client, request, descriptor, context, effectiveCt);
+        using var response = await SendWithAuthAndRetryAsync(
+            client,
+            () => new HttpRequestMessage(method, url),
+            descriptor,
+            context,
+            effectiveCt);
         response.EnsureSuccessStatusCode();
 
         await using var stream = await response.Content.ReadAsStreamAsync(effectiveCt);
@@ -401,19 +408,56 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
 
         var url = BuildUrl(descriptor, context.Arguments, ResolveContextTenant(context, descriptor));
         await ValidateDestinationUrl(url, effectiveCt);
-        using var request = new HttpRequestMessage(HttpMethod.Post, url);
-        ApplyHeadersAndAuth(request, descriptor, context);
-
         var jsonBody = JsonSerializer.Serialize(keys);
-        request.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
 
-        using var response = await SendWithRedirectProtectionAsync(client, request, descriptor, context, effectiveCt);
+        using var response = await SendWithAuthAndRetryAsync(
+            client,
+            () => new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json")
+            },
+            descriptor,
+            context,
+            effectiveCt);
         response.EnsureSuccessStatusCode();
 
         await using var stream = await response.Content.ReadAsStreamAsync(effectiveCt);
         using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: effectiveCt);
 
         return ExtractRowsFromJson(jsonDoc.RootElement, descriptor.JsonRootPath);
+    }
+
+    private async Task<HttpResponseMessage> SendWithAuthAndRetryAsync(
+        HttpClient client,
+        Func<HttpRequestMessage> requestFactory,
+        HttpEndpointDescriptor descriptor,
+        DataSourceExecutionContext context,
+        CancellationToken ct)
+    {
+        using var initialRequest = requestFactory();
+        await ApplyHeadersAndAuthAsync(initialRequest, descriptor, context, forceRefresh: false, ct);
+        var response = await SendWithRedirectProtectionAsync(client, initialRequest, descriptor, context, ct);
+
+        if (response.StatusCode == HttpStatusCode.Unauthorized &&
+            descriptor.AuthMode == HttpAuthMode.OAuth2ClientCredentials)
+        {
+            response.Dispose();
+            using var retryRequest = requestFactory();
+            await ApplyHeadersAndAuthAsync(retryRequest, descriptor, context, forceRefresh: true, ct);
+            var retryResponse = await SendWithRedirectProtectionAsync(client, retryRequest, descriptor, context, ct);
+            if (retryResponse.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                retryResponse.Dispose();
+                throw new HttpRequestException(
+                    "Upstream declarative HTTP data source rejected authentication after OAuth2 token refresh (HTTP 401).",
+                    inner: null,
+                    statusCode: HttpStatusCode.Unauthorized);
+            }
+
+            return retryResponse;
+        }
+
+        return response;
     }
 
     private async Task<HttpResponseMessage> SendWithRedirectProtectionAsync(
@@ -465,7 +509,7 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
 
                 var newMethod = response.StatusCode == HttpStatusCode.SeeOther ? HttpMethod.Get : currentRequest.Method;
                 var newRequest = new HttpRequestMessage(newMethod, targetUrl);
-                ApplyHeadersAndAuth(newRequest, descriptor, context);
+                await ApplyHeadersAndAuthAsync(newRequest, descriptor, context, forceRefresh: false, ct);
 
                 currentRequest = newRequest;
                 currentUrl = targetUrl;
@@ -693,10 +737,12 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
     public static bool IsRestrictedIp(IPAddress ip)
         => EgressAddressRules.IsAlwaysForbidden(ip) || EgressAddressRules.IsPrivate(ip);
 
-    private void ApplyHeadersAndAuth(
+    private async Task ApplyHeadersAndAuthAsync(
         HttpRequestMessage request,
         HttpEndpointDescriptor descriptor,
-        DataSourceExecutionContext context)
+        DataSourceExecutionContext context,
+        bool forceRefresh,
+        CancellationToken ct)
     {
         // 1. Forward configured headers from caller (enforcing security denylist)
         if (context.RequestHeaders != null && descriptor.ForwardHeaders.Count > 0)
@@ -781,6 +827,17 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
                     var resolvedToken = ResolveSecretValue(descriptor.ApiKeySecretName);
                     request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", resolvedToken);
                 }
+                break;
+
+            case HttpAuthMode.OAuth2ClientCredentials:
+                if (_oauth2TokenProvider == null)
+                {
+                    throw new InvalidOperationException("OAuth2 token provider is not configured for declarative HTTP data sources.");
+                }
+
+                var tenantForCache = ResolveContextTenant(context, descriptor);
+                var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(descriptor, tenantForCache, forceRefresh, ct);
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
                 break;
 
             case HttpAuthMode.None:

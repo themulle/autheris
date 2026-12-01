@@ -54,6 +54,12 @@ public static class GatewaySqlEngineServiceExtensions
                 sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value.DataSources?.Http?.MaxResponseBytes is > 0 and var cap
                     ? cap
                     : new HttpDataSourceOptions().MaxResponseBytes));
+
+        services.AddHttpClient(HttpOAuth2TokenProvider.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(sp => SecureOutboundHttp.CreatePrimaryHandler(sp, EgressIntegrations.OAuth2TokenEndpoints))
+            .AddHttpMessageHandler(sp => SsrfProtectionHandler.Create(sp, EgressIntegrations.OAuth2TokenEndpoints))
+            .AddHttpMessageHandler(_ => new ResponseSizeLimitingHandler(64 * 1024));
+        services.TryAddSingleton<IHttpOAuth2TokenProvider, HttpOAuth2TokenProvider>();
 #pragma warning restore CA5359
 
         services.AddSingleton<IPluginManager, PluginManager>();

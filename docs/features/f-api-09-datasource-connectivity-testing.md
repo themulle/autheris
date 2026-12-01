@@ -101,6 +101,13 @@ curl -X POST "http://localhost:8080/api/v1/catalog/datasources/finance_db/test" 
 }
 ```
 
+## OAuth2 Declarative HTTP Data Sources
+
+For declarative HTTP data sources configured with `HttpAuthMode.OAuth2ClientCredentials`, `POST /api/v1/catalog/datasources/{id}/test` validates the two phases separately:
+
+1. **Token acquisition (`token_acquisition`):** Forces a fresh OAuth2 client-credentials token request against `OAuth2.TokenUrl` (enforcing HTTPS, no user info, `Gateway:Egress` host allowlist with `OAuth2TokenEndpoints`, SSRF IP checks, no redirects, and datasource secret-namespace rules). If this step fails, the response sets `IsSuccess = false`, `SecretResolutionStatus = "TokenAcquisitionFailed"` (or `"BlockedBySsrfFilter"`), and `ProbeDetails["FailedStep"] = "token_acquisition"` with a scrubbed error message.
+2. **Upstream probe (`upstream_probe`):** Sends the HTTP `HEAD` probe (falling back to `GET` with `Range: bytes=0-0` on `405 Method Not Allowed`, preserving the `Authorization: Bearer` header). On success `ProbeDetails["TokenAcquisition"] = "Success"` and `AuthHeaderApplied = true`; if the upstream rejects or fails the probe, `ProbeDetails["FailedStep"] = "upstream_probe"` is reported with a scrubbed error message and no token or client secret in logs, diagnostics, or audit records.
+
 ## SQL data sources
 
 For SQL data sources the endpoint opens a real connection through the configured connection factory (see [F-AUTH-04](f-auth-04-sqlserver-windows-auth-ntlm-kerberos.md#35-testing-a-sql-server-data-source)). Host and port come from the connection string, `ProbeDetails` contains `Dialect`, `AuthPath`, the effective `LoginName` (never a password) and, on failure, a `Category`. After a login failure the data source is protected by a circuit breaker: further probes are refused with category `LoginBlocked` and the remaining seconds, without contacting the server, so the endpoint cannot drive Active Directory lockout (see [F-AUTH-04 section 3.7](f-auth-04-sqlserver-windows-auth-ntlm-kerberos.md#37-lockout-protection-login-circuit-breaker)). TLS details are not determined and are not fabricated.
