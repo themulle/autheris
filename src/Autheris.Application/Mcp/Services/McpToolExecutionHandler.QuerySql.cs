@@ -49,6 +49,7 @@ public sealed partial class McpToolExecutionHandler
         }
 
         int? requestedSize = null;
+        long? requestedOffset = null;
         var pageGiven = false;
         if (root.TryGetProperty("page", out var pageProp) && pageProp.ValueKind != JsonValueKind.Null)
         {
@@ -68,6 +69,20 @@ public sealed partial class McpToolExecutionHandler
             }
 
             requestedSize = parsedSize;
+
+            if (pageProp.TryGetProperty("offset", out var offsetProp) && offsetProp.ValueKind != JsonValueKind.Null)
+            {
+                long maxOffset = webSqlOptions.Paging?.MaxOffset ?? 10_000;
+                if (offsetProp.ValueKind != JsonValueKind.Number
+                    || !offsetProp.TryGetInt64(out var parsedOffset)
+                    || parsedOffset < 0
+                    || parsedOffset > maxOffset)
+                {
+                    return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, $"Page offset must be between 0 and {maxOffset}.");
+                }
+
+                requestedOffset = parsedOffset;
+            }
         }
 
         string? next = null;
@@ -134,6 +149,24 @@ public sealed partial class McpToolExecutionHandler
             }
         }
 
+        if (requestedOffset is { } offsetValue)
+        {
+            if (viewPlan is null)
+            {
+                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'page.offset' is only supported together with 'view'.");
+            }
+
+            if (next is not null)
+            {
+                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'page.offset' cannot be combined with 'next'.");
+            }
+
+            if (offsetValue > 0 && !viewPlan.HasOrderBy)
+            {
+                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'page.offset' requires 'view.orderBy'.");
+            }
+        }
+
         GovernedSqlQueryRequest WithView(GovernedSqlQueryRequest request) => viewPlan is null ? request : viewPlan.Apply(request);
 
         // The executed page size: never above Mcp:MaxResultRows, the WebSQL maximum or the scope clamp, and never above what was asked.
@@ -180,7 +213,9 @@ public sealed partial class McpToolExecutionHandler
                 RowLimit: boundedRowLimit,
                 Transport: SqlTransports.Mcp,
                 // A token request without page.size lets the executor take size and offset from the verified token, as POST /api/v1/sql does.
-                Page: next is not null && requestedSize is null ? null : new SqlPageWindow(0, executedSize, 1),
+                Page: next is not null && requestedSize is null
+                    ? null
+                    : new SqlPageWindow(requestedOffset ?? 0, executedSize, checked((int)(((requestedOffset ?? 0) / executedSize) + 1))),
                 NextToken: next)
             {
                 OnDatasetFacts = onFacts,

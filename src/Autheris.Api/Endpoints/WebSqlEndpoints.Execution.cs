@@ -308,6 +308,34 @@ public static partial class WebSqlEndpoints
                     await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, $"Page size must be between 1 and {maxAllowedRows}.", ct);
                     return;
                 }
+
+                if (pageReq.Offset is { } requestedOffset)
+                {
+                    if (viewPlan == null)
+                    {
+                        await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, "page.offset is only supported together with view.", ct);
+                        return;
+                    }
+
+                    if (nextTok != null)
+                    {
+                        await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, "page.offset cannot be combined with next.", ct);
+                        return;
+                    }
+
+                    long maxOffset = webSqlOptions.Paging?.MaxOffset ?? 10_000;
+                    if (requestedOffset < 0 || requestedOffset > maxOffset)
+                    {
+                        await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, $"Page offset must be between 0 and {maxOffset}.", ct);
+                        return;
+                    }
+
+                    if (requestedOffset > 0 && !viewPlan.HasOrderBy)
+                    {
+                        await WriteRequestValidationErrorAsync(httpContext, Autheris.Application.Sql.View.WebSqlViewException.ErrorCode, "page.offset requires view.orderBy.", ct);
+                        return;
+                    }
+                }
             }
 
             if (nextTok != null && nextTok.Length > Autheris.Application.Sql.Paging.WebSqlPageTokenCodec.MaxTokenLength)
@@ -320,7 +348,9 @@ public static partial class WebSqlEndpoints
         SqlPageWindow? pageWindow = null;
         if (pageReq?.Size != null)
         {
-            pageWindow = new SqlPageWindow(0, pageReq.Size.Value, 1);
+            long offset = pageReq.Offset ?? 0;
+            int pageNumber = checked((int)((offset / pageReq.Size.Value) + 1));
+            pageWindow = new SqlPageWindow(offset, pageReq.Size.Value, pageNumber);
         }
 
         IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>? indexHints = null;

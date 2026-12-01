@@ -98,10 +98,12 @@ public sealed class WebSqlOpenApiSpecTests
             Enabled = true,
             MaxAllowedRows = 4242,
             MaxListParameterValues = 77,
-            Paging = new WebSqlPagingOptions { TokenLifetimeMinutes = 8 }
+            Paging = new WebSqlPagingOptions { TokenLifetimeMinutes = 8, MaxOffset = 25000 }
         }));
 
         Schema(spec, "WebSqlPageRequest")["properties"]!["size"]!["maximum"]!.GetValue<int>().ShouldBe(4242);
+        Schema(spec, "WebSqlPageRequest")["properties"]!["offset"]!["maximum"]!.GetValue<long>().ShouldBe(25000);
+        Schema(spec, "WebSqlViewCondition")["properties"]!["caseInsensitive"]!["type"]!.GetValue<string>().ShouldBe("boolean");
         Schema(spec, "WebSqlRequest")["properties"]!["parameters"]!["additionalProperties"]!["oneOf"]!.AsArray()
             .First(n => n!["type"]!.GetValue<string>() == "array")!["maxItems"]!.GetValue<int>().ShouldBe(77);
         Schema(spec, "WebSqlNext")["description"]!.GetValue<string>().ShouldContain("8 minutes");

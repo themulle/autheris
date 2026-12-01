@@ -46,6 +46,13 @@ public sealed record TreeComparison(string Column, TreeFilterOperator Operator, 
     /// value keep their IS NULL / IS NOT NULL meaning for the other callers.
     /// </summary>
     public bool BindNullOperand { get; init; }
+
+    /// <summary>
+    /// When true on a text pattern operator (<see cref="TreeFilterOperator.Contains"/>, <see cref="TreeFilterOperator.StartsWith"/>,
+    /// <see cref="TreeFilterOperator.EndsWith"/>), renders <c>LOWER(col) LIKE @p ESCAPE ...</c> with the escaped pattern lowercased so
+    /// matching is case-insensitive regardless of the target database collation.
+    /// </summary>
+    public bool CaseInsensitive { get; init; }
 }
 
 public sealed record TreeOrder(string Column, bool Descending = false);

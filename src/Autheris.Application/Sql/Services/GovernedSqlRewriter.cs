@@ -209,7 +209,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         SqlPageWindow? page = null,
         bool readOnlyRequired = false,
         string? transport = null,
-        TrinoSqlEngine.KeysetSeek? keysetSeek = null)
+        TrinoSqlEngine.KeysetSeek? keysetSeek = null,
+        bool hasNextToken = false)
     {
         if (string.IsNullOrWhiteSpace(rawSql))
         {
@@ -814,7 +815,9 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             {
                 if (page.Offset > 0 || keysetSeek != null)
                 {
-                    throw new SqlPagingTokenInvalidException();
+                    throw keysetSeek != null || hasNextToken
+                        ? new SqlPagingTokenInvalidException()
+                        : new SqlPagingUnsupportedException();
                 }
             }
             else if (keysetSeek != null)
@@ -826,6 +829,13 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
             else
             {
+                if (page.Offset < 0 || page.Offset > maxOffset)
+                {
+                    throw hasNextToken
+                        ? new SqlPagingTokenInvalidException()
+                        : new SqlPagingUnsupportedException();
+                }
+
                 bindPageOffset = true;
                 pageOffsetVal = page.Offset;
                 enforcedMaxRows = page.Size + 1;

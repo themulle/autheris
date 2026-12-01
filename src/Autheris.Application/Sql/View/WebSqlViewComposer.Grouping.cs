@@ -127,7 +127,7 @@ public static partial class WebSqlViewComposer
             groupedCountSql = $"SELECT COUNT(*) AS {TotalCountColumn} FROM (\n{innerGroups}\n) AS {GroupCountAlias}";
         }
 
-        return new WebSqlViewPlan(groupedSelect.ToString(), groupedCountSql, parameters);
+        return new WebSqlViewPlan(groupedSelect.ToString(), groupedCountSql, parameters, groupedOrderBy.Length > 0);
     }
 
     private static List<string> ParseGroupBy(JsonElement element)
