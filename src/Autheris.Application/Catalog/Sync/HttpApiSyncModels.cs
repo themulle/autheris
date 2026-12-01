@@ -1,0 +1,121 @@
+namespace Autheris.Application.Catalog.Sync;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Autheris.Domain.Common;
+using Autheris.Domain.Model;
+
+/// <summary>Authenticated caller context for HTTP/REST API Git sync operations.</summary>
+public sealed record HttpApiSyncCaller(
+    Sid Sid,
+    TenantId Tenant,
+    bool IsClusterAdmin = false,
+    bool ViaSyncPath = false);
+
+/// <summary>One repository file submitted to HTTP/REST API Git sync.</summary>
+public sealed record HttpApiSyncFile(
+    string Path,
+    string Content,
+    bool IsSymlink = false);
+
+/// <summary>Request payload for <see cref="HttpApiSyncService.PlanAsync"/> and <see cref="HttpApiSyncService.ApplyAsync"/>.</summary>
+public sealed record HttpApiSyncRequest(
+    HttpApiSyncCaller Caller,
+    string Commit,
+    IReadOnlyList<HttpApiSyncFile> Files);
+
+/// <summary>Planned or applied reconciliation action for one HTTP/REST API endpoint table.</summary>
+public enum HttpApiSyncAction
+{
+    Create = 0,
+    Update = 1,
+    Unchanged = 2,
+    Deactivate = 3,
+    Drift = 4
+}
+
+/// <summary>One diff entry returned by HTTP/REST API Git sync.</summary>
+public sealed record HttpApiSyncItem(
+    string Domain,
+    string Schema,
+    string Name,
+    string SourceName,
+    HttpApiSyncAction Action,
+    string? Reason = null);
+
+/// <summary>Outcome of a HTTP/REST API Git sync plan or apply run.</summary>
+public sealed record HttpApiSyncResult(
+    string Commit,
+    bool Applied,
+    IReadOnlyList<HttpApiSyncItem> Items,
+    IReadOnlyList<string> Warnings)
+{
+    public int Count(HttpApiSyncAction action) => Items.Count(i => i.Action == action);
+}
+
+/// <summary>Closed rejection reason codes for HTTP/REST API Git sync (never echo secret values).</summary>
+public static class HttpApiSyncReasons
+{
+    public const string NotAllowed = "NOT_ALLOWED";
+    public const string CommitInvalid = "COMMIT_INVALID";
+    public const string TooManyFiles = "TOO_MANY_FILES";
+    public const string PathInvalid = "PATH_INVALID";
+    public const string Symlink = "SYMLINK";
+    public const string FileType = "FILE_TYPE";
+    public const string FileTooLarge = "FILE_TOO_LARGE";
+    public const string TotalTooLarge = "TOTAL_TOO_LARGE";
+    public const string YamlInvalid = "YAML_INVALID";
+    public const string YamlUnsafe = "YAML_UNSAFE";
+    public const string UnpairedFile = "UNPAIRED_FILE";
+    public const string DuplicateFile = "DUPLICATE_FILE";
+    public const string UnknownKey = "UNKNOWN_KEY";
+    public const string FieldInvalid = "FIELD_INVALID";
+    public const string PlaintextSecretForbidden = "PLAINTEXT_SECRET_FORBIDDEN";
+    public const string SecretRefRequired = "SECRET_REF_REQUIRED";
+    public const string SecretRefInvalid = "SECRET_REF_INVALID";
+    public const string BaseUrlInvalid = "BASE_URL_INVALID";
+    public const string EgressPolicyViolation = "EGRESS_POLICY_VIOLATION";
+    public const string OAuth2Invalid = "OAUTH2_INVALID";
+    public const string OpenApiInvalid = "OPENAPI_INVALID";
+    public const string DomainNotAllowed = "DOMAIN_NOT_ALLOWED";
+    public const string DuplicateEndpoint = "DUPLICATE_ENDPOINT";
+    public const string TooManyTables = "TOO_MANY_TABLES";
+    public const string TooManyDeactivations = "TOO_MANY_DEACTIVATIONS";
+}
+
+/// <summary>Thrown when a HTTP/REST API Git sync commit is rejected before any mutation.</summary>
+public sealed class HttpApiSyncRejectedException : Exception
+{
+    public HttpApiSyncRejectedException(string reason, int? fileIndex = null, string? detail = null)
+        : base(string.IsNullOrWhiteSpace(detail) ? reason : $"{reason}: {detail}")
+    {
+        Reason = reason;
+        FileIndex = fileIndex;
+        Detail = detail;
+    }
+
+    public string Reason { get; }
+    public int? FileIndex { get; }
+    public string? Detail { get; }
+}
+
+/// <summary>Parsed authentication settings for a declarative HTTP/REST API definition (secretRef-only).</summary>
+internal sealed record ParsedHttpApiAuth(
+    HttpAuthMode AuthMode,
+    string? ApiKeyHeaderName,
+    string? SecretRef,
+    HttpOAuth2Config? OAuth2);
+
+/// <summary>Parsed metadata and OpenAPI JSON for one paired API artifact.</summary>
+internal sealed record ParsedHttpApiEntry(
+    int MetadataFileIndex,
+    int OpenApiFileIndex,
+    string SourceName,
+    string? Domain,
+    string? Schema,
+    string BaseUrl,
+    ParsedHttpApiAuth Auth,
+    IReadOnlyList<string> Tags,
+    HttpPaginationConfig? DefaultPagination,
+    string OpenApiJson);

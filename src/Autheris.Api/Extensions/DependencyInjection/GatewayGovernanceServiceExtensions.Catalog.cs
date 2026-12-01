@@ -64,6 +64,7 @@ public static partial class GatewayGovernanceServiceExtensions
     {
         // Outbound SSRF protection (HIGH-03) & OpenAPI ingestion (P1).
         services.AddSingleton<IOpenApiIngestionService, OpenApiIngestionService>();
+        services.AddSingleton<Autheris.Application.Catalog.Sync.HttpApiSyncService>();
         services.AddAutherisCatalog();
 
         // Strategic Enterprise Moats (P10, P11, P12)
