@@ -299,4 +299,22 @@ public sealed class McpQueryGuideSqlTests
         sqlOnlyDesc.ShouldContain("SQL (WebSQL)");
         sqlOnlyDesc.ShouldNotContain("GraphQL", Case.Insensitive);
     }
+
+    [Fact]
+    public void Issue1375_SqlSection_DocumentsGovernedProcedureCallOnlyWhenProceduresEnabled()
+    {
+        var disabled = Build(Enabled(), new GatewayOptions
+        {
+            SqlEndpoints = new SqlEndpointsOptions { Procedures = new ProcedureEndpointsOptions { Enabled = false } }
+        });
+        disabled.ShouldNotContain("CALL <procedure_name>");
+
+        var enabled = Build(Enabled(), new GatewayOptions
+        {
+            SqlEndpoints = new SqlEndpointsOptions { Procedures = new ProcedureEndpointsOptions { Enabled = true } }
+        });
+        enabled.ShouldContain("CALL <procedure_name>(@p1, ...)");
+        enabled.ShouldContain("param => @p1");
+        enabled.ShouldContain("CALL <procedure_name>()");
+    }
 }

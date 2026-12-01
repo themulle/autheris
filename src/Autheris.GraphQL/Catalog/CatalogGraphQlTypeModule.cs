@@ -139,6 +139,8 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
     private readonly IEpochValidationService? _epochService;
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Catalog.ICatalogSnapshotProvider? _snapshotProvider;
+    private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry;
+    private volatile string _builtProceduresFingerprint = string.Empty;
 
     /// <summary>Logical source -> was it visible over GraphQL when the schema was built (issue #447).</summary>
     private System.Collections.Concurrent.ConcurrentDictionary<string, bool> _transportSeen = new(StringComparer.OrdinalIgnoreCase);
@@ -158,9 +160,11 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         TimeProvider? timeProvider = null,
         IEventBus? eventBus = null,
         Autheris.Application.Catalog.ICatalogSnapshotProvider? snapshotProvider = null,
-        string defaultBucketTimeZone = AggregationOptions.UtcTimeZoneId)
+        string defaultBucketTimeZone = AggregationOptions.UtcTimeZoneId,
+        Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null)
     {
         _defaultBucketTimeZone = defaultBucketTimeZone;
+        _procedureRegistry = procedureRegistry;
         _transportResolver = transportResolver;
         _epochService = epochService;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -410,16 +414,23 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         Volatile.Write(ref _lastBuildRecipeRebuildCount, rebuiltRecipes);
         Interlocked.Add(ref _totalRecipeRebuildCount, rebuiltRecipes);
 
-        if (schemaModel.Tables.Count > 0)
+        var activeProcedures = Autheris.Application.Procedures.Services.ProcedureCatalog.ListActiveReadOnly(_procedureRegistry);
+        _builtProceduresFingerprint = ProcedureGraphQlTypes.ComputeFingerprint(activeProcedures);
+        var procedureDescriptors = ProcedureGraphQlTypes.BuildDescriptors(activeProcedures, logger: _logger);
+        ProcedureGraphQlTypes.RegisterTypes(types, procedureDescriptors);
+
+        if (schemaModel.Tables.Count > 0 || procedureDescriptors.Count > 0)
         {
             types.Add(new ObjectTypeExtension(d =>
             {
                 d.Name("Query");
 
-                if (_metricsEnabled)
+                if (_metricsEnabled && schemaModel.Tables.Count > 0)
                 {
                     MetricGraphQlTypes.AddQueryField(d);
                 }
+
+                ProcedureGraphQlTypes.AddQueryFields(d, procedureDescriptors);
 
                 // I417-SC-A07: the offset text comes only from the numeric MaxAllowedOffset option.
                 var offsetText = BuildOffsetDescription(_graphQlOptions.MaxAllowedOffset);

@@ -113,6 +113,9 @@ public sealed partial class CatalogGraphQlTypeModule
             var builtStruct = Volatile.Read(ref _builtStructureVersion);
             var builtContent = Volatile.Read(ref _builtContentVersion);
             var transportChanged = TransportVisibilityChanged();
+            var currentProceduresFingerprint = ProcedureGraphQlTypes.ComputeFingerprint(
+                Autheris.Application.Procedures.Services.ProcedureCatalog.ListActiveReadOnly(_procedureRegistry));
+            var proceduresChanged = !string.Equals(currentProceduresFingerprint, _builtProceduresFingerprint, StringComparison.Ordinal);
             if (transportChanged)
             {
                 _tableFingerprintCache.Clear();
@@ -131,6 +134,7 @@ public sealed partial class CatalogGraphQlTypeModule
                         ? await _metadataRepo.GetCatalogVersionAsync(ct).ConfigureAwait(false)
                         : await _versionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
                     if (!transportChanged &&
+                        !proceduresChanged &&
                         builtStruct >= 0 &&
                         currentVer.Value.StructureVersion == builtStruct &&
                         currentVer.Value.ContentVersion == builtContent &&
@@ -175,7 +179,7 @@ public sealed partial class CatalogGraphQlTypeModule
             }
 
             var built = _built;
-            if (!transportChanged && string.Equals(current, built.Fingerprint, StringComparison.Ordinal))
+            if (!transportChanged && !proceduresChanged && string.Equals(current, built.Fingerprint, StringComparison.Ordinal))
             {
                 if (currentVer.HasValue)
                 {

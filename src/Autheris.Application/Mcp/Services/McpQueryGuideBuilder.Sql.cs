@@ -26,7 +26,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
 
         AppendSqlEntryPoints(sb, switches);
-        AppendSqlDialect(sb, webSql);
+        AppendSqlDialect(sb, webSql, switches?.ProceduresEnabled == true);
         AppendSqlParameters(sb, webSql);
         AppendSqlPaging(sb, webSql);
         AppendSqlView(sb, Tool(switches, McpDatasetTools.QuerySql));
@@ -54,7 +54,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
     }
 
-    private static void AppendSqlDialect(StringBuilder sb, WebSqlOptions webSql)
+    private static void AppendSqlDialect(StringBuilder sb, WebSqlOptions webSql, bool proceduresEnabled)
     {
         sb.AppendLine("### Dialect & Names");
         sb.Append("- Trino grammar, one statement per request. Only `SELECT` is accepted.");
@@ -64,6 +64,10 @@ public static partial class McpQueryGuideBuilder
         }
 
         sb.AppendLine();
+        if (proceduresEnabled)
+        {
+            sb.AppendLine("- **Governed stored procedures (`CALL`):** invoke declared procedures with `CALL <procedure_name>(@p1, ...)`, named arguments `CALL <procedure_name>(param => @p1, ...)`, or `CALL <procedure_name>()`. Every argument must be a bound `@name` parameter (inline literals and raw `EXEC` are refused); execution delegates to the governed procedure pipeline with full consent, masking, row-scope and audit enforcement.");
+        }
         sb.AppendLine("- Use `LIMIT n`, not `TOP n`, and write `OFFSET n` before `LIMIT m` or `FETCH` (for example `OFFSET 10 LIMIT 50` or `OFFSET 10 ROWS FETCH NEXT 50 ROWS ONLY`; `LIMIT m OFFSET n` fails with 400 `SQL_SYNTAX_ERROR`). Name tables `<dataSource>.<schema>.<table>`, or `<schema>.<table>` in the request's `dataSource` (or the gateway's default data source). Physical database- or server-qualified names are refused (`INVALID_IDENTIFIER_QUALIFICATION`).");
         sb.AppendLine("- **Latest row per key:** use `LEFT JOIN LATERAL (SELECT ... FROM <table2> WHERE <table2>.<key> = <table1>.<key> ORDER BY <ts> DESC LIMIT 1) AS latest ON true` (or `CROSS JOIN LATERAL` to drop keys with no match). On SQL Server sources this compiles to `OUTER APPLY` / `CROSS APPLY` with `TOP (n)`; `ON` on `LEFT`/`INNER JOIN LATERAL` must be `ON true`.");
         sb.AppendLine();
