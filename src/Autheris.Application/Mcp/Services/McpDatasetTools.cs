@@ -318,11 +318,8 @@ public static class McpDatasetTools
                 "dataSource": { "type": "string", "description": "Optional data source name, as in POST /api/v1/sql; default is the gateway's default source." },
                 "page": {
                   "type": ["object", "null"],
-                  "description": "Optional page window, as in POST /api/v1/sql. 'size' above Mcp:MaxResultRows is reduced. 'offset' is supported together with 'view' up to WebSql:Paging:MaxOffset (requires 'view.orderBy' when > 0; cannot be combined with 'next').",
-                  "properties": {
-                    "size": { "type": "integer", "minimum": 1, "description": "Rows per page." },
-                    "offset": { "type": "integer", "minimum": 0, "description": "Optional starting row offset for 'view' requests (0 to WebSql:Paging:MaxOffset)." }
-                  },
+                  "description": "Optional page window, as in POST /api/v1/sql. 'size' above Mcp:MaxResultRows is reduced.",
+                  "properties": { "size": { "type": "integer", "minimum": 1, "description": "Rows per page." } },
                   "additionalProperties": false
                 },
                 "next": { "type": "string", "description": "Optional signed continuation token from the 'next' of a previous query_sql result. Paging is offset based up to the offset limit; a statement ordered by exactly the table's declared primary key then continues by key and can be read to the end; other ordered statements stop at the offset limit (`pagingUnavailable: offset_limit`)." },
