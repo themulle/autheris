@@ -56,13 +56,12 @@ public sealed partial class DataProductService(
     IAccessPolicySettingsProvider? policyProvider = null,
     IGovernanceCacheInvalidator? cacheInvalidator = null,
     IGovernanceWriteInvalidator? writeInvalidator = null,
-    IConsentRepository? consents = null,
-    ITableMetadataRepository? tables = null)
+    OwnerGrantSynchronizer? ownerGrants = null)
 {
     private readonly IProductCatalogStore? _catalogStore = catalogStore;
     private readonly ViewDowngradeGuard? _downgradeGuard = downgradeGuard;
     private readonly IAccessPolicySettingsProvider? _policyProvider = policyProvider;
-    private readonly OwnerGrantSynchronizer? _ownerGrants = consents is null ? null : new OwnerGrantSynchronizer(consents, tables, timeProvider: timeProvider);
+    private readonly OwnerGrantSynchronizer? _ownerGrants = ownerGrants;
     private readonly IGovernanceWriteInvalidator _writeInvalidator = writeInvalidator ?? new GovernanceWriteInvalidator(
         cacheInvalidators: cacheInvalidator is null ? null : () => [cacheInvalidator],
         timeProvider: timeProvider);

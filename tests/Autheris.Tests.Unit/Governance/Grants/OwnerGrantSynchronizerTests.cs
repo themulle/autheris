@@ -445,8 +445,7 @@ public sealed class OwnerGrantSynchronizerTests
             audit,
             timeProvider: time,
             catalogStore: catalogStore,
-            consents: consents,
-            tables: tables);
+            ownerGrants: new OwnerGrantSynchronizer(consents, tables, timeProvider: time));
         var pdp = new AccessDecisionPoint(
             Options.Create(new GatewayOptions()),
             resolutionService: new ConsentResolutionService(),

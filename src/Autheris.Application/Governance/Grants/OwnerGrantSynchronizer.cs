@@ -26,7 +26,7 @@ public sealed class OwnerGrantSynchronizer(
     public const string DomainDeletedReason = "DOMAIN_DELETED";
     public const string ProductRetiredReason = "PRODUCT_RETIRED";
 
-    /// <summary>Open-ended UTC upper bound compatible with PostgreSQL, SQL Server, and SQLite.</summary>
+    /// <summary>Open-ended UTC upper bound compatible with PostgreSQL and SQL Server.</summary>
     public static readonly DateTimeOffset OwnerGrantValidTo = new(9999, 12, 31, 23, 59, 59, TimeSpan.Zero);
 
     private readonly IConsentRepository _consents = consents ?? throw new ArgumentNullException(nameof(consents));

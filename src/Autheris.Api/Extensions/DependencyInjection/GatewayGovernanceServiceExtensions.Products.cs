@@ -58,8 +58,12 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetService<Autheris.Application.Governance.Policy.IAccessPolicySettingsProvider>(),
             null,
             sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>(),
-            sp.GetService<IConsentRepository>(),
-            sp.GetService<ITableMetadataRepository>()));
+            sp.GetService<IConsentRepository>() is { } consentRepo
+                ? new Autheris.Application.Governance.Grants.OwnerGrantSynchronizer(
+                    consentRepo,
+                    sp.GetService<ITableMetadataRepository>(),
+                    timeProvider: sp.GetService<TimeProvider>())
+                : null));
         services.AddSingleton(sp => new ProductSyncService(
             sp.GetRequiredService<DataProductService>(),
             sp.GetRequiredService<IDataProductRepository>(),
