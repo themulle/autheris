@@ -134,7 +134,35 @@ public sealed record DiscoveryObject(
 
     /// <summary>Declared output columns of a procedure catalog object; null for non-procedures.</summary>
     public IReadOnlyList<DiscoveryProcedureOutput>? Outputs { get; init; }
+
+    /// <summary>Semantic layer backend, row-rule enforcement, metrics, and dimensions for semantic objects and metric views.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DiscoverySemanticInfo? Semantic { get; init; }
 }
+
+/// <summary>
+/// Semantic layer metadata surfaced in discovery and MCP <c>describe_dataset</c>: backend kind, row-rule enforcement,
+/// metrics, and dimensions (with description, unit, and allowed time granularities).
+/// </summary>
+public sealed record DiscoverySemanticInfo(
+    string Backend,
+    string Enforcement,
+    IReadOnlyList<DiscoverySemanticMetric> Metrics,
+    IReadOnlyList<DiscoverySemanticDimension> Dimensions);
+
+public sealed record DiscoverySemanticMetric(
+    string Name,
+    string Type,
+    string? Description,
+    string? Unit,
+    IReadOnlyList<string>? AllowedTimeGranularities = null);
+
+public sealed record DiscoverySemanticDimension(
+    string Name,
+    string Type,
+    string? Description,
+    string? TimeGranularity = null,
+    IReadOnlyList<string>? AllowedTimeGranularities = null);
 
 /// <summary>
 /// Issues #805/#807: the declared primary key (key order with directions), the declared indexes and the required filter columns of a

@@ -68,6 +68,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly Autheris.Application.Governance.Policy.IAccessPolicySettingsProvider? _accessPolicySettings;
     private readonly CatalogAccessViewCache? _accessViewCache;
     private readonly ICatalogVisibilityEvaluator _visibilityEvaluator;
+    private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog;
 
     // Issue #1044: set for the rest of this (scoped) service once the page guard found a stale cached view.
     private bool _viewCacheBypassed;
@@ -113,9 +114,11 @@ public sealed partial class DiscoveryService : IDiscoveryService
         CatalogAccessViewCache? accessViewCache = null,
         Autheris.Application.Policy.Protection.IUnmaskGrantResolver? unmaskResolver = null,
         ICatalogVisibilityEvaluator? visibilityEvaluator = null,
-        Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null)
+        Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
+        Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null)
     {
         _procedureRegistry = procedureRegistry;
+        _semanticCatalog = semanticCatalog;
         _containerVisibility = containerVisibility;
         _accessViewCache = accessViewCache;
         _unmaskResolver = unmaskResolver;

@@ -7,9 +7,11 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
+using Autheris.Application.Analytics.Semantic;
 using Autheris.Application.DataSources;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Policy.Lint;
+using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Tree;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy;
@@ -48,6 +50,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly IAuditWriter? _auditWriter;
     private readonly SemanticTenancy _tenancy;
     private readonly IPolicyExpressionParser _policyParser;
+    private readonly IReadOnlyList<ISemanticQueryBackend> _backends;
 
     [ActivatorUtilitiesConstructor]
     public SemanticMetricQueryService(
@@ -60,7 +63,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IAuditWriter? auditWriter = null,
         IOptions<GatewayOptions>? gatewayOptions = null,
         IPolicyExpressionParser? policyParser = null,
-        ILogger<SemanticMetricQueryService>? logger = null)
+        ILogger<SemanticMetricQueryService>? logger = null,
+        IEnumerable<ISemanticQueryBackend>? backends = null,
+        IGovernedSqlExecutionService? sqlExecutionService = null,
+        IOptions<AnalyticsOptions>? analyticsOptions = null)
     {
         ArgumentNullException.ThrowIfNull(auditLogRepository);
         _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
@@ -72,6 +78,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _logger = logger;
         _auditWriter = auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance);
+        _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions);
     }
 
     public SemanticMetricQueryService(
@@ -83,7 +90,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IAuditWriter? auditWriter = null,
         IOptions<GatewayOptions>? gatewayOptions = null,
         IPolicyExpressionParser? policyParser = null,
-        ILogger<SemanticMetricQueryService>? logger = null)
+        ILogger<SemanticMetricQueryService>? logger = null,
+        IEnumerable<ISemanticQueryBackend>? backends = null,
+        IGovernedSqlExecutionService? sqlExecutionService = null,
+        IOptions<AnalyticsOptions>? analyticsOptions = null)
     {
         _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
         _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
@@ -94,6 +104,27 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _logger = logger;
         _auditWriter = auditWriter ?? (metadataRepository is IAuditLogRepository repoAudit ? new AuditWriter(repoAudit, NullLogger<AuditWriter>.Instance) : null);
+        _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions);
+    }
+
+    private static IReadOnlyList<ISemanticQueryBackend> BuildBackends(
+        IEnumerable<ISemanticQueryBackend>? registered,
+        IGovernedAggregationService aggregationService,
+        IGovernedSqlExecutionService? sqlExecutionService,
+        IOptions<AnalyticsOptions>? analyticsOptions)
+    {
+        var list = registered?.ToList() ?? [];
+        if (!list.Any(b => b is DatabricksMetricViewSemanticBackend) && sqlExecutionService is not null)
+        {
+            list.Add(new DatabricksMetricViewSemanticBackend(sqlExecutionService));
+        }
+
+        if (!list.Any(b => b is SqlEngineSemanticBackend))
+        {
+            list.Add(new SqlEngineSemanticBackend(aggregationService, sqlExecutionService, list, analyticsOptions));
+        }
+
+        return list.OrderByDescending(b => b.Priority).ToList();
     }
 
     public async Task<MetricQueryResult> QueryMetricsAsync(
@@ -139,10 +170,14 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         var catalogVersion = await _catalogService.GetManifestVersionAsync(catalogTenant!.Value, ct).ConfigureAwait(false);
         var allModels = await _catalogService.ListSemanticModelsAsync(catalogTenant.Value, ct).ConfigureAwait(false);
-        DbtSemanticModel? targetModel = null;
-        var requiredMeasures = new Dictionary<string, DbtMeasure>(StringComparer.OrdinalIgnoreCase);
-        int? metricOrMeasureMinGroupSize = null;
+        var allCatalogMetricsList = await _catalogService.ListMetricsAsync(null, catalogTenant.Value, ct).ConfigureAwait(false);
+        var catalogMetrics = allCatalogMetricsList.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in resolvedMetrics)
+        {
+            catalogMetrics[k] = v;
+        }
 
+        int? metricOrMeasureMinGroupSize = null;
         foreach (var metric in resolvedMetrics.Values)
         {
             ValidateTimeGranularity(metric, request.TimeGranularity);
@@ -154,146 +189,132 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                     ? Math.Max(metricOrMeasureMinGroupSize.Value, metric.MinGroupSize.Value)
                     : metric.MinGroupSize.Value;
             }
+        }
 
-            var (model, measures) = ResolveModelAndMeasures(metric, allModels);
-            if (targetModel == null)
-            {
-                targetModel = model;
-            }
-            else if (!string.Equals(targetModel.Name, model.Name, StringComparison.OrdinalIgnoreCase) &&
-                     !string.Equals(targetModel.NodeRelation, model.NodeRelation, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ArgumentException(
-                    $"Metrics '{string.Join(", ", resolvedMetrics.Keys)}' span incompatible semantic models ('{targetModel.Name}' and '{model.Name}').",
-                    nameof(request));
-            }
+        var filterColumns = request.Where?.ReferencedColumns;
+        var joinPlan = SemanticEntityJoinPlanner.BuildPlan(
+            resolvedMetrics.Values.ToList(),
+            allModels,
+            catalogMetrics,
+            request.GroupBy,
+            filterColumns);
 
-            foreach (var m in measures)
+        foreach (var rm in joinPlan.RequiredMeasures.Values)
+        {
+            if (rm.Measure.MinGroupSize.HasValue)
             {
-                requiredMeasures[m.Name] = m;
-                if (m.MinGroupSize.HasValue)
-                {
-                    metricOrMeasureMinGroupSize = metricOrMeasureMinGroupSize.HasValue
-                        ? Math.Max(metricOrMeasureMinGroupSize.Value, m.MinGroupSize.Value)
-                        : m.MinGroupSize.Value;
-                }
+                metricOrMeasureMinGroupSize = metricOrMeasureMinGroupSize.HasValue
+                    ? Math.Max(metricOrMeasureMinGroupSize.Value, rm.Measure.MinGroupSize.Value)
+                    : rm.Measure.MinGroupSize.Value;
             }
         }
 
-        if (targetModel == null)
+        var targetModel = joinPlan.AnchorModel;
+        var resolvedTables = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
+        foreach (var model in joinPlan.InvolvedModels)
         {
-            throw new InvalidOperationException("No semantic model could be resolved for the requested metrics.");
+            try
+            {
+                resolvedTables[model.Name] = await ResolveTableMetadataAsync(model, ct).ConfigureAwait(false);
+            }
+            catch (TableNotFoundException notFound)
+            {
+                // A missing backing table and a denied one are one indistinguishable error for the caller; the true reason stays in the audit.
+                await RecordMetricAuditAsync(
+                    tenantId,
+                    userSid,
+                    notFound.Table,
+                    allowed: false,
+                    resolvedMetrics.Keys.ToList(),
+                    catalogVersion,
+                    new Dictionary<string, object?>
+                    {
+                        ["is_allowed"] = false,
+                        ["metrics"] = resolvedMetrics.Keys.ToArray(),
+                        ["reasons"] = new[] { "Backing table not found." }
+                    },
+                    ct).ConfigureAwait(false);
+
+                throw new GatewayForbiddenException(DeniedMessage);
+            }
         }
 
-        TableMetadata tableMetadata;
-        try
-        {
-            tableMetadata = await ResolveTableMetadataAsync(targetModel, ct).ConfigureAwait(false);
-        }
-        catch (TableNotFoundException notFound)
-        {
-            //  (W0-4): a missing backing table and a denied one are one indistinguishable error for the caller; the true reason stays in the audit.
-            await RecordMetricAuditAsync(
-                tenantId,
-                userSid,
-                notFound.Table,
-                allowed: false,
-                resolvedMetrics.Keys.ToList(),
-                catalogVersion,
-                new Dictionary<string, object?>
-                {
-                    ["is_allowed"] = false,
-                    ["metrics"] = resolvedMetrics.Keys.ToArray(),
-                    ["reasons"] = new[] { "Backing table not found." }
-                },
-                ct).ConfigureAwait(false);
-
-            throw new GatewayForbiddenException(DeniedMessage);
-        }
-
+        var tableMetadata = resolvedTables[targetModel.Name];
         var tableId = tableMetadata.Identifier;
 
-        // Evaluate table consent OR metric-scoped consent (metric:<metricName>)
-        var (decision, hasMetricConsent) = await ResolveMetricAndTableDecisionAsync(
-            principal,
-            userSid,
-            tenantId,
-            tableMetadata,
-            resolvedMetrics.Values.ToList(),
-            ct).ConfigureAwait(false);
-
-        if (!decision.IsAllowed)
+        // Evaluate table consent OR metric/semantic-object consent for every involved model.
+        var tableDecisions = new Dictionary<string, TableAccessDecision>(StringComparer.OrdinalIgnoreCase);
+        bool anyMetricConsent = false;
+        foreach (var model in joinPlan.InvolvedModels)
         {
-            await RecordMetricAuditAsync(
-                tenantId,
+            var meta = resolvedTables[model.Name];
+            var (modelDecision, modelMetricConsent) = await ResolveMetricAndTableDecisionAsync(
+                principal,
                 userSid,
-                tableId,
-                allowed: false,
-                resolvedMetrics.Keys.ToList(),
-                catalogVersion,
-                new Dictionary<string, object?>
-                {
-                    ["is_allowed"] = false,
-                    ["metrics"] = resolvedMetrics.Keys.ToArray(),
-                    ["reasons"] = decision.DeniedReasons
-                },
-                ct).ConfigureAwait(false);
+                tenantId,
+                meta,
+                resolvedMetrics.Values.ToList(),
+                ct,
+                semanticModelName: model.Name).ConfigureAwait(false);
 
-            //  (W0-4): fixed message without metric names, table name or denial reasons (those are in the audit entry above).
-            throw new GatewayForbiddenException(DeniedMessage);
-        }
-
-        // Build aggregate selections from the resolved measures
-        var aggregateSelections = new List<AggregateSelection>();
-        foreach (var measure in requiredMeasures.Values)
-        {
-            var aggFunc = ParseAggregateFunction(measure.Aggregation);
-            string? targetColumn = ResolveMeasureColumn(measure, aggFunc, tableMetadata);
-            aggregateSelections.Add(new AggregateSelection(aggFunc, targetColumn, measure.Name));
-        }
-
-        // Also add direct alias selections for single-measure simple/cumulative metrics
-        foreach (var metric in resolvedMetrics.Values)
-        {
-            if (IsSimpleOrCumulative(metric.Type) && metric.Measures.Count == 1)
+            if (!modelDecision.IsAllowed)
             {
-                var mName = metric.Measures[0];
-                if (requiredMeasures.TryGetValue(mName, out var measure) &&
-                    !aggregateSelections.Any(a => string.Equals(a.EffectiveAlias, metric.Name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    var aggFunc = ParseAggregateFunction(measure.Aggregation);
-                    string? targetColumn = ResolveMeasureColumn(measure, aggFunc, tableMetadata);
-                    aggregateSelections.Add(new AggregateSelection(aggFunc, targetColumn, metric.Name));
-                }
+                await RecordMetricAuditAsync(
+                    tenantId,
+                    userSid,
+                    meta.Identifier,
+                    allowed: false,
+                    resolvedMetrics.Keys.ToList(),
+                    catalogVersion,
+                    new Dictionary<string, object?>
+                    {
+                        ["is_allowed"] = false,
+                        ["metrics"] = resolvedMetrics.Keys.ToArray(),
+                        ["reasons"] = modelDecision.DeniedReasons
+                    },
+                    ct).ConfigureAwait(false);
+
+                // Fixed message without metric names, table name or denial reasons (those are in the audit entry above).
+                throw new GatewayForbiddenException(DeniedMessage);
             }
+
+            tableDecisions[model.Name] = modelDecision;
+            anyMetricConsent |= modelMetricConsent;
         }
 
-        // 16 (d): the stored filter template is parsed again here against the current base table, so a manifest stored before a
-        // schema change (a column removed, a function disallowed) fails closed at query time instead of reaching the compile path.
-        EnsureStoredTemplatesStillParse(resolvedMetrics.Values, tableMetadata);
+        // Re-validate stored filter templates against the current base table so schema drift fails closed.
+        EnsureStoredTemplatesStillParse(joinPlan.AllDependencyMetrics.Values, tableMetadata);
 
-        // A-8: the typed filter is built after the base table is known (kinds come from the resolved columns); it is a TableFilterClause
-        // like the legacy text filter, so both compose through one path.
         var requestWhere = request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata) : request.Where;
-        var combinedWhere = CombineMetricFiltersWithWhere(resolvedMetrics.Values, requestWhere, tableMetadata);
+        var combinedWhere = CombineMetricFiltersWithWhere(joinPlan.AllDependencyMetrics.Values, requestWhere, tableMetadata);
 
-        var aggQuery = new AggregationQuery(
-            Table: tableId,
-            GroupBy: request.GroupBy,
-            Aggregates: aggregateSelections,
+        var queryPlan = new SemanticQueryPlan(
+            AnchorModel: targetModel,
+            InvolvedModels: joinPlan.InvolvedModels,
+            ResolvedTables: resolvedTables,
+            Joins: joinPlan.Joins,
+            RequestedMetrics: resolvedMetrics.Values.ToList(),
+            AllMetrics: joinPlan.AllDependencyMetrics,
+            RequiredMeasures: joinPlan.RequiredMeasures,
+            DimensionToModel: joinPlan.DimensionToModel,
+            GroupByDimensions: request.GroupBy ?? Array.Empty<string>(),
+            TimeGranularity: request.TimeGranularity,
             Where: combinedWhere,
             OrderBy: request.OrderBy,
             Limit: request.Limit,
             MinGroupSizeOverride: metricOrMeasureMinGroupSize,
             SmallGroupStrategyOverride: request.SmallGroupStrategyOverride,
-            Transport: "SemanticMetrics",
-            BypassTableConsent: hasMetricConsent,
-            PreEvaluatedDecision: decision);
+            TableDecisions: tableDecisions,
+            HasMetricScopedConsent: anyMetricConsent,
+            ManifestVersion: catalogVersion);
 
-        AggregationResult aggResult;
+        var backend = _backends.FirstOrDefault(b => b.CanHandle(queryPlan))
+            ?? throw new InvalidOperationException("No semantic query backend is available to execute the query plan.");
+
+        SemanticBackendResult backendResult;
         try
         {
-            aggResult = await _aggregationService.ExecuteAggregationAsync(principal, aggQuery, ct).ConfigureAwait(false);
+            backendResult = await backend.ExecuteAsync(principal, tenantId, queryPlan, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -308,19 +329,20 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 {
                     ["is_allowed"] = false,
                     ["metrics"] = resolvedMetrics.Keys.ToArray(),
+                    ["backend"] = backend.BackendName,
                     ["reasons"] = new[] { ex.Message }
                 },
                 ct).ConfigureAwait(false);
             throw;
         }
 
-        // Enrich each group row and totals row with derived/ratio/simple metric values keyed by metric.Name
-        var enrichedGroups = aggResult.Groups
-            .Select(g => EnrichGroupWithMetricValues(g, resolvedMetrics.Values, requiredMeasures))
-            .ToList();
-        var enrichedTotals = aggResult.Totals != null
-            ? EnrichGroupWithMetricValues(aggResult.Totals, resolvedMetrics.Values, requiredMeasures)
-            : null;
+        // Enrich each group row and totals row with simple, ratio, derived, and cumulative metric values.
+        var (enrichedGroups, enrichedTotals) = SemanticMetricEvaluator.EnrichRows(
+            backendResult.Groups,
+            backendResult.Totals,
+            joinPlan.AllDependencyMetrics,
+            joinPlan.InvolvedModels,
+            request.GroupBy);
 
         string manifestVersion = resolvedMetrics.Values
             .Select(m => m.Version)
@@ -341,28 +363,64 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 ["metrics"] = resolvedMetrics.Keys.ToArray(),
                 ["manifest_version"] = manifestVersion,
                 ["semantic_model"] = targetModel.Name,
+                ["semantic_models"] = joinPlan.InvolvedModels.Select(m => m.Name).ToArray(),
+                ["joins_count"] = joinPlan.Joins.Count,
+                ["backend"] = backendResult.BackendName,
+                ["enforcement"] = backendResult.EnforcementMode,
                 ["group_by"] = request.GroupBy ?? Array.Empty<string>(),
                 ["time_granularity"] = request.TimeGranularity,
-                ["minimum_group_size"] = aggResult.Metadata.MinimumGroupSize,
-                ["min_group_size_source"] = aggResult.Metadata.MinimumGroupSizeSource.ToString().ToLowerInvariant(),
-                ["suppressed"] = aggResult.Metadata.Suppressed,
-                ["suppressed_groups_count"] = aggResult.Metadata.SuppressedGroupsCount,
-                ["suppressed_rows_count"] = aggResult.Metadata.SuppressedRowsCount,
-                ["metric_scoped_consent"] = hasMetricConsent
+                ["minimum_group_size"] = backendResult.Metadata.MinimumGroupSize,
+                ["min_group_size_source"] = backendResult.Metadata.MinimumGroupSizeSource.ToString().ToLowerInvariant(),
+                ["suppressed"] = backendResult.Metadata.Suppressed,
+                ["suppressed_groups_count"] = backendResult.Metadata.SuppressedGroupsCount,
+                ["suppressed_rows_count"] = backendResult.Metadata.SuppressedRowsCount,
+                ["metric_scoped_consent"] = anyMetricConsent
             },
             ct).ConfigureAwait(false);
+
+        var aggregateSelections = BuildValueKindSelections(joinPlan.RequiredMeasures, resolvedMetrics.Values, resolvedTables);
 
         return new MetricQueryResult(
             Metrics: resolvedMetrics.Keys.ToList(),
             ManifestVersion: manifestVersion,
             Groups: enrichedGroups,
             Totals: enrichedTotals,
-            Metadata: aggResult.Metadata,
+            Metadata: backendResult.Metadata,
             MetricDefinitions: resolvedMetrics.ToDictionary(kv => kv.Key, kv => MetricDefinitionSummary.From(kv.Value), StringComparer.OrdinalIgnoreCase))
         {
             MetricValueKinds = ComputeMetricValueKinds(resolvedMetrics.Values, aggregateSelections, tableMetadata),
-            DimensionValueKinds = ComputeDimensionValueKinds(request.GroupBy, tableMetadata)
+            DimensionValueKinds = ComputeDimensionValueKinds(request.GroupBy, tableMetadata),
+            Backend = backendResult.BackendName,
+            Enforcement = backendResult.EnforcementMode
         };
+    }
+
+    private static List<AggregateSelection> BuildValueKindSelections(
+        IReadOnlyDictionary<string, ResolvedSemanticMeasure> requiredMeasures,
+        IEnumerable<DbtMetric> resolvedMetrics,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables)
+    {
+        var list = new List<AggregateSelection>();
+        foreach (var (measureName, rm) in requiredMeasures)
+        {
+            var aggFunc = ParseAggregateFunction(rm.Measure.Aggregation);
+            var targetCol = ResolveMeasureColumn(rm.Measure, aggFunc, resolvedTables[rm.Model.Name]);
+            list.Add(new AggregateSelection(aggFunc, targetCol, measureName));
+        }
+
+        foreach (var metric in resolvedMetrics)
+        {
+            if (IsSimpleOrCumulative(metric.Type) && metric.Measures.Count == 1 &&
+                requiredMeasures.TryGetValue(metric.Measures[0], out var rm) &&
+                !list.Any(a => string.Equals(a.EffectiveAlias, metric.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                var aggFunc = ParseAggregateFunction(rm.Measure.Aggregation);
+                var targetCol = ResolveMeasureColumn(rm.Measure, aggFunc, resolvedTables[rm.Model.Name]);
+                list.Add(new AggregateSelection(aggFunc, targetCol, metric.Name));
+            }
+        }
+
+        return list;
     }
 
     private void EnsureStoredTemplatesStillParse(IEnumerable<DbtMetric> metrics, TableMetadata table)

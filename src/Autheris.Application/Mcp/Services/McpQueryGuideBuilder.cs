@@ -208,9 +208,10 @@ public static partial class McpQueryGuideBuilder
 
     private static void AppendMetrics(StringBuilder sb)
     {
-        sb.AppendLine("## Semantic Metrics (`queryMetrics`)");
+        sb.AppendLine("## Semantic Metrics (`queryMetrics` & WebSQL `semantic.metrics`)");
         sb.AppendLine();
-        sb.AppendLine("- The `queryMetrics` root field is enabled for querying governed semantic metrics.");
+        sb.AppendLine("- Governed semantic metrics can be queried via `queryMetrics` or directly through SQL (`SELECT <dims>, MEASURE(<metric>) FROM semantic.metrics GROUP BY <dims>` or `FROM semantic.<model>`).");
+        sb.AppendLine("- Cross-model entity joins, ratios, derived expressions, cumulative totals, and Databricks metric view pushdown are resolved automatically; ad-hoc expressions and window post-processing (`RANK`, `DENSE_RANK`, `ROW_NUMBER`, share of total) are marked `certified: false`.");
         sb.AppendLine();
     }
 

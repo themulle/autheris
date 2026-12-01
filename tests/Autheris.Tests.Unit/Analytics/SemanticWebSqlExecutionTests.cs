@@ -1,0 +1,389 @@
+namespace Autheris.Tests.Unit.Analytics;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Analytics;
+using Autheris.Application.Analytics.Semantic;
+using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Mcp.Services;
+using Autheris.Application.Sql;
+using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.ResultCache;
+using Autheris.Application.Sql.View;
+using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
+using Autheris.Domain.Model;
+using Autheris.Domain.Options;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TrinoSqlEngine.Ast.Emit;
+using Xunit;
+
+public sealed class SemanticWebSqlExecutionTests
+{
+    private static readonly TenantId DefaultTenant = new("default");
+
+    private static ClaimsPrincipal MakeUser(string sid = "user-1", string? role = null)
+    {
+        var claims = new List<Claim>
+        {
+            new("sub", sid),
+            new("tenant_id", "default")
+        };
+        if (role is not null)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
+
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
+    }
+
+    private static async Task<(InMemorySemanticCatalog Catalog, FakeMetricQueryService MetricService, SemanticWebSqlExecutionService WebSql)> CreateHarnessAsync()
+    {
+        var opts = Options.Create(new GatewayOptions());
+        var catalog = new InMemorySemanticCatalog(opts);
+        var manifest = new DbtSemanticManifest(
+            SemanticModels:
+            [
+                new DbtSemanticModel(
+                    Name: "orders",
+                    Description: "Order facts",
+                    NodeRelation: "sqlsrv.dbo.orders",
+                    Entities: [new DbtEntity("order_id", "primary"), new DbtEntity("customer_id", "foreign")],
+                    Measures:
+                    [
+                        new DbtMeasure("revenue", "sum", "amount", "Total revenue", "EUR"),
+                        new DbtMeasure("order_cnt", "count", "1", "Order count", "count")
+                    ],
+                    Dimensions:
+                    [
+                        new DbtDimension("region", "categorical", "Sales region"),
+                        new DbtDimension("order_date", "time", "Order date", TimeGranularity: "day", AllowedTimeGranularities: ["day", "week", "month"])
+                    ])
+            ],
+            Metrics:
+            [
+                new DbtMetric("total_revenue", "simple", "Gross revenue in EUR", "Total Revenue", null, null, ["region", "order_date"], ["revenue"], new Dictionary<string, string>(), Unit: "EUR", AllowedTimeGranularities: ["day", "month"]),
+                new DbtMetric("order_count", "simple", "Total order count", "Order Count", null, null, ["region"], ["order_cnt"], new Dictionary<string, string>(), Unit: "count"),
+                new DbtMetric("avg_order_value", "ratio", "Average order value", "AOV", null, null, ["region"], ["revenue", "order_cnt"], new Dictionary<string, string>(), Unit: "EUR")
+            ],
+            Version: "1.12");
+
+        await catalog.RegisterManifestAsync(manifest, DefaultTenant);
+
+        var metricService = new FakeMetricQueryService(
+        [
+            new AggregationGroupRow(
+                new Dictionary<string, object?> { ["region"] = "EU" },
+                Count: 6,
+                new Dictionary<string, object?> { ["total_revenue"] = 300m, ["order_count"] = 6L, ["avg_order_value"] = 50m }),
+            new AggregationGroupRow(
+                new Dictionary<string, object?> { ["region"] = "US" },
+                Count: 5,
+                new Dictionary<string, object?> { ["total_revenue"] = 200m, ["order_count"] = 5L, ["avg_order_value"] = 40m }),
+            new AggregationGroupRow(
+                new Dictionary<string, object?> { ["region"] = "APAC" },
+                Count: 10,
+                new Dictionary<string, object?> { ["total_revenue"] = 500m, ["order_count"] = 10L, ["avg_order_value"] = 50m })
+        ]);
+
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var webSql = new SemanticWebSqlExecutionService(catalog, metricService, opts, cache);
+        return (catalog, metricService, webSql);
+    }
+
+    [Fact]
+    public async Task CertifiedSemanticQuery_ReturnsExactMetricsAndCertifiedTrue()
+    {
+        var (_, _, webSql) = await CreateHarnessAsync();
+        SemanticExecutionMetadata? meta = null;
+
+        var request = new GovernedSqlQueryRequest(
+            "SELECT region, MEASURE(total_revenue) AS rev, avg_order_value FROM semantic.metrics GROUP BY region ORDER BY rev DESC")
+        {
+            OnSemanticMetadata = m => meta = m
+        };
+
+        var result = await webSql.ExecuteQueryBufferedAsync(request, MakeUser(), DefaultTenant);
+
+        result.RowCount.ShouldBe(3);
+        result.Rows[0]["region"].ShouldBe("APAC");
+        result.Rows[0]["rev"].ShouldBe(500m);
+        result.Rows[0]["avg_order_value"].ShouldBe(50m);
+        result.Rows[1]["region"].ShouldBe("EU");
+        result.Rows[2]["region"].ShouldBe("US");
+
+        meta.ShouldNotBeNull();
+        meta!.Certified.ShouldBeTrue();
+        meta.UncertifiedColumns.ShouldBeEmpty();
+        meta.Backend.ShouldBe(SemanticBackendKind.SqlEngine);
+        meta.Enforcement.ShouldBe(SemanticEnforcementMode.AutherisGateway);
+        meta.ManifestVersion.ShouldBe("1.12");
+    }
+
+    [Fact]
+    public async Task AdHocCalculationAndPostProcessing_RankAndShareOfTotal_MarkedUncertified()
+    {
+        var (_, _, webSql) = await CreateHarnessAsync();
+        SemanticExecutionMetadata? meta = null;
+
+        var sql =
+            "SELECT region, total_revenue, " +
+            "total_revenue / order_count AS adhoc_aov, " +
+            "RANK() OVER (ORDER BY total_revenue DESC) AS rev_rank, " +
+            "total_revenue / SUM(total_revenue) OVER () AS rev_share " +
+            "FROM semantic.metrics GROUP BY region ORDER BY rev_rank ASC";
+
+        var request = new GovernedSqlQueryRequest(sql)
+        {
+            OnSemanticMetadata = m => meta = m
+        };
+
+        var result = await webSql.ExecuteQueryBufferedAsync(request, MakeUser(), DefaultTenant);
+
+        result.RowCount.ShouldBe(3);
+        result.Rows[0]["region"].ShouldBe("APAC");
+        result.Rows[0]["adhoc_aov"].ShouldBe(50m);
+        result.Rows[0]["rev_rank"].ShouldBe(1L);
+        result.Rows[0]["rev_share"].ShouldBe(0.5m);
+
+        result.Rows[1]["region"].ShouldBe("EU");
+        result.Rows[1]["rev_rank"].ShouldBe(2L);
+        result.Rows[1]["rev_share"].ShouldBe(0.3m);
+
+        result.Rows[2]["region"].ShouldBe("US");
+        result.Rows[2]["adhoc_aov"].ShouldBe(40m);
+        result.Rows[2]["rev_rank"].ShouldBe(3L);
+        result.Rows[2]["rev_share"].ShouldBe(0.2m);
+
+        meta.ShouldNotBeNull();
+        meta!.Certified.ShouldBeFalse();
+        meta.UncertifiedColumns.ShouldBe(["adhoc_aov", "rev_rank", "rev_share"]);
+    }
+
+    [Fact]
+    public async Task OptionalFilter_NullDropsCondition_NonNullBinds_MissingParameterRejected()
+    {
+        var (_, metricService, webSql) = await CreateHarnessAsync();
+        const string sql = "SELECT region, total_revenue FROM semantic.metrics WHERE (@region IS NULL OR region = @region) GROUP BY region";
+
+        // 1. Null parameter drops the optional filter.
+        var nullResult = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql, new Dictionary<string, object?> { ["region"] = null }),
+            MakeUser(), DefaultTenant);
+        nullResult.RowCount.ShouldBe(3);
+        metricService.LastRequest!.Where.ShouldBeNull();
+
+        // 2. Non-null parameter binds the predicate.
+        var filteredResult = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql, new Dictionary<string, object?> { ["region"] = "EU" }),
+            MakeUser(), DefaultTenant);
+        filteredResult.RowCount.ShouldBe(1);
+        filteredResult.Rows[0]["region"].ShouldBe("EU");
+
+        // 3. Omitted parameter fails closed with SQL_PARAMETER_MISSING.
+        var ex = await Should.ThrowAsync<GovernedSqlException>(() =>
+            webSql.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), MakeUser(), DefaultTenant));
+        ex.Code.ShouldBe(GovernedSqlErrorCodes.ParameterMissing);
+    }
+
+    [Fact]
+    public async Task StructuredView_FilterSortAndTotalCount_WorkIdenticallyToTables()
+    {
+        var (_, _, webSql) = await CreateHarnessAsync();
+        const string baseSql = "SELECT region, total_revenue FROM semantic.metrics GROUP BY region";
+        using var viewDoc = JsonDocument.Parse("""
+        {
+            "filter": { "column": "total_revenue", "op": "gte", "value": 300 },
+            "orderBy": [{ "column": "total_revenue", "direction": "desc" }],
+            "totalCount": true
+        }
+        """);
+
+        var plan = WebSqlViewComposer.Plan(baseSql, viewDoc.RootElement);
+        var dataReq = plan.Apply(new GovernedSqlQueryRequest(plan.Sql));
+        var countReq = plan.ApplyCount(new GovernedSqlQueryRequest(plan.Sql))!;
+
+        var countResult = await webSql.ExecuteQueryBufferedAsync(countReq, MakeUser(), DefaultTenant);
+        countResult.RowCount.ShouldBe(1);
+        countResult.Rows[0]["total_count"].ShouldBe(2L);
+
+        var dataResult = await webSql.ExecuteQueryBufferedAsync(dataReq, MakeUser(), DefaultTenant);
+        dataResult.RowCount.ShouldBe(2);
+        dataResult.Rows[0]["region"].ShouldBe("APAC");
+        dataResult.Rows[1]["region"].ShouldBe("EU");
+    }
+
+    [Fact]
+    public async Task ResultCache_StoresHitsAndBypasses_AsForTables()
+    {
+        var (_, metricService, webSql) = await CreateHarnessAsync();
+        const string sql = "SELECT region, total_revenue FROM semantic.metrics GROUP BY region";
+        var outcomes = new List<WebSqlResultCacheOutcome>();
+
+        // 1. First call stores in cache.
+        await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add) },
+            MakeUser(), DefaultTenant);
+        metricService.CallCount.ShouldBe(1);
+        outcomes[0].Status.ShouldBe(WebSqlResultCacheStatus.Store);
+
+        // 2. Second call hits cache without re-executing metric service.
+        await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add) },
+            MakeUser(), DefaultTenant);
+        metricService.CallCount.ShouldBe(1);
+        outcomes[1].Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+
+        // 3. Bypass re-executes and reports Bypass.
+        await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Bypass, "json", outcomes.Add) },
+            MakeUser(), DefaultTenant);
+        metricService.CallCount.ShouldBe(2);
+        outcomes[2].Status.ShouldBe(WebSqlResultCacheStatus.Bypass);
+    }
+
+    [Fact]
+    public async Task Paging_ReturnsBoundedPagesAndNextContinuationToken()
+    {
+        var (_, _, webSql) = await CreateHarnessAsync();
+        const string sql = "SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY total_revenue DESC";
+
+        var page1 = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql, Page: new SqlPageWindow(0, 2, 1)),
+            MakeUser(), DefaultTenant);
+        page1.RowCount.ShouldBe(2);
+        page1.Truncated.ShouldBeTrue();
+        page1.Next.ShouldNotBeNullOrWhiteSpace();
+        page1.Rows[0]["region"].ShouldBe("APAC");
+        page1.Rows[1]["region"].ShouldBe("EU");
+
+        var page2 = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql, NextToken: page1.Next),
+            MakeUser(), DefaultTenant);
+        page2.RowCount.ShouldBe(1);
+        page2.Truncated.ShouldBeFalse();
+        page2.Next.ShouldBeNull();
+        page2.Rows[0]["region"].ShouldBe("US");
+    }
+
+    [Fact]
+    public async Task Governance_DeniedOrUnknownMetric_IndistinguishableAndRawRowReadRefused()
+    {
+        var (_, metricService, webSql) = await CreateHarnessAsync();
+
+        // 1. Raw row read without metrics is refused (aggregate-only surface).
+        await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            webSql.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest("SELECT region FROM semantic.orders"),
+                MakeUser(), DefaultTenant));
+
+        // 2. Unknown semantic model is refused with the exact same exception type and message.
+        var unknownModelEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            webSql.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest("SELECT region, total_revenue FROM semantic.nonexistent_model GROUP BY region"),
+                MakeUser(), DefaultTenant));
+
+        // 3. Denied caller gets the exact same exception type and message (no existence oracle).
+        metricService.DenyAll = true;
+        var deniedEx = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            webSql.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest("SELECT region, total_revenue FROM semantic.metrics GROUP BY region"),
+                MakeUser(), DefaultTenant));
+
+        deniedEx.Message.ShouldBe(unknownModelEx.Message);
+    }
+
+    [Fact]
+    public async Task DiscoveryEnricherAndMetricSummary_ExposeBackendEnforcementUnitsAndAllowedTimeGrains()
+    {
+        var (catalog, _, _) = await CreateHarnessAsync();
+
+        var metric = await catalog.GetMetricAsync("total_revenue", DefaultTenant);
+        var summary = MetricDefinitionSummary.From(metric!);
+        summary.Description.ShouldBe("Gross revenue in EUR");
+        summary.Unit.ShouldBe("EUR");
+
+        var virtualTable = new TableMetadata
+        {
+            Identifier = SemanticVirtualTables.IdentifierFor(DefaultTenant, "orders"),
+            Table = new Table
+            {
+                SchemaName = SemanticVirtualTables.SchemaFor(DefaultTenant),
+                TableName = "orders",
+                DocumentationSource = SemanticVirtualTables.SourceMarker,
+                IsActive = true,
+                ObjectKind = DiscoveryObjectKind.View
+            },
+            Columns = []
+        };
+
+        var info = await SemanticDiscoveryEnricher.BuildForTableAsync(virtualTable, DefaultTenant, catalog, metadataRepository: null);
+        info.ShouldNotBeNull();
+        info!.Backend.ShouldBe(SemanticBackendKind.SqlEngine);
+        info.Enforcement.ShouldBe(SemanticEnforcementMode.AutherisGateway);
+        info.Metrics.ShouldContain(m => m.Name == "total_revenue" && m.Unit == "EUR");
+        info.Dimensions.ShouldContain(d => d.Name == "order_date" && d.TimeGranularity == "day");
+
+        // Metric view physical table exposes Databricks backend + hybrid enforcement.
+        var mvTable = new TableMetadata
+        {
+            Identifier = new TableIdentifier("dbx", "analytics", "sales_mv"),
+            Table = new Table { SchemaName = "analytics", TableName = "sales_mv", IsActive = true, ObjectKind = DiscoveryObjectKind.MetricView },
+            Columns =
+            [
+                new TableColumn { ColumnName = "region", DataType = "string", Description = "Region", Role = MetricViewColumnRole.Dimension },
+                new TableColumn { ColumnName = "revenue", DataType = "decimal", Description = "Revenue", Role = MetricViewColumnRole.Measure }
+            ]
+        };
+
+        var mvInfo = await SemanticDiscoveryEnricher.BuildForTableAsync(mvTable, DefaultTenant, catalog, metadataRepository: null);
+        mvInfo.ShouldNotBeNull();
+        mvInfo!.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
+        mvInfo.Enforcement.ShouldBe(SemanticEnforcementMode.Hybrid);
+        mvInfo.Metrics.ShouldHaveSingleItem().Name.ShouldBe("revenue");
+        mvInfo.Dimensions.ShouldHaveSingleItem().Name.ShouldBe("region");
+    }
+
+    private sealed class FakeMetricQueryService(IReadOnlyList<AggregationGroupRow> rows) : ISemanticMetricQueryService
+    {
+        public int CallCount { get; private set; }
+        public MetricQueryRequest? LastRequest { get; private set; }
+        public bool DenyAll { get; set; }
+
+        public Task<MetricQueryResult> QueryMetricsAsync(ClaimsPrincipal principal, MetricQueryRequest request, CancellationToken ct = default)
+        {
+            CallCount++;
+            LastRequest = request;
+            if (DenyAll)
+            {
+                throw new GatewayForbiddenException("Access denied.");
+            }
+
+            IEnumerable<AggregationGroupRow> filtered = rows;
+            if (request.Where is not null && request.Where.SqlPredicate.Contains("'EU'", StringComparison.OrdinalIgnoreCase))
+            {
+                filtered = rows.Where(r => string.Equals(r.GroupKey.GetValueOrDefault("region")?.ToString(), "EU", StringComparison.OrdinalIgnoreCase));
+            }
+
+            var metadata = new AggregationMetadata(5, SmallGroupStrategy.Suppress, false, 0, 0, false, false, MinGroupSizeSource.Default);
+            return Task.FromResult(new MetricQueryResult(
+                Metrics: request.Metrics,
+                ManifestVersion: "1.12",
+                Groups: filtered.ToList(),
+                Totals: null,
+                Metadata: metadata,
+                MetricDefinitions: new Dictionary<string, MetricDefinitionSummary>())
+            {
+                Backend = SemanticBackendKind.SqlEngine,
+                Enforcement = SemanticEnforcementMode.AutherisGateway
+            });
+        }
+    }
+}

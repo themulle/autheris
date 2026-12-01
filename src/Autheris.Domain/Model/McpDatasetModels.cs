@@ -273,6 +273,10 @@ public sealed record McpDatasetDescription(
     /// <summary>Declared output columns of a procedure dataset; null for non-procedures.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<McpProcedureOutputInfo>? Outputs { get; init; }
+
+    /// <summary>Semantic layer backend, row-rule enforcement, metrics, and dimensions for semantic objects and metric views.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DiscoverySemanticInfo? Semantic { get; init; }
 }
 
 /// <summary>Issue #390: one primary key column in key order with its declared sort direction (<c>ASC</c> or <c>DESC</c>).</summary>

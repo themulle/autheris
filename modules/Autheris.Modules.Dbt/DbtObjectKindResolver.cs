@@ -6,9 +6,9 @@ using System.Text.Json;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Resolves the descriptive object kind (table or view) of a dbt manifest entry. The kind is a closed set: a model takes
-/// <c>View</c> only from <c>materialized: view</c>; a source (or any entry without a model) takes the <c>autheris.object_kind</c>
-/// meta key. Any other value becomes <c>Table</c> with a sanitized warning and never fails the sync.
+/// Resolves the descriptive object kind (table, view, or metric view) of a dbt manifest entry. The kind is a closed set: a model takes
+/// <c>View</c> from <c>materialized: view</c> and <c>MetricView</c> from <c>materialized: metric_view</c>; a source (or any entry without a model)
+/// takes the <c>autheris.object_kind</c> meta key. Any other value becomes <c>Table</c> with a sanitized warning and never fails the sync.
 /// </summary>
 internal static class DbtObjectKindResolver
 {
@@ -33,6 +33,18 @@ internal static class DbtObjectKindResolver
 
         if (!isSource)
         {
+            if (string.Equals(model.Materialization, "metric_view", StringComparison.OrdinalIgnoreCase))
+            {
+                kind = DiscoveryObjectKind.MetricView;
+                var rawModelCountMeasure = ReadMeta(model.Meta, CountMeasureMetaKey, "count_measure");
+                if (!string.IsNullOrWhiteSpace(rawModelCountMeasure))
+                {
+                    countMeasure = rawModelCountMeasure.Trim();
+                }
+
+                return true;
+            }
+
             if (raw is not null && raw.AsSpan().Trim().Equals("metric_view", StringComparison.OrdinalIgnoreCase))
             {
                 AddWarning(warnings, $"Model '{DbtIdentifierSanitizer.ForLog(model.Name)}': {MetaKey} 'metric_view' is only permitted on dbt sources.");
@@ -100,6 +112,11 @@ internal static class DbtObjectKindResolver
     internal static DiscoveryObjectKind Resolve(DbtModelDefinition model, ICollection<string>? warnings)
     {
         ArgumentNullException.ThrowIfNull(model);
+        if (string.Equals(model.Materialization, "metric_view", StringComparison.OrdinalIgnoreCase))
+        {
+            return DiscoveryObjectKind.MetricView;
+        }
+
         if (string.Equals(model.Materialization, "view", StringComparison.OrdinalIgnoreCase))
         {
             return DiscoveryObjectKind.View;
