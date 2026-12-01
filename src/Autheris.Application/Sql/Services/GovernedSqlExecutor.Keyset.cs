@@ -279,7 +279,7 @@ public sealed partial class GovernedSqlExecutor
 
         return _pageTokenCodec.EncodeKeysetToken(
             request.Sql,
-            request.Parameters,
+            request.TokenBoundParameters,
             user,
             tenantId,
             PageTokenSourceBinding(request, tenantId),
@@ -314,7 +314,7 @@ public sealed partial class GovernedSqlExecutor
 
         return _pageTokenCodec.EncodeKeysetToken(
             request.Sql,
-            request.Parameters,
+            request.TokenBoundParameters,
             user,
             tenantId,
             PageTokenSourceBinding(request, tenantId),
