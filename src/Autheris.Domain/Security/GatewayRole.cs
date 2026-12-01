@@ -37,7 +37,13 @@ public enum GatewayRole
 
     // Deputy relations (issue #1126): the identity of an external absence/HR system that reconciles person-to-person deputy relations.
     // Tenant-scoped only and implied by NO role, ClusterAdmin and TenantAdmin included.
-    DeputySync = 37
+    DeputySync = 37,
+
+    /// <summary>
+    /// Narrow consent-API read role for governance overview (issue #1346). Effective only on consent-only tokens;
+    /// implies no other role and is implied by no other role.
+    /// </summary>
+    ConsentReviewer = 38
 }
 
 public static class GatewayRoleExtensions
@@ -57,7 +63,8 @@ public static class GatewayRoleExtensions
         ["CatalogArtifactUploader"] = GatewayRole.CatalogArtifactUploader,
         ["DataProductAdmin"] = GatewayRole.DataProductAdmin,
         ["DataProductSync"] = GatewayRole.DataProductSync,
-        ["DeputySync"] = GatewayRole.DeputySync
+        ["DeputySync"] = GatewayRole.DeputySync,
+        ["ConsentReviewer"] = GatewayRole.ConsentReviewer
     };
 
     /// <summary>

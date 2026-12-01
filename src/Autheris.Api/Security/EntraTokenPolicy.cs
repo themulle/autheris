@@ -92,6 +92,7 @@ public static class EntraTokenPolicy
                     if (!string.IsNullOrWhiteSpace(appClientId) &&
                         options.AppOnlyClientIds.Contains(appClientId, StringComparer.OrdinalIgnoreCase))
                     {
+                        TokenAccessScope.MarkConsentOnly(identity);
                         TokenAccessScope.MarkReadOnly(identity);
                         break;
                     }
@@ -114,15 +115,15 @@ public static class EntraTokenPolicy
         var selfServiceScopes = options.ReadOnlySelfServiceScopes ?? [];
         var permittedReadOnlyScopes = readOnlyScopes.Concat(selfServiceScopes).ToList();
 
-        if (scopes.Count > 0 && permittedReadOnlyScopes.Count > 0 &&
-            scopes.All(s => permittedReadOnlyScopes.Any(r => TokenAccessScope.IsSameScope(r, s))))
-        {
-            TokenAccessScope.MarkReadOnly(identity);
-        }
-        else if (scopes.Count > 0 && options.AccessReviewScopes is { Count: > 0 } consentOnlyScopes &&
-                 scopes.All(s => consentOnlyScopes.Any(c => TokenAccessScope.IsSameScope(c, s))))
+        if (scopes.Count > 0 && options.AccessReviewScopes is { Count: > 0 } consentOnlyScopes &&
+            scopes.Any(s => consentOnlyScopes.Any(c => TokenAccessScope.IsSameScope(c, s))))
         {
             TokenAccessScope.MarkConsentOnly(identity);
+        }
+        else if (scopes.Count > 0 && permittedReadOnlyScopes.Count > 0 &&
+                 scopes.All(s => permittedReadOnlyScopes.Any(r => TokenAccessScope.IsSameScope(r, s))))
+        {
+            TokenAccessScope.MarkReadOnly(identity);
         }
 
         return null;

@@ -28,6 +28,7 @@ public sealed class GatewayRoleImplicationMatrixTests
         GatewayRole.DataProductSync,
         GatewayRole.CatalogArtifactUploader,
         GatewayRole.DeputySync,
+        GatewayRole.ConsentReviewer,
     ];
 
     private static bool ExpectedImplies(GatewayRole granted, GatewayRole required)
@@ -95,6 +96,7 @@ public sealed class GatewayRoleImplicationMatrixTests
             GatewayRole.DataProductAdmin,
             GatewayRole.DataProductSync,
             GatewayRole.DeputySync,
+            GatewayRole.ConsentReviewer,
         ];
 
         foreach (var role in nonImpliedByClusterAdmin)

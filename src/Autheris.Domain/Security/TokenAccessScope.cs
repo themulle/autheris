@@ -58,7 +58,7 @@ public static class TokenAccessScope
     public static void MarkReadOnly(ClaimsIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        if (!identity.HasClaim(c => c.Type == ClaimType && c.Issuer == Issuer))
+        if (!identity.HasClaim(c => c.Type == ClaimType && c.Value == ReadOnlyValue && c.Issuer == Issuer))
         {
             identity.AddClaim(new Claim(ClaimType, ReadOnlyValue, ClaimValueTypes.String, Issuer));
         }
@@ -67,7 +67,7 @@ public static class TokenAccessScope
     public static void MarkConsentOnly(ClaimsIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        if (!identity.HasClaim(c => c.Type == ClaimType && c.Issuer == Issuer))
+        if (!identity.HasClaim(c => c.Type == ClaimType && c.Value == ConsentOnlyValue && c.Issuer == Issuer))
         {
             identity.AddClaim(new Claim(ClaimType, ConsentOnlyValue, ClaimValueTypes.String, Issuer));
         }

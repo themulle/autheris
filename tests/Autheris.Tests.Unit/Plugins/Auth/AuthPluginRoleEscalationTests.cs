@@ -58,6 +58,8 @@ public sealed class AuthPluginRoleEscalationTests
     [InlineData("CatalogArtifactUploader")]
     [InlineData("DataProductAdmin")]
     [InlineData("DataProductSync")]
+    [InlineData("ConsentReviewer")]
+    [InlineData("tenant-1:ConsentReviewer")]
     [InlineData("DbtAdmin")]
     [InlineData("SCIM_PROVISIONER")]
     [InlineData("scim_provisioner")]

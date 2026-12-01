@@ -50,6 +50,47 @@ public sealed class AppOnlyClientIdsTests
 
         error.ShouldBeNull();
         principal.IsReadOnly().ShouldBeTrue();
+        principal.IsConsentOnly().ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/consent/events", true)]
+    [InlineData("GET", "/api/v1/consent/requests", true)]
+    [InlineData("GET", "/api/v1/consent/grants", true)]
+    [InlineData("POST", "/api/v1/sql", false)]
+    [InlineData("POST", "/graphql", false)]
+    [InlineData("POST", "/mcp", false)]
+    [InlineData("GET", "/api/v1/catalog/objects", false)]
+    public async Task AppOnlyTokensDeny_ListedClient_PermitsConsentReads_AndRefusesDataEndpointsWith403ConsentOnlyToken(
+        string method,
+        string path,
+        bool expectedAllowed)
+    {
+        var options = new EntraIdAuthOptions
+        {
+            AllowedClientIds = ["observer-client"],
+            AppOnlyTokens = AppOnlyTokenAccess.Deny,
+            AppOnlyClientIds = ["observer-client"]
+        };
+        var principal = AppPrincipal("observer-client", "Autheris.Consent.Read", "Autheris.Consent.Observe");
+        EntraTokenPolicy.Apply(principal, options, Resolver).ShouldBeNull();
+
+        var passed = false;
+        var middleware = new ReadOnlyTokenMiddleware(_ => { passed = true; return Task.CompletedTask; }, "/graphql", "/mcp");
+        var ctx = new DefaultHttpContext { User = principal, Response = { Body = new MemoryStream() } };
+        ctx.Request.Method = method;
+        ctx.Request.Path = path;
+
+        await middleware.InvokeAsync(ctx);
+
+        passed.ShouldBe(expectedAllowed);
+        if (!expectedAllowed)
+        {
+            ctx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+            ctx.Response.Body.Position = 0;
+            using var doc = await JsonDocument.ParseAsync(ctx.Response.Body);
+            doc.RootElement.GetProperty("code").GetString().ShouldBe(ApiErrorCodes.ConsentOnlyToken);
+        }
     }
 
     [Fact]
