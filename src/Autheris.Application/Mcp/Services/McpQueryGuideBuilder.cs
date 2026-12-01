@@ -18,7 +18,7 @@ public static partial class McpQueryGuideBuilder
     public static string Build(IReadPathSwitches? switches, GraphQLOptions? graphQlOptions = null, AggregationOptions? aggregationOptions = null, WebSqlOptions? webSqlOptions = null)
     {
         var parts = BuildParts(switches, graphQlOptions, aggregationOptions, webSqlOptions);
-        var sb = new StringBuilder(GuideIntro);
+        var sb = new StringBuilder(BuildGuideIntro(switches));
         foreach (var part in parts)
         {
             sb.Append(part.Content);
@@ -30,12 +30,15 @@ public static partial class McpQueryGuideBuilder
     private static bool Tool(IReadPathSwitches? switches, string name) =>
         switches is not null && switches.IsToolEnabled(name);
 
-    private static void AppendExecutionPaths(StringBuilder sb, IReadPathSwitches? switches, GraphQLOptions gql)
+    private static void AppendExecutionPaths(StringBuilder sb, IReadPathSwitches? switches, GraphQLOptions gql, bool hasGraphQl)
     {
         sb.AppendLine("## 1. Execution Paths & Discovery");
         sb.AppendLine();
-        sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
-            $"- **GraphQL Endpoint:** `POST {gql.EndpointPath}`"));
+        if (hasGraphQl)
+        {
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                $"- **GraphQL Endpoint:** `POST {gql.EndpointPath}`"));
+        }
 
         if (Tool(switches, McpDatasetTools.QueryGraphQl))
         {
@@ -48,7 +51,12 @@ public static partial class McpQueryGuideBuilder
         if (Tool(switches, McpDatasetTools.ListDatasets)) discoveryTools.Add($"`{McpDatasetTools.ListDatasets}`");
         if (discoveryTools.Count > 0)
         {
-            sb.AppendLine($"- **Dataset Discovery:** Use {string.Join(", ", discoveryTools)} to find datasets and their GraphQL field names.");
+            var discoverySuffix = hasGraphQl
+                ? "to find datasets and their GraphQL field names."
+                : Tool(switches, McpDatasetTools.QuerySql)
+                    ? "to find datasets and their SQL names (`sqlName`)."
+                    : "to find datasets, descriptions and identifiers.";
+            sb.AppendLine($"- **Dataset Discovery:** Use {string.Join(", ", discoveryTools)} {discoverySuffix}");
         }
 
         var schemaTools = new List<string>();
@@ -56,7 +64,10 @@ public static partial class McpQueryGuideBuilder
         if (Tool(switches, McpDatasetTools.DescribeDataset)) schemaTools.Add($"`{McpDatasetTools.DescribeDataset}`");
         if (schemaTools.Count > 0)
         {
-            sb.AppendLine($"- **Schema Inspection:** Use {string.Join(", ", schemaTools)} to inspect columns, filter/sort types, and relations.");
+            var schemaSuffix = hasGraphQl
+                ? "to inspect columns, filter/sort types, and relations."
+                : "to inspect columns, keys, sensitivity, and relations.";
+            sb.AppendLine($"- **Schema Inspection:** Use {string.Join(", ", schemaTools)} {schemaSuffix}");
         }
 
         if (Tool(switches, McpDatasetTools.QuerySql))
@@ -174,11 +185,24 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
     }
 
-    private static void AppendMaskedColumnsAndRestrictedScopes(StringBuilder sb, IReadPathSwitches? switches)
+    private static void AppendMaskedColumnsAndRestrictedScopes(StringBuilder sb, IReadPathSwitches? switches, bool hasQuerySurface)
     {
         sb.AppendLine("## 6. Masked Columns, Keys & Restricted Scopes");
         sb.AppendLine();
-        AppendMaskedColumnRules(sb, Tool(switches, McpDatasetTools.DescribeMyAccess));
+        if (hasQuerySurface)
+        {
+            AppendMaskedColumnRules(sb, Tool(switches, McpDatasetTools.DescribeMyAccess));
+        }
+        else
+        {
+            sb.AppendLine("- **Masked Columns (`access: mask`):** Values are masked for this token and cannot be used for filtering, ordering, joins, grouping or aggregation.");
+            sb.AppendLine("- **Keys Over Masked Columns:** Key and index metadata may remain visible when key columns are masked; a key or index over a denied or hidden column is not listed.");
+            if (Tool(switches, McpDatasetTools.DescribeMyAccess))
+            {
+                sb.AppendLine($"- **Restricted Scopes:** `{McpDatasetTools.DescribeMyAccess}` returns `restrictedScope: true` when this token carries a restricted scope (for example an agent scope). A column in `scopeClearRequiredColumns` is masked only for the restricted scope of this token; the same person reads it as the base rule says (for example in an app that runs with the person's own scope), so no access request is needed for it. Do not ask the person to request access for these columns.");
+            }
+        }
+
         sb.AppendLine();
     }
 
@@ -190,7 +214,13 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
     }
 
-    private static void AppendToolErrors(StringBuilder sb)
+    private static void AppendToolErrors(
+        StringBuilder sb,
+        bool isEffectiveSet,
+        bool hasGraphQl,
+        bool hasSql,
+        bool hasRestDataset,
+        bool hasMetrics)
     {
         sb.AppendLine("## Tool Errors");
         sb.AppendLine();
@@ -198,10 +228,41 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
         foreach (var (code, action) in McpErrorCodes.AgentActionable)
         {
+            if (isEffectiveSet && !ShouldIncludeErrorCode(code, hasGraphQl, hasSql, hasRestDataset, hasMetrics))
+            {
+                continue;
+            }
+
             sb.Append("- `").Append(code).Append("`: ").AppendLine(action);
         }
 
         sb.AppendLine();
+    }
+
+    private static bool ShouldIncludeErrorCode(
+        string code,
+        bool hasGraphQl,
+        bool hasSql,
+        bool hasRestDataset,
+        bool hasMetrics)
+    {
+        if (McpErrorCodes.IsGovernedSql(code) && !hasSql)
+        {
+            return false;
+        }
+
+        if ((code == McpErrorCodes.InvalidQuery || code == McpErrorCodes.RequiredFilterColumnMissing)
+            && !hasGraphQl && !hasSql && !hasRestDataset)
+        {
+            return false;
+        }
+
+        if (code == McpErrorCodes.MetricNotFound && !hasMetrics)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private static void AppendSubscriptions(StringBuilder sb, GraphQLOptions gql)

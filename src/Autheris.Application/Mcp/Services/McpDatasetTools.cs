@@ -174,7 +174,6 @@ public static class McpDatasetTools
     /// </summary>
     public static IEnumerable<McpToolDefinition> Definitions(Autheris.Application.Mcp.Interfaces.IReadPathSwitches? switches)
     {
-        var dataClosed = switches is not null && !(switches.RestDataEndpointEnabled && switches.IsGroupEnabled(McpToolGroup.Query));
         foreach (var tool in Definitions())
         {
             if (switches is not null && !switches.ProceduresEnabled && tool.Name == CallProcedure)
@@ -182,22 +181,14 @@ public static class McpDatasetTools
                 continue;
             }
 
-            if (switches is not null && string.Equals(tool.Name, ListDatasets, StringComparison.Ordinal))
-            {
-                yield return tool with { Description = new McpAccessHints(switches).ListDatasetsDescription() };
-            }
-            else if (switches is not null && string.Equals(tool.Name, QueryGraphQl, StringComparison.Ordinal))
-            {
-                yield return tool with { Description = new McpAccessHints(switches).QueryGraphQlDescription() };
-            }
-            else
-            {
-                yield return dataClosed && string.Equals(tool.Name, DescribeApi, StringComparison.Ordinal)
-                    ? tool with { InputJsonSchema = tool.InputJsonSchema.Replace("'/api/v1/data/{domain}/{table}'", "'/api/v1/catalog/datasets'", StringComparison.Ordinal) }
-                    : tool;
-            }
+            yield return switches is not null ? McpToolDescriptions.Apply(tool, switches) : tool;
         }
     }
+
+    public static McpToolDefinition RenderDefinition(
+        McpToolDefinition definition,
+        Autheris.Application.Mcp.Interfaces.IReadPathSwitches? switches) =>
+        McpToolDescriptions.Apply(definition, switches);
 
     /// <summary>Tools a read-only session neither sees nor can call (they answer like an unknown tool).</summary>
     public static bool IsHiddenFromReadOnlySession(string? toolName) =>

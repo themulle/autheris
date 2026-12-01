@@ -57,5 +57,6 @@ public sealed record McpSessionContext(
     IReadOnlyDictionary<string, string>? AdditionalClaims = null,
     DateTimeOffset? GroupsExpireAt = null,
     bool GroupsDegraded = false,
-    bool IsAppOnly = false
+    bool IsAppOnly = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] Autheris.Domain.Interfaces.IMcpEffectiveSwitches? EffectiveSwitches = null
 );

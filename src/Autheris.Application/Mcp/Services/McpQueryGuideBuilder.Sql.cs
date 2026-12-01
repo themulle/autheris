@@ -15,7 +15,7 @@ public static partial class McpQueryGuideBuilder
 
     private static void AppendSql(StringBuilder sb, IReadPathSwitches? switches, WebSqlOptions? webSql)
     {
-        if (webSql is not { Enabled: true })
+        if (webSql is not { Enabled: true } || (switches is McpEffectiveToolSet && !Tool(switches, McpDatasetTools.QuerySql)))
         {
             return;
         }

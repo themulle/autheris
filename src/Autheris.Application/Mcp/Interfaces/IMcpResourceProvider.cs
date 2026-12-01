@@ -49,6 +49,9 @@ public interface IMcpResourceProvider
     /// </summary>
     bool IsResourceEnabled(string uri);
 
+    bool IsResourceEnabled(string uri, IReadPathSwitches? switches) =>
+        (switches is null || switches.IsResourceEnabled(uri)) && IsResourceEnabled(uri);
+
     /// <exception cref="McpResourceNotFoundException">The resource does not exist or is not visible to the caller.</exception>
     Task<McpResourceContent> ReadAsync(string uri, McpSessionContext session, CancellationToken ct = default);
 

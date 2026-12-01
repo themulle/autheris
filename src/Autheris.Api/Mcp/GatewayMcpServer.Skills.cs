@@ -149,14 +149,14 @@ public static partial class GatewayMcpServer
         HttpContext? httpContext,
         CancellationToken ct)
     {
-        var switches = services.GetService<IReadPathSwitches>();
+        var session = Caller(services, httpContext);
+        var switches = session.EffectiveSwitches as IReadPathSwitches ?? services.GetService<IReadPathSwitches>();
         if (switches is not null && !switches.IsResourceEnabled(McpResourceProvider.QueryGuideDocUri))
         {
             throw new McpProtocolException($"Method '{method}' is not available.", McpErrorCode.MethodNotFound);
         }
 
         var provider = services.GetRequiredService<IMcpResourceProvider>();
-        var session = Caller(services, httpContext);
         return await provider.GetQuerySkillAsync(session, ct).ConfigureAwait(false)
             ?? throw new McpProtocolException($"Method '{method}' is not available.", McpErrorCode.MethodNotFound);
     }

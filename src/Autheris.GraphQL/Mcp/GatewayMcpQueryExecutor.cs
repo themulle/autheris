@@ -334,6 +334,8 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         string? argumentsJson,
         CancellationToken cancellationToken)
     {
+        using var effectiveScope = McpEffectiveSwitchScope.Enter(sessionContext.EffectiveSwitches as IReadPathSwitches);
+
         if (string.Equals(tool.Name, McpDatasetTools.QueryGraphQl, StringComparison.OrdinalIgnoreCase))
         {
             return await ExecuteGraphQlQueryAsync(tool, principal, sessionContext, argumentsJson, cancellationToken).ConfigureAwait(false);
@@ -525,6 +527,8 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         {
             return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.NotAvailable, "The dataset catalog is not available.");
         }
+
+        using var effectiveScope = McpEffectiveSwitchScope.Enter(sessionContext.EffectiveSwitches as IReadPathSwitches);
 
         string? tableName = variables.TryGetValue("tableName", out var tn) ? tn as string : null;
         var list = await _datasetCatalog.ListDatasetsAsync(principal, search: tableName, domain: null, ct: cancellationToken).ConfigureAwait(false);

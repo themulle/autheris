@@ -151,6 +151,60 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
     }
 
     [Fact]
+    public async Task ClientToolSelection_NarrowsToolsInstructionsAndCallsOverHttpTransport()
+    {
+        var httpHeader = AuthenticatedHttpClient();
+        httpHeader.DefaultRequestHeaders.Add("X-Autheris-Tools", "list_datasets,search_catalog,describe_dataset,describe_my_access");
+        await using var headerClient = await McpClient.CreateAsync(new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri(httpHeader.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
+            httpHeader,
+            ownsHttpClient: true));
+
+        headerClient.ServerInstructions.ShouldNotBeNull();
+        headerClient.ServerInstructions.ShouldNotContain("query_graphql", Case.Insensitive);
+        headerClient.ServerInstructions.ShouldNotContain("query_sql", Case.Insensitive);
+        headerClient.ServerInstructions.ShouldNotContain("sample_rows", Case.Insensitive);
+        headerClient.ServerInstructions.ShouldNotContain("autheris://", Case.Insensitive);
+
+        var tools = await headerClient.ListToolsAsync();
+        tools.Select(t => t.Name).ShouldBe(["describe_dataset", "describe_my_access", "list_datasets", "search_catalog"]);
+        foreach (var tool in tools)
+        {
+            var description = tool.Description ?? string.Empty;
+            description.ShouldNotContain("query_graphql", Case.Insensitive);
+            description.ShouldNotContain("query_sql", Case.Insensitive);
+            description.ShouldNotContain("sample_rows", Case.Insensitive);
+            description.ShouldNotContain("autheris://", Case.Insensitive);
+            tool.JsonSchema.GetRawText().ShouldNotContain("query_graphql", Case.Insensitive);
+            tool.JsonSchema.GetRawText().ShouldNotContain("query_sql", Case.Insensitive);
+            tool.JsonSchema.GetRawText().ShouldNotContain("sample_rows", Case.Insensitive);
+            tool.JsonSchema.GetRawText().ShouldNotContain("autheris://", Case.Insensitive);
+        }
+
+        var resources = await headerClient.ListResourcesAsync();
+        resources.Select(r => r.Uri).ShouldNotContain(Autheris.Application.Mcp.Services.McpResourceProvider.QueryGuideDocUri);
+
+        var deniedCall = await headerClient.CallToolAsync(
+            "query_graphql",
+            new System.Collections.Generic.Dictionary<string, object?> { ["query"] = "{ __typename }" });
+        deniedCall.IsError.ShouldBe(true);
+        deniedCall.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Single().Text
+            .ShouldContain(Autheris.Application.Mcp.Services.McpErrorCodes.ToolNotAvailable);
+
+        var httpQuery = AuthenticatedHttpClient();
+        await using var queryClient = await McpClient.CreateAsync(new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(httpQuery.BaseAddress!, "/mcp?tools=list_datasets,search_catalog"),
+                TransportMode = HttpTransportMode.StreamableHttp
+            },
+            httpQuery,
+            ownsHttpClient: true));
+
+        (await queryClient.ListToolsAsync()).Select(t => t.Name).ShouldBe(["list_datasets", "search_catalog"]);
+    }
+
+    [Fact]
     public async Task UnauthenticatedRequest_Is401_WithTheResourceMetadataLink()
     {
         var client = _factory.CreateClient();

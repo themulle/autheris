@@ -18,6 +18,17 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
         mcpEnabled && switches is not null && switches.IsToolEnabled(name)
         && (name != McpDatasetTools.QueryDataset || switches.RestDataEndpointEnabled);
 
+    internal bool HasAnyQueryTool() =>
+        Tool(McpDatasetTools.QueryGraphQl)
+        || Tool(McpDatasetTools.QuerySql)
+        || Tool(McpDatasetTools.QueryDataset);
+
+    internal bool QueryGuideEnabled =>
+        mcpEnabled && switches is not null && switches.IsResourceEnabled(McpResourceProvider.QueryGuideDocUri);
+
+    internal string ErrorsSentence(params string[] codes) =>
+        QueryGuideEnabled ? McpErrorCodes.ErrorsSentence(codes) : " Errors: " + string.Join(", ", codes) + ".";
+
     /// <summary>Null when nothing it would recommend is enabled (never a default string).</summary>
     public string? Guidance()
     {
@@ -26,10 +37,20 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
         {
             parts.Add("Query data with GraphQL: call the query_graphql tool (or POST the query to the GraphQL endpoint).");
         }
+        else if (Tool(McpDatasetTools.QuerySql))
+        {
+            parts.Add("Query data with SQL: call the query_sql tool.");
+        }
+        else if (Tool(McpDatasetTools.QueryDataset))
+        {
+            parts.Add("Query data with query_dataset.");
+        }
 
         if (Tool(McpDatasetTools.DescribeDataset))
         {
-            parts.Add("describe_dataset returns the GraphQL field, the filter and sort types and an example query for each dataset (not with brief: true).");
+            parts.Add(Tool(McpDatasetTools.QueryGraphQl)
+                ? "describe_dataset returns the GraphQL field, the filter and sort types and an example query for each dataset (not with brief: true)."
+                : "describe_dataset returns columns, keys, sensitivity and relations for each dataset (not with brief: true).");
         }
 
         if (!mcpEnabled)
@@ -66,7 +87,9 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
     public string OverviewGuidance(int tables, int domains)
     {
         var find = Quoted(McpDatasetTools.FindRelevantTables, McpDatasetTools.SearchCatalog);
-        var text = $"Catalog contains {tables} tables across {domains} domains. Use 'domain' parameter in list_datasets";
+        var text = Tool(McpDatasetTools.ListDatasets)
+            ? $"Catalog contains {tables} tables across {domains} domains. Use 'domain' parameter in list_datasets"
+            : $"Catalog contains {tables} tables across {domains} domains";
         return find.Length == 0 ? text + "." : $"{text}, or use {find} for natural language table discovery.";
     }
 
@@ -76,11 +99,24 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
 
     public string ListDatasetsDescription()
     {
+        var hasGql = Tool(McpDatasetTools.QueryGraphQl);
+        var hasSql = Tool(McpDatasetTools.QuerySql);
+        var hasDataset = Tool(McpDatasetTools.QueryDataset);
+
+        var lead = hasGql
+            ? "Lists the datasets (tables) you may query with their GraphQL field, and all protocols of the gateway (format 'compact' leaves out the GraphQL field and the protocols)."
+            : hasSql
+                ? "Lists the datasets (tables) you may query with their SQL name, and all protocols of the gateway (format 'compact' leaves out the SQL name and the protocols)."
+                : hasDataset
+                    ? "Lists the datasets (tables) you may query and all protocols of the gateway (format 'compact' leaves out the protocols)."
+                    : "Lists the datasets (tables) in the catalog (format 'compact' leaves out extended metadata).";
+
         var next = new List<string>(2);
         if (Tool(McpDatasetTools.DescribeDataset)) next.Add("call describe_dataset");
-        if (Tool(McpDatasetTools.QueryGraphQl)) next.Add("query with query_graphql");
-        return "Lists the datasets (tables) you may query with their GraphQL field, and all protocols of the gateway (format 'compact' leaves out the GraphQL field and the protocols)."
-            + (next.Count == 0 ? string.Empty : " Start here, then " + string.Join(" and ", next) + ".");
+        if (hasGql) next.Add("query with query_graphql");
+        else if (hasSql) next.Add("query with query_sql");
+        else if (hasDataset) next.Add("query with query_dataset");
+        return lead + (next.Count == 0 ? string.Empty : " Start here, then " + string.Join(" and ", next) + ".");
     }
 
     public string ServerInstructions()
@@ -89,18 +125,20 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
         var steps = new List<string>(3);
         var find = Plain(McpDatasetTools.FindRelevantTables, McpDatasetTools.SearchCatalog);
         if (find.Length > 0) steps.Add($"call {find} to find candidate tables and foreign key join conditions");
+        var queryRule = QueryToolRule();
         if (Tool(McpDatasetTools.DescribeDataset))
         {
-            steps.Add("call describe_dataset (without brief) for the columns, "
-                + (Tool(McpDatasetTools.QueryGraphQl) ? "GraphQL field, filter and sort types, relations and an example query" : "relations and an example query")
-                + " before you write a query");
+            var describeDetails = Tool(McpDatasetTools.QueryGraphQl)
+                ? "GraphQL field, filter and sort types, relations and an example query"
+                : "keys and relations";
+            var beforeQuery = queryRule.Length > 0 ? " before you write a query" : string.Empty;
+            steps.Add($"call describe_dataset (without brief) for the columns, {describeDetails}{beforeQuery}");
         }
         else if (Tool(McpDatasetTools.GetTableSchema))
         {
             steps.Add("call get_table_schema for the columns");
         }
 
-        var queryRule = QueryToolRule();
         if (queryRule.Length > 0) steps.Add("query the data");
         if (steps.Count > 0)
         {
@@ -108,7 +146,7 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
         }
 
         if (queryRule.Length > 0) text += "\n" + queryRule;
-        if (mcpEnabled && switches is not null && switches.IsResourceEnabled(McpResourceProvider.QueryGuideDocUri))
+        if (QueryGuideEnabled)
         {
             text += $"\nBefore writing a non-trivial query, read the resource {McpResourceProvider.QueryGuideDocUri}.";
         }
@@ -140,11 +178,12 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
     public string? CatalogSummaryTip()
     {
         var find = BacktickList(McpDatasetTools.FindRelevantTables, McpDatasetTools.SearchCatalog);
+        var hasQuery = HasAnyQueryTool();
         string? schema = null;
         if (Tool(McpDatasetTools.DescribeDataset))
         {
             schema = $"`{McpDatasetTools.DescribeDataset}` for the columns, "
-                + (Tool(McpDatasetTools.QueryGraphQl) ? "GraphQL field and relations" : "relations and an example query");
+                + (Tool(McpDatasetTools.QueryGraphQl) ? "GraphQL field and relations" : "keys and relations");
         }
         else if (Tool(McpDatasetTools.GetTableSchema))
         {
@@ -153,7 +192,8 @@ internal sealed class McpAccessHints(IReadPathSwitches? switches, bool mcpEnable
 
         if (find.Length == 0 && schema is null) return null;
         var text = find.Length > 0 ? $"Use {find} to find tables for a use case" : "Use";
-        if (schema is not null) text += find.Length > 0 ? $", and {schema} before you query" : $" {schema} before you query";
+        var suffix = hasQuery ? " before you query" : string.Empty;
+        if (schema is not null) text += find.Length > 0 ? $", and {schema}{suffix}" : $" {schema}{suffix}";
         return $"> **Tip:** {text}.";
     }
 

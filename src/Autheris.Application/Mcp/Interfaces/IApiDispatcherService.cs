@@ -26,10 +26,22 @@ public interface IApiDispatcherService
 
     Task<string> GetMcpToolsDocumentationAsync(CancellationToken ct = default);
 
+    Task<string> GetMcpToolsDocumentationAsync(IReadPathSwitches? switches, CancellationToken ct = default) =>
+        GetMcpToolsDocumentationAsync(ct);
+
     Task<string> GetQueryGuideDocumentationAsync(CancellationToken ct = default);
+
+    Task<string> GetQueryGuideDocumentationAsync(IReadPathSwitches? switches, CancellationToken ct = default) =>
+        GetQueryGuideDocumentationAsync(ct);
 
     Task<IReadOnlyList<QueryGuidePart>> GetQueryGuidePartsAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<QueryGuidePart>>([]);
 
+    Task<IReadOnlyList<QueryGuidePart>> GetQueryGuidePartsAsync(IReadPathSwitches? switches, CancellationToken ct = default) =>
+        GetQueryGuidePartsAsync(ct);
+
     bool? IsQueryGuidePartEnabled(string fileName) => null;
+
+    bool? IsQueryGuidePartEnabled(string fileName, IReadPathSwitches? switches) =>
+        IsQueryGuidePartEnabled(fileName);
 }

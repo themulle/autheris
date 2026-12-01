@@ -55,6 +55,11 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     private readonly IOptions<CatalogLocalizationOptions>? _localizationOptions;
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
     private readonly McpAccessHints _hints;
+
+    private McpAccessHints EffectiveHints =>
+        McpEffectiveSwitchScope.Current is { } eff
+            ? new McpAccessHints(eff, options?.Value.Mcp.Enabled ?? (eff is McpEffectiveToolSet))
+            : _hints;
     private readonly Autheris.Application.Catalog.Discovery.IDiscoveryService? _discoveryService;
     private readonly Autheris.Application.Policy.Classification.ClassificationAccessResolver? _classificationResolver;
     private Autheris.Application.Policy.Classification.ClassificationAccessResolver? _fallbackResolver;
@@ -293,7 +298,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
                 Datasets: [],
                 Total: matching.Count,
                 Truncated: false,
-                Guidance: _hints.OverviewGuidance(matching.Count, domainCounts.Count),
+                Guidance: EffectiveHints.OverviewGuidance(matching.Count, domainCounts.Count),
                 Endpoints: null,
                 Offset: 0,
                 Limit: 0,
@@ -419,10 +424,10 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         int? nextOffset = hasMore ? effectiveOffset + pagedSummaries.Count : null;
 
         var isCompact = string.Equals(format, "compact", StringComparison.OrdinalIgnoreCase);
-        var guidance = _hints.Guidance();
+        var guidance = EffectiveHints.Guidance();
         if (total > 100)
         {
-            var tip = _hints.Tip(total);
+            var tip = EffectiveHints.Tip(total);
             guidance = guidance is null ? tip.TrimStart() is { Length: > 0 } t ? t : null : guidance + tip;
         }
 
