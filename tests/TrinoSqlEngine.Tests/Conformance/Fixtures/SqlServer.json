@@ -4782,7 +4782,7 @@
       "Group": "source",
       "Sql": "SELECT a FROM t1 CROSS JOIN LATERAL (SELECT b FROM t2 WHERE t2.id = t1.id) AS l",
       "Outcome": "ok",
-      "Expected": "SELECT [a] FROM [t1] CROSS JOIN LATERAL (SELECT [b] FROM [t2] WHERE [t2].[id] = [t1].[id]) AS [l]",
+      "Expected": "SELECT [a] FROM [t1] CROSS APPLY (SELECT [b] FROM [t2] WHERE [t2].[id] = [t1].[id]) AS [l]",
       "Parameters": []
     },
     {
@@ -4790,7 +4790,7 @@
       "Group": "source",
       "Sql": "SELECT a FROM t1 LEFT JOIN LATERAL (SELECT b FROM t2 WHERE t2.id = t1.id) AS l ON TRUE",
       "Outcome": "ok",
-      "Expected": "SELECT [a] FROM [t1] LEFT OUTER JOIN LATERAL (SELECT [b] FROM [t2] WHERE [t2].[id] = [t1].[id]) AS [l] ON (1 = 1)",
+      "Expected": "SELECT [a] FROM [t1] OUTER APPLY (SELECT [b] FROM [t2] WHERE [t2].[id] = [t1].[id]) AS [l]",
       "Parameters": []
     },
     {

@@ -26,7 +26,7 @@ public class DialectCapabilitiesTests
         Assert.Equal(ParameterMarkerStyle.AtNamedOrdinal, caps.MarkerStyle);
         Assert.True(caps.SupportsMarkerReuse);
         Assert.False(caps.SupportsNullsFirstLast);
-        Assert.False(caps.SupportsLateral);
+        Assert.True(caps.SupportsLateral);
         Assert.True(caps.LimitGuaranteed);
         Assert.True(caps.InDbHmac);
         Assert.Empty(caps.AllowedTableFunctions);

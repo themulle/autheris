@@ -227,6 +227,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 - Trino grammar, one statement per request. Only `SELECT` is accepted unless `Gateway:WebSql:AllowDml` is enabled; DML is then governed like reads.
 - Use `LIMIT n`, not `TOP n`. Name tables `<dataSource>.<schema>.<table>`, or `<schema>.<table>` in the request's `dataSource` (or the default data source). Physical database- or server-qualified names are refused (`INVALID_IDENTIFIER_QUALIFICATION`).
+- For "latest row per key" queries, use `LEFT JOIN LATERAL (SELECT ... FROM <table2> WHERE <table2>.<key> = <table1>.<key> ORDER BY <ts> DESC LIMIT 1) AS latest ON true` (or `CROSS JOIN LATERAL` to drop keys with no match). On SQL Server sources this compiles to `OUTER APPLY` / `CROSS APPLY` with `TOP (n)`; `ON` on `LEFT`/`INNER JOIN LATERAL` must be `ON true`.
 
 #### 4.5.3 Parameters and lists
 

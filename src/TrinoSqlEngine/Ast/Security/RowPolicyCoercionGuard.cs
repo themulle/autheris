@@ -267,9 +267,10 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
         _ => null
     };
 
+    protected override void OnScopeEntered(QuerySpecification node) => RegisterDerivedSources(node.From);
+
     public override SqlNode VisitQuerySpecification(QuerySpecification node)
     {
-        RegisterDerivedSources(node.From);
         var result = (QuerySpecification)base.VisitQuerySpecification(node);
         if (PushLastBlock())
         {
@@ -358,6 +359,14 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
                 {
                     if (!_outputs.ContainsKey(spec)) Visit(spec);
                     _derived[Fold(sub.Alias)] = Named(spec, sub.ColumnAliases);
+                }
+
+                break;
+            case LateralTableSource lat:
+                if (LeftMost(lat.Subquery.Body) is { } latSpec)
+                {
+                    if (!_outputs.ContainsKey(latSpec)) Visit(latSpec);
+                    _derived[Fold(lat.Alias)] = Named(latSpec, lat.ColumnAliases);
                 }
 
                 break;

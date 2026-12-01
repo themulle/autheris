@@ -75,10 +75,20 @@ public sealed class SqlConstructNamingTests
     public void Lateral_NamedAndLocated()
     {
         var ex = Assert.Throws<SqlCompileNotSupportedException>(
-            () => Compile("SELECT o.Id FROM dbo.Orders o, LATERAL (SELECT 1 AS x) l", TargetSqlDialect.SqlServer));
+            () => Compile("SELECT o.Id FROM dbo.Orders o, LATERAL (SELECT 1 AS x) l", TargetSqlDialect.Databricks));
         Assert.Equal(SqlConstructCatalog.Lateral, ex.PublicConstruct);
         Assert.Equal(1, ex.Line);
         Assert.Equal(32, ex.Column);
+    }
+
+    [Fact]
+    public void UnsupportedLateralOnSqlServer_NamedAndLocated()
+    {
+        var ex = Assert.Throws<SqlCompileNotSupportedException>(
+            () => Compile("SELECT o.Id FROM dbo.Orders o RIGHT JOIN LATERAL (SELECT 1 AS x) l ON true", TargetSqlDialect.SqlServer));
+        Assert.Equal(SqlConstructCatalog.Lateral, ex.PublicConstruct);
+        Assert.Equal(1, ex.Line);
+        Assert.Equal(42, ex.Column);
     }
 
     [Fact]
