@@ -55,17 +55,40 @@ public static partial class McpQueryGuideBuilder
         ],
         StringComparer.Ordinal);
 
-    internal static string BuildGuideIntro(IReadPathSwitches? switches)
+    internal static string BuildGuideIntro(IReadPathSwitches? switches, WebSqlOptions? webSqlOptions = null)
     {
         var isEffectiveSet = switches is McpEffectiveToolSet;
         var hasGraphQl = !isEffectiveSet || Tool(switches, McpDatasetTools.QueryGraphQl);
-        if (hasGraphQl)
+        var hasSql = webSqlOptions is { Enabled: true } && (!isEffectiveSet || Tool(switches, McpDatasetTools.QuerySql));
+
+        if (hasGraphQl && !hasSql)
         {
             return GuideIntro;
         }
 
+        if (hasGraphQl && hasSql)
+        {
+            return RenderPart(static sb =>
+            {
+                sb.AppendLine("# Autheris Agent Query Guide");
+                sb.AppendLine();
+                sb.AppendLine("This guide describes the gateway's GraphQL and SQL (WebSQL) query dialects and the query features currently enabled on this instance.");
+                sb.AppendLine();
+            });
+        }
+
+        if (hasSql)
+        {
+            return RenderPart(static sb =>
+            {
+                sb.AppendLine("# Autheris Agent Query Guide");
+                sb.AppendLine();
+                sb.AppendLine("This guide describes the gateway's SQL (WebSQL) query dialect and the query features currently enabled for your current tool selection.");
+                sb.AppendLine();
+            });
+        }
+
         var hasAnyQueryOrFeature =
-            Tool(switches, McpDatasetTools.QuerySql) ||
             (switches is not null && switches.RestDataEndpointEnabled && Tool(switches, McpDatasetTools.QueryDataset)) ||
             Tool(switches, McpSemanticTools.QueryMetrics) ||
             Tool(switches, McpDatasetTools.CallProcedure);

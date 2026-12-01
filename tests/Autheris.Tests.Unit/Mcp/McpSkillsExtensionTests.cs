@@ -150,7 +150,7 @@ public sealed class McpSkillsExtensionTests
         {
             var expected = McpQueryGuideBuilder.Build(combo.Switches, combo.Gql, webSqlOptions: combo.WebSql);
             var parts = McpQueryGuideBuilder.BuildParts(combo.Switches, combo.Gql, webSqlOptions: combo.WebSql);
-            var joined = McpQueryGuideBuilder.GuideIntro + string.Concat(parts.Select(p => p.Content));
+            var joined = McpQueryGuideBuilder.BuildGuideIntro(combo.Switches, combo.WebSql) + string.Concat(parts.Select(p => p.Content));
             joined.ShouldBe(expected, combo.Name);
         }
 
@@ -166,7 +166,7 @@ public sealed class McpSkillsExtensionTests
             .Where(u => !string.Equals(u, McpResourceProvider.QuerySkillUri, StringComparison.Ordinal))
             .ToList();
 
-        var sb = new StringBuilder(McpQueryGuideBuilder.GuideIntro);
+        var sb = new StringBuilder(McpQueryGuideBuilder.BuildGuideIntro(ReadPathSwitches.From(gateway), gateway.WebSql));
         foreach (var uri in partUris)
         {
             var partText = (await harness.Client.ReadResourceAsync(uri))

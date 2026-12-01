@@ -152,9 +152,10 @@ public static partial class GatewayMcpServer
     internal static async ValueTask<ListResourcesResult> ListResourcesAsync(RequestContext<ListResourcesRequestParams> context, CancellationToken ct)
     {
         var switches = ResolveEffectiveSwitches(context.Services!);
+        var webSqlEnabled = context.Services!.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>()?.Value.WebSql?.Enabled == true;
         var cursor = context.Params?.Cursor;
         // The native resources are listed on the first page only; semantic resources follow in pages of descriptors (MCP-14).
-        var resources = string.IsNullOrEmpty(cursor) ? FilterResources(NativeResourceList(switches), switches) : new List<Resource>();
+        var resources = string.IsNullOrEmpty(cursor) ? FilterResources(NativeResourceList(switches, webSqlEnabled), switches) : new List<Resource>();
         string? nextCursor = null;
 
         var compiler = context.Services!.GetService<ISemanticMcpCompiler>();
@@ -169,11 +170,17 @@ public static partial class GatewayMcpServer
         return new ListResourcesResult { Resources = resources, NextCursor = nextCursor };
     }
 
-    internal static List<Resource> NativeResourceList(IReadPathSwitches? switches = null)
+    internal static List<Resource> NativeResourceList(IReadPathSwitches? switches = null, bool webSqlEnabled = false)
     {
-        var queryGuideDescription = switches is null || switches.IsToolEnabled(McpDatasetTools.QueryGraphQl)
-            ? "Markdown guide to the gateway's GraphQL dialect and enabled query features"
-            : "Markdown guide to enabled query features and governance rules";
+        var hasGraphQl = switches is null || switches.IsToolEnabled(McpDatasetTools.QueryGraphQl);
+        var hasSql = webSqlEnabled && (switches is null || switches.IsToolEnabled(McpDatasetTools.QuerySql));
+        var queryGuideDescription = (hasGraphQl, hasSql) switch
+        {
+            (true, true) => "Markdown guide to the gateway's GraphQL and SQL (WebSQL) dialects and enabled query features",
+            (true, false) => "Markdown guide to the gateway's GraphQL dialect and enabled query features",
+            (false, true) => "Markdown guide to the gateway's SQL (WebSQL) dialect and enabled query features",
+            (false, false) => "Markdown guide to enabled query features and governance rules"
+        };
 
         return
         [
