@@ -1,19 +1,25 @@
 namespace Autheris.Application.Sql.Services;
 
 using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Data.Common;
+using System.Globalization;
 using System.Security.Claims;
 using Autheris.Application.Security;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
 using Autheris.Application.Sql.Paging;
 using Autheris.Domain.Common;
+using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Nodes;
 
 public sealed partial class GovernedSqlExecutor
 {
     /// <summary>
     /// Wraps the outermost reader of a page whose statement is keyset-eligible, so the key values of the last delivered row can seed the
-    /// next token. Null when the request is not a page that reports an outcome, the statement has no keyset shape, or an ordinal does not exist.
+    /// next token. Null when the request is not a page that reports an outcome, the statement has no keyset shape, an ordinal does not exist,
+    /// or a leading CASE switch cannot be deterministically resolved against the request's bound parameters.
     /// </summary>
     private static KeysetCaptureReader? KeysetCaptureFor(GovernedSqlQueryRequest request, GovernedRewrite rewrite, DbDataReader inner)
     {
@@ -22,15 +28,227 @@ public sealed partial class GovernedSqlExecutor
             return null;
         }
 
-        foreach (var ordinal in key.OutputOrdinals)
+        var resolvedOrdinals = ResolveEffectiveKeysetOrdinals(key, request.Parameters, rewrite.Compiled.Dialect, inner.FieldCount);
+        if (resolvedOrdinals.IsDefault)
         {
-            if (ordinal < 0 || ordinal >= inner.FieldCount)
+            return null;
+        }
+
+        return new KeysetCaptureReader(
+            inner,
+            key,
+            retainEveryRow: string.Equals(request.Transport, SqlTransports.Mcp, StringComparison.Ordinal),
+            initialCapacity: request.Page.Size,
+            resolvedOrdinals: resolvedOrdinals);
+    }
+
+    internal static ImmutableArray<int> ResolveEffectiveKeysetOrdinals(
+        KeysetKeyInfo key,
+        IReadOnlyDictionary<string, object?>? parameters,
+        TargetSqlDialect dialect,
+        int fieldCount)
+    {
+        if (key.LeadingSwitches.IsDefaultOrEmpty)
+        {
+            foreach (var ordinal in key.OutputOrdinals)
             {
-                return null;
+                if (ordinal < 0 || ordinal >= fieldCount)
+                {
+                    return default;
+                }
+            }
+
+            return key.OutputOrdinals;
+        }
+
+        if (key.LeadingSwitches.Length != key.OutputOrdinals.Length)
+        {
+            return default;
+        }
+
+        var resolved = ImmutableArray.CreateBuilder<int>(key.OutputOrdinals.Length);
+        for (int i = 0; i < key.OutputOrdinals.Length; i++)
+        {
+            var caseSwitch = key.LeadingSwitches[i];
+            if (caseSwitch is null)
+            {
+                int ordinal = key.OutputOrdinals[i];
+                if (ordinal < 0 || ordinal >= fieldCount)
+                {
+                    return default;
+                }
+
+                resolved.Add(ordinal);
+                continue;
+            }
+
+            if (!TryEvaluateKeysetCaseSwitch(caseSwitch, parameters, dialect, out int branchOrdinal)
+                || branchOrdinal >= fieldCount)
+            {
+                return default;
+            }
+
+            resolved.Add(branchOrdinal);
+        }
+
+        return resolved.MoveToImmutable();
+    }
+
+    private static bool TryEvaluateKeysetCaseSwitch(
+        KeysetCaseSwitch caseSwitch,
+        IReadOnlyDictionary<string, object?>? parameters,
+        TargetSqlDialect dialect,
+        out int resolvedOrdinal)
+    {
+        foreach (var branch in caseSwitch.Branches)
+        {
+            if (!TryGetNormalizedParameter(parameters, branch.ParameterName, out var paramValue)
+                || paramValue is null or DBNull)
+            {
+                // SQL NULL never equals a WHEN literal; continue to subsequent branches / ELSE.
+                continue;
+            }
+
+            if (!TryCompareCaseBranch(paramValue, branch.LiteralValue, branch.LiteralType, dialect, out bool matched))
+            {
+                resolvedOrdinal = -1;
+                return false;
+            }
+
+            if (matched)
+            {
+                resolvedOrdinal = branch.OutputOrdinal;
+                return true;
             }
         }
 
-        return new KeysetCaptureReader(inner, key, retainEveryRow: string.Equals(request.Transport, SqlTransports.Mcp, StringComparison.Ordinal), initialCapacity: request.Page.Size);
+        resolvedOrdinal = caseSwitch.ElseOutputOrdinal;
+        return true;
+    }
+
+    private static bool TryGetNormalizedParameter(
+        IReadOnlyDictionary<string, object?>? parameters,
+        string name,
+        out object? normalized)
+    {
+        normalized = null;
+        if (parameters is null || parameters.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var (key, value) in parameters)
+        {
+            if (string.Equals(key.TrimStart('@'), name, StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = WebSqlParameterValues.Normalize(value);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryCompareCaseBranch(
+        object paramValue,
+        object literalValue,
+        LiteralType literalType,
+        TargetSqlDialect dialect,
+        out bool matched)
+    {
+        matched = false;
+        switch (literalType)
+        {
+            case LiteralType.String:
+                if (paramValue is not string paramStr)
+                {
+                    return false;
+                }
+
+                var litStr = (string)literalValue;
+                if (string.Equals(paramStr, litStr, StringComparison.Ordinal))
+                {
+                    matched = true;
+                    return true;
+                }
+
+                // On SQL Server, default collation is case-insensitive while CS collations are case-sensitive;
+                // fail closed if a value differs only by letter case so keyset capture cannot disagree with the database.
+                if (dialect == TargetSqlDialect.SqlServer && string.Equals(paramStr, litStr, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                return true;
+
+            case LiteralType.Integer:
+                if (!TryAsExactInt64(paramValue, out long paramInt))
+                {
+                    return false;
+                }
+
+                matched = paramInt == Convert.ToInt64(literalValue, CultureInfo.InvariantCulture);
+                return true;
+
+            case LiteralType.Decimal:
+                if (!TryAsDecimal(paramValue, out decimal paramDec))
+                {
+                    return false;
+                }
+
+                matched = paramDec == Convert.ToDecimal(literalValue, CultureInfo.InvariantCulture);
+                return true;
+
+            case LiteralType.Boolean:
+                if (paramValue is not bool paramBool)
+                {
+                    return false;
+                }
+
+                matched = paramBool == (bool)literalValue;
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryAsExactInt64(object value, out long result)
+    {
+        switch (value)
+        {
+            case byte b: result = b; return true;
+            case sbyte sb: result = sb; return true;
+            case short s: result = s; return true;
+            case ushort us: result = us; return true;
+            case int i: result = i; return true;
+            case uint ui: result = ui; return true;
+            case long l: result = l; return true;
+            case decimal d when decimal.Truncate(d) == d && d is >= long.MinValue and <= long.MaxValue:
+                result = (long)d;
+                return true;
+            default:
+                result = 0;
+                return false;
+        }
+    }
+
+    private static bool TryAsDecimal(object value, out decimal result)
+    {
+        switch (value)
+        {
+            case byte b: result = b; return true;
+            case sbyte sb: result = sb; return true;
+            case short s: result = s; return true;
+            case ushort us: result = us; return true;
+            case int i: result = i; return true;
+            case uint ui: result = ui; return true;
+            case long l: result = l; return true;
+            case decimal d: result = d; return true;
+            default:
+                result = 0m;
+                return false;
+        }
     }
 
     /// <summary>

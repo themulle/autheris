@@ -78,11 +78,11 @@ public static class WebSqlViewCatalogColumnResolver
         }
 
         var metadata = await metadataRepository.GetTableMetadataAsync(identifier.Value, ct).ConfigureAwait(false);
-        if (metadata is null || !metadata.Table.IsActive || metadata.PrimaryKeyColumns.Count == 0)
+        if (metadata is null || !metadata.Table.IsActive)
         {
             return null;
         }
 
-        return metadata.PrimaryKeyColumns;
+        return Services.GovernedSqlRewriter.TryResolveDefaultKeysetKeyColumns(metadata);
     }
 }

@@ -26,12 +26,19 @@ internal sealed class KeysetCaptureReader : ResultCacheRowReader, IDbColumnSchem
     /// <param name="inner">The reader whose rows are delivered.</param>
     /// <param name="key">The compiler-resolved keyset shape.</param>
     /// <param name="retainEveryRow">True keeps the key values of every delivered row, so a transport that shortens the page afterwards can resume after the last row it kept.</param>
-    public KeysetCaptureReader(DbDataReader inner, TrinoSqlEngine.KeysetKeyInfo key, bool retainEveryRow = false, int initialCapacity = 0)
+    /// <param name="initialCapacity">Initial capacity hint when retaining every row.</param>
+    /// <param name="resolvedOrdinals">Optional per-slot ordinals resolved for the request (negative ordinal means constant NULL for a leading CASE slot).</param>
+    public KeysetCaptureReader(
+        DbDataReader inner,
+        TrinoSqlEngine.KeysetKeyInfo key,
+        bool retainEveryRow = false,
+        int initialCapacity = 0,
+        ImmutableArray<int> resolvedOrdinals = default)
     {
         _perRowKeys = retainEveryRow ? new List<object?[]>(Math.Clamp(initialCapacity, 0, 4096)) : null;
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         Key = key ?? throw new ArgumentNullException(nameof(key));
-        _keyOrdinals = key.OutputOrdinals;
+        _keyOrdinals = resolvedOrdinals.IsDefault ? key.OutputOrdinals : resolvedOrdinals;
         _buffer = new object[inner.FieldCount];
         _keys = new object?[_keyOrdinals.Length];
     }
@@ -94,7 +101,8 @@ internal sealed class KeysetCaptureReader : ResultCacheRowReader, IDbColumnSchem
         RowsRead++;
         for (var i = 0; i < _keys.Length; i++)
         {
-            _keys[i] = _buffer[_keyOrdinals[i]];
+            int ordinal = _keyOrdinals[i];
+            _keys[i] = ordinal < 0 ? null : _buffer[ordinal];
         }
 
         _perRowKeys?.Add((object?[])_keys.Clone());

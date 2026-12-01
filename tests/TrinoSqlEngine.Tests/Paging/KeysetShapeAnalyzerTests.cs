@@ -109,4 +109,97 @@ public class KeysetShapeAnalyzerTests
         Assert.Equal(KeysetUnavailableReasons.KeyTooWide, Analyze($"SELECT * FROM crm.a ORDER BY {string.Join(", ", key)}", key).Reason);
         Assert.Equal(KeysetUnavailableReasons.Shape, Analyze("SELECT id FROM crm.a ORDER BY id").Reason);
     }
+
+    [Fact]
+    public void AlternateUniqueKey_MatchedWhenPrimaryKeyDoesNotMatch()
+    {
+        var candidate = new KeysetCandidate(
+            ["code"],
+            [System.Collections.Immutable.ImmutableArray.Create("id")]);
+        var shape = KeysetShapeAnalyzer.Analyze(
+            CompilerTestHelpers.Build("SELECT id, code, name FROM crm.items ORDER BY name DESC, id"),
+            candidate);
+        Assert.Null(shape.Reason);
+        Assert.Equal(["name", "id"], shape.Columns.ToArray());
+        Assert.Equal(1, shape.LeadingCount);
+    }
+
+    [Fact]
+    public void LeadingSimpleCase_FollowedByKey_Eligible()
+    {
+        var shape = Analyze(
+            "SELECT id, col_a, col_b FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN col_a END DESC NULLS LAST, CASE __param_sort WHEN 'b' THEN col_b END, id",
+            "id");
+        Assert.Null(shape.Reason);
+        Assert.Equal(2, shape.LeadingCount);
+        Assert.True(shape.HasLeadingCases);
+        Assert.Equal([true, false, false], shape.Descending.ToArray());
+        Assert.NotNull(shape.LeadingCases[0]);
+        Assert.NotNull(shape.LeadingCases[1]);
+        Assert.Null(shape.LeadingCases[2]);
+        Assert.Equal("sort", shape.LeadingCases[0]!.Branches[0].ParameterName);
+        Assert.Equal("a", shape.LeadingCases[0]!.Branches[0].LiteralValue);
+        Assert.Equal("col_a", shape.LeadingCases[0]!.Branches[0].ColumnName);
+    }
+
+    [Fact]
+    public void LeadingSearchedCase_FollowedByKey_Eligible()
+    {
+        var shape = Analyze(
+            "SELECT id, col_a, col_b, col_c FROM crm.items ORDER BY CASE WHEN __param_sort = 'a' THEN col_a END DESC, CASE WHEN 'b' = __param_sort THEN col_b ELSE col_c END, id",
+            "id");
+        Assert.Null(shape.Reason);
+        Assert.Equal(2, shape.LeadingCount);
+        Assert.True(shape.HasLeadingCases);
+        Assert.Equal("col_a", shape.LeadingCases[0]!.Branches[0].ColumnName);
+        Assert.Equal("col_b", shape.LeadingCases[1]!.Branches[0].ColumnName);
+        Assert.Equal("col_c", shape.LeadingCases[1]!.ElseColumnName);
+    }
+
+    [Fact]
+    public void LeadingCase_NullElseAllowed_AllNullRejected()
+    {
+        var withNullElse = Analyze(
+            "SELECT id, col_a FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN col_a ELSE NULL END, id",
+            "id");
+        Assert.Null(withNullElse.Reason);
+        Assert.Null(withNullElse.LeadingCases[0]!.ElseColumnName);
+
+        var allNull = Analyze(
+            "SELECT id, col_a FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN NULL ELSE NULL END, id",
+            "id");
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey, allNull.Reason);
+    }
+
+    [Fact]
+    public void LeadingCase_NonDeterministicOrUnsupported_Rejected()
+    {
+        // Column operand (not scalar parameter)
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey,
+            Analyze("SELECT id, col_a, col_x FROM crm.items ORDER BY CASE col_x WHEN 'a' THEN col_a END, id", "id").Reason);
+        // Function in THEN branch
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey,
+            Analyze("SELECT id, col_a FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN LOWER(col_a) END, id", "id").Reason);
+        // Non-deterministic function
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey,
+            Analyze("SELECT id, col_a FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN random() END, id", "id").Reason);
+        // Compound condition in searched CASE
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey,
+            Analyze("SELECT id, col_a, col_x FROM crm.items ORDER BY CASE WHEN __param_sort = 'a' AND col_x = 1 THEN col_a END, id", "id").Reason);
+        // NULL literal condition
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey,
+            Analyze("SELECT id, col_a FROM crm.items ORDER BY CASE __param_sort WHEN NULL THEN col_a END, id", "id").Reason);
+        // Positional parameter
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey,
+            Analyze("SELECT id, col_a FROM crm.items ORDER BY CASE ? WHEN 'a' THEN col_a END, id", "id").Reason);
+        // CASE in trailing key slot
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey,
+            Analyze("SELECT id, col_a FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN id END", "id").Reason);
+        // Alias shadow on CASE branch column
+        Assert.Equal(KeysetUnavailableReasons.AliasShadow,
+            Analyze("SELECT id, other AS col_a FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN col_a END, id", "id").Reason);
+        // Wrong table qualifier in CASE branch
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey,
+            Analyze("SELECT id, col_a FROM crm.items t ORDER BY CASE __param_sort WHEN 'a' THEN other.col_a END, t.id", "id").Reason);
+    }
 }

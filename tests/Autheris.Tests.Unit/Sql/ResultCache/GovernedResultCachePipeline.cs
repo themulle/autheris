@@ -70,7 +70,8 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         ILogger<GovernedSqlExecutionService>? logger = null,
         bool withEpochServices = true,
         ITableReadConcurrencyGate? gate = null,
-        IReadOnlyList<string>? primaryKey = null)
+        IReadOnlyList<string>? primaryKey = null,
+        IReadOnlyList<TableIndexDefinition>? indexes = null)
     {
         Rows = rows;
         Options = new GatewayOptions
@@ -108,7 +109,7 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         Spy = new CountingCache(Cache);
         Source = () => ResultCacheFixtures.Rows(Rows);
 
-        var repo = new InMemoryTableMetadataRepository(CustomersTable("crm", primaryKey), CustomersTable("dbo", primaryKey), CustomersTable("public", primaryKey));
+        var repo = new InMemoryTableMetadataRepository(CustomersTable("crm", primaryKey, indexes), CustomersTable("dbo", primaryKey, indexes), CustomersTable("public", primaryKey, indexes));
         Repo = repo;
         var consents = new InMemoryConsentRepository();
         var resolution = Consent;
@@ -281,9 +282,13 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         Governance.Dispose();
     }
 
-    internal static TableMetadata CustomersTable(string schema, IReadOnlyList<string>? primaryKey = null) => new()
+    internal static TableMetadata CustomersTable(
+        string schema,
+        IReadOnlyList<string>? primaryKey = null,
+        IReadOnlyList<TableIndexDefinition>? indexes = null) => new()
     {
         PrimaryKeyColumns = primaryKey ?? [],
+        Indexes = indexes ?? [],
         Identifier = new TableIdentifier("crm", schema, "customers"),
         Table = new Table { TableName = "customers", SchemaName = schema, SourceName = "crm", SourceType = "PostgreSQL", IsActive = true, DataSourceType = DataSourceType.Sql },
         Columns =

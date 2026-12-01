@@ -441,4 +441,169 @@ public class KeysetSeekCompileTests
         Assert.Throws<KeysetSeekRejectedException>(() =>
             env.Compile(viewSql, key, KeysetTestEnv.Seek(first.KeysetKey.ShapeHash, ts, null)));
     }
+
+    [Fact]
+    public void LeadingCase_CompilesAndReportsSwitchesAndOrdinals()
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", "col_a:varchar", "col_b:int");
+        const string sql =
+            "SELECT id, col_a, col_b FROM crm.items " +
+            "ORDER BY CASE __param_sort WHEN 'a' THEN col_a END DESC, CASE __param_sort WHEN 'b' THEN col_b END, id";
+
+        var compiled = env.Compile(sql, KeysetTestEnv.Key("id"));
+        Assert.Null(compiled.KeysetUnavailable);
+        var key = compiled.KeysetKey!;
+        Assert.Equal(2, key.LeadingCount);
+        Assert.Equal([-1, -1, 0], key.OutputOrdinals.ToArray());
+        Assert.Equal(3, key.LeadingSwitches.Length);
+        Assert.NotNull(key.LeadingSwitches[0]);
+        Assert.Equal("sort", key.LeadingSwitches[0]!.Branches[0].ParameterName);
+        Assert.Equal("a", key.LeadingSwitches[0]!.Branches[0].LiteralValue);
+        Assert.Equal(1, key.LeadingSwitches[0]!.Branches[0].OutputOrdinal);
+        Assert.Equal(-1, key.LeadingSwitches[0]!.ElseOutputOrdinal);
+        Assert.NotNull(key.LeadingSwitches[1]);
+        Assert.Equal(2, key.LeadingSwitches[1]!.Branches[0].OutputOrdinal);
+        Assert.Null(key.LeadingSwitches[2]);
+    }
+
+    [Theory]
+    [InlineData(TargetSqlDialect.PostgreSql)]
+    [InlineData(TargetSqlDialect.SqlServer)]
+    [InlineData(TargetSqlDialect.Oracle)]
+    [InlineData(TargetSqlDialect.DuckDb)]
+    [InlineData(TargetSqlDialect.Databricks)]
+    public void LeadingCase_SeekGoldenPerDialect(TargetSqlDialect dialect)
+    {
+        var env = new KeysetTestEnv(dialect)
+            .Table("items", [], "id:int", "col_a:int", "col_b:int");
+        const string sql =
+            "SELECT id, col_a, col_b FROM crm.items " +
+            "ORDER BY CASE __param_sort WHEN 'a' THEN col_a END DESC, CASE __param_sort WHEN 'b' THEN col_b END, id";
+
+        var key = KeysetTestEnv.Key("id");
+        var first = env.Compile(sql, key);
+        Assert.Null(first.KeysetUnavailable);
+        Assert.NotNull(first.KeysetKey);
+
+        // Simulate @sort = 'a': slot 0 has value 100, slot 1 is NULL, slot 2 (id) has value 42.
+        var seek = env.Compile(sql, key, KeysetTestEnv.Seek(first.KeysetKey!.ShapeHash, 100, null, 42));
+        var slots = seek.Parameters.Where(p => p.Origin == ParameterOrigin.KeysetSeek).ToArray();
+        Assert.Equal(2, slots.Length);
+        Assert.Equal([100, 42], slots.OrderBy(s => s.SourceName).Select(s => s.Value).ToArray());
+        Assert.Contains("CASE", seek.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IS NULL", seek.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ORDER BY", seek.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("100", seek.Sql);
+        Assert.DoesNotContain("42", seek.Sql);
+    }
+
+    [Fact]
+    public void LeadingCase_HeterogeneousBranchTypes_Rejected()
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", "name:varchar");
+        const string sql =
+            "SELECT id, name FROM crm.items " +
+            "ORDER BY CASE __param_sort WHEN 'id' THEN id WHEN 'name' THEN name END, id";
+
+        var compiled = env.Compile(sql, KeysetTestEnv.Key("id"));
+        Assert.Null(compiled.KeysetKey);
+        Assert.Equal(KeysetUnavailableReasons.Shape, compiled.KeysetUnavailable);
+    }
+
+    [Fact]
+    public void LeadingCase_UnprojectedBranchColumn_Rejected()
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", "col_a:varchar", "col_b:varchar");
+        const string sql =
+            "SELECT id, col_a FROM crm.items " +
+            "ORDER BY CASE __param_sort WHEN 'a' THEN col_a END, CASE __param_sort WHEN 'b' THEN col_b END, id";
+
+        var compiled = env.Compile(sql, KeysetTestEnv.Key("id"));
+        Assert.Null(compiled.KeysetKey);
+        Assert.Equal(KeysetUnavailableReasons.KeyNotProjected, compiled.KeysetUnavailable);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void LeadingCase_MaskedBranchColumn_Rejected()
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", "col_a:varchar", "col_b:varchar")
+            .Mask("items", "col_b");
+        const string sql =
+            "SELECT id, col_a, col_b FROM crm.items " +
+            "ORDER BY CASE __param_sort WHEN 'a' THEN col_a END, CASE __param_sort WHEN 'b' THEN col_b END, id";
+
+        Assert.Throws<MaskedColumnPredicateException>(() =>
+            env.Compile(sql, KeysetTestEnv.Key("id")));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void LeadingCase_ValuesOnlyInBoundSlots_NeverInSqlText()
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", "col_a:varchar");
+        const string sql =
+            "SELECT id, col_a FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN col_a END DESC, id";
+        var key = KeysetTestEnv.Key("id");
+        string hash = env.Compile(sql, key).KeysetKey!.ShapeHash;
+
+        var compiled = env.Compile(sql, key, KeysetTestEnv.Seek(hash, "evil'; DROP TABLE items;--", 77));
+        Assert.DoesNotContain("evil", compiled.Sql);
+        Assert.DoesNotContain("DROP", compiled.Sql);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.KeysetSeek && Equals(p.Value, "evil'; DROP TABLE items;--"));
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.KeysetSeek && Equals(p.Value, 77));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void LeadingCase_WithRowFilter_RowFilterStillApplied()
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", "col_a:int", "region:varchar")
+            .Policy("items", PolicyPredicate.Create(
+                new BinaryExpression(
+                    new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("region", true) })),
+                    BinaryOperator.Equal,
+                    new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
+                new Dictionary<string, PolicyValue> { ["__pol_region"] = new("EU", SqlParameterType.String) }));
+        const string sql =
+            "SELECT id, col_a FROM crm.items ORDER BY CASE __param_sort WHEN 'a' THEN col_a END DESC, id";
+        var key = KeysetTestEnv.Key("id");
+        string hash = env.Compile(sql, key).KeysetKey!.ShapeHash;
+
+        var compiled = env.Compile(sql, key, KeysetTestEnv.Seek(hash, 50, 7));
+        Assert.Contains(compiled.AppliedPredicates, _ => true);
+        var policy = Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
+        Assert.Equal("EU", policy.Value);
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.KeysetSeek && Equals(p.Value, 50));
+        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.KeysetSeek && Equals(p.Value, 7));
+    }
+
+    [Fact]
+    public void AlternateKey_CompilesAndSeeks_AndTemplateCacheDistinguishesKeys()
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", "code:int", "name:varchar");
+        const string sql = "SELECT id, code, name FROM crm.items ORDER BY name, id";
+
+        var onlyCode = KeysetTestEnv.Key("code");
+        var codeWithAltId = new KeysetCandidate(["code"], [ImmutableArray.Create("id")]);
+
+        var first = env.Compile(sql, onlyCode);
+        Assert.Null(first.KeysetKey);
+        Assert.Equal(KeysetUnavailableReasons.NotPrimaryKey, first.KeysetUnavailable);
+
+        var second = env.Compile(sql, codeWithAltId);
+        Assert.Null(second.KeysetUnavailable);
+        Assert.NotNull(second.KeysetKey);
+        Assert.Equal(["name", "id"], second.KeysetKey!.Columns.ToArray());
+
+        var seek = env.Compile(sql, codeWithAltId, KeysetTestEnv.Seek(second.KeysetKey.ShapeHash, "alpha", 12));
+        Assert.Equal(2, seek.Parameters.Count(p => p.Origin == ParameterOrigin.KeysetSeek));
+    }
 }
