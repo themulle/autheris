@@ -50,10 +50,10 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
 
     private readonly ConcurrentDictionary<string, CachedTokenEntry> _cache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, FailureBackoffEntry> _backoffs = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RetryCooldownEntry> _backoffs = new(StringComparer.Ordinal);
 
     private sealed record CachedTokenEntry(string AccessToken, DateTimeOffset RefreshAfterUtc, DateTimeOffset AcquiredAtUtc);
-    private sealed record FailureBackoffEntry(int ConsecutiveFailures, DateTimeOffset NextRetryAllowedUtc);
+    private sealed record RetryCooldownEntry(int ConsecutiveFailures, DateTimeOffset NextRetryAllowedUtc);
 
     [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$", RegexOptions.CultureInvariant)]
     private static partial Regex SafeOAuthErrorCodePattern();
@@ -381,18 +381,18 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         var now = _timeProvider.GetUtcNow();
         _backoffs.AddOrUpdate(
             cacheKey,
-            _ => new FailureBackoffEntry(1, now.AddSeconds(1)),
+            _ => new RetryCooldownEntry(1, now.AddSeconds(1)),
             (_, prev) =>
             {
                 var nextFailures = Math.Min(prev.ConsecutiveFailures + 1, 10);
                 var delaySeconds = Math.Min(MaxBackoffSeconds, 1 << Math.Min(nextFailures - 1, 5));
-                return new FailureBackoffEntry(nextFailures, now.AddSeconds(delaySeconds));
+                return new RetryCooldownEntry(nextFailures, now.AddSeconds(delaySeconds));
             });
     }
 
     private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? tenantId)
     {
-        var normalizedTenant = string.IsNullOrWhiteSpace(tenantId) ? "default" : tenantId.Trim().ToLowerInvariant();
+        var normalizedTenant = string.IsNullOrWhiteSpace(tenantId) ? string.Empty : tenantId.Trim().ToLowerInvariant();
         return string.Join(
             '\0',
             normalizedTenant,
