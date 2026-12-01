@@ -142,7 +142,7 @@ public sealed class McpToolRegistry : IMcpToolRegistry
         ));
 
         // 4. Built-in tool: simulate_query (F-AI-04 Pre-Flight AST Simulator & Token Guard)
-        RegisterBuiltIn(new McpToolDefinition(
+        var simulateQuery = new McpToolDefinition(
             Name: "simulate_query",
             Description: "Simulates an enterprise GraphQL query AST to calculate estimated rows, DB scan bytes, and token volume before execution.",
             InputJsonSchema: """
@@ -155,7 +155,8 @@ public sealed class McpToolRegistry : IMcpToolRegistry
             }
             """,
             TargetGraphQLOperation: "simulate_query"
-        ));
+        );
+        RegisterBuiltIn(_switches is not null ? McpToolDescriptions.Apply(simulateQuery, _switches) : simulateQuery);
 
         // 5. Built-in tool: get_golden_queries (F-AI-03 Dynamic Few-Shot Golden Query Injection)
         RegisterBuiltIn(new McpToolDefinition(
@@ -194,7 +195,7 @@ public sealed class McpToolRegistry : IMcpToolRegistry
         // 9. Built-in semantic layer tools: list_metrics, describe_metric, query_metrics (F-DBT-07 / #38)
         foreach (var semanticTool in McpSemanticTools.Definitions())
         {
-            RegisterBuiltIn(semanticTool);
+            RegisterBuiltIn(_switches is not null ? McpToolDescriptions.Apply(semanticTool, _switches) : semanticTool);
         }
 
         // Register any explicitly declared operations

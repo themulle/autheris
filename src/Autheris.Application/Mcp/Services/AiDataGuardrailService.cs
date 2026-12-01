@@ -159,9 +159,15 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         }
 
         var tool = _toolRegistry.FindTool(request.ToolName);
+        var excludedByEffectiveSet = false;
         if (tool != null && sessionContext.IsReadOnly && McpDatasetTools.IsHiddenFromReadOnlySession(tool.Name))
         {
             tool = null;
+        }
+        else if (tool != null && sessionContext.EffectiveSwitches is { } effectiveSwitches && !effectiveSwitches.IsToolEnabled(tool.Name))
+        {
+            tool = null;
+            excludedByEffectiveSet = true;
         }
 
         if (tool == null)
@@ -171,7 +177,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             _logger.LogWarning("AI Agent attempted to call unauthorized or unknown MCP tool '{ToolName}'.", request.ToolName);
             // 115 C-115-4: the internal audit row names the switch behind the denial; the caller-visible result below is
             // byte-identical to the one for a name that never existed. Only names a switch really closed get a reason and a count.
-            var disabledReason = _switches?.DisabledReason(request.ToolName);
+            var disabledReason = excludedByEffectiveSet ? null : _switches?.DisabledReason(request.ToolName);
             var denyDetails = $"Tool '{request.ToolName}' is not registered or allowed.";
             if (disabledReason is not null)
             {

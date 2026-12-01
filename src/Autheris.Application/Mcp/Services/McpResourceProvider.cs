@@ -55,24 +55,29 @@ public sealed class McpResourceProvider : IMcpResourceProvider
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public bool IsResourceEnabled(string uri)
+    public bool IsResourceEnabled(string uri) => IsResourceEnabled(uri, _switches);
+
+    public bool IsResourceEnabled(string uri, IReadPathSwitches? switches) =>
+        IsResourceEnabledCore(uri, switches ?? _switches);
+
+    private bool IsResourceEnabledCore(string uri, IReadPathSwitches? switches)
     {
         if (uri is not null && uri.StartsWith("skill://", StringComparison.OrdinalIgnoreCase))
         {
-            return IsSkillUriEnabled(uri);
+            return IsSkillUriEnabled(uri, switches);
         }
 
-        return _switches?.IsResourceEnabled(uri!) ?? true;
+        return switches?.IsResourceEnabled(uri!) ?? true;
     }
 
-    private bool IsSkillUriEnabled(string uri)
+    private bool IsSkillUriEnabled(string uri, IReadPathSwitches? switches)
     {
         if (!TryExtractKnownSkillFile(uri, out var fileName))
         {
             return false;
         }
 
-        if (!(_switches?.IsResourceEnabled(QueryGuideDocUri) ?? true))
+        if (!(switches?.IsResourceEnabled(QueryGuideDocUri) ?? true))
         {
             return false;
         }
@@ -83,8 +88,10 @@ public sealed class McpResourceProvider : IMcpResourceProvider
             return true;
         }
 
-        return _dispatcher.IsQueryGuidePartEnabled(fileName)
-            ?? McpQueryGuideBuilder.IsPartEnabled(fileName, graphQlOptions: null, webSqlOptions: null);
+        var enabled = switches is not null && !ReferenceEquals(switches, _switches)
+            ? _dispatcher.IsQueryGuidePartEnabled(fileName, switches)
+            : _dispatcher.IsQueryGuidePartEnabled(fileName);
+        return enabled ?? McpQueryGuideBuilder.IsPartEnabled(fileName, graphQlOptions: null, webSqlOptions: null, switches);
     }
 
     private static bool TryExtractKnownSkillFile(string? uri, out string fileName)
@@ -187,8 +194,10 @@ public sealed class McpResourceProvider : IMcpResourceProvider
         ArgumentNullException.ThrowIfNull(uri);
         ArgumentNullException.ThrowIfNull(session);
 
+        var switches = session.EffectiveSwitches as IReadPathSwitches ?? _switches;
+
         // 115 C-115-6: first statement; a closed resource never reaches a catalog or dispatcher call and answers like an unknown URI.
-        if (!IsResourceEnabled(uri))
+        if (!IsResourceEnabledCore(uri, switches))
         {
             throw new McpResourceNotFoundException(uri);
         }
@@ -210,7 +219,8 @@ public sealed class McpResourceProvider : IMcpResourceProvider
                     var sample = string.Join(", ", g.Take(3).Select(d => $"`{McpMarkdown.EscapeCell(d.Table)}`"));
                     sb.AppendLine($"| **{McpMarkdown.EscapeCell(g.Key)}** | {g.Count()} | {sample} |");
                 }
-                if (_hints.CatalogSummaryTip() is { } tip) sb.AppendLine("\n" + tip);
+                var hints = switches is null ? _hints : new McpAccessHints(switches);
+                if (hints.CatalogSummaryTip() is { } tip) sb.AppendLine("\n" + tip);
             }
             else
             {
@@ -289,26 +299,31 @@ public sealed class McpResourceProvider : IMcpResourceProvider
 
         if (Is(uri, McpToolsDocUri))
         {
-            return new McpResourceContent(uri, Markdown, await _dispatcher.GetMcpToolsDocumentationAsync(ct).ConfigureAwait(false));
+            var doc = session.EffectiveSwitches is IReadPathSwitches effectiveSwitches
+                ? await _dispatcher.GetMcpToolsDocumentationAsync(effectiveSwitches, ct).ConfigureAwait(false)
+                : await _dispatcher.GetMcpToolsDocumentationAsync(ct).ConfigureAwait(false);
+            return new McpResourceContent(uri, Markdown, doc);
         }
 
         if (Is(uri, QueryGuideDocUri))
         {
-            var guide = await _dispatcher.GetQueryGuideDocumentationAsync(ct).ConfigureAwait(false);
-            return new McpResourceContent(uri, Markdown, guide + await CallerLimitsSectionAsync(session, ct).ConfigureAwait(false));
+            var guide = session.EffectiveSwitches is IReadPathSwitches effectiveSwitches
+                ? await _dispatcher.GetQueryGuideDocumentationAsync(effectiveSwitches, ct).ConfigureAwait(false)
+                : await _dispatcher.GetQueryGuideDocumentationAsync(ct).ConfigureAwait(false);
+            return new McpResourceContent(uri, Markdown, guide + await CallerLimitsSectionAsync(session, switches, ct).ConfigureAwait(false));
         }
 
         if (TryExtractKnownSkillFile(uri, out var skillFile))
         {
             if (string.Equals(skillFile, McpQueryGuideBuilder.SkillFileName, StringComparison.Ordinal))
             {
-                var (skillMarkdown, _) = await BuildQuerySkillAsync(session, ct).ConfigureAwait(false);
+                var (skillMarkdown, _) = await BuildQuerySkillAsync(session, switches, ct).ConfigureAwait(false);
                 return new McpResourceContent(uri, Markdown, skillMarkdown);
             }
 
             if (string.Equals(skillFile, McpQueryGuideBuilder.YourLimitsFileName, StringComparison.Ordinal))
             {
-                var limits = await CallerLimitsSectionAsync(session, ct).ConfigureAwait(false);
+                var limits = await CallerLimitsSectionAsync(session, switches, ct).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(limits))
                 {
                     throw new McpResourceNotFoundException(uri);
@@ -317,7 +332,9 @@ public sealed class McpResourceProvider : IMcpResourceProvider
                 return new McpResourceContent(uri, Markdown, limits.TrimStart('\r', '\n'));
             }
 
-            var parts = (await _dispatcher.GetQueryGuidePartsAsync(ct).ConfigureAwait(false)) ?? [];
+            var parts = (session.EffectiveSwitches is IReadPathSwitches effectiveSwitches
+                ? await _dispatcher.GetQueryGuidePartsAsync(effectiveSwitches, ct).ConfigureAwait(false)
+                : await _dispatcher.GetQueryGuidePartsAsync(ct).ConfigureAwait(false)) ?? [];
             foreach (var part in parts)
             {
                 if (string.Equals(part.FileName, skillFile, StringComparison.Ordinal))
@@ -336,12 +353,13 @@ public sealed class McpResourceProvider : IMcpResourceProvider
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        if (!IsResourceEnabled(QuerySkillUri))
+        var switches = session.EffectiveSwitches as IReadPathSwitches ?? _switches;
+        if (!IsResourceEnabledCore(QuerySkillUri, switches))
         {
             return null;
         }
 
-        var (skillMarkdown, parts) = await BuildQuerySkillAsync(session, ct).ConfigureAwait(false);
+        var (skillMarkdown, parts) = await BuildQuerySkillAsync(session, switches, ct).ConfigureAwait(false);
         var resources = new List<McpSkillResource>(parts.Count + 1)
         {
             McpQueryGuideBuilder.ComputeSkillResource(QuerySkillUri, skillMarkdown)
@@ -360,10 +378,13 @@ public sealed class McpResourceProvider : IMcpResourceProvider
 
     private async Task<(string SkillMarkdown, IReadOnlyList<QueryGuidePart> Parts)> BuildQuerySkillAsync(
         McpSessionContext session,
+        IReadPathSwitches? switches,
         CancellationToken ct)
     {
-        var staticParts = (await _dispatcher.GetQueryGuidePartsAsync(ct).ConfigureAwait(false)) ?? [];
-        var limits = await CallerLimitsSectionAsync(session, ct).ConfigureAwait(false);
+        var staticParts = (session.EffectiveSwitches is IReadPathSwitches effectiveSwitches
+            ? await _dispatcher.GetQueryGuidePartsAsync(effectiveSwitches, ct).ConfigureAwait(false)
+            : await _dispatcher.GetQueryGuidePartsAsync(ct).ConfigureAwait(false)) ?? [];
+        var limits = await CallerLimitsSectionAsync(session, switches, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(limits))
         {
             return (McpQueryGuideBuilder.BuildSkillIndex(staticParts), staticParts);
@@ -380,7 +401,10 @@ public sealed class McpResourceProvider : IMcpResourceProvider
     }
 
     /// <summary>The caller's own limits, or nothing when the session is anonymous or the limits cannot be resolved (never the installation defaults).</summary>
-    internal async Task<string> CallerLimitsSectionAsync(McpSessionContext session, CancellationToken ct)
+    internal Task<string> CallerLimitsSectionAsync(McpSessionContext session, CancellationToken ct) =>
+        CallerLimitsSectionAsync(session, _switches, ct);
+
+    private async Task<string> CallerLimitsSectionAsync(McpSessionContext session, IReadPathSwitches? switches, CancellationToken ct)
     {
         if (_queryLimits is null || IsAnonymousCaller(session))
         {
@@ -391,7 +415,7 @@ public sealed class McpResourceProvider : IMcpResourceProvider
         {
             var principal = McpProtocolHandler.BuildPrincipalFromSession(session, _timeProvider)!;
             var limits = await _queryLimits.ResolveAsync(principal, apiKey: null, session.ClientIp, ct).ConfigureAwait(false);
-            return McpCallerLimitsGuideSection.Render(limits);
+            return McpCallerLimitsGuideSection.Render(limits, switches);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

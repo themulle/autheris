@@ -77,7 +77,7 @@ public sealed partial class McpDatasetCatalog
                 Datasets: [],
                 Total: overviewTotal,
                 Truncated: false,
-                Guidance: _hints.OverviewGuidance(overviewTotal, domainCounts.Count),
+                Guidance: EffectiveHints.OverviewGuidance(overviewTotal, domainCounts.Count),
                 Endpoints: null,
                 Offset: 0,
                 Limit: 0,
@@ -268,10 +268,10 @@ public sealed partial class McpDatasetCatalog
     {
         var hasMore = effectiveOffset + summaries.Count < total;
         int? nextOffset = hasMore ? effectiveOffset + summaries.Count : null;
-        var guidance = _hints.Guidance();
+        var guidance = EffectiveHints.Guidance();
         if (total > 100)
         {
-            var tip = _hints.Tip(total);
+            var tip = EffectiveHints.Tip(total);
             guidance = guidance is null ? (tip.TrimStart() is { Length: > 0 } t ? t : null) : guidance + tip;
         }
 
@@ -541,7 +541,7 @@ public sealed partial class McpDatasetCatalog
                 Datasets: [],
                 Total: 1,
                 Truncated: false,
-                Guidance: _hints.OverviewGuidance(1, 1),
+                Guidance: EffectiveHints.OverviewGuidance(1, 1),
                 Endpoints: null,
                 Offset: 0,
                 Limit: 0,
@@ -572,7 +572,7 @@ public sealed partial class McpDatasetCatalog
                 Datasets: [],
                 Total: 0,
                 Truncated: false,
-                Guidance: _hints.OverviewGuidance(0, 0),
+                Guidance: EffectiveHints.OverviewGuidance(0, 0),
                 Endpoints: null,
                 Offset: 0,
                 Limit: 0,
@@ -712,7 +712,7 @@ public sealed partial class McpDatasetCatalog
                 "OpenAPI 3.1 description of the REST routes of this domain."));
         }
 
-        if (_hints.Tool(SampleRows))
+        if (EffectiveHints.Tool(SampleRows))
         {
             paths.Add(new("MCP sample_rows", "MCP", SampleRows, "A few rows of this dataset, for a first look."));
         }
@@ -730,7 +730,7 @@ public sealed partial class McpDatasetCatalog
         var endpoints = new List<McpAccessPath>
         {
             new("GraphQL", "POST", GraphQlEndpoint,
-                _hints.GraphQlEndpointDescription(),
+                EffectiveHints.GraphQlEndpointDescription(),
                 Preferred: true)
         };
 

@@ -324,14 +324,18 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         return Task.FromResult(sb.ToString());
     }
 
-    public Task<string> GetMcpToolsDocumentationAsync(CancellationToken ct = default)
+    public Task<string> GetMcpToolsDocumentationAsync(CancellationToken ct = default) =>
+        GetMcpToolsDocumentationAsync(_switches, ct);
+
+    public Task<string> GetMcpToolsDocumentationAsync(IReadPathSwitches? switches, CancellationToken ct = default)
     {
+        var effective = switches ?? _switches;
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("# Autheris Model Context Protocol (MCP) Tools Reference\n");
-        foreach (var tool in McpDatasetTools.Definitions(_switches))
+        foreach (var tool in McpDatasetTools.Definitions(effective))
         {
             // Lists only what the switches leave on (it used to list every dataset tool regardless of the registry).
-            if (_switches is not null && !_switches.IsToolEnabled(tool.Name))
+            if (effective is not null && !effective.IsToolEnabled(tool.Name))
             {
                 continue;
             }
@@ -347,13 +351,22 @@ public sealed class ApiDispatcherService : IApiDispatcherService
     }
 
     public Task<string> GetQueryGuideDocumentationAsync(CancellationToken ct = default) =>
-        Task.FromResult(McpQueryGuideBuilder.Build(_switches, _graphQlOptions, _aggregationOptions, _webSqlOptions));
+        GetQueryGuideDocumentationAsync(_switches, ct);
+
+    public Task<string> GetQueryGuideDocumentationAsync(IReadPathSwitches? switches, CancellationToken ct = default) =>
+        Task.FromResult(McpQueryGuideBuilder.Build(switches ?? _switches, _graphQlOptions, _aggregationOptions, _webSqlOptions));
 
     public Task<IReadOnlyList<QueryGuidePart>> GetQueryGuidePartsAsync(CancellationToken ct = default) =>
-        Task.FromResult(McpQueryGuideBuilder.BuildParts(_switches, _graphQlOptions, _aggregationOptions, _webSqlOptions));
+        GetQueryGuidePartsAsync(_switches, ct);
+
+    public Task<IReadOnlyList<QueryGuidePart>> GetQueryGuidePartsAsync(IReadPathSwitches? switches, CancellationToken ct = default) =>
+        Task.FromResult(McpQueryGuideBuilder.BuildParts(switches ?? _switches, _graphQlOptions, _aggregationOptions, _webSqlOptions));
 
     public bool? IsQueryGuidePartEnabled(string fileName) =>
-        McpQueryGuideBuilder.IsPartEnabled(fileName, _graphQlOptions, _webSqlOptions);
+        IsQueryGuidePartEnabled(fileName, _switches);
+
+    public bool? IsQueryGuidePartEnabled(string fileName, IReadPathSwitches? switches) =>
+        McpQueryGuideBuilder.IsPartEnabled(fileName, _graphQlOptions, _webSqlOptions, switches ?? _switches);
 
     private static object BuildEndpointDescription(string endpoint, string method, bool dataBranchAllowed)
     {

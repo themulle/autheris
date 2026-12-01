@@ -64,6 +64,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
     private readonly Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? _catalogVisibility;
+    private readonly IReadPathSwitches? _switches;
 
     public McpToolExecutionHandler(
         IGovernedSqlExecutionService sqlExecutionService,
@@ -83,9 +84,11 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         TimeProvider? timeProvider = null,
         Autheris.Application.Catalog.Visibility.IContainerCatalogService? containerCatalog = null,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
-        Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? catalogVisibility = null)
+        Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? catalogVisibility = null,
+        IReadPathSwitches? switches = null)
     {
         _catalogVisibility = catalogVisibility;
+        _switches = switches;
         _containerCatalog = containerCatalog;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _catalogOwner = TenantResolver.EffectiveDefaultOf(gatewayOptions?.Value.Tenancy);
@@ -128,18 +131,90 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     /// Issue #804: the next step names the query tools only for candidates the caller can read; for the others it asks for an access
     /// request first. Built from the caller's own <c>accessStatus</c> values only; a candidate without a status keeps the query step.
     /// </summary>
-    internal static string RecommendedNextStepFor(IReadOnlyList<McpUseCaseCandidate> candidates)
+    internal static string RecommendedNextStepFor(IReadOnlyList<McpUseCaseCandidate> candidates, IReadPathSwitches? switches = null)
     {
         var notReadable = candidates.Count(static c =>
             c.AccessStatus is not null && !string.Equals(c.AccessStatus, CatalogAccessStatus.Granted, StringComparison.Ordinal));
-        if (notReadable == 0)
+        if (switches is null)
         {
-            return QueryNextStep;
+            if (notReadable == 0)
+            {
+                return QueryNextStep;
+            }
+
+            return notReadable == candidates.Count
+                ? "None of these tables is readable for you (accessStatus is not GRANTED): request access to the tables you need before querying them; describe_my_access explains your current access."
+                : "Call get_table_schema(datasets: [...]) for the candidates with accessStatus GRANTED to inspect required columns and join conditions, then generate query using query_sql or query_dataset. Request access to the other candidates before querying them.";
         }
 
-        return notReadable == candidates.Count
-            ? "None of these tables is readable for you (accessStatus is not GRANTED): request access to the tables you need before querying them; describe_my_access explains your current access."
-            : "Call get_table_schema(datasets: [...]) for the candidates with accessStatus GRANTED to inspect required columns and join conditions, then generate query using query_sql or query_dataset. Request access to the other candidates before querying them.";
+        string? schemaStep = switches.IsToolEnabled(McpDatasetTools.GetTableSchema)
+            ? "get_table_schema(datasets: [...])"
+            : switches.IsToolEnabled(McpDatasetTools.DescribeDataset)
+                ? "describe_dataset(dataset: ...)"
+                : null;
+
+        var queryTools = new List<string>(3);
+        if (switches.IsToolEnabled(McpDatasetTools.QueryGraphQl)) queryTools.Add(McpDatasetTools.QueryGraphQl);
+        if (switches.IsToolEnabled(McpDatasetTools.QuerySql)) queryTools.Add(McpDatasetTools.QuerySql);
+        if (switches.RestDataEndpointEnabled && switches.IsToolEnabled(McpDatasetTools.QueryDataset)) queryTools.Add(McpDatasetTools.QueryDataset);
+        string? queryNames = queryTools.Count switch
+        {
+            0 => null,
+            1 => queryTools[0],
+            _ => string.Join(", ", queryTools.Take(queryTools.Count - 1)) + " or " + queryTools[^1]
+        };
+
+        if (notReadable == 0)
+        {
+            if (schemaStep is not null && queryNames is not null)
+            {
+                return $"Call {schemaStep} to inspect required columns and join conditions, then generate query using {queryNames}.";
+            }
+
+            if (schemaStep is not null)
+            {
+                return $"Call {schemaStep} to inspect required columns and join conditions.";
+            }
+
+            return queryNames is not null
+                ? $"Generate query using {queryNames}."
+                : "Review the returned candidate tables and metadata.";
+        }
+
+        var canRequestAccess = switches.IsToolEnabled(McpDatasetTools.RequestAccess);
+        var canDescribeAccess = switches.IsToolEnabled(McpDatasetTools.DescribeMyAccess);
+        if (notReadable == candidates.Count)
+        {
+            var msg = "None of these tables is readable for you (accessStatus is not GRANTED)";
+            if (canRequestAccess)
+            {
+                msg += queryNames is not null
+                    ? ": request access to the tables you need before querying them"
+                    : ": request access to the tables you need";
+            }
+
+            msg += canDescribeAccess
+                ? "; describe_my_access explains your current access."
+                : ".";
+            return msg;
+        }
+
+        var grantedPart = schemaStep is not null && queryNames is not null
+            ? $"Call {schemaStep} for the candidates with accessStatus GRANTED to inspect required columns and join conditions, then generate query using {queryNames}."
+            : schemaStep is not null
+                ? $"Call {schemaStep} for the candidates with accessStatus GRANTED to inspect required columns and join conditions."
+                : queryNames is not null
+                    ? $"Generate query using {queryNames} for the candidates with accessStatus GRANTED."
+                    : "Use only the candidates with accessStatus GRANTED.";
+
+        if (!canRequestAccess)
+        {
+            return grantedPart;
+        }
+
+        return queryNames is not null
+            ? grantedPart + " Request access to the other candidates before querying them."
+            : grantedPart + " Request access to the other candidates first.";
     }
 
     /// <summary>Issue #804: the optional <c>accessStatus</c> argument; absent or null is no filter, any value that is not a known status is invalid.</summary>
@@ -397,7 +472,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 UseCase = useCase,
                 TotalCandidates = results.Count,
                 Candidates = items,
-                RecommendedNextStep = RecommendedNextStepFor(candidates)
+                RecommendedNextStep = RecommendedNextStepFor(candidates, (sessionContext.EffectiveSwitches as IReadPathSwitches) ?? _switches)
             });
         }
 

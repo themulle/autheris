@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
+using Autheris.Application.Mcp;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Mcp.Tools;
@@ -52,12 +53,7 @@ public static partial class GatewayMcpServer
             .WithHttpTransport(t =>
             {
                 t.SessionMode = HttpServerSessionMode.Stateless;
-                t.ConfigureSessionOptions = (httpContext, o, _) =>
-                {
-                    var effectiveSwitches = httpContext.RequestServices.GetService<IReadPathSwitches>() ?? switches;
-                    ConfigureSkills(o, httpContext.RequestServices, effectiveSwitches, httpContext);
-                    return Task.CompletedTask;
-                };
+                t.ConfigureSessionOptions = ConfigureSessionOptionsAsync;
             })
             .WithListToolsHandler(ListToolsAsync)
             .WithCallToolHandler(CallToolAsync)
@@ -70,29 +66,61 @@ public static partial class GatewayMcpServer
         return services;
     }
 
+    internal static Task ConfigureSessionOptionsAsync(HttpContext httpContext, McpServerOptions serverOptions, CancellationToken cancellationToken)
+    {
+        var services = httpContext.RequestServices;
+        var options = services?.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>()?.Value ?? new GatewayOptions();
+        var baseSwitches = services?.GetService<IReadPathSwitches>() ?? ReadPathSwitches.From(options);
+        var registry = services?.GetService<IMcpToolRegistry>();
+        var session = TryBuildSession(httpContext, options, services?.GetService<TimeProvider>());
+        var selection = ParseClientToolSelection(httpContext);
+        var effective = BuildEffectiveToolSet(registry, baseSwitches, session, options.IsMcpAuthBypassed, selection);
+
+        httpContext.Items[McpTransportItems.EffectiveToolSetKey] = effective;
+        serverOptions.ServerInstructions = McpDatasetTools.BuildServerInstructions(effective);
+        if (services is not null)
+        {
+            ConfigureSkills(serverOptions, services, effective, httpContext);
+        }
+        else
+        {
+            ConfigureSkillsCapability(serverOptions, effective);
+        }
+
+        return Task.CompletedTask;
+    }
+
     internal static ValueTask<ListToolsResult> ListToolsAsync(RequestContext<ListToolsRequestParams> context, CancellationToken ct)
     {
         var registry = context.Services!.GetRequiredService<IMcpToolRegistry>();
         var session = Caller(context.Services!);
         var options = context.Services!.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value;
+        var effective = session.EffectiveSwitches as IReadPathSwitches;
 
         // SR-H-02: admin tools are listed for the canonical cluster admin only (and never for read-only sessions).
         bool isAdmin = McpAdminTools.CanUseAdminTools(session, options.IsMcpAuthBypassed);
 
         var available = registry.GetAvailableTools();
-        if (!isAdmin)
+        if (effective is not null)
         {
-            available = available.Where(t => !McpAdminTools.IsAdminTool(t.Name)).ToList();
+            available = available.Where(t => effective.IsToolEnabled(t.Name)).ToList();
         }
-
-        if (session.IsReadOnly)
+        else
         {
-            available = available.Where(t => !McpDatasetTools.IsHiddenFromReadOnlySession(t.Name)).ToList();
+            if (!isAdmin)
+            {
+                available = available.Where(t => !McpAdminTools.IsAdminTool(t.Name)).ToList();
+            }
+
+            if (session.IsReadOnly)
+            {
+                available = available.Where(t => !McpDatasetTools.IsHiddenFromReadOnlySession(t.Name)).ToList();
+            }
         }
 
         var tools = available
             .OrderBy(t => t.Name, StringComparer.Ordinal)
-            .Select(t => ToTool(t, session.IsReadOnly, options.IsWebSqlDmlAllowed))
+            .Select(t => ToTool(effective is not null ? McpDatasetTools.RenderDefinition(t, effective) : t, session.IsReadOnly, options.IsWebSqlDmlAllowed))
             .ToList();
         return ValueTask.FromResult(new ListToolsResult { Tools = tools });
     }
@@ -123,14 +151,14 @@ public static partial class GatewayMcpServer
 
     internal static async ValueTask<ListResourcesResult> ListResourcesAsync(RequestContext<ListResourcesRequestParams> context, CancellationToken ct)
     {
-        var switches = context.Services!.GetService<IReadPathSwitches>();
+        var switches = ResolveEffectiveSwitches(context.Services!);
         var cursor = context.Params?.Cursor;
         // The native resources are listed on the first page only; semantic resources follow in pages of descriptors (MCP-14).
-        var resources = string.IsNullOrEmpty(cursor) ? FilterResources(NativeResourceList(), switches) : new List<Resource>();
+        var resources = string.IsNullOrEmpty(cursor) ? FilterResources(NativeResourceList(switches), switches) : new List<Resource>();
         string? nextCursor = null;
 
         var compiler = context.Services!.GetService<ISemanticMcpCompiler>();
-        if (compiler != null)
+        if (compiler != null && (switches is null || switches.IsGroupEnabled(McpToolGroup.Catalog)))
         {
             var principal = McpProtocolHandler.BuildPrincipalFromSession(Caller(context.Services!), context.Services!.GetService<TimeProvider>());
             var page = await compiler.ListSemanticResourceUrisAsync(principal, cursor, ct: ct).ConfigureAwait(false);
@@ -141,46 +169,68 @@ public static partial class GatewayMcpServer
         return new ListResourcesResult { Resources = resources, NextCursor = nextCursor };
     }
 
-    internal static List<Resource> NativeResourceList() =>
-    [
-        new() { Uri = "autheris://catalog/summary", Name = "Catalog Summary", Description = "Summary of visible enterprise catalog datasets", MimeType = "text/markdown" },
-        new() { Uri = "autheris://catalog/datasources", Name = "Datasources", Description = "Status of connected enterprise data sources", MimeType = "text/markdown" },
-        new() { Uri = "autheris://governance/my-access", Name = "My Access", Description = "Effective access profile, roles and policies of current caller", MimeType = "text/markdown" },
-        new() { Uri = "autheris://api/openapi.json", Name = "OpenAPI Specification", Description = "OpenAPI 3.1 specification for Autheris REST endpoints", MimeType = "application/json" },
-        new() { Uri = "autheris://api/docs/endpoints", Name = "API Endpoints Documentation", Description = "Markdown documentation of available REST endpoints", MimeType = "text/markdown" },
-        new() { Uri = "autheris://api/docs/mcp-tools", Name = "MCP Tools Reference", Description = "Markdown reference for available MCP tools", MimeType = "text/markdown" },
-        new() { Uri = McpResourceProvider.QueryGuideDocUri, Name = "Agent Query Guide", Description = "Markdown guide to the gateway's GraphQL dialect and enabled query features", MimeType = "text/markdown" }
-    ];
+    internal static List<Resource> NativeResourceList(IReadPathSwitches? switches = null)
+    {
+        var queryGuideDescription = switches is null || switches.IsToolEnabled(McpDatasetTools.QueryGraphQl)
+            ? "Markdown guide to the gateway's GraphQL dialect and enabled query features"
+            : "Markdown guide to enabled query features and governance rules";
+
+        return
+        [
+            new() { Uri = "autheris://catalog/summary", Name = "Catalog Summary", Description = "Summary of visible enterprise catalog datasets", MimeType = "text/markdown" },
+            new() { Uri = "autheris://catalog/datasources", Name = "Datasources", Description = "Status of connected enterprise data sources", MimeType = "text/markdown" },
+            new() { Uri = "autheris://governance/my-access", Name = "My Access", Description = "Effective access profile, roles and policies of current caller", MimeType = "text/markdown" },
+            new() { Uri = "autheris://api/openapi.json", Name = "OpenAPI Specification", Description = "OpenAPI 3.1 specification for Autheris REST endpoints", MimeType = "application/json" },
+            new() { Uri = "autheris://api/docs/endpoints", Name = "API Endpoints Documentation", Description = "Markdown documentation of available REST endpoints", MimeType = "text/markdown" },
+            new() { Uri = "autheris://api/docs/mcp-tools", Name = "MCP Tools Reference", Description = "Markdown reference for available MCP tools", MimeType = "text/markdown" },
+            new() { Uri = McpResourceProvider.QueryGuideDocUri, Name = "Agent Query Guide", Description = queryGuideDescription, MimeType = "text/markdown" }
+        ];
+    }
 
     /// <summary>115 A-6: omits the native resources whose group is switched off (the same gate<c>ReadAsync</c> applies).</summary>
     internal static List<Resource> FilterResources(IEnumerable<Resource> resources, IReadPathSwitches? switches) =>
         switches is null ? resources.ToList() : resources.Where(r => switches.IsResourceEnabled(r.Uri!)).ToList();
 
-    internal static ValueTask<ListResourceTemplatesResult> ListResourceTemplatesAsync(RequestContext<ListResourceTemplatesRequestParams> context, CancellationToken ct) =>
-        ValueTask.FromResult(new ListResourceTemplatesResult
+    internal static ValueTask<ListResourceTemplatesResult> ListResourceTemplatesAsync(RequestContext<ListResourceTemplatesRequestParams> context, CancellationToken ct)
+    {
+        var switches = ResolveEffectiveSwitches(context.Services!);
+        return ValueTask.FromResult(new ListResourceTemplatesResult
         {
-            ResourceTemplates = FilterResourceTemplates(NativeResourceTemplateList(), context.Services!.GetService<IReadPathSwitches>())
+            ResourceTemplates = FilterResourceTemplates(NativeResourceTemplateList(switches), switches)
         });
+    }
 
-    internal static List<ResourceTemplate> NativeResourceTemplateList() =>
-    [
-        new ResourceTemplate
-        {
-            Name = "dataset",
-            Title = "Dataset description",
-            UriTemplate = DatasetResourceTemplate,
-            Description = "The description of a dataset as returned by describe_dataset: columns, types, GraphQL field and example query. {dataset} is a dataset id from list_datasets (domain.schema.table).",
-            MimeType = "application/json"
-        },
-        new ResourceTemplate
-        {
-            Name = "dataset_schema",
-            Title = "Catalog Dataset Schema",
-            UriTemplate = CatalogSchemaResourceTemplate,
-            Description = "Detailed schema and masking configuration for dataset {datasetId} (domain.schema.table).",
-            MimeType = "text/markdown"
-        }
-    ];
+    internal static List<ResourceTemplate> NativeResourceTemplateList(IReadPathSwitches? switches = null)
+    {
+        var hasGraphQl = switches is null || switches.IsToolEnabled(McpDatasetTools.QueryGraphQl);
+        var hasListDatasets = switches is null || switches.IsToolEnabled(McpDatasetTools.ListDatasets);
+        var datasetDetails = hasGraphQl
+            ? "columns, types, GraphQL field and example query."
+            : "columns, keys, sensitivity and relations.";
+        var datasetSource = hasListDatasets
+            ? " {dataset} is a dataset id from list_datasets (domain.schema.table)."
+            : " {dataset} is a dataset id (domain.schema.table).";
+
+        return
+        [
+            new ResourceTemplate
+            {
+                Name = "dataset",
+                Title = "Dataset description",
+                UriTemplate = DatasetResourceTemplate,
+                Description = $"The description of a dataset as returned by describe_dataset: {datasetDetails}{datasetSource}",
+                MimeType = "application/json"
+            },
+            new ResourceTemplate
+            {
+                Name = "dataset_schema",
+                Title = "Catalog Dataset Schema",
+                UriTemplate = CatalogSchemaResourceTemplate,
+                Description = "Detailed schema and masking configuration for dataset {datasetId} (domain.schema.table).",
+                MimeType = "text/markdown"
+            }
+        ];
+    }
 
     internal static List<ResourceTemplate> FilterResourceTemplates(IEnumerable<ResourceTemplate> templates, IReadPathSwitches? switches) =>
         switches is null ? templates.ToList() : templates.Where(t => switches.IsResourceEnabled(t.UriTemplate)).ToList();
@@ -197,6 +247,12 @@ public static partial class GatewayMcpServer
 
         if (uri.StartsWith(DatasetResourcePrefix, StringComparison.OrdinalIgnoreCase))
         {
+            var switches = ResolveEffectiveSwitches(context.Services!);
+            if (switches is not null && !switches.IsResourceEnabled(uri))
+            {
+                throw NotFound(uri);
+            }
+
             // Same path as the describe_dataset tool, so guardrails, ABAC and audit apply to resource reads as well.
             var dataset = Uri.UnescapeDataString(uri[DatasetResourcePrefix.Length..]);
             var result = await CallGuardedToolAsync(
@@ -224,14 +280,18 @@ public static partial class GatewayMcpServer
     /// </summary>
     internal static async Task<ReadResourceResult> ReadGuardedNativeResourceAsync(IServiceProvider services, string uri, IMcpResourceProvider provider, CancellationToken ct)
     {
+        var session = Caller(services);
+        var effective = session.EffectiveSwitches as IReadPathSwitches ?? services.GetService<IReadPathSwitches>();
         // 115 C-115-6: a closed resource answers like an unknown URI without reaching the guardrail or the provider.
-        var targets = provider.IsResourceEnabled(uri) ? McpResourceProvider.GuardTargets(uri) : null;
+        var enabled = effective is not null
+            ? provider.IsResourceEnabled(uri, effective) && provider.IsResourceEnabled(uri)
+            : provider.IsResourceEnabled(uri);
+        var targets = enabled ? McpResourceProvider.GuardTargets(uri) : null;
         if (targets is null)
         {
             throw NotFound(uri);
         }
 
-        var session = Caller(services);
         McpResourceContent? content = null;
         var result = await services.GetRequiredService<IAiDataGuardrailService>().ReadResourceWithGuardrailAsync(
             uri,
@@ -260,6 +320,12 @@ public static partial class GatewayMcpServer
     internal static async Task<ReadResourceResult> ReadGuardedSemanticResourceAsync(IServiceProvider services, string uri, ISemanticMcpCompiler compiler, CancellationToken ct)
     {
         var session = Caller(services);
+        var effective = session.EffectiveSwitches as IReadPathSwitches ?? services.GetService<IReadPathSwitches>();
+        if (effective is not null && !effective.IsGroupEnabled(McpToolGroup.Catalog))
+        {
+            throw NotFound(uri);
+        }
+
         McpResourceItem? resource = null;
         var result = await services.GetRequiredService<IAiDataGuardrailService>().ReadResourceWithGuardrailAsync(
             uri,
@@ -286,7 +352,7 @@ public static partial class GatewayMcpServer
     private static McpProtocolException NotFound(string uri) => new($"Resource '{uri}' not found.", McpErrorCode.ResourceNotFound);
 
     internal static ValueTask<ListPromptsResult> ListPromptsAsync(RequestContext<ListPromptsRequestParams> context, CancellationToken ct) =>
-        ValueTask.FromResult(new ListPromptsResult { Prompts = GetAvailablePrompts(context.Services!.GetService<IReadPathSwitches>()).ToList() });
+        ValueTask.FromResult(new ListPromptsResult { Prompts = GetAvailablePrompts(ResolveEffectiveSwitches(context.Services!)).ToList() });
 
     internal static ValueTask<GetPromptResult> GetPromptAsync(RequestContext<GetPromptRequestParams> context, CancellationToken ct)
     {
@@ -295,7 +361,7 @@ public static partial class GatewayMcpServer
             k => k.Key,
             v => v.Value.ValueKind == JsonValueKind.String ? v.Value.GetString() : v.Value.ToString(),
             StringComparer.OrdinalIgnoreCase);
-        var result = BuildPrompt(request.Name, stringArgs, context.Services!.GetService<IReadPathSwitches>());
+        var result = BuildPrompt(request.Name, stringArgs, ResolveEffectiveSwitches(context.Services!));
         return ValueTask.FromResult(result);
     }
 
@@ -552,8 +618,41 @@ public static partial class GatewayMcpServer
         httpContext ??= services.GetRequiredService<IHttpContextAccessor>().HttpContext
             ?? throw new McpProtocolException("No HTTP request context.", McpErrorCode.InternalError);
         var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value;
+        var session = BuildSession(httpContext, options, services.GetService<TimeProvider>());
+        var selection = ParseClientToolSelection(httpContext);
+        var baseSwitches = services.GetService<IReadPathSwitches>();
+        if (baseSwitches is null && !selection.HasSelection)
+        {
+            return session;
+        }
+
+        var registry = services.GetService<IMcpToolRegistry>();
+        var effective = BuildEffectiveToolSet(
+            registry,
+            baseSwitches ?? ReadPathSwitches.From(options),
+            session,
+            options.IsMcpAuthBypassed,
+            selection);
+        httpContext.Items[McpTransportItems.EffectiveToolSetKey] = effective;
+        return session with { EffectiveSwitches = effective };
+    }
+
+    private static IReadPathSwitches? ResolveEffectiveSwitches(IServiceProvider services)
+    {
+        var httpContext = services.GetService<IHttpContextAccessor>()?.HttpContext;
+        if (httpContext is null)
+        {
+            return services.GetService<IReadPathSwitches>();
+        }
+
+        var session = Caller(services);
+        return session.EffectiveSwitches as IReadPathSwitches ?? services.GetService<IReadPathSwitches>();
+    }
+
+    private static McpSessionContext BuildSession(HttpContext httpContext, GatewayOptions options, TimeProvider? timeProvider)
+    {
         var caller = McpEndpoints.ResolveCaller(httpContext, options.IsMcpAuthBypassed, options.CallerAttributes);
-        var now = (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
+        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         return new McpSessionContext(
             "http-" + httpContext.TraceIdentifier,
             caller.PrincipalId,
@@ -570,6 +669,39 @@ public static partial class GatewayMcpServer
             caller.GroupsDegraded,
             IsAppOnly: string.IsNullOrWhiteSpace(caller.UserSid));
     }
+
+    private static McpSessionContext? TryBuildSession(HttpContext httpContext, GatewayOptions options, TimeProvider? timeProvider)
+    {
+        try
+        {
+            return BuildSession(httpContext, options, timeProvider);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    internal static ClientToolSelection ParseClientToolSelection(HttpContext httpContext)
+    {
+        var hasHeader = httpContext.Request.Headers.TryGetValue(ClientToolSelection.HeaderName, out var headerValues);
+        var hasQuery = httpContext.Request.Query.TryGetValue(ClientToolSelection.QueryParameterName, out var queryValues);
+        return ClientToolSelection.FromRequest(
+            hasHeader,
+            hasHeader ? headerValues.ToArray() : null,
+            hasQuery,
+            hasQuery ? queryValues.ToArray() : null);
+    }
+
+    private static McpEffectiveToolSet BuildEffectiveToolSet(
+        IMcpToolRegistry? registry,
+        IReadPathSwitches baseSwitches,
+        McpSessionContext? session,
+        bool isAuthBypassed,
+        ClientToolSelection selection) =>
+        registry is not null
+            ? McpEffectiveToolSet.Create(registry, baseSwitches, session, isAuthBypassed, selection)
+            : McpEffectiveToolSet.Create(McpToolGroups.BuiltInNames, baseSwitches, session, isAuthBypassed, selection);
 
     /// <summary>Low (JSON injection): only well-formed object schemas are passed on; anything else becomes an empty object schema.</summary>
     internal static JsonElement Schema(string? json)

@@ -30,7 +30,15 @@ public static class GatewayCoreServiceExtensions
     /// </summary>
     internal static string[] DeveloperCorsHeaders(GatewayOptions options)
     {
-        string[] baseHeaders = ["Content-Type", "Authorization", "Mcp-Session-Id", "MCP-Protocol-Version", "Last-Event-ID"];
+        string[] baseHeaders =
+        [
+            "Content-Type",
+            "Authorization",
+            "Mcp-Session-Id",
+            "MCP-Protocol-Version",
+            "Last-Event-ID",
+            Autheris.Application.Mcp.Services.ClientToolSelection.HeaderName
+        ];
         var app = options.GraphQL.AppScopedTrustedDocuments;
         return app.Enabled ? [.. baseHeaders, app.HeaderName] : baseHeaders;
     }

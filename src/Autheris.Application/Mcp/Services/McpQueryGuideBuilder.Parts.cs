@@ -55,22 +55,59 @@ public static partial class McpQueryGuideBuilder
         ],
         StringComparer.Ordinal);
 
+    internal static string BuildGuideIntro(IReadPathSwitches? switches)
+    {
+        var isEffectiveSet = switches is McpEffectiveToolSet;
+        var hasGraphQl = !isEffectiveSet || Tool(switches, McpDatasetTools.QueryGraphQl);
+        if (hasGraphQl)
+        {
+            return GuideIntro;
+        }
+
+        var hasAnyQueryOrFeature =
+            Tool(switches, McpDatasetTools.QuerySql) ||
+            (switches is not null && switches.RestDataEndpointEnabled && Tool(switches, McpDatasetTools.QueryDataset)) ||
+            Tool(switches, McpSemanticTools.QueryMetrics) ||
+            Tool(switches, McpDatasetTools.CallProcedure);
+
+        return RenderPart(sb =>
+        {
+            sb.AppendLine("# Autheris Agent Query Guide");
+            sb.AppendLine();
+            sb.AppendLine(hasAnyQueryOrFeature
+                ? "This guide describes the query features currently enabled for your current tool selection."
+                : "This guide describes governance rules and catalog guidance for your current tool selection.");
+            sb.AppendLine();
+        });
+    }
+
     internal static bool IsKnownSkillFile(string fileName) =>
         !string.IsNullOrEmpty(fileName) && KnownSkillFiles.Contains(fileName);
 
-    internal static bool IsPartEnabled(string fileName, GraphQLOptions? graphQlOptions, WebSqlOptions? webSqlOptions) =>
-        fileName switch
+    internal static bool IsPartEnabled(
+        string fileName,
+        GraphQLOptions? graphQlOptions,
+        WebSqlOptions? webSqlOptions,
+        IReadPathSwitches? switches = null)
+    {
+        var isEffectiveSet = switches is McpEffectiveToolSet;
+        var hasGraphQl = !isEffectiveSet || Tool(switches, McpDatasetTools.QueryGraphQl);
+        var hasSql = !isEffectiveSet || Tool(switches, McpDatasetTools.QuerySql);
+        var hasMetrics = !isEffectiveSet || Tool(switches, McpSemanticTools.QueryMetrics);
+
+        return fileName switch
         {
             ExecutionPathsFileName or
-            GraphQlPagingFileName or
-            AggregatesFileName or
             MaskedColumnsFileName or
-            StoredQueriesFileName or
             ErrorsFileName => true,
-            SubscriptionsFileName => graphQlOptions?.Subscriptions.Enabled == true,
-            SqlFileName => webSqlOptions is { Enabled: true },
+            GraphQlPagingFileName or
+            StoredQueriesFileName => hasGraphQl,
+            AggregatesFileName => hasGraphQl || hasMetrics,
+            SubscriptionsFileName => hasGraphQl && graphQlOptions?.Subscriptions.Enabled == true,
+            SqlFileName => hasSql && webSqlOptions is { Enabled: true },
             _ => false
         };
+    }
 
     internal static IReadOnlyList<QueryGuidePart> BuildParts(
         IReadPathSwitches? switches,
@@ -80,6 +117,12 @@ public static partial class McpQueryGuideBuilder
     {
         var gql = graphQlOptions ?? new GraphQLOptions();
         var agg = aggregationOptions ?? new AggregationOptions();
+        var isEffectiveSet = switches is McpEffectiveToolSet;
+        var hasGraphQl = !isEffectiveSet || Tool(switches, McpDatasetTools.QueryGraphQl);
+        var hasSql = !isEffectiveSet || Tool(switches, McpDatasetTools.QuerySql);
+        var hasRestDataset = switches is not null && switches.RestDataEndpointEnabled && Tool(switches, McpDatasetTools.QueryDataset);
+        var hasMetrics = !isEffectiveSet || Tool(switches, McpSemanticTools.QueryMetrics);
+        var hasQuerySurface = hasGraphQl || hasSql || hasRestDataset;
 
         var parts = new List<QueryGuidePart>(8)
         {
@@ -87,8 +130,12 @@ public static partial class McpQueryGuideBuilder
                 ExecutionPathsFileName,
                 "Execution Paths & Discovery",
                 "Read first to see which query, discovery, and schema paths are enabled on this gateway.",
-                RenderPart(sb => AppendExecutionPaths(sb, switches, gql))),
-            new(
+                RenderPart(sb => AppendExecutionPaths(sb, switches, gql, hasGraphQl)))
+        };
+
+        if (hasGraphQl)
+        {
+            parts.Add(new(
                 GraphQlPagingFileName,
                 "Paging, Ordering & Filter Operators",
                 "Load when writing GraphQL collection queries: cursor connections, sorting rules, operation bounds, and filter operators.",
@@ -97,34 +144,55 @@ public static partial class McpQueryGuideBuilder
                     AppendPagingAndLimits(sb, gql);
                     AppendOrdering(sb);
                     AppendFilterOperators(sb);
-                })),
-            new(
+                })));
+        }
+
+        if (hasGraphQl)
+        {
+            parts.Add(new(
                 AggregatesFileName,
                 "Aggregates, Time Buckets & Semantic Metrics",
                 "Load when aggregating rows, grouping by time buckets, reading flat group rows, or querying semantic metrics.",
                 RenderPart(sb =>
                 {
                     AppendAggregationAndTimeBuckets(sb, gql, agg);
-                    AppendMetrics(sb);
-                })),
-            new(
-                MaskedColumnsFileName,
-                "Masked Columns, Keys & Restricted Scopes",
-                "Load when encountering masked columns, planning key-based queries, or handling restricted token scopes.",
-                RenderPart(sb => AppendMaskedColumnsAndRestrictedScopes(sb, switches))),
-            new(
+                    if (hasMetrics)
+                    {
+                        AppendMetrics(sb);
+                    }
+                })));
+        }
+        else if (hasMetrics)
+        {
+            parts.Add(new(
+                AggregatesFileName,
+                "Semantic Metrics",
+                "Load when querying governed semantic metrics.",
+                RenderPart(AppendMetrics)));
+        }
+
+        parts.Add(new(
+            MaskedColumnsFileName,
+            "Masked Columns, Keys & Restricted Scopes",
+            "Load when encountering masked columns, planning key-based queries, or handling restricted token scopes.",
+            RenderPart(sb => AppendMaskedColumnsAndRestrictedScopes(sb, switches, hasQuerySurface))));
+
+        if (hasGraphQl)
+        {
+            parts.Add(new(
                 StoredQueriesFileName,
                 "Stored Queries with Variables",
                 "Load when authoring parameterized, trusted, or saved GraphQL queries with variables.",
-                RenderPart(AppendStoredQueriesWithVariables)),
-            new(
-                ErrorsFileName,
-                "Tool Errors",
-                "Load when handling failed MCP tool calls and actionable error codes.",
-                RenderPart(AppendToolErrors))
-        };
+                RenderPart(AppendStoredQueriesWithVariables)));
+        }
 
-        if (gql.Subscriptions.Enabled)
+        parts.Add(new(
+            ErrorsFileName,
+            "Tool Errors",
+            "Load when handling failed MCP tool calls and actionable error codes.",
+            RenderPart(sb => AppendToolErrors(sb, isEffectiveSet, hasGraphQl, hasSql, hasRestDataset, hasMetrics))));
+
+        if (hasGraphQl && gql.Subscriptions.Enabled)
         {
             parts.Add(new(
                 SubscriptionsFileName,
@@ -133,7 +201,7 @@ public static partial class McpQueryGuideBuilder
                 RenderPart(sb => AppendSubscriptions(sb, gql))));
         }
 
-        if (webSqlOptions is { Enabled: true })
+        if (hasSql && webSqlOptions is { Enabled: true })
         {
             parts.Add(new(
                 SqlFileName,
