@@ -1,6 +1,8 @@
 namespace Autheris.Application.Procedures.Services;
 
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -30,6 +32,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger<ProcedureRegistrationService>? _logger;
+    private readonly ConcurrentDictionary<string, string> _syncedHashes = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
     public ProcedureRegistrationService(
@@ -81,7 +84,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }
 
-    /// <summary>Re-scans the directory, then validates all pending entries and all entries whose last validation is older than the configured interval.</summary>
+    /// <summary>Re-scans the directory and reconciles Git-synced declarations from the governance store, then validates all due entries.</summary>
     internal async Task ValidateDueAsync(CancellationToken ct)
     {
         // the directory is re-scanned once per revalidation interval, before validating: new and changed declarations
@@ -94,6 +97,9 @@ public sealed class ProcedureRegistrationService : BackgroundService
             _loader.Rescan();
         }
 
+        using var scope = _scopeFactory.CreateScope();
+        await ReconcileSyncedProceduresAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
+
         var due = _registry.GetAll()
             .Where(r => r.State == ProcedureState.Pending
                 || r.ValidatedAt == null
@@ -105,7 +111,6 @@ public sealed class ProcedureRegistrationService : BackgroundService
             return;
         }
 
-        using var scope = _scopeFactory.CreateScope();
         var audit = scope.ServiceProvider.GetService<IAuditLogRepository>();
         var tableRepository = scope.ServiceProvider.GetService<ITableMetadataRepository>();
         var virtualFilters = scope.ServiceProvider.GetService<IVirtualFilterSnapshotProvider>();
@@ -116,72 +121,37 @@ public sealed class ProcedureRegistrationService : BackgroundService
         {
             ct.ThrowIfCancellationRequested();
 
-            var referenced = entry.Definition.ReferencedTables;
-            if (string.IsNullOrWhiteSpace(entry.Definition.ResultTable)
-                || entry.Definition.DeclaredOutputs.Count == 0
-                || referenced.Count == 0)
+            if (entry.Definition.RlsMode == ProcedureRlsMode.SessionContext
+                && entry.Definition.RowScopeKey.Count == 0
+                && virtualFilters != null
+                && !snapshotLoaded)
             {
-                _registry.TryMarkPending(entry.Definition, "DECLARED_CONTRACT_INCOMPLETE");
+                filterSnapshot = await virtualFilters.GetAsync(ct).ConfigureAwait(false);
+                snapshotLoaded = true;
+            }
+
+            var outcome = await ProcedureContractValidator.ValidateAsync(
+                entry.Definition, tableRepository, filterSnapshot, ct).ConfigureAwait(false);
+
+            if (!outcome.IsValid || outcome.ValidationResult is null)
+            {
+                if (outcome.IsHardDisable)
+                {
+                    await MarkDisabledAsync(entry, [outcome.FailureCode!], audit, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    var reason = outcome.FailureDetail is null
+                        ? outcome.FailureCode!
+                        : $"{outcome.FailureCode}: {outcome.FailureDetail}";
+                    _registry.TryMarkPending(entry.Definition, reason);
+                }
+
                 continue;
             }
 
-            if (tableRepository != null)
-            {
-                string? missingTable = null;
-                foreach (var tableKey in referenced.Concat([entry.Definition.ResultTable!]).Distinct(StringComparer.OrdinalIgnoreCase))
-                {
-                    if (!entry.Definition.TryResolveTable(tableKey, out var tableId))
-                    {
-                        missingTable = tableKey;
-                        break;
-                    }
-
-                    var meta = await tableRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
-                    if (meta == null || meta.Columns.Count == 0)
-                    {
-                        missingTable = tableKey;
-                        break;
-                    }
-                }
-
-                if (missingTable != null)
-                {
-                    _registry.TryMarkPending(entry.Definition, $"TABLE_NOT_REGISTERED: {missingTable}");
-                    continue;
-                }
-            }
-
-            if (entry.Definition.RlsMode == ProcedureRlsMode.SessionContext
-                && entry.Definition.RowScopeKey.Count == 0
-                && virtualFilters != null)
-            {
-                if (!snapshotLoaded)
-                {
-                    filterSnapshot = await virtualFilters.GetAsync(ct).ConfigureAwait(false);
-                    snapshotLoaded = true;
-                }
-
-                if (filterSnapshot != null && ProcedureDefinitionLoader.HasActiveRowFilters(filterSnapshot, entry.Definition))
-                {
-                    await MarkDisabledAsync(entry, ["ROW_SCOPE_REQUIRED"], audit, ct).ConfigureAwait(false);
-                    continue;
-                }
-            }
-
-            var sources = entry.Definition.DeclaredOutputSources.Count > 0
-                ? entry.Definition.DeclaredOutputSources
-                : null;
-
-            var declaredResult = new ProcedureValidationResult(
-                IsValid: true,
-                Errors: [],
-                ResultColumns: entry.Definition.DeclaredOutputs,
-                ReferencedTables: referenced,
-                ParameterSqlTypes: entry.Definition.Parameters.ToDictionary(p => p.Name, p => p.SqlType, StringComparer.OrdinalIgnoreCase),
-                ResultColumnSources: sources);
-
             // Review P-7: only the exact definition that was snapshotted may be activated.
-            if (!_registry.TryMarkActive(entry.Definition, declaredResult))
+            if (!_registry.TryMarkActive(entry.Definition, outcome.ValidationResult))
             {
                 continue;
             }
@@ -190,6 +160,76 @@ public sealed class ProcedureRegistrationService : BackgroundService
             {
                 _logger?.LogInformation("Declared procedure endpoint '{Endpoint}' activated.", entry.Definition.Name);
             }
+        }
+    }
+
+    private async Task ReconcileSyncedProceduresAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var repository = services.GetService<IProcedureDefinitionRepository>();
+        if (repository is null)
+        {
+            return;
+        }
+
+        var activeRows = await repository.ListActiveAsync(ct).ConfigureAwait(false);
+        var presentNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in activeRows)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            if (!presentNames.Add(row.Name))
+            {
+                _logger?.LogWarning("Synced procedure declaration '{Procedure}' skipped: duplicate endpoint name across tenants.", row.Name);
+                continue;
+            }
+
+            if (_loader.IsDirectoryManaged(row.Name))
+            {
+                _syncedHashes.TryRemove(row.Name, out _);
+                continue;
+            }
+
+            if (_syncedHashes.TryGetValue(row.Name, out var knownHash)
+                && string.Equals(knownHash, row.YamlHash, StringComparison.Ordinal)
+                && _registry.TryGet(row.Name, out _))
+            {
+                continue;
+            }
+
+            try
+            {
+                var definition = ProcedureDefinitionParser.ParseYaml(
+                    row.YamlContent, row.Name, allowRlsNone: _loader.AllowRlsNone, maxTimeoutSeconds: _loader.MaxTimeoutSeconds);
+                var policyRejection = _loader.CheckPolicy(definition);
+                if (policyRejection != null)
+                {
+                    _logger?.LogWarning("Synced procedure declaration '{Procedure}' rejected: {Reason}", row.Name, policyRejection);
+                    ForgetSynced(row.Name);
+                    continue;
+                }
+
+                _registry.Register(definition);
+                _syncedHashes[row.Name] = row.YamlHash;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _logger?.LogWarning(ex, "Synced procedure declaration '{Procedure}' is invalid and was skipped.", row.Name);
+                ForgetSynced(row.Name);
+            }
+        }
+
+        foreach (var known in _syncedHashes.Keys.Where(k => !presentNames.Contains(k)).ToList())
+        {
+            ForgetSynced(known);
+        }
+    }
+
+    private void ForgetSynced(string name)
+    {
+        _syncedHashes.TryRemove(name, out _);
+        if (!_loader.IsDirectoryManaged(name))
+        {
+            _registry.Unregister(name);
         }
     }
 

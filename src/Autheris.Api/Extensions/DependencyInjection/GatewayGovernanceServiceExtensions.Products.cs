@@ -5,9 +5,11 @@ using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests.Events;
 using Autheris.Application.Procedures.Interfaces;
+using Autheris.Application.Procedures.Services;
 using Autheris.Application.Products;
 using Autheris.Application.Products.Sync;
 using Autheris.Application.State;
+using Autheris.Application.VirtualFilters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -63,7 +65,11 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetRequiredService<IDataProductRepository>(),
             sp.GetRequiredService<IAuditWriter>(),
             sp.GetService<IProcedureRegistry>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ProcedureDefinitionLoader>(),
+            sp.GetService<IProcedureDefinitionRepository>(),
+            sp.GetService<ITableMetadataRepository>(),
+            sp.GetService<IVirtualFilterSnapshotProvider>()));
         services.AddSingleton(sp => new ProductSyncWebhookService(
             sp.GetService<IKeyVaultSecretProvider>(),
             sp.GetService<IDistributedClusterStateProvider>(),

@@ -8,7 +8,10 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Procedures.Interfaces;
+using Autheris.Application.Procedures.Services;
+using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -26,7 +29,11 @@ public sealed partial class ProductSyncService(
     IDataProductRepository repository,
     IAuditWriter audit,
     IProcedureRegistry? procedures = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    ProcedureDefinitionLoader? procedureLoader = null,
+    IProcedureDefinitionRepository? procedureRepository = null,
+    ITableMetadataRepository? tableMetadata = null,
+    IVirtualFilterSnapshotProvider? virtualFilters = null)
 {
     /// <summary>A retirement is final (the name stays taken), so one commit retires only a bounded number of products.</summary>
     internal const int MaxRetirementsPerSync = 25;
@@ -44,11 +51,21 @@ public sealed partial class ProductSyncService(
     private readonly IAuditWriter _audit = audit ?? throw new ArgumentNullException(nameof(audit));
     private readonly IProcedureRegistry? _procedures = procedures;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly ProcedureDefinitionLoader? _procedureLoader = procedureLoader;
+    private readonly IProcedureDefinitionRepository? _procedureRepository = procedureRepository;
+    private readonly ITableMetadataRepository? _tableMetadata = tableMetadata;
+    private readonly IVirtualFilterSnapshotProvider? _virtualFilters = virtualFilters;
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();
 
-    private sealed record Work(ProductSyncItem Item, ProductSyncEntry? Entry, ProductPutRequest? Put, IReadOnlyList<ProductSyncClassification> Classify);
+    private sealed record Work(
+        ProductSyncItem Item,
+        ProductSyncEntry? Entry,
+        ProductPutRequest? Put,
+        IReadOnlyList<ProductSyncClassification> Classify,
+        ProcedureValidationResult? ProcedureValidation = null,
+        bool IsRetiredProcedure = false);
 
     /// <summary>Validates the commit and reports what an apply would do; nothing is written.</summary>
     public async Task<ProductSyncResult> PlanAsync(ProductSyncRequest request, CancellationToken ct = default)
@@ -75,9 +92,55 @@ public sealed partial class ProductSyncService(
                             await _products.ClassifyColumnAsync(caller, w.Item.Schema, w.Item.Name, c.Column, c.Class, c.Reason, ct).ConfigureAwait(false);
                         }
 
+                        if (w.Entry?.Procedure is { } procDef && w.Entry.RawYaml is not null && w.Entry.RawYamlHash is not null)
+                        {
+                            var now = _time.GetUtcNow();
+                            if (_procedureRepository is not null)
+                            {
+                                await _procedureRepository.UpsertAsync(new SyncedProcedureDefinition(
+                                    TenantId: caller.Tenant,
+                                    Name: w.Item.Name,
+                                    YamlContent: w.Entry.RawYaml,
+                                    YamlHash: w.Entry.RawYamlHash,
+                                    DdlHash: procDef.DdlHash,
+                                    ProductSchema: w.Item.Schema,
+                                    ProductName: w.Item.Name,
+                                    ProcedureName: procDef.ProcedureName,
+                                    DataSource: procDef.DataSource!,
+                                    Origin: SyncedProcedureOrigins.Git,
+                                    State: SyncedProcedureStates.Active,
+                                    CommitSha: request.Commit,
+                                    CreatedAt: now,
+                                    UpdatedAt: now), ct).ConfigureAwait(false);
+                            }
+
+                            if (_procedures is not null && _procedureLoader?.IsDirectoryManaged(procDef.Name) != true)
+                            {
+                                _procedures.Register(procDef);
+                                if (w.ProcedureValidation is not null)
+                                {
+                                    _procedures.TryMarkActive(procDef, w.ProcedureValidation);
+                                }
+                            }
+                        }
+
                         break;
                     case ProductSyncAction.Retire:
                         await _products.RetireAsync(caller, w.Item.Schema, w.Item.Name, ct).ConfigureAwait(false);
+                        if (w.IsRetiredProcedure)
+                        {
+                            if (_procedureRepository is not null)
+                            {
+                                await _procedureRepository.DeactivateByProductAsync(
+                                    caller.Tenant, w.Item.Schema, w.Item.Name, request.Commit, _time.GetUtcNow(), ct).ConfigureAwait(false);
+                            }
+
+                            if (_procedures is not null && _procedureLoader?.IsDirectoryManaged(w.Item.Name) != true)
+                            {
+                                _procedures.Unregister(w.Item.Name);
+                            }
+                        }
+
                         break;
                 }
             }
@@ -135,9 +198,17 @@ public sealed partial class ProductSyncService(
 
         var entries = ProductSyncFileParser.Parse(request.Files ?? []);
         var work = new List<Work>(entries.Count);
+        VirtualFilterSnapshot? filterSnapshot = null;
+        var snapshotLoaded = false;
         foreach (var entry in entries)
         {
-            work.Add(await PlanEntryAsync(caller, entry, ct).ConfigureAwait(false));
+            if (entry.Procedure is not null && !snapshotLoaded && _virtualFilters is not null)
+            {
+                filterSnapshot = await _virtualFilters.GetAsync(ct).ConfigureAwait(false);
+                snapshotLoaded = true;
+            }
+
+            work.Add(await PlanEntryAsync(caller, entry, filterSnapshot, ct).ConfigureAwait(false));
         }
 
         var declared = entries.Select(static e => (e.Schema, e.Name)).ToHashSet();
@@ -149,7 +220,13 @@ public sealed partial class ProductSyncService(
             var batch = await _repository.ListProductsAsync(caller.Tenant, after, ScanPageSize, ct).ConfigureAwait(false);
             retirements.AddRange(batch
                 .Where(p => p.ManagedBy is not null && p.Status != DataProductStatus.Retired && !declared.Contains((p.Schema, p.Name)))
-                .Select(static p => new Work(new ProductSyncItem(p.Schema, p.Name, ProductSyncAction.Retire), null, null, [])));
+                .Select(static p => new Work(
+                    new ProductSyncItem(p.Schema, p.Name, ProductSyncAction.Retire),
+                    null,
+                    null,
+                    [],
+                    null,
+                    IsRetiredProcedure: p.Kind == DataProductKind.Procedure)));
             if (batch.Count < ScanPageSize)
             {
                 exhausted = true;
@@ -174,19 +251,40 @@ public sealed partial class ProductSyncService(
         return work;
     }
 
-    private async Task<Work> PlanEntryAsync(ProductCaller caller, ProductSyncEntry entry, CancellationToken ct)
+    private async Task<Work> PlanEntryAsync(ProductCaller caller, ProductSyncEntry entry, VirtualFilterSnapshot? filterSnapshot, CancellationToken ct)
     {
-        CheckProcedureBinding(entry);
-        var existing = await _repository.GetProductAsync(caller.Tenant, entry.Schema, entry.Name, ct).ConfigureAwait(false);
-        if (existing is not null && await DriftReasonAsync(caller, entry, existing, ct).ConfigureAwait(false) is { } drift)
+        ProcedureValidationResult? procedureValidation = null;
+        var resolvedEntry = entry;
+        var procedureChanged = false;
+        if (entry.Procedure is not null)
         {
-            return new Work(new ProductSyncItem(entry.Schema, entry.Name, ProductSyncAction.Drift, drift), entry, null, []);
+            var (validatedDef, validation) = await ValidateProcedureAsync(entry, filterSnapshot, ct).ConfigureAwait(false);
+            resolvedEntry = entry with { Procedure = validatedDef };
+            procedureValidation = validation;
+
+            if (_procedureRepository is not null)
+            {
+                var persisted = await _procedureRepository.GetAsync(caller.Tenant, entry.Name, ct).ConfigureAwait(false);
+                procedureChanged = persisted is null ||
+                                   !string.Equals(persisted.State, SyncedProcedureStates.Active, StringComparison.Ordinal) ||
+                                   !string.Equals(persisted.YamlHash, entry.RawYamlHash, StringComparison.Ordinal);
+            }
+            else if (_procedures is not null)
+            {
+                procedureChanged = !_procedures.TryGet(validatedDef.Name, out _);
+            }
+        }
+
+        var existing = await _repository.GetProductAsync(caller.Tenant, resolvedEntry.Schema, resolvedEntry.Name, ct).ConfigureAwait(false);
+        if (existing is not null && await DriftReasonAsync(caller, resolvedEntry, existing, ct).ConfigureAwait(false) is { } drift)
+        {
+            return new Work(new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, ProductSyncAction.Drift, drift), resolvedEntry, null, []);
         }
 
         // The load settings and the description of an existing Git product belong to its product owner.
         var put = new ProductPutRequest(
-            caller, entry.Schema, entry.Name, entry.Kind, entry.Definition, entry.Owner,
-            existing?.Load ?? entry.Load, entry.Limits ?? existing?.Limits, existing?.Description ?? entry.Description, DryRun: true);
+            caller, resolvedEntry.Schema, resolvedEntry.Name, resolvedEntry.Kind, resolvedEntry.Definition, resolvedEntry.Owner,
+            existing?.Load ?? resolvedEntry.Load, resolvedEntry.Limits ?? existing?.Limits, existing?.Description ?? resolvedEntry.Description, DryRun: true);
         DataProduct planned;
         try
         {
@@ -194,30 +292,57 @@ public sealed partial class ProductSyncService(
         }
         catch (ProductException ex)
         {
-            throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid, entry.FileIndex, ex.Code);
+            throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid, resolvedEntry.FileIndex, ex.Code);
         }
 
-        var classify = PlanClassification(entry, planned, caller);
-        var unchanged = existing is not null && existing.DefinitionHash == planned.DefinitionHash && existing.Limits == planned.Limits && classify.Count == 0;
+        var classify = PlanClassification(resolvedEntry, planned, caller);
+        var unchanged = existing is not null &&
+                        existing.DefinitionHash == planned.DefinitionHash &&
+                        existing.Limits == planned.Limits &&
+                        classify.Count == 0 &&
+                        !procedureChanged;
         var action = existing is null ? ProductSyncAction.Create : unchanged ? ProductSyncAction.Unchanged : ProductSyncAction.Change;
-        return new Work(new ProductSyncItem(entry.Schema, entry.Name, action), entry, put, classify);
+        return new Work(new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, action), resolvedEntry, put, classify, procedureValidation);
     }
 
-    /// <summary>A procedure file is only accepted for a procedure that is registered with the same product binding, procedure and mode.</summary>
-    private void CheckProcedureBinding(ProductSyncEntry entry)
+    /// <summary>
+    /// Validates a synced <c>*.proc.yaml</c> with the exact same static policy, catalog, and row-scope rules as
+    /// <see cref="ProcedureDefinitionLoader"/> and <see cref="ProcedureRegistrationService"/>.
+    /// </summary>
+    private async Task<(ProcedureDefinition Definition, ProcedureValidationResult Validation)> ValidateProcedureAsync(
+        ProductSyncEntry entry,
+        VirtualFilterSnapshot? filterSnapshot,
+        CancellationToken ct)
     {
-        if (entry.Procedure is not { } declared)
+        var declared = entry.Procedure!;
+        if (_procedures is null || _procedureLoader is null)
         {
-            return;
+            throw new ProductSyncRejectedException(ProductSyncReasons.ProcedureNotEnabled, entry.FileIndex);
         }
 
-        if (_procedures is null || !_procedures.TryGet(declared.Name, out var registered) || registered is null ||
-            !string.Equals(registered.Definition.ProductSchema, declared.ProductSchema, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(registered.Definition.ProcedureName, declared.ProcedureName, StringComparison.OrdinalIgnoreCase) ||
-            registered.Definition.Mode != declared.Mode)
+        var maxTimeout = Math.Max(1, _procedureLoader.MaxTimeoutSeconds);
+        var effective = declared.TimeoutSeconds > maxTimeout
+            ? declared with { TimeoutSeconds = maxTimeout }
+            : declared;
+
+        if (_procedureLoader.CheckPolicy(effective) is not null)
         {
-            throw new ProductSyncRejectedException(ProductSyncReasons.ProcedureNotBound, entry.FileIndex);
+            throw new ProductSyncRejectedException(ProductSyncReasons.ProcedurePolicyRejected, entry.FileIndex);
         }
+
+        var outcome = await ProcedureContractValidator.ValidateAsync(effective, _tableMetadata, filterSnapshot, ct).ConfigureAwait(false);
+        if (!outcome.IsValid || outcome.ValidationResult is null)
+        {
+            var reason = outcome.FailureCode switch
+            {
+                ProcedureContractValidator.ContractIncompleteCode => ProductSyncReasons.ProcedureContractIncomplete,
+                ProcedureContractValidator.TableNotRegisteredCode => ProductSyncReasons.ProcedureTableNotRegistered,
+                _ => ProductSyncReasons.ProcedurePolicyRejected
+            };
+            throw new ProductSyncRejectedException(reason, entry.FileIndex);
+        }
+
+        return (effective, outcome.ValidationResult);
     }
 
     private async Task<string?> DriftReasonAsync(ProductCaller caller, ProductSyncEntry entry, DataProduct existing, CancellationToken ct)
