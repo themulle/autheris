@@ -103,6 +103,8 @@ public static class AuditPolicyTable
         [AuditEventTypes.ProductSyncRejected] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ProductSyncWebhookReceived] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ProductSyncWebhookRejected] = AuditFailurePolicy.BestEffort,
+        [AuditEventTypes.HttpApiSyncApplied] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.HttpApiSyncRejected] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.DatasourceTested] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.DatasourceTestRequested] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.DatasourceRegistered] = AuditFailurePolicy.FailClosed,

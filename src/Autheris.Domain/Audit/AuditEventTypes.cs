@@ -121,6 +121,10 @@ public static class AuditEventTypes
     public const string ProductSyncWebhookReceived = "PRODUCT_SYNC_WEBHOOK_RECEIVED";
     public const string ProductSyncWebhookRejected = "PRODUCT_SYNC_WEBHOOK_REJECTED";
 
+    // Declarative HTTP/REST API Git sync
+    public const string HttpApiSyncApplied = "HTTP_API_SYNC_APPLIED";
+    public const string HttpApiSyncRejected = "HTTP_API_SYNC_REJECTED";
+
     // Plan 9: Datasources & Async Jobs
     public const string DatasourceTested = "DATASOURCE_TESTED";
     public const string DatasourceTestRequested = "DATASOURCE_TEST_REQUESTED";
