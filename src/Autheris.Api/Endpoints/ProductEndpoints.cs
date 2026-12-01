@@ -142,6 +142,14 @@ public static partial class ProductEndpoints
                 $"The commit was rejected ({ex.Reason}{(ex.FileIndex >= 0 ? $", file {ex.FileIndex}" : string.Empty)}{(ex.ProductCode is null ? string.Empty : $", {ex.ProductCode}")}); nothing was applied.",
                 context);
         }
+        catch (Autheris.Application.Catalog.Sync.HttpApiSyncRejectedException ex)
+        {
+            var filePart = ex.FileIndex is >= 0 ? $", file {ex.FileIndex}" : string.Empty;
+            return ApiProblems.Unprocessable(
+                "HTTP_API_SYNC_REJECTED",
+                $"The commit was rejected ({ex.Reason}{filePart}); nothing was applied.",
+                context);
+        }
         catch (JsonException ex)
         {
             ApiProblems.LogFailure(context, ex, ApiErrorCodes.InvalidJson);

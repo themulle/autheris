@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Catalog.Sync;
 using Autheris.Application.Products;
 using Autheris.Application.Products.Sync;
 using Autheris.Domain.Audit;
@@ -15,6 +16,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 /// <summary>
@@ -27,11 +29,13 @@ public static partial class ProductEndpoints
 
     private static void MapSyncRoutes(IEndpointRouteBuilder app, RouteGroupBuilder group)
     {
-        group.MapPost("sync/plan", (HttpContext context, ProductSyncService service) => SyncAsync(context, service, apply: false))
+        group.MapPost("sync/plan", (HttpContext context, ProductSyncService service, [FromServices] HttpApiSyncService? httpApiSync) =>
+                SyncAsync(context, service, apply: false, httpApiSync))
             .RequireAuthorization(GatewayPolicies.ProductSync)
             .WithRequestBodyLimit(MaxSyncBodyBytes)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapPost("sync/apply", (HttpContext context, ProductSyncService service) => SyncAsync(context, service, apply: true))
+        group.MapPost("sync/apply", (HttpContext context, ProductSyncService service, [FromServices] HttpApiSyncService? httpApiSync) =>
+                SyncAsync(context, service, apply: true, httpApiSync))
             .RequireAuthorization(GatewayPolicies.ProductSync)
             .WithRequestBodyLimit(MaxSyncBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSyncApplied);
@@ -43,9 +47,13 @@ public static partial class ProductEndpoints
 
     internal sealed record SyncFileBody(string? Path, string? Content, bool Symlink = false);
 
-    internal sealed record SyncBody(string? Commit, List<SyncFileBody>? Files);
+    internal sealed record SyncBody(string? Commit, List<SyncFileBody>? Files, string? Kind = null);
 
-    internal static async Task<IResult> SyncAsync(HttpContext context, ProductSyncService service, bool apply)
+    internal static async Task<IResult> SyncAsync(
+        HttpContext context,
+        ProductSyncService? service,
+        bool apply,
+        HttpApiSyncService? httpApiSync = null)
     {
         var security = EndpointSecurity.GetSecurityContext(context);
         if (!security.HasRole(GatewayRole.DataProductSync))
@@ -59,16 +67,92 @@ public static partial class ProductEndpoints
         }
 
         var caller = new ProductCaller(security.UserSid, security.TenantId, false, ViaSyncPath: true);
+        var isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
+        var httpApiCaller = new HttpApiSyncCaller(security.UserSid, security.TenantId, isClusterAdmin, ViaSyncPath: true);
+
         return await MapErrorsAsync(async () =>
         {
             var body = await ReadAsync<SyncBody>(context).ConfigureAwait(false);
-            var request = new ProductSyncRequest(
-                caller,
-                body.Commit ?? string.Empty,
-                (body.Files ?? []).Select(static f => new ProductSyncFile(f.Path ?? string.Empty, f.Content ?? string.Empty, f.Symlink)).ToList());
+            var commit = body.Commit ?? string.Empty;
+            var allFiles = body.Files ?? [];
+            var explicitHttpApis = string.Equals(body.Kind, "http_apis", StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(body.Kind, "apis", StringComparison.OrdinalIgnoreCase);
+
+            var apiFiles = new List<HttpApiSyncFile>();
+            var productFiles = new List<ProductSyncFile>();
+            foreach (var f in allFiles)
+            {
+                if (explicitHttpApis || HttpApiSyncService.IsHttpApiSyncFile(f.Path))
+                {
+                    apiFiles.Add(new HttpApiSyncFile(f.Path ?? string.Empty, f.Content ?? string.Empty, f.Symlink));
+                }
+                else
+                {
+                    productFiles.Add(new ProductSyncFile(f.Path ?? string.Empty, f.Content ?? string.Empty, f.Symlink));
+                }
+            }
+
+            // Pure HTTP/REST API sync (explicit kind or all submitted files are HTTP API artifacts).
+            if (explicitHttpApis || (apiFiles.Count > 0 && productFiles.Count == 0))
+            {
+                if (httpApiSync is null)
+                {
+                    return ApiProblems.ServiceUnavailable(detail: "HTTP API synchronisation service is unavailable.", httpContext: context);
+                }
+
+                var apiRequest = new HttpApiSyncRequest(httpApiCaller, commit, apiFiles);
+                var apiResult = apply
+                    ? await httpApiSync.ApplyAsync(apiRequest, context.RequestAborted).ConfigureAwait(false)
+                    : await httpApiSync.PlanAsync(apiRequest, context.RequestAborted).ConfigureAwait(false);
+                return Results.Ok(HttpApiSyncView(apiResult));
+            }
+
+            if (service is null)
+            {
+                return ApiProblems.ServiceUnavailable(detail: "Product synchronisation service is unavailable.", httpContext: context);
+            }
+
+            var productRequest = new ProductSyncRequest(caller, commit, productFiles);
+
+            // Mixed commit (both data products and HTTP/REST APIs): validate both before applying either.
+            if (apiFiles.Count > 0)
+            {
+                if (httpApiSync is null)
+                {
+                    return ApiProblems.ServiceUnavailable(detail: "HTTP API synchronisation service is unavailable.", httpContext: context);
+                }
+
+                var apiRequest = new HttpApiSyncRequest(httpApiCaller, commit, apiFiles);
+                if (apply)
+                {
+                    await service.PlanAsync(productRequest, context.RequestAborted).ConfigureAwait(false);
+                    await httpApiSync.PlanAsync(apiRequest, context.RequestAborted).ConfigureAwait(false);
+                }
+
+                var productResult = apply
+                    ? await service.ApplyAsync(productRequest, context.RequestAborted).ConfigureAwait(false)
+                    : await service.PlanAsync(productRequest, context.RequestAborted).ConfigureAwait(false);
+                var apiResult = apply
+                    ? await httpApiSync.ApplyAsync(apiRequest, context.RequestAborted).ConfigureAwait(false)
+                    : await httpApiSync.PlanAsync(apiRequest, context.RequestAborted).ConfigureAwait(false);
+
+                return Results.Ok(new
+                {
+                    commit = productResult.Commit,
+                    applied = productResult.Applied,
+                    created = productResult.Count(ProductSyncAction.Create),
+                    changed = productResult.Count(ProductSyncAction.Change),
+                    unchanged = productResult.Count(ProductSyncAction.Unchanged),
+                    retired = productResult.Count(ProductSyncAction.Retire),
+                    drift = productResult.Count(ProductSyncAction.Drift),
+                    items = productResult.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToString(), reason = i.Reason }),
+                    httpApis = HttpApiSyncView(apiResult)
+                });
+            }
+
             var result = apply
-                ? await service.ApplyAsync(request, context.RequestAborted).ConfigureAwait(false)
-                : await service.PlanAsync(request, context.RequestAborted).ConfigureAwait(false);
+                ? await service.ApplyAsync(productRequest, context.RequestAborted).ConfigureAwait(false)
+                : await service.PlanAsync(productRequest, context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(new
             {
                 commit = result.Commit,
@@ -82,6 +166,27 @@ public static partial class ProductEndpoints
             });
         }, context).ConfigureAwait(false);
     }
+
+    private static object HttpApiSyncView(HttpApiSyncResult result) => new
+    {
+        commit = result.Commit,
+        applied = result.Applied,
+        created = result.Count(HttpApiSyncAction.Create),
+        updated = result.Count(HttpApiSyncAction.Update),
+        unchanged = result.Count(HttpApiSyncAction.Unchanged),
+        deactivated = result.Count(HttpApiSyncAction.Deactivate),
+        drift = result.Count(HttpApiSyncAction.Drift),
+        warnings = result.Warnings,
+        items = result.Items.Select(static i => new
+        {
+            domain = i.Domain,
+            schema = i.Schema,
+            name = i.Name,
+            sourceName = i.SourceName,
+            action = i.Action.ToString(),
+            reason = i.Reason
+        })
+    };
 
     internal static async Task<IResult> WebhookAsync(string tenant, HttpContext context, ProductSyncWebhookService service)
     {

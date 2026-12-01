@@ -57,6 +57,15 @@ public sealed partial class HttpApiSyncService(
 
     private sealed record BuildOutcome(IReadOnlyList<PlannedWork> Work, IReadOnlyList<string> Warnings);
 
+    /// <summary>Returns true when <paramref name="path"/> has a declarative HTTP/REST API sync extension.</summary>
+    public static bool IsHttpApiSyncFile(string? path) =>
+        !string.IsNullOrWhiteSpace(path) &&
+        (path.EndsWith(".api.yaml", StringComparison.OrdinalIgnoreCase) ||
+         path.EndsWith(".api.yml", StringComparison.OrdinalIgnoreCase) ||
+         path.EndsWith(".openapi.json", StringComparison.OrdinalIgnoreCase) ||
+         path.EndsWith(".openapi.yaml", StringComparison.OrdinalIgnoreCase) ||
+         path.EndsWith(".openapi.yml", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Validates the commit and computes the Create/Update/Unchanged/Deactivate/Drift diff without mutating the Governance DB.</summary>
     public async Task<HttpApiSyncResult> PlanAsync(HttpApiSyncRequest request, CancellationToken ct = default)
     {

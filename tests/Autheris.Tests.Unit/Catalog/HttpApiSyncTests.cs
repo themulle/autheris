@@ -549,34 +549,38 @@ public sealed class HttpApiSyncTests
         });
 
         // Non-sync role -> 403
-        var noRoleResult = await CatalogApiEndpoints.HttpApiSyncAsync(
+        var noRoleResult = await ProductEndpoints.SyncAsync(
             CreateHttpContext(payload, hasSyncRole: false, readOnly: false),
-            service,
-            apply: false);
+            service: null,
+            apply: false,
+            httpApiSync: service);
         StatusOf(noRoleResult).ShouldBe(StatusCodes.Status403Forbidden);
 
         // Read-only token on apply -> 403
-        var readOnlyApply = await CatalogApiEndpoints.HttpApiSyncAsync(
+        var readOnlyApply = await ProductEndpoints.SyncAsync(
             CreateHttpContext(payload, hasSyncRole: true, readOnly: true),
-            service,
-            apply: true);
+            service: null,
+            apply: true,
+            httpApiSync: service);
         StatusOf(readOnlyApply).ShouldBe(StatusCodes.Status403Forbidden);
         repo.Tables.ShouldBeEmpty();
         audit.Entries.ShouldBeEmpty();
 
         // Read-only token on plan -> 200
-        var readOnlyPlan = await CatalogApiEndpoints.HttpApiSyncAsync(
+        var readOnlyPlan = await ProductEndpoints.SyncAsync(
             CreateHttpContext(payload, hasSyncRole: true, readOnly: true),
-            service,
-            apply: false);
+            service: null,
+            apply: false,
+            httpApiSync: service);
         StatusOf(readOnlyPlan).ShouldBe(StatusCodes.Status200OK);
         repo.Tables.ShouldBeEmpty();
 
         // Normal sync token on apply -> 200
-        var applyOk = await CatalogApiEndpoints.HttpApiSyncAsync(
+        var applyOk = await ProductEndpoints.SyncAsync(
             CreateHttpContext(payload, hasSyncRole: true, readOnly: false),
-            service,
-            apply: true);
+            service: null,
+            apply: true,
+            httpApiSync: service);
         StatusOf(applyOk).ShouldBe(StatusCodes.Status200OK);
         repo.Tables.Count.ShouldBe(2);
 
@@ -590,10 +594,11 @@ public sealed class HttpApiSyncTests
                 new { path = "apis/crm.openapi.json", content = SampleOpenApiJson }
             }
         });
-        var rejected = await CatalogApiEndpoints.HttpApiSyncAsync(
+        var rejected = await ProductEndpoints.SyncAsync(
             CreateHttpContext(badPayload, hasSyncRole: true, readOnly: false),
-            service,
-            apply: true);
+            service: null,
+            apply: true,
+            httpApiSync: service);
         StatusOf(rejected).ShouldBe(StatusCodes.Status422UnprocessableEntity);
     }
 

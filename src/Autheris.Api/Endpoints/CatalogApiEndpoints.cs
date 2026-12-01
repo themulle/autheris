@@ -244,8 +244,6 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.CrossSourceOptInChanged);
 
-        MapHttpApiSyncRoutes(group);
-
         return app;
     }
 
