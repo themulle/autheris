@@ -28,16 +28,46 @@ internal static class DbtSourceMetadataReader
 
     public static DbtSourceMetadata Read(JsonElement srcNode, string uniqueId, RelationCollector warnings)
     {
+        JsonElement? sourceNameProp = srcNode.TryGetProperty("source_name", out var sn) ? sn : null;
+        JsonElement? sourceDescriptionProp = srcNode.TryGetProperty("source_description", out var sd) ? sd : null;
+        JsonElement? sourceMetaProp = srcNode.TryGetProperty("source_meta", out var sm) ? sm : null;
+        JsonElement? configSourceMetaProp = null;
+        JsonElement? configMetaProp = null;
+        if (srcNode.TryGetProperty("config", out var cfg) && cfg.ValueKind == JsonValueKind.Object)
+        {
+            if (cfg.TryGetProperty("source_meta", out var csm))
+            {
+                configSourceMetaProp = csm;
+            }
+
+            if (cfg.TryGetProperty("meta", out var cm))
+            {
+                configMetaProp = cm;
+            }
+        }
+
+        return Read(sourceNameProp, sourceDescriptionProp, sourceMetaProp, configSourceMetaProp, configMetaProp, uniqueId, warnings);
+    }
+
+    public static DbtSourceMetadata Read(
+        JsonElement? sourceNameProp,
+        JsonElement? sourceDescriptionProp,
+        JsonElement? sourceMetaProp,
+        JsonElement? configSourceMetaProp,
+        JsonElement? configMetaProp,
+        string uniqueId,
+        RelationCollector warnings)
+    {
         var safeId = DbtIdentifierSanitizer.ForLog(uniqueId);
-        var sourceName = ReadSourceName(srcNode, safeId, warnings);
-        var sourceDescription = ReadSourceDescription(srcNode, safeId, warnings);
-        var sourceMeta = ReadSourceMeta(srcNode, safeId, warnings);
+        var sourceName = ReadSourceName(sourceNameProp, safeId, warnings);
+        var sourceDescription = ReadSourceDescription(sourceDescriptionProp, safeId, warnings);
+        var sourceMeta = ReadSourceMeta(sourceMetaProp, configSourceMetaProp, configMetaProp, safeId, warnings);
         return new DbtSourceMetadata(sourceName, sourceDescription, sourceMeta);
     }
 
-    private static string? ReadSourceName(JsonElement srcNode, string safeId, RelationCollector warnings)
+    private static string? ReadSourceName(JsonElement? propOpt, string safeId, RelationCollector warnings)
     {
-        if (!srcNode.TryGetProperty("source_name", out var prop) || prop.ValueKind == JsonValueKind.Null)
+        if (propOpt is not { } prop || prop.ValueKind == JsonValueKind.Null)
         {
             return null;
         }
@@ -64,9 +94,9 @@ internal static class DbtSourceMetadataReader
         return raw.Length > MaxSourceNameLength ? raw[..MaxSourceNameLength] : raw;
     }
 
-    private static string? ReadSourceDescription(JsonElement srcNode, string safeId, RelationCollector warnings)
+    private static string? ReadSourceDescription(JsonElement? propOpt, string safeId, RelationCollector warnings)
     {
-        if (!srcNode.TryGetProperty("source_description", out var prop) || prop.ValueKind == JsonValueKind.Null)
+        if (propOpt is not { } prop || prop.ValueKind == JsonValueKind.Null)
         {
             return null;
         }
@@ -91,9 +121,14 @@ internal static class DbtSourceMetadataReader
         return DiscoveryTextSanitizer.SanitizeSourceDescription(raw);
     }
 
-    private static IReadOnlyDictionary<string, string>? ReadSourceMeta(JsonElement srcNode, string safeId, RelationCollector warnings)
+    private static IReadOnlyDictionary<string, string>? ReadSourceMeta(
+        JsonElement? sourceMetaProp,
+        JsonElement? configSourceMetaProp,
+        JsonElement? configMetaProp,
+        string safeId,
+        RelationCollector warnings)
     {
-        if (!TrySelectSourceMetaElement(srcNode, safeId, warnings, out var metaObj))
+        if (!TrySelectSourceMetaElement(sourceMetaProp, configSourceMetaProp, configMetaProp, safeId, warnings, out var metaObj))
         {
             return null;
         }
@@ -167,9 +202,15 @@ internal static class DbtSourceMetadataReader
         return dict.Count > 0 ? dict : null;
     }
 
-    private static bool TrySelectSourceMetaElement(JsonElement srcNode, string safeId, RelationCollector warnings, out JsonElement metaObj)
+    private static bool TrySelectSourceMetaElement(
+        JsonElement? sourceMetaProp,
+        JsonElement? configSourceMetaProp,
+        JsonElement? configMetaProp,
+        string safeId,
+        RelationCollector warnings,
+        out JsonElement metaObj)
     {
-        if (srcNode.TryGetProperty("source_meta", out var smProp) && smProp.ValueKind != JsonValueKind.Null)
+        if (sourceMetaProp is { } smProp && smProp.ValueKind != JsonValueKind.Null)
         {
             if (smProp.ValueKind != JsonValueKind.Object)
             {
@@ -185,38 +226,35 @@ internal static class DbtSourceMetadataReader
             }
         }
 
-        if (srcNode.TryGetProperty("config", out var cfg) && cfg.ValueKind == JsonValueKind.Object)
+        if (configSourceMetaProp is { } cfgSm && cfgSm.ValueKind != JsonValueKind.Null)
         {
-            if (cfg.TryGetProperty("source_meta", out var cfgSm) && cfgSm.ValueKind != JsonValueKind.Null)
+            if (cfgSm.ValueKind != JsonValueKind.Object)
             {
-                if (cfgSm.ValueKind != JsonValueKind.Object)
-                {
-                    warnings.Warn($"Source '{safeId}' declared an invalid config.source_meta value (SOURCE_META_INVALID_SHAPE); the declaration was skipped.");
-                    metaObj = default;
-                    return false;
-                }
-
-                if (cfgSm.EnumerateObject().Any())
-                {
-                    metaObj = cfgSm;
-                    return true;
-                }
+                warnings.Warn($"Source '{safeId}' declared an invalid config.source_meta value (SOURCE_META_INVALID_SHAPE); the declaration was skipped.");
+                metaObj = default;
+                return false;
             }
 
-            if (cfg.TryGetProperty("meta", out var cfgMeta) && cfgMeta.ValueKind != JsonValueKind.Null)
+            if (cfgSm.EnumerateObject().Any())
             {
-                if (cfgMeta.ValueKind != JsonValueKind.Object)
-                {
-                    warnings.Warn($"Source '{safeId}' declared an invalid config.meta value (SOURCE_META_INVALID_SHAPE); the declaration was skipped.");
-                    metaObj = default;
-                    return false;
-                }
+                metaObj = cfgSm;
+                return true;
+            }
+        }
 
-                if (cfgMeta.EnumerateObject().Any())
-                {
-                    metaObj = cfgMeta;
-                    return true;
-                }
+        if (configMetaProp is { } cfgMeta && cfgMeta.ValueKind != JsonValueKind.Null)
+        {
+            if (cfgMeta.ValueKind != JsonValueKind.Object)
+            {
+                warnings.Warn($"Source '{safeId}' declared an invalid config.meta value (SOURCE_META_INVALID_SHAPE); the declaration was skipped.");
+                metaObj = default;
+                return false;
+            }
+
+            if (cfgMeta.EnumerateObject().Any())
+            {
+                metaObj = cfgMeta;
+                return true;
             }
         }
 

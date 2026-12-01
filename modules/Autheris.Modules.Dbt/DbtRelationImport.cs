@@ -10,23 +10,27 @@ internal static class DbtRelationImport
 {
     private const string Unresolved = "?";
 
-    public static void CollectTest(JsonElement node, JsonElement root, RelationCollector relations, List<DbtPendingRelation> pending)
+    public static void CollectTestFromStream(
+        string testName,
+        bool hasNamespace,
+        bool namespaceInvalidType,
+        string? namespaceValue,
+        JsonElement kwargs,
+        string? attached,
+        string? packageName,
+        IReadOnlyList<string> eligibleDependsOn,
+        string? metadataProjectName,
+        bool metadataSeen,
+        RelationCollector relations,
+        List<DbtPendingRelation> pending)
     {
-        if (!node.TryGetProperty("test_metadata", out var metadata) || metadata.ValueKind != JsonValueKind.Object ||
-            !metadata.TryGetProperty("name", out var nameProp) || nameProp.ValueKind != JsonValueKind.String)
-        {
-            return;
-        }
-
-        var testName = nameProp.GetString();
         var isSingle = string.Equals(testName, "relationships", StringComparison.OrdinalIgnoreCase);
         var isCombination = string.Equals(testName, "relationships_combination", StringComparison.OrdinalIgnoreCase);
-        if ((!isSingle && !isCombination) || !metadata.TryGetProperty("kwargs", out var kwargs) || kwargs.ValueKind != JsonValueKind.Object)
+        if ((!isSingle && !isCombination) || kwargs.ValueKind != JsonValueKind.Object)
         {
             return;
         }
 
-        var attached = ReadString(node, "attached_node");
         if (isSingle)
         {
             var childColumn = ReadString(kwargs, "column_name");
@@ -37,11 +41,10 @@ internal static class DbtRelationImport
                 return;
             }
 
-            var deps = DbtRelationReferenceResolution.ReadDependsOn(node);
-            if (relations.ReserveDependsOn(deps.Count))
+            if (relations.ReserveDependsOn(eligibleDependsOn.Count))
             {
                 pending.Add(new DbtPendingRelation(
-                    to, attached, deps, string.IsNullOrWhiteSpace(parentColumn) ? [] : [parentColumn], [childColumn], null, null, Unresolved));
+                    to, attached, eligibleDependsOn, string.IsNullOrWhiteSpace(parentColumn) ? [] : [parentColumn], [childColumn], null, null, Unresolved));
             }
 
             return;
@@ -52,15 +55,29 @@ internal static class DbtRelationImport
             return;
         }
 
-        // I392-SC-08: only the project's own (or no) namespace; a package test of the same name may mean something else.
-        var ownPackage = root.TryGetProperty("metadata", out var meta) && meta.ValueKind == JsonValueKind.Object
-            ? ReadString(meta, "project_name")
-            : null;
-        ownPackage ??= ReadString(node, "package_name");
-        var ns = metadata.TryGetProperty("namespace", out var nsProp) ? nsProp : default;
-        var namespaceOk = ns.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ||
-                          (ns.ValueKind == JsonValueKind.String &&
-                           (string.IsNullOrEmpty(ns.GetString()) || string.Equals(ns.GetString(), ownPackage, StringComparison.OrdinalIgnoreCase)));
+        // Only the project's own (or no) namespace; a package test of the same name may mean something else.
+        string? requiredNamespace = null;
+        bool namespaceOk;
+        if (!hasNamespace || (!namespaceInvalidType && string.IsNullOrEmpty(namespaceValue)))
+        {
+            namespaceOk = true;
+        }
+        else if (namespaceInvalidType)
+        {
+            namespaceOk = false;
+        }
+        else if (metadataSeen)
+        {
+            var ownPackage = metadataProjectName ?? packageName;
+            namespaceOk = string.Equals(namespaceValue, ownPackage, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            // Defer namespace check until metadata.project_name has been read (if metadata appears after nodes).
+            namespaceOk = true;
+            requiredNamespace = namespaceValue;
+        }
+
         var relationName = kwargs.TryGetProperty("relation_name", out var rn) ? rn : default;
         var to2 = ReadString(kwargs, "to");
         if (!namespaceOk || string.IsNullOrWhiteSpace(to2) ||
@@ -72,21 +89,36 @@ internal static class DbtRelationImport
             return;
         }
 
-        var comboDeps = DbtRelationReferenceResolution.ReadDependsOn(node);
-        if (relations.ReserveDependsOn(comboDeps.Count))
+        if (relations.ReserveDependsOn(eligibleDependsOn.Count))
         {
             pending.Add(new DbtPendingRelation(
-                to2, attached, comboDeps,
+                to2, attached, eligibleDependsOn,
                 DbtArtifactStreamingParser.ReadKeyArray(kwargs, "fields"), DbtArtifactStreamingParser.ReadKeyArray(kwargs, "columns"),
-                relationName.ValueKind == JsonValueKind.String ? relationName.GetString() : null, null, Unresolved));
+                relationName.ValueKind == JsonValueKind.String ? relationName.GetString() : null, null, Unresolved,
+                RequiredNamespace: requiredNamespace,
+                FallbackPackageName: packageName));
         }
     }
 
     /// <summary>Resolves every pending relation in manifest order; unresolved or ambiguous ones are skipped with a reason code.</summary>
-    public static void ResolveAll(List<DbtPendingRelation> pending, DbtManifestReferenceResolver resolver, RelationCollector relations)
+    public static void ResolveAll(
+        List<DbtPendingRelation> pending,
+        DbtManifestReferenceResolver resolver,
+        RelationCollector relations,
+        string? metadataProjectName = null)
     {
         foreach (var p in pending)
         {
+            if (p.RequiredNamespace is not null)
+            {
+                var ownPackage = metadataProjectName ?? p.FallbackPackageName;
+                if (!string.Equals(p.RequiredNamespace, ownPackage, StringComparison.OrdinalIgnoreCase))
+                {
+                    relations.Skip(Unresolved, Unresolved, Unresolved, "UNSUPPORTED_FORM", reserved: true);
+                    continue;
+                }
+            }
+
             var r = DbtRelationReferenceResolution.Resolve(p, resolver);
             var name = p.RelationName ?? RelationNameDefaults.ForParent(r.ParentName);
             if (r.ErrorCode is not null || r.ParentUniqueId is null || r.ChildUniqueId is null)

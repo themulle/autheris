@@ -28,6 +28,15 @@ public sealed class DbtContractValidator(
         {
             models = await DbtArtifactStreamingParser.ParseManifestStreamAsync(manifestStream, ct).ConfigureAwait(false);
         }
+        catch (OutOfMemoryException ex)
+        {
+            _logger.LogError(ex, "Insufficient memory while parsing dbt manifest stream for contract validation.");
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to parse dbt manifest stream for contract validation.");

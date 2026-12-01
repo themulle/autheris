@@ -16,7 +16,9 @@ internal sealed record DbtPendingRelation(
     IReadOnlyList<string> ChildColumns,
     string? RelationName,
     string? OwnerUniqueId,
-    string OwnerName);
+    string OwnerName,
+    string? RequiredNamespace = null,
+    string? FallbackPackageName = null);
 
 internal readonly record struct DbtRelationResolution(
     string? ParentUniqueId,

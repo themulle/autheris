@@ -3,6 +3,7 @@ namespace Autheris.Modules.Dbt;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Security;
@@ -79,11 +80,18 @@ internal static class DbtEndpoints
                            bool.TryParse(context.Request.Query["replace"], out var rep) && rep) ||
                           string.Equals(context.Request.Query["mode"], "replace", StringComparison.OrdinalIgnoreCase);
 
-            return await requestContext.WithBodyLimitAsync(async () =>
+            try
             {
-                var result = await dbtService.IngestGovernanceStreamAsync(context.Request.Body, caller, dryRun, replace, context.RequestAborted);
-                return result.Success ? Results.Ok(result) : Results.BadRequest(result);
-            }, governanceTooLarge);
+                return await requestContext.WithBodyLimitAsync(async () =>
+                {
+                    var result = await dbtService.IngestGovernanceStreamAsync(context.Request.Body, caller, dryRun, replace, context.RequestAborted);
+                    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
+                }, governanceTooLarge);
+            }
+            catch (OutOfMemoryException ex)
+            {
+                return HandleInsufficientMemory(context, requestContext, ex, "Insufficient memory to process the dbt governance payload. Retry later or increase gateway memory.");
+            }
         })
           .WithModuleRequestBodyLimit(100 * 1024 * 1024)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
@@ -222,11 +230,18 @@ internal static class DbtEndpoints
                 return limitError;
             }
 
-            return await requestContext.WithBodyLimitAsync(async () =>
+            try
             {
-                var result = await validator.ValidateContractsStreamAsync(context.Request.Body, context.RequestAborted);
-                return result.IsCompatible ? Results.Ok(result) : Results.UnprocessableEntity(result);
-            }, manifestTooLarge);
+                return await requestContext.WithBodyLimitAsync(async () =>
+                {
+                    var result = await validator.ValidateContractsStreamAsync(context.Request.Body, context.RequestAborted);
+                    return result.IsCompatible ? Results.Ok(result) : Results.UnprocessableEntity(result);
+                }, manifestTooLarge);
+            }
+            catch (OutOfMemoryException ex)
+            {
+                return HandleInsufficientMemory(context, requestContext, ex, "Insufficient memory to validate dbt manifest contracts. Retry later or increase gateway memory.");
+            }
         })
           .WithModuleRequestBodyLimit(100 * 1024 * 1024) // SEC M-01: explicit large-body exception to the global Kestrel limit
           .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -354,6 +369,28 @@ internal static class DbtEndpoints
     }
 
     private const int MaxAuditedCreatedTables = 100;
+    private const int LargeSyncCompactionThreshold = 500;
+
+    private static void ReclaimLargeSyncMemory()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
+    private static IResult HandleInsufficientMemory(
+        HttpContext context,
+        IModuleRequestContext requestContext,
+        OutOfMemoryException ex,
+        string detail)
+    {
+        LogFailure(context, ex, "INSUFFICIENT_MEMORY");
+        ReclaimLargeSyncMemory();
+        return requestContext.Problem(
+            StatusCodes.Status503ServiceUnavailable,
+            "INSUFFICIENT_MEMORY",
+            detail,
+            context);
+    }
 
     /// <summary>Logs the original exception server-side (never returned to the client).</summary>
     private static void LogFailure(HttpContext context, Exception exception, string code)
@@ -427,11 +464,26 @@ internal static class DbtEndpoints
         DbtSyncResult? syncResult = null;
         try
         {
-            return await requestContext.WithBodyLimitAsync(async () =>
+            var response = await requestContext.WithBodyLimitAsync(async () =>
             {
                 syncResult = await dbtService.IngestManifestStreamAsync(context.Request.Body, caller, dryRun, context.RequestAborted);
                 return syncResult.Success ? Results.Ok(syncResult) : Results.BadRequest(syncResult);
             }, manifestTooLarge);
+
+            if (syncResult?.ParsedModelsCount >= LargeSyncCompactionThreshold)
+            {
+                ReclaimLargeSyncMemory();
+            }
+
+            return response;
+        }
+        catch (OutOfMemoryException ex)
+        {
+            return HandleInsufficientMemory(
+                context,
+                requestContext,
+                ex,
+                "Insufficient memory to process the dbt manifest. Retry later or increase gateway memory.");
         }
         finally
         {

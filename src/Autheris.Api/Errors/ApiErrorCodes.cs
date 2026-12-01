@@ -42,6 +42,7 @@ public static class ApiErrorCodes
     public const string InternalError = "INTERNAL_ERROR";
     public const string NotImplemented = "NOT_IMPLEMENTED";
     public const string ServiceUnavailable = "SERVICE_UNAVAILABLE";
+    public const string InsufficientMemory = "INSUFFICIENT_MEMORY";
     public const string GatewayTimeout = "GATEWAY_TIMEOUT";
 
     // Domain / feature specific codes

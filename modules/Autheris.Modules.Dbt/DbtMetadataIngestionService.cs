@@ -248,6 +248,15 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             testToModels = parsed.TestToModels;
             warnings.AddRange(parsed.Warnings);
         }
+        catch (OutOfMemoryException ex)
+        {
+            _logger.LogError(ex, "Insufficient memory while parsing dbt manifest stream.");
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to parse dbt manifest stream.");
@@ -302,6 +311,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             }
         }
 
+        // Release full unfiltered list once tenant filtering is complete.
+        var totalParsedCount = allModels.Count;
+        allModels = Array.Empty<DbtModelDefinition>();
+
         // Issue #666: nodes of one artifact that map to the same catalog identity (case-insensitive) are all rejected, whatever their order.
         foreach (var group in models.GroupBy(m => m.ToTableIdentifier()).Where(g => g.Skip(1).Any()).ToList())
         {
@@ -312,8 +325,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             }
         }
 
-        // EXT-08: Feed IDbtTestTargetMap with parsed test-to-models mappings
-        if (_testTargetMap != null)
+        // Feed IDbtTestTargetMap with parsed test-to-models mappings (live runs only; dry runs must not mutate or retain singleton state).
+        if (!dryRun && _testTargetMap != null)
         {
             var modelToTable = new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase);
             foreach (var m in models)
@@ -324,9 +337,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             }
             _testTargetMap.Replace(caller.Tenant, modelToTable, testToModels);
         }
+        testToModels = ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
 
         _logger.LogInformation("Parsed {Count} dbt models ({Allowed} allowed, {Rejected} rejected) and {RelCount} relationships from manifest.",
-            allModels.Count, models.Count, rejectedModels.Count, relationships.Count);
+            totalParsedCount, models.Count, rejectedModels.Count, relationships.Count);
 
         var generatedProposals = 0;
         var lineageNodesToUpdate = new List<LineageNode>();
@@ -752,7 +766,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         }
 
         await FlushPendingModelUpdatesAsync(pendingModelUpdates, warnings, ct).ConfigureAwait(false);
+        pendingModelUpdates.Clear();
         await SyncGoldenQueriesAsync(pendingGoldenQueries, warnings, ct).ConfigureAwait(false);
+        pendingGoldenQueries.Clear();
 
         if (autoSyncFailed)
         {
