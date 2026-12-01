@@ -109,7 +109,9 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
 
         onTable(tableId);
         var discovered = await _discovery.GetAsync(tableId, caller, ct).ConfigureAwait(false);
-        if (discovered is null || discovered.IsHidden || discovered.Kind == DiscoveryObjectKind.Procedure)
+        var isPlainProcedure = discovered?.Kind == DiscoveryObjectKind.Procedure &&
+                               !Autheris.Application.Products.ProductSource.TryParse(tableId, caller.Tenant, out _, out _);
+        if (discovered is null || discovered.IsHidden || isPlainProcedure)
         {
             throw new ConsentRequestException(NotFoundCode, "The table was not found.");
         }

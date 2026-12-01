@@ -766,6 +766,32 @@
               "kind": { "type": "string" },
               "id": { "type": "string", "format": "uuid" }
             }
+          },
+          "parameters": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "required": ["name", "type", "required"],
+              "properties": {
+                "name": { "type": "string" },
+                "type": { "type": "string" },
+                "required": { "type": "boolean" },
+                "description": { "type": "string", "nullable": true }
+              }
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "required": ["name", "type"],
+              "properties": {
+                "name": { "type": "string" },
+                "type": { "type": "string" }
+              }
+            }
           }
         }
       },

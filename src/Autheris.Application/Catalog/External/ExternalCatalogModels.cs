@@ -128,6 +128,16 @@ public sealed record ExternalCatalogContainerDto(
     string Kind,
     Guid Id);
 
+public sealed record ExternalCatalogProcedureParameterDto(
+    string Name,
+    string Type,
+    bool Required,
+    string? Description = null);
+
+public sealed record ExternalCatalogProcedureOutputDto(
+    string Name,
+    string Type);
+
 public sealed record ExternalCatalogObjectDto(
     string ObjectId,
     string Kind,
@@ -149,7 +159,9 @@ public sealed record ExternalCatalogObjectDto(
     IReadOnlyList<ExternalCatalogColumnDto> Columns,
     long? ChangeSeq,
     Guid? TableId = null,
-    ExternalCatalogContainerDto? Container = null);
+    ExternalCatalogContainerDto? Container = null,
+    IReadOnlyList<ExternalCatalogProcedureParameterDto>? Parameters = null,
+    IReadOnlyList<ExternalCatalogProcedureOutputDto>? Outputs = null);
 
 public sealed record ExternalCatalogPageDto(
     IReadOnlyList<ExternalCatalogObjectDto> Items,

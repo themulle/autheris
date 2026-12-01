@@ -38,11 +38,13 @@ public interface IProductCatalogObjectWriter
 public sealed class ProductCatalogStore(
     IProductCatalogObjectWriter metadata,
     IClassificationRepository classifications,
-    TimeProvider? timeProvider = null) : IProductCatalogStore
+    TimeProvider? timeProvider = null,
+    Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedures = null) : IProductCatalogStore
 {
     private readonly IProductCatalogObjectWriter _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
     private readonly IClassificationRepository _classifications = classifications ?? throw new ArgumentNullException(nameof(classifications));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedures = procedures;
 
     public Task PersistAsync(DataProduct product, CancellationToken ct = default) => PersistAsync(product, null, ct);
 
@@ -50,7 +52,17 @@ public sealed class ProductCatalogStore(
     {
         ArgumentNullException.ThrowIfNull(product);
         var now = _time.GetUtcNow();
-        var projected = ProductCatalogProjector.Project(product, loadedAt, now);
+        ProcedureDefinition? procDef = null;
+        if (product.Kind == DataProductKind.Procedure &&
+            _procedures is not null &&
+            _procedures.TryGet(product.Name, out var registered) &&
+            registered is not null &&
+            string.Equals(registered.Definition.ProductSchema, product.Schema, StringComparison.OrdinalIgnoreCase))
+        {
+            procDef = registered.Definition;
+        }
+
+        var projected = ProductCatalogProjector.Project(product, loadedAt, now, procDef);
         var stored = await _metadata.UpsertAsync(product.Tenant, projected, ct).ConfigureAwait(false);
         await ProductColumnClassifications.SyncAsync(_classifications, product, stored, now, ct).ConfigureAwait(false);
     }

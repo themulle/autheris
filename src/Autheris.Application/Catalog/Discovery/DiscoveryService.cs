@@ -61,6 +61,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly ILogger<DiscoveryService> _logger;
     private readonly IClassificationRepository? _classificationRepository;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureCatalog? _procedureCatalog;
+    private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry;
     private readonly Autheris.Application.Docs.Services.IDocLinkDiscoveryReader? _docLinks;
     private readonly ICatalogSnapshotProvider? _snapshotProvider;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
@@ -111,8 +112,10 @@ public sealed partial class DiscoveryService : IDiscoveryService
         Autheris.Application.Catalog.Visibility.IContainerVisibilitySnapshotProvider? containerVisibility = null,
         CatalogAccessViewCache? accessViewCache = null,
         Autheris.Application.Policy.Protection.IUnmaskGrantResolver? unmaskResolver = null,
-        ICatalogVisibilityEvaluator? visibilityEvaluator = null)
+        ICatalogVisibilityEvaluator? visibilityEvaluator = null,
+        Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null)
     {
+        _procedureRegistry = procedureRegistry;
         _containerVisibility = containerVisibility;
         _accessViewCache = accessViewCache;
         _unmaskResolver = unmaskResolver;

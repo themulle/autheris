@@ -139,6 +139,7 @@ public sealed partial class ExternalCatalogReader
                     : null;
                 versions.TryGetValue(table.Identifier.ToString(), out var ver);
                 dtos.Add(MapAppObject(
+                    tenantId,
                     table,
                     owners,
                     artifacts,

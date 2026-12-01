@@ -272,7 +272,7 @@ public sealed partial class DiscoveryService
                     foreach (var table in bounded)
                     {
                         if (protections.TryGetValue(table.Identifier, out var prot) &&
-                            IsAssignedToOwnContainer(snapshot, prot.Container))
+                            snapshot.HasOwnContainer(prot))
                         {
                             admitted.Add(table.Identifier);
                         }
@@ -361,12 +361,12 @@ public sealed partial class DiscoveryService
             foreach (var table in bounded)
             {
                 if (!protections.TryGetValue(table.Identifier, out var protection) ||
-                    !IsAssignedToOwnContainer(snapshot, protection.Container))
+                    !snapshot.HasOwnContainer(protection))
                 {
                     continue;
                 }
 
-                if (snapshot.IsTableVisible(protection.Container, table.Identifier) ||
+                if (snapshot.IsTableVisible(protection, table.Identifier) ||
                     await HasUnmaskGrantAsync(caller.Tenant, principal, unmaskSubjects, snapshot, protection, table, ct).ConfigureAwait(false))
                 {
                     admitted.Add(table.Identifier);
@@ -554,9 +554,4 @@ public sealed partial class DiscoveryService
 
         return false;
     }
-
-    private static bool IsAssignedToOwnContainer(ContainerVisibilitySnapshot snapshot, ContainerRef container) =>
-        snapshot.IsAvailable &&
-        snapshot.Containers.TryGetValue(container, out var info) &&
-        !info.IsSystemUnassigned;
 }

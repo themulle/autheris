@@ -182,10 +182,8 @@ public sealed partial class ExternalCatalogReader
         TableIdentifier tableId,
         EffectiveProtection? protection) =>
         protection is not null
-        && snapshot.IsAvailable
-        && snapshot.Containers.TryGetValue(protection.Container, out var info)
-        && !info.IsSystemUnassigned
-        && snapshot.IsTableVisible(protection.Container, tableId);
+        && snapshot.HasOwnContainer(protection)
+        && snapshot.IsTableVisible(protection, tableId);
 
     private static bool TryParseTableIdentifier(string rawId, out TableIdentifier identifier)
     {

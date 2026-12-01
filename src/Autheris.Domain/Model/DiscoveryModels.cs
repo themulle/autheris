@@ -27,6 +27,16 @@ public enum DiscoveryColumnState { NoAccess, Masked, Clear }
 
 public sealed record DiscoveryOwner(string DisplayName, string? Email);
 
+public sealed record DiscoveryProcedureParameter(
+    string Name,
+    string Type,
+    bool Required,
+    string? Description = null);
+
+public sealed record DiscoveryProcedureOutput(
+    string Name,
+    string Type);
+
 public sealed record DiscoveryWriteState(
     bool CanInsert,
     bool CanUpdate,
@@ -118,6 +128,12 @@ public sealed record DiscoveryObject(
 
     /// <summary>Sanitized, bounded non-governance dbt source-level metadata.</summary>
     public IReadOnlyDictionary<string, string>? SourceMeta { get; init; }
+
+    /// <summary>Declared input parameters of a procedure catalog object; null for non-procedures.</summary>
+    public IReadOnlyList<DiscoveryProcedureParameter>? Parameters { get; init; }
+
+    /// <summary>Declared output columns of a procedure catalog object; null for non-procedures.</summary>
+    public IReadOnlyList<DiscoveryProcedureOutput>? Outputs { get; init; }
 }
 
 /// <summary>
