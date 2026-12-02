@@ -158,27 +158,19 @@ public sealed partial class GovernedAggregationService
                 return false;
             }
 
-            if (protection is not null)
+            // Lowering follows the presence of personal data and mask categories, not confidentiality class (e.g. Confidential non-personal marts).
+            if (protection is not null && !string.IsNullOrWhiteSpace(protection.TableMaskCategory))
             {
-                if (protection.TableClass.NormalizeOrConfidential() > ProtectionClass.Internal)
-                {
-                    logger?.LogDebug("Lowering refused for table {Table}: protection class {Class} exceeds INTERNAL", metadata.Table.TableName, protection.TableClass);
-                    return false;
-                }
-
-                if (!string.IsNullOrWhiteSpace(protection.TableMaskCategory))
-                {
-                    logger?.LogDebug("Lowering refused for table {Table}: table mask category present", metadata.Table.TableName);
-                    return false;
-                }
+                logger?.LogDebug("Lowering refused for table {Table}: table mask category present", metadata.Table.TableName);
+                return false;
             }
 
             foreach (var col in metadata.Columns)
             {
                 if (protection is not null && protection.Columns.TryGetValue(col.ColumnName, out var cp) &&
-                    (cp.EffectiveClass.NormalizeOrConfidential() > ProtectionClass.Internal || !string.IsNullOrWhiteSpace(cp.EffectiveMaskCategory)))
+                    !string.IsNullOrWhiteSpace(cp.EffectiveMaskCategory))
                 {
-                    logger?.LogDebug("Lowering refused for table {Table}: protected or masked columns present", metadata.Table.TableName);
+                    logger?.LogDebug("Lowering refused for table {Table}: masked columns present", metadata.Table.TableName);
                     return false;
                 }
 
@@ -223,7 +215,7 @@ public sealed partial class GovernedAggregationService
         null,
         ProtectionClass.Confidential,
         ProtectionClass.Confidential,
-        null,
+        "PROTECTION_UNAVAILABLE",
         new Dictionary<string, ColumnProtection>(),
         CatalogVisibilityMode.OnRequest);
 
@@ -272,6 +264,73 @@ public sealed partial class GovernedAggregationService
         }
 
         return new OperatorFloor(resolved, explicitOverride);
+    }
+
+    internal static OperatorFloor BuildOperatorFloor(AnalyticsOptions options, bool hasExplicitOptions, IReadOnlyList<TableMetadata> tables)
+    {
+        if (tables is null || tables.Count == 0)
+        {
+            return new OperatorFloor(hasExplicitOptions ? options.Privacy.DefaultMinGroupSize : 1, false);
+        }
+
+        int maxExplicit = 0;
+        bool anyExplicit = false;
+        int defaultVal = hasExplicitOptions ? options.Privacy.DefaultMinGroupSize : 1;
+
+        foreach (var table in tables)
+        {
+            var floor = BuildOperatorFloor(options, hasExplicitOptions, table.Identifier);
+            if (floor.IsExplicit)
+            {
+                anyExplicit = true;
+                maxExplicit = Math.Max(maxExplicit, floor.Value);
+            }
+        }
+
+        return anyExplicit
+            ? new OperatorFloor(Math.Max(defaultVal, maxExplicit), true)
+            : new OperatorFloor(defaultVal, false);
+    }
+
+    internal static SmallGroupStrategy ResolveEffectiveSmallGroupStrategy(
+        AnalyticsOptions options,
+        SmallGroupStrategy? overrideStrategy,
+        IReadOnlyList<TableMetadata> tables)
+    {
+        SmallGroupStrategy? configured = null;
+        foreach (var table in tables)
+        {
+            SmallGroupStrategy? tableStrategy = table.EffectiveSmallGroupStrategy;
+            if (!tableStrategy.HasValue)
+            {
+                foreach (var candidateKey in CandidateTableKeys(table.Identifier))
+                {
+                    if (options.Privacy.Datasets.TryGetValue(candidateKey, out var dsOverride) && dsOverride.SuppressionMode.HasValue)
+                    {
+                        tableStrategy = dsOverride.SuppressionMode.Value;
+                        break;
+                    }
+                }
+            }
+
+            if (tableStrategy == SmallGroupStrategy.Suppress)
+            {
+                return SmallGroupStrategy.Suppress;
+            }
+
+            if (tableStrategy.HasValue)
+            {
+                configured = tableStrategy.Value;
+            }
+        }
+
+        var effectiveConfigured = configured ?? options.Privacy.SuppressionMode;
+        if (overrideStrategy.HasValue && effectiveConfigured != SmallGroupStrategy.Suppress)
+        {
+            return overrideStrategy.Value;
+        }
+
+        return effectiveConfigured;
     }
 
     private EffectiveMinGroupSize ResolveEffectiveMinGroupSize(AggregationQuery query, TableMetadata metadata, EffectiveProtection? protection = null)

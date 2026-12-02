@@ -185,7 +185,8 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             throw new GatewayForbiddenException(DeniedMessage);
         }
 
-        var effectiveMinGroup = await ResolveEffectiveMinGroupSizeAsync(tenantId, query, metadata, ct).ConfigureAwait(false);
+        var effectiveMinGroup = query.SemanticResolvedMinGroupSize
+            ?? await ResolveEffectiveMinGroupSizeAsync(tenantId, query, metadata, ct).ConfigureAwait(false);
         int effectiveMinGroupSize = effectiveMinGroup.Value;
         SmallGroupStrategy effectiveStrategy = ResolveEffectiveSmallGroupStrategy(query, metadata);
 

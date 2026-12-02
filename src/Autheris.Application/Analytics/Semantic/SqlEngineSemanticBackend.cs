@@ -8,10 +8,12 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -27,17 +29,23 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
     private readonly IGovernedSqlExecutionService? _sqlService;
     private readonly DatabricksMetricViewSemanticBackend? _databricksBackend;
     private readonly AnalyticsOptions _analyticsOptions;
+    private readonly IProtectionSnapshotProvider? _protectionProvider;
+    private readonly ILogger<SqlEngineSemanticBackend>? _logger;
 
     public SqlEngineSemanticBackend(
         IGovernedAggregationService aggregationService,
         IGovernedSqlExecutionService? sqlService = null,
         DatabricksMetricViewSemanticBackend? databricksBackend = null,
-        IOptions<AnalyticsOptions>? analyticsOptions = null)
+        IOptions<AnalyticsOptions>? analyticsOptions = null,
+        IProtectionSnapshotProvider? protectionProvider = null,
+        ILogger<SqlEngineSemanticBackend>? logger = null)
     {
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));
         _sqlService = sqlService;
         _databricksBackend = databricksBackend;
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
+        _protectionProvider = protectionProvider;
+        _logger = logger;
     }
 
     public string BackendName => SemanticBackendKind.SqlEngine;
@@ -60,6 +68,11 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(plan);
+
+        var resolvedMinGroup = await SemanticGroupSizePolicy
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ConfigureAwait(false);
+        plan = plan with { ResolvedMinGroupSize = resolvedMinGroup };
 
         // Single-model SQL path: delegate directly to IGovernedAggregationService unless a dimension requires a SQL expression.
         if (plan.Joins.Count == 0 && plan.InvolvedModels.Count <= 1)
@@ -156,7 +169,10 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             SmallGroupStrategyOverride: plan.SmallGroupStrategyOverride,
             Transport: "SemanticMetrics",
             BypassTableConsent: plan.HasMetricScopedConsent,
-            PreEvaluatedDecision: decision);
+            PreEvaluatedDecision: decision)
+        {
+            SemanticResolvedMinGroupSize = plan.ResolvedMinGroupSize
+        };
 
         var aggResult = await _aggregationService.ExecuteAggregationAsync(principal, aggQuery, ct).ConfigureAwait(false);
         if (!anyDimRenamed)
@@ -193,6 +209,8 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             throw new InvalidOperationException("Governed SQL execution service is required to execute cross-model semantic entity joins.");
         }
 
+        SemanticGroupSizePolicy.ValidatePlanColumns(plan, ResolveMeasureColumn, ParseAggregateFunction);
+
         var sql = BuildJoinedAggregationSql(plan);
         var mergedParams = MergeParameters(plan.Parameters, plan.Where?.Parameters);
         var anchorTable = plan.ResolvedTables[plan.AnchorModel.Name];
@@ -202,11 +220,17 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             Parameters: mergedParams.Count > 0 ? mergedParams : null,
             DataSourceName: anchorTable.Identifier.Domain,
             Transport: SqlTransports.WebSql,
-            PlannedTableRead: true);
+            PlannedTableRead: true)
+        {
+            PlannedTableDecisions = SemanticGroupSizePolicy.BuildPlannedTableDecisions(plan)
+        };
 
         var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, tenantId, ct).ConfigureAwait(false);
 
-        int effectiveMinGroupSize = ResolveEffectiveMinGroupSize(plan);
+        var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ConfigureAwait(false);
+        int effectiveMinGroupSize = effectiveMinGroup.Value;
         var keptGroups = new List<AggregationGroupRow>(sqlResult.Rows.Count);
         int suppressedGroups = 0;
         long suppressedRows = 0;
@@ -246,15 +270,16 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             keptGroups.Add(new AggregationGroupRow(key, groupCount, aggs));
         }
 
+        bool exposedSuppressedCounts = _analyticsOptions.Privacy.ExposeSuppressedGroupsCount;
         var metadata = new AggregationMetadata(
             MinimumGroupSize: effectiveMinGroupSize,
-            Strategy: plan.SmallGroupStrategyOverride ?? SmallGroupStrategy.Suppress,
+            Strategy: SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan),
             Suppressed: suppressedGroups > 0,
-            SuppressedGroupsCount: suppressedGroups,
-            SuppressedRowsCount: suppressedRows,
+            SuppressedGroupsCount: exposedSuppressedCounts ? suppressedGroups : 0,
+            SuppressedRowsCount: exposedSuppressedCounts ? suppressedRows : 0,
             MergedIntoOther: false,
             Truncated: false,
-            MinimumGroupSizeSource: plan.MinGroupSizeOverride.HasValue ? MinGroupSizeSource.Request : MinGroupSizeSource.Default);
+            MinimumGroupSizeSource: effectiveMinGroup.Source);
 
         return new SemanticBackendResult(keptGroups, Totals: null, metadata, BackendName, EnforcementMode);
     }
@@ -267,7 +292,6 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         CancellationToken ct)
     {
         var mergedByKey = new Dictionary<string, (Dictionary<string, object?> Key, Dictionary<string, object?> Aggregates, long RowCount)>(StringComparer.Ordinal);
-        int maxMinGroupSize = 0;
         bool anySuppressed = false;
         int totalSuppressedGroups = 0;
         long totalSuppressedRows = 0;
@@ -359,7 +383,6 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
                     : await ExecuteStarSchemaJoinAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false);
 
             usedBackends.Add(subResult.BackendName);
-            maxMinGroupSize = Math.Max(maxMinGroupSize, subResult.Metadata.MinimumGroupSize);
             anySuppressed |= subResult.Metadata.Suppressed;
             totalSuppressedGroups += subResult.Metadata.SuppressedGroupsCount;
             totalSuppressedRows += subResult.Metadata.SuppressedRowsCount;
@@ -389,15 +412,18 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             .Select(entry => new AggregationGroupRow(entry.Key, entry.RowCount, entry.Aggregates))
             .ToList();
 
+        var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ConfigureAwait(false);
         var metadata = new AggregationMetadata(
-            MinimumGroupSize: maxMinGroupSize,
-            Strategy: plan.SmallGroupStrategyOverride ?? SmallGroupStrategy.Suppress,
+            MinimumGroupSize: effectiveMinGroup.Value,
+            Strategy: SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan),
             Suppressed: anySuppressed,
             SuppressedGroupsCount: totalSuppressedGroups,
             SuppressedRowsCount: totalSuppressedRows,
             MergedIntoOther: false,
             Truncated: false,
-            MinimumGroupSizeSource: MinGroupSizeSource.Catalog);
+            MinimumGroupSizeSource: effectiveMinGroup.Source);
 
         var reportedBackend = usedBackends.Count == 1 ? usedBackends.First() : SemanticBackendKind.SqlEngine;
         var reportedEnforcement = usedBackends.Contains(SemanticBackendKind.DatabricksMetricView)
@@ -701,25 +727,6 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             AggregateFunction.CountDistinct => $"COUNT(DISTINCT {qualified})",
             _ => $"SUM({qualified})"
         };
-    }
-
-    private int ResolveEffectiveMinGroupSize(SemanticQueryPlan plan)
-    {
-        int floor = _analyticsOptions.Privacy.DefaultMinGroupSize;
-        if (plan.MinGroupSizeOverride is { } ov && ov > floor)
-        {
-            floor = ov;
-        }
-
-        foreach (var table in plan.ResolvedTables.Values)
-        {
-            if (table.Table.MinGroupSize is { } tMin && tMin > floor)
-            {
-                floor = tMin;
-            }
-        }
-
-        return floor;
     }
 
     private static bool HasDimensionOrEntity(DbtSemanticModel model, string name) =>

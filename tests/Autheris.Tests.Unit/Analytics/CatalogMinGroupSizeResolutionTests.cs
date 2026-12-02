@@ -187,7 +187,7 @@ public sealed class CatalogMinGroupSizeResolutionTests
     }
 
     [Fact]
-    public void Resolve_HighlySensitiveTable_KeepsDefault()
+    public void Resolve_ConfidentialNonPersonalTable_LowersToCatalogValue()
     {
         var meta = CreateTableMetadata(minGroupSize: 1, nonPersonal: true);
         var privacy = new AnalyticsPrivacyOptions
@@ -203,8 +203,8 @@ public sealed class CatalogMinGroupSizeResolutionTests
             privacy,
             protection: Protection(ProtectionClass.Confidential));
 
-        result.Value.ShouldBe(5);
-        result.Source.ShouldBe(MinGroupSizeSource.Default);
+        result.Value.ShouldBe(1);
+        result.Source.ShouldBe(MinGroupSizeSource.Catalog);
     }
 
     [Fact]
