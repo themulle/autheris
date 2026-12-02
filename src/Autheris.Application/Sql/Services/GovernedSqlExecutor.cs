@@ -407,7 +407,8 @@ public sealed partial class GovernedSqlExecutor
                 keysetSeek: request.Keyset is { } k ? new TrinoSqlEngine.KeysetSeek(k.ShapeHash, k.Values) : null,
                 hasNextToken: request.NextToken != null,
                 plannedTableDecisions: request.PlannedTableDecisions,
-                plannedMinGroupSize: request.PlannedMinGroupSize).ConfigureAwait(false);
+                plannedMinGroupSize: request.PlannedMinGroupSize,
+                plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent).ConfigureAwait(false);
         }
         catch (Exception policyEx) when (IsAuditedRejection(policyEx, ct))
         {

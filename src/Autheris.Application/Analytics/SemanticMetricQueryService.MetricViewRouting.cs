@@ -1,0 +1,570 @@
+namespace Autheris.Application.Analytics;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Analytics.Semantic;
+using Autheris.Application.Catalog;
+using Autheris.Application.Policy;
+using Autheris.Application.Policy.Pdp;
+using Autheris.Application.Sql;
+using Autheris.Application.Sql.Policy;
+using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
+using Autheris.Domain.Model;
+using Autheris.Domain.Security;
+using Microsoft.Extensions.Logging;
+using TrinoSqlEngine;
+
+public sealed partial class SemanticMetricQueryService
+{
+    internal static string? NormalizePreferredBackend(string? preferredBackend)
+    {
+        if (string.IsNullOrWhiteSpace(preferredBackend))
+        {
+            return null;
+        }
+
+        var trimmed = preferredBackend.Trim();
+        if (string.Equals(trimmed, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (string.Equals(trimmed, SemanticBackendKind.SqlEngine, StringComparison.OrdinalIgnoreCase))
+        {
+            return SemanticBackendKind.SqlEngine;
+        }
+
+        if (string.Equals(trimmed, SemanticBackendKind.DatabricksMetricView, StringComparison.OrdinalIgnoreCase))
+        {
+            return SemanticBackendKind.DatabricksMetricView;
+        }
+
+        throw new ArgumentException(
+            $"Unsupported semantic backend '{preferredBackend}'. Supported values: '{SemanticBackendKind.SqlEngine}', '{SemanticBackendKind.DatabricksMetricView}', or 'auto'.",
+            nameof(preferredBackend));
+    }
+
+    private async Task<IReadOnlyList<MetricViewCandidate>> ResolveMetricViewCandidatesAsync(
+        ClaimsPrincipal principal,
+        Sid userSid,
+        TenantId tenantId,
+        SemanticJoinPlan joinPlan,
+        IReadOnlyList<DbtMetric> fgRequestedMetrics,
+        IReadOnlyList<DbtMetric> allCatalogMetrics,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions,
+        string? preferredBackend,
+        CancellationToken ct)
+    {
+        if (string.Equals(preferredBackend, SemanticBackendKind.SqlEngine, StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
+        // If the anchor model's own backing table is already a MetricView, DatabricksMetricViewSemanticBackend handles it directly.
+        if (resolvedTables.TryGetValue(joinPlan.AnchorModel.Name, out var anchorTable) &&
+            anchorTable.Table.ObjectKind == DiscoveryObjectKind.MetricView)
+        {
+            return [];
+        }
+
+        var candidateTables = await DiscoverCandidateMetricViewTablesAsync(joinPlan.AnchorModel, fgRequestedMetrics, ct).ConfigureAwait(false);
+        if (candidateTables.Count == 0)
+        {
+            return [];
+        }
+
+        var modelMetrics = CollectCatalogMetricsForModel(joinPlan.AnchorModel, fgRequestedMetrics, allCatalogMetrics);
+        var secCtx = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
+        var results = new List<MetricViewCandidate>(candidateTables.Count);
+
+        foreach (var mvTable in candidateTables)
+        {
+            if (!MetricViewConsistencyChecker.ValidateConsistency(
+                    joinPlan.AnchorModel,
+                    allModels,
+                    modelMetrics,
+                    mvTable,
+                    out var diagnostics))
+            {
+                _logger?.LogWarning(
+                    "Databricks metric view {MetricView} failed manifest consistency check for semantic model {Model} ({Codes}); pushdown disabled.",
+                    mvTable.Identifier,
+                    joinPlan.AnchorModel.Name,
+                    string.Join(',', diagnostics.Select(d => d.Code).Distinct(StringComparer.Ordinal)));
+                results.Add(new MetricViewCandidate(mvTable, Decision: null, IsConsistent: false, diagnostics));
+                continue;
+            }
+
+            var mvDecision = await EvaluateMetricViewGovernanceAsync(
+                principal,
+                userSid,
+                tenantId,
+                secCtx,
+                mvTable,
+                joinPlan,
+                fgRequestedMetrics,
+                resolvedTables,
+                tableDecisions,
+                ct).ConfigureAwait(false);
+
+            results.Add(new MetricViewCandidate(mvTable, mvDecision, IsConsistent: true, []));
+        }
+
+        return results;
+    }
+
+    private async Task<List<TableMetadata>> DiscoverCandidateMetricViewTablesAsync(
+        DbtSemanticModel anchorModel,
+        IReadOnlyList<DbtMetric> requestedMetrics,
+        CancellationToken ct)
+    {
+        var tables = new List<TableMetadata>();
+        var seen = new HashSet<TableIdentifier>();
+        var declaredTargets = MetricViewConsistencyChecker.ExtractDeclaredMetricViewNames(anchorModel, requestedMetrics);
+
+        foreach (var rawTarget in declaredTargets)
+        {
+            TableMetadata? resolved = null;
+            foreach (var candidateId in MetricViewConsistencyChecker.CandidateIdentifiers(rawTarget))
+            {
+                var found = await _metadataRepository.GetTableMetadataAsync(candidateId, ct).ConfigureAwait(false);
+                if (found is not null)
+                {
+                    resolved = found;
+                    break;
+                }
+            }
+
+            if (resolved is null)
+            {
+                var cleaned = rawTarget.Replace("\"", string.Empty, StringComparison.Ordinal)
+                    .Replace("`", string.Empty, StringComparison.Ordinal)
+                    .Trim();
+                var leaf = cleaned.Split('.').LastOrDefault()?.Trim();
+                if (!string.IsNullOrWhiteSpace(leaf) && leaf.Length <= CatalogTableQuery.MaxFilterLength)
+                {
+                    var page = await _metadataRepository.QueryTablesAsync(
+                        new CatalogTableQuery(NamePrefix: leaf, Limit: CatalogTableQuery.MaxLimit),
+                        ct).ConfigureAwait(false);
+                    resolved = page.Items.FirstOrDefault(t => MetricViewConsistencyChecker.MatchesTableTarget(t.Identifier, rawTarget));
+                }
+            }
+
+            if (resolved is not null && seen.Add(resolved.Identifier))
+            {
+                tables.Add(resolved);
+            }
+        }
+
+        // Also discover active metric views that declare semantic_model pointing to anchorModel (when no explicit manifest pointer matched).
+        if (tables.Count == 0)
+        {
+            var page = await _metadataRepository.QueryTablesAsync(
+                new CatalogTableQuery(Limit: CatalogTableQuery.MaxLimit),
+                ct).ConfigureAwait(false);
+            foreach (var item in page.Items)
+            {
+                if (item.Table.IsActive &&
+                    item.Table.ObjectKind == DiscoveryObjectKind.MetricView &&
+                    MetricViewConsistencyChecker.ReadViewTargetSemanticModels(item)
+                        .Any(m => string.Equals(m, anchorModel.Name, StringComparison.OrdinalIgnoreCase)) &&
+                    seen.Add(item.Identifier))
+                {
+                    tables.Add(item);
+                }
+            }
+        }
+
+        return tables;
+    }
+
+    private async Task<TableAccessDecision> EvaluateMetricViewGovernanceAsync(
+        ClaimsPrincipal principal,
+        Sid userSid,
+        TenantId tenantId,
+        SecurityPrincipalContext secCtx,
+        TableMetadata mvTable,
+        SemanticJoinPlan joinPlan,
+        IReadOnlyList<DbtMetric> fgRequestedMetrics,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, TableAccessDecision> backingDecisions,
+        CancellationToken ct)
+    {
+        var mvDecision = await _pdp.DecideReadAsync(
+            mvTable,
+            secCtx,
+            AccessTransport.Analytics,
+            requestedColumns: null,
+            _logger,
+            ct).ConfigureAwait(false);
+
+        if (!mvDecision.IsAllowed && mvDecision.DenialKind == TableAccessDenialKind.ConsentMissing)
+        {
+            var supplemental = await BuildProjectedMetricViewConsentsAsync(
+                principal,
+                userSid,
+                tenantId,
+                mvTable,
+                joinPlan,
+                fgRequestedMetrics,
+                resolvedTables,
+                backingDecisions,
+                ct).ConfigureAwait(false);
+
+            if (supplemental.Count > 0)
+            {
+                mvDecision = await _pdp.DecideReadAsync(
+                    mvTable,
+                    secCtx,
+                    AccessTransport.Analytics,
+                    requestedColumns: null,
+                    _logger,
+                    ct,
+                    supplementalConsents: supplemental).ConfigureAwait(false);
+            }
+        }
+
+        if (!mvDecision.IsAllowed)
+        {
+            return mvDecision;
+        }
+
+        return MergeBackingGovernanceOntoMetricView(mvTable, mvDecision, joinPlan, resolvedTables, backingDecisions);
+    }
+
+    private async Task<List<Consent>> BuildProjectedMetricViewConsentsAsync(
+        ClaimsPrincipal principal,
+        Sid userSid,
+        TenantId tenantId,
+        TableMetadata mvTable,
+        SemanticJoinPlan joinPlan,
+        IReadOnlyList<DbtMetric> fgRequestedMetrics,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, TableAccessDecision> backingDecisions,
+        CancellationToken ct)
+    {
+        var projected = new List<Consent>();
+        if (_consentRepository is null)
+        {
+            return projected;
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var allSids = principal.GetAllUserSids();
+        var groupSids = principal.GetGroupSids();
+        var roles = principal.GetUserRoles();
+        var subjects = (allSids.Count > 0 ? allSids : (IEnumerable<Sid>)[userSid])
+            .Concat(groupSids)
+            .Distinct()
+            .ToList();
+
+        var allSubjectConsents = (await _consentRepository.GetAllActiveConsentsForSubjectsAsync(subjects, roles, now, tenantId, ct).ConfigureAwait(false))
+            .Where(c => c.TenantId == tenantId && c.IsActive(now) && c.Effect == ConsentEffect.Allow)
+            .ToList();
+
+        // Collect all metric-scoped, semantic-object, and backing-table Allow consents that already authorized the backing models.
+        var sourceConsents = new List<Consent>();
+        foreach (var c in allSubjectConsents)
+        {
+            if (fgRequestedMetrics.Any(m => MatchesMetricIdentifier(c.TableIdentifier, m.Name)) ||
+                joinPlan.InvolvedModels.Any(m => MatchesSemanticObjectIdentifier(c.TableIdentifier, tenantId, m.Name)) ||
+                backingDecisions.Values.Any(d => d.Table == c.TableIdentifier))
+            {
+                sourceConsents.Add(c);
+            }
+        }
+
+        // Also probe candidate metric/semantic-object/table identifiers via GetActiveConsentsForSubjectsAsync in case GetAllActiveConsentsForSubjectsAsync is stubbed.
+        var candidateIds = new List<TableIdentifier>();
+        foreach (var d in backingDecisions.Values)
+        {
+            candidateIds.Add(d.Table);
+        }
+
+        foreach (var m in fgRequestedMetrics)
+        {
+            candidateIds.AddRange(CandidateMetricIdentifiers(mvTable.Identifier, m.Name));
+        }
+
+        foreach (var mdl in joinPlan.InvolvedModels)
+        {
+            candidateIds.AddRange(CandidateSemanticObjectIdentifiers(tenantId, mdl.Name));
+        }
+
+        foreach (var cid in candidateIds.Distinct())
+        {
+            var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, cid, now, tenantId, ct).ConfigureAwait(false);
+            foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now) && c.Effect == ConsentEffect.Allow))
+            {
+                if (sourceConsents.All(existing => existing.Id != c.Id))
+                {
+                    sourceConsents.Add(c);
+                }
+            }
+        }
+
+        if (sourceConsents.Count == 0)
+        {
+            return projected;
+        }
+
+        // Map clear backing/metric/measure columns onto the metric view's measure/dimension/count columns, never elevating masked/denied columns.
+        var mvClearColumns = ComputeProjectedClearColumnsForMetricView(mvTable, joinPlan, fgRequestedMetrics, resolvedTables, backingDecisions);
+        var clearColumnRules = mvClearColumns
+            .Select(colName => new ConsentColumnRule { ColumnName = colName, AccessLevel = ColumnAccessLevel.Clear })
+            .ToList();
+
+        var projectedRowFilters = sourceConsents
+            .Where(c => c.RowFilters is { Count: > 0 })
+            .SelectMany(c => c.RowFilters)
+            .ToList();
+
+        projected.Add(new Consent
+        {
+            Id = sourceConsents[0].Id,
+            TableId = mvTable.Table.Id,
+            TableIdentifier = mvTable.Identifier,
+            ConsentRequestId = sourceConsents[0].ConsentRequestId,
+            Effect = ConsentEffect.Allow,
+            TenantId = tenantId,
+            GranteeType = sourceConsents[0].GranteeType,
+            GranteeSid = sourceConsents[0].GranteeSid,
+            ValidFrom = sourceConsents[0].ValidFrom,
+            ValidTo = sourceConsents[0].ValidTo,
+            IsRevoked = false,
+            ColumnRules = clearColumnRules,
+            RowFilters = projectedRowFilters
+        });
+
+        return projected;
+    }
+
+    private static List<string> ComputeProjectedClearColumnsForMetricView(
+        TableMetadata mvTable,
+        SemanticJoinPlan joinPlan,
+        IReadOnlyList<DbtMetric> fgRequestedMetrics,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, TableAccessDecision> backingDecisions)
+    {
+        var clearCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Allow view measure columns when the underlying backing column/model allows clear access.
+        foreach (var (measureName, rm) in joinPlan.RequiredMeasures)
+        {
+            var sourceMetric = fgRequestedMetrics.FirstOrDefault(m =>
+                string.Equals(m.Name, measureName, StringComparison.OrdinalIgnoreCase) ||
+                m.Measures.Contains(measureName, StringComparer.OrdinalIgnoreCase));
+            var mvCol = MetricViewConsistencyChecker.FindMeasureColumn(mvTable, sourceMetric, rm.Measure.Name, rm.Measure.Expr);
+            if (mvCol is null || mvCol.DiscoveryHidden)
+            {
+                continue;
+            }
+
+            bool backingClear = true;
+            if (backingDecisions.TryGetValue(rm.Model.Name, out var bDec))
+            {
+                var backingCol = !string.IsNullOrWhiteSpace(rm.Measure.Expr) ? rm.Measure.Expr.Trim() : rm.Measure.Name;
+                var backingTbl = resolvedTables.GetValueOrDefault(rm.Model.Name);
+                backingClear = bDec.GetEffectiveColumnAccess(backingCol, backingTbl) == ColumnAccessLevel.Clear;
+            }
+
+            if (backingClear && !ClassificationMetadata.IsColumnSensitive(mvTable, mvCol.ColumnName))
+            {
+                clearCols.Add(mvCol.ColumnName);
+            }
+        }
+
+        // Allow the declared count measure for k-anonymity enforcement (unless masked/sensitive on the view).
+        if (!string.IsNullOrWhiteSpace(mvTable.Table.MetricViewCountMeasure))
+        {
+            var countCol = mvTable.Columns.FirstOrDefault(c =>
+                string.Equals(c.ColumnName, mvTable.Table.MetricViewCountMeasure, StringComparison.OrdinalIgnoreCase) &&
+                !c.DiscoveryHidden &&
+                c.Role == MetricViewColumnRole.Measure);
+            if (countCol is not null && !ClassificationMetadata.IsColumnSensitive(mvTable, countCol.ColumnName))
+            {
+                clearCols.Add(countCol.ColumnName);
+            }
+        }
+
+        // Allow dimension columns that are Clear on their owning backing model and not sensitive/masked on the view itself.
+        foreach (var col in mvTable.Columns)
+        {
+            if (col.DiscoveryHidden || col.Role != MetricViewColumnRole.Dimension)
+            {
+                continue;
+            }
+
+            if (ClassificationMetadata.IsColumnSensitive(mvTable, col.ColumnName))
+            {
+                continue;
+            }
+
+            var dimAlias = MetricViewConsistencyChecker.ReadColumnMetaValue(col, "autheris.dimension", "dimension") ?? col.ColumnName;
+            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dimAlias);
+            var ownerName = joinPlan.DimensionToModel.GetValueOrDefault(dimAlias)
+                ?? joinPlan.DimensionToModel.GetValueOrDefault(leaf)
+                ?? joinPlan.AnchorModel.Name;
+            var ownerModel = joinPlan.InvolvedModels.FirstOrDefault(m => string.Equals(m.Name, ownerName, StringComparison.OrdinalIgnoreCase))
+                ?? joinPlan.AnchorModel;
+            var physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, leaf);
+
+            if (backingDecisions.TryGetValue(ownerModel.Name, out var dec))
+            {
+                var ownerTbl = resolvedTables.GetValueOrDefault(ownerModel.Name);
+                if (dec.GetEffectiveColumnAccess(physCol, ownerTbl) == ColumnAccessLevel.Clear &&
+                    dec.GetEffectiveColumnAccess(leaf, ownerTbl) == ColumnAccessLevel.Clear)
+                {
+                    clearCols.Add(col.ColumnName);
+                }
+            }
+            else
+            {
+                clearCols.Add(col.ColumnName);
+            }
+        }
+
+        return clearCols.ToList();
+    }
+
+    private static TableAccessDecision MergeBackingGovernanceOntoMetricView(
+        TableMetadata mvTable,
+        TableAccessDecision mvDecision,
+        SemanticJoinPlan joinPlan,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, TableAccessDecision> backingDecisions)
+    {
+        var merged = mvDecision;
+
+        // 1. Tighten column access using backing table decisions (Mask/Deny on backing table overrides Clear on view).
+        var mergedColumnAccess = new Dictionary<string, ColumnAccessLevel>(merged.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+        foreach (var col in mvTable.Columns)
+        {
+            if (col.Role != MetricViewColumnRole.Dimension || col.DiscoveryHidden)
+            {
+                continue;
+            }
+
+            var dimAlias = MetricViewConsistencyChecker.ReadColumnMetaValue(col, "autheris.dimension", "dimension") ?? col.ColumnName;
+            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dimAlias);
+            var ownerName = joinPlan.DimensionToModel.GetValueOrDefault(dimAlias)
+                ?? joinPlan.DimensionToModel.GetValueOrDefault(leaf);
+            DbtSemanticModel? ownerModel = ownerName is not null
+                ? joinPlan.InvolvedModels.FirstOrDefault(m => string.Equals(m.Name, ownerName, StringComparison.OrdinalIgnoreCase))
+                : joinPlan.InvolvedModels.FirstOrDefault(m =>
+                    m.Dimensions.Any(d => string.Equals(d.Name, leaf, StringComparison.OrdinalIgnoreCase) || string.Equals(d.ColumnExpr, col.ColumnName, StringComparison.OrdinalIgnoreCase)) ||
+                    m.Entities.Any(e => string.Equals(e.Name, leaf, StringComparison.OrdinalIgnoreCase) || string.Equals(e.ColumnExpr, col.ColumnName, StringComparison.OrdinalIgnoreCase)));
+
+            if (ownerModel is null || !backingDecisions.TryGetValue(ownerModel.Name, out var bDec))
+            {
+                continue;
+            }
+
+            var ownerTbl = resolvedTables.GetValueOrDefault(ownerModel.Name);
+            var physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, leaf);
+            var physAccess = bDec.GetEffectiveColumnAccess(physCol, ownerTbl);
+            var leafAccess = bDec.GetEffectiveColumnAccess(leaf, ownerTbl);
+            var strictestBacking = StricterAccess(physAccess, leafAccess);
+            if (strictestBacking != ColumnAccessLevel.Clear)
+            {
+                var current = mergedColumnAccess.TryGetValue(col.ColumnName, out var existing) ? existing : ColumnAccessLevel.Clear;
+                mergedColumnAccess[col.ColumnName] = StricterAccess(current, strictestBacking);
+            }
+        }
+
+        if (mergedColumnAccess.Count != merged.ColumnAccess.Count ||
+            mergedColumnAccess.Any(kv => !merged.ColumnAccess.TryGetValue(kv.Key, out var ex) || ex != kv.Value))
+        {
+            merged = merged with { ColumnAccess = mergedColumnAccess };
+        }
+
+        // 2. Compose all backing table RLS row filters onto the metric view decision (re-targeting dialect cleanly and avoiding duplicates).
+        var mvDialect = SqlDialectMapper.TryToTargetDialect(mvTable.Dialect, out var mappedDialect)
+            ? mappedDialect
+            : TargetSqlDialect.Databricks;
+        var renderer = new PolicyPredicateRenderer();
+
+        foreach (var model in joinPlan.InvolvedModels)
+        {
+            if (!backingDecisions.TryGetValue(model.Name, out var bDec) || !bDec.HasRowFilter)
+            {
+                continue;
+            }
+
+            if (bDec.RowPolicy is PolicyPredicateRowPolicy backingTyped)
+            {
+                if (merged.RowPolicy is PolicyPredicateRowPolicy existingTyped &&
+                    string.Equals(existingTyped.Fingerprint, backingTyped.Fingerprint, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var retargeted = backingTyped.Dialect == mvDialect
+                    ? backingTyped
+                    : new PolicyPredicateRowPolicy(backingTyped.Predicate, mvDialect, renderer);
+                merged = merged.WithAdditionalRowPolicy(retargeted);
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(bDec.CombinedRowFilterSql) &&
+                !string.IsNullOrWhiteSpace(merged.CombinedRowFilterSql) &&
+                string.Equals(merged.CombinedRowFilterSql, bDec.CombinedRowFilterSql, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (bDec.RowPolicy is not null)
+            {
+                merged = merged.WithAdditionalRowPolicy(bDec.RowPolicy);
+            }
+            else if (!string.IsNullOrWhiteSpace(bDec.CombinedRowFilterSql))
+            {
+                merged = merged.WithAdditionalRowFilter(bDec.CombinedRowFilterSql);
+            }
+        }
+
+        return merged;
+    }
+
+    private static ColumnAccessLevel StricterAccess(ColumnAccessLevel a, ColumnAccessLevel b) =>
+        (ColumnAccessLevel)Math.Max((int)a, (int)b);
+
+    private static List<DbtMetric> CollectCatalogMetricsForModel(
+        DbtSemanticModel anchorModel,
+        IReadOnlyList<DbtMetric> fgRequestedMetrics,
+        IReadOnlyList<DbtMetric> allCatalogMetrics)
+    {
+        var result = new List<DbtMetric>(fgRequestedMetrics.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var m in fgRequestedMetrics)
+        {
+            if (seen.Add(m.Name))
+            {
+                result.Add(m);
+            }
+        }
+
+        foreach (var m in allCatalogMetrics)
+        {
+            bool belongsToModel =
+                string.Equals(m.AggregationParams?.SemanticModel, anchorModel.Name, StringComparison.OrdinalIgnoreCase) ||
+                m.Measures.Any(ms => anchorModel.Measures.Any(mm => string.Equals(mm.Name, ms, StringComparison.OrdinalIgnoreCase))) ||
+                (m.Meta.TryGetValue("model", out var mm1) && string.Equals(mm1, anchorModel.Name, StringComparison.OrdinalIgnoreCase)) ||
+                (m.Meta.TryGetValue("semantic_model", out var sm1) && string.Equals(sm1, anchorModel.Name, StringComparison.OrdinalIgnoreCase));
+            if (belongsToModel && seen.Add(m.Name))
+            {
+                result.Add(m);
+            }
+        }
+
+        return result;
+    }
+}

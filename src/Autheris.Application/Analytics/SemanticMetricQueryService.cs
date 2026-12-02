@@ -53,6 +53,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly IWebSqlResultCache? _resultCache;
     private readonly IDataSourceTransportGate? _transportGate;
     private readonly IGovernedSqlExecutionService? _sqlExecutionService;
+    private readonly TimeProvider _timeProvider;
 
     [ActivatorUtilitiesConstructor]
     public SemanticMetricQueryService(
@@ -72,7 +73,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IWebSqlResultCache? resultCache = null,
         IOptionsMonitor<GatewayOptions>? gatewayOptionsMonitor = null,
         IDataSourceTransportGate? transportGate = null,
-        IProtectionSnapshotProvider? protectionProvider = null)
+        IProtectionSnapshotProvider? protectionProvider = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(auditLogRepository);
         _gatewayOptions = gatewayOptions?.Value;
@@ -90,6 +92,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _logger = logger;
         _auditWriter = auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance);
         _sqlExecutionService = sqlExecutionService;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
@@ -109,7 +112,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IWebSqlResultCache? resultCache = null,
         IOptionsMonitor<GatewayOptions>? gatewayOptionsMonitor = null,
         IDataSourceTransportGate? transportGate = null,
-        IProtectionSnapshotProvider? protectionProvider = null)
+        IProtectionSnapshotProvider? protectionProvider = null,
+        TimeProvider? timeProvider = null)
     {
         _gatewayOptions = gatewayOptions?.Value;
         _gatewayOptionsMonitor = gatewayOptionsMonitor;
@@ -126,6 +130,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _logger = logger;
         _auditWriter = auditWriter ?? (metadataRepository is IAuditLogRepository repoAudit ? new AuditWriter(repoAudit, NullLogger<AuditWriter>.Instance) : null);
         _sqlExecutionService = sqlExecutionService;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
@@ -173,6 +178,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         {
             throw new ArgumentException("Specify either a typed filter or a text filter, not both.", nameof(request));
         }
+
+        var preferredBackend = NormalizePreferredBackend(request.PreferredBackend);
 
         var tenantId = principal.GetTenantId();
 
@@ -349,9 +356,14 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             tableDecisions);
         bool deferLimitToPostEval = postTimeWhereAst is not null || evalPlan.HasCumulativeMetrics || evalPlan.HasOffsetInputs;
 
-        var preparedGroups = BuildPreparedFilterGroups(
+        var preparedGroups = await BuildPreparedFilterGroupsAsync(
+            principal,
+            userSid,
+            tenantId,
             request,
+            preferredBackend,
             resolvedMetrics,
+            allCatalogMetricsList,
             evalPlan,
             filterGroupPlans,
             allModels,
@@ -361,7 +373,17 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             metricOrMeasureMinGroupSize,
             catalogVersion,
             executionWhere,
-            deferLimitToPostEval);
+            deferLimitToPostEval,
+            ct).ConfigureAwait(false);
+
+        var cacheTables = new Dictionary<string, TableMetadata>(resolvedTables, StringComparer.OrdinalIgnoreCase);
+        foreach (var pg in preparedGroups)
+        {
+            if (pg.QueryPlan.SelectedMetricView is { } mv)
+            {
+                cacheTables[$"__mv_{mv.Table.Identifier}"] = mv.Table;
+            }
+        }
 
         var cachePlan = PlanResultCache(
             principal,
@@ -376,7 +398,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             catalogVersion,
             metricOrMeasureMinGroupSize,
             anyMetricConsent);
-        var (cacheLookup, cachedBackendResult) = await LookupResultCacheAsync(cachePlan, resolvedTables, ct).ConfigureAwait(false);
+        var (cacheLookup, cachedBackendResult) = await LookupResultCacheAsync(cachePlan, cacheTables, ct).ConfigureAwait(false);
 
         SemanticBackendResult backendResult;
         bool servedFromCache = false;
@@ -473,6 +495,12 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ?? catalogVersion
             ?? "1.0";
 
+        var selectedMetricViews = preparedGroups
+            .Where(pg => pg.QueryPlan.SelectedMetricView is not null)
+            .Select(pg => pg.QueryPlan.SelectedMetricView!.Table.Identifier.ToString())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
         int totalJoins = filterGroupPlans.Sum(p => p.JoinPlan.Joins.Count);
         var auditDetails = new Dictionary<string, object?>
         {
@@ -484,6 +512,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ["joins_count"] = totalJoins,
             ["backend"] = backendResult.BackendName,
             ["enforcement"] = backendResult.EnforcementMode,
+            ["metric_views"] = selectedMetricViews,
             ["group_by"] = request.GroupBy ?? Array.Empty<string>(),
             ["time_granularity"] = request.TimeGranularity,
             ["minimum_group_size"] = backendResult.Metadata.MinimumGroupSize,

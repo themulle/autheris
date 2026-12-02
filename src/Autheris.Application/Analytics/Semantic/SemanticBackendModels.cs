@@ -97,6 +97,17 @@ public sealed record ResolvedSemanticMeasure(
     DbtMeasure Measure);
 
 /// <summary>
+/// Candidate Databricks metric view evaluated for answering a semantic query plan, together with its merged PDP governance
+/// decision and import/runtime consistency status.
+/// </summary>
+internal sealed record MetricViewCandidate(
+    TableMetadata Table,
+    TableAccessDecision? Decision,
+    bool IsConsistent,
+    IReadOnlyList<MetricViewConsistencyDiagnostic> Diagnostics,
+    bool CallerHasRowReadEquivalent = false);
+
+/// <summary>
 /// Fully resolved, governance-checked plan for executing a semantic layer query across one or more models.
 /// </summary>
 public sealed record SemanticQueryPlan(
@@ -124,6 +135,31 @@ public sealed record SemanticQueryPlan(
     /// Pre-resolved minimum group size shared across sub-plans (for example multi-fact merges) so every branch enforces the same threshold.
     /// </summary>
     internal EffectiveMinGroupSize? ResolvedMinGroupSize { get; init; }
+
+    /// <summary>
+    /// Optional explicit backend requested by caller/tests (<c>sql_engine</c>, <c>databricks_metric_view</c>, or null/auto).
+    /// </summary>
+    public string? PreferredBackend { get; init; }
+
+    /// <summary>
+    /// Maps each required measure alias to the originating dbt metric (important for dbt 1.12 measure-less simple metrics).
+    /// </summary>
+    internal IReadOnlyDictionary<string, DbtMetric>? MeasureToSourceMetric { get; init; }
+
+    /// <summary>
+    /// Declared acceleration metric view candidates for <see cref="AnchorModel"/> and <see cref="RequestedMetrics"/>.
+    /// </summary>
+    internal IReadOnlyList<MetricViewCandidate>? MetricViewCandidates { get; init; }
+
+    /// <summary>
+    /// Selected acceleration metric view for the active plan (used for cache keying and audit attribution).
+    /// </summary>
+    internal MetricViewCandidate? SelectedMetricView { get; init; }
+
+    /// <summary>
+    /// Full catalog metric list for the anchor model (used to verify consistency across all view measures).
+    /// </summary>
+    internal IReadOnlyList<DbtMetric>? ModelCatalogMetrics { get; init; }
 }
 
 /// <summary>

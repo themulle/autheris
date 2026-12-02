@@ -108,6 +108,9 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
     public async Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
         (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListTimeSpines();
 
+    public async Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListMetricViewDiagnostics();
+
     private async ValueTask<SemanticCatalogPartition> PartitionAsync(TenantId tenantId, CancellationToken ct)
     {
         if (!_tenancy.TryMapKey(tenantId, out var key))

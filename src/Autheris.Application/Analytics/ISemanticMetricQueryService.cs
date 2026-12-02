@@ -29,6 +29,12 @@ public sealed record MetricQueryRequest(
     /// Optional WebSQL result cache participation. When null, the metric query executes uncached.
     /// </summary>
     public Autheris.Application.Sql.ResultCache.WebSqlResultCacheRequest? ResultCache { get; init; }
+
+    /// <summary>
+    /// Optional execution backend selector (<c>sql_engine</c>, <c>databricks_metric_view</c>, or <c>auto</c>/null).
+    /// When set to a concrete backend, routing fails closed if that backend cannot or is not allowed to serve the query.
+    /// </summary>
+    public string? PreferredBackend { get; init; }
 }
 
 /// <summary>

@@ -57,6 +57,11 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
     public bool CanHandle(SemanticQueryPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
+        if (string.Equals(plan.PreferredBackend, SemanticBackendKind.DatabricksMetricView, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         return plan.ResolvedTables.Count > 0;
     }
 
@@ -404,8 +409,10 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
                 Limit = null
             };
 
-            // Dispatch to Databricks metric view backend if it can handle this fact model.
-            ISemanticQueryBackend? delegateBackend = _databricksBackend is not null && _databricksBackend.CanHandle(subPlan)
+            // Dispatch to Databricks metric view backend if it can handle this fact model (unless sql_engine was forced on a table-backed model).
+            bool allowDelegateMetricView = !string.Equals(plan.PreferredBackend, SemanticBackendKind.SqlEngine, StringComparison.OrdinalIgnoreCase) ||
+                (subTables.TryGetValue(factModel.Name, out var factTbl) && factTbl.Table.ObjectKind == DiscoveryObjectKind.MetricView);
+            ISemanticQueryBackend? delegateBackend = allowDelegateMetricView && _databricksBackend is not null && _databricksBackend.CanHandle(subPlan)
                 ? _databricksBackend
                 : null;
             SemanticBackendResult subResult = delegateBackend is not null

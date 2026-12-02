@@ -675,7 +675,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         Description = model.Description ?? existingMeta.Table.Description,
                         LongDescription = model.Meta.GetValueOrDefault("long_description") ?? existingMeta.Table.LongDescription,
                         SourceDescription = isSourceNode ? DbtSourceMetaMerger.SanitizeSourceDescription(model.SourceDescription) : existingMeta.Table.SourceDescription,
-                        SourceMeta = isSourceNode ? DbtSourceMetaMerger.BuildDisplaySourceMeta(model.SourceMeta) : existingMeta.Table.SourceMeta,
+                        SourceMeta = DbtObjectKindResolver.MergeMetricViewSemanticSourceMeta(
+                            targetKind,
+                            model.Meta,
+                            isSourceNode ? DbtSourceMetaMerger.BuildDisplaySourceMeta(model.SourceMeta) : existingMeta.Table.SourceMeta),
                         MinGroupSize = newMinGroupSize,
                         NonPersonal = newNonPersonal,
                         RequiredFilterColumns = reqCols,
@@ -740,6 +743,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     if (model.DeclaredKeys is { } declared)
                     {
                         updatedMetadata = DbtDeclaredKeysImport.Apply(updatedMetadata, declared, _logger);
+                    }
+
+                    if (targetKind == DiscoveryObjectKind.MetricView && _semanticCatalog is not null)
+                    {
+                        await CheckMetricViewSyncConsistencyAsync(updatedMetadata, tenant, warnings, ct).ConfigureAwait(false);
                     }
 
                     var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);

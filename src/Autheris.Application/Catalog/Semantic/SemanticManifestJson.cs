@@ -47,7 +47,13 @@ public static class SemanticManifestJson
             return manifest with
             {
                 SemanticModels = manifest.SemanticModels
-                    .Select(static m => m with { Entities = m.Entities ?? [], Measures = m.Measures ?? [], Dimensions = m.Dimensions ?? [] })
+                    .Select(static m => m with
+                    {
+                        Entities = m.Entities ?? [],
+                        Measures = m.Measures ?? [],
+                        Dimensions = m.Dimensions ?? [],
+                        Meta = m.Meta is not null ? new Dictionary<string, string>(m.Meta, StringComparer.OrdinalIgnoreCase) : null
+                    })
                     .ToList(),
                 Metrics = manifest.Metrics
                     .Select(static m => m with
@@ -56,7 +62,8 @@ public static class SemanticManifestJson
                         Dimensions = m.Dimensions ?? [],
                         Measures = m.Measures ?? []
                     })
-                    .ToList()
+                    .ToList(),
+                MetricViewDiagnostics = manifest.MetricViewDiagnostics
             };
         }
         catch (JsonException)

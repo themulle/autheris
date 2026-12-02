@@ -168,7 +168,8 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
                 OrderBy: parsed.InnerPushableOrderBy,
                 Limit: parsed.InnerPushableLimit)
             {
-                ResultCache = request.ResultCache
+                ResultCache = request.ResultCache,
+                PreferredBackend = parsed.PreferredBackend
             };
 
             metricResult = await _metricQueryService.QueryMetricsAsync(user, metricRequest, ct).ConfigureAwait(false);
@@ -176,6 +177,10 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         catch (SemanticTimeGrainNotAllowedException ex)
         {
             throw new WebSqlPolicyException(ex.Message, SemanticWebSqlParser.TimeGrainNotAllowedCode);
+        }
+        catch (GatewayInvalidQueryException ex)
+        {
+            throw new WebSqlPolicyException(ex.Message, ex.ErrorCode);
         }
         catch (Exception ex) when (ex is KeyNotFoundException or GatewayForbiddenException or TableNotFoundException)
         {

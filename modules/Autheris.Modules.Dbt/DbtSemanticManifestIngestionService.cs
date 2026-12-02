@@ -6,11 +6,13 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Analytics;
+using Autheris.Application.Analytics.Semantic;
+using Autheris.Application.Catalog;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Domain.Common;
-using Autheris.Application.Analytics;
 using Autheris.Application.Policy.Lint;
+using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -95,6 +97,12 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
         {
             _logger.LogWarning("Rejected a semantic manifest import of tenant {TenantId} ({ErrorCodes}).", tenantId.Value, string.Join(',', validation.Errors));
             throw new SemanticManifestInvalidException(validation.Errors, validation.MetricDiagnostics);
+        }
+
+        var metricViewDiagnostics = await CheckMetricViewConsistencyAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
+        if (metricViewDiagnostics.Count > 0)
+        {
+            manifest = manifest with { MetricViewDiagnostics = metricViewDiagnostics };
         }
 
         // Persist and swap the catalog first (atomic, all or nothing); the idempotent virtual-table upserts follow (M-4).
@@ -264,7 +272,16 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     }
                 }
 
-                semanticModels.Add(new DbtSemanticModel(name, desc, nodeRel, entities, measures, dimensions, defaultAggTimeDim));
+                var modelMeta = ReadNodeMeta(m);
+                semanticModels.Add(new DbtSemanticModel(
+                    name,
+                    desc,
+                    nodeRel,
+                    entities,
+                    measures,
+                    dimensions,
+                    defaultAggTimeDim,
+                    modelMeta.Count > 0 ? modelMeta : null));
             }
         }
 
@@ -415,14 +432,7 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     }
                 }
 
-                var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (mt.TryGetProperty("meta", out var metaElem) && metaElem.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var prop in metaElem.EnumerateObject())
-                    {
-                        meta[prop.Name] = prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() ?? "" : prop.Value.ToString();
-                    }
-                }
+                var meta = ReadNodeMeta(mt);
 
                 int? metricMinGroupSize = null;
                 if (mt.TryGetProperty("min_group_size", out var mgProp) && mgProp.TryGetInt32(out var mgVal))
@@ -466,6 +476,156 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
 
         var timeSpines = ParseTimeSpines(root);
         return new DbtSemanticManifest(semanticModels, metrics, manifestVersion, timeSpines);
+    }
+
+    private async Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> CheckMetricViewConsistencyAsync(
+        DbtSemanticManifest manifest,
+        TenantId tenantId,
+        CancellationToken ct)
+    {
+        if (_tableRepository is null)
+        {
+            return [];
+        }
+
+        var diagnostics = new List<MetricViewConsistencyDiagnostic>();
+        var isVisible = await BuildVisibilityAsync(tenantId, ct).ConfigureAwait(false);
+
+        // Index visible MetricView catalog tables that reverse-declare semantic_model.
+        var reverseByModel = new Dictionary<string, List<TableMetadata>>(StringComparer.OrdinalIgnoreCase);
+        var catalogPage = await _tableRepository.QueryTablesAsync(
+            new CatalogTableQuery(Limit: CatalogTableQuery.MaxLimit),
+            ct).ConfigureAwait(false);
+        var catalogItems = catalogPage?.Items ?? [];
+        foreach (var tbl in catalogItems)
+        {
+            if (tbl.Table.ObjectKind != DiscoveryObjectKind.MetricView || (isVisible is not null && !isVisible(tbl)))
+            {
+                continue;
+            }
+
+            foreach (var targetModel in MetricViewConsistencyChecker.ReadViewTargetSemanticModels(tbl))
+            {
+                if (!reverseByModel.TryGetValue(targetModel, out var list))
+                {
+                    list = [];
+                    reverseByModel[targetModel] = list;
+                }
+
+                list.Add(tbl);
+            }
+        }
+
+        foreach (var model in manifest.SemanticModels)
+        {
+            var modelMetrics = manifest.Metrics
+                .Where(m =>
+                    string.Equals(m.AggregationParams?.SemanticModel, model.Name, StringComparison.OrdinalIgnoreCase) ||
+                    m.Measures.Any(ms => model.Measures.Any(mm => string.Equals(mm.Name, ms, StringComparison.OrdinalIgnoreCase))) ||
+                    (m.Meta.TryGetValue("model", out var mm1) && string.Equals(mm1, model.Name, StringComparison.OrdinalIgnoreCase)) ||
+                    (m.Meta.TryGetValue("semantic_model", out var sm1) && string.Equals(sm1, model.Name, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+
+            var candidateViews = new List<TableMetadata>();
+            var seenViewIds = new HashSet<TableIdentifier>();
+            var declaredTargets = MetricViewConsistencyChecker.ExtractDeclaredMetricViewNames(model, modelMetrics);
+
+            foreach (var rawTarget in declaredTargets)
+            {
+                TableMetadata? found = null;
+                foreach (var candidateId in MetricViewConsistencyChecker.CandidateIdentifiers(rawTarget))
+                {
+                    var probe = await _tableRepository.GetTableMetadataAsync(candidateId, ct).ConfigureAwait(false);
+                    if (probe is not null && (isVisible is null || isVisible(probe)))
+                    {
+                        found = probe;
+                        break;
+                    }
+                }
+
+                found ??= catalogItems.FirstOrDefault(t =>
+                    (isVisible is null || isVisible(t)) &&
+                    MetricViewConsistencyChecker.MatchesTableTarget(t.Identifier, rawTarget));
+
+                if (found is null)
+                {
+                    var diag = new MetricViewConsistencyDiagnostic(
+                        rawTarget,
+                        "METRIC_VIEW_NOT_FOUND",
+                        $"Declared metric view '{rawTarget}' for semantic model '{model.Name}' was not found in the catalog.",
+                        model.Name);
+                    diagnostics.Add(diag);
+                    _logger.LogWarning(
+                        "Semantic manifest import detected missing metric view {MetricView} for model {Model} ({Code}); pushdown disabled.",
+                        rawTarget,
+                        model.Name,
+                        diag.Code);
+                    continue;
+                }
+
+                if (seenViewIds.Add(found.Identifier))
+                {
+                    candidateViews.Add(found);
+                }
+            }
+
+            if (reverseByModel.TryGetValue(model.Name, out var reverseList))
+            {
+                foreach (var rev in reverseList)
+                {
+                    if (seenViewIds.Add(rev.Identifier))
+                    {
+                        candidateViews.Add(rev);
+                    }
+                }
+            }
+
+            foreach (var mvTable in candidateViews)
+            {
+                if (!MetricViewConsistencyChecker.ValidateConsistency(
+                        model,
+                        manifest.SemanticModels,
+                        modelMetrics,
+                        mvTable,
+                        out var mvDiagnostics))
+                {
+                    diagnostics.AddRange(mvDiagnostics);
+                    foreach (var d in mvDiagnostics)
+                    {
+                        _logger.LogWarning(
+                            "Semantic manifest import detected divergence on metric view {MetricView} for model {Model} ({Code}); pushdown disabled.",
+                            d.TableIdentifier,
+                            model.Name,
+                            d.Code);
+                    }
+                }
+            }
+        }
+
+        return diagnostics;
+    }
+
+    private static Dictionary<string, string> ReadNodeMeta(JsonElement node)
+    {
+        var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (node.TryGetProperty("config", out var cfgElem) && cfgElem.ValueKind == JsonValueKind.Object &&
+            cfgElem.TryGetProperty("meta", out var cfgMetaElem) && cfgMetaElem.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in cfgMetaElem.EnumerateObject())
+            {
+                meta[prop.Name] = prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() ?? "" : prop.Value.ToString();
+            }
+        }
+
+        if (node.TryGetProperty("meta", out var metaElem) && metaElem.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in metaElem.EnumerateObject())
+            {
+                meta[prop.Name] = prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() ?? "" : prop.Value.ToString();
+            }
+        }
+
+        return meta;
     }
 
     internal static string? ExtractFilterTemplate(JsonElement element)

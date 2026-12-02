@@ -10,27 +10,32 @@ internal sealed class SemanticCatalogPartition
 {
     internal const string DefaultVersion = "1.0";
 
-    public static readonly SemanticCatalogPartition Empty = new(DefaultVersion, new Dictionary<string, DbtMetric>(), new Dictionary<string, DbtSemanticModel>(), []);
+    public static readonly SemanticCatalogPartition Empty = new(DefaultVersion, new Dictionary<string, DbtMetric>(), new Dictionary<string, DbtSemanticModel>(), [], []);
 
     private readonly Dictionary<string, DbtMetric> _metrics;
     private readonly Dictionary<string, DbtSemanticModel> _models;
     private readonly IReadOnlyList<DbtTimeSpine> _timeSpines;
+    private readonly IReadOnlyList<MetricViewConsistencyDiagnostic> _metricViewDiagnostics;
 
     private SemanticCatalogPartition(
         string version,
         Dictionary<string, DbtMetric> metrics,
         Dictionary<string, DbtSemanticModel> models,
-        IReadOnlyList<DbtTimeSpine> timeSpines)
+        IReadOnlyList<DbtTimeSpine> timeSpines,
+        IReadOnlyList<MetricViewConsistencyDiagnostic> metricViewDiagnostics)
     {
         Version = version;
         _metrics = metrics;
         _models = models;
         _timeSpines = timeSpines;
+        _metricViewDiagnostics = metricViewDiagnostics;
     }
 
     public string Version { get; }
 
     public IReadOnlyList<DbtTimeSpine> ListTimeSpines() => _timeSpines;
+
+    public IReadOnlyList<MetricViewConsistencyDiagnostic> ListMetricViewDiagnostics() => _metricViewDiagnostics;
 
     public static SemanticCatalogPartition From(DbtSemanticManifest manifest)
     {
@@ -47,7 +52,7 @@ internal sealed class SemanticCatalogPartition
             models[model.Name] = model;
         }
 
-        return new SemanticCatalogPartition(version, metrics, models, manifest.TimeSpines ?? []);
+        return new SemanticCatalogPartition(version, metrics, models, manifest.TimeSpines ?? [], manifest.MetricViewDiagnostics ?? []);
     }
 
     public DbtMetric? GetMetric(string name) => string.IsNullOrWhiteSpace(name) ? null : _metrics.GetValueOrDefault(name);

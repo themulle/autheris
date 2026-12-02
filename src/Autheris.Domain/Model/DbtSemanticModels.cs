@@ -128,7 +128,19 @@ public sealed record DbtSemanticModel(
     IReadOnlyList<DbtEntity> Entities,
     IReadOnlyList<DbtMeasure> Measures,
     IReadOnlyList<DbtDimension> Dimensions,
-    string? DefaultAggTimeDimension = null
+    string? DefaultAggTimeDimension = null,
+    IReadOnlyDictionary<string, string>? Meta = null
+);
+
+/// <summary>
+/// Structured diagnostic recorded when checking whether a declared Databricks metric view matches the dbt semantic manifest.
+/// </summary>
+public sealed record MetricViewConsistencyDiagnostic(
+    string TableIdentifier,
+    string Code,
+    string Message,
+    string? ModelName = null,
+    string? MetricName = null
 );
 
 /// <summary>
@@ -138,6 +150,7 @@ public sealed record DbtSemanticManifest(
     IReadOnlyList<DbtSemanticModel> SemanticModels,
     IReadOnlyList<DbtMetric> Metrics,
     string Version = "1.0",
-    IReadOnlyList<DbtTimeSpine>? TimeSpines = null
+    IReadOnlyList<DbtTimeSpine>? TimeSpines = null,
+    IReadOnlyList<MetricViewConsistencyDiagnostic>? MetricViewDiagnostics = null
 );
 

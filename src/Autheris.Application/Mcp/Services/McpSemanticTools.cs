@@ -227,6 +227,7 @@ public static class McpSemanticTools
         string? whereSql = null;
         string? timeGranularity = null;
         int? limit = null;
+        string? preferredBackend = null;
 
         if (!string.IsNullOrWhiteSpace(argumentsJson))
         {
@@ -260,6 +261,15 @@ public static class McpSemanticTools
                 {
                     limit = lVal;
                 }
+
+                if (root.TryGetProperty("preferredBackend", out var pbProp) && pbProp.ValueKind == JsonValueKind.String)
+                {
+                    preferredBackend = pbProp.GetString();
+                }
+                else if (root.TryGetProperty("backend", out var bProp) && bProp.ValueKind == JsonValueKind.String)
+                {
+                    preferredBackend = bProp.GetString();
+                }
             }
             catch (JsonException)
             {
@@ -279,7 +289,10 @@ public static class McpSemanticTools
                 : null;
             var result = await metricQueryService.QueryMetricsAsync(
                 principal,
-                new MetricQueryRequest(metrics, groupBy, whereClause, timeGranularity, Limit: limit),
+                new MetricQueryRequest(metrics, groupBy, whereClause, timeGranularity, Limit: limit)
+                {
+                    PreferredBackend = preferredBackend
+                },
                 ct).ConfigureAwait(false);
 
             // Aggregation on a masked column is refused by the governed service, so a returned result carries no masked values.

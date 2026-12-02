@@ -523,7 +523,7 @@ public static class MetricViewStatementGuard
         return found;
     }
 
-    private static void CollectColumnNames(SqlNode node, HashSet<string> names)
+    internal static void CollectColumnNames(SqlNode node, HashSet<string> names)
     {
         AstReflection.Walk(node, n =>
         {
