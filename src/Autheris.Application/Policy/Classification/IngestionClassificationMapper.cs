@@ -64,7 +64,8 @@ public static class IngestionClassificationMapper
     public static async Task SyncColumnAsync(
         IClassificationRepository repo, string sourceLabel, string targetName, Guid colId,
         IReadOnlyList<string> codes, IReadOnlyList<string> unknown, string assignedBy, DateTimeOffset now,
-        List<string> warnings, ILogger logger, CancellationToken ct)
+        List<string> warnings, ILogger logger, CancellationToken ct,
+        bool dryRun = false, ICollection<string>? removedCodes = null)
     {
         if (unknown.Count > 0)
         {
@@ -72,9 +73,34 @@ public static class IngestionClassificationMapper
             logger.LogWarning("{Warning}", warning);
             warnings.Add(warning);
         }
-        if (codes.Count == 0) return;
+
         var existing = await repo.GetColumnClassificationsAsync(colId.ToString(), ClassificationScopes.Global, ct).ConfigureAwait(false);
-        foreach (var code in codes.Where(c => !existing.Any(r => string.Equals(r.Code, c, StringComparison.OrdinalIgnoreCase))))
+
+        var targetCodes = new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
+        foreach (var row in existing)
+        {
+            if (!ClassificationScopes.IsGlobal(row.Scope) ||
+                !string.Equals(row.Source, IngestionSource, StringComparison.OrdinalIgnoreCase) ||
+                targetCodes.Contains(row.Code))
+            {
+                continue;
+            }
+
+            if (dryRun)
+            {
+                removedCodes?.Add(row.Code);
+                continue;
+            }
+
+            if (await repo.RemoveColumnClassificationAsync(row.Scope, colId.ToString(), row.Code, ct).ConfigureAwait(false))
+            {
+                removedCodes?.Add(row.Code);
+            }
+        }
+
+        if (dryRun || codes.Count == 0) return;
+
+        foreach (var code in codes.Where(c => !existing.Any(r => ClassificationScopes.IsGlobal(r.Scope) && string.Equals(r.Code, c, StringComparison.OrdinalIgnoreCase))))
         {
             await repo.AssignColumnClassificationAsync(new ColumnClassification
             {

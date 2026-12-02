@@ -33,6 +33,7 @@ public sealed partial class DbtMetadataIngestionService
     private async Task FlushPendingModelUpdatesAsync(
         IReadOnlyList<PendingModelUpdate> pendingModelUpdates,
         List<string> warnings,
+        List<DbtRemovedColumnClassification> removedColumnClassifications,
         CancellationToken ct)
     {
         if (pendingModelUpdates.Count == 0)
@@ -57,7 +58,7 @@ public sealed partial class DbtMetadataIngestionService
             .ToList();
         if (classificationBatch.Count > 0)
         {
-            await SyncColumnClassificationsAsync(classificationBatch, warnings, ct).ConfigureAwait(false);
+            await SyncColumnClassificationsAsync(classificationBatch, warnings, removedColumnClassifications, dryRun: false, ct).ConfigureAwait(false);
         }
 
         foreach (var update in pendingModelUpdates)

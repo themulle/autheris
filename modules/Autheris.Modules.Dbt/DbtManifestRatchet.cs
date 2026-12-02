@@ -81,53 +81,41 @@ internal static class DbtManifestRatchet
     public static IReadOnlyDictionary<string, string> MergeColumnMeta(
         TableIdentifier tableId,
         string columnName,
-        IReadOnlyDictionary<string, string> storedMeta,
+        IReadOnlyDictionary<string, string>? storedMeta,
         IReadOnlyDictionary<string, string>? incomingMeta,
         List<DbtSuppressedRelaxation> suppressedRelaxations,
-        ILogger? logger)
+        ILogger? logger,
+        ICollection<string>? removedKeys = null)
     {
-        var result = new Dictionary<string, string>(storedMeta ?? ImmutableDictionary<string, string>.Empty, StringComparer.OrdinalIgnoreCase);
-        if (incomingMeta == null || incomingMeta.Count == 0)
-        {
-            // If incoming has no meta or dropped meta, check if stored had PII
-            if (IsPii(storedMeta))
-            {
-                logger?.LogWarning("Table {Table}.{Column}: manifest sync omitted PII meta; stored PII preserved.", tableId, columnName);
-                suppressedRelaxations.Add(new DbtSuppressedRelaxation(
-                    tableId,
-                    $"{columnName}.pii",
-                    "Stored PII flag cannot be dropped via manifest sync."));
-            }
-            return result;
-        }
+        var stored = storedMeta ?? ImmutableDictionary<string, string>.Empty;
+        var incoming = incomingMeta ?? ImmutableDictionary<string, string>.Empty;
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        // 1. Check PII dropping
-        var storedIsPii = IsPii(storedMeta);
-        var incomingIsPii = IsPii(incomingMeta);
+        // 1. Check PII dropping / tightening
+        var storedIsPii = IsPii(stored);
+        var incomingIsPii = IsPii(incoming);
         if (storedIsPii && !incomingIsPii)
         {
-            logger?.LogWarning("Table {Table}.{Column}: manifest sync attempted to drop or weaken PII; stored PII preserved.", tableId, columnName);
+            var reason = incoming.Count == 0
+                ? "Stored PII flag cannot be dropped via manifest sync."
+                : "Stored PII flag cannot be dropped or weakened via manifest sync.";
+            logger?.LogWarning("Table {Table}.{Column}: manifest sync omitted or attempted to drop/weaken PII; stored PII preserved.", tableId, columnName);
             suppressedRelaxations.Add(new DbtSuppressedRelaxation(
                 tableId,
                 $"{columnName}.pii",
-                "Stored PII flag cannot be dropped or weakened via manifest sync."));
-            // Ensure stored PII marker is kept
-            if (storedMeta != null)
-            {
-                if (storedMeta.TryGetValue("pii", out var pVal)) result["pii"] = pVal;
-                if (storedMeta.TryGetValue("is_pii", out var ipVal)) result["is_pii"] = ipVal;
-            }
+                reason));
+            if (stored.TryGetValue("pii", out var pVal)) result["pii"] = pVal;
+            if (stored.TryGetValue("is_pii", out var ipVal)) result["is_pii"] = ipVal;
         }
-        else if (!storedIsPii && incomingIsPii)
+        else if (incomingIsPii)
         {
-            // Tightening PII: allowed!
-            if (incomingMeta.TryGetValue("pii", out var pVal)) result["pii"] = pVal;
-            if (incomingMeta.TryGetValue("is_pii", out var ipVal)) result["is_pii"] = ipVal;
+            if (incoming.TryGetValue("pii", out var pVal)) result["pii"] = pVal;
+            if (incoming.TryGetValue("is_pii", out var ipVal)) result["is_pii"] = ipVal;
         }
 
         // 2. Sensitivity
-        var storedSens = storedMeta?.TryGetValue("sensitivity", out var ss) == true ? ss : null;
-        var incSens = incomingMeta.TryGetValue("sensitivity", out var ins) ? ins : null;
+        var storedSens = stored.TryGetValue("sensitivity", out var ss) ? ss : null;
+        var incSens = incoming.TryGetValue("sensitivity", out var ins) ? ins : null;
         if (!string.IsNullOrWhiteSpace(incSens))
         {
             var storedRank = ClassifySensitivityRank(storedSens);
@@ -148,16 +136,32 @@ internal static class DbtManifestRatchet
                     $"Sensitivity cannot be lowered from '{storedSens}' to '{incSens}' via manifest sync."));
                 if (storedSens != null) result["sensitivity"] = storedSens;
             }
+            else if (storedSens != null)
+            {
+                result["sensitivity"] = storedSens;
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(storedSens))
+        {
+            result["sensitivity"] = storedSens;
         }
 
-        // 3. release_* keys may never be added or widened by the manifest
-        foreach (var key in incomingMeta.Keys)
+        // 3. release_* keys: preserve stored release_* keys, and never allow manifest to add or widen them
+        foreach (var (sk, sv) in stored)
+        {
+            if (sk.StartsWith("release_", StringComparison.OrdinalIgnoreCase))
+            {
+                result[sk] = sv;
+            }
+        }
+
+        foreach (var key in incoming.Keys)
         {
             if (key.StartsWith("release_", StringComparison.OrdinalIgnoreCase))
             {
                 string? storedVal = null;
-                var storedHasKey = storedMeta != null && storedMeta.TryGetValue(key, out storedVal) && !string.IsNullOrWhiteSpace(storedVal);
-                var incVal = incomingMeta[key];
+                var storedHasKey = stored.TryGetValue(key, out storedVal) && !string.IsNullOrWhiteSpace(storedVal);
+                var incVal = incoming[key];
                 if (!storedHasKey)
                 {
                     logger?.LogWarning("Table {Table}.{Column}: manifest sync attempted to add protected release key '{Key}'; suppressed.", tableId, columnName, key);
@@ -180,9 +184,9 @@ internal static class DbtManifestRatchet
         }
 
         // 4. classification_review
-        if (storedMeta != null && storedMeta.TryGetValue("classification_review", out var storedReview))
+        if (stored.TryGetValue("classification_review", out var storedReview))
         {
-            if (incomingMeta.TryGetValue("classification_review", out var incReview) && !string.Equals(storedReview, incReview, StringComparison.Ordinal))
+            if (incoming.TryGetValue("classification_review", out var incReview) && !string.Equals(storedReview, incReview, StringComparison.Ordinal))
             {
                 logger?.LogWarning("Table {Table}.{Column}: manifest sync attempted to modify classification_review; suppressed.", tableId, columnName);
                 suppressedRelaxations.Add(new DbtSuppressedRelaxation(
@@ -193,12 +197,23 @@ internal static class DbtManifestRatchet
             result["classification_review"] = storedReview;
         }
 
-        // 5. Overlay any other non-protected keys
-        foreach (var (k, v) in incomingMeta)
+        // 5. Copy non-protected keys from incoming manifest only (dropped keys are removed)
+        foreach (var (k, v) in incoming)
         {
             if (!ProtectedMetaKeys.Contains(k) && !k.StartsWith("release_", StringComparison.OrdinalIgnoreCase))
             {
                 result[k] = v;
+            }
+        }
+
+        if (removedKeys is not null)
+        {
+            foreach (var storedKey in stored.Keys)
+            {
+                if (!result.ContainsKey(storedKey))
+                {
+                    removedKeys.Add(storedKey);
+                }
             }
         }
 

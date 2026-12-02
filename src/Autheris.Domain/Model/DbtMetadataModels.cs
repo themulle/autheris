@@ -120,6 +120,19 @@ public sealed record DbtSuppressedRelaxation(
     string Reason
 );
 
+public sealed record DbtRemovedColumnMetaKey(
+    TableIdentifier Table,
+    string ColumnName,
+    string Key
+);
+
+public sealed record DbtRemovedColumnClassification(
+    TableIdentifier Table,
+    string ColumnName,
+    string Code,
+    string Source
+);
+
 public sealed record DbtSyncResult(
     bool Success,
     int ParsedModelsCount,
@@ -143,6 +156,12 @@ public sealed record DbtSyncResult(
 
     /// <summary>True when more items were skipped than <see cref="SkippedItems"/> lists.</summary>
     public bool SkippedItemsTruncated { get; init; }
+
+    /// <summary>Column meta keys dropped from stored column metadata because they are absent from the manifest (in dry run: would remove).</summary>
+    public IReadOnlyList<DbtRemovedColumnMetaKey> RemovedColumnMetaKeys { get; init; } = Array.Empty<DbtRemovedColumnMetaKey>();
+
+    /// <summary>INGESTION-sourced column classification codes removed because the mapped manifest meta no longer yields them (in dry run: would remove).</summary>
+    public IReadOnlyList<DbtRemovedColumnClassification> RemovedColumnClassifications { get; init; } = Array.Empty<DbtRemovedColumnClassification>();
 }
 
 /// <summary>Issue #282: a manifest item that was not registered; <paramref name="Reason"/> is one of <see cref="DbtSyncSkipReasons"/>.</summary>
