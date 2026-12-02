@@ -117,7 +117,7 @@ public sealed class ModuleEndpointSecurityTests
     }
 
     [Theory]
-    [InlineData(100L * 1024 * 1024 + 1)]
+    [InlineData(ModuleEndpointRegistrar.MaxModuleBodyLimitBytes + 1)]
     [InlineData(long.MaxValue)]
     public void Module_endpoint_body_limit_above_ceiling_fails_load(long limit)
     {
@@ -195,7 +195,7 @@ public sealed class ModuleEndpointSecurityTests
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogRead)
-            .WithRequestBodyLimit(100L * 1024 * 1024);
+            .WithRequestBodyLimit(ModuleEndpointRegistrar.MaxModuleBodyLimitBytes);
 
         Should.NotThrow(() => ModuleEndpointRegistrar.VerifyModuleEndpoints(endpoints, "rogue"));
     }

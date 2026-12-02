@@ -227,8 +227,8 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         }
     }
 
-    /// <summary>Largest request body a module endpoint may accept (100 MiB).</summary>
-    internal const long MaxModuleBodyLimitBytes = 100L * 1024 * 1024;
+    /// <summary>Largest request body a module endpoint may accept (1 GiB).</summary>
+    internal const long MaxModuleBodyLimitBytes = 1024L * 1024 * 1024;
 
     private static void VerifyAddedEndpointOwnership(Endpoint endpoint, string moduleId)
     {

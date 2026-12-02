@@ -259,6 +259,18 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         {
             throw;
         }
+        catch (Microsoft.AspNetCore.Http.BadHttpRequestException)
+        {
+            throw;
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (EndOfStreamException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to parse dbt manifest stream.");

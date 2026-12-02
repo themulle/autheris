@@ -2,8 +2,10 @@ namespace Autheris.Modules.Dbt;
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Security;
@@ -25,75 +27,20 @@ internal static class DbtEndpoints
 {
     private static readonly GatewayRoleEvaluator RoleEvaluator = new GatewayRoleEvaluator();
 
-    public static void MapEndpoints(IModuleEndpointRegistrar endpoints)
+    public static void MapEndpoints(IModuleEndpointRegistrar endpoints, long maxManifestBytes = DbtModuleOptions.DefaultMaxManifestBytes)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
+        var validatedMaxManifestBytes = DbtModuleOptions.ValidateLimit(maxManifestBytes);
         var app = endpoints.MapGroup("/modules/dbt");
 
         // dbt Ingestion & Exposure Endpoints (F-DATA-11)
         app.MapPost("/sync", HandleSyncAsync)
-          .WithModuleRequestBodyLimit(100 * 1024 * 1024) // SEC M-01: explicit large-body exception to the global Kestrel limit
+          .WithModuleRequestBodyLimit(validatedMaxManifestBytes) // SEC M-01: explicit large-body exception to the global Kestrel limit
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         // dbt Governance Ingestion Endpoint (R-24)
-        app.MapPost("/governance", async (
-            [FromServices] IModuleRequestContext requestContext,
-            HttpContext context,
-            [FromServices] IDbtMetadataIngestionService dbtService) =>
-        {
-            // The direct governance import writes masking rules, sensitivities, virtual filters and access profiles; the DbtAdmin
-            // role alone (manifest / run-results automation) does not authorize it. Canonical ClusterAdmin only (OD-9).
-            if (!requestContext.IsGlobalGovernanceAdmin(context.User))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            // Virtual filters and access profiles are saved as the calling user (never as the sync, so the approval workflow
-            // applies) in the server-resolved request tenant; only a canonical ClusterAdmin may import into another tenant.
-            Autheris.Domain.Security.SecurityPrincipalContext security;
-            try
-            {
-                security = requestContext.GetSecurityContext(context);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Authenticated without a resolvable SID: refused (403) instead of surfacing as a 500.
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var caller = new DbtGovernanceImportCaller(
-                new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
-                requestContext.GetRequestTenant(context),
-                requestContext.IsCanonicalClusterAdmin(context.User),
-                IsGovernanceAdmin: requestContext.IsGlobalGovernanceAdmin(context.User));
-
-            const string governanceTooLarge = "Governance file size exceeds maximum allowed size (100 MB).";
-            var limitError = requestContext.TryApplyBodyLimit(context.Request, 100 * 1024 * 1024, governanceTooLarge);
-            if (limitError != null)
-            {
-                return limitError;
-            }
-
-            var dryRun = context.Request.Query.ContainsKey("dryRun") &&
-                         bool.TryParse(context.Request.Query["dryRun"], out var dr) && dr;
-            var replace = (context.Request.Query.ContainsKey("replace") &&
-                           bool.TryParse(context.Request.Query["replace"], out var rep) && rep) ||
-                          string.Equals(context.Request.Query["mode"], "replace", StringComparison.OrdinalIgnoreCase);
-
-            try
-            {
-                return await requestContext.WithBodyLimitAsync(async () =>
-                {
-                    var result = await dbtService.IngestGovernanceStreamAsync(context.Request.Body, caller, dryRun, replace, context.RequestAborted);
-                    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
-                }, governanceTooLarge);
-            }
-            catch (OutOfMemoryException ex)
-            {
-                return HandleInsufficientMemory(context, requestContext, ex, "Insufficient memory to process the dbt governance payload. Retry later or increase gateway memory.");
-            }
-        })
-          .WithModuleRequestBodyLimit(100 * 1024 * 1024)
+        app.MapPost("/governance", HandleGovernanceAsync)
+          .WithModuleRequestBodyLimit(validatedMaxManifestBytes)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         app.MapGet("/exposures", async (
@@ -209,41 +156,8 @@ internal static class DbtEndpoints
             }
         }).WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentDenied);
 
-        app.MapPost("/validate-contract", async (
-            [FromServices] IModuleRequestContext requestContext,
-            HttpContext context,
-            [FromServices] IDbtContractValidator validator) =>
-        {
-            // Review E-7 / SG-13: dbt state is global and carries no table ownership; only canonical ClusterAdmin (OD-9) or DbtAdmin.
-            var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User) ||
-                               context.User.IsInRole("DbtAdmin");
-            if (!isPrivileged)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            // SEC M-07: Server-side body limit instead of a bypassable Content-Length check.
-            const string manifestTooLarge = "Manifest size exceeds maximum allowed size (100 MB).";
-            var limitError = requestContext.TryApplyBodyLimit(context.Request, 100 * 1024 * 1024, manifestTooLarge);
-            if (limitError != null)
-            {
-                return limitError;
-            }
-
-            try
-            {
-                return await requestContext.WithBodyLimitAsync(async () =>
-                {
-                    var result = await validator.ValidateContractsStreamAsync(context.Request.Body, context.RequestAborted);
-                    return result.IsCompatible ? Results.Ok(result) : Results.UnprocessableEntity(result);
-                }, manifestTooLarge);
-            }
-            catch (OutOfMemoryException ex)
-            {
-                return HandleInsufficientMemory(context, requestContext, ex, "Insufficient memory to validate dbt manifest contracts. Retry later or increase gateway memory.");
-            }
-        })
-          .WithModuleRequestBodyLimit(100 * 1024 * 1024) // SEC M-01: explicit large-body exception to the global Kestrel limit
+        app.MapPost("/validate-contract", HandleValidateContractAsync)
+          .WithModuleRequestBodyLimit(validatedMaxManifestBytes) // SEC M-01: explicit large-body exception to the global Kestrel limit
           .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         // dbt Health & Circuit Breaker Endpoints (F-DBT-1)
@@ -418,6 +332,119 @@ internal static class DbtEndpoints
         auditContext.AdditionalDetails["skipped_items_count"] = result?.SkippedItems.Count ?? 0;
     }
 
+    internal static async Task<IResult> HandleGovernanceAsync(
+        HttpContext context,
+        IModuleRequestContext requestContext,
+        [FromServices] IDbtMetadataIngestionService dbtService)
+    {
+        // The direct governance import writes masking rules, sensitivities, virtual filters and access profiles; the DbtAdmin
+        // role alone (manifest / run-results automation) does not authorize it. Canonical ClusterAdmin only (OD-9).
+        if (!requestContext.IsGlobalGovernanceAdmin(context.User))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        // Virtual filters and access profiles are saved as the calling user (never as the sync, so the approval workflow
+        // applies) in the server-resolved request tenant; only a canonical ClusterAdmin may import into another tenant.
+        Autheris.Domain.Security.SecurityPrincipalContext security;
+        try
+        {
+            security = requestContext.GetSecurityContext(context);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Authenticated without a resolvable SID: refused (403) instead of surfacing as a 500.
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var caller = new DbtGovernanceImportCaller(
+            new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
+            requestContext.GetRequestTenant(context),
+            requestContext.IsCanonicalClusterAdmin(context.User),
+            IsGovernanceAdmin: requestContext.IsGlobalGovernanceAdmin(context.User));
+
+        var maxManifestBytes = DbtPayloadStreamHelper.ResolveMaxManifestBytes(context);
+        var governanceTooLarge = DbtPayloadStreamHelper.FormatTooLargeMessage("Governance file size", maxManifestBytes);
+        if (!DbtPayloadStreamHelper.TryOpenPayloadStream(
+                context,
+                requestContext,
+                maxManifestBytes,
+                governanceTooLarge,
+                out var preparedPayload,
+                out var openError))
+        {
+            return openError!;
+        }
+
+        var dryRun = context.Request.Query.ContainsKey("dryRun") &&
+                     bool.TryParse(context.Request.Query["dryRun"], out var dr) && dr;
+        var replace = (context.Request.Query.ContainsKey("replace") &&
+                       bool.TryParse(context.Request.Query["replace"], out var rep) && rep) ||
+                      string.Equals(context.Request.Query["mode"], "replace", StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            await using var payload = preparedPayload!;
+            return await requestContext.WithBodyLimitAsync(async () =>
+            {
+                try
+                {
+                    var result = await dbtService.IngestGovernanceStreamAsync(payload.Stream, caller, dryRun, replace, context.RequestAborted);
+                    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+                {
+                    LogFailure(context, ex, "BAD_REQUEST");
+                    return requestContext.BadRequest("BAD_REQUEST", "Invalid or corrupt gzip request body.", context);
+                }
+                catch (JsonException ex)
+                {
+                    LogFailure(context, ex, "INVALID_JSON");
+                    return requestContext.BadRequest("INVALID_JSON", "The governance payload is not valid JSON.", context);
+                }
+            }, governanceTooLarge);
+        }
+        catch (OutOfMemoryException ex)
+        {
+            return HandleInsufficientMemory(context, requestContext, ex, "Insufficient memory to process the dbt governance payload. Retry later or increase gateway memory.");
+        }
+    }
+
+    internal static async Task<IResult> HandleValidateContractAsync(
+        HttpContext context,
+        IModuleRequestContext requestContext,
+        [FromServices] IDbtContractValidator validator)
+    {
+        // Review E-7 / SG-13: dbt state is global and carries no table ownership; only canonical ClusterAdmin (OD-9) or DbtAdmin.
+        var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User) ||
+                           context.User.IsInRole("DbtAdmin");
+        if (!isPrivileged)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var maxManifestBytes = DbtPayloadStreamHelper.ResolveMaxManifestBytes(context);
+        var manifestTooLarge = DbtPayloadStreamHelper.FormatTooLargeMessage("Manifest size", maxManifestBytes);
+        var limitError = requestContext.TryApplyBodyLimit(context.Request, maxManifestBytes, manifestTooLarge);
+        if (limitError != null)
+        {
+            return limitError;
+        }
+
+        try
+        {
+            return await requestContext.WithBodyLimitAsync(async () =>
+            {
+                var result = await validator.ValidateContractsStreamAsync(context.Request.Body, context.RequestAborted);
+                return result.IsCompatible ? Results.Ok(result) : Results.UnprocessableEntity(result);
+            }, manifestTooLarge);
+        }
+        catch (OutOfMemoryException ex)
+        {
+            return HandleInsufficientMemory(context, requestContext, ex, "Insufficient memory to validate dbt manifest contracts. Retry later or increase gateway memory.");
+        }
+    }
+
     internal static async Task<IResult> HandleSyncAsync(
         HttpContext context,
         IModuleRequestContext requestContext,
@@ -433,14 +460,6 @@ internal static class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        // SEC M-07: Server-side body limit instead of a bypassable Content-Length check.
-        const string manifestTooLarge = "Manifest size exceeds maximum allowed size (100 MB).";
-        var limitError = requestContext.TryApplyBodyLimit(context.Request, 100 * 1024 * 1024, manifestTooLarge);
-        if (limitError != null)
-        {
-            return limitError;
-        }
-
         var dryRun = context.Request.Query.ContainsKey("dryRun") &&
                      bool.TryParse(context.Request.Query["dryRun"], out var dr) && dr;
 
@@ -454,6 +473,19 @@ internal static class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        var maxManifestBytes = DbtPayloadStreamHelper.ResolveMaxManifestBytes(context);
+        var manifestTooLarge = DbtPayloadStreamHelper.FormatTooLargeMessage("Manifest size", maxManifestBytes);
+        if (!DbtPayloadStreamHelper.TryOpenPayloadStream(
+                context,
+                requestContext,
+                maxManifestBytes,
+                manifestTooLarge,
+                out var preparedPayload,
+                out var openError))
+        {
+            return openError!;
+        }
+
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
             requestContext.GetRequestTenant(context),
@@ -464,10 +496,29 @@ internal static class DbtEndpoints
         DbtSyncResult? syncResult = null;
         try
         {
+            await using var payload = preparedPayload!;
             var response = await requestContext.WithBodyLimitAsync(async () =>
             {
-                syncResult = await dbtService.IngestManifestStreamAsync(context.Request.Body, caller, dryRun, context.RequestAborted);
-                return syncResult.Success ? Results.Ok(syncResult) : Results.BadRequest(syncResult);
+                try
+                {
+                    syncResult = await dbtService.IngestManifestStreamAsync(payload.Stream, caller, dryRun, context.RequestAborted);
+                    if (dryRun)
+                    {
+                        syncResult = syncResult with
+                        {
+                            ManifestBytes = payload.PayloadStream.BytesRead,
+                            WireBytes = payload.RawStream.BytesRead,
+                            MaxManifestBytes = maxManifestBytes
+                        };
+                    }
+
+                    return syncResult.Success ? Results.Ok(syncResult) : Results.BadRequest(syncResult);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+                {
+                    LogFailure(context, ex, "BAD_REQUEST");
+                    return requestContext.BadRequest("BAD_REQUEST", "Invalid or corrupt gzip request body.", context);
+                }
             }, manifestTooLarge);
 
             if (syncResult?.ParsedModelsCount >= LargeSyncCompactionThreshold)
