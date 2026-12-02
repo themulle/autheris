@@ -2,6 +2,7 @@ namespace Autheris.Infrastructure.Persistence.Catalog;
 
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -113,6 +114,17 @@ internal static class CatalogMetadataBatchReader
         }
 
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await ApplyOverlayAsync(repo, conn, result, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<List<TableMetadata>> ApplyOverlayAsync(
+        GovernanceRepository repo, DbConnection conn, List<TableMetadata> result, CancellationToken ct)
+    {
+        if (result.Count == 0)
+        {
+            return result;
+        }
+
         var overlay = await DatasetCatalogStore.ReadOverlayAsync(conn, null, repo.KeyDialect, null, repo.CatalogLogger, ct).ConfigureAwait(false);
         for (var i = 0; i < result.Count; i++)
         {

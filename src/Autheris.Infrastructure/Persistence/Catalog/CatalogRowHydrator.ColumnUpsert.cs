@@ -53,6 +53,27 @@ internal static partial class CatalogRowHydrator
         return await ReadGlobalClassificationsAsync(cmd, ct).ConfigureAwait(false);
     }
 
+    internal static async Task<Dictionary<Guid, Dictionary<string, IReadOnlyList<ColumnClassification>>>> ReadClassificationsByTableIdsAsync(
+        DbConnection conn, IReadOnlyList<Guid> tableIds, CancellationToken ct)
+    {
+        if (tableIds.Count == 0)
+        {
+            return new Dictionary<Guid, Dictionary<string, IReadOnlyList<ColumnClassification>>>();
+        }
+
+        var idStrings = new string[tableIds.Count];
+        for (var i = 0; i < tableIds.Count; i++)
+        {
+            idStrings[i] = tableIds[i].ToString();
+        }
+
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = SelectGlobalClassificationsByTableIdsPrefix
+            + ConsentSqlCore.BindIdInClause(cmd, "ctid", idStrings)
+            + ") ORDER BY c.table_id, c.column_name, cc.code";
+        return await ReadGlobalClassificationsAsync(cmd, ct).ConfigureAwait(false);
+    }
+
     internal static Dictionary<string, IReadOnlyList<ColumnClassification>> ClassificationsOf(
         Dictionary<Guid, Dictionary<string, IReadOnlyList<ColumnClassification>>> byTable, Guid tableId) =>
         byTable.TryGetValue(tableId, out var own) ? own : new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase);

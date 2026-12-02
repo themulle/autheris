@@ -152,25 +152,64 @@ public sealed partial class CatalogGraphQlTypeModule
                 }
             }
 
+            var backstopDue = _lastFullCheckTimestamp == NoTimestamp || ElapsedAtLeast(_lastFullCheckTimestamp, FullCheckBackstopInterval);
             var candidateSeen = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             CatalogSchemaModel candidateModel;
             string current;
             try
             {
-                candidateModel = await CatalogSchemaModel.BuildAsync(
-                    _metadataRepo,
-                    _relationRepo,
-                    _logger,
-                    dialectRegistry: null,
-                    crossSourceEnabled: _crossSourceEnabled,
-                    tableFilter: GetTableFilter(candidateSeen),
-                    fingerprintCache: _tableFingerprintCache,
-                    epochService: _epochService,
-                    timeProvider: _timeProvider,
-                    phase: "check",
-                    ct: ct).ConfigureAwait(false);
+                Autheris.Application.Catalog.CatalogSnapshot? snapshot = null;
+                if (!forceFull && !backstopDue && _snapshotProvider is not null)
+                {
+                    try
+                    {
+                        snapshot = await _snapshotProvider.GetSnapshotAsync(ct).ConfigureAwait(false);
+                        if (currentVer.HasValue &&
+                            (snapshot.Version.StructureVersion < currentVer.Value.StructureVersion ||
+                             snapshot.Version.ContentVersion < currentVer.Value.ContentVersion))
+                        {
+                            snapshot = null;
+                        }
+                    }
+                    catch (Autheris.Domain.Exceptions.CatalogSnapshotNotReadyException)
+                    {
+                        snapshot = null;
+                    }
+                }
+
+                if (snapshot is not null)
+                {
+                    currentVer ??= snapshot.Version;
+                    candidateModel = await CatalogSchemaModel.BuildFromSnapshotAsync(
+                        snapshot,
+                        _logger,
+                        dialectRegistry: null,
+                        crossSourceEnabled: _crossSourceEnabled,
+                        tableFilter: GetTableFilter(candidateSeen),
+                        fingerprintCache: _tableFingerprintCache,
+                        epochService: _epochService,
+                        timeProvider: _timeProvider,
+                        phase: "check",
+                        ct: ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    candidateModel = await CatalogSchemaModel.BuildAsync(
+                        _metadataRepo,
+                        _relationRepo,
+                        _logger,
+                        dialectRegistry: null,
+                        crossSourceEnabled: _crossSourceEnabled,
+                        tableFilter: GetTableFilter(candidateSeen),
+                        fingerprintCache: _tableFingerprintCache,
+                        epochService: _epochService,
+                        timeProvider: _timeProvider,
+                        phase: "check",
+                        ct: ct).ConfigureAwait(false);
+                    _lastFullCheckTimestamp = _timeProvider.GetTimestamp();
+                }
+
                 current = candidateModel.Fingerprint();
-                _lastFullCheckTimestamp = _timeProvider.GetTimestamp();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -438,12 +438,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             return tableHits.Concat(procSummaries).ToList();
         }
 
-        var matches = permitted
-            .Where(d => string.IsNullOrWhiteSpace(domain) || string.Equals(d.Identifier.Domain, domain, StringComparison.OrdinalIgnoreCase))
-            .Where(d => d.Identifier.TableName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                        d.Identifier.Domain.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                        (d.Table.Description != null && d.Table.Description.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
-                        Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MatchesSourceText(d.Table.SourceDescription, d.Table.SourceMeta, q))
+        var matches = FilterFallbackDirectPreferred(permitted, domain, q)
             .Select(t => ToSummary(t, context.Language))
             .Concat(procSummaries)
             .ToList();
@@ -522,13 +517,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             return (await WithJoinRelationsAsync(await WithGraphQlFieldsAsync(tableHits, permittedById, ct).ConfigureAwait(false), callerTables, query, context, ct).ConfigureAwait(false)).Concat(procHits).Take(query.Limit).ToList();
         }
 
-        var fallbackHits = permitted
-            .Where(d => string.IsNullOrWhiteSpace(query.DomainFilter) || string.Equals(d.Identifier.Domain, query.DomainFilter, StringComparison.OrdinalIgnoreCase))
-            .Where(d => string.IsNullOrWhiteSpace(q) ||
-                        d.Identifier.TableName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                        d.Identifier.Domain.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                        (d.Table.Description != null && d.Table.Description.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
-                        Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MatchesSourceText(d.Table.SourceDescription, d.Table.SourceMeta, q))
+        var fallbackHits = FilterFallbackDirectPreferred(permitted, query.DomainFilter, q)
             .Select(d => new CatalogSearchHit(
                 TableIdentifier: d.Identifier,
                 DisplayName: $"{d.Identifier.Domain}.{d.Identifier.TableName}",

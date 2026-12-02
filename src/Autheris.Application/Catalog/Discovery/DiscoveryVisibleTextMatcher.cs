@@ -58,9 +58,45 @@ internal static class DiscoveryVisibleTextMatcher
     public static bool MatchesVisibleSearch(TableMetadata table, DiscoveryObject projected, string query) =>
         !IsRestricted(table, projected) || ContainsQuery(table, projected, query) || MatchesAnyTerm(table, projected, query);
 
+    /// <summary>Direct-only variant of <see cref="MatchesVisibleSearch"/> (excludes source_description / source_meta).</summary>
+    public static bool MatchesDirectVisibleSearch(TableMetadata table, DiscoveryObject projected, string query) =>
+        !IsRestricted(table, projected) || ContainsDirectQuery(table, projected, query) || MatchesAnyDirectTerm(table, projected, query);
+
+    /// <summary>True when <paramref name="query"/> matches an always-visible table-level field (never hidden by column restrictions).</summary>
+    public static bool MatchesAlwaysVisibleTableLevel(TableMetadata table, string query, bool includeSourceText)
+    {
+        if (ContainsFieldMatch(TableLevelDirectFields(table), query))
+        {
+            return true;
+        }
+
+        var terms = SmartSchemaTokenizer.Tokenize(query, expandAbbreviations: false);
+        if (terms.Length > 0 && CountMatchingFieldTerms(terms, TableLevelDirectFields(table)) > 0)
+        {
+            return true;
+        }
+
+        if (!includeSourceText)
+        {
+            return false;
+        }
+
+        if (ContainsFieldMatch(DiscoveryTextSanitizer.EnumerateSearchableSourceText(table.Table.SourceDescription, table.Table.SourceMeta), query))
+        {
+            return true;
+        }
+
+        return terms.Length > 0 &&
+               CountMatchingFieldTerms(terms, DiscoveryTextSanitizer.EnumerateSearchableSourceText(table.Table.SourceDescription, table.Table.SourceMeta)) > 0;
+    }
+
     /// <summary>Term-based match over non-hidden table and column text, using the same tokenizer as the catalog search index.</summary>
     public static bool MatchesNonHiddenTextTerms(TableMetadata table, string query) =>
-        NonHiddenTermMatchCount(table, query) > 0 || ContainsNonHiddenText(table, query);
+        ContainsNonHiddenText(table, query) || NonHiddenTermMatchCount(table, query) > 0;
+
+    /// <summary>Direct-only term/substring match over non-hidden table and column text (excluding source_description / source_meta).</summary>
+    public static bool MatchesDirectNonHiddenTextTerms(TableMetadata table, string query) =>
+        ContainsFieldMatch(DirectNonHiddenFields(table), query) || DirectNonHiddenTermMatchCount(table, query) > 0;
 
     /// <summary>The number of query terms that match non-hidden table/column text.</summary>
     public static int NonHiddenTermMatchCount(TableMetadata table, string query)
@@ -71,18 +107,30 @@ internal static class DiscoveryVisibleTextMatcher
             return ContainsNonHiddenText(table, query) ? 1 : 0;
         }
 
-        var text = new StringBuilder();
-        foreach (var field in NonHiddenFields(table))
-        {
-            text.Append(field).Append(' ');
-        }
-
-        return CountMatchingTerms(terms, SmartSchemaTokenizer.Tokenize(text.ToString(), expandAbbreviations: true));
+        return CountMatchingFieldTerms(terms, NonHiddenFields(table));
     }
 
-    private static bool ContainsNonHiddenText(TableMetadata table, string query)
+    /// <summary>The number of query terms that match direct non-hidden table/column text (excluding source_description / source_meta).</summary>
+    public static int DirectNonHiddenTermMatchCount(TableMetadata table, string query)
     {
-        foreach (var field in NonHiddenFields(table))
+        var terms = SmartSchemaTokenizer.Tokenize(query, expandAbbreviations: false);
+        if (terms.Length == 0)
+        {
+            return ContainsFieldMatch(DirectNonHiddenFields(table), query) ? 1 : 0;
+        }
+
+        return CountMatchingFieldTerms(terms, DirectNonHiddenFields(table));
+    }
+
+    private static bool ContainsNonHiddenText(TableMetadata table, string query) =>
+        ContainsFieldMatch(NonHiddenFields(table), query);
+
+    private static bool ContainsDirectQuery(TableMetadata table, DiscoveryObject projected, string query) =>
+        ContainsFieldMatch(VisibleFields(table, projected, includeSourceText: false), query);
+
+    private static bool ContainsFieldMatch(IEnumerable<string> fields, string query)
+    {
+        foreach (var field in fields)
         {
             if (field.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
@@ -93,23 +141,39 @@ internal static class DiscoveryVisibleTextMatcher
         return false;
     }
 
-    private static IEnumerable<string> NonHiddenFields(TableMetadata table)
+    private static int CountMatchingFieldTerms(string[] terms, IEnumerable<string> fields)
+    {
+        var text = new StringBuilder();
+        foreach (var field in fields)
+        {
+            text.Append(field).Append(' ');
+        }
+
+        return text.Length == 0
+            ? 0
+            : CountMatchingTerms(terms, SmartSchemaTokenizer.Tokenize(text.ToString(), expandAbbreviations: true));
+    }
+
+    private static IEnumerable<string> TableLevelDirectFields(TableMetadata table)
     {
         if (!string.IsNullOrWhiteSpace(table.Identifier.TableName)) yield return table.Identifier.TableName;
         if (!string.IsNullOrWhiteSpace(table.Identifier.Domain)) yield return table.Identifier.Domain;
         if (!string.IsNullOrWhiteSpace(table.Identifier.Schema)) yield return table.Identifier.Schema;
         if (!string.IsNullOrWhiteSpace(table.Table.Description)) yield return table.Table.Description;
-        foreach (var sourceText in DiscoveryTextSanitizer.EnumerateSearchableSourceText(
-            table.Table.SourceDescription, table.Table.SourceMeta))
-        {
-            yield return sourceText;
-        }
         if (table.Table.Texts.Entries.Count > 0)
         {
             foreach (var entry in table.Table.Texts.Entries.Values)
             {
                 if (!string.IsNullOrWhiteSpace(entry.Description)) yield return entry.Description;
             }
+        }
+    }
+
+    private static IEnumerable<string> DirectNonHiddenFields(TableMetadata table)
+    {
+        foreach (var field in TableLevelDirectFields(table))
+        {
+            yield return field;
         }
 
         foreach (var col in table.Columns)
@@ -124,6 +188,20 @@ internal static class DiscoveryVisibleTextMatcher
                     if (!string.IsNullOrWhiteSpace(entry.Description)) yield return entry.Description;
                 }
             }
+        }
+    }
+
+    private static IEnumerable<string> NonHiddenFields(TableMetadata table)
+    {
+        foreach (var field in DirectNonHiddenFields(table))
+        {
+            yield return field;
+        }
+
+        foreach (var sourceText in DiscoveryTextSanitizer.EnumerateSearchableSourceText(
+            table.Table.SourceDescription, table.Table.SourceMeta))
+        {
+            yield return sourceText;
         }
     }
 
@@ -150,37 +228,24 @@ internal static class DiscoveryVisibleTextMatcher
     public static bool MatchesAnyTerm(TableMetadata table, DiscoveryObject projected, string query) =>
         VisibleTermMatchCount(table, projected, query) > 0;
 
+    /// <summary>At least one query term matches a token of the direct caller-visible text (excluding source_description / source_meta).</summary>
+    public static bool MatchesAnyDirectTerm(TableMetadata table, DiscoveryObject projected, string query) =>
+        DirectVisibleTermMatchCount(table, projected, query) > 0;
+
     /// <summary>The number of query terms that match the caller-visible text; a score that never depends on hidden text.</summary>
-    public static int VisibleTermMatchCount(TableMetadata table, DiscoveryObject projected, string query)
+    public static int VisibleTermMatchCount(TableMetadata table, DiscoveryObject projected, string query) =>
+        VisibleTermMatchCountCore(table, projected, query, includeSourceText: true);
+
+    /// <summary>The number of query terms that match direct caller-visible text (excluding source_description / source_meta).</summary>
+    public static int DirectVisibleTermMatchCount(TableMetadata table, DiscoveryObject projected, string query) =>
+        VisibleTermMatchCountCore(table, projected, query, includeSourceText: false);
+
+    private static int VisibleTermMatchCountCore(TableMetadata table, DiscoveryObject projected, string query, bool includeSourceText)
     {
         var terms = SmartSchemaTokenizer.Tokenize(query, expandAbbreviations: false);
-        if (terms.Length == 0)
-        {
-            return 0;
-        }
-
-        var text = new StringBuilder();
-        foreach (var field in VisibleFields(table, projected))
-        {
-            text.Append(field).Append(' ');
-        }
-
-        var tokens = SmartSchemaTokenizer.Tokenize(text.ToString(), expandAbbreviations: true);
-        var count = 0;
-        foreach (var term in terms)
-        {
-            foreach (var token in tokens)
-            {
-                if (token.Contains(term, StringComparison.Ordinal) ||
-                    (token.Length >= MinContainedTokenLength && term.Contains(token, StringComparison.Ordinal)))
-                {
-                    count++;
-                    break;
-                }
-            }
-        }
-
-        return count;
+        return terms.Length == 0
+            ? 0
+            : CountMatchingFieldTerms(terms, VisibleFields(table, projected, includeSourceText));
     }
 
     private static HashSet<string> VisibleColumnNames(DiscoveryObject projected)
@@ -197,21 +262,24 @@ internal static class DiscoveryVisibleTextMatcher
         return names;
     }
 
-    private static IEnumerable<string> VisibleFields(TableMetadata table, DiscoveryObject projected)
+    private static IEnumerable<string> VisibleFields(TableMetadata table, DiscoveryObject projected, bool includeSourceText = true)
     {
         if (!string.IsNullOrWhiteSpace(table.Identifier.Domain)) yield return table.Identifier.Domain;
         if (!string.IsNullOrWhiteSpace(table.Identifier.Schema)) yield return table.Identifier.Schema;
         if (!string.IsNullOrWhiteSpace(table.Identifier.TableName)) yield return table.Identifier.TableName;
         if (!string.IsNullOrWhiteSpace(projected.DisplayName)) yield return projected.DisplayName;
         if (!string.IsNullOrWhiteSpace(projected.Description)) yield return projected.Description;
-        if (!string.IsNullOrWhiteSpace(projected.SourceDescription)) yield return projected.SourceDescription;
-        if (projected.SourceMeta is { Count: > 0 })
+        if (includeSourceText)
         {
-            foreach (var value in projected.SourceMeta.Values)
+            if (!string.IsNullOrWhiteSpace(projected.SourceDescription)) yield return projected.SourceDescription;
+            if (projected.SourceMeta is { Count: > 0 })
             {
-                if (!string.IsNullOrWhiteSpace(value))
+                foreach (var value in projected.SourceMeta.Values)
                 {
-                    yield return value;
+                    if (!string.IsNullOrWhiteSpace(value))
+                    {
+                        yield return value;
+                    }
                 }
             }
         }

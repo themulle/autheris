@@ -308,19 +308,23 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
             var dataGrantsTruncated = false;
             foreach (var consent in consents)
             {
-                if (dataTables.Count >= _maxDataGrants)
-                {
-                    dataGrantsTruncated = true;
-                    break;
-                }
-
                 if (consent.GrantKind == PermissionGrantKind.Data
                     && consent.Effect == ConsentEffect.Allow
                     && consent.TenantId == tenant
                     && !consent.IsPatternGrant
                     && consent.IsActive(now))
                 {
-                    dataTables.Add(consent.TableIdentifier);
+                    if (!dataTables.Contains(consent.TableIdentifier))
+                    {
+                        if (dataTables.Count >= _maxDataGrants)
+                        {
+                            dataGrantsTruncated = true;
+                            break;
+                        }
+
+                        dataTables.Add(consent.TableIdentifier);
+                    }
+
                     earliest = Earlier(earliest, consent.ValidTo);
                 }
             }

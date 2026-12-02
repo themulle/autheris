@@ -219,7 +219,7 @@ internal static class CatalogDeltaQueryHelper
         var pageRows = hasMore ? fetched.GetRange(0, limit) : fetched;
 
         var items = await HydrateTablesAsync(repo, conn, pageRows, epochs: null, ct).ConfigureAwait(false);
-        items = await repo.ApplyDatasetCatalogOverlayAsync(items, ct).ConfigureAwait(false);
+        items = await CatalogMetadataBatchReader.ApplyOverlayAsync(repo, conn, items, ct).ConfigureAwait(false);
 
         var nextAfter = hasMore && items.Count > 0
             ? CatalogTableCursor.Encode(items[^1].Identifier)

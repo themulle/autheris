@@ -416,14 +416,35 @@ public sealed class Bm25SearchIndex
     private static (CorpusStats Full, CorpusStats TableLevel, double[] AvgFieldLength) BuildVisibleStats(
         List<IndexedDocument> visible,
         string[] queryTerms,
-        Func<TableIdentifier, bool>? isColumnRestricted)
+        Func<TableIdentifier, bool>? isColumnRestricted,
+        string[] corpusVocabulary)
     {
         var terms = queryTerms.Length > MaxQueryTerms ? queryTerms[..MaxQueryTerms] : queryTerms;
-        var df = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var vocabAll = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var vocabTableLevel = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var relevantTokens = new List<string>();
+        foreach (var token in corpusVocabulary)
+        {
+            if (IsRelevantToken(token, terms))
+            {
+                relevantTokens.Add(token);
+            }
+        }
+
         var totals = new long[CatalogSearchFieldWeights.FieldCount];
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (relevantTokens.Count == 0)
+        {
+            return (
+                new CorpusStats(visible.Count, static _ => 0, []),
+                new CorpusStats(visible.Count, static _ => 0, []),
+                new double[CatalogSearchFieldWeights.FieldCount]);
+        }
+
+        var relevantSet = relevantTokens.Count > 16
+            ? new HashSet<string>(relevantTokens, StringComparer.OrdinalIgnoreCase)
+            : null;
+        var df = new Dictionary<string, int>(relevantTokens.Count, StringComparer.OrdinalIgnoreCase);
+        var vocabAll = new HashSet<string>(relevantTokens.Count, StringComparer.OrdinalIgnoreCase);
+        var vocabTableLevel = new HashSet<string>(relevantTokens.Count, StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(relevantTokens.Count, StringComparer.OrdinalIgnoreCase);
 
         foreach (var doc in visible)
         {
@@ -437,12 +458,25 @@ public sealed class Bm25SearchIndex
                 var tf = doc.FieldTermFrequencies[f];
                 if (tf is null) continue;
 
-                foreach (var token in tf.Keys)
+                if (relevantSet is null || relevantTokens.Count < tf.Count)
                 {
-                    if (!IsRelevantToken(token, terms)) continue;
-                    if (seen.Add(token)) df[token] = df.GetValueOrDefault(token) + 1;
-                    vocabAll.Add(token);
-                    if (f < FirstColumnField) vocabTableLevel.Add(token);
+                    foreach (var token in relevantTokens)
+                    {
+                        if (!tf.ContainsKey(token)) continue;
+                        if (seen.Add(token)) df[token] = df.GetValueOrDefault(token) + 1;
+                        vocabAll.Add(token);
+                        if (f < FirstColumnField) vocabTableLevel.Add(token);
+                    }
+                }
+                else
+                {
+                    foreach (var token in tf.Keys)
+                    {
+                        if (!relevantSet.Contains(token)) continue;
+                        if (seen.Add(token)) df[token] = df.GetValueOrDefault(token) + 1;
+                        vocabAll.Add(token);
+                        if (f < FirstColumnField) vocabTableLevel.Add(token);
+                    }
                 }
             }
         }
@@ -561,7 +595,7 @@ public sealed class Bm25SearchIndex
         }
         else
         {
-            (fullStats, tableLevelStats, avgFieldLength) = BuildVisibleStats(visible, queryTerms, isColumnRestricted);
+            (fullStats, tableLevelStats, avgFieldLength) = BuildVisibleStats(visible, queryTerms, isColumnRestricted, GetVocabulary());
         }
 
         if (!Array.Exists(avgFieldLength, static a => a > 0.0)) return [];
