@@ -45,6 +45,14 @@ public sealed record MetricQueryResult(
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<string, AggregateValueKind> DimensionValueKinds { get; init; } = new Dictionary<string, AggregateValueKind>();
 
+    /// <summary>Execution backend that answered this semantic query (<c>sql_engine</c>, <c>databricks_metric_view</c>, <c>delegated_bi_model</c>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Backend { get; init; }
+
+    /// <summary>Row-rule enforcement mode (<c>autheris_gateway</c>, <c>hybrid</c>, <c>backend_native</c>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Enforcement { get; init; }
+
     public bool Suppressed => Metadata.Suppressed;
     public int SuppressedGroupsCount => Metadata.SuppressedGroupsCount;
     public long SuppressedRowsCount => Metadata.SuppressedRowsCount;

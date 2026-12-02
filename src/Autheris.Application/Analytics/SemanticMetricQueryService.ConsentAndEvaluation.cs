@@ -20,12 +20,22 @@ using Autheris.Domain.Security;
 
 public sealed partial class SemanticMetricQueryService
 {
-    private async Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionAsync(
+    private Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionAsync(
         ClaimsPrincipal principal,
         Sid userSid,
         TenantId tenantId,
         TableMetadata tableMetadata,
         IReadOnlyList<DbtMetric> metrics,
+        CancellationToken ct) =>
+        ResolveMetricAndTableDecisionCoreAsync(principal, userSid, tenantId, tableMetadata, metrics, semanticModelName: null, ct);
+
+    private async Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionCoreAsync(
+        ClaimsPrincipal principal,
+        Sid userSid,
+        TenantId tenantId,
+        TableMetadata tableMetadata,
+        IReadOnlyList<DbtMetric> metrics,
+        string? semanticModelName,
         CancellationToken ct)
     {
         var table = tableMetadata.Identifier;
@@ -46,14 +56,14 @@ public sealed partial class SemanticMetricQueryService
             return (tableDecision, false);
         }
 
-        // MISC-06: a metric consent can only cure a missing table consent. Any other denial (DENY consent, contract,
+        // A metric or semantic-object consent can only cure a missing table consent. Any other denial (DENY consent, contract,
         // virtual filter, plugin, profile source) is final; the kind is typed, never matched on reason text.
         if (tableDecision is not { DenialKind: TableAccessDenialKind.ConsentMissing })
         {
             return (tableDecision, false);
         }
 
-        // 2. Check metric-scoped consents (e.g. "metric:<metricName>") for every requested metric
+        // 2. Check metric-scoped consents ("metric:<metricName>") or semantic-object consents ("semantic.<tenant>.<model>")
         if (_consentRepository != null)
         {
             var now = DateTimeOffset.UtcNow;
@@ -62,6 +72,38 @@ public sealed partial class SemanticMetricQueryService
                 .ToList();
 
             var matchedMetricConsents = new List<Consent>();
+
+            // Check semantic-object-level consents if a model name is known.
+            var semanticObjectConsents = new List<Consent>();
+            if (!string.IsNullOrWhiteSpace(semanticModelName))
+            {
+                foreach (var c in allSubjectConsents)
+                {
+                    if (MatchesSemanticObjectIdentifier(c.TableIdentifier, tenantId, semanticModelName))
+                    {
+                        semanticObjectConsents.Add(c);
+                    }
+                }
+
+                foreach (var candidateId in CandidateSemanticObjectIdentifiers(tenantId, semanticModelName))
+                {
+                    var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, tenantId, ct).ConfigureAwait(false);
+                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now)))
+                    {
+                        if (semanticObjectConsents.All(existing => existing.Id != c.Id))
+                        {
+                            semanticObjectConsents.Add(c);
+                        }
+                    }
+                }
+
+                if (semanticObjectConsents.Any(c => c.Effect == ConsentEffect.Deny))
+                {
+                    return (TableAccessDecision.Denied(table, $"Explicit Deny consent for semantic object '{semanticModelName}'."), false);
+                }
+            }
+
+            bool hasSemanticObjectAllow = semanticObjectConsents.Any(c => c.Effect == ConsentEffect.Allow);
             bool allMetricsPermitted = true;
 
             foreach (var metric in metrics)
@@ -93,13 +135,24 @@ public sealed partial class SemanticMetricQueryService
                     return (TableAccessDecision.Denied(table, $"Explicit Deny consent for metric '{metric.Name}'."), false);
                 }
 
-                if (!metricConsents.Any(c => c.Effect == ConsentEffect.Allow))
+                if (!metricConsents.Any(c => c.Effect == ConsentEffect.Allow) && !hasSemanticObjectAllow)
                 {
                     allMetricsPermitted = false;
                     break;
                 }
 
                 matchedMetricConsents.AddRange(metricConsents);
+            }
+
+            if (hasSemanticObjectAllow)
+            {
+                foreach (var sc in semanticObjectConsents)
+                {
+                    if (matchedMetricConsents.All(existing => existing.Id != sc.Id))
+                    {
+                        matchedMetricConsents.Add(sc);
+                    }
+                }
             }
 
             if (allMetricsPermitted && matchedMetricConsents.Count > 0)
@@ -159,6 +212,37 @@ public sealed partial class SemanticMetricQueryService
         yield return new TableIdentifier("metric", "default", metricName);
         yield return new TableIdentifier("default", "metric", metricName);
         yield return new TableIdentifier("default", "default", $"metric:{metricName}");
+    }
+
+    private static bool MatchesSemanticObjectIdentifier(TableIdentifier id, TenantId tenantId, string modelName)
+    {
+        if (!string.Equals(id.Domain, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.Equals(id.TableName, modelName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (tenantId.Value is not null &&
+            string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(tenantId), StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return string.Equals(id.Schema, "default", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static IEnumerable<TableIdentifier> CandidateSemanticObjectIdentifiers(TenantId tenantId, string modelName)
+    {
+        if (tenantId.Value is not null)
+        {
+            yield return Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IdentifierFor(tenantId, modelName);
+        }
+
+        yield return new TableIdentifier(Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "default", modelName);
     }
 
     private static AggregateFunction ParseAggregateFunction(string? agg) =>
@@ -343,98 +427,6 @@ public sealed partial class SemanticMetricQueryService
             }
         }
         return depth != 0;
-    }
-
-    private static AggregationGroupRow EnrichGroupWithMetricValues(
-        AggregationGroupRow group,
-        IEnumerable<DbtMetric> metrics,
-        IReadOnlyDictionary<string, DbtMeasure> measures)
-    {
-        var enrichedAggs = new Dictionary<string, object?>(group.Aggregates, StringComparer.OrdinalIgnoreCase);
-        foreach (var metric in metrics)
-        {
-            if (enrichedAggs.ContainsKey(metric.Name))
-            {
-                continue;
-            }
-
-            if (IsSimpleOrCumulative(metric.Type) && metric.Measures.Count >= 1)
-            {
-                var mName = metric.Measures[0];
-                if (enrichedAggs.TryGetValue(mName, out var val))
-                {
-                    enrichedAggs[metric.Name] = val;
-                }
-            }
-            else if (string.Equals(metric.Type, "ratio", StringComparison.OrdinalIgnoreCase))
-            {
-                enrichedAggs[metric.Name] = EvaluateRatioMetric(metric, enrichedAggs);
-            }
-            else if (string.Equals(metric.Type, "derived", StringComparison.OrdinalIgnoreCase))
-            {
-                enrichedAggs[metric.Name] = EvaluateDerivedMetric(metric, enrichedAggs, measures.Keys);
-            }
-        }
-
-        return group with { Aggregates = enrichedAggs };
-    }
-
-    private static object? EvaluateRatioMetric(DbtMetric metric, IReadOnlyDictionary<string, object?> aggValues)
-    {
-        if (metric.Measures.Count >= 2 &&
-            aggValues.TryGetValue(metric.Measures[0], out var numObj) &&
-            aggValues.TryGetValue(metric.Measures[1], out var denObj) &&
-            numObj is not null && denObj is not null)
-        {
-            decimal num = DecimalConversions.ToDecimal(numObj);
-            decimal den = DecimalConversions.ToDecimal(denObj);
-            return den == 0m ? null : Math.Round(num / den, 6);
-        }
-
-        return null;
-    }
-
-    private static object? EvaluateDerivedMetric(
-        DbtMetric metric,
-        IReadOnlyDictionary<string, object?> aggValues,
-        IEnumerable<string> measureNames)
-    {
-        if (string.IsNullOrWhiteSpace(metric.TypeParams))
-        {
-            if (metric.Measures.Count >= 2 &&
-                aggValues.TryGetValue(metric.Measures[0], out var first) &&
-                aggValues.TryGetValue(metric.Measures[1], out var second) &&
-                first is not null && second is not null)
-            {
-                return DecimalConversions.ToDecimal(first) - DecimalConversions.ToDecimal(second);
-            }
-            return null;
-        }
-
-        var expr = metric.TypeParams;
-        foreach (var mName in measureNames.OrderByDescending(s => s.Length))
-        {
-            if (aggValues.TryGetValue(mName, out var val) && val is not null)
-            {
-                var decStr = DecimalConversions.ToDecimal(val).ToString(CultureInfo.InvariantCulture);
-                expr = System.Text.RegularExpressions.Regex.Replace(
-                    expr,
-                    $@"\b{System.Text.RegularExpressions.Regex.Escape(mName)}\b",
-                    decStr,
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            }
-        }
-
-        try
-        {
-            using var table = new System.Data.DataTable();
-            var computed = table.Compute(expr, null);
-            return computed is null or DBNull ? null : DecimalConversions.ToDecimal(computed);
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     private static bool IsSimpleOrCumulative(string? type) =>

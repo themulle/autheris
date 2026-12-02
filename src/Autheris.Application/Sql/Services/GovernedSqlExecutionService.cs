@@ -50,6 +50,7 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
     private readonly GovernedSqlRewriter _rewriter;
     private readonly GovernedSqlExecutor _executor;
     private readonly Lazy<IFederatedQueryExecutionService>? _federatedExecution;
+    private readonly Lazy<Autheris.Application.Analytics.Semantic.ISemanticWebSqlExecutionService>? _semanticWebSql;
 
     public IReadOnlyList<SqlRewriteStageOrder> StageOrder => _rewriter.StageOrder;
 
@@ -60,12 +61,14 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         GovernedSqlRewriteDependencies rewrite,
         GovernedSqlExecutionDependencies execution,
         Lazy<IFederatedQueryExecutionService>? federatedExecution = null,
-        ILogger<GovernedSqlExecutionService>? logger = null)
+        ILogger<GovernedSqlExecutionService>? logger = null,
+        Lazy<Autheris.Application.Analytics.Semantic.ISemanticWebSqlExecutionService>? semanticWebSql = null)
     {
         ArgumentNullException.ThrowIfNull(executionGuard);
         ArgumentNullException.ThrowIfNull(rewrite);
         ArgumentNullException.ThrowIfNull(execution);
         _federatedExecution = federatedExecution;
+        _semanticWebSql = semanticWebSql;
 
         _rewriter = new GovernedSqlRewriter(
             options,
@@ -120,6 +123,13 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         TenantId tenantId,
         CancellationToken ct = default)
     {
+        if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
+            _semanticWebSql?.Value is { } semantic)
+        {
+            await semantic.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            return;
+        }
+
         try
         {
             await _rewriter.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
@@ -138,6 +148,13 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         string? dataSourceName,
         CancellationToken ct = default)
     {
+        if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
+            _semanticWebSql?.Value is { } semantic)
+        {
+            await semantic.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            return;
+        }
+
         try
         {
             await _rewriter.ValidateAsync(rawSql, user, tenantId, dataSourceName, SqlTransports.WebSql, ct).ConfigureAwait(false);
@@ -159,6 +176,13 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
+        if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(request.Sql) &&
+            _semanticWebSql?.Value is { } semantic)
+        {
+            await semantic.ExecuteGovernedQueryAsync(request, user, tenantId, rowWriter, ct).ConfigureAwait(false);
+            return;
+        }
+
         try
         {
             await _executor.ExecuteGovernedQueryAsync(request, user, tenantId, rowWriter, ct).ConfigureAwait(false);
@@ -184,6 +208,12 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         TenantId tenantId,
         CancellationToken ct = default)
     {
+        if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(request.Sql) &&
+            _semanticWebSql?.Value is { } semantic)
+        {
+            return await semantic.ExecuteQueryBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+        }
+
         try
         {
             return await _executor.ExecuteQueryBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);

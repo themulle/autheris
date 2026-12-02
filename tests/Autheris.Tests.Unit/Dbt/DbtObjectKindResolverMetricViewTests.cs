@@ -98,4 +98,35 @@ public sealed class DbtObjectKindResolverMetricViewTests
         reason.ShouldNotBeNullOrWhiteSpace();
         warnings.ShouldNotBeEmpty();
     }
+
+    [Fact]
+    public void Model_MaterializedMetricView_IsCatalogedAsMetricViewWithRolesAndCountMeasure()
+    {
+        var warnings = new List<string>();
+        var cols = new Dictionary<string, DbtColumnDefinition>
+        {
+            ["region"] = new("region", "string", null, [], new Dictionary<string, string> { ["autheris.column_role"] = "dimension" }),
+            ["revenue"] = new("revenue", "decimal(18,2)", null, [], new Dictionary<string, string> { ["autheris.column_role"] = "measure" }),
+            ["order_cnt"] = new("order_cnt", "bigint", null, [], new Dictionary<string, string> { ["autheris.column_role"] = "measure" })
+        };
+        var model = MakeSource(
+            "metric_view",
+            new Dictionary<string, string> { ["autheris.count_measure"] = "order_cnt" },
+            cols);
+
+        DbtCatalogTableFactory.TryBuild(model, DatabricksOptions(), out var metadata, out var reason, applyObjectKind: true, warnings: warnings).ShouldBeTrue();
+        reason.ShouldBeNull();
+        metadata!.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.MetricView);
+        metadata.Table.MetricViewCountMeasure.ShouldBe("order_cnt");
+        metadata.Columns.Single(c => c.ColumnName == "region").Role.ShouldBe(MetricViewColumnRole.Dimension);
+        metadata.Columns.Single(c => c.ColumnName == "revenue").Role.ShouldBe(MetricViewColumnRole.Measure);
+        warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Model_MaterializedMetricView_ResolveReturnsMetricView()
+    {
+        var model = MakeSource("metric_view", new Dictionary<string, string>(), new Dictionary<string, DbtColumnDefinition>());
+        DbtObjectKindResolver.Resolve(model, warnings: null).ShouldBe(DiscoveryObjectKind.MetricView);
+    }
 }

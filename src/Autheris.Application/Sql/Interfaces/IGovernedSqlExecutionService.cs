@@ -161,6 +161,9 @@ public sealed record GovernedSqlQueryRequest(
 
     /// <summary>WebSQL result cache participation. <c>null</c> means the request does not use the cache (every caller except WebSQL).</summary>
     public Autheris.Application.Sql.ResultCache.WebSqlResultCacheRequest? ResultCache { get; init; }
+
+    /// <summary>Optional callback invoked when a WebSQL request executes against the semantic layer, carrying certification and backend metadata.</summary>
+    public Action<Autheris.Application.Analytics.Semantic.SemanticExecutionMetadata>? OnSemanticMetadata { get; init; }
 }
 
 public sealed record GovernedSqlResult(

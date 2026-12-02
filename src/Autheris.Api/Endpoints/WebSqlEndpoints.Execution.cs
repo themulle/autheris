@@ -485,6 +485,9 @@ public static partial class WebSqlEndpoints
             };
         }
 
+        Autheris.Application.Analytics.Semantic.SemanticExecutionMetadata? semanticMetadata = null;
+        governedRequest = governedRequest with { OnSemanticMetadata = m => semanticMetadata = m };
+
         // SEC M-10: The JSON writer is created lazily when the first result arrives. Policy/parse errors raised while the
         // statement is governed therefore never start the response, so the 4xx/5xx status and the curated body can still be sent.
         Utf8JsonWriter? writer = null;
@@ -603,6 +606,11 @@ public static partial class WebSqlEndpoints
 
             WebSqlResultJson.WriteIndexHints(writer, indexHints);
 
+            if (semanticMetadata is { } semMeta)
+            {
+                WriteSemanticMetadata(writer, semMeta);
+            }
+
             writer.WriteEndObject();
             if (truncated && !httpContext.Response.HasStarted)
             {
@@ -666,6 +674,30 @@ public static partial class WebSqlEndpoints
         }
 
         writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static void WriteSemanticMetadata(Utf8JsonWriter writer, Autheris.Application.Analytics.Semantic.SemanticExecutionMetadata meta)
+    {
+        writer.WriteStartObject("semantic");
+        writer.WriteBoolean("certified", meta.Certified);
+        writer.WriteString("backend", meta.Backend);
+        writer.WriteString("enforcement", meta.Enforcement);
+        writer.WriteString("manifestVersion", meta.ManifestVersion);
+        writer.WriteBoolean("suppressed", meta.Suppressed);
+        writer.WriteNumber("suppressedGroupsCount", meta.SuppressedGroupsCount);
+        writer.WriteNumber("minimumGroupSize", meta.MinimumGroupSize);
+        if (meta.UncertifiedColumns.Count > 0)
+        {
+            writer.WriteStartArray("uncertifiedColumns");
+            foreach (var col in meta.UncertifiedColumns)
+            {
+                writer.WriteStringValue(col);
+            }
+
+            writer.WriteEndArray();
+        }
+
         writer.WriteEndObject();
     }
 

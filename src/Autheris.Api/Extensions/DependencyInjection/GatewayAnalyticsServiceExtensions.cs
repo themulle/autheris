@@ -1,6 +1,7 @@
 namespace Autheris.Api.Extensions.DependencyInjection;
 
 using Autheris.Application.Analytics;
+using Autheris.Application.Analytics.Semantic;
 using Autheris.Application.DataSources;
 using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.DataSources.Services;
@@ -31,7 +32,12 @@ public static class GatewayAnalyticsServiceExtensions
         services.TryAddSingleton<IGovernedTableReadPlanner, GovernedTableReadPlanner>();
         services.AddSemanticCatalog();
         services.TryAddScoped<IGovernedAggregationService, GovernedAggregationService>();
+        services.TryAddScoped<DatabricksMetricViewSemanticBackend>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<ISemanticQueryBackend, DatabricksMetricViewSemanticBackend>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<ISemanticQueryBackend, SqlEngineSemanticBackend>());
         services.TryAddScoped<ISemanticMetricQueryService, SemanticMetricQueryService>();
+        services.TryAddScoped<ISemanticWebSqlExecutionService, SemanticWebSqlExecutionService>();
+        services.TryAddScoped(sp => new System.Lazy<ISemanticWebSqlExecutionService>(() => sp.GetRequiredService<ISemanticWebSqlExecutionService>()));
         return services;
     }
 }

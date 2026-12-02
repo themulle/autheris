@@ -463,6 +463,17 @@ public sealed partial class DiscoveryService
                 mapped = linkView.ApplyTo(mapped);
             }
 
+            if (Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsVirtualTable(table) ||
+                table.Table.ObjectKind == DiscoveryObjectKind.MetricView)
+            {
+                var semanticInfo = await Autheris.Application.Catalog.Semantic.SemanticDiscoveryEnricher.BuildForTableAsync(
+                    table, caller.Tenant, _semanticCatalog, _metadataRepository, ct).ConfigureAwait(false);
+                if (semanticInfo is not null)
+                {
+                    mapped = mapped with { Semantic = semanticInfo };
+                }
+            }
+
             results[targetIdx] = mapped;
             lock (_memoLock)
             {
