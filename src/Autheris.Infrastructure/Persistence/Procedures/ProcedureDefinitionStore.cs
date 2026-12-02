@@ -68,6 +68,12 @@ public sealed class ProcedureDefinitionStore(
         "UPDATE " + SsTable + " SET state = @state, commit_sha = @commitSha, updated_at = @updatedAt " +
         "WHERE tenant_id = @tenantId AND product_schema = @productSchema AND product_name = @productName";
 
+    private const string PgDeleteSql =
+        "DELETE FROM " + PgTable + " WHERE tenant_id = @tenantId AND name = @name";
+
+    private const string SsDeleteSql =
+        "DELETE FROM " + SsTable + " WHERE tenant_id = @tenantId AND name = @name";
+
     private readonly GovernanceRepository _repo = repository ?? throw new ArgumentNullException(nameof(repository));
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
@@ -146,6 +152,17 @@ public sealed class ProcedureDefinitionStore(
         cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@productSchema", Normalize(productSchema));
         cmd.AddBound("@productName", Normalize(productName));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task DeleteAsync(TenantId tenantId, string name, CancellationToken ct = default)
+    {
+        var tenant = RequireTenant(tenantId);
+        var normalizedName = Normalize(name);
+        await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsDeleteSql : PgDeleteSql);
+        cmd.AddBound("@tenantId", tenant);
+        cmd.AddBound("@name", normalizedName);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

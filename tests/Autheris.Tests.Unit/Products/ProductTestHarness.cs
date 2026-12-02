@@ -80,6 +80,36 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
 
     public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DataProductVersion>>(_versions.GetValueOrDefault((tenant.Value, productId)) ?? []);
+
+    public Task<bool> DeleteCreatedProductAsync(TenantId tenant, Guid productId, int expectedVersion, CancellationToken ct = default)
+    {
+        var match = _products.FirstOrDefault(kv => kv.Key.Tenant == tenant.Value && kv.Value.Id == productId && kv.Value.Version == expectedVersion && kv.Value.Status != DataProductStatus.Retired);
+        if (match.Value is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        _products.Remove(match.Key);
+        _versions.Remove((tenant.Value, productId));
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default)
+    {
+        var key = (tenant.Value, previous.Schema, previous.Name);
+        if (!_products.TryGetValue(key, out var current) || current.Id != previous.Id || current.Version != expectedVersion)
+        {
+            return Task.FromResult(false);
+        }
+
+        _products[key] = previous with { Tenant = tenant };
+        if (removeVersion is { } versionToDelete && _versions.TryGetValue((tenant.Value, previous.Id), out var list))
+        {
+            list.RemoveAll(v => v.Version == versionToDelete);
+        }
+
+        return Task.FromResult(true);
+    }
 }
 
 internal sealed class RecordingAuditWriter : IAuditWriter
@@ -141,16 +171,19 @@ internal sealed class RecordingCatalogStore : IProductCatalogStore
 
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UnixEpoch;
 
-    public Task PersistAsync(DataProduct product, CancellationToken ct = default) => PersistAsync(product, null, ct);
+    public Task PersistAsync(DataProduct product, CancellationToken ct = default) => PersistAsync(product, null, null, ct);
 
-    public Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, CancellationToken ct = default)
+    public Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, CancellationToken ct = default) =>
+        PersistAsync(product, loadedAt, procedure: null, ct);
+
+    public Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, ProcedureDefinition? procedure, CancellationToken ct = default)
     {
         if (Fail)
         {
             throw new InvalidOperationException("catalog down");
         }
 
-        var projected = ProductCatalogProjector.Project(product, loadedAt, Now());
+        var projected = ProductCatalogProjector.Project(product, loadedAt, Now(), procedure);
         Objects[projected.Identifier] = projected;
         return Task.CompletedTask;
     }

@@ -173,6 +173,67 @@ internal static class DataProductStoreOperations
         return items;
     }
 
+    public static Task<bool> DeleteCreatedAsync(GovernanceRepository repo, TenantId tenant, Guid productId, int expectedVersion, CancellationToken ct)
+    {
+        var scoped = Tenant(tenant, GovernanceTable.DataProducts);
+        return RunInTxAsync(repo, async (conn, tx) =>
+        {
+            int affected;
+            await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteCreatedSql))
+            {
+                cmd.AddBound("@tenant_id", scoped.Value);
+                cmd.AddBound("@id", productId.ToString("D"));
+                cmd.AddBound("@expected_version", expectedVersion, DbType.Int32);
+                affected = await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.DeleteCreated", ct).ConfigureAwait(false);
+            }
+
+            if (affected == 0)
+            {
+                return (false, false);
+            }
+
+            await using (var vcmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteAllVersionsSql))
+            {
+                vcmd.AddBound("@tenant_id", scoped.Value);
+                vcmd.AddBound("@product_id", productId.ToString("D"));
+                await repo.ExecuteNonQueryAsync(vcmd, "Governance.Products.DeleteCreatedVersions", ct).ConfigureAwait(false);
+            }
+
+            return (true, true);
+        }, ct);
+    }
+
+    public static Task<bool> RevertReplacedAsync(GovernanceRepository repo, TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion, CancellationToken ct)
+    {
+        var scoped = Tenant(tenant, GovernanceTable.DataProducts);
+        return RunInTxAsync(repo, async (conn, tx) =>
+        {
+            int affected;
+            await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.UpdateSql))
+            {
+                DataProductStoreSql.BindProduct(cmd, previous with { Tenant = scoped });
+                cmd.AddBound("@expected_version", expectedVersion, DbType.Int32);
+                affected = await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.RevertReplaced", ct).ConfigureAwait(false);
+            }
+
+            if (affected == 0)
+            {
+                return (false, false);
+            }
+
+            if (removeVersion is { } versionToDelete)
+            {
+                await using var vcmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteSingleVersionSql);
+                vcmd.AddBound("@tenant_id", scoped.Value);
+                vcmd.AddBound("@product_id", previous.Id.ToString("D"));
+                vcmd.AddBound("@version", versionToDelete, DbType.Int32);
+                await repo.ExecuteNonQueryAsync(vcmd, "Governance.Products.DeleteRevertedVersion", ct).ConfigureAwait(false);
+            }
+
+            return (true, true);
+        }, ct);
+    }
+
     private static async Task<T> RunInTxAsync<T>(GovernanceRepository repo, Func<DbConnection, DbTransaction, Task<(bool Commit, T Result)>> work, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);

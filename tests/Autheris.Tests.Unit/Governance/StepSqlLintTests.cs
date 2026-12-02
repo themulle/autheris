@@ -244,7 +244,8 @@ public sealed class StepSqlLintTests
                 (52, "uc_provisioning"),
                 (53, "uc_drift_revert_intents"),
                 (54, "table_source_metadata"),
-                (55, "procedure_definitions")
+                (55, "procedure_definitions"),
+                (56, "tables_object_kind_procedure")
             ]);
         }
     }

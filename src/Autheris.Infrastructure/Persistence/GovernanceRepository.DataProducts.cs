@@ -32,4 +32,8 @@ public partial class GovernanceRepository : IDataProductRepository
         => DataProductStoreOperations.ReplaceAsync(this, product ?? throw new ArgumentNullException(nameof(product)), expectedVersion, definitionRevision, ct);
     public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(TenantId tenant, Guid productId, CancellationToken ct = default)
         => DataProductStoreOperations.GetVersionsAsync(this, tenant, productId, ct);
+    public Task<bool> DeleteCreatedProductAsync(TenantId tenant, Guid productId, int expectedVersion, CancellationToken ct = default)
+        => DataProductStoreOperations.DeleteCreatedAsync(this, tenant, productId, expectedVersion, ct);
+    public Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default)
+        => DataProductStoreOperations.RevertReplacedAsync(this, tenant, previous ?? throw new ArgumentNullException(nameof(previous)), expectedVersion, removeVersion, ct);
 }

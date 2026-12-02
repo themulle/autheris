@@ -807,7 +807,7 @@ ON LOWER(t.source_name) = LOWER(s.source_name) AND LOWER(t.schema_name) = LOWER(
 WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure, source_description, source_meta_json)
     VALUES (@id, @sourceType, @domain, @schema, @tableName, @displayName, @active, @dst, @httpJson, @plugin, @desc, @longDesc, @docSource, @requiredFilterColumnsJson, @textsJson, @minGroupSize, @nonPersonal, @dbtUniqueId, @objectKind, @metricViewCountMeasure, @sourceDescription, @sourceMetaJson);";
 
-    private static async Task<int> ExecuteTableWriteRowAsync(
+    internal static async Task<int> ExecuteTableWriteRowAsync(
         DbConnection conn,
         DbTransaction tx,
         string sql,
@@ -846,6 +846,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
             DiscoveryObjectKind.Table => "table",
             DiscoveryObjectKind.View => "view",
             DiscoveryObjectKind.MetricView => "metric_view",
+            DiscoveryObjectKind.Procedure => "procedure",
             _ => throw new ArgumentOutOfRangeException(nameof(metadata), metadata.Table.ObjectKind, "Unsupported DiscoveryObjectKind for persistence.")
         });
         upsertCmd.AddBound("@metricViewCountMeasure", (object?)metadata.Table.MetricViewCountMeasure ?? DBNull.Value);

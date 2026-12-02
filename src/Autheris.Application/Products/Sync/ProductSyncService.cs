@@ -65,7 +65,8 @@ public sealed partial class ProductSyncService(
         ProductPutRequest? Put,
         IReadOnlyList<ProductSyncClassification> Classify,
         ProcedureValidationResult? ProcedureValidation = null,
-        bool IsRetiredProcedure = false);
+        bool IsRetiredProcedure = false,
+        DataProduct? Existing = null);
 
     /// <summary>Validates the commit and reports what an apply would do; nothing is written.</summary>
     public async Task<ProductSyncResult> PlanAsync(ProductSyncRequest request, CancellationToken ct = default)
@@ -79,6 +80,7 @@ public sealed partial class ProductSyncService(
     {
         var work = await BuildAsync(request, ct).ConfigureAwait(false);
         var caller = request.Caller;
+        var compensations = new List<Func<Task>>();
         try
         {
             foreach (var w in work)
@@ -86,68 +88,28 @@ public sealed partial class ProductSyncService(
                 switch (w.Item.Action)
                 {
                     case ProductSyncAction.Create or ProductSyncAction.Change when w.Put is not null:
-                        await _products.PutAsync(w.Put with { DryRun = false }, ct).ConfigureAwait(false);
-                        foreach (var c in w.Classify)
-                        {
-                            await _products.ClassifyColumnAsync(caller, w.Item.Schema, w.Item.Name, c.Column, c.Class, c.Reason, ct).ConfigureAwait(false);
-                        }
-
-                        if (w.Entry?.Procedure is { } procDef && w.Entry.RawYaml is not null && w.Entry.RawYamlHash is not null)
-                        {
-                            var now = _time.GetUtcNow();
-                            if (_procedureRepository is not null)
-                            {
-                                await _procedureRepository.UpsertAsync(new SyncedProcedureDefinition(
-                                    TenantId: caller.Tenant,
-                                    Name: w.Item.Name,
-                                    YamlContent: w.Entry.RawYaml,
-                                    YamlHash: w.Entry.RawYamlHash,
-                                    DdlHash: procDef.DdlHash,
-                                    ProductSchema: w.Item.Schema,
-                                    ProductName: w.Item.Name,
-                                    ProcedureName: procDef.ProcedureName,
-                                    DataSource: procDef.DataSource!,
-                                    Origin: SyncedProcedureOrigins.Git,
-                                    State: SyncedProcedureStates.Active,
-                                    CommitSha: request.Commit,
-                                    CreatedAt: now,
-                                    UpdatedAt: now), ct).ConfigureAwait(false);
-                            }
-
-                            if (_procedures is not null && _procedureLoader?.IsDirectoryManaged(procDef.Name) != true)
-                            {
-                                _procedures.Register(procDef);
-                                if (w.ProcedureValidation is not null)
-                                {
-                                    _procedures.TryMarkActive(procDef, w.ProcedureValidation);
-                                }
-                            }
-                        }
-
+                        await ApplyUpsertWorkAsync(caller, request.Commit, w, compensations, ct).ConfigureAwait(false);
                         break;
                     case ProductSyncAction.Retire:
-                        await _products.RetireAsync(caller, w.Item.Schema, w.Item.Name, ct).ConfigureAwait(false);
-                        if (w.IsRetiredProcedure)
-                        {
-                            if (_procedureRepository is not null)
-                            {
-                                await _procedureRepository.DeactivateByProductAsync(
-                                    caller.Tenant, w.Item.Schema, w.Item.Name, request.Commit, _time.GetUtcNow(), ct).ConfigureAwait(false);
-                            }
-
-                            if (_procedures is not null && _procedureLoader?.IsDirectoryManaged(w.Item.Name) != true)
-                            {
-                                _procedures.Unregister(w.Item.Name);
-                            }
-                        }
-
+                        await ApplyRetireWorkAsync(caller, request.Commit, w, compensations, ct).ConfigureAwait(false);
                         break;
                 }
             }
         }
         catch (ProductException ex)
         {
+            await RunCompensationsAsync(compensations).ConfigureAwait(false);
             await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "ERROR", new { phase = "apply", code = ex.Code }, ct).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            await RunCompensationsAsync(compensations).ConfigureAwait(false);
+            if (ex is not OperationCanceledException)
+            {
+                await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "ERROR", new { phase = "apply", code = ex.GetType().Name }, ct).ConfigureAwait(false);
+            }
+
             throw;
         }
 
@@ -284,7 +246,8 @@ public sealed partial class ProductSyncService(
         // The load settings and the description of an existing Git product belong to its product owner.
         var put = new ProductPutRequest(
             caller, resolvedEntry.Schema, resolvedEntry.Name, resolvedEntry.Kind, resolvedEntry.Definition, resolvedEntry.Owner,
-            existing?.Load ?? resolvedEntry.Load, resolvedEntry.Limits ?? existing?.Limits, existing?.Description ?? resolvedEntry.Description, DryRun: true);
+            existing?.Load ?? resolvedEntry.Load, resolvedEntry.Limits ?? existing?.Limits, existing?.Description ?? resolvedEntry.Description, DryRun: true,
+            Procedure: resolvedEntry.Procedure);
         DataProduct planned;
         try
         {
@@ -302,7 +265,189 @@ public sealed partial class ProductSyncService(
                         classify.Count == 0 &&
                         !procedureChanged;
         var action = existing is null ? ProductSyncAction.Create : unchanged ? ProductSyncAction.Unchanged : ProductSyncAction.Change;
-        return new Work(new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, action), resolvedEntry, put, classify, procedureValidation);
+        return new Work(new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, action), resolvedEntry, put, classify, procedureValidation, Existing: existing);
+    }
+
+    private async Task ApplyUpsertWorkAsync(
+        ProductCaller caller,
+        string commit,
+        Work w,
+        List<Func<Task>> compensations,
+        CancellationToken ct)
+    {
+        var existing = w.Existing;
+        SyncedProcedureDefinition? previousProcRow = null;
+        RegisteredProcedure? previousRegistered = null;
+        var hasProcedure = w.Entry?.Procedure is { } procDef && w.Entry.RawYaml is not null && w.Entry.RawYamlHash is not null;
+        var managesRegistry = hasProcedure && _procedures is not null && _procedureLoader?.IsDirectoryManaged(w.Entry!.Procedure!.Name) != true;
+
+        if (hasProcedure)
+        {
+            if (_procedureRepository is not null)
+            {
+                previousProcRow = await _procedureRepository.GetAsync(caller.Tenant, w.Item.Name, ct).ConfigureAwait(false);
+            }
+
+            if (managesRegistry)
+            {
+                _procedures!.TryGet(w.Entry!.Procedure!.Name, out previousRegistered);
+            }
+        }
+
+        var stored = await _products.PutAsync(w.Put! with { DryRun = false }, ct).ConfigureAwait(false);
+        var latestVersion = stored.Version;
+        var putVersion = stored.Version;
+        var definitionChanged = existing is null ||
+                                !string.Equals(existing.DefinitionHash, stored.DefinitionHash, StringComparison.Ordinal) ||
+                                existing.BaseObjects.Count != stored.BaseObjects.Count ||
+                                !existing.BaseObjects.All(stored.BaseObjects.Contains);
+
+        if (existing is null)
+        {
+            compensations.Add(() => _products.RollbackCreatedAsync(stored, latestVersion, caller.Sid, w.Entry?.Procedure));
+        }
+        else
+        {
+            compensations.Add(() => _products.RollbackReplacedAsync(existing, latestVersion, definitionChanged ? putVersion : null, caller.Sid, previousRegistered?.Definition));
+        }
+
+        foreach (var c in w.Classify)
+        {
+            var classified = await _products.ClassifyColumnAsync(caller, w.Item.Schema, w.Item.Name, c.Column, c.Class, c.Reason, ct).ConfigureAwait(false);
+            latestVersion = classified.Version;
+        }
+
+        if (hasProcedure)
+        {
+            var proc = w.Entry!.Procedure!;
+            var now = _time.GetUtcNow();
+            if (_procedureRepository is not null)
+            {
+                await _procedureRepository.UpsertAsync(new SyncedProcedureDefinition(
+                    TenantId: caller.Tenant,
+                    Name: w.Item.Name,
+                    YamlContent: w.Entry.RawYaml!,
+                    YamlHash: w.Entry.RawYamlHash!,
+                    DdlHash: proc.DdlHash,
+                    ProductSchema: w.Item.Schema,
+                    ProductName: w.Item.Name,
+                    ProcedureName: proc.ProcedureName,
+                    DataSource: proc.DataSource!,
+                    Origin: SyncedProcedureOrigins.Git,
+                    State: SyncedProcedureStates.Active,
+                    CommitSha: commit,
+                    CreatedAt: now,
+                    UpdatedAt: now), ct).ConfigureAwait(false);
+
+                compensations.Add(previousProcRow is not null
+                    ? () => _procedureRepository.UpsertAsync(previousProcRow, CancellationToken.None)
+                    : () => _procedureRepository.DeleteAsync(caller.Tenant, w.Item.Name, CancellationToken.None));
+            }
+
+            if (managesRegistry)
+            {
+                _procedures!.Register(proc);
+                if (w.ProcedureValidation is not null)
+                {
+                    _procedures.TryMarkActive(proc, w.ProcedureValidation);
+                }
+
+                compensations.Add(() =>
+                {
+                    RestoreRegisteredProcedure(_procedures!, proc.Name, previousRegistered);
+                    return Task.CompletedTask;
+                });
+            }
+        }
+    }
+
+    private async Task ApplyRetireWorkAsync(
+        ProductCaller caller,
+        string commit,
+        Work w,
+        List<Func<Task>> compensations,
+        CancellationToken ct)
+    {
+        var beforeRetire = await _repository.GetProductAsync(caller.Tenant, w.Item.Schema, w.Item.Name, ct).ConfigureAwait(false);
+        SyncedProcedureDefinition? previousProcRow = null;
+        RegisteredProcedure? previousRegistered = null;
+        var managesRegistry = w.IsRetiredProcedure && _procedures is not null && _procedureLoader?.IsDirectoryManaged(w.Item.Name) != true;
+
+        if (w.IsRetiredProcedure)
+        {
+            if (_procedureRepository is not null)
+            {
+                previousProcRow = await _procedureRepository.GetAsync(caller.Tenant, w.Item.Name, ct).ConfigureAwait(false);
+            }
+
+            if (managesRegistry)
+            {
+                _procedures!.TryGet(w.Item.Name, out previousRegistered);
+            }
+        }
+
+        var retired = await _products.RetireAsync(caller, w.Item.Schema, w.Item.Name, ct).ConfigureAwait(false);
+        if (beforeRetire is not null)
+        {
+            compensations.Add(() => _products.RollbackReplacedAsync(beforeRetire, retired.Version, removeVersion: null, caller.Sid, previousRegistered?.Definition, restoreOwnerGrant: true));
+        }
+
+        if (w.IsRetiredProcedure)
+        {
+            if (_procedureRepository is not null)
+            {
+                await _procedureRepository.DeactivateByProductAsync(
+                    caller.Tenant, w.Item.Schema, w.Item.Name, commit, _time.GetUtcNow(), ct).ConfigureAwait(false);
+                if (previousProcRow is not null)
+                {
+                    compensations.Add(() => _procedureRepository.UpsertAsync(previousProcRow, CancellationToken.None));
+                }
+            }
+
+            if (managesRegistry)
+            {
+                _procedures!.Unregister(w.Item.Name);
+                compensations.Add(() =>
+                {
+                    RestoreRegisteredProcedure(_procedures!, w.Item.Name, previousRegistered);
+                    return Task.CompletedTask;
+                });
+            }
+        }
+    }
+
+    private static async Task RunCompensationsAsync(List<Func<Task>> compensations)
+    {
+        for (var i = compensations.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                await compensations[i]().ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort compensation: continue unwinding remaining operations so the original failure is preserved.
+            }
+        }
+    }
+
+    private static void RestoreRegisteredProcedure(IProcedureRegistry registry, string name, RegisteredProcedure? previous)
+    {
+        if (previous is null)
+        {
+            registry.Unregister(name);
+            return;
+        }
+
+        registry.Register(previous.Definition);
+        if (previous.State == ProcedureState.Active && previous.Validation is not null)
+        {
+            registry.TryMarkActive(previous.Definition, previous.Validation);
+        }
+        else if (previous.State == ProcedureState.Disabled && previous.DisabledReason is not null)
+        {
+            registry.TryMarkDisabled(previous.Definition, previous.DisabledReason);
+        }
     }
 
     /// <summary>
