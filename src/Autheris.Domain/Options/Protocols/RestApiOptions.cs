@@ -197,7 +197,7 @@ public sealed class WebSqlCostOptions
 {
     public const string SectionName = "Cost";
 
-    /// <summary>Maximum estimated cost permitted for a single WebSQL statement on HTTP /api/v1/sql (transport-wide cap; ignores ClientTiers TierLimits and ScopeLimits MaxCostPerQuery. MCP SQL tools are not cost-metered).</summary>
+    /// <summary>Maximum estimated cost permitted for a single WebSQL statement on HTTP /api/v1/sql and MCP query_sql (transport-wide cap; ignores ClientTiers TierLimits and ScopeLimits MaxCostPerQuery).</summary>
     [Range(1, 1_000_000)]
     public int MaxStatementCost { get; init; } = 2000;
 

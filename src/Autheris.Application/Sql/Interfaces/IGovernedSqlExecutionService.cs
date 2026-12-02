@@ -35,12 +35,11 @@ public static class SqlTransports
 
     /// <summary>
     /// Fail-closed: the server-stamped transports priced by their own pipeline; every other value
-    /// (null, empty, unknown, WebSql, Trino, Parquet) is metered by the statement cost gate.
+    /// (null, empty, unknown, WebSql, Trino, Mcp, Parquet) is metered by the statement cost gate.
     /// </summary>
     public static bool IsCostMetered(string? transport) =>
         string.IsNullOrWhiteSpace(transport)
         || !(string.Equals(transport, Rest, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, Mcp, StringComparison.OrdinalIgnoreCase)
             || string.Equals(transport, ArrowExport, StringComparison.OrdinalIgnoreCase)
             || string.Equals(transport, SqlEndpoints, StringComparison.OrdinalIgnoreCase)
             || string.Equals(transport, AsyncJob, StringComparison.OrdinalIgnoreCase)
