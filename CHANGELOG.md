@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
+Full release: ships the `autheris-full` container image, the signed module archive (including the dbt module), and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts.
+
+### Added
+- Unified WebSQL query surface for the dbt semantic layer (`POST /api/v1/sql`): cross-model entity joins (`primary`/`unique`/`foreign`), grain-accurate `simple`, `ratio`, `derived`, and `cumulative` evaluation, multi-backend execution (`SqlEngineSemanticBackend` + Databricks `MEASURE()` pushdown via `DatabricksMetricViewSemanticBackend`), ad-hoc calculations and window post-processing marked `certified: false`, full WebSQL parity (bound parameters, optional filters, `view`, result cache, paging, aggregate-only grants, minimum group size), and dbt `materialized: metric_view` recognition (#1367, #1381).
+- Automatic, auditable owner grant records (`OD-34`, `GrantKind.Owner`) for governance domain/table owners and data product owners (views and stored procedures), granting immediate clear access to owned data including classified/masked columns while remaining revocable through standard grant governance (#1328, #1366, #1380).
+- Git-synced stored procedure declarations in the Governance DB (PostgreSQL and SQL Server migration `0055_procedure_definitions`): `POST /api/v1/products/sync/plan` and `…/apply` validate, persist, activate, and deactivate `*.proc.yaml` contracts across restarts and replicas without requiring a local procedure directory copy (#1364, #1379).
+- Procedure data products in the catalog: projected with `ObjectKind = Procedure`, declared parameters and outputs, domain visibility, access requests routed to the product owner (`OD-44`), and MCP `list_datasets` / `describe_dataset` signatures (#1365, #1378).
+- Governed stored procedures exposed via WebSQL (`CALL <procedure>(@p1, ...)`) and typed GraphQL query fields for active read-only procedures, delegating 1:1 to `IProcedureExecutionService` with full `ADR-018` enforcement (#1375, #1377).
+- Declarative HTTP/REST API Git sync (`*.api.yaml` + OpenAPI specs) through `POST /api/v1/products/sync/plan` and `…/apply` into the Governance DB (`TABLES.http_endpoint_json`), enforcing `secretRef`-only credentials, egress/OAuth2 URL policies, soft-deactivation, and WORM audit (#1374, #1376).
+- OAuth2 `client_credentials` token acquisition, bounded in-memory token cache, single-flight refresh, failure backoff, `401` retry, SSRF/egress policy (`EgressIntegrations.OAuth2TokenEndpoints`), and two-step connectivity testing for declarative HTTP/REST data sources (#1357, #1358).
+- WebSQL on SQL Server: compile `LATERAL` joins to `CROSS APPLY` / `OUTER APPLY` with `TOP (n)` (#1334, #1345).
+- WebSQL structured `view`: `caseInsensitive: true` text filters (`contains`, `startsWith`, `endsWith`) across all 5 SQL dialects and random-access `page.offset` for data grids (#1337, #1360).
+- WebSQL keyset paging: accept non-nullable unique indexes as keyset tie-breakers and leading deterministic `CASE @sort` expressions in `ORDER BY` (#1338, #1362).
+- MCP improvements: effective-tool-set-driven tool descriptions, server instructions, and query guide (#1347, #1356); agent query guide served as SEP-2640 skills extension (#1330, #1354); versioned `websql-reference.md` and `graphql-reference.md` release artifacts (#1348, #1353).
+- dbt source metadata ingestion (PostgreSQL and SQL Server migration `0054_table_source_metadata`): import and surface `source_description` and `source_meta` (#1349, #1355).
+- Consent API: pull-only observer external systems without a webhook URL (#1343, #1351).
+
+### Fixed
+- dbt sync: replaced full `JsonDocument` DOM parsing with a streaming `Utf8JsonReader` over a 64 KB pooled SOH buffer, reported HTTP `503 INSUFFICIENT_MEMORY` on OOM instead of `"Manifest parse failure."`, guarded dry-run test-map mutation, and reclaimed LOH memory after large syncs (#1359, #1361).
+- WebSQL paging: bound `TokenBoundParameters` on keyset continuation tokens and pinned exact `MaxOffset` boundary behavior (#1339, #1363).
+- Agent query guide SQL section updated for v2.2.0 value forms, error codes/members, comment rules, and `OFFSET` before `LIMIT` syntax (#1336, #1344).
+- Auth and consent hardening: consent-only scope enforcement, owner view access, app-only client scoping, and `ConsentReviewer` role support (#1340, #1341, #1342, #1346, #1350).
+
 ## [2.2.0] - 2026-11-30
 
 Full release: ships the `autheris-full` container image and the signed module archive (including the dbt module).
