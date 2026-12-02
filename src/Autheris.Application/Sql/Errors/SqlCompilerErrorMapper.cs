@@ -220,6 +220,9 @@ public static class SqlCompilerErrorMapper
         e => e is WebSqlPolicyException { Code: GovernedSqlErrorCodes.StatementNotPermitted } ? Of(403, GovernedSqlErrorCodes.StatementNotPermitted) : null,
         e => e is RequiredFilterColumnMissingException ? Of(400, GovernedSqlErrorCodes.RequiredFilterColumnMissing) : null,
         e => e is WebSqlPolicyException { Code: GovernedSqlErrorCodes.InvalidIdentifierQualification } ? Of(400, GovernedSqlErrorCodes.InvalidIdentifierQualification) : null,
+        e => e is WebSqlPolicyException { Code: Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.ViewGroupingNotSupportedCode }
+            ? new SqlErrorMapping(400, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.ViewGroupingNotSupportedCode, "view.groupBy and view.aggregates are not supported over semantic layer queries. Specify the desired grain directly in the semantic query GROUP BY.")
+            : null,
         e => e is RowPolicyExpressionRejectedException rpe
             ? new SqlErrorMapping(422, GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed), Hint: rpe.Hint)
             : null,

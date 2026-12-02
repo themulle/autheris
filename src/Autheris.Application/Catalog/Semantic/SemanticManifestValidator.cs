@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Autheris.Application.Analytics;
+using Autheris.Application.Analytics.Semantic;
 using Autheris.Application.Sql.Policy;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -12,10 +13,19 @@ using Microsoft.Extensions.Options;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Governance;
 
+/// <summary>Per-metric validation errors collected during manifest import (fixed codes only; never raw template text).</summary>
+public sealed record SemanticManifestMetricDiagnostic(
+    int MetricIndex,
+    string? SafeMetricName,
+    IReadOnlyList<string> ErrorCodes);
+
 /// <summary>Outcome of <see cref="SemanticManifestValidator.Validate"/>. Errors are fixed codes: no name, column or template text is ever echoed.</summary>
-public sealed record SemanticManifestValidationResult(bool IsValid, IReadOnlyList<string> Errors)
+public sealed record SemanticManifestValidationResult(
+    bool IsValid,
+    IReadOnlyList<string> Errors,
+    IReadOnlyList<SemanticManifestMetricDiagnostic>? MetricDiagnostics = null)
 {
-    public static readonly SemanticManifestValidationResult Valid = new(true, []);
+    public static readonly SemanticManifestValidationResult Valid = new(true, [], []);
 }
 
 /// <summary>
@@ -35,6 +45,11 @@ public sealed partial class SemanticManifestValidator
     private static readonly HashSet<string> StandardGranularities = new(StringComparer.OrdinalIgnoreCase)
     {
         "hour", "day", "week", "month", "quarter", "year"
+    };
+
+    private static readonly HashSet<string> SupportedAggregations = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "sum", "count", "avg", "average", "min", "max", "count_distinct", "countdistinct"
     };
 
     private static readonly string[] PrivacyKeyFragments = ["group_size", "strategy", "suppress", "noise", "epsilon", "privacy", "bypass", "consent", "anonym"];
@@ -117,6 +132,7 @@ public sealed partial class SemanticManifestValidator
                 CheckText(entity.Name, Fail, required: true);
                 CheckText(entity.Type, Fail, required: false);
                 CheckText(entity.Role, Fail, required: false);
+                CheckText(entity.Expr, Fail, required: false);
                 dimensionNames.Add(entity.Name ?? string.Empty);
             }
 
@@ -136,69 +152,172 @@ public sealed partial class SemanticManifestValidator
                 CheckText(dimension.Name, Fail, required: true);
                 CheckText(dimension.Type, Fail, required: false);
                 CheckText(dimension.Description, Fail, required: false);
+                CheckText(dimension.Expr, Fail, required: false);
                 CheckText(dimension.TimeGranularity, Fail, required: false);
                 CheckGranularities(dimension.AllowedTimeGranularities, Fail);
                 dimensionNames.Add(dimension.Name ?? string.Empty);
             }
         }
 
-        var metricNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Pre-index all valid metric names so forward references (ratio/derived metrics declared before inputs) resolve cleanly.
+        var allMetricLookup = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
         foreach (var metric in manifest.Metrics)
         {
-            if (metric.Name is null || !MetricNamePattern().IsMatch(metric.Name))
+            if (metric.Name is not null && MetricNamePattern().IsMatch(metric.Name))
             {
-                Fail("METRIC_NAME");
+                allMetricLookup.TryAdd(metric.Name, metric);
             }
-            else if (!metricNames.Add(metric.Name))
+        }
+
+        var metricNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var metricDiagnostics = new List<SemanticManifestMetricDiagnostic>();
+
+        for (int metricIdx = 0; metricIdx < manifest.Metrics.Count; metricIdx++)
+        {
+            var metric = manifest.Metrics[metricIdx];
+            var metricErrors = new List<string>();
+            void FailMetric(string code)
             {
-                Fail("METRIC_DUPLICATE");
+                Fail(code);
+                if (!metricErrors.Contains(code))
+                {
+                    metricErrors.Add(code);
+                }
             }
 
-            CheckText(metric.Type, Fail, required: false);
-            CheckText(metric.Description, Fail, required: false);
-            CheckText(metric.Label, Fail, required: false);
-            CheckText(metric.TypeParams, Fail, required: false);
-            CheckText(metric.Unit, Fail, required: false);
-            CheckText(metric.Format, Fail, required: false);
-            CheckMinGroupSize(metric.MinGroupSize, Fail);
-            CheckGranularities(metric.AllowedTimeGranularities, Fail);
+            bool hasValidName = metric.Name is not null && MetricNamePattern().IsMatch(metric.Name);
+            if (!hasValidName)
+            {
+                FailMetric("METRIC_NAME");
+            }
+            else if (!metricNames.Add(metric.Name!))
+            {
+                FailMetric("METRIC_DUPLICATE");
+            }
+
+            CheckText(metric.Type, FailMetric, required: false);
+            CheckText(metric.Description, FailMetric, required: false);
+            CheckText(metric.Label, FailMetric, required: false);
+            CheckText(metric.TypeParams, FailMetric, required: false);
+            CheckText(metric.Unit, FailMetric, required: false);
+            CheckText(metric.Format, FailMetric, required: false);
+            CheckMinGroupSize(metric.MinGroupSize, FailMetric);
+            CheckGranularities(metric.AllowedTimeGranularities, FailMetric);
+
+            if (metric.AggregationParams is { } aggParams)
+            {
+                CheckText(aggParams.SemanticModel, FailMetric, required: true);
+                if (!string.IsNullOrWhiteSpace(aggParams.SemanticModel) && !modelNames.Contains(aggParams.SemanticModel))
+                {
+                    FailMetric("MODEL_REFERENCE");
+                }
+
+                CheckText(aggParams.Aggregation, FailMetric, required: true);
+                if (!string.IsNullOrWhiteSpace(aggParams.Aggregation) && !SupportedAggregations.Contains(aggParams.Aggregation.Trim()))
+                {
+                    FailMetric("AGGREGATION_UNSUPPORTED");
+                }
+
+                CheckText(aggParams.Expr, FailMetric, required: false);
+                CheckText(aggParams.AggTimeDimension, FailMetric, required: false);
+                CheckText(aggParams.NonAdditiveDimension, FailMetric, required: false);
+            }
 
             foreach (var measure in metric.Measures)
             {
-                CheckText(measure, Fail, required: true);
+                CheckText(measure, FailMetric, required: true);
                 if (!measureNames.Contains(measure))
                 {
-                    Fail("MEASURE_REFERENCE");
+                    FailMetric("MEASURE_REFERENCE");
+                }
+            }
+
+            if (metric.Numerator is not null)
+            {
+                ValidateMetricInput(manifest, metric.Numerator, allMetricLookup, measureNames, baseTables, FailMetric);
+            }
+
+            if (metric.Denominator is not null)
+            {
+                ValidateMetricInput(manifest, metric.Denominator, allMetricLookup, measureNames, baseTables, FailMetric);
+            }
+
+            if (string.Equals(metric.Type, "ratio", StringComparison.OrdinalIgnoreCase) &&
+                metric.Numerator is null && metric.Denominator is null &&
+                metric.Measures.Count < 2 && string.IsNullOrWhiteSpace(metric.TypeParams))
+            {
+                FailMetric("RATIO_INPUTS_MISSING");
+            }
+
+            var derivedAllowedIds = new HashSet<string>(allMetricLookup.Keys, StringComparer.OrdinalIgnoreCase);
+            derivedAllowedIds.UnionWith(measureNames);
+
+            if (metric.InputMetrics is { Count: > 0 })
+            {
+                foreach (var input in metric.InputMetrics)
+                {
+                    ValidateMetricInput(manifest, input, allMetricLookup, measureNames, baseTables, FailMetric);
+                    derivedAllowedIds.Add(input.EffectiveAlias);
+                }
+            }
+
+            if (string.Equals(metric.Type, "derived", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(metric.TypeParams))
+            {
+                try
+                {
+                    var exprAst = SemanticMetricExpressionParser.Parse(metric.TypeParams);
+                    foreach (var ident in SemanticMetricExpressionParser.CollectIdentifiers(exprAst))
+                    {
+                        if (!derivedAllowedIds.Contains(ident))
+                        {
+                            FailMetric("EXPR_IDENTIFIER");
+                        }
+                    }
+                }
+                catch (SemanticMetricExpressionException ex)
+                {
+                    FailMetric(ex.ErrorCode);
                 }
             }
 
             foreach (var dimension in metric.Dimensions)
             {
-                CheckText(dimension, Fail, required: true);
+                CheckText(dimension, FailMetric, required: true);
                 var leaf = dimension.Contains("__", StringComparison.Ordinal) ? dimension[(dimension.LastIndexOf("__", StringComparison.Ordinal) + 2)..] : dimension;
                 if (!dimensionNames.Contains(dimension) && !dimensionNames.Contains(leaf))
                 {
-                    Fail("DIMENSION_REFERENCE");
+                    FailMetric("DIMENSION_REFERENCE");
                 }
             }
 
             foreach (var (key, value) in metric.Meta)
             {
-                CheckText(key, Fail, required: true);
-                CheckText(value, Fail, required: false);
+                CheckText(key, FailMetric, required: true);
+                CheckText(value, FailMetric, required: false);
                 if (!AllowedPrivacyKeys.Contains(key) && PrivacyKeyFragments.Any(f => key.Contains(f, StringComparison.OrdinalIgnoreCase)))
                 {
-                    Fail("PRIVACY_KEY");
+                    FailMetric("PRIVACY_KEY");
                 }
             }
 
             if (!string.IsNullOrWhiteSpace(metric.Filter))
             {
-                CheckFilterTemplate(manifest, metric, baseTables, Fail);
+                CheckFilterTemplate(manifest, metric, metric.Filter!, allMetricLookup, baseTables, FailMetric);
+            }
+
+            if (metricErrors.Count > 0)
+            {
+                metricDiagnostics.Add(new SemanticManifestMetricDiagnostic(
+                    metricIdx,
+                    hasValidName ? metric.Name : null,
+                    metricErrors));
             }
         }
 
-        return errors.Count == 0 ? SemanticManifestValidationResult.Valid : new SemanticManifestValidationResult(false, errors);
+        return errors.Count == 0
+            ? SemanticManifestValidationResult.Valid
+            : new SemanticManifestValidationResult(false, errors, metricDiagnostics);
     }
 
     private static void CheckText(string? value, Action<string> fail, bool required)
@@ -253,34 +372,94 @@ public sealed partial class SemanticManifestValidator
         }
     }
 
-    private void CheckFilterTemplate(
+    private void ValidateMetricInput(
         DbtSemanticManifest manifest,
-        DbtMetric metric,
+        DbtMetricInput input,
+        IReadOnlyDictionary<string, DbtMetric> allMetricLookup,
+        HashSet<string> measureNames,
         IReadOnlyDictionary<string, TableMetadata> baseTables,
         Action<string> fail)
     {
-        var raw = metric.Filter!;
+        CheckText(input.Name, fail, required: true);
+        CheckText(input.Alias, fail, required: false);
+
+        if (!string.IsNullOrWhiteSpace(input.OffsetWindow) || !string.IsNullOrWhiteSpace(input.OffsetToGrain))
+        {
+            fail("OFFSET_UNSUPPORTED");
+        }
+
+        DbtMetric? targetMetric = null;
+        bool isMetric = !string.IsNullOrWhiteSpace(input.Name) && allMetricLookup.TryGetValue(input.Name, out targetMetric);
+        bool isMeasure = !string.IsNullOrWhiteSpace(input.Name) && measureNames.Contains(input.Name);
+        if (!isMetric && !isMeasure)
+        {
+            fail("METRIC_REFERENCE");
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(input.Filter))
+        {
+            if (isMetric)
+            {
+                CheckFilterTemplate(manifest, targetMetric!, input.Filter!, allMetricLookup, baseTables, fail);
+            }
+            else
+            {
+                var measureOwner = manifest.SemanticModels.FirstOrDefault(m =>
+                    m.Measures.Any(ms => string.Equals(ms.Name, input.Name, StringComparison.OrdinalIgnoreCase)));
+                if (measureOwner is null)
+                {
+                    fail("BASE_TABLE");
+                }
+                else
+                {
+                    CheckFilterTemplateOnModel(manifest, measureOwner, input.Filter!, baseTables, fail);
+                }
+            }
+        }
+    }
+
+    private void CheckFilterTemplate(
+        DbtSemanticManifest manifest,
+        DbtMetric metric,
+        string raw,
+        IReadOnlyDictionary<string, DbtMetric> allMetricLookup,
+        IReadOnlyDictionary<string, TableMetadata> baseTables,
+        Action<string> fail)
+    {
+        var model = TryResolveAnchorModel(metric, manifest.SemanticModels, allMetricLookup, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        if (model is null)
+        {
+            fail("BASE_TABLE");
+            return;
+        }
+
+        CheckFilterTemplateOnModel(manifest, model, raw, baseTables, fail);
+    }
+
+    private void CheckFilterTemplateOnModel(
+        DbtSemanticManifest manifest,
+        DbtSemanticModel model,
+        string raw,
+        IReadOnlyDictionary<string, TableMetadata> baseTables,
+        Action<string> fail)
+    {
         if (raw.Length > _options.MaxFilterTemplateLength)
         {
             fail("TEMPLATE_INVALID");
             return;
         }
 
-        var cleaned = SemanticMetricQueryService.CleanDbtFilterTemplate(raw);
-        if (!IsSafeTemplateText(cleaned))
+        var cleanedResult = SemanticDbtFilterTemplate.CleanAndResolve(raw, model, manifest.SemanticModels);
+        if (cleanedResult.HasUnreachableReference)
         {
-            fail("TEMPLATE_INVALID");
+            fail("DIMENSION_REFERENCE");
             return;
         }
 
-        DbtSemanticModel model;
-        try
+        if (!IsSafeTemplateText(cleanedResult.CleanedSql))
         {
-            model = SemanticMetricQueryService.ResolveModelAndMeasures(metric, manifest.SemanticModels).Model;
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            fail("BASE_TABLE");
+            fail("TEMPLATE_INVALID");
             return;
         }
 
@@ -290,13 +469,79 @@ public sealed partial class SemanticManifestValidator
             return;
         }
 
+        List<TableMetadata>? additionalTables = null;
+        if (cleanedResult.ReferencedModels.Count > 0)
+        {
+            additionalTables = new List<TableMetadata>(cleanedResult.ReferencedModels.Count);
+            foreach (var refModel in cleanedResult.ReferencedModels)
+            {
+                if (!baseTables.TryGetValue(refModel.Name, out var refTable))
+                {
+                    fail("BASE_TABLE");
+                    return;
+                }
+
+                additionalTables.Add(refTable);
+            }
+        }
+
         try
         {
-            TemplateParser.Parse(_parser, cleaned, table);
+            TemplateParser.Parse(_parser, cleanedResult.CleanedSql, table, additionalTables);
         }
         catch (Exception ex) when (ex is PolicyParseException or ArgumentException or InvalidOperationException)
         {
             fail("TEMPLATE_INVALID");
+        }
+    }
+
+    private static DbtSemanticModel? TryResolveAnchorModel(
+        DbtMetric metric,
+        IReadOnlyList<DbtSemanticModel> models,
+        IReadOnlyDictionary<string, DbtMetric> allMetricLookup,
+        HashSet<string> visited)
+    {
+        if (!visited.Add(metric.Name))
+        {
+            return null;
+        }
+
+        if (metric.AggregationParams is { } ap)
+        {
+            return models.FirstOrDefault(m => string.Equals(m.Name, ap.SemanticModel, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (metric.Numerator is not null && allMetricLookup.TryGetValue(metric.Numerator.Name, out var numMetric))
+        {
+            var resolved = TryResolveAnchorModel(numMetric, models, allMetricLookup, visited);
+            if (resolved is not null)
+            {
+                return resolved;
+            }
+        }
+
+        if (metric.InputMetrics is { Count: > 0 })
+        {
+            foreach (var input in metric.InputMetrics)
+            {
+                if (allMetricLookup.TryGetValue(input.Name, out var sub))
+                {
+                    var resolved = TryResolveAnchorModel(sub, models, allMetricLookup, visited);
+                    if (resolved is not null)
+                    {
+                        return resolved;
+                    }
+                }
+            }
+        }
+
+        try
+        {
+            return SemanticMetricQueryService.ResolveModelAndMeasures(metric, models).Model;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return null;
         }
     }
 
@@ -341,12 +586,32 @@ public sealed partial class SemanticManifestValidator
     /// </summary>
     internal static class TemplateParser
     {
-        public static PolicyPredicate Parse(IPolicyExpressionParser parser, string cleanedTemplate, TableMetadata table)
+        public static PolicyPredicate Parse(
+            IPolicyExpressionParser parser,
+            string cleanedTemplate,
+            TableMetadata table,
+            IEnumerable<TableMetadata>? additionalTables = null)
         {
             var target = PolicyParameterNamer.ToTargetDialect(table.Dialect);
+            var columns = new List<string>(table.Columns.Select(c => c.ColumnName));
+            if (additionalTables is not null)
+            {
+                var seen = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
+                foreach (var extra in additionalTables)
+                {
+                    foreach (var col in extra.Columns)
+                    {
+                        if (seen.Add(col.ColumnName))
+                        {
+                            columns.Add(col.ColumnName);
+                        }
+                    }
+                }
+            }
+
             var context = new PolicyParseContext(
                 new TableIdentity(table.Table.SchemaName, table.Table.TableName),
-                table.Columns.Select(c => c.ColumnName).ToList(),
+                columns,
                 SqlFunctionAllowlists.BuildForPolicy(target, null),
                 new Dictionary<string, PolicyValue>(),
                 CatalogVersion: 0)

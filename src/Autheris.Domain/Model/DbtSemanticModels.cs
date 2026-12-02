@@ -14,6 +14,33 @@ public sealed record ColumnSemantics(
 );
 
 /// <summary>
+/// Aggregation parameters for dbt 1.12 simple metrics defined directly on a semantic model without a separate measure.
+/// </summary>
+public sealed record DbtMetricAggregationParams(
+    string SemanticModel,
+    string Aggregation, // "sum", "count", "avg", "min", "max", "count_distinct"
+    string? Expr = null,
+    string? AggTimeDimension = null,
+    bool JoinToTimespine = false,
+    string? NonAdditiveDimension = null,
+    IReadOnlyDictionary<string, string>? AggParams = null
+);
+
+/// <summary>
+/// Input metric reference for dbt 1.12 ratio (<c>numerator</c>/<c>denominator</c>) and derived (<c>type_params.metrics</c>) metrics.
+/// </summary>
+public sealed record DbtMetricInput(
+    string Name,
+    string? Alias = null,
+    string? Filter = null,
+    string? OffsetWindow = null,
+    string? OffsetToGrain = null
+)
+{
+    public string EffectiveAlias => !string.IsNullOrWhiteSpace(Alias) ? Alias!.Trim() : Name;
+}
+
+/// <summary>
 /// Metric representation from dbt Semantic Layer (semantic_manifest.json).
 /// </summary>
 public sealed record DbtMetric(
@@ -30,7 +57,11 @@ public sealed record DbtMetric(
     string? Format = null,
     int? MinGroupSize = null,
     IReadOnlyList<string>? AllowedTimeGranularities = null,
-    string? Version = null
+    string? Version = null,
+    DbtMetricAggregationParams? AggregationParams = null,
+    DbtMetricInput? Numerator = null,
+    DbtMetricInput? Denominator = null,
+    IReadOnlyList<DbtMetricInput>? InputMetrics = null
 );
 
 /// <summary>
@@ -55,8 +86,12 @@ public sealed record DbtDimension(
     bool IsPartition = false,
     string? TypeParams = null,
     string? TimeGranularity = null,
-    IReadOnlyList<string>? AllowedTimeGranularities = null
-);
+    IReadOnlyList<string>? AllowedTimeGranularities = null,
+    string? Expr = null
+)
+{
+    public string ColumnExpr => !string.IsNullOrWhiteSpace(Expr) ? Expr!.Trim() : Name;
+}
 
 /// <summary>
 /// Entity representation from dbt Semantic Layer.
@@ -64,8 +99,12 @@ public sealed record DbtDimension(
 public sealed record DbtEntity(
     string Name,
     string Type, // "primary", "unique", "foreign"
-    string? Role = null
-);
+    string? Role = null,
+    string? Expr = null
+)
+{
+    public string ColumnExpr => !string.IsNullOrWhiteSpace(Expr) ? Expr!.Trim() : Name;
+}
 
 /// <summary>
 /// Semantic model grouping dimensions, measures, and entities for a table.

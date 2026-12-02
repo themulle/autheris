@@ -59,7 +59,11 @@ internal sealed class SemanticCatalogPartition
         {
             var measureNames = new HashSet<string>(semanticModel.Measures.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
             return _metrics.Values
-                .Where(m => m.Measures.Any(measureNames.Contains))
+                .Where(m =>
+                    m.Measures.Any(measureNames.Contains) ||
+                    string.Equals(m.AggregationParams?.SemanticModel, semanticModel.Name, StringComparison.OrdinalIgnoreCase) ||
+                    (m.Meta.TryGetValue("model", out var mm) && string.Equals(mm, semanticModel.Name, StringComparison.OrdinalIgnoreCase)) ||
+                    (m.Meta.TryGetValue("semantic_model", out var sm) && string.Equals(sm, semanticModel.Name, StringComparison.OrdinalIgnoreCase)))
                 .OrderBy(m => m.Name, StringComparer.Ordinal)
                 .ToList();
         }

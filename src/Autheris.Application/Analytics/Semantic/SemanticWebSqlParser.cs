@@ -51,6 +51,7 @@ public sealed record ParsedSemanticWebSql(
 public static partial class SemanticWebSqlParser
 {
     public const string UnifiedMetricsTable = "metrics";
+    public const string ViewGroupingNotSupportedCode = "SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED";
 
     [GeneratedRegex(@"\bFROM\s+(?:""?semantic""?\.)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SemanticFromPattern();
@@ -140,6 +141,13 @@ public static partial class SemanticWebSqlParser
             sub.Subquery.Body is QuerySpecification subSpec &&
             TryExtractSemanticTable(subSpec.From, out var subModelName))
         {
+            if (IsOuterViewGroupingOrAggregating(topSpec))
+            {
+                throw new WebSqlPolicyException(
+                    "view.groupBy and view.aggregates are not supported over semantic layer queries; specify the desired grain directly in the semantic query GROUP BY.",
+                    ViewGroupingNotSupportedCode);
+            }
+
             isOuterView = true;
             isOuterTotalCount = IsTotalCountWrapper(topSpec);
             outerWhere = ReduceOptionalFilters(topSpec.Where, mergedParameters);
@@ -149,6 +157,16 @@ public static partial class SemanticWebSqlParser
             innerSpec = subSpec;
             innerOrderBy = sub.Subquery.OrderBy;
             innerPagination = sub.Subquery.Pagination;
+        }
+        else if (topSpec.From is SubqueryTableSource groupedCountSub &&
+                 groupedCountSub.Subquery.Body is QuerySpecification midSpec &&
+                 midSpec.From is SubqueryTableSource innerSub &&
+                 innerSub.Subquery.Body is QuerySpecification innerInnerSpec &&
+                 TryExtractSemanticTable(innerInnerSpec.From, out _))
+        {
+            throw new WebSqlPolicyException(
+                "view.groupBy and view.aggregates are not supported over semantic layer queries; specify the desired grain directly in the semantic query GROUP BY.",
+                ViewGroupingNotSupportedCode);
         }
         else if (TryExtractSemanticTable(topSpec.From, out subModelName))
         {
@@ -301,6 +319,22 @@ public static partial class SemanticWebSqlParser
         }
 
         return false;
+    }
+
+    private static bool IsOuterViewGroupingOrAggregating(QuerySpecification outerSpec)
+    {
+        if (outerSpec.GroupBy is { GroupingExpressions.Count: > 0 } || outerSpec.Having is not null)
+        {
+            return true;
+        }
+
+        if (IsTotalCountWrapper(outerSpec))
+        {
+            return false;
+        }
+
+        bool isPlainWildcard = outerSpec.Projections.Count == 1 && outerSpec.Projections[0] is WildcardSelectItem;
+        return !isPlainWildcard;
     }
 
     private static bool IsTotalCountWrapper(QuerySpecification outerSpec) =>
