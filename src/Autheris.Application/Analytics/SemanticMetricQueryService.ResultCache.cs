@@ -1,0 +1,240 @@
+namespace Autheris.Application.Analytics;
+
+using System;
+using System.Collections.Generic;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Analytics.Semantic;
+using Autheris.Application.Common;
+using Autheris.Application.Sql.ResultCache;
+using Autheris.Application.Sql.Services;
+using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
+using Autheris.Domain.Model;
+using Autheris.Domain.Options;
+using Microsoft.Extensions.Logging;
+
+public sealed partial class SemanticMetricQueryService
+{
+    private GatewayOptions CurrentGatewayOptions =>
+        _gatewayOptionsMonitor?.CurrentValue ?? _gatewayOptions ?? new GatewayOptions();
+
+    private SemanticResultCacheCodec.SemanticCachePlan? PlanResultCache(
+        ClaimsPrincipal principal,
+        TenantId tenantId,
+        MetricQueryRequest request,
+        DbtSemanticModel anchorModel,
+        IReadOnlyList<DbtSemanticModel> allInvolvedModels,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions,
+        SemanticMetricEvaluationPlan evalPlan,
+        IReadOnlyList<PreparedFilterGroup> preparedGroups,
+        string catalogVersion,
+        int? metricOrMeasureMinGroupSize,
+        bool anyMetricConsent)
+    {
+        var plan = SemanticResultCacheCodec.Plan(
+            request.ResultCache,
+            _resultCache,
+            CurrentGatewayOptions,
+            _analyticsOptions,
+            principal,
+            tenantId,
+            request,
+            anchorModel,
+            allInvolvedModels,
+            resolvedTables,
+            tableDecisions,
+            evalPlan,
+            preparedGroups,
+            catalogVersion,
+            metricOrMeasureMinGroupSize,
+            anyMetricConsent);
+
+        if (plan is { Key: null, IneligibleReason: { } reason })
+        {
+            ReportResultCache(plan, WebSqlResultCacheStatus.Ineligible, null, reason, recordMetric: true);
+        }
+
+        return plan;
+    }
+
+    private async Task<(WebSqlResultCacheLookup? Lookup, SemanticBackendResult? HitResult)> LookupResultCacheAsync(
+        SemanticResultCacheCodec.SemanticCachePlan? plan,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        CancellationToken ct)
+    {
+        if (plan?.Key is not { } key || _resultCache is not { } cache)
+        {
+            return (null, null);
+        }
+
+        await EnsureTransportGateAsync(resolvedTables, ct).ConfigureAwait(false);
+
+        WebSqlResultCacheLookup lookup;
+        try
+        {
+            var followerWait = TimeSpan.FromSeconds(Math.Clamp(CurrentGatewayOptions.WebSql.ExecutionTimeoutSeconds, 1, 30));
+            lookup = await cache.LookupAsync(key, plan.Bypass, followerWait, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            _logger?.LogDebug("Semantic WebSQL result cache lookup failed ({ExceptionType}); the request runs uncached.", ex.GetType().Name);
+            lookup = WebSqlResultCacheLookup.ForUncached(WebSqlResultCacheStatus.Ineligible, WebSqlResultCacheReasons.EpochUnavailable);
+        }
+
+        if (lookup.Hit is { } hit)
+        {
+            if (SemanticResultCacheCodec.TryDecode(hit.Result, out var decoded))
+            {
+                ReportResultCache(plan, WebSqlResultCacheStatus.Hit, hit.AgeSeconds, null, recordMetric: true);
+                return (lookup, decoded);
+            }
+
+            lookup.Dispose();
+            var fallback = WebSqlResultCacheLookup.ForUncached(WebSqlResultCacheStatus.Miss, WebSqlResultCacheReasons.Incomplete);
+            ReportResultCache(plan, WebSqlResultCacheStatus.Miss, null, WebSqlResultCacheReasons.Incomplete, recordMetric: true);
+            return (fallback, null);
+        }
+
+        if (lookup.Status == WebSqlResultCacheStatus.Ineligible)
+        {
+            ReportResultCache(plan, WebSqlResultCacheStatus.Ineligible, null, lookup.Reason, recordMetric: true);
+        }
+        else
+        {
+            ReportResultCache(plan, plan.Bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, null, recordMetric: true);
+        }
+
+        return (lookup, null);
+    }
+
+    private async Task EnsureTransportGateAsync(IReadOnlyDictionary<string, TableMetadata> resolvedTables, CancellationToken ct)
+    {
+        if (_transportGate is null)
+        {
+            return;
+        }
+
+        var checkedSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var table in resolvedTables.Values)
+        {
+            var source = DataSourceAllowlistGuard.LogicalDataSource(table);
+            if (checkedSources.Add(source))
+            {
+                await _transportGate.EnsureCatalogSourceAsync(source, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task CommitResultCacheAsync(
+        SemanticResultCacheCodec.SemanticCachePlan? plan,
+        WebSqlResultCacheLookup? lookup,
+        SemanticBackendResult backendResult,
+        CancellationToken ct)
+    {
+        if (plan is null || lookup is not { IsFillLeader: true, Key: { } key } || _resultCache is not { } cache || ct.IsCancellationRequested)
+        {
+            return;
+        }
+
+        using var reservation = cache.TryReserve(key);
+        if (reservation is null)
+        {
+            return;
+        }
+
+        if (!SemanticResultCacheCodec.TryEncode(backendResult, cache.Limits, reservation, out var cached, out var encodeReason) || cached is null)
+        {
+            ReportResultCache(plan, plan.Bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, encodeReason, recordMetric: false);
+            return;
+        }
+
+        if (await cache.TryCommitAsync(lookup, cached, plan.Ttl, plan.PrimaryDataSource, TraceContextResolver.GetCurrentTraceId(), ct, reservation).ConfigureAwait(false))
+        {
+            if (!plan.Bypass)
+            {
+                ReportResultCache(plan, WebSqlResultCacheStatus.Store, null, null, recordMetric: false);
+            }
+
+            return;
+        }
+
+        var failure = lookup.Reason;
+        if (failure == WebSqlResultCacheReasons.GovernanceChanged)
+        {
+            ReportResultCache(plan, WebSqlResultCacheStatus.Ineligible, null, failure, recordMetric: true);
+            return;
+        }
+
+        ReportResultCache(plan, plan.Bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, failure, recordMetric: false);
+    }
+
+    private static void AddResultCacheAuditFields(
+        Dictionary<string, object?> details,
+        SemanticResultCacheCodec.SemanticCachePlan? plan,
+        WebSqlResultCacheLookup? lookup,
+        bool servedFromHit)
+    {
+        if (plan is null)
+        {
+            return;
+        }
+
+        if (lookup is null)
+        {
+            details["resultCache"] = "ineligible";
+            details["resultCacheReason"] = plan.IneligibleReason;
+            return;
+        }
+
+        if (servedFromHit && lookup.Hit is { } hit)
+        {
+            details["resultCache"] = "hit";
+            details["resultCacheAgeSeconds"] = hit.AgeSeconds;
+            details["resultCacheStoredTraceId"] = hit.StoredTraceId;
+            return;
+        }
+
+        if (lookup.Reason == WebSqlResultCacheReasons.GovernanceChanged || lookup.Status == WebSqlResultCacheStatus.Ineligible)
+        {
+            details["resultCache"] = "ineligible";
+        }
+        else if (lookup.Status == WebSqlResultCacheStatus.Bypass || plan.Bypass)
+        {
+            details["resultCache"] = "bypass";
+        }
+        else
+        {
+            details["resultCache"] = "miss";
+        }
+
+        if (lookup.Reason is not null)
+        {
+            details["resultCacheReason"] = lookup.Reason;
+        }
+    }
+
+    private static void ReportResultCache(
+        SemanticResultCacheCodec.SemanticCachePlan plan,
+        WebSqlResultCacheStatus status,
+        int? ageSeconds,
+        string? reason,
+        bool recordMetric)
+    {
+        if (recordMetric)
+        {
+            WebSqlResultCacheMetrics.RecordRequest(plan.PrimaryDataSource, status, reason);
+        }
+
+        try
+        {
+            plan.Request.OnOutcome?.Invoke(new WebSqlResultCacheOutcome(status, ageSeconds, reason));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Observer belongs to the caller; its failure must not alter the response or cache state.
+        }
+    }
+}

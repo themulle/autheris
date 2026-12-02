@@ -12,6 +12,7 @@ using Autheris.Application.DataSources;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Policy.Lint;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.ResultCache;
 using Autheris.Application.Sql.Tree;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy;
@@ -51,6 +52,11 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly SemanticTenancy _tenancy;
     private readonly IPolicyExpressionParser _policyParser;
     private readonly IReadOnlyList<ISemanticQueryBackend> _backends;
+    private readonly GatewayOptions? _gatewayOptions;
+    private readonly IOptionsMonitor<GatewayOptions>? _gatewayOptionsMonitor;
+    private readonly AnalyticsOptions _analyticsOptions;
+    private readonly IWebSqlResultCache? _resultCache;
+    private readonly IDataSourceTransportGate? _transportGate;
 
     [ActivatorUtilitiesConstructor]
     public SemanticMetricQueryService(
@@ -66,9 +72,17 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         ILogger<SemanticMetricQueryService>? logger = null,
         IEnumerable<ISemanticQueryBackend>? backends = null,
         IGovernedSqlExecutionService? sqlExecutionService = null,
-        IOptions<AnalyticsOptions>? analyticsOptions = null)
+        IOptions<AnalyticsOptions>? analyticsOptions = null,
+        IWebSqlResultCache? resultCache = null,
+        IOptionsMonitor<GatewayOptions>? gatewayOptionsMonitor = null,
+        IDataSourceTransportGate? transportGate = null)
     {
         ArgumentNullException.ThrowIfNull(auditLogRepository);
+        _gatewayOptions = gatewayOptions?.Value;
+        _gatewayOptionsMonitor = gatewayOptionsMonitor;
+        _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
+        _resultCache = resultCache;
+        _transportGate = transportGate;
         _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
         _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
@@ -93,8 +107,16 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         ILogger<SemanticMetricQueryService>? logger = null,
         IEnumerable<ISemanticQueryBackend>? backends = null,
         IGovernedSqlExecutionService? sqlExecutionService = null,
-        IOptions<AnalyticsOptions>? analyticsOptions = null)
+        IOptions<AnalyticsOptions>? analyticsOptions = null,
+        IWebSqlResultCache? resultCache = null,
+        IOptionsMonitor<GatewayOptions>? gatewayOptionsMonitor = null,
+        IDataSourceTransportGate? transportGate = null)
     {
+        _gatewayOptions = gatewayOptions?.Value;
+        _gatewayOptionsMonitor = gatewayOptionsMonitor;
+        _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
+        _resultCache = resultCache;
+        _transportGate = transportGate;
         _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
         _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
@@ -309,42 +331,75 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         var requestWhere = request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata, targetModel) : request.Where;
 
+        var preparedGroups = BuildPreparedFilterGroups(
+            request,
+            resolvedMetrics,
+            evalPlan,
+            filterGroupPlans,
+            allModels,
+            resolvedTables,
+            tableDecisions,
+            anyMetricConsent,
+            metricOrMeasureMinGroupSize,
+            catalogVersion,
+            requestWhere);
+
+        var cachePlan = PlanResultCache(
+            principal,
+            tenantId,
+            request,
+            targetModel,
+            allInvolvedModels,
+            resolvedTables,
+            tableDecisions,
+            evalPlan,
+            preparedGroups,
+            catalogVersion,
+            metricOrMeasureMinGroupSize,
+            anyMetricConsent);
+        var (cacheLookup, cachedBackendResult) = await LookupResultCacheAsync(cachePlan, resolvedTables, ct).ConfigureAwait(false);
+
         SemanticBackendResult backendResult;
-        try
+        bool servedFromCache = false;
+        using (cacheLookup)
         {
-            backendResult = await ExecuteFilterGroupsAsync(
-                principal,
-                tenantId,
-                request,
-                resolvedMetrics,
-                evalPlan,
-                filterGroupPlans,
-                allModels,
-                resolvedTables,
-                tableDecisions,
-                anyMetricConsent,
-                metricOrMeasureMinGroupSize,
-                catalogVersion,
-                requestWhere,
-                ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            await RecordMetricAuditAsync(
-                tenantId,
-                userSid,
-                tableId,
-                allowed: false,
-                resolvedMetrics.Keys.ToList(),
-                catalogVersion,
-                new Dictionary<string, object?>
+            if (cachedBackendResult is not null)
+            {
+                backendResult = cachedBackendResult;
+                servedFromCache = true;
+            }
+            else
+            {
+                try
                 {
-                    ["is_allowed"] = false,
-                    ["metrics"] = resolvedMetrics.Keys.ToArray(),
-                    ["reasons"] = new[] { ex.Message }
-                },
-                ct).ConfigureAwait(false);
-            throw;
+                    backendResult = await ExecutePreparedFilterGroupsAsync(
+                        principal,
+                        tenantId,
+                        request,
+                        preparedGroups,
+                        ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    await RecordMetricAuditAsync(
+                        tenantId,
+                        userSid,
+                        tableId,
+                        allowed: false,
+                        resolvedMetrics.Keys.ToList(),
+                        catalogVersion,
+                        new Dictionary<string, object?>
+                        {
+                            ["is_allowed"] = false,
+                            ["metrics"] = resolvedMetrics.Keys.ToArray(),
+                            ["reasons"] = new[] { ex.Message }
+                        },
+                        ct).ConfigureAwait(false);
+                    throw;
+                }
+
+                await CommitResultCacheAsync(cachePlan, cacheLookup, backendResult, ct).ConfigureAwait(false);
+            }
         }
 
         // Enrich each group row and totals row in topological dependency order using exact filter-scoped slots.
@@ -370,6 +425,26 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ?? "1.0";
 
         int totalJoins = filterGroupPlans.Sum(p => p.JoinPlan.Joins.Count);
+        var auditDetails = new Dictionary<string, object?>
+        {
+            ["is_allowed"] = true,
+            ["metrics"] = resolvedMetrics.Keys.ToArray(),
+            ["manifest_version"] = manifestVersion,
+            ["semantic_model"] = targetModel.Name,
+            ["semantic_models"] = allInvolvedModels.Select(m => m.Name).ToArray(),
+            ["joins_count"] = totalJoins,
+            ["backend"] = backendResult.BackendName,
+            ["enforcement"] = backendResult.EnforcementMode,
+            ["group_by"] = request.GroupBy ?? Array.Empty<string>(),
+            ["time_granularity"] = request.TimeGranularity,
+            ["minimum_group_size"] = backendResult.Metadata.MinimumGroupSize,
+            ["min_group_size_source"] = backendResult.Metadata.MinimumGroupSizeSource.ToString().ToLowerInvariant(),
+            ["suppressed"] = backendResult.Metadata.Suppressed,
+            ["suppressed_groups_count"] = backendResult.Metadata.SuppressedGroupsCount,
+            ["suppressed_rows_count"] = backendResult.Metadata.SuppressedRowsCount,
+            ["metric_scoped_consent"] = anyMetricConsent
+        };
+        AddResultCacheAuditFields(auditDetails, cachePlan, cacheLookup, servedFromCache);
 
         await RecordMetricAuditAsync(
             tenantId,
@@ -378,25 +453,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             allowed: true,
             resolvedMetrics.Keys.ToList(),
             manifestVersion,
-            new Dictionary<string, object?>
-            {
-                ["is_allowed"] = true,
-                ["metrics"] = resolvedMetrics.Keys.ToArray(),
-                ["manifest_version"] = manifestVersion,
-                ["semantic_model"] = targetModel.Name,
-                ["semantic_models"] = allInvolvedModels.Select(m => m.Name).ToArray(),
-                ["joins_count"] = totalJoins,
-                ["backend"] = backendResult.BackendName,
-                ["enforcement"] = backendResult.EnforcementMode,
-                ["group_by"] = request.GroupBy ?? Array.Empty<string>(),
-                ["time_granularity"] = request.TimeGranularity,
-                ["minimum_group_size"] = backendResult.Metadata.MinimumGroupSize,
-                ["min_group_size_source"] = backendResult.Metadata.MinimumGroupSizeSource.ToString().ToLowerInvariant(),
-                ["suppressed"] = backendResult.Metadata.Suppressed,
-                ["suppressed_groups_count"] = backendResult.Metadata.SuppressedGroupsCount,
-                ["suppressed_rows_count"] = backendResult.Metadata.SuppressedRowsCount,
-                ["metric_scoped_consent"] = anyMetricConsent
-            },
+            auditDetails,
             ct).ConfigureAwait(false);
 
         var aggregateSelections = BuildValueKindSelections(evalPlan.AllRequiredMeasures, resolvedMetrics.Values, resolvedTables);

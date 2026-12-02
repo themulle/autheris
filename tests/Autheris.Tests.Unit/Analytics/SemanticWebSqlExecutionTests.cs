@@ -10,17 +10,24 @@ using System.Threading.Tasks;
 using Autheris.Application.Analytics;
 using Autheris.Application.Analytics.Semantic;
 using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Governance.Caching;
 using Autheris.Application.Mcp.Services;
+using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.ResultCache;
 using Autheris.Application.Sql.View;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Microsoft.Extensions.Caching.Memory;
+using Autheris.Domain.Security;
+using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.Sql.ResultCache;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TrinoSqlEngine.Ast.Emit;
 using Xunit;
@@ -93,8 +100,7 @@ public sealed class SemanticWebSqlExecutionTests
                 new Dictionary<string, object?> { ["total_revenue"] = 500m, ["order_count"] = 10L, ["avg_order_value"] = 50m })
         ]);
 
-        var cache = new MemoryCache(new MemoryCacheOptions());
-        var webSql = new SemanticWebSqlExecutionService(catalog, metricService, opts, cache);
+        var webSql = new SemanticWebSqlExecutionService(catalog, metricService, opts);
         return (catalog, metricService, webSql);
     }
 
@@ -223,30 +229,93 @@ public sealed class SemanticWebSqlExecutionTests
     [Fact]
     public async Task ResultCache_StoresHitsAndBypasses_AsForTables()
     {
-        var (_, metricService, webSql) = await CreateHarnessAsync();
+        var (catalog, _, _) = await CreateHarnessAsync();
+        var ordersTable = new TableIdentifier("sqlsrv", "dbo", "orders");
+        var metadataRepo = new InMemoryTableMetadataRepository();
+        await metadataRepo.UpsertTableMetadataAsync(new TableMetadata
+        {
+            Identifier = ordersTable,
+            Table = new Table { SchemaName = "dbo", TableName = "orders", SourceName = "sqlsrv", IsActive = true },
+            Columns =
+            [
+                new TableColumn { ColumnName = "region", DataType = "nvarchar" },
+                new TableColumn { ColumnName = "amount", DataType = "decimal" }
+            ]
+        });
+
+        var gwOptions = new GatewayOptions
+        {
+            WebSql = new WebSqlOptions { ResultCacheMaxMegabytes = 16 },
+            DataSources = new SqlDataSourceOptions
+            {
+                Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["sqlsrv"] = new()
+                    {
+                        Provider = "SqlServer",
+                        ConnectionString = "Server=test;Database=orders;",
+                        ResultCacheTtlSeconds = 60,
+                        EnforcementMode = EnforcementMode.AutherisEnforced
+                    }
+                }
+            }
+        };
+
+        var monitor = new StaticOptionsMonitor<GatewayOptions>(gwOptions);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var epochStore = new MutableEpochStore();
+        using var governance = new GovernanceEpochProvider(epochStore, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
+        var tableEpochs = new FakeEpochService();
+        using var resultCache = new WebSqlResultCache(monitor, governance, tableEpochs, time);
+
+        var audit = new InMemoryAuditLogRepository();
+        var pdp = new AllowOrdersPdp(ordersTable);
+        var backend = new CountingSemanticBackend(
+        [
+            new AggregationGroupRow(
+                new Dictionary<string, object?> { ["region"] = "EU" },
+                Count: 6,
+                new Dictionary<string, object?> { ["revenue"] = 300m, ["total_revenue"] = 300m })
+        ]);
+        var unusedAgg = new UnusedAggregationService();
+        var metricService = new SemanticMetricQueryService(
+            catalog,
+            unusedAgg,
+            metadataRepo,
+            audit,
+            pdp,
+            gatewayOptions: Options.Create(gwOptions),
+            backends: [backend],
+            resultCache: resultCache,
+            gatewayOptionsMonitor: monitor);
+        var webSql = new SemanticWebSqlExecutionService(catalog, metricService, Options.Create(gwOptions));
+
         const string sql = "SELECT region, total_revenue FROM semantic.metrics GROUP BY region";
         var outcomes = new List<WebSqlResultCacheOutcome>();
 
-        // 1. First call stores in cache.
+        // 1. First call executes backend and stores in shared result cache.
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add) },
             MakeUser(), DefaultTenant);
-        metricService.CallCount.ShouldBe(1);
-        outcomes[0].Status.ShouldBe(WebSqlResultCacheStatus.Store);
+        backend.CallCount.ShouldBe(1);
+        outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
 
-        // 2. Second call hits cache without re-executing metric service.
+        // 2. Second call hits cache without re-executing backend, while still authorizing and auditing.
+        outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add) },
             MakeUser(), DefaultTenant);
-        metricService.CallCount.ShouldBe(1);
-        outcomes[1].Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        backend.CallCount.ShouldBe(1);
+        pdp.CallCount.ShouldBe(2);
+        outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
 
-        // 3. Bypass re-executes and reports Bypass.
+        // 3. Bypass re-executes backend and reports Bypass.
+        outcomes.Clear();
         await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Bypass, "json", outcomes.Add) },
             MakeUser(), DefaultTenant);
-        metricService.CallCount.ShouldBe(2);
-        outcomes[2].Status.ShouldBe(WebSqlResultCacheStatus.Bypass);
+        backend.CallCount.ShouldBe(2);
+        outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Bypass);
     }
 
     [Fact]
@@ -385,5 +454,55 @@ public sealed class SemanticWebSqlExecutionTests
                 Enforcement = SemanticEnforcementMode.AutherisGateway
             });
         }
+    }
+
+    private sealed class AllowOrdersPdp(TableIdentifier table) : IAccessDecisionPoint
+    {
+        public int CallCount { get; private set; }
+
+        public ValueTask<TableAccessDecision> DecideAsync(AccessRequest request, CancellationToken ct = default)
+        {
+            CallCount++;
+            return ValueTask.FromResult(TableAccessDecision.Allowed(
+                table,
+                new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["region"] = ColumnAccessLevel.Clear,
+                    ["amount"] = ColumnAccessLevel.Clear
+                }) with { EvaluatedByPdp = true });
+        }
+
+        public ValueTask<IReadOnlyList<TableAccessDecision>> DecideManyAsync(
+            SecurityPrincipalContext subject,
+            IReadOnlyList<TableMetadata> objects,
+            AccessOperation operation,
+            AccessTransport transport,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask<AccessExplanation> ExplainAsync(AccessRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class CountingSemanticBackend(IReadOnlyList<AggregationGroupRow> groups) : ISemanticQueryBackend
+    {
+        public int CallCount { get; private set; }
+        public string BackendName => SemanticBackendKind.SqlEngine;
+        public string EnforcementMode => SemanticEnforcementMode.AutherisGateway;
+        public int Priority => 100;
+        public bool CanHandle(SemanticQueryPlan plan) => true;
+
+        public Task<SemanticBackendResult> ExecuteAsync(ClaimsPrincipal principal, TenantId tenantId, SemanticQueryPlan plan, CancellationToken ct = default)
+        {
+            CallCount++;
+            var meta = new AggregationMetadata(5, SmallGroupStrategy.Suppress, false, 0, 0, false, false, MinGroupSizeSource.Default);
+            return Task.FromResult(new SemanticBackendResult(groups, null, meta, BackendName, EnforcementMode));
+        }
+    }
+
+    private sealed class UnusedAggregationService : IGovernedAggregationService
+    {
+        public Task<AggregationResult> ExecuteAggregationAsync(ClaimsPrincipal principal, AggregationQuery query, CancellationToken ct = default) =>
+            throw new NotSupportedException("Backend stub handles execution.");
     }
 }

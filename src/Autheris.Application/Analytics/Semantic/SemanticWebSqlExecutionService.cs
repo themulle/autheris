@@ -8,56 +8,38 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
-using Autheris.Application.Sql.ResultCache;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Unified WebSQL execution service for the semantic layer (<c>POST /api/v1/sql</c> and MCP <c>query_sql</c>).
 /// Routes semantic queries through <see cref="ISemanticMetricQueryService"/>, applies ad-hoc expressions and window
 /// post-processing (<c>RANK</c>, <c>DENSE_RANK</c>, <c>ROW_NUMBER</c>, share of total), enforces outer <c>view</c>
-/// clauses, paging, and result caching, and emits certification and backend metadata.
+/// clauses and paging, and emits certification and backend metadata.
 /// </summary>
 public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionService
 {
-    private sealed record CachedSemanticExecution(
-        IReadOnlyList<string> Columns,
-        IReadOnlyList<Dictionary<string, object?>> AllRows,
-        SemanticExecutionMetadata Metadata,
-        DateTimeOffset StoredAt);
-
     private readonly ISemanticCatalogService _catalogService;
     private readonly ISemanticMetricQueryService _metricQueryService;
     private readonly SemanticTenancy _tenancy;
-    private readonly IMemoryCache? _cache;
-    private readonly TimeSpan _cacheTtl;
-    private readonly TimeProvider _timeProvider;
 
     public SemanticWebSqlExecutionService(
         ISemanticCatalogService catalogService,
         ISemanticMetricQueryService metricQueryService,
-        IOptions<GatewayOptions>? gatewayOptions = null,
-        IMemoryCache? memoryCache = null,
-        TimeProvider? timeProvider = null)
+        IOptions<GatewayOptions>? gatewayOptions = null)
     {
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _metricQueryService = metricQueryService ?? throw new ArgumentNullException(nameof(metricQueryService));
         _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
-        _cache = memoryCache;
-        _cacheTtl = TimeSpan.FromSeconds(60);
-        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public bool CanHandle(string? sql) => SemanticWebSqlParser.IsSemanticQuery(sql);
@@ -158,7 +140,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             throw new GatewayUnauthorizedException("Authentication is required to query the semantic layer.");
         }
 
-        var (catalogMetrics, catalogModels, manifestVersion) = await LoadTenantCatalogAsync(user, ct).ConfigureAwait(false);
+        var (catalogMetrics, catalogModels, _) = await LoadTenantCatalogAsync(user, ct).ConfigureAwait(false);
         var parsed = SemanticWebSqlParser.Parse(request, catalogMetrics, catalogModels);
 
         // Enforce aggregate-only semantic surface: raw row reads without metrics are refused with the same indistinguishable error.
@@ -174,31 +156,17 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             throw new WebSqlTableDeniedException("Access denied.");
         }
 
-        // Check WebSQL result cache (#1163) when requested.
-        string? cacheKey = null;
-        bool cacheParticipating = request.ResultCache is not null && _cache is not null;
-        if (cacheParticipating)
-        {
-            cacheKey = BuildCacheKey(user, tenantId, manifestVersion, request.Sql, parsed.MergedParameters);
-            if (request.ResultCache!.Mode == WebSqlResultCacheMode.Default &&
-                _cache!.TryGetValue<CachedSemanticExecution>(cacheKey, out var cached) &&
-                cached is not null)
-            {
-                int ageSeconds = (int)Math.Max(0, (_timeProvider.GetUtcNow() - cached.StoredAt).TotalSeconds);
-                request.ResultCache.OnOutcome?.Invoke(new WebSqlResultCacheOutcome(WebSqlResultCacheStatus.Hit, ageSeconds));
-                var (hitRows, hitTruncated) = ApplyPagingAndLimits(cached.AllRows, request, parsed);
-                return (cached.Columns, hitRows, hitTruncated, cached.Metadata);
-            }
-        }
-
-        // Execute governed semantic metric query (enforces consent, RLS, masking, minimum group size, joins, backend pushdown, audit).
+        // Execute governed semantic metric query (enforces consent, RLS, masking, minimum group size, joins, backend pushdown, result cache, audit).
         MetricQueryResult metricResult;
         try
         {
             var metricRequest = new MetricQueryRequest(
                 Metrics: parsed.RequestedMetrics,
                 GroupBy: parsed.GroupByDimensions.Count > 0 ? parsed.GroupByDimensions : null,
-                Where: parsed.InnerWhere);
+                Where: parsed.InnerWhere)
+            {
+                ResultCache = request.ResultCache
+            };
 
             metricResult = await _metricQueryService.QueryMetricsAsync(user, metricRequest, ct).ConfigureAwait(false);
         }
@@ -260,17 +228,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
 
         var outputColumns = parsed.Projections.Select(p => p.OutputName).ToList();
         var metadata = BuildMetadata(parsed, metricResult);
-
-        // Store in result cache and report cache outcome.
-        if (cacheParticipating && cacheKey is not null)
-        {
-            var entry = new CachedSemanticExecution(outputColumns, projectedRows, metadata, _timeProvider.GetUtcNow());
-            _cache!.Set(cacheKey, entry, _cacheTtl);
-            var status = request.ResultCache!.Mode == WebSqlResultCacheMode.Bypass
-                ? WebSqlResultCacheStatus.Bypass
-                : WebSqlResultCacheStatus.Store;
-            request.ResultCache.OnOutcome?.Invoke(new WebSqlResultCacheOutcome(status));
-        }
 
         var (finalRows, truncated) = ApplyPagingAndLimits(projectedRows, request, parsed);
         return (outputColumns, finalRows, truncated, metadata);
@@ -408,26 +365,4 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             SuppressedGroupsCount: result.SuppressedGroupsCount,
             MinimumGroupSize: result.MinimumGroupSize,
             ManifestVersion: result.ManifestVersion);
-
-    private static string BuildCacheKey(
-        ClaimsPrincipal user,
-        TenantId tenantId,
-        string manifestVersion,
-        string sql,
-        IReadOnlyDictionary<string, object?> parameters)
-    {
-        var sb = new StringBuilder();
-        sb.Append(tenantId.Value ?? string.Empty).Append('|');
-        sb.Append(user.GetUserSid()?.Value ?? string.Empty).Append('|');
-        sb.Append(string.Join(',', user.GetUserRoles().OrderBy(r => r, StringComparer.OrdinalIgnoreCase))).Append('|');
-        sb.Append(manifestVersion).Append('|');
-        sb.Append(sql.Trim()).Append('|');
-        foreach (var (k, v) in parameters.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
-        {
-            sb.Append(k).Append('=').Append(JsonSerializer.Serialize(v)).Append(';');
-        }
-
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
-        return "sem_websql:" + Convert.ToHexStringLower(hash);
-    }
 }
