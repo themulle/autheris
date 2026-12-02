@@ -25,7 +25,6 @@ Autheris.Application.Governance.Domains.GovernanceDomainService::ValidateDelegat
 Autheris.Application.Mcp.Services.AiDataGuardrailService::ExecuteToolWithGuardrailAsync | Guardrail evaluation explicit fallback when no snapshot provider is wired.
 Autheris.Application.Mcp.Services.McpDatasetCatalog::VisibleSetAsync | MCP dataset catalog explicit fallback when no snapshot provider is wired.
 Autheris.Application.Mcp.Services.SemanticMcpCompiler::GetSemanticResourcesAsync | Semantic MCP compiler enumerating active semantic resources.
-Autheris.Application.Mcp.Services.SemanticMcpCompiler::ListSemanticResourceUrisAsync | Semantic MCP compiler listing exposed semantic URIs.
 Autheris.Application.Mcp.Services.SemanticMcpCompiler::ReadSemanticResourceAsync | Semantic MCP compiler reading semantic resource definitions.
 Autheris.Application.OData.ODataHandler::GetAuthorizedTablesCoreAsync | OData handler building Edm model metadata over authorized tables.
 Autheris.Application.OData.Services.DynamicOpenApiGenerator::GetOpenApiTablesAsync | Dynamic OpenAPI document generator enumerating exposed tables.

@@ -4,9 +4,11 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Autheris.Api.Middleware;
+using Autheris.Api.Security;
 using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Options.DataSources;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
@@ -37,11 +39,11 @@ public sealed class AgentOutputGuardMiddlewareTests
         return (new AgentOutputGuardMiddleware(next, guard, wrapped, NullLogger<AgentOutputGuardMiddleware>.Instance), options);
     }
 
-    private static DefaultHttpContext Context(ClaimsPrincipal user, string path = "/graphql", string? accept = null)
+    private static DefaultHttpContext Context(ClaimsPrincipal user, string path = "/graphql", string? accept = null, string method = "POST")
     {
         var ctx = new DefaultHttpContext { User = user };
         ctx.Request.Path = path;
-        ctx.Request.Method = "POST";
+        ctx.Request.Method = method;
         if (accept is not null)
         {
             ctx.Request.Headers.Accept = accept;
@@ -215,7 +217,135 @@ public sealed class AgentOutputGuardMiddlewareTests
     public async Task AgentToken_OnOtherRoute_IsUnchanged()
     {
         var (middleware, _) = Create(Writes(Rows));
+        var ctx = Context(Principal("Agent.Read"), "/api/v1/governance/policy", method: "GET");
+
+        await middleware.InvokeAsync(ctx);
+
+        ReadBody(ctx).ShouldBe(Rows);
+    }
+
+    [Fact]
+    public async Task AgentToken_UnknownRoute_IsGuarded_FailClosed()
+    {
+        var payload = JsonSerializer.Serialize(new { mail = "jane.doe@example.com", note = Injection });
+        var (middleware, _) = Create(Writes(payload));
         var ctx = Context(Principal("Agent.Read"), "/api/v1/something-else");
+
+        await middleware.InvokeAsync(ctx);
+
+        var body = ReadBody(ctx);
+        body.ShouldNotContain("jane.doe@example.com");
+        body.ShouldNotContain("system prompt");
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/data/sales/public/customers")]
+    [InlineData("GET", "/api/v1/data/sales/public/customers/42")]
+    [InlineData("GET", "/api/v1/data/sales/public/orders/bulk")]
+    [InlineData("GET", "/api/v1/data/sales.public.customers")]
+    [InlineData("GET", "/api/v1/data/sales/public/customers/change-token")]
+    [InlineData("POST", "/api/v1/data/sales/public/customers/changes")]
+    [InlineData("GET", "/api/v1/procedures/get_customers")]
+    [InlineData("POST", "/api/v1/procedures/get_customers")]
+    [InlineData("POST", "/api/v1/procedures/openapi.json")]
+    [InlineData("POST", "/api/v1/analytics/aggregate")]
+    [InlineData("POST", "/api/v1/analytics/metrics/query")]
+    [InlineData("POST", "/api/v1/olap/query")]
+    [InlineData("GET", "/api/v1/catalog/datasets/sales.public.customers/samples")]
+    [InlineData("GET", "/api/v1/catalog/datasets/sales.public.customers/sample-rows")]
+    [InlineData("GET", "/odata/v4/sales/public/customers")]
+    [InlineData("GET", "/api/v1/jobs/job-1/result")]
+    public async Task AgentToken_RestDataProceduresChangesAndAnalytics_AreScrubbedAndInjectionWithheld(string method, string path)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            data = new[] { new { mail = "jane.doe@example.com", iban = "DE89370400440532013000", note = Injection } }
+        });
+        var (middleware, _) = Create(Writes(payload));
+        var ctx = Context(Principal("Agent.Read"), path, method: method);
+
+        await middleware.InvokeAsync(ctx);
+
+        var body = ReadBody(ctx);
+        body.ShouldNotContain("jane.doe@example.com");
+        body.ShouldNotContain("DE89370400440532013000");
+        body.ShouldNotContain("system prompt");
+        body.ShouldContain("j***@example.com");
+        body.ShouldContain("content withheld");
+    }
+
+    [Theory]
+    [InlineData("/api/v1/data/sales/public/customers/stream", null)]
+    [InlineData("/api/v1/data/sales/public/customers/bulk", null)]
+    [InlineData("/api/v1/data/sales/public/customers/bulk/", null)]
+    [InlineData("/api/v1/data/sales/public/customers/bulk", "application/x-ndjson")]
+    [InlineData("/api/v1/data/sales/public/customers/stream", "application/vnd.apache.arrow.stream")]
+    public async Task AgentToken_BulkAndStreamRoutes_AreRejectedWith406_WithoutCallingNext(string path, string? accept)
+    {
+        var called = false;
+        var (middleware, _) = Create(_ => { called = true; return Task.CompletedTask; });
+        var ctx = Context(Principal("Agent.Read"), path, accept: accept, method: "POST");
+
+        await middleware.InvokeAsync(ctx);
+
+        called.ShouldBeFalse();
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status406NotAcceptable);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/data/sales/public/customers")]
+    [InlineData("POST", "/api/v1/data/sales/public/customers/changes")]
+    [InlineData("POST", "/api/v1/procedures/get_customers")]
+    public async Task AgentToken_RestDataProceduresAndChanges_NonJsonAndStreamingAccept_AreWithheld(string method, string path)
+    {
+        var (middleware, _) = Create(Writes("mail\njane.doe@example.com\n", "text/csv"));
+        var ctx = Context(Principal("Agent.Read"), path, method: method);
+        await middleware.InvokeAsync(ctx);
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status406NotAcceptable);
+        ReadBody(ctx).ShouldNotContain("jane.doe@example.com");
+
+        var called = false;
+        var (streaming, _) = Create(_ => { called = true; return Task.CompletedTask; });
+        var ctx2 = Context(Principal("Agent.Read"), path, accept: "application/x-ndjson", method: method);
+        await streaming.InvokeAsync(ctx2);
+        called.ShouldBeFalse();
+        ctx2.Response.StatusCode.ShouldBe(StatusCodes.Status406NotAcceptable);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/data/sales/public/customers")]
+    [InlineData("POST", "/api/v1/data/sales/public/customers/changes")]
+    [InlineData("POST", "/api/v1/data/sales/public/customers/bulk")]
+    [InlineData("POST", "/api/v1/procedures/get_customers")]
+    public async Task AppToken_RestDataProceduresChangesAndBulk_AreUnchanged(string method, string path)
+    {
+        var (middleware, _) = Create(Writes(Rows));
+        var ctx = Context(Principal("App.Read"), path, method: method);
+
+        await middleware.InvokeAsync(ctx);
+
+        ReadBody(ctx).ShouldBe(Rows);
+    }
+
+    [Theory]
+    [InlineData("GET", "/health/live", null, "text/plain")]
+    [InlineData("GET", "/metrics", null, "text/plain")]
+    [InlineData("GET", "/api/auth/session", null, "application/json")]
+    [InlineData("GET", "/api/v1/openapi/external.json", null, "application/json")]
+    [InlineData("GET", "/api/v1/sql/openapi.json", null, "application/json")]
+    [InlineData("GET", "/api/v1/queries/openapi.json", null, "application/json")]
+    [InlineData("GET", "/api/v1/procedures/openapi.json", null, "application/json")]
+    [InlineData("GET", "/odata/$metadata", null, "application/xml")]
+    [InlineData("GET", "/api/v1/catalog/datasets", null, "application/json")]
+    [InlineData("POST", "/mcp", "application/json, text/event-stream", "text/event-stream")]
+    public async Task AgentToken_AllowListedNonDataRoutes_PassThrough(string method, string path, string? accept, string contentType)
+    {
+        var (middleware, _) = Create(Writes(Rows, contentType));
+        var ctx = Context(Principal("Agent.Read"), path, accept: accept, method: method);
+        if (path == "/mcp")
+        {
+            ctx.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new Autheris.Api.Endpoints.IngressTransportMetadata(DataSourceTransportFlags.Mcp)), "mcp"));
+        }
 
         await middleware.InvokeAsync(ctx);
 

@@ -6,12 +6,15 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Paging;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -180,52 +183,233 @@ public sealed class SemanticMcpCompiler(
             return new McpResourcePage([], null);
         }
 
-        // An unreadable cursor restarts nothing: it is rejected, so a crafted value cannot skip the visibility checks.
-        var offset = 0;
-        if (!string.IsNullOrEmpty(cursor) && (!int.TryParse(cursor, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out offset) || offset < 0))
+        var bypassAuth = _options?.Value.IsMcpAuthBypassed == true;
+        if (!bypassAuth)
         {
-            return new McpResourcePage([], null);
+            var userSid = principal?.GetUserSid();
+            if (principal is null ||
+                _consentRepo is null ||
+                userSid is null ||
+                string.Equals(userSid.Value.Value, "ANONYMOUS_MCP_CLIENT", StringComparison.OrdinalIgnoreCase))
+            {
+                return new McpResourcePage([], null);
+            }
+        }
+
+        // An unreadable cursor restarts nothing: it is rejected, so a crafted value cannot skip the visibility checks.
+        TableIdentifier? cursorTable = null;
+        var skipInTable = 0;
+        if (!string.IsNullOrEmpty(cursor))
+        {
+            if (!TryDecodeResourceCursor(cursor, out var decodedTable, out skipInTable))
+            {
+                return new McpResourcePage([], null);
+            }
+
+            cursorTable = decodedTable;
         }
 
         pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
-        var allTables = await Autheris.Application.Catalog.CatalogTablePageReader.ReadAllAsync(
-            _metadataRepo,
-            new Autheris.Application.Catalog.CatalogTableQuery(Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
-            ct: ct).ConfigureAwait(false);
-        var visible = await VisibleTablesAsync(allTables, principal, ct).ConfigureAwait(false);
+        var items = new List<McpResourceItem>(pageSize);
+        TableIdentifier? lastTableId = null;
+        var lastSkipInTable = 0;
+        var hasMore = false;
 
-        // Descriptor items only (no Text): nothing is rendered and no golden query is loaded to list the URIs.
-        var hiddenText = await HiddenTextColumnsAsync(visible, principal, ct).ConfigureAwait(false);
-        var items = new List<McpResourceItem>();
-        foreach (var t in visible.OrderBy(t => t.Identifier.ToString(), StringComparer.Ordinal))
+        if (cursorTable is { } resumeId && skipInTable > 0)
         {
-            var domain = t.Identifier.Domain;
-            var table = t.Identifier.TableName;
-            var hiddenCols = HiddenFor(hiddenText, t);
-            items.Add(new McpResourceItem(
-                GlossaryUri(t.Identifier), $"{domain}_{table}_glossary",
-                $"Business glossary and semantic column definitions for {domain}.{table}", "text/markdown", string.Empty));
-            foreach (var col in VisibleColumns(t))
+            var resumeMatches = await _metadataRepo.GetTablesAsync([resumeId], ct).ConfigureAwait(false);
+            var activeResume = resumeMatches.Where(t => t.Table.IsActive && t.Identifier == resumeId).ToList();
+            if (activeResume.Count > 0)
             {
-                if (!hiddenCols.Contains(col.ColumnName) && HasColumnDocs(col))
+                var resumeVisible = await VisibleTablesAsync(activeResume, principal, ct).ConfigureAwait(false);
+                if (resumeVisible.Count > 0)
                 {
-                    items.Add(new McpResourceItem(
-                        ColumnDocsUri(t.Identifier, col.ColumnName), $"{table}_{col.ColumnName}_docs",
-                        $"Documentation and metadata for {table}.{col.ColumnName}", "text/markdown", string.Empty));
-                }
-            }
+                    var hiddenText = await HiddenTextColumnsAsync(resumeVisible, principal, ct).ConfigureAwait(false);
+                    var t = resumeVisible[0];
+                    var tableItems = BuildTableResourceItems(t, HiddenFor(hiddenText, t));
+                    if (skipInTable < tableItems.Count)
+                    {
+                        var take = Math.Min(tableItems.Count - skipInTable, pageSize);
+                        for (var i = 0; i < take; i++)
+                        {
+                            items.Add(tableItems[skipInTable + i]);
+                        }
 
-            if (_goldenQueryService != null)
-            {
-                items.Add(new McpResourceItem(
-                    ExamplesUri(t.Identifier), $"{domain}_{table}_golden_queries",
-                    $"Verified golden GraphQL queries and few-shot examples for {domain}.{table}", "text/markdown", string.Empty));
+                        lastTableId = t.Identifier;
+                        if (skipInTable + take < tableItems.Count)
+                        {
+                            return new McpResourcePage(items, EncodeResourceCursor(t.Identifier, skipInTable + take));
+                        }
+                    }
+                }
             }
         }
 
-        var page = items.Skip(offset).Take(pageSize).ToList();
-        var next = offset + page.Count < items.Count ? (offset + page.Count).ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
-        return new McpResourcePage(page, next);
+        var after = cursorTable is { } cid ? CatalogTableCursor.Encode(cid) : null;
+        var batchLimit = Math.Clamp(pageSize - items.Count + 1, 1, CatalogTableQuery.MaxLimit);
+
+        for (var scanPage = 0; scanPage < CatalogTablePageReader.DefaultMaxPages; scanPage++)
+        {
+            var repoPage = await _metadataRepo.QueryTablesAsync(
+                new CatalogTableQuery(After: after, Limit: batchLimit, IncludeInactive: false),
+                ct).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Catalog repository returned a null page.");
+
+            if (repoPage.Items.Count > 0)
+            {
+                var visible = await VisibleTablesAsync(repoPage.Items, principal, ct).ConfigureAwait(false);
+                if (visible.Count > 0)
+                {
+                    // If the requested page is already full, a subsequent visible table proves more items exist without calling the PDP.
+                    if (items.Count >= pageSize)
+                    {
+                        hasMore = true;
+                        break;
+                    }
+
+                    var vIdx = 0;
+                    while (items.Count < pageSize && vIdx < visible.Count)
+                    {
+                        var remaining = pageSize - items.Count;
+                        var sliceEnd = vIdx;
+                        var estimated = 0;
+                        while (sliceEnd < visible.Count && estimated < remaining)
+                        {
+                            estimated += EstimateMaxResourceItems(visible[sliceEnd]);
+                            sliceEnd++;
+                        }
+
+                        var slice = new List<TableMetadata>(sliceEnd - vIdx);
+                        for (var i = vIdx; i < sliceEnd; i++)
+                        {
+                            slice.Add(visible[i]);
+                        }
+
+                        vIdx = sliceEnd;
+                        var hiddenText = await HiddenTextColumnsAsync(slice, principal, ct).ConfigureAwait(false);
+                        for (var sIdx = 0; sIdx < slice.Count && items.Count < pageSize; sIdx++)
+                        {
+                            var t = slice[sIdx];
+                            var tableItems = BuildTableResourceItems(t, HiddenFor(hiddenText, t));
+                            var take = Math.Min(tableItems.Count, pageSize - items.Count);
+                            for (var i = 0; i < take; i++)
+                            {
+                                items.Add(tableItems[i]);
+                            }
+
+                            lastTableId = t.Identifier;
+                            lastSkipInTable = take < tableItems.Count ? take : 0;
+
+                            if (items.Count >= pageSize)
+                            {
+                                var moreTablesInBatch = sIdx + 1 < slice.Count || vIdx < visible.Count;
+                                if (lastSkipInTable > 0 || moreTablesInBatch)
+                                {
+                                    hasMore = true;
+                                }
+
+                                break;
+                            }
+                        }
+                    }
+
+                    if (hasMore)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (!repoPage.HasMore || string.IsNullOrEmpty(repoPage.NextAfter))
+            {
+                break;
+            }
+
+            if (string.Equals(after, repoPage.NextAfter, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Catalog table keyset pagination failed to advance continuation cursor.");
+            }
+
+            after = repoPage.NextAfter;
+            batchLimit = Math.Clamp(Math.Max(batchLimit * 2, 32), 1, CatalogTableQuery.MaxLimit);
+        }
+
+        var nextCursor = hasMore && lastTableId is { } last ? EncodeResourceCursor(last, lastSkipInTable) : null;
+        return new McpResourcePage(items, nextCursor);
+    }
+
+    private static string EncodeResourceCursor(TableIdentifier tableId, int skipInTable) =>
+        PageCursor.Encode($"{tableId.Domain}\n{tableId.Schema}\n{tableId.TableName}\n{skipInTable.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+
+    private static bool TryDecodeResourceCursor(string cursor, out TableIdentifier tableId, out int skipInTable)
+    {
+        tableId = default;
+        skipInTable = 0;
+        if (!PageCursor.TryDecode(cursor, maxLength: 1024, out var raw))
+        {
+            return false;
+        }
+
+        var parts = raw.Split('\n');
+        if (parts.Length != 4 ||
+            !TableIdentifier.TryCreate(parts[0], parts[1], parts[2], out tableId) ||
+            !int.TryParse(parts[3], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out skipInTable) ||
+            skipInTable < 0)
+        {
+            tableId = default;
+            skipInTable = 0;
+            return false;
+        }
+
+        return true;
+    }
+
+    private int EstimateMaxResourceItems(TableMetadata t)
+    {
+        var count = 1;
+        foreach (var col in VisibleColumns(t))
+        {
+            if (HasColumnDocs(col))
+            {
+                count++;
+            }
+        }
+
+        if (_goldenQueryService != null)
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    private List<McpResourceItem> BuildTableResourceItems(TableMetadata t, IReadOnlySet<string> hiddenCols)
+    {
+        var domain = t.Identifier.Domain;
+        var table = t.Identifier.TableName;
+        var tableItems = new List<McpResourceItem>(1 + t.Columns.Count + (_goldenQueryService != null ? 1 : 0))
+        {
+            new(GlossaryUri(t.Identifier), $"{domain}_{table}_glossary",
+                $"Business glossary and semantic column definitions for {domain}.{table}", "text/markdown", string.Empty)
+        };
+        foreach (var col in VisibleColumns(t))
+        {
+            if (!hiddenCols.Contains(col.ColumnName) && HasColumnDocs(col))
+            {
+                tableItems.Add(new McpResourceItem(
+                    ColumnDocsUri(t.Identifier, col.ColumnName), $"{table}_{col.ColumnName}_docs",
+                    $"Documentation and metadata for {table}.{col.ColumnName}", "text/markdown", string.Empty));
+            }
+        }
+
+        if (_goldenQueryService != null)
+        {
+            tableItems.Add(new McpResourceItem(
+                ExamplesUri(t.Identifier), $"{domain}_{table}_golden_queries",
+                $"Verified golden GraphQL queries and few-shot examples for {domain}.{table}", "text/markdown", string.Empty));
+        }
+
+        return tableItems;
     }
 
     public async Task<McpResourceItem?> ReadSemanticResourceAsync(
