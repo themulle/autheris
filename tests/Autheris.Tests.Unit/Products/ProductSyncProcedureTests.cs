@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Application.Procedures.Services;
 using Autheris.Application.Products;
@@ -309,9 +310,149 @@ public sealed class ProductSyncProcedureTests : IDisposable
         fromGit.Definition.Summary.ShouldBe("from-git");
     }
 
+    [Fact]
+    public async Task First_apply_projects_procedure_kind_and_declared_outputs_into_catalog_object()
+    {
+        var writer = new RecordingCatalogObjectWriter();
+        var catalogStore = new ProductCatalogStore(writer, new NoopClassificationRepository(), TimeProvider.System, _registry);
+        var service = new DataProductService(
+            _h.Store,
+            _h.Authority,
+            new StubProductCatalogColumns(),
+            TrinoSqlEngine.FastSqlEngine.Default,
+            new StubContainerOwnership(),
+            _h.Audit,
+            catalogStore: catalogStore);
+        var sync = new ProductSyncService(
+            service,
+            _h.Store,
+            _h.Audit,
+            _registry,
+            TimeProvider.System,
+            _loader,
+            _procRepo,
+            _tableRepo,
+            _virtualFilters);
+
+        var file = new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml);
+        var applied = await sync.ApplyAsync(Request("abcdef1", file));
+        applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
+
+        writer.Written.Count.ShouldBe(1);
+        var firstWrite = writer.Written[0];
+        firstWrite.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.Procedure);
+        firstWrite.Table.SamplesDisabled.ShouldBeTrue();
+        firstWrite.Table.IsActive.ShouldBeTrue();
+        firstWrite.Columns.Select(static c => c.ColumnName).ShouldBe(["order_id", "total"]);
+
+        // Updating outputs in YAML projects the new outputs on the update apply (not stale ones from the registry).
+        _tableRepo.Add(new TableIdentifier("procedures", "public", "orders"), ["order_id", "total", "currency"]);
+        var updatedYaml = ValidProcYaml.Replace("  - total\n", "  - total\n  - currency\n", StringComparison.Ordinal);
+        var updated = await sync.ApplyAsync(Request("abcdef2", new ProductSyncFile("sales/orders_proc.proc.yaml", updatedYaml)));
+        updated.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Change);
+
+        writer.Written.Count.ShouldBe(2);
+        writer.Written[1].Columns.Select(static c => c.ColumnName).ShouldBe(["order_id", "total", "currency"]);
+    }
+
+    [Fact]
+    public async Task Failed_catalog_persist_on_create_leaves_no_product_and_does_not_burn_name()
+    {
+        var file = new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml);
+        _h.CatalogObjects.Fail = true;
+
+        var ex = await Should.ThrowAsync<ProductException>(() => _sync.ApplyAsync(Request("abcdef1", file)));
+        ex.Code.ShouldBe(ProductErrorCodes.CatalogPersistFailed);
+
+        // No half-created product, no procedure row, no registry entry.
+        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
+        (await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc")).ShouldBeNull();
+        _registry.TryGet("orders_proc", out _).ShouldBeFalse();
+
+        // Dropping the file in a later plan must not retire anything (name is not burned).
+        var emptyPlan = await _sync.PlanAsync(Request("abcdef2"));
+        emptyPlan.Items.ShouldBeEmpty();
+
+        // Once catalog persistence recovers, the same file plans Create and applies cleanly with outputs.
+        _h.CatalogObjects.Fail = false;
+        var retryPlan = await _sync.PlanAsync(Request("abcdef2", file));
+        retryPlan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
+
+        var applied = await _sync.ApplyAsync(Request("abcdef2", file));
+        applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
+        var catalogObject = _h.CatalogObjects.Objects[ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_proc")];
+        catalogObject.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.Procedure);
+        catalogObject.Columns.Select(static c => c.ColumnName).ShouldBe(["order_id", "total"]);
+    }
+
+    [Fact]
+    public async Task Failed_procedure_repository_upsert_rolls_back_product_and_deactivates_catalog_object()
+    {
+        var file = new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml);
+        _procRepo.FailOnUpsert = true;
+
+        await Should.ThrowAsync<InvalidOperationException>(() => _sync.ApplyAsync(Request("abcdef1", file)));
+
+        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
+        (await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc")).ShouldBeNull();
+        _registry.TryGet("orders_proc", out _).ShouldBeFalse();
+        _h.CatalogObjects.Objects[ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_proc")].Table.IsActive.ShouldBeFalse();
+
+        // Subsequent plan/apply after recovery succeeds cleanly.
+        _procRepo.FailOnUpsert = false;
+        var retryPlan = await _sync.PlanAsync(Request("abcdef2", file));
+        retryPlan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
+
+        var applied = await _sync.ApplyAsync(Request("abcdef2", file));
+        applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
+        _h.CatalogObjects.Objects[ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_proc")].Table.IsActive.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Failed_second_item_in_batch_compensates_first_item()
+    {
+        const string viewYaml =
+            "schema: sales\nname: orders_view\nkind: view\nproduct_owner: S-1-5-21-1001\ndefinition: |\n  SELECT o.id, o.total FROM crm.public.orders o\n";
+        var viewFile = new ProductSyncFile("sales/orders_view.product.yaml", viewYaml);
+        var procFile = new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml);
+
+        _procRepo.FailOnUpsert = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => _sync.ApplyAsync(Request("abcdef1", viewFile, procFile)));
+
+        // Neither the first view product nor the second procedure product remains.
+        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
+        _registry.TryGet("orders_proc", out _).ShouldBeFalse();
+        (await _sync.PlanAsync(Request("abcdef2"))).Items.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Failed_catalog_persist_on_update_reverts_product_and_versions()
+    {
+        var file = new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml);
+        await _sync.ApplyAsync(Request("abcdef1", file));
+        var before = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc"))!;
+        var versionsBefore = await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, before.Id);
+
+        var updatedYaml = ValidProcYaml.Replace("sha256:0123", "sha256:9999", StringComparison.Ordinal);
+        _h.CatalogObjects.Fail = true;
+        var ex = await Should.ThrowAsync<ProductException>(() => _sync.ApplyAsync(Request("abcdef2", new ProductSyncFile("sales/orders_proc.proc.yaml", updatedYaml))));
+        ex.Code.ShouldBe(ProductErrorCodes.CatalogPersistFailed);
+
+        var after = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc"))!;
+        after.Version.ShouldBe(before.Version);
+        after.DefinitionHash.ShouldBe(before.DefinitionHash);
+        (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, before.Id)).Count.ShouldBe(versionsBefore.Count);
+        (await _procRepo.GetAsync(ProductHarness.Tenant, "orders_proc"))!.CommitSha.ShouldBe("abcdef1");
+        _registry.TryGet("orders_proc", out var registered).ShouldBeTrue();
+        registered!.Definition.DdlHash.ShouldStartWith("sha256:0123");
+    }
+
     private sealed class InMemoryProcedureDefinitionRepository : IProcedureDefinitionRepository
     {
         private readonly Dictionary<(string Tenant, string Name), SyncedProcedureDefinition> _rows = [];
+
+        public bool FailOnUpsert { get; set; }
 
         public Task<SyncedProcedureDefinition?> GetAsync(TenantId tenantId, string name, CancellationToken ct = default) =>
             Task.FromResult(_rows.GetValueOrDefault((tenantId.Value, name.Trim().ToLowerInvariant())));
@@ -326,6 +467,11 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
         public Task UpsertAsync(SyncedProcedureDefinition definition, CancellationToken ct = default)
         {
+            if (FailOnUpsert)
+            {
+                throw new InvalidOperationException("procedure repository down");
+            }
+
             _rows[(definition.TenantId.Value, definition.Name.Trim().ToLowerInvariant())] = definition;
             return Task.CompletedTask;
         }
@@ -349,6 +495,12 @@ public sealed class ProductSyncProcedureTests : IDisposable
                 }
             }
 
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteAsync(TenantId tenantId, string name, CancellationToken ct = default)
+        {
+            _rows.Remove((tenantId.Value, name.Trim().ToLowerInvariant()));
             return Task.CompletedTask;
         }
     }
@@ -413,5 +565,48 @@ public sealed class ProductSyncProcedureTests : IDisposable
         public void Invalidate()
         {
         }
+    }
+
+    private sealed class StubProductCatalogColumns : IProductCatalogColumns
+    {
+        public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+            Task.FromResult(ProductHarness.Columns(table));
+    }
+
+    private sealed class StubContainerOwnership : IContainerOwnership
+    {
+        public Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContainerOwnerEntry>>([]);
+
+        public Task<bool> IsAuthorizedApproverForTableAsync(TableIdentifier table, Sid approverSid, CancellationToken ct = default) =>
+            Task.FromResult(false);
+    }
+
+    private sealed class NoopClassificationRepository : IClassificationRepository
+    {
+        public Task<IReadOnlyList<DataClassification>> GetClassificationsAsync(string? tenantScope, bool includeInactive = false, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DataClassification>>([]);
+        public Task<DataClassification?> GetClassificationAsync(string scope, string code, CancellationToken ct = default) =>
+            Task.FromResult<DataClassification?>(null);
+        public Task<DataClassification> UpsertClassificationAsync(DataClassification classification, CancellationToken ct = default) =>
+            Task.FromResult(classification);
+        public Task<IReadOnlyList<ClassificationMaskRule>> GetClassificationMaskRulesAsync(string? tenantScope, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ClassificationMaskRule>>([]);
+        public Task<ClassificationMaskRule?> GetClassificationMaskRuleAsync(string scope, string code, CancellationToken ct = default) =>
+            Task.FromResult<ClassificationMaskRule?>(null);
+        public Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, CancellationToken ct = default) =>
+            Task.FromResult(rule);
+        public Task<IReadOnlyList<ColumnClassification>> GetColumnClassificationsAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ColumnClassification>>([]);
+        public Task AssignColumnClassificationAsync(ColumnClassification assignment, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> RemoveColumnClassificationAsync(string scope, string tableColumnId, string code, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<ColumnMaskOverride>> GetColumnMaskOverridesAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ColumnMaskOverride>>([]);
+        public Task<ColumnMaskOverride> UpsertColumnMaskOverrideAsync(ColumnMaskOverride maskOverride, CancellationToken ct = default) =>
+            Task.FromResult(maskOverride);
+        public Task<bool> DeleteColumnMaskOverrideAsync(string scope, string tableColumnId, string? code, CancellationToken ct = default) =>
+            Task.FromResult(false);
+        public Task<bool> IsClassificationReferencedAsync(string scope, string code, CancellationToken ct = default) =>
+            Task.FromResult(false);
     }
 }

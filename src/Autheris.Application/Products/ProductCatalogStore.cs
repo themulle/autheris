@@ -19,6 +19,13 @@ public interface IProductCatalogStore
 
     /// <summary>As <see cref="PersistAsync(DataProduct, CancellationToken)"/>, with the load time of the cached result so a stale product beyond <c>MaxStaleness</c> is not exposed.</summary>
     Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="PersistAsync(DataProduct, DateTimeOffset?, CancellationToken)"/>, carrying an explicit <see cref="ProcedureDefinition"/>
+    /// so procedure outputs are projected on the very first apply before the runtime registry is updated.
+    /// </summary>
+    Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, ProcedureDefinition? procedure, CancellationToken ct = default) =>
+        PersistAsync(product, loadedAt, ct);
 }
 
 /// <summary>
@@ -46,14 +53,18 @@ public sealed class ProductCatalogStore(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedures = procedures;
 
-    public Task PersistAsync(DataProduct product, CancellationToken ct = default) => PersistAsync(product, null, ct);
+    public Task PersistAsync(DataProduct product, CancellationToken ct = default) => PersistAsync(product, null, null, ct);
 
-    public async Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, CancellationToken ct = default)
+    public Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, CancellationToken ct = default) =>
+        PersistAsync(product, loadedAt, procedure: null, ct);
+
+    public async Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, ProcedureDefinition? procedure, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(product);
         var now = _time.GetUtcNow();
-        ProcedureDefinition? procDef = null;
-        if (product.Kind == DataProductKind.Procedure &&
+        var procDef = procedure;
+        if (procDef is null &&
+            product.Kind == DataProductKind.Procedure &&
             _procedures is not null &&
             _procedures.TryGet(product.Name, out var registered) &&
             registered is not null &&

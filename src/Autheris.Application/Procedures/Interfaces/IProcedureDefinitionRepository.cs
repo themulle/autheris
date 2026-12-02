@@ -24,6 +24,9 @@ public interface IProcedureDefinitionRepository
         string commitSha,
         DateTimeOffset updatedAt,
         CancellationToken ct = default);
+
+    /// <summary>Compensating rollback for a failed sync apply: removes a newly inserted procedure declaration.</summary>
+    Task DeleteAsync(TenantId tenantId, string name, CancellationToken ct = default) => Task.CompletedTask;
 }
 
 /// <summary>No-op fallback used when no SQL governance store is configured.</summary>

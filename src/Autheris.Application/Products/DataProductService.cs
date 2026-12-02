@@ -35,7 +35,8 @@ public sealed record ProductPutRequest(
     string? Description = null,
     bool DryRun = false,
     ProtectionClass? DefaultClass = null,
-    CatalogVisibilityMode? Visibility = null);
+    CatalogVisibilityMode? Visibility = null,
+    ProcedureDefinition? Procedure = null);
 
 /// <summary>
 /// Administration of data products: creation authority, container owner-group rules, base-owner notification and column classification.
@@ -169,10 +170,20 @@ public sealed partial class DataProductService(
         }
 
         var stored = outcome.Product ?? product;
-        await PersistCatalogAsync(stored, ct).ConfigureAwait(false);
-        if (existing is null && _ownerGrants is not null && stored.OwnerGroupSid is { } initialOwner)
+        var catalogPersisted = false;
+        try
         {
-            await _ownerGrants.SyncProductOwnerChangeAsync(caller.Tenant, stored, previousOwner: null, newOwner: initialOwner, caller.Sid, ct: ct).ConfigureAwait(false);
+            await PersistCatalogAsync(stored, command.Procedure, ct).ConfigureAwait(false);
+            catalogPersisted = true;
+            if (existing is null && _ownerGrants is not null && stored.OwnerGroupSid is { } initialOwner)
+            {
+                await _ownerGrants.SyncProductOwnerChangeAsync(caller.Tenant, stored, previousOwner: null, newOwner: initialOwner, caller.Sid, ct: ct).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            await CompensatePutFailureAsync(existing, stored, definitionChanged, catalogPersisted, command.Procedure).ConfigureAwait(false);
+            throw;
         }
 
         await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
@@ -207,7 +218,15 @@ public sealed partial class DataProductService(
 
         var now = _time.GetUtcNow();
         var retired = await ReplaceAsync(product with { Status = DataProductStatus.Retired, UpdatedAt = now, Version = product.Version + 1 }, product.Version, ct).ConfigureAwait(false);
-        await PersistCatalogAsync(retired, ct).ConfigureAwait(false);
+        try
+        {
+            await PersistCatalogAsync(retired, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await CompensatePutFailureAsync(product, retired, definitionChanged: false, catalogPersisted: false, procedure: null).ConfigureAwait(false);
+            throw;
+        }
         if (_ownerGrants is not null && retired.OwnerGroupSid is { } retiredOwner)
         {
             await _ownerGrants.SyncProductOwnerChangeAsync(

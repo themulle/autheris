@@ -41,7 +41,10 @@ public sealed partial class DataProductService
     /// Persists the catalog object of the product; a failure fails the operation (no product the catalog cannot decide). The write is
     /// idempotent, so the same request repeated converges, and until then the decision point denies the product object (fail closed).
     /// </summary>
-    private async Task PersistCatalogAsync(DataProduct product, CancellationToken ct)
+    private Task PersistCatalogAsync(DataProduct product, CancellationToken ct) =>
+        PersistCatalogAsync(product, procedure: null, ct);
+
+    private async Task PersistCatalogAsync(DataProduct product, ProcedureDefinition? procedure, CancellationToken ct)
     {
         if (_catalogStore is null)
         {
@@ -50,12 +53,105 @@ public sealed partial class DataProductService
 
         try
         {
-            await _catalogStore.PersistAsync(product, ct).ConfigureAwait(false);
+            await _catalogStore.PersistAsync(product, loadedAt: null, procedure, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger?.LogError("The catalog object of a data product could not be persisted ({ExceptionType}).", ex.GetType().Name);
             throw new ProductException(ProductFailure.Conflict, ProductErrorCodes.CatalogPersistFailed);
+        }
+    }
+
+    private async Task CompensatePutFailureAsync(
+        DataProduct? existing,
+        DataProduct stored,
+        bool definitionChanged,
+        bool catalogPersisted,
+        ProcedureDefinition? procedure)
+    {
+        try
+        {
+            if (existing is null)
+            {
+                await _products.DeleteCreatedProductAsync(stored.Tenant, stored.Id, stored.Version, CancellationToken.None).ConfigureAwait(false);
+                if (catalogPersisted && _catalogStore is not null)
+                {
+                    await _catalogStore.PersistAsync(stored with { Status = DataProductStatus.Retired }, null, procedure, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                await _products.RevertReplacedProductAsync(
+                    stored.Tenant,
+                    existing,
+                    stored.Version,
+                    definitionChanged ? stored.Version : null,
+                    CancellationToken.None).ConfigureAwait(false);
+                if (catalogPersisted && _catalogStore is not null)
+                {
+                    await _catalogStore.PersistAsync(existing, null, procedure: null, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+
+            await _writeInvalidator.InvalidateWideAsync(stored.Tenant, ct: CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning("Compensating rollback for a failed data product write did not complete ({ExceptionType}).", ex.GetType().Name);
+        }
+    }
+
+    internal async Task RollbackCreatedAsync(DataProduct created, int currentVersion, Sid actorSid, ProcedureDefinition? procedure = null)
+    {
+        try
+        {
+            if (_ownerGrants is not null && created.OwnerGroupSid is { } initialOwner)
+            {
+                await _ownerGrants.SyncProductOwnerChangeAsync(
+                    created.Tenant, created, previousOwner: initialOwner, newOwner: null, actorSid, Autheris.Application.Governance.Grants.OwnerGrantSynchronizer.ProductRetiredReason, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            await _products.DeleteCreatedProductAsync(created.Tenant, created.Id, currentVersion, CancellationToken.None).ConfigureAwait(false);
+            if (_catalogStore is not null)
+            {
+                await _catalogStore.PersistAsync(created with { Status = DataProductStatus.Retired }, null, procedure, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            await _writeInvalidator.InvalidateWideAsync(created.Tenant, ct: CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning("Compensating rollback for a created data product did not complete ({ExceptionType}).", ex.GetType().Name);
+        }
+    }
+
+    internal async Task RollbackReplacedAsync(
+        DataProduct previous,
+        int currentVersion,
+        int? removeVersion,
+        Sid actorSid,
+        ProcedureDefinition? previousProcedure = null,
+        bool restoreOwnerGrant = false)
+    {
+        try
+        {
+            await _products.RevertReplacedProductAsync(previous.Tenant, previous, currentVersion, removeVersion, CancellationToken.None).ConfigureAwait(false);
+            if (_catalogStore is not null)
+            {
+                await _catalogStore.PersistAsync(previous, null, previousProcedure, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            if (restoreOwnerGrant && _ownerGrants is not null && previous.OwnerGroupSid is { } owner)
+            {
+                await _ownerGrants.SyncProductOwnerChangeAsync(
+                    previous.Tenant, previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.None).ConfigureAwait(false);
+            }
+
+            await _writeInvalidator.InvalidateWideAsync(previous.Tenant, ct: CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning("Compensating rollback for a replaced data product did not complete ({ExceptionType}).", ex.GetType().Name);
         }
     }
 

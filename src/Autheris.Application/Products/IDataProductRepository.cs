@@ -39,4 +39,18 @@ public interface IDataProductRepository
     Task<ProductWriteOutcome> ReplaceProductAsync(DataProduct product, int expectedVersion, DataProductVersion? definitionRevision, CancellationToken ct = default);
 
     Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(TenantId tenant, System.Guid productId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Compensating rollback for a failed product creation: deletes the product row and its revision history only when
+    /// the stored row still matches <paramref name="productId"/> and <paramref name="expectedVersion"/> and is not retired.
+    /// </summary>
+    Task<bool> DeleteCreatedProductAsync(TenantId tenant, System.Guid productId, int expectedVersion, CancellationToken ct = default) =>
+        Task.FromResult(false);
+
+    /// <summary>
+    /// Compensating rollback for a failed product update: restores <paramref name="previous"/> when the stored row still
+    /// has <paramref name="expectedVersion"/>, and optionally deletes the uncommitted revision row <paramref name="removeVersion"/>.
+    /// </summary>
+    Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default) =>
+        Task.FromResult(false);
 }

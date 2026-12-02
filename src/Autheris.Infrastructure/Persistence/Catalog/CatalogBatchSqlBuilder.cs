@@ -163,6 +163,7 @@ internal static class CatalogBatchSqlBuilder
                     DiscoveryObjectKind.Table => "table",
                     DiscoveryObjectKind.View => "view",
                     DiscoveryObjectKind.MetricView => "metric_view",
+                    DiscoveryObjectKind.Procedure => "procedure",
                     _ => throw new ArgumentOutOfRangeException(nameof(rows), metadata.Table.ObjectKind, "Unsupported DiscoveryObjectKind for persistence.")
                 });
                 cmd.AddBound("@metricViewCountMeasure" + suffix, (object?)metadata.Table.MetricViewCountMeasure ?? DBNull.Value);

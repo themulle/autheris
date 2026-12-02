@@ -30,6 +30,9 @@ internal static class DataProductStoreSql
 
     public const string InsertVersionSql = "INSERT INTO DATA_PRODUCT_VERSIONS (tenant_id, product_id, version, definition_hash, definition, author, authority, created_at) VALUES (@tenant_id, @product_id, @version, @definition_hash, @definition, @author, @authority, @created_at)";
     public const string SelectVersionsSql = "SELECT product_id, version, definition_hash, definition, author, authority, created_at FROM DATA_PRODUCT_VERSIONS WHERE tenant_id = @tenant_id AND product_id = @product_id ORDER BY version";
+    public const string DeleteCreatedSql = "DELETE FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND id = @id AND version = @expected_version AND status <> 'Retired'";
+    public const string DeleteAllVersionsSql = "DELETE FROM DATA_PRODUCT_VERSIONS WHERE tenant_id = @tenant_id AND product_id = @product_id";
+    public const string DeleteSingleVersionSql = "DELETE FROM DATA_PRODUCT_VERSIONS WHERE tenant_id = @tenant_id AND product_id = @product_id AND version = @version";
 
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 
