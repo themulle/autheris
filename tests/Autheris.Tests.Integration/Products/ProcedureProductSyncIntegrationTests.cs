@@ -378,6 +378,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             consentRepository: Store.Consents,
             consentResolution: Store.Services.GetService<IConsentResolutionService>(),
             auditWriter: Store.Services.GetRequiredService<IAuditWriter>(),
+            concurrencyGate: new Autheris.Application.Services.TableReadConcurrencyGate(),
             accessDecisionPoint: pdp,
             productRepository: productsRepo);
 
