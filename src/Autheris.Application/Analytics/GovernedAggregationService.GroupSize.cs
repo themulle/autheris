@@ -340,4 +340,19 @@ public sealed partial class GovernedAggregationService
         // Issue #448: Catalog-owned minimum group size resolution with lowering support for non-personal tables.
         return Resolve(metadata, query, floor, _analyticsOptions.Privacy, _logger, protection);
     }
+
+    internal static int ResolveMaxGroupsCap(AnalyticsOptions options)
+    {
+        int maxGroups = options.Aggregation.MaxGroups > 0
+            ? options.Aggregation.MaxGroups
+            : AggregationOptions.DefaultMaxGroups;
+        maxGroups = Math.Min(maxGroups, AggregationOptions.UpperBoundMaxGroups);
+        if (Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var scopeLease) &&
+            scopeLease.MaxResultRows is > 0)
+        {
+            maxGroups = scopeLease.ClampRows(maxGroups);
+        }
+
+        return maxGroups;
+    }
 }

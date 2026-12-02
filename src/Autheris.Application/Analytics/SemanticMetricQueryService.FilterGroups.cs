@@ -176,6 +176,7 @@ public sealed partial class SemanticMetricQueryService
 
         int maxMinGroupSize = 0;
         bool anySuppressed = false;
+        bool anyTruncated = false;
         int totalSuppressedGroups = 0;
         long totalSuppressedRows = 0;
         SmallGroupStrategy effectiveStrategy = request.SmallGroupStrategyOverride ?? SmallGroupStrategy.Suppress;
@@ -198,6 +199,7 @@ public sealed partial class SemanticMetricQueryService
             }
 
             anySuppressed |= subResult.Metadata.Suppressed;
+            anyTruncated |= subResult.Metadata.Truncated;
             totalSuppressedGroups += subResult.Metadata.SuppressedGroupsCount;
             totalSuppressedRows += subResult.Metadata.SuppressedRowsCount;
 
@@ -241,7 +243,7 @@ public sealed partial class SemanticMetricQueryService
             SuppressedGroupsCount: totalSuppressedGroups,
             SuppressedRowsCount: totalSuppressedRows,
             MergedIntoOther: false,
-            Truncated: false,
+            Truncated: anyTruncated,
             MinimumGroupSizeSource: effectiveSource);
 
         var reportedBackend = usedBackends.Count == 1 ? usedBackends.First() : SemanticBackendKind.SqlEngine;
@@ -396,42 +398,9 @@ public sealed partial class SemanticMetricQueryService
         key.StartsWith("__slot_", StringComparison.Ordinal) ||
         key.StartsWith("__eval_", StringComparison.Ordinal);
 
-    private static IReadOnlyList<AggregationGroupRow> ApplyPostMergeOrderAndLimit(
+    private static (IReadOnlyList<AggregationGroupRow> Rows, bool LimitTruncated) ApplyPostMergeOrderAndLimit(
         IReadOnlyList<AggregationGroupRow> rows,
         IReadOnlyList<TableOrderBy>? orderBy,
-        int? limit)
-    {
-        IEnumerable<AggregationGroupRow> seq = rows;
-        if (orderBy is { Count: > 0 } && rows.Count > 1)
-        {
-            var list = rows.ToList();
-            list.Sort((a, b) =>
-            {
-                foreach (var o in orderBy)
-                {
-                    a.Aggregates.TryGetValue(o.Column, out var av);
-                    if (av is null) a.GroupKey.TryGetValue(o.Column, out av);
-
-                    b.Aggregates.TryGetValue(o.Column, out var bv);
-                    if (bv is null) b.GroupKey.TryGetValue(o.Column, out bv);
-
-                    int cmp = SemanticPostProcessor.CompareValues(av, bv);
-                    if (cmp != 0)
-                    {
-                        return o.Descending ? -cmp : cmp;
-                    }
-                }
-
-                return 0;
-            });
-            seq = list;
-        }
-
-        if (limit is > 0)
-        {
-            seq = seq.Take(limit.Value);
-        }
-
-        return seq is IReadOnlyList<AggregationGroupRow> ro ? ro : seq.ToList();
-    }
+        int? limit) =>
+        SemanticPostProcessor.ApplyOrderAndLimit(rows, orderBy, limit);
 }

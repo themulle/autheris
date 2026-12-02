@@ -227,13 +227,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             throw;
         }
 
-        int maxGroups = _analyticsOptions.Aggregation.MaxGroups > 0
-            ? _analyticsOptions.Aggregation.MaxGroups
-            : AggregationOptions.DefaultMaxGroups;
-        if (Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var capLease) && capLease.MaxResultRows is > 0)
-        {
-            maxGroups = capLease.ClampRows(maxGroups);
-        }
+        int maxGroups = ResolveMaxGroupsCap(_analyticsOptions);
         int requestedLimit = query.Limit.HasValue
             ? Math.Min(query.Limit.Value, maxGroups)
             : maxGroups;
