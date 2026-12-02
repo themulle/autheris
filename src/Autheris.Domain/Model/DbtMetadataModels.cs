@@ -162,6 +162,18 @@ public sealed record DbtSyncResult(
 
     /// <summary>INGESTION-sourced column classification codes removed because the mapped manifest meta no longer yields them (in dry run: would remove).</summary>
     public IReadOnlyList<DbtRemovedColumnClassification> RemovedColumnClassifications { get; init; } = Array.Empty<DbtRemovedColumnClassification>();
+
+    /// <summary>Decompressed manifest size in bytes observed during a dry-run sync.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? ManifestBytes { get; init; }
+
+    /// <summary>Raw wire bytes received during a dry-run sync (equals <see cref="ManifestBytes"/> when uncompressed).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? WireBytes { get; init; }
+
+    /// <summary>Configured maximum allowed manifest size in bytes (<c>Gateway:Dbt:MaxManifestBytes</c>) reported on dry-run.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? MaxManifestBytes { get; init; }
 }
 
 /// <summary>Issue #282: a manifest item that was not registered; <paramref name="Reason"/> is one of <see cref="DbtSyncSkipReasons"/>.</summary>
