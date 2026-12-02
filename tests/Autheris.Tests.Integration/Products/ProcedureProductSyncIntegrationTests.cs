@@ -380,6 +380,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             auditWriter: Store.Services.GetRequiredService<IAuditWriter>(),
             concurrencyGate: new Autheris.Application.Services.TableReadConcurrencyGate(),
             accessDecisionPoint: pdp,
+            transportGate: Autheris.Tests.Integration.TestDoubles.GovernedPipelineHarness.AllowingTransportGate.Instance,
             productRepository: productsRepo);
 
         // Unauthorized caller is denied fail-closed.
