@@ -1,0 +1,298 @@
+namespace Autheris.Tests.Unit.Governance.Classification;
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Caching;
+using Autheris.Application.Governance.Protection;
+using Autheris.Application.Lineage;
+using Autheris.Application.Policy.Classification;
+using Autheris.Application.Services;
+using Autheris.Domain.Common;
+using Autheris.Domain.Model;
+using Autheris.Domain.Options;
+using Autheris.Domain.Security;
+using Autheris.Modules.Dbt;
+using Autheris.Tests.Unit.Catalog;
+using Autheris.Tests.Unit.TestDoubles;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Shouldly;
+using Xunit;
+
+public sealed class Issue1383FourHouseClassesTests
+{
+    private static readonly DateTimeOffset FixedNow = new(2026, 12, 2, 20, 0, 0, TimeSpan.Zero);
+    private static readonly TenantId TenantA = new("tenant-a");
+
+    [Theory]
+    [InlineData("public", ProtectionClass.Public)]
+    [InlineData("PUBLIC", ProtectionClass.Public)]
+    [InlineData("Internal", ProtectionClass.Internal)]
+    [InlineData("INTERNAL", ProtectionClass.Internal)]
+    [InlineData("confidential", ProtectionClass.Confidential)]
+    [InlineData("CoNfIdEnTiAl", ProtectionClass.Confidential)]
+    [InlineData("secret", ProtectionClass.Secret)]
+    [InlineData("SECRET", ProtectionClass.Secret)]
+    public void TryParseHouseProtectionClass_accepts_canonical_four_classes_case_insensitively(string raw, ProtectionClass expected)
+    {
+        IngestionClassificationMapper.TryParseHouseProtectionClass(raw, out var actual).ShouldBeTrue();
+        actual.ShouldBe(expected);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("1_public")]
+    [InlineData("2_internal")]
+    [InlineData("3_confidential")]
+    [InlineData("4_secret")]
+    [InlineData("UNKNOWN_LEVEL")]
+    public void SEC_1383_01_Legacy_numeric_prefixes_and_unknown_tokens_are_rejected_and_fail_closed_to_confidential(string raw)
+    {
+        IngestionClassificationMapper.TryParseHouseProtectionClass(raw, out _).ShouldBeFalse();
+
+        var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = raw };
+        var (protectionClass, unknown) = IngestionClassificationMapper.MapDbtProtection(meta);
+
+        protectionClass.ShouldBe(ProtectionClass.Confidential);
+        unknown.ShouldContain(raw.ToUpperInvariant());
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void SEC_1383_03_House_classes_do_not_create_masking_classifications_and_secret_never_maps_to_credentials()
+    {
+        var activeCodes = new HashSet<string>(
+            ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions.Keys,
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var houseClass in new[] { "public", "internal", "confidential", "secret" })
+        {
+            var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = houseClass };
+            var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(meta, activeCodes);
+
+            codes.ShouldBeEmpty();
+            unknown.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Orthogonal_two_axis_mapping_separates_protection_class_from_data_categories()
+    {
+        var activeCodes = new HashSet<string>(
+            ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions.Keys,
+            StringComparer.OrdinalIgnoreCase);
+
+        var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["classification"] = "secret",
+            ["data_categories"] = "[\"PII\", \"FINANCIAL\"]"
+        };
+
+        var (protectionClass, protUnknown) = IngestionClassificationMapper.MapDbtProtection(meta, activeCodes);
+        protectionClass.ShouldBe(ProtectionClass.Secret);
+        protUnknown.ShouldBeEmpty();
+
+        var (codes, catUnknown) = IngestionClassificationMapper.MapDbtMeta(meta, activeCodes);
+        codes.ShouldBe(["FINANCIAL", "PII"]);
+        catUnknown.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SEC_1383_02_Dbt_sync_writes_protection_classes_allows_downgrades_below_secret_and_blocks_secret_downgrade()
+    {
+        var tableId = Guid.NewGuid();
+        var salaryColId = Guid.NewGuid();
+        var deptColId = Guid.NewGuid();
+
+        var metaRepo = new CountingBatchTableMetadataRepository();
+        var storedTable = new TableMetadata
+        {
+            Identifier = new TableIdentifier("hr", "core", "employees"),
+            OwnerTenantId = TenantA.Value,
+            Table = new Table
+            {
+                Id = tableId,
+                SourceName = "hr",
+                SchemaName = "core",
+                TableName = "employees",
+                IsActive = true
+            },
+            Columns =
+            [
+                new TableColumn { Id = salaryColId, ColumnName = "salary", DataType = "decimal" },
+                new TableColumn { Id = deptColId, ColumnName = "department", DataType = "varchar" }
+            ]
+        };
+        await metaRepo.UpsertTableMetadataAsync(storedTable);
+
+        var domainRepo = Substitute.For<IGovernanceDomainRepository>();
+        ObjectProtection? currentTableProt = null;
+        var currentColProt = new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
+
+        domainRepo.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+            .Returns(_ => (currentTableProt, (IReadOnlyDictionary<string, ObjectProtection>)new Dictionary<string, ObjectProtection>(currentColProt, StringComparer.OrdinalIgnoreCase)));
+        domainRepo.When(r => r.SetTableProtectionAsync(TenantA, tableId, Arg.Any<ObjectProtection>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()))
+            .Do(ci => currentTableProt = ci.Arg<ObjectProtection>());
+        domainRepo.When(r => r.SetProtectionAsync(TenantA, tableId, Arg.Any<string>(), Arg.Any<ObjectProtection>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()))
+            .Do(ci => currentColProt[ci.ArgAt<string>(2)] = ci.ArgAt<ObjectProtection>(3));
+
+        var cacheInvalidator = Substitute.For<IGovernanceCacheInvalidator>();
+        var classRepo = new TestInMemoryClassificationStore(TenantA.Value);
+        var options = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
+
+        var svc = new DbtMetadataIngestionService(
+            Substitute.For<IDbtProposalRepository>(),
+            metaRepo,
+            Substitute.For<ILineageGraphStore>(),
+            epochRepository: null,
+            options,
+            sqlEndpointLoader: null,
+            relationRepository: null,
+            virtualFilterAdmin: null,
+            tagImport: null,
+            artifactStore: null,
+            testTargetMap: null,
+            NullLogger<DbtMetadataIngestionService>.Instance,
+            new NullAuditLogRepository(),
+            classificationRepository: classRepo,
+            timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
+            governanceDomainRepository: domainRepo,
+            governanceCacheInvalidator: cacheInvalidator);
+
+        // Step 1: Initial sync sets table=CONFIDENTIAL, salary=SECRET + data_categories=[FINANCIAL], department=CONFIDENTIAL
+        const string manifest1 = """
+        {
+          "metadata": { "dbt_version": "1.8.0" },
+          "nodes": {
+            "model.hr.employees": {
+              "name": "employees",
+              "database": "hr",
+              "schema": "core",
+              "config": { "materialized": "table" },
+              "tags": [],
+              "meta": { "classification": "confidential" },
+              "columns": {
+                "salary": { "name": "salary", "data_type": "decimal", "tags": [], "meta": { "classification": "secret", "data_categories": "FINANCIAL" } },
+                "department": { "name": "department", "data_type": "varchar", "tags": [], "meta": { "classification": "confidential" } }
+              }
+            }
+          }
+        }
+        """;
+
+        await using (var s1 = new MemoryStream(Encoding.UTF8.GetBytes(manifest1)))
+        {
+            var r1 = await svc.IngestManifestStreamAsClusterAdminAsync(s1, dryRun: false, CancellationToken.None);
+            r1.Warnings.ShouldBeEmpty();
+        }
+
+        currentTableProt?.Class.ShouldBe(ProtectionClass.Confidential);
+        currentColProt["salary"].Class.ShouldBe(ProtectionClass.Secret);
+        currentColProt["department"].Class.ShouldBe(ProtectionClass.Confidential);
+        cacheInvalidator.Received().InvalidateTenant(TenantA.Value);
+
+        // Axis 2: salary gets FINANCIAL only (never CREDENTIALS), department gets nothing (no masking)
+        classRepo.ColumnClassifications.Where(c => c.TableColumnId == salaryColId.ToString())
+            .Select(c => c.Code).ShouldBe([ClassificationScopes.FinancialCode]);
+        classRepo.ColumnClassifications.Where(c => c.TableColumnId == deptColId.ToString()).ShouldBeEmpty();
+
+        // Step 2: Downgrade table confidential->internal (ALLOWED), department dropped (CLEARED), salary secret->confidential (BLOCKED!)
+        const string manifest2 = """
+        {
+          "metadata": { "dbt_version": "1.8.0" },
+          "nodes": {
+            "model.hr.employees": {
+              "name": "employees",
+              "database": "hr",
+              "schema": "core",
+              "config": { "materialized": "table" },
+              "tags": [],
+              "meta": { "classification": "internal" },
+              "columns": {
+                "salary": { "name": "salary", "data_type": "decimal", "tags": [], "meta": { "classification": "confidential", "data_categories": "FINANCIAL" } },
+                "department": { "name": "department", "data_type": "varchar", "tags": [], "meta": {} }
+              }
+            }
+          }
+        }
+        """;
+
+        await using (var s2 = new MemoryStream(Encoding.UTF8.GetBytes(manifest2)))
+        {
+            var r2 = await svc.IngestManifestStreamAsClusterAdminAsync(s2, dryRun: false, CancellationToken.None);
+            r2.Warnings.ShouldContain(w => w.Contains("cannot downgrade protection class from SECRET to CONFIDENTIAL", StringComparison.Ordinal));
+        }
+
+        currentTableProt?.Class.ShouldBe(ProtectionClass.Internal);
+        currentColProt["salary"].Class.ShouldBe(ProtectionClass.Secret);
+        currentColProt["department"].Class.ShouldBeNull();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(ProtectionClass.Public, false)]
+    [InlineData(ProtectionClass.Internal, false)]
+    [InlineData(ProtectionClass.Confidential, false)]
+    [InlineData(ProtectionClass.Secret, true)]
+    public async Task SEC_1383_04_TableMetadataSensitivityLookup_treats_only_secret_protection_class_as_highly_sensitive(
+        ProtectionClass tableClass,
+        bool expectedSensitive)
+    {
+        var tableId = new TableIdentifier("fin", "dw", "metrics");
+        var metaRepo = Substitute.For<ITableMetadataRepository>();
+        metaRepo.GetStructuralTableMetadataAsync(tableId, Arg.Any<CancellationToken>())
+            .Returns(new TableMetadata
+            {
+                Identifier = tableId,
+                OwnerTenantId = TenantA.Value,
+                Table = new Table { Id = Guid.NewGuid(), SourceName = "fin", SchemaName = "dw", TableName = "metrics" },
+                Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "amount", DataType = "decimal" }]
+            });
+
+        var protectionProvider = Substitute.For<IProtectionSnapshotProvider>();
+        var effective = EffectiveProtectionResolver.Resolve(
+            container: new ContainerDefaults(new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), null, tableClass, CatalogVisibilityMode.Open, IsValid: true),
+            table: new ObjectProtection(tableClass, null),
+            columnOverrides: null,
+            columnNames: ["amount"]);
+        protectionProvider.GetAsync(TenantA, tableId, Arg.Any<CancellationToken>()).Returns(effective);
+
+        var lookup = new TableMetadataSensitivityLookup(metaRepo, protectionProvider: protectionProvider);
+        var isSensitive = await lookup.HasSensitiveDataAsync(tableId, CancellationToken.None);
+
+        isSensitive.ShouldBe(expectedSensitive);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SEC_1383_04_TableMetadataSensitivityLookup_ignores_non_secret_house_class_codes_but_flags_pii()
+    {
+        var tableId = new TableIdentifier("fin", "dw", "orders");
+        var metaRepo = Substitute.For<ITableMetadataRepository>();
+        metaRepo.GetStructuralTableMetadataAsync(tableId, Arg.Any<CancellationToken>())
+            .Returns(new TableMetadata
+            {
+                Identifier = tableId,
+                OwnerTenantId = TenantA.Value,
+                Table = new Table { Id = Guid.NewGuid(), SourceName = "fin", SchemaName = "dw", TableName = "orders" },
+                Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "order_id", DataType = "varchar" }],
+                ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["order_id"] = [new ColumnClassification { Scope = ClassificationScopes.Global, TableColumnId = "1", Code = ClassificationScopes.ConfidentialCode, Source = "TEST" }]
+                }
+            });
+
+        var lookup = new TableMetadataSensitivityLookup(metaRepo);
+        (await lookup.HasSensitiveDataAsync(tableId, CancellationToken.None)).ShouldBeFalse();
+    }
+}
