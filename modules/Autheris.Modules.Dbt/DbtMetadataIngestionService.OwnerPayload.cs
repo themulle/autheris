@@ -26,6 +26,9 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 public sealed partial class DbtMetadataIngestionService
 {
+    private readonly int _maxRelationsPerManifest = RelationCollector.MaxRelations;
+    private readonly int _maxPendingDependsOn = RelationCollector.MaxPendingDependsOn;
+
     /// <summary>Full composition. The audit repository is mandatory here (L-5).</summary>
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public DbtMetadataIngestionService(
@@ -49,7 +52,8 @@ public sealed partial class DbtMetadataIngestionService
         Microsoft.Extensions.Options.IOptions<Autheris.Application.Catalog.Services.CatalogDiscoveryOptions>? discoveryOptions = null,
         TimeProvider? timeProvider = null,
         IGoldenQueryRepository? goldenQueryRepository = null,
-        Autheris.Application.Governance.Notifications.IGovernanceNotificationDispatcher? notificationDispatcher = null)
+        Autheris.Application.Governance.Notifications.IGovernanceNotificationDispatcher? notificationDispatcher = null,
+        Microsoft.Extensions.Options.IOptions<DbtModuleOptions>? dbtOptions = null)
         : this(proposalRepository, metadataRepository, lineageGraphStore, epochRepository, gatewayOptions, sqlEndpointLoader, relationRepository,
             virtualFilterAdmin, tagImport, artifactStore, testTargetMap, auditWriter, logger)
     {
@@ -63,6 +67,12 @@ public sealed partial class DbtMetadataIngestionService
         if (timeProvider is not null)
         {
             _timeProvider = timeProvider;
+        }
+
+        if (dbtOptions?.Value is { } resolvedDbtOptions)
+        {
+            _maxRelationsPerManifest = DbtModuleOptions.ValidateRelationsLimit(resolvedDbtOptions.MaxRelationsPerManifest);
+            _maxPendingDependsOn = DbtModuleOptions.ValidatePendingDependsOnLimit(resolvedDbtOptions.MaxPendingDependsOn);
         }
     }
 

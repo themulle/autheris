@@ -330,6 +330,7 @@ internal static class DbtEndpoints
             : created.ToArray();
         auditContext.AdditionalDetails["created_tables_truncated"] = created.Count > MaxAuditedCreatedTables;
         auditContext.AdditionalDetails["skipped_items_count"] = result?.SkippedItems.Count ?? 0;
+        auditContext.AdditionalDetails["skipped_relations_total"] = result?.SkippedRelationsTotal ?? 0;
     }
 
     internal static async Task<IResult> HandleGovernanceAsync(
@@ -504,11 +505,14 @@ internal static class DbtEndpoints
                     syncResult = await dbtService.IngestManifestStreamAsync(payload.Stream, caller, dryRun, context.RequestAborted);
                     if (dryRun)
                     {
+                        var dbtOptions = context.RequestServices?.GetService<Microsoft.Extensions.Options.IOptions<DbtModuleOptions>>()?.Value;
                         syncResult = syncResult with
                         {
                             ManifestBytes = payload.PayloadStream.BytesRead,
                             WireBytes = payload.RawStream.BytesRead,
-                            MaxManifestBytes = maxManifestBytes
+                            MaxManifestBytes = maxManifestBytes,
+                            MaxRelationsPerManifest = syncResult.MaxRelationsPerManifest ?? dbtOptions?.MaxRelationsPerManifest ?? DbtModuleOptions.DefaultMaxRelationsPerManifest,
+                            MaxPendingDependsOn = syncResult.MaxPendingDependsOn ?? dbtOptions?.MaxPendingDependsOn ?? DbtModuleOptions.DefaultMaxPendingDependsOn
                         };
                     }
 

@@ -241,14 +241,27 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         IReadOnlyList<DbtModelDefinition> allModels;
         IReadOnlyList<DbtRelationshipDefinition> relationships;
         IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels = ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
+        DbtManifestParseResult parsed;
 
         try
         {
-            var parsed = await DbtArtifactStreamingParser.ParseManifestWithRelationshipsAsync(manifestStream, ct).ConfigureAwait(false);
+            parsed = await DbtArtifactStreamingParser.ParseManifestWithRelationshipsAsync(
+                manifestStream,
+                _maxRelationsPerManifest,
+                _maxPendingDependsOn,
+                ct).ConfigureAwait(false);
             allModels = parsed.Models;
             relationships = parsed.Relationships;
             testToModels = parsed.TestToModels;
             warnings.AddRange(parsed.Warnings);
+            if (parsed.SkippedRelationsTotal > 0)
+            {
+                _logger.LogWarning(
+                    "dbt manifest relation import dropped {SkippedRelationsTotal} relation(s) (limit={MaxRelationsPerManifest}, pendingDependsOnLimit={MaxPendingDependsOn}).",
+                    parsed.SkippedRelationsTotal,
+                    _maxRelationsPerManifest,
+                    _maxPendingDependsOn);
+            }
         }
         catch (OutOfMemoryException ex)
         {
@@ -858,6 +871,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             CreatedTables = creation.Created,
             SkippedItems = creation.Skipped,
             SkippedItemsTruncated = creation.SkippedTotal > creation.Skipped.Count,
+            SkippedRelationsTotal = parsed.SkippedRelationsTotal,
+            SkippedRelations = parsed.SkippedRelations,
+            SkippedRelationsTruncated = parsed.SkippedRelationsTruncated,
+            MaxRelationsPerManifest = dryRun ? _maxRelationsPerManifest : null,
+            MaxPendingDependsOn = dryRun ? _maxPendingDependsOn : null,
             RemovedColumnMetaKeys = removedColumnMetaKeys,
             RemovedColumnClassifications = removedColumnClassifications
         };

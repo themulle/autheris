@@ -20,17 +20,27 @@ public static partial class DbtArtifactStreamingParser
         return result.Models;
     }
 
+    public static Task<DbtManifestParseResult> ParseManifestWithRelationshipsAsync(
+        Stream stream,
+        CancellationToken ct = default) =>
+        ParseManifestWithRelationshipsAsync(
+            stream,
+            RelationCollector.MaxRelations,
+            RelationCollector.MaxPendingDependsOn,
+            ct);
+
     public static async Task<DbtManifestParseResult> ParseManifestWithRelationshipsAsync(
         Stream stream,
+        int maxRelations,
+        int maxPendingDependsOn = RelationCollector.MaxPendingDependsOn,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
         var models = new List<DbtModelDefinition>();
-        var relations = new RelationCollector();
+        var relations = new RelationCollector(maxRelations, maxPendingDependsOn);
         // Issue #392: node index and relations collected during the node pass, resolved once models and sources are indexed.
         var resolver = new DbtManifestReferenceResolver();
-        var pending = new List<DbtPendingRelation>();
         // Issue #94 (D-8): declared keys per model unique id (constraints and unique tests may arrive in any node order).
         var keyBuilders = new Dictionary<string, CatalogKeyDefinitionImport.Collector>(StringComparer.OrdinalIgnoreCase);
         // Issue #459: config.meta.indexes (fallback meta.indexes) per model/source unique id (takes precedence over key tests).
@@ -95,7 +105,6 @@ public static partial class DbtArtifactStreamingParser
                                 metadataProjectName,
                                 metadataSeen,
                                 relations,
-                                pending,
                                 keyBuilders,
                                 testToModels,
                                 ct).ConfigureAwait(false);
@@ -108,7 +117,6 @@ public static partial class DbtArtifactStreamingParser
                                 uniqueId,
                                 resolver,
                                 relations,
-                                pending,
                                 keyBuilders,
                                 metaIndexBuilders,
                                 models,
@@ -179,7 +187,7 @@ public static partial class DbtArtifactStreamingParser
             throw new JsonException("Unexpected trailing JSON content after dbt manifest root object.");
         }
 
-        DbtRelationImport.ResolveAll(pending, resolver, relations, metadataProjectName);
+        DbtRelationImport.ResolveAll(relations, resolver, metadataProjectName);
 
         for (var i = 0; i < models.Count; i++)
         {
@@ -193,7 +201,13 @@ public static partial class DbtArtifactStreamingParser
             }
         }
 
-        return new DbtManifestParseResult(models, relations.Relationships, relations.Finish(), testToModels);
+        var warnings = relations.Finish();
+        return new DbtManifestParseResult(models, relations.Relationships, warnings, testToModels)
+        {
+            SkippedRelationsTotal = relations.SkippedRelationsTotal,
+            SkippedRelations = relations.SkippedRelations,
+            SkippedRelationsTruncated = relations.SkippedRelationsTruncated
+        };
     }
 
     private static string ReadConstraintTarget(JsonElement constraint) =>
