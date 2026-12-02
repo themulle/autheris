@@ -206,6 +206,7 @@ public static class AuditPolicyTable
         [AuditEventTypes.ManifestProposalRejected] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ManifestProposalExpired] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ManifestProposalStale] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.DbtUniqueIdRebound] = AuditFailurePolicy.FailClosed,
     };
 
     public static IReadOnlyDictionary<string, AuditFailurePolicy> All => Table;

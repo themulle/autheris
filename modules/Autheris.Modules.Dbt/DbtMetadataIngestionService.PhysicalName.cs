@@ -2,16 +2,35 @@ namespace Autheris.Modules.Dbt;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
+using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
 
 public sealed partial class DbtMetadataIngestionService
 {
+    private const int MaxReboundItemsReported = 500;
+
+    internal sealed class RebindContext(
+        DbtGovernanceImportCaller caller,
+        HashSet<string> activeManifestUniqueIds,
+        Dictionary<string, int> previousIdClaimCounts,
+        Dictionary<TableIdentifier, int> physicalTableCounts,
+        GatewayOptions? gatewayOptions)
+    {
+        public DbtGovernanceImportCaller Caller { get; } = caller;
+        public HashSet<string> ActiveManifestUniqueIds { get; } = activeManifestUniqueIds;
+        public Dictionary<string, int> PreviousIdClaimCounts { get; } = previousIdClaimCounts;
+        public Dictionary<TableIdentifier, int> PhysicalTableCounts { get; } = physicalTableCounts;
+        public GatewayOptions? GatewayOptions { get; } = gatewayOptions;
+    }
+
     private static bool IsAliased(DbtModelDefinition model) =>
         !string.Equals(model.PhysicalName, model.Name, StringComparison.OrdinalIgnoreCase);
 
@@ -23,6 +42,200 @@ public sealed partial class DbtMetadataIngestionService
         entry.DbtUniqueId is { } owner
             ? string.Equals(owner, model.UniqueId, StringComparison.Ordinal)
             : !IsAliased(model);
+
+    private static bool TryMatchOrRebindEntryOwnership(
+        TableMetadata existingMeta,
+        DbtModelDefinition model,
+        TableIdentifier tableId,
+        RebindContext context,
+        out string? rebindMode)
+    {
+        rebindMode = null;
+
+        if (OwnsEntry(existingMeta.Table, model))
+        {
+            return true;
+        }
+
+        if (existingMeta.Table.DbtUniqueId is not { } existingUniqueId)
+        {
+            return false;
+        }
+
+        // Enforce tenant and physical connection boundaries before considering any rebind.
+        if (!context.Caller.IsClusterAdmin &&
+            !string.IsNullOrWhiteSpace(existingMeta.OwnerTenantId) &&
+            !string.Equals(existingMeta.OwnerTenantId, context.Caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.Equals(existingMeta.Identifier.Domain, tableId.Domain, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(existingMeta.Identifier.Schema, tableId.Schema, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(existingMeta.Identifier.TableName, tableId.TableName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(existingMeta.Table.SourceName) &&
+            context.GatewayOptions is { } gatewayOptions &&
+            DbtCatalogTableFactory.TryResolveConnection(model.Database, gatewayOptions, out var resolvedConnection, out _) &&
+            !string.Equals(existingMeta.Table.SourceName, resolvedConnection, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Neither explicit rebind nor orphaned takeover may hijack a dbt_unique_id that is still active in this manifest.
+        if (context.ActiveManifestUniqueIds.Contains(existingUniqueId))
+        {
+            return false;
+        }
+
+        // Proposal 1: Explicit rebind via previous_unique_ids (exact ordinal match).
+        if (model.PreviousUniqueIds.Contains(existingUniqueId, StringComparer.Ordinal))
+        {
+            if (context.PreviousIdClaimCounts.GetValueOrDefault(existingUniqueId) != 1 ||
+                context.PhysicalTableCounts.GetValueOrDefault(tableId) != 1)
+            {
+                return false;
+            }
+
+            rebindMode = DbtSyncRebindModes.Explicit;
+            return true;
+        }
+
+        // Proposal 2: Orphaned entry takeover (canonical ClusterAdmin only, single manifest node per physical table).
+        if (context.Caller.IsClusterAdmin &&
+            context.Caller.RebindOrphaned &&
+            context.PhysicalTableCounts.GetValueOrDefault(tableId) == 1)
+        {
+            rebindMode = DbtSyncRebindModes.Orphaned;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void RecordRebound(
+        CatalogCreationRun run,
+        TableMetadata existingMeta,
+        TableIdentifier tableId,
+        DbtModelDefinition model,
+        string rebindMode,
+        DbtGovernanceImportCaller caller)
+    {
+        var previousId = existingMeta.Table.DbtUniqueId ?? string.Empty;
+        var tableDisplay = DbtIdentifierSanitizer.ForLog(tableId.ToString());
+        var safePrevious = SanitizeUniqueIdForReport(previousId);
+        var safeNew = SanitizeUniqueIdForReport(model.UniqueId);
+        var kind = string.Equals(model.Materialization, "source", StringComparison.OrdinalIgnoreCase) ? "source" : "model";
+
+        var item = new DbtSyncReboundItem(tableId.ToString(), safePrevious, safeNew, rebindMode);
+        run.ReboundTotal++;
+        if (run.Rebound.Count < MaxReboundItemsReported)
+        {
+            run.Rebound.Add(item);
+        }
+
+        var auditTenant = !string.IsNullOrWhiteSpace(existingMeta.OwnerTenantId) &&
+                          TenantId.TryParse(existingMeta.OwnerTenantId, out var parsedOwner)
+            ? parsedOwner
+            : caller.Tenant;
+        run.ReboundForAudit.Add((item, auditTenant));
+
+        _logger.LogInformation(
+            "dbt sync rebound {Kind} '{Table}' dbt_unique_id from '{PreviousUniqueId}' to '{NewUniqueId}' ({Mode}).",
+            kind,
+            tableDisplay,
+            DbtIdentifierSanitizer.ForLog(previousId),
+            DbtIdentifierSanitizer.ForLog(model.UniqueId),
+            rebindMode);
+    }
+
+    private static string SanitizeUniqueIdForReport(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        var length = Math.Min(value.Length, DbtIdentifierSanitizer.MaxIdentifierLength);
+        return string.Create(length, value, static (span, source) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+            {
+                var c = source[i];
+                span[i] = char.IsControl(c) || c == (char)0x2028 || c == (char)0x2029 ? '_' : c;
+            }
+        });
+    }
+
+    private async Task RecordRebindOrphanedRequestedAuditAsync(DbtGovernanceImportCaller caller, CancellationToken ct)
+    {
+        var actor = string.IsNullOrWhiteSpace(caller.Actor.Sid.Value) ? new Sid(DbtIngestionActor) : caller.Actor.Sid;
+        var tenant = caller.Tenant.Value is null ? TenantId.Platform : caller.Tenant;
+        var entry = new AuditLogEntry
+        {
+            TenantId = tenant,
+            OccurredAt = _timeProvider.GetUtcNow(),
+            ActorSid = actor,
+            EventType = AuditEventTypes.AuditConfigChanged,
+            TargetTable = "dbt/sync",
+            Decision = AuditDecisions.Allow,
+            DetailsJson = JsonSerializer.Serialize(new
+            {
+                action = "dbt_rebind_orphaned_requested",
+                rebindOrphaned = true,
+                isClusterAdmin = caller.IsClusterAdmin
+            })
+        };
+
+        await WriteRebindAuditEntryAsync(entry, ct).ConfigureAwait(false);
+    }
+
+    private async Task RecordReboundAuditEventsAsync(
+        IReadOnlyList<(DbtSyncReboundItem Item, TenantId AuditTenant)> reboundItems,
+        DbtGovernanceImportCaller caller,
+        CancellationToken ct)
+    {
+        var actor = string.IsNullOrWhiteSpace(caller.Actor.Sid.Value) ? new Sid(DbtIngestionActor) : caller.Actor.Sid;
+        var now = _timeProvider.GetUtcNow();
+        foreach (var (item, auditTenant) in reboundItems)
+        {
+            var tenant = auditTenant.Value is null ? TenantId.Platform : auditTenant;
+            var entry = new AuditLogEntry
+            {
+                TenantId = tenant,
+                OccurredAt = now,
+                ActorSid = actor,
+                EventType = AuditEventTypes.DbtUniqueIdRebound,
+                TargetTable = DbtIdentifierSanitizer.ForLog(item.Table),
+                Decision = AuditDecisions.Allow,
+                DetailsJson = JsonSerializer.Serialize(new
+                {
+                    table = DbtIdentifierSanitizer.ForLog(item.Table),
+                    previousUniqueId = DbtIdentifierSanitizer.ForLog(item.PreviousUniqueId),
+                    newUniqueId = DbtIdentifierSanitizer.ForLog(item.NewUniqueId),
+                    mode = item.Mode,
+                    rebindOrphaned = caller.RebindOrphaned
+                })
+            };
+
+            await WriteRebindAuditEntryAsync(entry, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WriteRebindAuditEntryAsync(AuditLogEntry entry, CancellationToken ct)
+    {
+        if (_auditWriter != null)
+        {
+            await _auditWriter.RecordRequiredAsync(entry, ct).ConfigureAwait(false);
+        }
+        else if (_auditLog != null)
+        {
+            await _auditLog.RecordAuditEventAsync(entry, ct).ConfigureAwait(false);
+        }
+    }
 
     private void RejectCollision(CatalogCreationRun run, DbtModelDefinition model, List<string> warnings)
     {
