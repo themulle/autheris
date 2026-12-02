@@ -119,6 +119,17 @@ public sealed record GovernedSqlQueryRequest(
     internal bool StructuredViewRead { get; init; }
 
     /// <summary>
+    /// Pre-evaluated PDP access decisions for gateway-planned semantic queries (including metric-scoped or semantic-object consents).
+    /// Internal to <c>Autheris.Application</c>; honored only when <see cref="PlannedTableRead"/> is true and every decision carries PDP provenance.
+    /// </summary>
+    internal IReadOnlyDictionary<Autheris.Domain.Common.TableIdentifier, Autheris.Domain.Interfaces.TableAccessDecision>? PlannedTableDecisions { get; init; }
+
+    /// <summary>
+    /// Optional minimum group size override resolved by a gateway-planned semantic query (internal; never from client input).
+    /// </summary>
+    internal int? PlannedMinGroupSize { get; init; }
+
+    /// <summary>
     /// The parameters a page token binds: the client parameters plus the gateway-owned view values, so a token never continues a page
     /// under a different filter value.
     /// </summary>

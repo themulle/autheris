@@ -118,7 +118,13 @@ public sealed record SemanticQueryPlan(
     IReadOnlyDictionary<string, TableAccessDecision> TableDecisions,
     bool HasMetricScopedConsent,
     string ManifestVersion,
-    IReadOnlyDictionary<string, object?>? Parameters = null);
+    IReadOnlyDictionary<string, object?>? Parameters = null)
+{
+    /// <summary>
+    /// Pre-resolved minimum group size shared across sub-plans (for example multi-fact merges) so every branch enforces the same threshold.
+    /// </summary>
+    internal EffectiveMinGroupSize? ResolvedMinGroupSize { get; init; }
+}
 
 /// <summary>
 /// Raw measure-level execution result produced by an <see cref="ISemanticQueryBackend"/> before metric enrichment.

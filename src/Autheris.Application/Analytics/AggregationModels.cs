@@ -72,7 +72,14 @@ public sealed record AggregationQuery(
     string? Transport = null,
     bool BypassTableConsent = false,
     TableAccessDecision? PreEvaluatedDecision = null,
-    IReadOnlyList<TimeBucketSpecification>? TimeBuckets = null);
+    IReadOnlyList<TimeBucketSpecification>? TimeBuckets = null)
+{
+    /// <summary>
+    /// Pre-resolved minimum group size from the semantic query layer, ensuring consistent enforcement across all semantic backends.
+    /// Internal to <c>Autheris.Application</c> so external callers cannot override the policy floor.
+    /// </summary>
+    internal EffectiveMinGroupSize? SemanticResolvedMinGroupSize { get; init; }
+}
 
 /// <summary>
 /// A single aggregated bucket (or grand total row) after minimum group size enforcement (#28, #37).

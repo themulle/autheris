@@ -210,7 +210,9 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         bool readOnlyRequired = false,
         string? transport = null,
         TrinoSqlEngine.KeysetSeek? keysetSeek = null,
-        bool hasNextToken = false)
+        bool hasNextToken = false,
+        IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? plannedTableDecisions = null,
+        int? plannedMinGroupSize = null)
     {
         if (string.IsNullOrWhiteSpace(rawSql))
         {
@@ -616,7 +618,19 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             TableAccessDecision decision = null!;
             if (!isDmlTarget)
             {
-                decision = await DecideTableAsync(tableMeta, resolvedId, colList).ConfigureAwait(false);
+                if (!isDml && metadata.StatementType == SqlStatementType.Select &&
+                    plannedTableRead && plannedTableDecisions is not null &&
+                    plannedTableDecisions.TryGetValue(tableMeta.Identifier, out var preEvaluated) &&
+                    preEvaluated is { EvaluatedByPdp: true, EvaluatedAsProductDefiner: false } &&
+                    preEvaluated.Table == tableMeta.Identifier)
+                {
+                    decision = preEvaluated;
+                }
+                else
+                {
+                    decision = await DecideTableAsync(tableMeta, resolvedId, colList).ConfigureAwait(false);
+                }
+
                 if (!decision.IsAllowed)
                 {
                     _logger?.LogWarning("WebSQL access to table {Table} denied: {Reasons}", target.FullName, string.Join("; ", decision.DeniedReasons));
@@ -854,7 +868,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         var clientSql = rawSql;
         (rawSql, var mvGuard) = await EnforceMetricViewGuardAsync(
-            rawSql, decidedTableMetadata, decisions, targetDatabaseDialect.Value, tenantId, ct).ConfigureAwait(false);
+            rawSql, decidedTableMetadata, decisions, targetDatabaseDialect.Value, tenantId, ct,
+            plannedTableRead ? plannedMinGroupSize : null).ConfigureAwait(false);
 
         TargetSqlDialect targetSqlDialect = SqlDialectMapper.ToTargetDialect(targetDatabaseDialect.Value);
 

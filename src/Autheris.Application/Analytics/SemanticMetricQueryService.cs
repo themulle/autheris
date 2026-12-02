@@ -75,7 +75,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IOptions<AnalyticsOptions>? analyticsOptions = null,
         IWebSqlResultCache? resultCache = null,
         IOptionsMonitor<GatewayOptions>? gatewayOptionsMonitor = null,
-        IDataSourceTransportGate? transportGate = null)
+        IDataSourceTransportGate? transportGate = null,
+        IProtectionSnapshotProvider? protectionProvider = null)
     {
         ArgumentNullException.ThrowIfNull(auditLogRepository);
         _gatewayOptions = gatewayOptions?.Value;
@@ -92,7 +93,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _logger = logger;
         _auditWriter = auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance);
-        _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions);
+        _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
     public SemanticMetricQueryService(
@@ -110,7 +111,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IOptions<AnalyticsOptions>? analyticsOptions = null,
         IWebSqlResultCache? resultCache = null,
         IOptionsMonitor<GatewayOptions>? gatewayOptionsMonitor = null,
-        IDataSourceTransportGate? transportGate = null)
+        IDataSourceTransportGate? transportGate = null,
+        IProtectionSnapshotProvider? protectionProvider = null)
     {
         _gatewayOptions = gatewayOptions?.Value;
         _gatewayOptionsMonitor = gatewayOptionsMonitor;
@@ -126,25 +128,26 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _logger = logger;
         _auditWriter = auditWriter ?? (metadataRepository is IAuditLogRepository repoAudit ? new AuditWriter(repoAudit, NullLogger<AuditWriter>.Instance) : null);
-        _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions);
+        _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
     private static IReadOnlyList<ISemanticQueryBackend> BuildBackends(
         IEnumerable<ISemanticQueryBackend>? registered,
         IGovernedAggregationService aggregationService,
         IGovernedSqlExecutionService? sqlExecutionService,
-        IOptions<AnalyticsOptions>? analyticsOptions)
+        IOptions<AnalyticsOptions>? analyticsOptions,
+        IProtectionSnapshotProvider? protectionProvider)
     {
         var list = registered?.ToList() ?? [];
         if (!list.Any(b => b is DatabricksMetricViewSemanticBackend) && sqlExecutionService is not null)
         {
-            list.Add(new DatabricksMetricViewSemanticBackend(sqlExecutionService));
+            list.Add(new DatabricksMetricViewSemanticBackend(sqlExecutionService, analyticsOptions, protectionProvider));
         }
 
         if (!list.Any(b => b is SqlEngineSemanticBackend))
         {
             var dbx = list.OfType<DatabricksMetricViewSemanticBackend>().FirstOrDefault();
-            list.Add(new SqlEngineSemanticBackend(aggregationService, sqlExecutionService, dbx, analyticsOptions));
+            list.Add(new SqlEngineSemanticBackend(aggregationService, sqlExecutionService, dbx, analyticsOptions, protectionProvider));
         }
 
         return list.OrderByDescending(b => b.Priority).ToList();
