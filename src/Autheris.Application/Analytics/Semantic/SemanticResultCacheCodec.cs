@@ -581,13 +581,20 @@ internal static partial class SemanticResultCacheCodec
             }
         }
 
-        // Decision-level row filters, column access, virtual filters, epochs, and masks.
+        // Decision-level row filters, column access, virtual filters, caller attributes, epochs, and masks.
+        // Never read the fail-closed virtual filter text projection directly; rely on CombinedRowFilterSql,
+        // typed RowPolicy/MandatoryRowPolicy fingerprints, bound parameters, and explicit virtual filter bindings.
+        if (decision.CallerAttributes is { Count: > 0 } && decision.MandatoryRowPolicy is null)
+        {
+            return false;
+        }
+
         writer.Int(decision.IsAllowed ? 1 : 0);
         writer.Int(decision.HasUnconstrainedColumnAllow ? 1 : 0);
         writer.Str(decision.CombinedRowFilterSql);
         writer.Str(decision.RowPolicy?.Fingerprint);
-        writer.Str(decision.MandatoryRowPredicateSql);
         writer.Str(decision.MandatoryRowPolicy?.Fingerprint);
+        writer.Str(decision.ColumnMasks?.Fingerprint);
         writer.Long(decision.CatalogEpoch ?? -1);
         writer.Long(decision.PolicyEpoch);
 
@@ -598,6 +605,59 @@ internal static partial class SemanticResultCacheCodec
             foreach (var vf in sortedVfs)
             {
                 writer.Str(vf);
+            }
+        }
+        else
+        {
+            writer.Int(0);
+        }
+
+        if (decision.AppliedVirtualFilterBindings is { Count: > 0 } bindings)
+        {
+            var sortedBindings = bindings
+                .OrderBy(b => b.Key.FilterId)
+                .ThenBy(b => b.Key.SnapshotGeneration)
+                .ToList();
+            writer.Int(sortedBindings.Count);
+            foreach (var binding in sortedBindings)
+            {
+                writer.Str(binding.Key.TenantId.Value);
+                writer.Str(binding.Key.FilterId.ToString("N"));
+                writer.Str(binding.Key.FilterDefinitionHash);
+                writer.Str(binding.Key.BindingHash);
+                writer.Long(binding.Key.SnapshotGeneration);
+            }
+        }
+        else
+        {
+            writer.Int(0);
+        }
+
+        if (decision.CallerAttributes is { Count: > 0 } callerAttrs)
+        {
+            var sortedAttrs = callerAttrs
+                .OrderBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Outcome, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Reason, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            writer.Int(sortedAttrs.Count);
+            foreach (var attr in sortedAttrs)
+            {
+                writer.Str(attr.Id);
+                writer.Str(attr.Outcome);
+                writer.Str(attr.Reason);
+            }
+        }
+        else
+        {
+            writer.Int(0);
+        }
+
+        if (decision.MandatoryRowPolicy is { } mandatoryPolicy)
+        {
+            if (!WriteParameterDictionary(writer, mandatoryPolicy.Project().Parameters))
+            {
+                return false;
             }
         }
         else
