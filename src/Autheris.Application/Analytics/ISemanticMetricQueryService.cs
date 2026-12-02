@@ -24,6 +24,11 @@ public sealed record MetricQueryRequest(
     /// <see cref="Where"/> (REST and MCP keep the text filter).
     /// </summary>
     public Autheris.Application.Sql.Tree.TreeFilter? TypedWhere { get; init; }
+
+    /// <summary>
+    /// Optional WebSQL result cache participation. When null, the metric query executes uncached.
+    /// </summary>
+    public Autheris.Application.Sql.ResultCache.WebSqlResultCacheRequest? ResultCache { get; init; }
 }
 
 /// <summary>

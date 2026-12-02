@@ -14,9 +14,12 @@ using Autheris.Domain.Security;
 
 public sealed partial class SemanticMetricQueryService
 {
-    private async Task<SemanticBackendResult> ExecuteFilterGroupsAsync(
-        ClaimsPrincipal principal,
-        TenantId tenantId,
+    internal sealed record PreparedFilterGroup(
+        SemanticFilterExecutionGroup Group,
+        SemanticQueryPlan QueryPlan,
+        ISemanticQueryBackend Backend);
+
+    private IReadOnlyList<PreparedFilterGroup> BuildPreparedFilterGroups(
         MetricQueryRequest request,
         IReadOnlyDictionary<string, DbtMetric> resolvedMetrics,
         SemanticMetricEvaluationPlan evalPlan,
@@ -27,15 +30,14 @@ public sealed partial class SemanticMetricQueryService
         bool anyMetricConsent,
         int? metricOrMeasureMinGroupSize,
         string catalogVersion,
-        TableFilterClause? requestWhere,
-        CancellationToken ct)
+        TableFilterClause? requestWhere)
     {
         var groupByDims = request.GroupBy ?? Array.Empty<string>();
         bool singleFilterGroup = filterGroupPlans.Count == 1;
+        var prepared = new List<PreparedFilterGroup>(filterGroupPlans.Count);
 
-        if (singleFilterGroup)
+        foreach (var (fg, fgJoin) in filterGroupPlans)
         {
-            var (fg, fgJoin) = filterGroupPlans[0];
             var fgWhere = CombineRawFiltersWithWhere(
                 fg.RawFilters,
                 requestWhere,
@@ -44,28 +46,60 @@ public sealed partial class SemanticMetricQueryService
                 resolvedTables,
                 preserveEntityPrefixForCrossModel: fgJoin.Joins.Count > 0);
 
-            var queryPlan = BuildSemanticQueryPlan(
+            IReadOnlyList<DbtMetric> fgRequestedMetrics;
+            if (singleFilterGroup)
+            {
+                fgRequestedMetrics = resolvedMetrics.Values.ToList();
+            }
+            else
+            {
+                var fgMetrics = fg.Units
+                    .Where(u => u.SourceMetric is not null)
+                    .Select(u => u.SourceMetric!)
+                    .DistinctBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                fgRequestedMetrics = fgMetrics.Count > 0 ? fgMetrics : resolvedMetrics.Values.ToList();
+            }
+
+            var plan = BuildSemanticQueryPlan(
                 fgJoin,
-                resolvedMetrics.Values.ToList(),
+                fgRequestedMetrics,
                 evalPlan.AllDependencyMetrics,
                 resolvedTables,
                 groupByDims,
                 request.TimeGranularity,
                 fgWhere,
-                request.OrderBy,
-                request.Limit,
+                orderBy: singleFilterGroup ? request.OrderBy : null,
+                limit: singleFilterGroup ? request.Limit : null,
                 metricOrMeasureMinGroupSize,
                 request.SmallGroupStrategyOverride,
                 tableDecisions,
                 anyMetricConsent,
                 catalogVersion);
 
-            var backend = _backends.FirstOrDefault(b => b.CanHandle(queryPlan))
+            var backend = _backends.FirstOrDefault(b => b.CanHandle(plan))
                 ?? throw new InvalidOperationException("No semantic query backend is available to execute the query plan.");
 
-            var result = await backend.ExecuteAsync(principal, tenantId, queryPlan, ct).ConfigureAwait(false);
-            var slottedGroups = result.Groups.Select(r => AttachSlotsToRow(r, fg.Units)).ToList();
-            var slottedTotals = result.Totals is not null ? AttachSlotsToRow(result.Totals, fg.Units) : null;
+            prepared.Add(new PreparedFilterGroup(fg, plan, backend));
+        }
+
+        return prepared;
+    }
+
+    private static async Task<SemanticBackendResult> ExecutePreparedFilterGroupsAsync(
+        ClaimsPrincipal principal,
+        TenantId tenantId,
+        MetricQueryRequest request,
+        IReadOnlyList<PreparedFilterGroup> preparedGroups,
+        CancellationToken ct)
+    {
+        var groupByDims = request.GroupBy ?? Array.Empty<string>();
+        if (preparedGroups.Count == 1)
+        {
+            var single = preparedGroups[0];
+            var result = await single.Backend.ExecuteAsync(principal, tenantId, single.QueryPlan, ct).ConfigureAwait(false);
+            var slottedGroups = result.Groups.Select(r => AttachSlotsToRow(r, single.Group.Units)).ToList();
+            var slottedTotals = result.Totals is not null ? AttachSlotsToRow(result.Totals, single.Group.Units) : null;
             return result with { Groups = slottedGroups, Totals = slottedTotals };
         }
 
@@ -83,42 +117,10 @@ public sealed partial class SemanticMetricQueryService
         var usedBackends = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var usedEnforcements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (fg, fgJoin) in filterGroupPlans)
+        foreach (var prepared in preparedGroups)
         {
-            var fgWhere = CombineRawFiltersWithWhere(
-                fg.RawFilters,
-                requestWhere,
-                fgJoin.AnchorModel,
-                allModels,
-                resolvedTables,
-                preserveEntityPrefixForCrossModel: fgJoin.Joins.Count > 0);
-
-            var fgMetrics = fg.Units
-                .Where(u => u.SourceMetric is not null)
-                .Select(u => u.SourceMetric!)
-                .DistinctBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            var subPlan = BuildSemanticQueryPlan(
-                fgJoin,
-                fgMetrics.Count > 0 ? fgMetrics : resolvedMetrics.Values.ToList(),
-                evalPlan.AllDependencyMetrics,
-                resolvedTables,
-                groupByDims,
-                request.TimeGranularity,
-                fgWhere,
-                orderBy: null,
-                limit: null,
-                metricOrMeasureMinGroupSize,
-                request.SmallGroupStrategyOverride,
-                tableDecisions,
-                anyMetricConsent,
-                catalogVersion);
-
-            var backend = _backends.FirstOrDefault(b => b.CanHandle(subPlan))
-                ?? throw new InvalidOperationException("No semantic query backend is available to execute the query plan.");
-
-            var subResult = await backend.ExecuteAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false);
+            var fg = prepared.Group;
+            var subResult = await prepared.Backend.ExecuteAsync(principal, tenantId, prepared.QueryPlan, ct).ConfigureAwait(false);
             usedBackends.Add(subResult.BackendName);
             usedEnforcements.Add(subResult.EnforcementMode);
 
