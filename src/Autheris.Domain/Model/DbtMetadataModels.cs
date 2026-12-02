@@ -112,6 +112,15 @@ public sealed record DbtManifestParseResult(
 {
     public IReadOnlyDictionary<string, IReadOnlyList<string>> TestToModels { get; init; } =
         TestToModels ?? new Dictionary<string, IReadOnlyList<string>>();
+
+    /// <summary>Total number of candidate relations dropped due to the per-manifest relation or depends_on limit.</summary>
+    public int SkippedRelationsTotal { get; init; }
+
+    /// <summary>Capped sample of sanitized identifiers for relations dropped due to the per-manifest limit.</summary>
+    public IReadOnlyList<string> SkippedRelations { get; init; } = Array.Empty<string>();
+
+    /// <summary>True when more relations were dropped than <see cref="SkippedRelations"/> lists.</summary>
+    public bool SkippedRelationsTruncated { get; init; }
 }
 
 public sealed record DbtSuppressedRelaxation(
@@ -174,6 +183,23 @@ public sealed record DbtSyncResult(
     /// <summary>Configured maximum allowed manifest size in bytes (<c>Gateway:Dbt:MaxManifestBytes</c>) reported on dry-run.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? MaxManifestBytes { get; init; }
+
+    /// <summary>Total number of candidate relations dropped due to the per-manifest relation or depends_on limit.</summary>
+    public int SkippedRelationsTotal { get; init; }
+
+    /// <summary>Capped sample of sanitized identifiers for relations dropped due to the per-manifest relation or depends_on limit.</summary>
+    public IReadOnlyList<string> SkippedRelations { get; init; } = Array.Empty<string>();
+
+    /// <summary>True when more relations were dropped than <see cref="SkippedRelations"/> lists.</summary>
+    public bool SkippedRelationsTruncated { get; init; }
+
+    /// <summary>Configured maximum relations per manifest (<c>Gateway:Dbt:MaxRelationsPerManifest</c>) reported on dry-run.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxRelationsPerManifest { get; init; }
+
+    /// <summary>Configured maximum pending depends_on entries per manifest (<c>Gateway:Dbt:MaxPendingDependsOn</c>) reported on dry-run.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxPendingDependsOn { get; init; }
 }
 
 /// <summary>Issue #282: a manifest item that was not registered; <paramref name="Reason"/> is one of <see cref="DbtSyncSkipReasons"/>.</summary>

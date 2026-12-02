@@ -22,7 +22,12 @@ public static class DbtServiceCollectionExtensions
         var options = DbtModuleOptions.BindAndValidate(moduleConfiguration);
         services.AddSingleton<IValidateOptions<DbtModuleOptions>, DbtModuleOptionsValidator>();
         services.AddOptions<DbtModuleOptions>()
-            .Configure(target => target.MaxManifestBytes = options.MaxManifestBytes)
+            .Configure(target =>
+            {
+                target.MaxManifestBytes = options.MaxManifestBytes;
+                target.MaxRelationsPerManifest = options.MaxRelationsPerManifest;
+                target.MaxPendingDependsOn = options.MaxPendingDependsOn;
+            })
             .ValidateOnStart();
 
         services.TryAddSingleton<ITelemetryMetricsProvider, InMemoryTelemetryMetricsProvider>();
