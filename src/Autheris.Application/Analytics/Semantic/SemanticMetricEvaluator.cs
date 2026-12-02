@@ -61,35 +61,55 @@ public static class SemanticMetricEvaluator
 
     /// <summary>
     /// Evaluates filter-scoped metric units and topologically ordered metric steps (<see cref="SemanticMetricEvaluationPlan"/>)
-    /// so every metric, ratio input, and derived alias preserves its own filter scope.
+    /// so every metric, ratio input, cumulative window, offset input, and derived alias preserves its own scope.
     /// </summary>
     public static (IReadOnlyList<AggregationGroupRow> Groups, AggregationGroupRow? Totals) EnrichRowsWithPlan(
         IReadOnlyList<AggregationGroupRow> groupRows,
         AggregationGroupRow? totals,
         SemanticMetricEvaluationPlan evalPlan,
         IReadOnlyList<DbtSemanticModel> involvedModels,
-        IReadOnlyList<string>? groupByDimensions)
+        IReadOnlyList<string>? groupByDimensions,
+        string? timeGranularity = null)
     {
         ArgumentNullException.ThrowIfNull(groupRows);
         ArgumentNullException.ThrowIfNull(evalPlan);
 
-        var enrichedGroups = groupRows.Select(g => ApplyPlanStepsToRow(g, evalPlan.Evaluations)).ToList();
+        var nonDependentSteps = evalPlan.Evaluations
+            .Where(static s => s.Kind is SemanticEvaluationKind.Simple or SemanticEvaluationKind.Cumulative)
+            .ToList();
+        var enrichedGroups = groupRows.Select(g => ApplyPlanStepsToRow(g, nonDependentSteps)).ToList();
         var enrichedTotals = totals is not null ? ApplyPlanStepsToRow(totals, evalPlan.Evaluations) : null;
 
-        var cumulativeSteps = evalPlan.Evaluations.Where(s => s.Kind == SemanticEvaluationKind.Cumulative).ToList();
-        if (cumulativeSteps.Count > 0 && enrichedGroups.Count > 0)
+        var timeDim = FindTimeDimensionInGroupBy(groupByDimensions, involvedModels);
+        var cumulativeSteps = evalPlan.Evaluations.Where(static s => s.Kind == SemanticEvaluationKind.Cumulative).ToList();
+        if (cumulativeSteps.Count > 0 && enrichedGroups.Count > 0 && timeDim is not null)
         {
-            var timeDim = FindTimeDimensionInGroupBy(groupByDimensions, involvedModels);
-            if (timeDim is not null)
-            {
-                enrichedGroups = ApplyCumulativeSteps(enrichedGroups, cumulativeSteps, timeDim, groupByDimensions!);
-            }
+            enrichedGroups = ApplyCumulativeSteps(enrichedGroups, cumulativeSteps, timeDim, groupByDimensions!);
+        }
 
-            var dependentSteps = evalPlan.Evaluations.Where(s => s.Kind is SemanticEvaluationKind.Ratio or SemanticEvaluationKind.Derived).ToList();
-            if (dependentSteps.Count > 0)
-            {
-                enrichedGroups = enrichedGroups.Select(g => ApplyPlanStepsToRow(g, dependentSteps)).ToList();
-            }
+        string? effectiveGrain = null;
+        if (timeDim is not null &&
+            SemanticTimeGrainHelper.TryParseDimensionRef(timeDim, involvedModels, out var timeRef) &&
+            timeRef?.Grain is { } parsedGrain)
+        {
+            effectiveGrain = parsedGrain;
+        }
+        else if (!string.IsNullOrWhiteSpace(timeGranularity))
+        {
+            effectiveGrain = timeGranularity;
+        }
+
+        var dependentSteps = evalPlan.Evaluations
+            .Where(static s => s.Kind is SemanticEvaluationKind.Ratio or SemanticEvaluationKind.Derived)
+            .ToList();
+        if (dependentSteps.Count > 0 && enrichedGroups.Count > 0)
+        {
+            enrichedGroups = ApplyDependentSteps(
+                enrichedGroups,
+                dependentSteps,
+                timeDim,
+                groupByDimensions ?? [],
+                effectiveGrain);
         }
 
         return (enrichedGroups, enrichedTotals);
@@ -169,6 +189,142 @@ public static class SemanticMetricEvaluator
         return EvaluateDerived(metric, evalScope);
     }
 
+    private static List<AggregationGroupRow> ApplyDependentSteps(
+        List<AggregationGroupRow> rows,
+        List<SemanticMetricEvaluationStep> dependentSteps,
+        string? timeDim,
+        IReadOnlyList<string> groupByDimensions,
+        string? effectiveGrain)
+    {
+        var working = rows.Select(r => new Dictionary<string, object?>(r.Aggregates, StringComparer.OrdinalIgnoreCase)).ToList();
+        var partitionDims = timeDim is not null
+            ? groupByDimensions.Where(d => !string.Equals(d, timeDim, StringComparison.OrdinalIgnoreCase)).ToList()
+            : groupByDimensions.ToList();
+
+        foreach (var step in dependentSteps)
+        {
+            bool stepHasOffset =
+                step.NumeratorBinding?.HasOffset == true ||
+                step.DenominatorBinding?.HasOffset == true ||
+                (step.InputBindings is { Count: > 0 } && step.InputBindings.Values.Any(static b => b.HasOffset));
+
+            Dictionary<(string PartitionKey, string TimeKey), Dictionary<string, object?>>? offsetLookup = null;
+            if (stepHasOffset && timeDim is not null)
+            {
+                offsetLookup = new Dictionary<(string PartitionKey, string TimeKey), Dictionary<string, object?>>();
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    var pKey = BuildPartitionKey(rows[i].GroupKey, partitionDims);
+                    var tKey = rows[i].GroupKey.TryGetValue(timeDim, out var tv)
+                        ? SemanticTimeGrainHelper.FormatCanonicalTemporalKey(tv, effectiveGrain) ?? string.Empty
+                        : string.Empty;
+                    if (!string.IsNullOrEmpty(tKey))
+                    {
+                        offsetLookup.TryAdd((pKey, tKey), working[i]);
+                    }
+                }
+            }
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (step.Kind == SemanticEvaluationKind.Ratio)
+                {
+                    if (stepHasOffset && offsetLookup is not null && timeDim is not null)
+                    {
+                        var numVal = ResolveBindingValue(step.NumeratorBinding, rows[i].GroupKey, working[i], timeDim, partitionDims, effectiveGrain, offsetLookup);
+                        var denVal = ResolveBindingValue(step.DenominatorBinding, rows[i].GroupKey, working[i], timeDim, partitionDims, effectiveGrain, offsetLookup);
+                        if (numVal is null || denVal is null)
+                        {
+                            working[i][step.TargetKey] = null;
+                        }
+                        else
+                        {
+                            decimal den = DecimalConversions.ToDecimal(denVal);
+                            working[i][step.TargetKey] = den == 0m ? null : Math.Round(DecimalConversions.ToDecimal(numVal) / den, 6);
+                        }
+                    }
+                    else
+                    {
+                        working[i][step.TargetKey] = EvaluateRatioBySlots(step.NumeratorSlotKey, step.DenominatorSlotKey, working[i]);
+                    }
+                }
+                else if (step.Kind == SemanticEvaluationKind.Derived)
+                {
+                    if (stepHasOffset && offsetLookup is not null && timeDim is not null && step.InputBindings is { Count: > 0 })
+                    {
+                        var scoped = new Dictionary<string, object?>(working[i], StringComparer.OrdinalIgnoreCase);
+                        foreach (var (alias, binding) in step.InputBindings)
+                        {
+                            scoped[alias] = ResolveBindingValue(binding, rows[i].GroupKey, working[i], timeDim, partitionDims, effectiveGrain, offsetLookup);
+                        }
+
+                        working[i][step.TargetKey] = EvaluateDerived(step.Metric, scoped);
+                    }
+                    else
+                    {
+                        working[i][step.TargetKey] = EvaluateDerivedWithBindings(step.Metric, step.AliasToSlotKey, working[i]);
+                    }
+                }
+            }
+        }
+
+        return rows.Select((r, idx) => r with { Aggregates = working[idx] }).ToList();
+    }
+
+    private static object? ResolveBindingValue(
+        SemanticMetricInputBinding? binding,
+        IReadOnlyDictionary<string, object?> groupKey,
+        IReadOnlyDictionary<string, object?> currentAggs,
+        string timeDim,
+        List<string> partitionDims,
+        string? effectiveGrain,
+        Dictionary<(string PartitionKey, string TimeKey), Dictionary<string, object?>> lookup)
+    {
+        if (binding is null)
+        {
+            return null;
+        }
+
+        if (!binding.HasOffset)
+        {
+            return currentAggs.TryGetValue(binding.SlotKey, out var direct) ? direct : null;
+        }
+
+        if (!groupKey.TryGetValue(timeDim, out var rawTime) ||
+            !SemanticTimeGrainHelper.TryParseTemporalValue(rawTime, out var currentTime))
+        {
+            return null;
+        }
+
+        DateTimeOffset targetTime;
+        if (!string.IsNullOrWhiteSpace(binding.OffsetWindow) &&
+            SemanticTimeGrainHelper.TryParseWindowSpec(binding.OffsetWindow, out int count, out var unit))
+        {
+            targetTime = SemanticTimeGrainHelper.ShiftByOffset(currentTime, count, unit, effectiveGrain);
+        }
+        else if (!string.IsNullOrWhiteSpace(binding.OffsetToGrain) &&
+                 SemanticTimeGrainHelper.IsStandardGranularity(binding.OffsetToGrain))
+        {
+            targetTime = SemanticTimeGrainHelper.TruncateToGrain(currentTime, binding.OffsetToGrain);
+        }
+        else
+        {
+            return null;
+        }
+
+        var targetKey = SemanticTimeGrainHelper.FormatCanonicalTemporalKey(targetTime, effectiveGrain);
+        if (string.IsNullOrEmpty(targetKey))
+        {
+            return null;
+        }
+
+        var partKey = BuildPartitionKey(groupKey, partitionDims);
+        return lookup.TryGetValue((partKey, targetKey), out var sourceAggs) &&
+               sourceAggs.TryGetValue(binding.SlotKey, out var shiftedVal)
+            ? shiftedVal
+            : null;
+    }
+
     private static List<AggregationGroupRow> ApplyCumulativeSteps(
         List<AggregationGroupRow> rows,
         List<SemanticMetricEvaluationStep> cumulativeSteps,
@@ -179,6 +335,7 @@ public static class SemanticMetricEvaluator
         var indexed = rows.Select((row, idx) => (Row: row, Index: idx)).ToList();
         var updatedRows = new AggregationGroupRow[rows.Count];
         var stepWindows = cumulativeSteps.ToDictionary(s => s.TargetKey, s => TryParseCumulativeWindow(s.Metric), StringComparer.OrdinalIgnoreCase);
+        var stepGrains = cumulativeSteps.ToDictionary(s => s.TargetKey, s => TryResolveGrainToDate(s.Metric), StringComparer.OrdinalIgnoreCase);
 
         foreach (var partition in indexed.GroupBy(item => BuildPartitionKey(item.Row.GroupKey, partitionDims), StringComparer.Ordinal))
         {
@@ -195,7 +352,24 @@ public static class SemanticMetricEvaluator
                 foreach (var step in cumulativeSteps)
                 {
                     var baseKey = !string.IsNullOrWhiteSpace(step.SourceSlotKey) ? step.SourceSlotKey! : step.TargetKey;
-                    if (stepWindows[step.TargetKey] is { } win && currentTime is { } ct)
+                    if (stepGrains[step.TargetKey] is { } gtd && currentTime is { } ctGtd)
+                    {
+                        var grainStart = SemanticTimeGrainHelper.GetGrainStart(ctGtd, gtd);
+                        decimal sum = 0m;
+                        bool any = false;
+                        foreach (var entry in windowBuffer)
+                        {
+                            if (entry.Time is { } et && et >= grainStart && et <= ctGtd &&
+                                entry.Values.TryGetValue(baseKey, out var v) && v is not null)
+                            {
+                                sum += DecimalConversions.ToDecimal(v);
+                                any = true;
+                            }
+                        }
+
+                        aggs[step.TargetKey] = any ? sum : null;
+                    }
+                    else if (stepWindows[step.TargetKey] is { } win && currentTime is { } ct)
                     {
                         var cutoff = SubtractWindow(ct, win);
                         decimal sum = 0m;
@@ -314,6 +488,11 @@ public static class SemanticMetricEvaluator
 
         foreach (var dim in groupByDimensions)
         {
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, involvedModels, out var timeRef) && timeRef is not null)
+            {
+                return dim;
+            }
+
             var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
             if (timeDims.Contains(leaf) || string.Equals(leaf, "metric_time", StringComparison.OrdinalIgnoreCase))
             {
@@ -334,6 +513,7 @@ public static class SemanticMetricEvaluator
         var indexed = rows.Select((row, idx) => (Row: row, Index: idx)).ToList();
         var updatedRows = new AggregationGroupRow[rows.Count];
         var metricWindows = cumulativeMetrics.ToDictionary(m => m.Name, TryParseCumulativeWindow, StringComparer.OrdinalIgnoreCase);
+        var metricGrains = cumulativeMetrics.ToDictionary(m => m.Name, TryResolveGrainToDate, StringComparer.OrdinalIgnoreCase);
 
         foreach (var partition in indexed.GroupBy(item => BuildPartitionKey(item.Row.GroupKey, partitionDims), StringComparer.Ordinal))
         {
@@ -350,7 +530,24 @@ public static class SemanticMetricEvaluator
                 foreach (var metric in cumulativeMetrics)
                 {
                     var baseKey = metric.Measures.Count > 0 ? metric.Measures[0] : metric.Name;
-                    if (metricWindows[metric.Name] is { } win && currentTime is { } ct)
+                    if (metricGrains[metric.Name] is { } gtd && currentTime is { } ctGtd)
+                    {
+                        var grainStart = SemanticTimeGrainHelper.GetGrainStart(ctGtd, gtd);
+                        decimal sum = 0m;
+                        bool any = false;
+                        foreach (var entry in windowBuffer)
+                        {
+                            if (entry.Time is { } et && et >= grainStart && et <= ctGtd &&
+                                entry.Values.TryGetValue(baseKey, out var v) && v is not null)
+                            {
+                                sum += DecimalConversions.ToDecimal(v);
+                                any = true;
+                            }
+                        }
+
+                        aggs[metric.Name] = any ? sum : null;
+                    }
+                    else if (metricWindows[metric.Name] is { } win && currentTime is { } ct)
                     {
                         var cutoff = SubtractWindow(ct, win);
                         decimal sum = 0m;
@@ -391,51 +588,45 @@ public static class SemanticMetricEvaluator
             : string.Join("\u001f", partitionDims.Select(d => key.TryGetValue(d, out var v) && v is not null ? Convert.ToString(v, CultureInfo.InvariantCulture) : "\0"));
 
     private static string GetComparableTimeKey(IReadOnlyDictionary<string, object?> key, string timeDim) =>
-        !key.TryGetValue(timeDim, out var v) || v is null ? string.Empty : v switch
-        {
-            DateTimeOffset dto => dto.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-            DateTime dt => dt.ToString("O", CultureInfo.InvariantCulture),
-            DateOnly d => d.ToString("O", CultureInfo.InvariantCulture),
-            _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty
-        };
+        !key.TryGetValue(timeDim, out var v) || v is null
+            ? string.Empty
+            : SemanticTimeGrainHelper.TryParseTemporalValue(v, out var dto)
+                ? dto.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
+                : Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty;
 
-    private static DateTimeOffset? TryParseTimeValue(IReadOnlyDictionary<string, object?> key, string timeDim)
-    {
-        if (!key.TryGetValue(timeDim, out var v) || v is null) return null;
-        if (v is DateTimeOffset dto) return dto;
-        if (v is DateTime dt) return new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc));
-        if (v is DateOnly d) return new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
-        return DateTimeOffset.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed)
-            ? parsed
+    private static DateTimeOffset? TryParseTimeValue(IReadOnlyDictionary<string, object?> key, string timeDim) =>
+        key.TryGetValue(timeDim, out var v) && SemanticTimeGrainHelper.TryParseTemporalValue(v, out var dto)
+            ? dto
             : null;
-    }
 
     private sealed record CumulativeWindow(int Amount, string Unit);
 
-    private static CumulativeWindow? TryParseCumulativeWindow(DbtMetric metric)
+    private static string? TryResolveGrainToDate(DbtMetric metric)
     {
-        string? raw = metric.Meta.TryGetValue("window", out var metaWin) && !string.IsNullOrWhiteSpace(metaWin)
-            ? metaWin.Trim()
-            : metric.TypeParams?.Trim();
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        var parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length >= 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && count > 0)
-        {
-            var unit = parts[1].TrimEnd('s', 'S').ToLowerInvariant();
-            if (unit is "day" or "week" or "month" or "year") return new CumulativeWindow(count, unit);
-        }
-
-        return null;
+        var raw = !string.IsNullOrWhiteSpace(metric.CumulativeGrainToDate)
+            ? metric.CumulativeGrainToDate.Trim()
+            : metric.Meta.TryGetValue("grain_to_date", out var metaGtd) && !string.IsNullOrWhiteSpace(metaGtd)
+                ? metaGtd.Trim()
+                : null;
+        return SemanticTimeGrainHelper.IsStandardGranularity(raw)
+            ? SemanticTimeGrainHelper.NormalizeGranularity(raw!)
+            : null;
     }
 
-    private static DateTimeOffset SubtractWindow(DateTimeOffset current, CumulativeWindow window) => window.Unit switch
+    private static CumulativeWindow? TryParseCumulativeWindow(DbtMetric metric)
     {
-        "day" => current.AddDays(-window.Amount),
-        "week" => current.AddDays(-7 * window.Amount),
-        "month" => current.AddMonths(-window.Amount),
-        "year" => current.AddYears(-window.Amount),
-        _ => current
-    };
+        string? raw = !string.IsNullOrWhiteSpace(metric.CumulativeWindow)
+            ? metric.CumulativeWindow.Trim()
+            : metric.Meta.TryGetValue("window", out var metaWin) && !string.IsNullOrWhiteSpace(metaWin)
+                ? metaWin.Trim()
+                : metric.TypeParams?.Trim();
+        return SemanticTimeGrainHelper.TryParseWindowSpec(raw, out var count, out var unit)
+            ? new CumulativeWindow(count, unit)
+            : null;
+    }
+
+    private static DateTimeOffset SubtractWindow(DateTimeOffset current, CumulativeWindow window) =>
+        SemanticTimeGrainHelper.ShiftByOffset(current, window.Amount, window.Unit);
 
     /// <summary>
     /// Evaluates a dbt derived metric expression (arithmetic, comparisons, boolean logic, <c>CASE</c>,

@@ -205,14 +205,37 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
 
         foreach (var dim in plan.GroupByDimensions)
         {
-            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-            var physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(plan.AnchorModel, leaf);
+            string physCol;
+            string? grain = null;
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, [plan.AnchorModel], out var timeRef) && timeRef is not null)
+            {
+                var timeDim = timeRef.IsMetricTime
+                    ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(plan.AnchorModel)
+                    : plan.AnchorModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+                physCol = timeDim?.ColumnExpr ?? SqlEngineSemanticBackend.ResolveDimensionColumnExpr(plan.AnchorModel, timeRef.BaseDimensionName);
+                grain = timeRef.Grain ?? timeDim?.TimeGranularity ?? plan.TimeGranularity;
+            }
+            else
+            {
+                var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
+                physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(plan.AnchorModel, leaf);
+            }
+
             var quotedCol = SemanticSqlColumnQualifier.FormatColumnExpression(null, physCol);
             var alias = QuoteIdentifier(dim);
-            selectParts.Add(string.Equals(physCol, dim, StringComparison.OrdinalIgnoreCase) && SemanticSqlColumnQualifier.IsPlainIdentifier(physCol)
-                ? quotedCol
-                : $"{quotedCol} AS {alias}");
-            groupByCols.Add(quotedCol);
+            if (!string.IsNullOrWhiteSpace(grain) && SemanticTimeGrainHelper.IsStandardGranularity(grain))
+            {
+                var truncExpr = $"DATE_TRUNC('{SemanticTimeGrainHelper.NormalizeGranularity(grain)}', {quotedCol})";
+                selectParts.Add($"{truncExpr} AS {alias}");
+                groupByCols.Add(truncExpr);
+            }
+            else
+            {
+                selectParts.Add(string.Equals(physCol, dim, StringComparison.OrdinalIgnoreCase) && SemanticSqlColumnQualifier.IsPlainIdentifier(physCol)
+                    ? quotedCol
+                    : $"{quotedCol} AS {alias}");
+                groupByCols.Add(quotedCol);
+            }
         }
 
         foreach (var (measureName, rm) in plan.RequiredMeasures)

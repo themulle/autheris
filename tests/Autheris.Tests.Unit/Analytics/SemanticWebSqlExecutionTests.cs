@@ -420,6 +420,27 @@ public sealed class SemanticWebSqlExecutionTests
         mvInfo.Dimensions.ShouldHaveSingleItem().Name.ShouldBe("region");
     }
 
+    [Fact]
+    public async Task TimeGrain_OrderByAndLimit_ForwardedToMetricQueryRequest()
+    {
+        var (_, metricService, webSql) = await CreateHarnessAsync();
+
+        var result = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(
+                "SELECT metric_time__month AS month, MEASURE(total_revenue) AS rev FROM semantic.metrics GROUP BY metric_time__month ORDER BY rev DESC LIMIT 2"),
+            MakeUser(), DefaultTenant);
+
+        metricService.LastRequest.ShouldNotBeNull();
+        metricService.LastRequest!.TimeGranularity.ShouldBe("month");
+        metricService.LastRequest.GroupBy.ShouldBe(["metric_time__month"]);
+        metricService.LastRequest.Limit.ShouldBe(2);
+        metricService.LastRequest.OrderBy.ShouldNotBeNull();
+        metricService.LastRequest.OrderBy!.ShouldHaveSingleItem();
+        metricService.LastRequest.OrderBy![0].Column.ShouldBe("total_revenue");
+        metricService.LastRequest.OrderBy![0].Descending.ShouldBeTrue();
+        result.RowCount.ShouldBe(2);
+    }
+
     private sealed class FakeMetricQueryService(IReadOnlyList<AggregationGroupRow> rows) : ISemanticMetricQueryService
     {
         public int CallCount { get; private set; }
