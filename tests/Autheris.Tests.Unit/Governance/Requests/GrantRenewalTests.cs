@@ -90,6 +90,81 @@ public sealed class GrantRenewalTests
         h.Audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.PermissionApprovalRecorded);
     }
 
+    [Theory]
+    [InlineData(PermissionGrantKind.Data, ProtectionClass.Secret, null)]
+    [InlineData(PermissionGrantKind.Unmask, ProtectionClass.Secret, null)]
+    [InlineData(PermissionGrantKind.Data, ProtectionClass.Internal, ProtectionClass.Secret)]
+    public async Task It_administrator_cannot_renew_secret_grant(
+        PermissionGrantKind kind,
+        ProtectionClass tableClass,
+        ProtectionClass? columnClass)
+    {
+        // Without an owner group, IT is otherwise eligible; for secret data only owner members and Data Governance may renew.
+        var c = Grant(kind: kind);
+        var h = new H(tableClass, columnClass: columnClass) { Existing = c };
+
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(() =>
+            h.Engine.RenewGrantAsync(Cmd(c, H.Actor("user:it", "TenantAdmin"))));
+
+        ex.StatusCode.ShouldBe(403);
+        ex.ErrorCode.ShouldBe("FORBIDDEN");
+        h.CreatedConsents.ShouldBeEmpty();
+        h.RevokedConsents.ShouldBeEmpty();
+        h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ConsentDenied && e.DetailsJson.Contains("FORBIDDEN"));
+    }
+
+    [Fact]
+    public async Task Owner_member_and_governance_can_renew_secret_grant()
+    {
+        var ownerGroup = new Sid("S-1-5-21-5-5-5-1001");
+        var ownerGrant = Grant();
+        var ownerHarness = Harness(ownerGrant, owner: ownerGroup, cls: ProtectionClass.Secret);
+
+        var ownerResult = await ownerHarness.Engine.RenewGrantAsync(
+            Cmd(ownerGrant, H.Actor("user:owner-1", "Reader", groups: [ownerGroup.Value])));
+        ownerResult.Capacity.ShouldBe(ApproverCapacity.DataOwner);
+        ownerHarness.CreatedConsents.ShouldHaveSingleItem().RenewalCount.ShouldBe(1);
+
+        var govGrant = Grant();
+        var govHarness = Harness(govGrant, cls: ProtectionClass.Secret);
+        var govResult = await govHarness.Engine.RenewGrantAsync(
+            Cmd(govGrant, H.Actor("user:dg", "GovernanceAdmin")));
+        govResult.Capacity.ShouldBe(ApproverCapacity.Governance);
+        govHarness.CreatedConsents.ShouldHaveSingleItem().RenewalCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Reclassified_secret_target_blocks_it_admin_renewal_but_allows_owner_and_governance()
+    {
+        // Initial grant could be renewed by IT admin while the table was Internal.
+        var ownerGroup = new Sid("S-1-5-21-5-5-5-1001");
+        var initial = Grant();
+        var h = new H(ProtectionClass.Internal) { Existing = initial };
+        var firstRenewal = await h.Engine.RenewGrantAsync(Cmd(initial, H.Actor("user:it-1", "TenantAdmin")));
+        firstRenewal.Capacity.ShouldBe(ApproverCapacity.ItAdmin);
+
+        // Table is later reclassified to Secret; a different IT admin can no longer renew the existing grant.
+        h.TableClass = ProtectionClass.Secret;
+        h.Existing = firstRenewal.Renewed;
+
+        var denied = await Should.ThrowAsync<ConsentDecisionException>(() =>
+            h.Engine.RenewGrantAsync(Cmd(firstRenewal.Renewed, H.Actor("user:it-2", "TenantAdmin"))));
+        denied.StatusCode.ShouldBe(403);
+        denied.ErrorCode.ShouldBe("FORBIDDEN");
+        h.CreatedConsents.Count.ShouldBe(1);
+
+        // Data Governance and owner-group members can still renew after reclassification.
+        var govRenewal = await h.Engine.RenewGrantAsync(Cmd(firstRenewal.Renewed, H.Actor("user:dg", "GovernanceAdmin")));
+        govRenewal.Capacity.ShouldBe(ApproverCapacity.Governance);
+        govRenewal.Renewed.RenewalCount.ShouldBe(2);
+
+        var ownerHarness = Harness(govRenewal.Renewed, owner: ownerGroup, cls: ProtectionClass.Secret);
+        var ownerRenewal = await ownerHarness.Engine.RenewGrantAsync(
+            Cmd(govRenewal.Renewed, H.Actor("user:owner-1", "Reader", groups: [ownerGroup.Value])));
+        ownerRenewal.Capacity.ShouldBe(ApproverCapacity.DataOwner);
+        ownerRenewal.Renewed.RenewalCount.ShouldBe(3);
+    }
+
     [Fact]
     public async Task Superseded_consent_ended_by_id_even_without_request_id()
     {
