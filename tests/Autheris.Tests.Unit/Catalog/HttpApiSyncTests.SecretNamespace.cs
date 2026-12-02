@@ -1,0 +1,134 @@
+namespace Autheris.Tests.Unit.Catalog;
+
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Autheris.Application.Catalog.Sync;
+using Autheris.Domain.Audit;
+using Shouldly;
+using Xunit;
+
+public sealed partial class HttpApiSyncTests
+{
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("apiKey", "auth.secretRef", "datasource:b:crm:apikey")]
+    [InlineData("bearer", "auth.secretRef", "datasource:b:tenant-b:crm:bearer")]
+    [InlineData("oauth2_auth", "auth.secretRef", "datasource:b:crm:oauth2")]
+    [InlineData("oauth2_root", "oauth2.secretRef", "datasource:b:tenant-b:crm:oauth2")]
+    [InlineData("oauth2_nested", "auth.oauth2.secretRef", "datasource:b:crm:oauth2")]
+    [InlineData("oauth2_conflict", "auth+oauth2.secretRef", "datasource:b:crm:oauth2")]
+    public async Task SEC_CrossDomainSecretRef_RejectedInPlanAndApply_ForApiKeyBearerAndOAuth2(
+        string authVariant,
+        string _,
+        string foreignSecretRef)
+    {
+        var (service, repo, audit) = CreateHarness();
+        var yaml = authVariant switch
+        {
+            "apiKey" => $"""
+                sourceName: crm
+                baseUrl: https://crm.example.com
+                auth:
+                  type: apiKey
+                  secretRef: {foreignSecretRef}
+                """,
+            "bearer" => $"""
+                sourceName: crm
+                baseUrl: https://crm.example.com
+                auth:
+                  type: http
+                  scheme: bearer
+                  secretRef: {foreignSecretRef}
+                """,
+            "oauth2_auth" => $"""
+                sourceName: crm
+                baseUrl: https://crm.example.com
+                auth:
+                  type: oauth2_client_credentials
+                  tokenUrl: https://crm.example.com/oauth/token
+                  clientId: crm-reader
+                  secretRef: {foreignSecretRef}
+                """,
+            "oauth2_root" => $"""
+                sourceName: crm
+                baseUrl: https://crm.example.com
+                oauth2:
+                  tokenUrl: https://crm.example.com/oauth/token
+                  clientId: crm-reader
+                  secretRef: {foreignSecretRef}
+                """,
+            "oauth2_nested" => $"""
+                sourceName: crm
+                baseUrl: https://crm.example.com
+                auth:
+                  type: oauth2_client_credentials
+                  oauth2:
+                    tokenUrl: https://crm.example.com/oauth/token
+                    clientId: crm-reader
+                    secretRef: {foreignSecretRef}
+                """,
+            "oauth2_conflict" => $"""
+                sourceName: crm
+                baseUrl: https://crm.example.com
+                auth:
+                  type: oauth2_client_credentials
+                  secretRef: datasource:acme:crm:oauth2_secret
+                  oauth2:
+                    tokenUrl: https://crm.example.com/oauth/token
+                    clientId: crm-reader
+                    secretRef: {foreignSecretRef}
+                """,
+            _ => throw new ArgumentOutOfRangeException(nameof(authVariant))
+        };
+
+        var request = new HttpApiSyncRequest(
+            DefaultCaller(),
+            ValidCommit,
+            [
+                new HttpApiSyncFile("apis/crm.api.yaml", yaml),
+                new HttpApiSyncFile("apis/crm.openapi.json", SampleOpenApiJson)
+            ]);
+
+        var planEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.PlanAsync(request));
+        planEx.Reason.ShouldBe(HttpApiSyncReasons.SecretRefInvalid);
+
+        var applyEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.ApplyAsync(request));
+        applyEx.Reason.ShouldBe(HttpApiSyncReasons.SecretRefInvalid);
+
+        repo.Tables.ShouldBeEmpty();
+        audit.Entries.Count(e => e.EventType == AuditEventTypes.HttpApiSyncRejected).ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SEC_ClusterAdmin_SecretRefOutsideTargetDomain_RejectedInPlanAndApply()
+    {
+        var (service, repo, audit) = CreateHarness();
+        var yaml = """
+            sourceName: partner_api
+            domain: partner
+            baseUrl: https://partner.example.com
+            auth:
+              type: apiKey
+              secretRef: datasource:acme:partner_api:key
+            """;
+
+        var request = new HttpApiSyncRequest(
+            DefaultCaller(isClusterAdmin: true),
+            ValidCommit,
+            [
+                new HttpApiSyncFile("apis/partner.api.yaml", yaml),
+                new HttpApiSyncFile("apis/partner.openapi.json", SampleOpenApiJson)
+            ]);
+
+        var planEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.PlanAsync(request));
+        planEx.Reason.ShouldBe(HttpApiSyncReasons.SecretRefInvalid);
+
+        var applyEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.ApplyAsync(request));
+        applyEx.Reason.ShouldBe(HttpApiSyncReasons.SecretRefInvalid);
+
+        repo.Tables.ShouldBeEmpty();
+        audit.Entries.Count(e => e.EventType == AuditEventTypes.HttpApiSyncRejected).ShouldBe(2);
+    }
+}

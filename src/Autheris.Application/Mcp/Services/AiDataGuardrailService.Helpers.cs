@@ -517,7 +517,12 @@ public sealed partial class AiDataGuardrailService
             return null;
         }
 
-        if (!_procedureRegistry.TryGet(name, out var registered) || registered == null)
+        var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
+        var callerTenant = Autheris.Application.Catalog.Semantic.SemanticTenancy.FromOptions(_options).ResolveCallerTenant(principal);
+        var found = callerTenant is { } resolvedTenant
+            ? _procedureRegistry.TryGet(resolvedTenant, name, out var registered)
+            : _procedureRegistry.TryGet(name, out registered);
+        if (!found || registered == null)
         {
             // An unknown procedure runs nothing (the executor answers NOT_FOUND); denying here instead would answer unknown and
             // hidden procedures differently (02 existence oracle).
@@ -534,8 +539,7 @@ public sealed partial class AiDataGuardrailService
         if (!string.IsNullOrWhiteSpace(registered.Definition.ProductSchema))
         {
             // a product procedure is governed on its product object (the tables its SQL touches carry no consent for the caller)
-            var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
-            return Autheris.Application.Catalog.Semantic.SemanticTenancy.FromOptions(_options).ResolveCallerTenant(principal) is { } tenant
+            return callerTenant is { } tenant
                 ? [Autheris.Application.Products.ProductSource.ObjectOf(tenant, registered.Definition.ProductSchema.Trim().ToLowerInvariant(), registered.Definition.Name.ToLowerInvariant())]
                 : null;
         }

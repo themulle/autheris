@@ -66,7 +66,7 @@ public sealed class ProductCatalogStore(
         if (procDef is null &&
             product.Kind == DataProductKind.Procedure &&
             _procedures is not null &&
-            _procedures.TryGet(product.Name, out var registered) &&
+            _procedures.TryGet(product.Tenant, product.Name, out var registered) &&
             registered is not null &&
             string.Equals(registered.Definition.ProductSchema, product.Schema, StringComparison.OrdinalIgnoreCase))
         {

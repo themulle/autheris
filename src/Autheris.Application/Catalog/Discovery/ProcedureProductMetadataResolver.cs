@@ -29,7 +29,7 @@ internal static class ProcedureProductMetadataResolver
             return null;
         }
 
-        if (!registry.TryGet(productName, out var registered) || registered is null)
+        if (!registry.TryGet(tenant, productName, out var registered) || registered is null)
         {
             return null;
         }

@@ -98,6 +98,9 @@ public sealed record ProcedureDefinition(
     /// <summary>Optional governance domain identifier or name declared by the file; used by the Git synchronisation only.</summary>
     public string? ProductDomain { get; init; }
 
+    /// <summary>Owning tenant for tenant-scoped Git-synced procedures; null for global directory-loaded declarations.</summary>
+    public string? TenantId { get; init; }
+
     /// <summary>The reason the <see cref="ClearedResultColumns"/> may leave in clear; used by the Git synchronisation only.</summary>
     public string? ClearedReason { get; init; }
 

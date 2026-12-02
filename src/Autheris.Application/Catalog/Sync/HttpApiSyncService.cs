@@ -11,6 +11,7 @@ using Autheris.Application.Audit;
 using Autheris.Application.Catalog;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -165,6 +166,8 @@ public sealed partial class HttpApiSyncService(
                     "Sync caller may only manage HTTP APIs in its own tenant domain.");
             }
 
+            ValidateEntrySecretRefNamespace(entry, domain);
+
             scannedDomains.Add(domain);
             var schema = entry.Schema ?? entry.SourceName;
             var extracted = ExtractEndpoints(entry, domain, schema, request.Commit, warnings);
@@ -278,6 +281,27 @@ public sealed partial class HttpApiSyncService(
 
         work.AddRange(deactivations);
         return new BuildOutcome(work, warnings);
+    }
+
+    private static void ValidateEntrySecretRefNamespace(ParsedHttpApiEntry entry, string domain)
+    {
+        if (string.IsNullOrWhiteSpace(entry.Auth.SecretRef))
+        {
+            return;
+        }
+
+        try
+        {
+            var domainPrefix = DatasourceSecretRefPolicy.DomainPrefix(domain);
+            DatasourceSecretRefPolicy.ValidateClientRef(entry.Auth.SecretRef, domainPrefix);
+        }
+        catch (ArgumentException)
+        {
+            throw new HttpApiSyncRejectedException(
+                HttpApiSyncReasons.SecretRefInvalid,
+                entry.MetadataFileIndex,
+                "secretRef must be inside the target domain's datasource secret namespace.");
+        }
     }
 
     private async Task<List<TableMetadata>> ScanDomainTablesAsync(string domain, CancellationToken ct)

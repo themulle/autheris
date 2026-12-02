@@ -334,9 +334,9 @@ internal static partial class HttpApiSyncFileParser
             }
         }
 
-        var secretRef = (authNode is not null ? ReadOptionalString(authNode, "secretRef", index)?.Trim() : null)
-            ?? (oauth2Node is not null ? ReadOptionalString(oauth2Node, "secretRef", index)?.Trim() : null)
-            ?? topSecretRef;
+        var authSecretRef = authNode is not null ? ReadOptionalString(authNode, "secretRef", index)?.Trim() : null;
+        var oauth2SecretRef = oauth2Node is not null ? ReadOptionalString(oauth2Node, "secretRef", index)?.Trim() : null;
+        var secretRef = ResolveSingleSecretRef(authSecretRef, oauth2SecretRef, topSecretRef, index);
 
         if (string.Equals(rawType, "none", StringComparison.OrdinalIgnoreCase))
         {
@@ -419,6 +419,27 @@ internal static partial class HttpApiSyncFileParser
         }
 
         throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "Unsupported auth.type.");
+    }
+
+    private static string? ResolveSingleSecretRef(string? first, string? second, string? third, int index)
+    {
+        string? resolved = null;
+        foreach (var candidate in new[] { first, second, third })
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            if (resolved is not null && !string.Equals(resolved, candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.SecretRefInvalid, index, "Specify secretRef in a single location.");
+            }
+
+            resolved = candidate;
+        }
+
+        return resolved ?? first ?? second ?? third;
     }
 
     private static void ValidateRequiredSecretRef(string? secretRef, int index)

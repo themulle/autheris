@@ -45,11 +45,28 @@ public sealed class DbtManifestRatchetMetaTests
             suppressed,
             NullLogger.Instance);
 
-        mergedNonEmpty.ContainsKey("classification").ShouldBeFalse();
-        mergedNonEmpty.ContainsKey("classifications").ShouldBeFalse();
+        mergedNonEmpty["classification"].ShouldBe("2_internal");
+        mergedNonEmpty["classifications"].ShouldBe("INTERNAL");
         mergedNonEmpty.ContainsKey("custom_tag").ShouldBeFalse();
         mergedNonEmpty.ContainsKey("long_description").ShouldBeFalse();
         mergedNonEmpty["schutzklasse"].ShouldBe("2_internal");
+        suppressed.ShouldContain(s => s.Field == "email.classification");
+
+        suppressed.Clear();
+        var mergedAdmin = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            stored,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["schutzklasse"] = "2_internal" },
+            suppressed,
+            NullLogger.Instance,
+            allowClassificationRelaxation: true);
+
+        mergedAdmin.ContainsKey("classification").ShouldBeFalse();
+        mergedAdmin.ContainsKey("classifications").ShouldBeFalse();
+        mergedAdmin.ContainsKey("custom_tag").ShouldBeFalse();
+        mergedAdmin.ContainsKey("long_description").ShouldBeFalse();
+        mergedAdmin["schutzklasse"].ShouldBe("2_internal");
         suppressed.ShouldBeEmpty();
 
         var mergedEmpty = DbtManifestRatchet.MergeColumnMeta(
@@ -58,7 +75,8 @@ public sealed class DbtManifestRatchetMetaTests
             stored,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
             suppressed,
-            NullLogger.Instance);
+            NullLogger.Instance,
+            allowClassificationRelaxation: true);
 
         mergedEmpty.ShouldBeEmpty();
         suppressed.ShouldBeEmpty();
@@ -69,7 +87,8 @@ public sealed class DbtManifestRatchetMetaTests
             stored,
             incomingMeta: null,
             suppressed,
-            NullLogger.Instance);
+            NullLogger.Instance,
+            allowClassificationRelaxation: true);
 
         mergedNull.ShouldBeEmpty();
         suppressed.ShouldBeEmpty();
@@ -113,10 +132,11 @@ public sealed class DbtManifestRatchetMetaTests
         merged["release_allowed_values"].ShouldBe("false");
         merged["release_custom"].ShouldBe("false");
         merged["classification_review"].ShouldBe("approved");
+        merged["classification"].ShouldBe("2_internal");
         merged["schutzklasse"].ShouldBe("2_internal");
-        merged.ContainsKey("classification").ShouldBeFalse();
         merged.ContainsKey("obsolete_key").ShouldBeFalse();
         suppressed.ShouldContain(s => s.Field == "email.pii");
+        suppressed.ShouldContain(s => s.Field == "email.classification");
     }
 
     [Fact]
@@ -145,8 +165,9 @@ public sealed class DbtManifestRatchetMetaTests
         merged["sensitivity"].ShouldBe("SECRET");
         merged["release_value_list"].ShouldBe("false");
         merged["classification_review"].ShouldBe("reviewed");
-        merged.ContainsKey("classification").ShouldBeFalse();
+        merged["classification"].ShouldBe("2_internal");
         suppressed.ShouldContain(s => s.Field == "ssn.pii");
+        suppressed.ShouldContain(s => s.Field == "ssn.classification");
     }
 
     [Fact]
@@ -255,6 +276,214 @@ public sealed class DbtManifestRatchetMetaTests
 
         classRepo.Rows.ShouldContain(r => r.Code == ClassificationScopes.PiiCode && r.Source == "INGESTION");
         classRepo.Rows.ShouldNotContain(r => r.Code == ClassificationScopes.ConfidentialCode);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("omitted_column", true)]
+    [InlineData("omitted_meta", true)]
+    [InlineData("typo_token", true)]
+    [InlineData("lowered_public", true)]
+    [InlineData("omitted_column", false)]
+    [InlineData("omitted_meta", false)]
+    [InlineData("typo_token", false)]
+    [InlineData("lowered_public", false)]
+    public async Task SEC_DbtAdmin_CannotDowngradeOrDrop_StoredPiiSpecialClassification(string scenario, bool seedMetaClassification)
+    {
+        var colId = Guid.NewGuid();
+        var tableGuid = Guid.NewGuid();
+        var initialMeta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (seedMetaClassification)
+        {
+            initialMeta["classification"] = ClassificationScopes.PiiSpecialCode;
+        }
+
+        var metaRepo = new InMemoryTableMetadataRepository(new TableMetadata
+        {
+            Identifier = TableId,
+            OwnerTenantId = "warehouse",
+            Table = new Table
+            {
+                Id = tableGuid,
+                SourceName = "warehouse",
+                SchemaName = "analytics",
+                TableName = "customers",
+                SourceType = "PostgreSQL",
+                IsActive = true,
+                DataSourceType = DataSourceType.Sql
+            },
+            Columns =
+            [
+                new TableColumn
+                {
+                    Id = colId,
+                    TableId = tableGuid,
+                    ColumnName = "email",
+                    DataType = "varchar",
+                    Meta = initialMeta
+                }
+            ]
+        });
+
+        var classRepo = new FakeClassificationRepository();
+        await classRepo.AssignColumnClassificationAsync(new ColumnClassification
+        {
+            Scope = ClassificationScopes.Global,
+            TableColumnId = colId.ToString(),
+            Code = ClassificationScopes.PiiSpecialCode,
+            Source = "INGESTION",
+            AssignedBy = "system:dbt-sync",
+            AssignedAt = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero)
+        });
+
+        var svc = new DbtMetadataIngestionService(
+            new InMemoryDbtProposalRepository(),
+            metaRepo,
+            new InMemoryLineageGraphStore(),
+            epochRepository: null,
+            Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } }),
+            sqlEndpointLoader: null,
+            relationRepository: null,
+            virtualFilterAdmin: null,
+            tagImport: null,
+            artifactStore: null,
+            testTargetMap: null,
+            NullLogger<DbtMetadataIngestionService>.Instance,
+            new InMemoryAuditLogRepository(),
+            classificationRepository: classRepo);
+
+        var columnsJson = scenario switch
+        {
+            "omitted_column" => "{}",
+            "omitted_meta" => """{ "email": { "name": "email", "data_type": "varchar", "tags": [], "meta": {} } }""",
+            "typo_token" => """{ "email": { "name": "email", "data_type": "varchar", "tags": [], "meta": { "classification": "PII_SPECAL" } } }""",
+            "lowered_public" => """{ "email": { "name": "email", "data_type": "varchar", "tags": [], "meta": { "classification": "PUBLIC" } } }""",
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+
+        var manifest = $$"""
+        {
+          "metadata": { "dbt_version": "1.8.0" },
+          "nodes": {
+            "model.proj.customers": {
+              "name": "customers",
+              "database": "warehouse",
+              "schema": "analytics",
+              "config": { "materialized": "table" },
+              "tags": [],
+              "meta": {},
+              "columns": {{columnsJson}}
+            }
+          }
+        }
+        """;
+
+        var dbtAdminCaller = new DbtGovernanceImportCaller(
+            new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("S-1-5-21-DBT-ADMIN"), IsSync: false, null),
+            new TenantId("warehouse"),
+            IsClusterAdmin: false);
+
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
+        var result = await svc.IngestManifestStreamAsync(stream, dbtAdminCaller, dryRun: false, CancellationToken.None);
+
+        result.Success.ShouldBeTrue();
+        result.SuppressedRelaxations.ShouldContain(s => s.Table == TableId && s.Field == "email.classification");
+        result.RemovedColumnClassifications.ShouldBeEmpty();
+        classRepo.Rows.ShouldContain(r => r.Code == ClassificationScopes.PiiSpecialCode && r.Source == "INGESTION");
+        classRepo.Rows.ShouldNotContain(r => r.Code == ClassificationScopes.ConfidentialCode);
+        classRepo.Rows.ShouldNotContain(r => r.Code == ClassificationScopes.PublicCode);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SEC_ClusterAdmin_MayLower_StoredPiiSpecialClassification()
+    {
+        var colId = Guid.NewGuid();
+        var tableGuid = Guid.NewGuid();
+        var metaRepo = new InMemoryTableMetadataRepository(new TableMetadata
+        {
+            Identifier = TableId,
+            OwnerTenantId = "warehouse",
+            Table = new Table
+            {
+                Id = tableGuid,
+                SourceName = "warehouse",
+                SchemaName = "analytics",
+                TableName = "customers",
+                SourceType = "PostgreSQL",
+                IsActive = true,
+                DataSourceType = DataSourceType.Sql
+            },
+            Columns =
+            [
+                new TableColumn
+                {
+                    Id = colId,
+                    TableId = tableGuid,
+                    ColumnName = "email",
+                    DataType = "varchar",
+                    Meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["classification"] = ClassificationScopes.PiiSpecialCode
+                    }
+                }
+            ]
+        });
+
+        var classRepo = new FakeClassificationRepository();
+        await classRepo.AssignColumnClassificationAsync(new ColumnClassification
+        {
+            Scope = ClassificationScopes.Global,
+            TableColumnId = colId.ToString(),
+            Code = ClassificationScopes.PiiSpecialCode,
+            Source = "INGESTION",
+            AssignedBy = "system:dbt-sync",
+            AssignedAt = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero)
+        });
+
+        var svc = new DbtMetadataIngestionService(
+            new InMemoryDbtProposalRepository(),
+            metaRepo,
+            new InMemoryLineageGraphStore(),
+            epochRepository: null,
+            Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } }),
+            sqlEndpointLoader: null,
+            relationRepository: null,
+            virtualFilterAdmin: null,
+            tagImport: null,
+            artifactStore: null,
+            testTargetMap: null,
+            NullLogger<DbtMetadataIngestionService>.Instance,
+            new InMemoryAuditLogRepository(),
+            classificationRepository: classRepo);
+
+        const string manifest = """
+        {
+          "metadata": { "dbt_version": "1.8.0" },
+          "nodes": {
+            "model.proj.customers": {
+              "name": "customers",
+              "database": "warehouse",
+              "schema": "analytics",
+              "config": { "materialized": "table" },
+              "tags": [],
+              "meta": {},
+              "columns": {
+                "email": { "name": "email", "data_type": "varchar", "tags": [], "meta": { "classification": "PUBLIC" } }
+              }
+            }
+          }
+        }
+        """;
+
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
+        var result = await svc.IngestManifestStreamAsClusterAdminAsync(stream, dryRun: false, CancellationToken.None);
+
+        result.Success.ShouldBeTrue();
+        result.SuppressedRelaxations.ShouldBeEmpty();
+        result.RemovedColumnClassifications.ShouldContain(c => c.ColumnName == "email" && c.Code == ClassificationScopes.PiiSpecialCode);
+        classRepo.Rows.ShouldNotContain(r => r.Code == ClassificationScopes.PiiSpecialCode);
+        classRepo.Rows.ShouldContain(r => r.Code == ClassificationScopes.PublicCode && r.Source == "INGESTION");
     }
 
     private sealed class FakeClassificationRepository : IClassificationRepository

@@ -22,12 +22,50 @@ public static class IngestionClassificationMapper
         ["API_KEY"] = ClassificationScopes.CredentialsCode, ["RESTRICTED"] = ClassificationScopes.ConfidentialCode
     };
 
+    public static IReadOnlyDictionary<string, int> BuiltInCodeRanks { get; } =
+        ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions
+            .ToDictionary(static kv => kv.Key, static kv => kv.Value.RestrictionRank, StringComparer.OrdinalIgnoreCase);
+
     public static async Task<IReadOnlySet<string>> LoadActiveCodesAsync(IClassificationRepository repo, CancellationToken ct = default)
     {
+        var ranks = await LoadActiveCodeRanksAsync(repo, ct).ConfigureAwait(false);
+        return new HashSet<string>(ranks.Keys, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static async Task<IReadOnlyDictionary<string, int>> LoadActiveCodeRanksAsync(IClassificationRepository repo, CancellationToken ct = default)
+    {
         var defs = await repo.GetClassificationsAsync(null, includeInactive: false, ct).ConfigureAwait(false);
-        return defs.Count == 0
-            ? new HashSet<string>(ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions.Keys, StringComparer.OrdinalIgnoreCase)
-            : defs.Where(static d => d.IsActive && ClassificationScopes.IsGlobal(d.Scope)).Select(static d => d.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (defs.Count == 0)
+        {
+            return BuiltInCodeRanks;
+        }
+
+        var ranks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var def in defs)
+        {
+            if (def.IsActive && ClassificationScopes.IsGlobal(def.Scope))
+            {
+                ranks[def.Code] = def.RestrictionRank;
+            }
+        }
+
+        return ranks;
+    }
+
+    public static int GetCodeRank(string code, IReadOnlyDictionary<string, int>? codeRanks = null)
+    {
+        if (codeRanks is not null && codeRanks.TryGetValue(code, out var rank))
+        {
+            return rank;
+        }
+
+        if (BuiltInCodeRanks.TryGetValue(code, out var builtInRank))
+        {
+            return builtInRank;
+        }
+
+        // Conservative fallback for unknown/deactivated custom codes: treat at least as Confidential, never Public.
+        return BuiltInCodeRanks.GetValueOrDefault(ClassificationScopes.ConfidentialCode, 20);
     }
 
     public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapDbtMeta(IReadOnlyDictionary<string, string>? meta, IReadOnlySet<string> activeCodes)
@@ -65,7 +103,10 @@ public static class IngestionClassificationMapper
         IClassificationRepository repo, string sourceLabel, string targetName, Guid colId,
         IReadOnlyList<string> codes, IReadOnlyList<string> unknown, string assignedBy, DateTimeOffset now,
         List<string> warnings, ILogger logger, CancellationToken ct,
-        bool dryRun = false, ICollection<string>? removedCodes = null)
+        bool dryRun = false, ICollection<string>? removedCodes = null,
+        bool allowRelaxation = false,
+        IReadOnlyDictionary<string, int>? codeRanks = null,
+        ICollection<string>? suppressedCodes = null)
     {
         if (unknown.Count > 0)
         {
@@ -75,15 +116,33 @@ public static class IngestionClassificationMapper
         }
 
         var existing = await repo.GetColumnClassificationsAsync(colId.ToString(), ClassificationScopes.Global, ct).ConfigureAwait(false);
+        var existingIngestion = existing
+            .Where(static r => ClassificationScopes.IsGlobal(r.Scope) && string.Equals(r.Source, IngestionSource, StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
         var targetCodes = new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
-        foreach (var row in existing)
+        var maxIncomingRank = codes.Count == 0 ? -1 : codes.Max(c => GetCodeRank(c, codeRanks));
+        var publicRank = GetCodeRank(ClassificationScopes.PublicCode, codeRanks);
+        var preserveStoredForUnknown = !allowRelaxation && unknown.Count > 0 && existingIngestion.Any(r => GetCodeRank(r.Code, codeRanks) > publicRank);
+
+        foreach (var row in existingIngestion)
         {
-            if (!ClassificationScopes.IsGlobal(row.Scope) ||
-                !string.Equals(row.Source, IngestionSource, StringComparison.OrdinalIgnoreCase) ||
-                targetCodes.Contains(row.Code))
+            if (targetCodes.Contains(row.Code))
             {
                 continue;
+            }
+
+            if (!allowRelaxation)
+            {
+                var rowRank = GetCodeRank(row.Code, codeRanks);
+                if (codes.Count == 0 || rowRank > maxIncomingRank || (unknown.Count > 0 && rowRank > publicRank))
+                {
+                    suppressedCodes?.Add(row.Code);
+                    logger.LogWarning(
+                        "{Source} '{Target}': suppressed removal/downgrade of classification '{Code}' during non-admin ingestion sync.",
+                        sourceLabel, targetName, row.Code);
+                    continue;
+                }
             }
 
             if (dryRun)
@@ -100,8 +159,29 @@ public static class IngestionClassificationMapper
 
         if (dryRun || codes.Count == 0) return;
 
-        foreach (var code in codes.Where(c => !existing.Any(r => ClassificationScopes.IsGlobal(r.Scope) && string.Equals(r.Code, c, StringComparison.OrdinalIgnoreCase))))
+        // Unknown tokens only fall back to CONFIDENTIAL when no higher-than-PUBLIC stored INGESTION classification exists.
+        if (preserveStoredForUnknown &&
+            codes.Count == 1 &&
+            string.Equals(codes[0], ClassificationScopes.ConfidentialCode, StringComparison.OrdinalIgnoreCase))
         {
+            return;
+        }
+
+        var suppressedExisting = suppressedCodes is { Count: > 0 };
+        foreach (var code in codes)
+        {
+            if (!allowRelaxation &&
+                suppressedExisting &&
+                string.Equals(code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (existing.Any(r => ClassificationScopes.IsGlobal(r.Scope) && string.Equals(r.Code, code, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
             await repo.AssignColumnClassificationAsync(new ColumnClassification
             {
                 Scope = ClassificationScopes.Global, TableColumnId = colId.ToString(), Code = code, Source = IngestionSource, AssignedBy = assignedBy, AssignedAt = now

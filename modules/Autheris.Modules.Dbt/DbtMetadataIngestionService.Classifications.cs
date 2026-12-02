@@ -16,18 +16,23 @@ public sealed partial class DbtMetadataIngestionService
         IReadOnlyList<TableMetadata> tables,
         List<string> warnings,
         List<DbtRemovedColumnClassification> removedClassifications,
+        List<DbtSuppressedRelaxation> suppressedRelaxations,
+        bool allowRelaxation,
+        IReadOnlyDictionary<string, int> codeRanks,
         bool dryRun,
         CancellationToken ct)
     {
         if (_classificationRepository is null || tables.Count == 0) return;
-        var activeCodes = await IngestionClassificationMapper.LoadActiveCodesAsync(_classificationRepository, ct).ConfigureAwait(false);
+        var activeCodes = new HashSet<string>(codeRanks.Keys, StringComparer.OrdinalIgnoreCase);
         var now = _timeProvider.GetUtcNow();
         var removedForCol = new List<string>();
+        var suppressedForCol = new List<string>();
         foreach (var metadata in tables)
         {
             foreach (var col in metadata.Columns)
             {
                 removedForCol.Clear();
+                suppressedForCol.Clear();
                 var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(col.Meta, activeCodes);
                 await IngestionClassificationMapper.SyncColumnAsync(
                     _classificationRepository,
@@ -42,7 +47,10 @@ public sealed partial class DbtMetadataIngestionService
                     _logger,
                     ct,
                     dryRun: dryRun,
-                    removedCodes: removedForCol).ConfigureAwait(false);
+                    removedCodes: removedForCol,
+                    allowRelaxation: allowRelaxation,
+                    codeRanks: codeRanks,
+                    suppressedCodes: suppressedForCol).ConfigureAwait(false);
 
                 foreach (var code in removedForCol)
                 {
@@ -51,6 +59,14 @@ public sealed partial class DbtMetadataIngestionService
                         col.ColumnName,
                         code,
                         IngestionClassificationMapper.IngestionSource));
+                }
+
+                foreach (var code in suppressedForCol)
+                {
+                    suppressedRelaxations.Add(new DbtSuppressedRelaxation(
+                        metadata.Identifier,
+                        $"{col.ColumnName}.classification",
+                        $"Stored classification '{code}' cannot be removed or lowered via manifest sync."));
                 }
             }
         }

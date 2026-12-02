@@ -1,15 +1,19 @@
 namespace Autheris.Application.Procedures.Interfaces;
 
 using System.Collections.Generic;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>F-SQL-02: Registry of declared stored procedure endpoints and their validation state.</summary>
 public interface IProcedureRegistry
 {
     void Register(ProcedureDefinition definition);
+    void Register(TenantId tenant, ProcedureDefinition definition) => Register(definition with { TenantId = tenant.Value });
     bool TryGet(string name, out RegisteredProcedure? procedure);
+    bool TryGet(TenantId tenant, string name, out RegisteredProcedure? procedure) => TryGet(name, out procedure);
     IReadOnlyList<RegisteredProcedure> GetAll();
     bool Unregister(string name);
+    bool Unregister(TenantId tenant, string name) => Unregister(name);
     void MarkActive(string name, ProcedureValidationResult validation);
     void MarkDisabled(string name, string reason);
 

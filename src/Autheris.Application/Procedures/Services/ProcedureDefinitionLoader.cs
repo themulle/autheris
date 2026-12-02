@@ -233,7 +233,7 @@ public sealed class ProcedureDefinitionLoader
     {
         string full = Path.GetFullPath(file);
         return _fileHash.TryGetValue(full, out var hash) && _fileToName.TryGetValue(full, out var name) &&
-               _registry.TryGet(name, out _) &&
+               _registry.TryGet(name, out var existing) && existing?.Definition.TenantId is null &&
                string.Equals(hash, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))), StringComparison.Ordinal);
     }
 

@@ -242,6 +242,7 @@ public sealed partial class ProductSyncService(
         if (entry.Procedure is not null)
         {
             var (validatedDef, validation) = await ValidateProcedureAsync(entry, filterSnapshot, ct).ConfigureAwait(false);
+            validatedDef = validatedDef with { TenantId = caller.Tenant.Value };
             resolvedEntry = entry with { Procedure = validatedDef };
             procedureValidation = validation;
 
@@ -254,7 +255,7 @@ public sealed partial class ProductSyncService(
             }
             else if (_procedures is not null)
             {
-                procedureChanged = !_procedures.TryGet(validatedDef.Name, out _);
+                procedureChanged = !_procedures.TryGet(caller.Tenant, validatedDef.Name, out _);
             }
         }
 
@@ -355,7 +356,11 @@ public sealed partial class ProductSyncService(
 
             if (managesRegistry)
             {
-                _procedures!.TryGet(w.Entry!.Procedure!.Name, out previousRegistered);
+                _procedures!.TryGet(caller.Tenant, w.Entry!.Procedure!.Name, out previousRegistered);
+                if (previousRegistered?.Definition.TenantId is null)
+                {
+                    previousRegistered = null;
+                }
             }
         }
 
@@ -432,7 +437,7 @@ public sealed partial class ProductSyncService(
 
             if (managesRegistry)
             {
-                _procedures!.Register(proc);
+                _procedures!.Register(caller.Tenant, proc);
                 if (w.ProcedureValidation is not null)
                 {
                     _procedures.TryMarkActive(proc, w.ProcedureValidation);
@@ -440,7 +445,7 @@ public sealed partial class ProductSyncService(
 
                 compensations.Add(() =>
                 {
-                    RestoreRegisteredProcedure(_procedures!, proc.Name, previousRegistered);
+                    RestoreRegisteredProcedure(_procedures!, caller.Tenant, proc.Name, previousRegistered);
                     return Task.CompletedTask;
                 });
             }
@@ -590,7 +595,11 @@ public sealed partial class ProductSyncService(
 
             if (managesRegistry)
             {
-                _procedures!.TryGet(w.Item.Name, out previousRegistered);
+                _procedures!.TryGet(caller.Tenant, w.Item.Name, out previousRegistered);
+                if (previousRegistered?.Definition.TenantId is null)
+                {
+                    previousRegistered = null;
+                }
             }
         }
 
@@ -614,10 +623,10 @@ public sealed partial class ProductSyncService(
 
             if (managesRegistry)
             {
-                _procedures!.Unregister(w.Item.Name);
+                _procedures!.Unregister(caller.Tenant, w.Item.Name);
                 compensations.Add(() =>
                 {
-                    RestoreRegisteredProcedure(_procedures!, w.Item.Name, previousRegistered);
+                    RestoreRegisteredProcedure(_procedures!, caller.Tenant, w.Item.Name, previousRegistered);
                     return Task.CompletedTask;
                 });
             }
@@ -639,22 +648,23 @@ public sealed partial class ProductSyncService(
         }
     }
 
-    private static void RestoreRegisteredProcedure(IProcedureRegistry registry, string name, RegisteredProcedure? previous)
+    private static void RestoreRegisteredProcedure(IProcedureRegistry registry, TenantId tenant, string name, RegisteredProcedure? previous)
     {
         if (previous is null)
         {
-            registry.Unregister(name);
+            registry.Unregister(tenant, name);
             return;
         }
 
-        registry.Register(previous.Definition);
+        var restoredDef = previous.Definition with { TenantId = tenant.Value };
+        registry.Register(restoredDef);
         if (previous.State == ProcedureState.Active && previous.Validation is not null)
         {
-            registry.TryMarkActive(previous.Definition, previous.Validation);
+            registry.TryMarkActive(restoredDef, previous.Validation);
         }
         else if (previous.State == ProcedureState.Disabled && previous.DisabledReason is not null)
         {
-            registry.TryMarkDisabled(previous.Definition, previous.DisabledReason);
+            registry.TryMarkDisabled(restoredDef, previous.DisabledReason);
         }
     }
 

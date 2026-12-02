@@ -27,7 +27,7 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
     }
 
     public async Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
-        registry.TryGet(name, out var registered) && registered != null && await IsVisibleAsync(registered, user, tenantId, ct).ConfigureAwait(false)
+        registry.TryGet(tenantId, name, out var registered) && registered != null && await IsVisibleAsync(registered, user, tenantId, ct).ConfigureAwait(false)
             ? registered
             : null;
 
@@ -58,6 +58,12 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
     private async Task<bool> IsVisibleAsync(RegisteredProcedure registered, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
     {
         if (registered.State != ProcedureState.Active)
+        {
+            return false;
+        }
+
+        if (registered.Definition.TenantId is { } procTenant &&
+            !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
