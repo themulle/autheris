@@ -600,7 +600,10 @@ public sealed class GraphQlEnumerationShieldMiddleware
     internal static async ValueTask<bool> AreProceduresVisibleAsync(RequestContext context, IReadOnlyCollection<string> procedureNames)
     {
         var (principal, _) = ExtractCaller(context);
-        var caller = principal ?? new ClaimsPrincipal();
+        if (principal is not { } caller)
+        {
+            return false;
+        }
 
         TenantId tenantId;
         if (context.ContextData.TryGetValue(nameof(CallerSecurityContext), out var secObj) && secObj is CallerSecurityContext secCtx)
