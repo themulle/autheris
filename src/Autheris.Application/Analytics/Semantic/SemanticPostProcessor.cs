@@ -649,6 +649,13 @@ public static class SemanticPostProcessor
 
         if (left is DateTimeOffset ldto && right is DateTimeOffset rdto) return ldto.CompareTo(rdto);
         if (left is DateTime ldt && right is DateTime rdt) return ldt.CompareTo(rdt);
+        if (left is DateOnly ld && right is DateOnly rd) return ld.CompareTo(rd);
+        if ((IsTemporalObjectOrIsoDate(left) || IsTemporalObjectOrIsoDate(right)) &&
+            SemanticTimeGrainHelper.TryParseTemporalValue(left, out var lTemporal) &&
+            SemanticTimeGrainHelper.TryParseTemporalValue(right, out var rTemporal))
+        {
+            return lTemporal.CompareTo(rTemporal);
+        }
         if (left is bool lb && right is bool rb) return lb.CompareTo(rb);
 
         return string.Compare(
@@ -659,6 +666,23 @@ public static class SemanticPostProcessor
 
     private static bool IsNumeric(object value) =>
         value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal;
+
+    private static bool IsTemporalObjectOrIsoDate(object value)
+    {
+        if (value is DateTimeOffset or DateTime or DateOnly)
+        {
+            return true;
+        }
+
+        if (value is string s && s.Length >= 10)
+        {
+            return char.IsDigit(s[0]) && char.IsDigit(s[1]) && char.IsDigit(s[2]) && char.IsDigit(s[3]) &&
+                   s[4] == '-' && char.IsDigit(s[5]) && char.IsDigit(s[6]) && s[7] == '-' &&
+                   char.IsDigit(s[8]) && char.IsDigit(s[9]);
+        }
+
+        return false;
+    }
 
     private static bool MatchSqlLike(string input, string pattern)
     {

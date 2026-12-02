@@ -195,6 +195,12 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                 var nodeRel = m.TryGetProperty("node_relation", out var nr) && nr.TryGetProperty("relation_name", out var rn)
                     ? rn.GetString() ?? ""
                     : "";
+                string? defaultAggTimeDim = null;
+                if (m.TryGetProperty("defaults", out var defElem) && defElem.ValueKind == JsonValueKind.Object &&
+                    defElem.TryGetProperty("agg_time_dimension", out var datd) && datd.ValueKind == JsonValueKind.String)
+                {
+                    defaultAggTimeDim = datd.GetString();
+                }
 
                 var entities = new List<DbtEntity>();
                 if (m.TryGetProperty("entities", out var entitiesElem) && entitiesElem.ValueKind == JsonValueKind.Array)
@@ -220,7 +226,8 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                         var msDesc = ms.TryGetProperty("description", out var msd) && msd.ValueKind == JsonValueKind.String ? msd.GetString() : null;
                         string? msUnit = ms.TryGetProperty("unit", out var msu) && msu.ValueKind == JsonValueKind.String ? msu.GetString() : null;
                         int? msMinGroupSize = ms.TryGetProperty("min_group_size", out var msmg) && msmg.TryGetInt32(out var msmgVal) ? msmgVal : null;
-                        measures.Add(new DbtMeasure(msName, agg, expr, msDesc, msUnit, msMinGroupSize));
+                        string? msAggTimeDim = ms.TryGetProperty("agg_time_dimension", out var msatd) && msatd.ValueKind == JsonValueKind.String ? msatd.GetString() : null;
+                        measures.Add(new DbtMeasure(msName, agg, expr, msDesc, msUnit, msMinGroupSize, msAggTimeDim));
                     }
                 }
 
@@ -235,16 +242,29 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                         var isPart = dim.TryGetProperty("is_partition", out var ip) && ip.ValueKind == JsonValueKind.True;
                         var dimExpr = dim.TryGetProperty("expr", out var dex) && dex.ValueKind == JsonValueKind.String ? dex.GetString() : null;
                         string? dimTimeGranularity = null;
-                        if (dim.TryGetProperty("type_params", out var dtp) && dtp.ValueKind == JsonValueKind.Object &&
-                            dtp.TryGetProperty("time_granularity", out var dtg) && dtg.ValueKind == JsonValueKind.String)
+                        IReadOnlyList<string>? dimAllowedGranularities = ParseStringListProperty(dim, "allowed_time_granularities");
+                        if (dim.TryGetProperty("type_params", out var dtp) && dtp.ValueKind == JsonValueKind.Object)
                         {
-                            dimTimeGranularity = dtg.GetString();
+                            if (dtp.TryGetProperty("time_granularity", out var dtg) && dtg.ValueKind == JsonValueKind.String)
+                            {
+                                dimTimeGranularity = dtg.GetString();
+                            }
+
+                            dimAllowedGranularities ??= ParseStringListProperty(dtp, "defined_time_granularities")
+                                ?? ParseStringListProperty(dtp, "allowed_time_granularities");
                         }
-                        dimensions.Add(new DbtDimension(dimName, dimType, dimDesc, isPart, TimeGranularity: dimTimeGranularity, Expr: dimExpr));
+                        dimensions.Add(new DbtDimension(
+                            dimName,
+                            dimType,
+                            dimDesc,
+                            isPart,
+                            TimeGranularity: dimTimeGranularity,
+                            AllowedTimeGranularities: dimAllowedGranularities,
+                            Expr: dimExpr));
                     }
                 }
 
-                semanticModels.Add(new DbtSemanticModel(name, desc, nodeRel, entities, measures, dimensions));
+                semanticModels.Add(new DbtSemanticModel(name, desc, nodeRel, entities, measures, dimensions, defaultAggTimeDim));
             }
         }
 
@@ -287,6 +307,9 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                 DbtMetricInput? numerator = null;
                 DbtMetricInput? denominator = null;
                 List<DbtMetricInput>? inputMetrics = null;
+                string? cumulativeWindow = null;
+                string? cumulativeGrainToDate = null;
+                IReadOnlyList<string>? typeParamsGranularities = null;
 
                 if (mt.TryGetProperty("type_params", out var tp) && tp.ValueKind == JsonValueKind.Object)
                 {
@@ -298,11 +321,38 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     if (tp.TryGetProperty("metric_aggregation_params", out var mapElem) && mapElem.ValueKind == JsonValueKind.Object)
                     {
                         aggregationParams = ParseMetricAggregationParams(mapElem, tp, typeParamsExpr);
-                        if (string.Equals(type, "simple", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(type, "simple", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(type, "cumulative", StringComparison.OrdinalIgnoreCase))
                         {
                             typeParamsExpr = null;
                         }
                     }
+
+                    if (tp.TryGetProperty("cumulative_type_params", out var ctpElem) && ctpElem.ValueKind == JsonValueKind.Object)
+                    {
+                        if (ctpElem.TryGetProperty("window", out var ctpWin) && ctpWin.ValueKind != JsonValueKind.Null)
+                        {
+                            cumulativeWindow = ParseWindowOrOffsetString(ctpWin);
+                        }
+
+                        if (ctpElem.TryGetProperty("grain_to_date", out var ctpGtd) && ctpGtd.ValueKind == JsonValueKind.String)
+                        {
+                            cumulativeGrainToDate = ctpGtd.GetString();
+                        }
+                    }
+
+                    if (cumulativeWindow is null && tp.TryGetProperty("window", out var tpWin) && tpWin.ValueKind != JsonValueKind.Null)
+                    {
+                        cumulativeWindow = ParseWindowOrOffsetString(tpWin);
+                    }
+
+                    if (cumulativeGrainToDate is null && tp.TryGetProperty("grain_to_date", out var tpGtd) && tpGtd.ValueKind == JsonValueKind.String)
+                    {
+                        cumulativeGrainToDate = tpGtd.GetString();
+                    }
+
+                    typeParamsGranularities = ParseStringListProperty(tp, "defined_time_granularities")
+                        ?? ParseStringListProperty(tp, "allowed_time_granularities");
 
                     if (tp.TryGetProperty("measure", out var meas))
                     {
@@ -384,19 +434,8 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     metricMinGroupSize = metaMgVal;
                 }
 
-                IReadOnlyList<string>? allowedGranularities = null;
-                if (mt.TryGetProperty("allowed_time_granularities", out var atgProp) && atgProp.ValueKind == JsonValueKind.Array)
-                {
-                    var list = new List<string>();
-                    foreach (var g in atgProp.EnumerateArray())
-                    {
-                        if (g.ValueKind == JsonValueKind.String && g.GetString() is { } gs)
-                        {
-                            list.Add(gs);
-                        }
-                    }
-                    allowedGranularities = list;
-                }
+                IReadOnlyList<string>? allowedGranularities = ParseStringListProperty(mt, "allowed_time_granularities")
+                    ?? typeParamsGranularities;
 
                 var unit = mt.TryGetProperty("unit", out var uProp) && uProp.ValueKind == JsonValueKind.String
                     ? uProp.GetString()
@@ -419,11 +458,14 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     AggregationParams: aggregationParams,
                     Numerator: numerator,
                     Denominator: denominator,
-                    InputMetrics: inputMetrics));
+                    InputMetrics: inputMetrics,
+                    CumulativeWindow: cumulativeWindow,
+                    CumulativeGrainToDate: cumulativeGrainToDate));
             }
         }
 
-        return new DbtSemanticManifest(semanticModels, metrics, manifestVersion);
+        var timeSpines = ParseTimeSpines(root);
+        return new DbtSemanticManifest(semanticModels, metrics, manifestVersion, timeSpines);
     }
 
     internal static string? ExtractFilterTemplate(JsonElement element)
@@ -558,21 +600,7 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
         string? offsetWindow = null;
         if (elem.TryGetProperty("offset_window", out var ow) && ow.ValueKind != JsonValueKind.Null)
         {
-            if (ow.ValueKind == JsonValueKind.String)
-            {
-                offsetWindow = ow.GetString();
-            }
-            else if (ow.ValueKind == JsonValueKind.Object &&
-                     ow.TryGetProperty("count", out var cnt) &&
-                     ow.TryGetProperty("granularity", out var gran) &&
-                     gran.ValueKind == JsonValueKind.String)
-            {
-                offsetWindow = $"{cnt} {gran.GetString()}";
-            }
-            else
-            {
-                offsetWindow = ow.ToString();
-            }
+            offsetWindow = ParseWindowOrOffsetString(ow);
         }
 
         var offsetToGrain = elem.TryGetProperty("offset_to_grain", out var otg) && otg.ValueKind == JsonValueKind.String
@@ -580,6 +608,99 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
             : null;
 
         return new DbtMetricInput(name.Trim(), string.IsNullOrWhiteSpace(alias) ? null : alias.Trim(), filter, offsetWindow, offsetToGrain);
+    }
+
+    private static string? ParseWindowOrOffsetString(JsonElement elem)
+    {
+        if (elem.ValueKind == JsonValueKind.String)
+        {
+            return elem.GetString();
+        }
+
+        if (elem.ValueKind == JsonValueKind.Object &&
+            elem.TryGetProperty("count", out var cnt) &&
+            elem.TryGetProperty("granularity", out var gran) &&
+            gran.ValueKind == JsonValueKind.String)
+        {
+            return $"{cnt} {gran.GetString()}";
+        }
+
+        return elem.ToString();
+    }
+
+    private static IReadOnlyList<string>? ParseStringListProperty(JsonElement elem, string propertyName)
+    {
+        if (!elem.TryGetProperty(propertyName, out var prop) || prop.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var list = new List<string>();
+        foreach (var item in prop.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String && item.GetString() is { } s)
+            {
+                list.Add(s);
+            }
+        }
+
+        return list;
+    }
+
+    private static IReadOnlyList<DbtTimeSpine>? ParseTimeSpines(JsonElement root)
+    {
+        var list = new List<DbtTimeSpine>();
+        if (root.TryGetProperty("project_configuration", out var pc) && pc.ValueKind == JsonValueKind.Object &&
+            pc.TryGetProperty("time_spines", out var pcSpines) && pcSpines.ValueKind == JsonValueKind.Array)
+        {
+            CollectTimeSpines(pcSpines, list);
+        }
+
+        if (root.TryGetProperty("time_spines", out var rootSpines) && rootSpines.ValueKind == JsonValueKind.Array)
+        {
+            CollectTimeSpines(rootSpines, list);
+        }
+
+        if (root.TryGetProperty("time_spine_table_configurations", out var legacySpines) && legacySpines.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in legacySpines.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var loc = item.TryGetProperty("location", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() ?? "" : "";
+                var col = item.TryGetProperty("column_name", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() ?? "" : "";
+                var grain = item.TryGetProperty("grain", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString() ?? "day" : "day";
+                if (!string.IsNullOrWhiteSpace(loc) && !string.IsNullOrWhiteSpace(col))
+                {
+                    list.Add(new DbtTimeSpine(loc, col, grain));
+                }
+            }
+        }
+
+        return list.Count > 0 ? list : null;
+    }
+
+    private static void CollectTimeSpines(JsonElement array, List<DbtTimeSpine> target)
+    {
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            var rel = item.TryGetProperty("node_relation", out var nr) && nr.ValueKind == JsonValueKind.Object &&
+                      nr.TryGetProperty("relation_name", out var rn) && rn.ValueKind == JsonValueKind.String
+                ? rn.GetString() ?? ""
+                : "";
+            string col = "";
+            string grain = "day";
+            if (item.TryGetProperty("primary_column", out var pc) && pc.ValueKind == JsonValueKind.Object)
+            {
+                col = pc.TryGetProperty("name", out var pn) && pn.ValueKind == JsonValueKind.String ? pn.GetString() ?? "" : "";
+                grain = pc.TryGetProperty("time_granularity", out var pg) && pg.ValueKind == JsonValueKind.String ? pg.GetString() ?? "day" : "day";
+            }
+
+            if (!string.IsNullOrWhiteSpace(rel) && !string.IsNullOrWhiteSpace(col))
+            {
+                target.Add(new DbtTimeSpine(rel, col, grain));
+            }
+        }
     }
 
     private async Task UpsertVirtualTablesAsync(IReadOnlyList<DbtSemanticModel> semanticModels, TenantId tenantId, CancellationToken cancellationToken)

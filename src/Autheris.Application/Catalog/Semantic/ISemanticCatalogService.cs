@@ -25,6 +25,10 @@ public interface ISemanticCatalogService : ISemanticMetricImport
 
     /// <summary>The manifest version of the tenant's own partition (<c>1.0</c> when none was imported). Never reflects another tenant's import.</summary>
     Task<string> GetManifestVersionAsync(TenantId tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>Time spine table configurations declared on the tenant's manifest, if any.</summary>
+    Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DbtTimeSpine>>([]);
 }
 
 public interface IDbtSemanticManifestIngestionService

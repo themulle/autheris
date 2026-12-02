@@ -30,7 +30,8 @@ public sealed partial class SemanticMetricQueryService
         bool anyMetricConsent,
         int? metricOrMeasureMinGroupSize,
         string catalogVersion,
-        TableFilterClause? requestWhere)
+        TableFilterClause? requestWhere,
+        bool deferLimitToPostEval)
     {
         var groupByDims = request.GroupBy ?? Array.Empty<string>();
         bool singleFilterGroup = filterGroupPlans.Count == 1;
@@ -70,7 +71,7 @@ public sealed partial class SemanticMetricQueryService
                 request.TimeGranularity,
                 fgWhere,
                 orderBy: singleFilterGroup ? request.OrderBy : null,
-                limit: singleFilterGroup ? request.Limit : null,
+                limit: singleFilterGroup && !deferLimitToPostEval ? request.Limit : null,
                 metricOrMeasureMinGroupSize,
                 request.SmallGroupStrategyOverride,
                 tableDecisions,
@@ -90,6 +91,7 @@ public sealed partial class SemanticMetricQueryService
         ClaimsPrincipal principal,
         TenantId tenantId,
         MetricQueryRequest request,
+        IReadOnlyList<DbtSemanticModel> allModels,
         IReadOnlyList<PreparedFilterGroup> preparedGroups,
         CancellationToken ct)
     {
@@ -137,7 +139,7 @@ public sealed partial class SemanticMetricQueryService
 
             foreach (var row in subResult.Groups)
             {
-                var groupKeyStr = BuildGroupKeyString(row.GroupKey, groupByDims);
+                var groupKeyStr = SqlEngineSemanticBackend.BuildCanonicalGroupKeyString(row.GroupKey, groupByDims, allModels, request.TimeGranularity);
                 if (!mergedByKey.TryGetValue(groupKeyStr, out var existing))
                 {
                     var keyCopy = new Dictionary<string, object?>(row.GroupKey, StringComparer.OrdinalIgnoreCase);
@@ -319,17 +321,6 @@ public sealed partial class SemanticMetricQueryService
     private static bool IsInternalSlotKey(string key) =>
         key.StartsWith("__slot_", StringComparison.Ordinal) ||
         key.StartsWith("__eval_", StringComparison.Ordinal);
-
-    private static string BuildGroupKeyString(IReadOnlyDictionary<string, object?> key, IReadOnlyList<string> dims)
-    {
-        if (dims.Count == 0)
-        {
-            return "__all__";
-        }
-
-        return string.Join("\u001f", dims.Select(d =>
-            key.TryGetValue(d, out var v) && v is not null ? Convert.ToString(v, CultureInfo.InvariantCulture) : "\0"));
-    }
 
     private static IReadOnlyList<AggregationGroupRow> ApplyPostMergeOrderAndLimit(
         IReadOnlyList<AggregationGroupRow> rows,

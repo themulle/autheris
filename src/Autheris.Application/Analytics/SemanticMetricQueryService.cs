@@ -37,11 +37,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     /// <summary>Fixed caller-facing message for a denied or missing backing table; carries no table, metric or reason text.</summary>
     internal const string DeniedMessage = "Access denied.";
 
-    private static readonly HashSet<string> StandardTimeGranularities = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "hour", "day", "week", "month", "quarter", "year"
-    };
-
     private readonly ISemanticCatalogService _catalogService;
     private readonly IGovernedAggregationService _aggregationService;
     private readonly ITableMetadataRepository _metadataRepository;
@@ -57,6 +52,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly AnalyticsOptions _analyticsOptions;
     private readonly IWebSqlResultCache? _resultCache;
     private readonly IDataSourceTransportGate? _transportGate;
+    private readonly IGovernedSqlExecutionService? _sqlExecutionService;
 
     [ActivatorUtilitiesConstructor]
     public SemanticMetricQueryService(
@@ -93,6 +89,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _logger = logger;
         _auditWriter = auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance);
+        _sqlExecutionService = sqlExecutionService;
         _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
@@ -128,6 +125,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _logger = logger;
         _auditWriter = auditWriter ?? (metadataRepository is IAuditLogRepository repoAudit ? new AuditWriter(repoAudit, NullLogger<AuditWriter>.Instance) : null);
+        _sqlExecutionService = sqlExecutionService;
         _backends = BuildBackends(backends, _aggregationService, sqlExecutionService, analyticsOptions, protectionProvider);
     }
 
@@ -206,7 +204,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         int? metricOrMeasureMinGroupSize = null;
         foreach (var metric in resolvedMetrics.Values)
         {
-            ValidateTimeGranularity(metric, request.TimeGranularity);
+            ValidateTimeGranularities(metric, request.TimeGranularity, request.GroupBy, request.Where, allModels);
             ValidateRequestedDimensions(metric, request.GroupBy, allModels);
 
             if (metric.MinGroupSize.HasValue)
@@ -221,6 +219,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             resolvedMetrics.Values.ToList(),
             allModels,
             catalogMetrics);
+
+        EnsureTimeDimensionForOffsets(evalPlan, request.GroupBy, allModels);
 
         var filterColumns = request.Where?.ReferencedColumns;
         var filterGroupPlans = new List<(SemanticFilterExecutionGroup Group, SemanticJoinPlan JoinPlan)>(evalPlan.FilterGroups.Count);
@@ -245,6 +245,13 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         var primaryJoinPlan = filterGroupPlans[0].JoinPlan;
         var allInvolvedModels = allInvolvedModelsByName.Values.ToList();
+
+        ValidateInvolvedModelTimeGranularities(
+            evalPlan.AllDependencyMetrics.Values,
+            allInvolvedModels,
+            request.TimeGranularity,
+            request.GroupBy,
+            request.Where);
 
         foreach (var rm in evalPlan.AllRequiredMeasures.Values)
         {
@@ -333,6 +340,14 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         EnsureStoredTemplatesStillParse(evalPlan.FilterValidations, allModels, resolvedTables);
 
         var requestWhere = request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata, targetModel) : request.Where;
+        var (executionWhere, postTimeWhereAst) = PartitionWhereForTimeWindowedEvaluation(
+            requestWhere,
+            evalPlan,
+            request.GroupBy,
+            allInvolvedModels,
+            resolvedTables,
+            tableDecisions);
+        bool deferLimitToPostEval = postTimeWhereAst is not null || evalPlan.HasCumulativeMetrics || evalPlan.HasOffsetInputs;
 
         var preparedGroups = BuildPreparedFilterGroups(
             request,
@@ -345,7 +360,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             anyMetricConsent,
             metricOrMeasureMinGroupSize,
             catalogVersion,
-            requestWhere);
+            executionWhere,
+            deferLimitToPostEval);
 
         var cachePlan = PlanResultCache(
             principal,
@@ -379,6 +395,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                         principal,
                         tenantId,
                         request,
+                        allModels,
                         preparedGroups,
                         ct).ConfigureAwait(false);
                 }
@@ -405,18 +422,47 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             }
         }
 
+        var baseGroups = backendResult.Groups;
+        if (evalPlan.HasOffsetInputs && postTimeWhereAst is not null && backendResult.Metadata.MinimumGroupSize <= 1)
+        {
+            baseGroups = await AugmentWithTimeSpineOrOffsetTargetsAsync(
+                baseGroups,
+                principal,
+                tenantId,
+                catalogTenant.Value,
+                evalPlan,
+                postTimeWhereAst,
+                requestWhere?.Parameters,
+                request.GroupBy,
+                request.TimeGranularity,
+                allInvolvedModels,
+                ct).ConfigureAwait(false);
+        }
+
         // Enrich each group row and totals row in topological dependency order using exact filter-scoped slots.
         var (enrichedGroups, enrichedTotals) = SemanticMetricEvaluator.EnrichRowsWithPlan(
-            backendResult.Groups,
+            baseGroups,
             backendResult.Totals,
             evalPlan,
             allInvolvedModels,
-            request.GroupBy);
+            request.GroupBy,
+            request.TimeGranularity);
+
+        if (postTimeWhereAst is not null)
+        {
+            enrichedGroups = ApplyPostTimeWhereFilter(
+                enrichedGroups,
+                postTimeWhereAst,
+                requestWhere?.Parameters,
+                request.GroupBy,
+                allInvolvedModels);
+            enrichedTotals = null;
+        }
 
         enrichedGroups = StripInternalSlots(enrichedGroups);
         enrichedTotals = enrichedTotals is not null ? StripInternalSlotsFromRow(enrichedTotals) : null;
 
-        if (filterGroupPlans.Count > 1)
+        if (filterGroupPlans.Count > 1 || deferLimitToPostEval || request.OrderBy is { Count: > 0 } || request.Limit is > 0)
         {
             enrichedGroups = ApplyPostMergeOrderAndLimit(enrichedGroups, request.OrderBy, request.Limit);
         }
@@ -669,6 +715,23 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         var modelsByName = joinPlan.InvolvedModels.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var name in groupBy ?? [])
         {
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(name, joinPlan.InvolvedModels, out var timeRef) && timeRef is not null)
+            {
+                var timeOwnerName = timeRef.IsMetricTime
+                    ? joinPlan.AnchorModel.Name
+                    : joinPlan.DimensionToModel.TryGetValue(name, out var tqm) ? tqm
+                    : joinPlan.DimensionToModel.TryGetValue(timeRef.BaseDimensionName, out var tlm) ? tlm
+                    : joinPlan.AnchorModel.Name;
+                var timeOwnerModel = modelsByName.TryGetValue(timeOwnerName, out var tmdl) ? tmdl : joinPlan.AnchorModel;
+                var timeDim = timeRef.IsMetricTime
+                    ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(timeOwnerModel)
+                    : timeOwnerModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+                var tPhys = timeDim?.ColumnExpr ?? SqlEngineSemanticBackend.ResolveDimensionColumnExpr(timeOwnerModel, timeRef.BaseDimensionName);
+                var tOwnerTable = resolvedTables.TryGetValue(timeOwnerName, out var ttbl) ? ttbl : resolvedTables[joinPlan.AnchorModel.Name];
+                result[name] = ColumnKind(tPhys, tOwnerTable) is { } tKind ? ToAggregateKind(tKind) : AggregateValueKind.DateTime;
+                continue;
+            }
+
             var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(name);
             var ownerName = joinPlan.DimensionToModel.TryGetValue(name, out var qm) ? qm
                 : joinPlan.DimensionToModel.TryGetValue(leaf, out var lm) ? lm
@@ -682,25 +745,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         }
 
         return result;
-    }
-
-    private static void ValidateTimeGranularity(DbtMetric metric, string? timeGranularity)
-    {
-        if (string.IsNullOrWhiteSpace(timeGranularity))
-        {
-            return;
-        }
-
-        var allowed = metric.AllowedTimeGranularities is { Count: > 0 }
-            ? metric.AllowedTimeGranularities
-            : (IReadOnlyCollection<string>)StandardTimeGranularities;
-
-        if (!allowed.Any(g => string.Equals(g, timeGranularity.Trim(), StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new ArgumentException(
-                $"Time granularity '{timeGranularity}' is not permitted for metric '{metric.Name}'. Allowed granularities: {string.Join(", ", allowed)}.",
-                nameof(timeGranularity));
-        }
     }
 
     private static void ValidateRequestedDimensions(
@@ -719,6 +763,22 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         foreach (var dim in groupBy)
         {
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, allModels, out var timeRef) && timeRef is not null)
+            {
+                if (timeRef.IsMetricTime && allModels.Any(m => SemanticTimeGrainHelper.ResolveTimeDimensionForModel(m, metric) is not null))
+                {
+                    continue;
+                }
+
+                if (!timeRef.IsMetricTime &&
+                    (metric.Dimensions.Contains(timeRef.QualifiedBaseName, StringComparer.OrdinalIgnoreCase) ||
+                     metric.Dimensions.Contains(timeRef.BaseDimensionName, StringComparer.OrdinalIgnoreCase) ||
+                     modelDims.Contains(timeRef.BaseDimensionName)))
+                {
+                    continue;
+                }
+            }
+
             var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
             if (!metric.Dimensions.Contains(dim, StringComparer.OrdinalIgnoreCase) &&
                 !metric.Dimensions.Contains(leaf, StringComparer.OrdinalIgnoreCase) &&
