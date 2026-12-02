@@ -104,27 +104,40 @@ internal static partial class SemanticResultCacheCodec
         var resolvedSources = new List<(DbtSemanticModel Model, TableMetadata Table, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)>(orderedModels.Count);
         int minTtlSeconds = int.MaxValue;
 
+        static bool TryResolveConnection(
+            GatewayOptions gw,
+            TableMetadata table,
+            out string logicalSource,
+            out string connectionKey,
+            out DataSourceConnectionOptions connOptions,
+            out int ttlSeconds)
+        {
+            logicalSource = DataSourceAllowlistGuard.LogicalDataSource(table);
+            var key = SqlDataSourceResolver.ResolveConnectionKey(gw, logicalSource);
+            if (key is null && !string.Equals(table.Identifier.Domain, logicalSource, StringComparison.OrdinalIgnoreCase))
+            {
+                key = SqlDataSourceResolver.ResolveConnectionKey(gw, table.Identifier.Domain);
+            }
+
+            if (key is null || !gw.DataSources.Connections.TryGetValue(key, out var resolvedConn))
+            {
+                connOptions = null!;
+                connectionKey = string.Empty;
+                ttlSeconds = 0;
+                return false;
+            }
+
+            connOptions = resolvedConn;
+
+            connectionKey = key;
+            ttlSeconds = Math.Clamp(connOptions.ResultCacheTtlSeconds, 0, WebSqlOptions.ResultCacheHardMaxTtlSeconds);
+            return ttlSeconds > 0;
+        }
+
         foreach (var model in orderedModels)
         {
-            if (!resolvedTables.TryGetValue(model.Name, out var table))
-            {
-                return null;
-            }
-
-            var logicalSource = DataSourceAllowlistGuard.LogicalDataSource(table);
-            var connectionKey = SqlDataSourceResolver.ResolveConnectionKey(gatewayOptions, logicalSource);
-            if (connectionKey is null && !string.Equals(table.Identifier.Domain, logicalSource, StringComparison.OrdinalIgnoreCase))
-            {
-                connectionKey = SqlDataSourceResolver.ResolveConnectionKey(gatewayOptions, table.Identifier.Domain);
-            }
-
-            if (connectionKey is null || !gatewayOptions.DataSources.Connections.TryGetValue(connectionKey, out var connOptions))
-            {
-                return null;
-            }
-
-            var ttlSeconds = Math.Clamp(connOptions.ResultCacheTtlSeconds, 0, WebSqlOptions.ResultCacheHardMaxTtlSeconds);
-            if (ttlSeconds <= 0)
+            if (!resolvedTables.TryGetValue(model.Name, out var table) ||
+                !TryResolveConnection(gatewayOptions, table, out var logicalSource, out var connectionKey, out var connOptions, out var ttlSeconds))
             {
                 return null;
             }
@@ -137,11 +150,33 @@ internal static partial class SemanticResultCacheCodec
             resolvedSources.Add((model, table, logicalSource, connectionKey, connOptions));
         }
 
+        var selectedMetricViews = new List<(MetricViewCandidate Candidate, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)>();
+        var seenMvIds = new HashSet<TableIdentifier>();
+        foreach (var pg in preparedGroups)
+        {
+            if (pg.QueryPlan.SelectedMetricView is not { } mv || !seenMvIds.Add(mv.Table.Identifier))
+            {
+                continue;
+            }
+
+            if (!TryResolveConnection(gatewayOptions, mv.Table, out var mvLogical, out var mvConnKey, out var mvConnOpts, out var mvTtl))
+            {
+                return null;
+            }
+
+            if (mvTtl < minTtlSeconds)
+            {
+                minTtlSeconds = mvTtl;
+            }
+
+            selectedMetricViews.Add((mv, mvLogical, mvConnKey, mvConnOpts));
+        }
+
         var anchorTable = resolvedTables[anchorModel.Name];
         var primaryDataSource = DataSourceAllowlistGuard.LogicalDataSource(anchorTable);
         var plan = new SemanticCachePlan(participation, TimeSpan.FromSeconds(minTtlSeconds), primaryDataSource);
 
-        if (EvaluateEligibility(resolvedSources, principal, evalPlan, preparedGroups) is { } ineligibleReason)
+        if (EvaluateEligibility(resolvedSources, selectedMetricViews, principal, evalPlan, preparedGroups) is { } ineligibleReason)
         {
             plan.IneligibleReason = ineligibleReason;
             return plan;
@@ -149,6 +184,7 @@ internal static partial class SemanticResultCacheCodec
 
         if (!TryBuildKey(
             resolvedSources,
+            selectedMetricViews,
             analyticsOptions,
             principal,
             tenantId,
@@ -173,6 +209,7 @@ internal static partial class SemanticResultCacheCodec
 
     private static string? EvaluateEligibility(
         IReadOnlyList<(DbtSemanticModel Model, TableMetadata Table, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)> sources,
+        IReadOnlyList<(MetricViewCandidate Candidate, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)> selectedMetricViews,
         ClaimsPrincipal principal,
         SemanticMetricEvaluationPlan evalPlan,
         IReadOnlyList<SemanticMetricQueryService.PreparedFilterGroup> preparedGroups)
@@ -193,6 +230,22 @@ internal static partial class SemanticResultCacheCodec
         }
 
         foreach (var (_, table, _, _, connOptions) in sources)
+        {
+            if (CheckTableEligibility(table, connOptions) is { } tableReason)
+            {
+                return tableReason;
+            }
+        }
+
+        foreach (var (mv, _, _, mvConnOptions) in selectedMetricViews)
+        {
+            if (CheckTableEligibility(mv.Table, mvConnOptions) is { } mvReason)
+            {
+                return mvReason;
+            }
+        }
+
+        static string? CheckTableEligibility(TableMetadata table, DataSourceConnectionOptions connOptions)
         {
             if (connOptions.Databricks?.Auth.Mode == DatabricksAuthMode.OAuthObo)
             {
@@ -225,6 +278,8 @@ internal static partial class SemanticResultCacheCodec
                     return WebSqlResultCacheReasons.TableNotListed;
                 }
             }
+
+            return null;
         }
 
         foreach (var group in preparedGroups)
@@ -259,6 +314,7 @@ internal static partial class SemanticResultCacheCodec
 
     private static bool TryBuildKey(
         IReadOnlyList<(DbtSemanticModel Model, TableMetadata Table, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)> sources,
+        IReadOnlyList<(MetricViewCandidate Candidate, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)> selectedMetricViews,
         AnalyticsOptions analyticsOptions,
         ClaimsPrincipal principal,
         TenantId tenantId,
@@ -303,6 +359,7 @@ internal static partial class SemanticResultCacheCodec
             // Include semantic catalog manifest version and query shape.
             writer.Str(catalogVersion);
             writer.Str(anchorModel.Name);
+            writer.Str(request.PreferredBackend);
             writer.Int(anyMetricConsent ? 1 : 0);
             writer.Str(request.TimeGranularity);
             writer.Int(request.Limit ?? -1);
@@ -457,6 +514,25 @@ internal static partial class SemanticResultCacheCodec
                 }
 
                 if (!WriteTableAndDecisionFingerprint(writer, table, decision))
+                {
+                    return false;
+                }
+            }
+
+            writer.Int(selectedMetricViews.Count);
+            foreach (var (mv, mvLogical, mvConnKey, mvConnOptions) in selectedMetricViews.OrderBy(x => x.Candidate.Table.Identifier.ToString(), StringComparer.Ordinal))
+            {
+                if (seenTables.Add(mv.Table.Identifier))
+                {
+                    accessedTables.Add(mv.Table.Identifier);
+                }
+
+                writer.Str(mv.Table.Identifier.ToString());
+                writer.Str(mvLogical.ToLowerInvariant());
+                writer.Str(mvConnKey);
+                writer.Str(ComputeConnectionFingerprint(mvConnOptions));
+
+                if (mv.Decision is not { } mvDecision || !WriteTableAndDecisionFingerprint(writer, mv.Table, mvDecision))
                 {
                     return false;
                 }

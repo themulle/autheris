@@ -52,29 +52,15 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
     public bool CanHandle(SemanticQueryPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        if (_sqlService is null || plan.Joins.Count > 0)
+        if (_sqlService is null)
         {
             return false;
         }
 
-        if (!plan.ResolvedTables.TryGetValue(plan.AnchorModel.Name, out var table) ||
-            table.Table.ObjectKind != DiscoveryObjectKind.MetricView)
-        {
-            return false;
-        }
-
-        // Every required measure must map to a declared measure column on this metric view.
-        foreach (var rm in plan.RequiredMeasures.Values)
-        {
-            var colName = ResolveMeasureColumnName(rm.Measure, table);
-            var col = table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, colName, StringComparison.OrdinalIgnoreCase));
-            if (col is null || col.Role != MetricViewColumnRole.Measure)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return MetricViewRoutingPlanner.TrySelectCandidate(
+            plan,
+            _analyticsOptions.Privacy.DefaultMinGroupSize,
+            out _);
     }
 
     public async Task<SemanticBackendResult> ExecuteAsync(
@@ -93,14 +79,30 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
 
         SemanticGroupSizePolicy.ValidatePlanColumns(plan, ResolveMeasureColumn, ParseAggregateFunction);
 
-        var table = plan.ResolvedTables[plan.AnchorModel.Name];
+        if (!MetricViewRoutingPlanner.TrySelectCandidate(
+                plan,
+                _analyticsOptions.Privacy.DefaultMinGroupSize,
+                out var mapping) ||
+            mapping is null)
+        {
+            throw new InvalidOperationException("The semantic query plan is not eligible for Databricks metric view pushdown.");
+        }
+
+        var table = mapping.Table;
         var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
-            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, table, ct)
             .ConfigureAwait(false);
         int effectiveMinGroupSize = effectiveMinGroup.Value;
-        string? countMeasureCol = effectiveMinGroupSize > 1 ? ResolveEligibleCountMeasure(plan, table) : null;
+        string? countMeasureCol = effectiveMinGroupSize > 1
+            ? ResolveEligibleCountMeasure(plan, table, mapping.Decision)
+            : null;
+        if (!mapping.IsDirectBackingView && effectiveMinGroupSize > 1 && string.IsNullOrWhiteSpace(countMeasureCol))
+        {
+            throw new InvalidOperationException(
+                $"Databricks metric view '{table.Identifier}' cannot enforce minimum group size {effectiveMinGroupSize} without an eligible count measure.");
+        }
 
-        var sql = BuildMetricViewSql(plan, table, countMeasureCol);
+        var sql = BuildMetricViewSql(plan, mapping, countMeasureCol);
 
         var mergedParams = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (plan.Parameters is not null)
@@ -126,13 +128,15 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             Transport: SqlTransports.WebSql,
             PlannedTableRead: true)
         {
-            PlannedTableDecisions = SemanticGroupSizePolicy.BuildPlannedTableDecisions(plan),
-            PlannedMinGroupSize = effectiveMinGroupSize
+            PlannedTableDecisions = SemanticGroupSizePolicy.BuildPlannedTableDecisions(plan, table, mapping.Decision),
+            PlannedMinGroupSize = effectiveMinGroupSize,
+            PlannedMetricViewRowReadEquivalent = mapping.CallerHasRowReadEquivalent && effectiveMinGroupSize == 1
         };
 
         var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, tenantId, ct).ConfigureAwait(false);
 
-        var matchingMeasureCountAlias = ResolveMatchingMeasureAlias(plan, table);
+        var matchingMeasureCountAlias = ResolveMatchingMeasureAlias(mapping, table);
+        var dimBindingByName = mapping.Dimensions.ToDictionary(d => d.RequestedDimension, StringComparer.OrdinalIgnoreCase);
         var groups = new List<AggregationGroupRow>(sqlResult.Rows.Count);
         int suppressedGroups = 0;
         long suppressedRows = 0;
@@ -163,7 +167,9 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             foreach (var dim in plan.GroupByDimensions)
             {
                 var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-                if (row.TryGetValue(dim, out var v) || row.TryGetValue(leaf, out v))
+                if (row.TryGetValue(dim, out var v) ||
+                    row.TryGetValue(leaf, out v) ||
+                    (dimBindingByName.TryGetValue(dim, out var binding) && row.TryGetValue(binding.ViewColumnName, out v)))
                 {
                     key[dim] = v;
                 }
@@ -195,7 +201,10 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         return new SemanticBackendResult(groups, Totals: null, metadata, BackendName, EnforcementMode);
     }
 
-    internal static string BuildMetricViewSql(SemanticQueryPlan plan, TableMetadata table, string? countMeasureCol = null)
+    internal static string BuildMetricViewSql(
+        SemanticQueryPlan plan,
+        MetricViewQueryMapping mapping,
+        string? countMeasureCol = null)
     {
         var sb = new StringBuilder();
         sb.Append("SELECT ");
@@ -203,44 +212,28 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         var selectParts = new List<string>();
         var groupByCols = new List<string>();
 
-        foreach (var dim in plan.GroupByDimensions)
+        foreach (var dim in mapping.Dimensions)
         {
-            string physCol;
-            string? grain = null;
-            if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, [plan.AnchorModel], out var timeRef) && timeRef is not null)
+            var quotedCol = QuoteIdentifier(dim.ViewColumnName);
+            var alias = QuoteIdentifier(dim.RequestedDimension);
+            if (!string.IsNullOrWhiteSpace(dim.EffectiveTimeGrain) && !dim.AlreadyAtRequestedGrain)
             {
-                var timeDim = timeRef.IsMetricTime
-                    ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(plan.AnchorModel)
-                    : plan.AnchorModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
-                physCol = timeDim?.ColumnExpr ?? SqlEngineSemanticBackend.ResolveDimensionColumnExpr(plan.AnchorModel, timeRef.BaseDimensionName);
-                grain = timeRef.Grain ?? timeDim?.TimeGranularity ?? plan.TimeGranularity;
-            }
-            else
-            {
-                var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-                physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(plan.AnchorModel, leaf);
-            }
-
-            var quotedCol = SemanticSqlColumnQualifier.FormatColumnExpression(null, physCol);
-            var alias = QuoteIdentifier(dim);
-            if (!string.IsNullOrWhiteSpace(grain) && SemanticTimeGrainHelper.IsStandardGranularity(grain))
-            {
-                var truncExpr = $"DATE_TRUNC('{SemanticTimeGrainHelper.NormalizeGranularity(grain)}', {quotedCol})";
+                var truncExpr = $"DATE_TRUNC('{dim.EffectiveTimeGrain}', {quotedCol})";
                 selectParts.Add($"{truncExpr} AS {alias}");
                 groupByCols.Add(truncExpr);
             }
             else
             {
-                selectParts.Add(string.Equals(physCol, dim, StringComparison.OrdinalIgnoreCase) && SemanticSqlColumnQualifier.IsPlainIdentifier(physCol)
+                selectParts.Add(string.Equals(dim.ViewColumnName, dim.RequestedDimension, StringComparison.OrdinalIgnoreCase)
                     ? quotedCol
                     : $"{quotedCol} AS {alias}");
                 groupByCols.Add(quotedCol);
             }
         }
 
-        foreach (var (measureName, rm) in plan.RequiredMeasures)
+        foreach (var (measureName, _) in plan.RequiredMeasures)
         {
-            var measureCol = ResolveMeasureColumnName(rm.Measure, table);
+            var measureCol = mapping.MeasureToViewColumn[measureName];
             selectParts.Add($"MEASURE({QuoteIdentifier(measureCol)}) AS {QuoteIdentifier(measureName)}");
         }
 
@@ -251,12 +244,12 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
 
         sb.Append(string.Join(", ", selectParts));
         sb.Append(" FROM ");
-        sb.Append(FormatTableIdentifier(table.Identifier));
+        sb.Append(FormatTableIdentifier(mapping.Table.Identifier));
 
-        if (plan.Where is not null && !string.IsNullOrWhiteSpace(plan.Where.SqlPredicate))
+        if (!string.IsNullOrWhiteSpace(mapping.RewrittenWhereSql))
         {
             sb.Append(" WHERE ");
-            sb.Append(plan.Where.SqlPredicate);
+            sb.Append(mapping.RewrittenWhereSql);
         }
 
         if (groupByCols.Count > 0)
@@ -265,7 +258,19 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             sb.Append(string.Join(", ", groupByCols));
         }
 
-        if (plan.Limit is > 0)
+        bool canPushOrderAndLimit = !SqlEngineSemanticBackend.HasCumulativeOrOffsetMetrics(plan) &&
+            (plan.OrderBy is not { Count: > 0 } ||
+             plan.OrderBy.All(o =>
+                 plan.GroupByDimensions.Contains(o.Column, StringComparer.OrdinalIgnoreCase) ||
+                 plan.RequiredMeasures.ContainsKey(o.Column)));
+
+        if (canPushOrderAndLimit && plan.OrderBy is { Count: > 0 })
+        {
+            sb.Append(" ORDER BY ");
+            sb.Append(string.Join(", ", plan.OrderBy.Select(o => $"{QuoteIdentifier(o.Column)}{(o.Descending ? " DESC" : " ASC")}")));
+        }
+
+        if (canPushOrderAndLimit && plan.Limit is > 0)
         {
             sb.Append(" LIMIT ");
             sb.Append(plan.Limit.Value);
@@ -274,7 +279,10 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         return sb.ToString();
     }
 
-    private static string? ResolveEligibleCountMeasure(SemanticQueryPlan plan, TableMetadata table)
+    private static string? ResolveEligibleCountMeasure(
+        SemanticQueryPlan plan,
+        TableMetadata table,
+        TableAccessDecision? mvDecision)
     {
         var countColName = table.Table.MetricViewCountMeasure;
         if (string.IsNullOrWhiteSpace(countColName))
@@ -288,7 +296,13 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             return null;
         }
 
+        if (mvDecision is not null && mvDecision.GetEffectiveColumnAccess(col.ColumnName, table) != ColumnAccessLevel.Clear)
+        {
+            return null;
+        }
+
         if (plan.TableDecisions.TryGetValue(plan.AnchorModel.Name, out var decision) &&
+            decision.Table == table.Identifier &&
             decision.GetEffectiveColumnAccess(col.ColumnName, table) != ColumnAccessLevel.Clear)
         {
             return null;
@@ -297,7 +311,7 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         return col.ColumnName;
     }
 
-    private static string? ResolveMatchingMeasureAlias(SemanticQueryPlan plan, TableMetadata table)
+    private static string? ResolveMatchingMeasureAlias(MetricViewQueryMapping mapping, TableMetadata table)
     {
         var countColName = table.Table.MetricViewCountMeasure;
         if (string.IsNullOrWhiteSpace(countColName))
@@ -305,9 +319,9 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             return null;
         }
 
-        foreach (var (measureName, rm) in plan.RequiredMeasures)
+        foreach (var (measureName, viewCol) in mapping.MeasureToViewColumn)
         {
-            if (string.Equals(ResolveMeasureColumnName(rm.Measure, table), countColName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(viewCol, countColName, StringComparison.OrdinalIgnoreCase))
             {
                 return measureName;
             }

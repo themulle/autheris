@@ -212,7 +212,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         TrinoSqlEngine.KeysetSeek? keysetSeek = null,
         bool hasNextToken = false,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? plannedTableDecisions = null,
-        int? plannedMinGroupSize = null)
+        int? plannedMinGroupSize = null,
+        bool plannedMetricViewRowReadEquivalent = false)
     {
         if (string.IsNullOrWhiteSpace(rawSql))
         {
@@ -869,7 +870,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         var clientSql = rawSql;
         (rawSql, var mvGuard) = await EnforceMetricViewGuardAsync(
             rawSql, decidedTableMetadata, decisions, targetDatabaseDialect.Value, tenantId, ct,
-            plannedTableRead ? plannedMinGroupSize : null).ConfigureAwait(false);
+            plannedTableRead ? plannedMinGroupSize : null,
+            plannedTableRead && plannedMetricViewRowReadEquivalent).ConfigureAwait(false);
 
         TargetSqlDialect targetSqlDialect = SqlDialectMapper.ToTargetDialect(targetDatabaseDialect.Value);
 

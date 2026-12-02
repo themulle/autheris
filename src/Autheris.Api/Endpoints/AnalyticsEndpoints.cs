@@ -46,7 +46,8 @@ public static class AnalyticsEndpoints
         string? Where = null,
         string? TimeGranularity = null,
         IReadOnlyList<string>? OrderBy = null,
-        int? Limit = null);
+        int? Limit = null,
+        string? PreferredBackend = null);
 
     public static IEndpointRouteBuilder MapAnalyticsEndpoints(this IEndpointRouteBuilder app)
     {
@@ -226,7 +227,10 @@ public static class AnalyticsEndpoints
                 Where: whereClause,
                 TimeGranularity: request.TimeGranularity,
                 OrderBy: orderBy,
-                Limit: request.Limit);
+                Limit: request.Limit)
+            {
+                PreferredBackend = request.PreferredBackend
+            };
 
             var result = await metricQueryService.QueryMetricsAsync(httpContext.User, metricRequest, ct).ConfigureAwait(false);
             return Results.Ok(result);

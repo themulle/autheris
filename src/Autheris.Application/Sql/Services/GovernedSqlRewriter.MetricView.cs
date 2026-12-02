@@ -23,16 +23,29 @@ public sealed partial class GovernedSqlRewriter
         DatabaseDialect targetDatabaseDialect,
         TenantId tenantId,
         CancellationToken ct,
-        int? plannedMinGroupSize = null)
+        int? plannedMinGroupSize = null,
+        bool plannedMetricViewRowReadEquivalent = false)
     {
         int minGroupSize = 0;
         var metricViews = decidedTableMetadata.Values.Where(static t => t.Table.ObjectKind == DiscoveryObjectKind.MetricView).ToList();
         if (metricViews.Count == 1)
         {
-            minGroupSize = await ResolveMetricViewMinGroupSizeAsync(metricViews[0], tenantId, ct).ConfigureAwait(false);
-            if (plannedMinGroupSize is > 0)
+            var mv = metricViews[0];
+            if (plannedMetricViewRowReadEquivalent &&
+                plannedMinGroupSize == 1 &&
+                mv.EffectiveNonPersonal &&
+                !ClassificationMetadata.IsTableSensitive(mv) &&
+                mv.EffectiveMinGroupSize is null or <= 1)
             {
-                minGroupSize = Math.Max(minGroupSize, plannedMinGroupSize.Value);
+                minGroupSize = 1;
+            }
+            else
+            {
+                minGroupSize = await ResolveMetricViewMinGroupSizeAsync(mv, tenantId, ct).ConfigureAwait(false);
+                if (plannedMinGroupSize is > 0)
+                {
+                    minGroupSize = Math.Max(minGroupSize, plannedMinGroupSize.Value);
+                }
             }
         }
 

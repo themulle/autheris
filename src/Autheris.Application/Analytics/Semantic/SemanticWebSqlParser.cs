@@ -44,7 +44,8 @@ public sealed record ParsedSemanticWebSql(
     IReadOnlyList<string> UncertifiedColumns,
     string? TimeGranularity = null,
     IReadOnlyList<TableOrderBy>? InnerPushableOrderBy = null,
-    int? InnerPushableLimit = null);
+    int? InnerPushableLimit = null,
+    string? PreferredBackend = null);
 
 /// <summary>
 /// Detects and parses WebSQL queries targeting the semantic layer using <see cref="SqlAstBuilder"/>.
@@ -59,6 +60,9 @@ public static partial class SemanticWebSqlParser
 
     [GeneratedRegex(@"\bFROM\s+(?:""?semantic""?\.)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SemanticFromPattern();
+
+    [GeneratedRegex(@"/\*\+\s*(?:semantic_backend|backend)\s*\(\s*([A-Za-z0-9_\-]+)\s*\)\s*\*/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BackendHintPattern();
 
     /// <summary>Fast pre-check before full AST parsing.</summary>
     public static bool IsSemanticQuery(string? sql) =>
@@ -103,6 +107,8 @@ public static partial class SemanticWebSqlParser
             mergedParameters,
             request.GatewayParameters,
             out _);
+
+        string? preferredBackend = ExtractPreferredBackendHint(request.Sql);
 
         SqlStatement statement;
         try
@@ -309,7 +315,32 @@ public static partial class SemanticWebSqlParser
             UncertifiedColumns: uncertifiedColumns,
             TimeGranularity: timeGranularity,
             InnerPushableOrderBy: pushableOrderBy,
-            InnerPushableLimit: pushableLimit);
+            InnerPushableLimit: pushableLimit,
+            PreferredBackend: preferredBackend);
+    }
+
+    private static string? ExtractPreferredBackendHint(string? sql)
+    {
+        if (string.IsNullOrWhiteSpace(sql))
+        {
+            return null;
+        }
+
+        var match = BackendHintPattern().Match(sql);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var rawBackend = match.Groups[1].Value;
+        try
+        {
+            return SemanticMetricQueryService.NormalizePreferredBackend(rawBackend);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new WebSqlPolicyException(ex.Message, "SEMANTIC_BACKEND_UNAVAILABLE");
+        }
     }
 
     private static bool TryExtractSemanticTable(TableSource? from, out string? explicitModelName)

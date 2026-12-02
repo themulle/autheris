@@ -56,6 +56,9 @@ public sealed class InMemorySemanticCatalog : ISemanticCatalogService
     public Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Partition(tenantId).ListTimeSpines());
 
+    public Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition(tenantId).ListMetricViewDiagnostics());
+
     private SemanticCatalogPartition Partition(TenantId tenantId) =>
         _tenancy.TryMapKey(tenantId, out var key) && _partitions.TryGetValue(key.Value, out var partition)
             ? partition

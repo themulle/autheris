@@ -29,6 +29,10 @@ public interface ISemanticCatalogService : ISemanticMetricImport
     /// <summary>Time spine table configurations declared on the tenant's manifest, if any.</summary>
     Task<IReadOnlyList<DbtTimeSpine>> ListTimeSpinesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<DbtTimeSpine>>([]);
+
+    /// <summary>Structured metric-view consistency diagnostics recorded at manifest import/sync time, if any.</summary>
+    Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<MetricViewConsistencyDiagnostic>>([]);
 }
 
 public interface IDbtSemanticManifestIngestionService

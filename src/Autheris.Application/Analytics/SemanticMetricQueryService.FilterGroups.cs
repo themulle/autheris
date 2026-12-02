@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Analytics.Semantic;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
@@ -19,9 +20,14 @@ public sealed partial class SemanticMetricQueryService
         SemanticQueryPlan QueryPlan,
         ISemanticQueryBackend Backend);
 
-    private IReadOnlyList<PreparedFilterGroup> BuildPreparedFilterGroups(
+    private async Task<IReadOnlyList<PreparedFilterGroup>> BuildPreparedFilterGroupsAsync(
+        ClaimsPrincipal principal,
+        Sid userSid,
+        TenantId tenantId,
         MetricQueryRequest request,
+        string? preferredBackend,
         IReadOnlyDictionary<string, DbtMetric> resolvedMetrics,
+        IReadOnlyList<DbtMetric> allCatalogMetrics,
         SemanticMetricEvaluationPlan evalPlan,
         IReadOnlyList<(SemanticFilterExecutionGroup Group, SemanticJoinPlan JoinPlan)> filterGroupPlans,
         IReadOnlyList<DbtSemanticModel> allModels,
@@ -31,7 +37,8 @@ public sealed partial class SemanticMetricQueryService
         int? metricOrMeasureMinGroupSize,
         string catalogVersion,
         TableFilterClause? requestWhere,
-        bool deferLimitToPostEval)
+        bool deferLimitToPostEval,
+        CancellationToken ct)
     {
         var groupByDims = request.GroupBy ?? Array.Empty<string>();
         bool singleFilterGroup = filterGroupPlans.Count == 1;
@@ -62,6 +69,30 @@ public sealed partial class SemanticMetricQueryService
                 fgRequestedMetrics = fgMetrics.Count > 0 ? fgMetrics : resolvedMetrics.Values.ToList();
             }
 
+            var measureToSourceMetric = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
+            foreach (var unit in fg.Units)
+            {
+                if (unit.SourceMetric is not null)
+                {
+                    measureToSourceMetric[unit.Measure.Name] = unit.SourceMetric;
+                }
+            }
+
+            var mvCandidates = await ResolveMetricViewCandidatesAsync(
+                principal,
+                userSid,
+                tenantId,
+                fgJoin,
+                fgRequestedMetrics,
+                allCatalogMetrics,
+                allModels,
+                resolvedTables,
+                tableDecisions,
+                preferredBackend,
+                ct).ConfigureAwait(false);
+
+            var modelCatalogMetrics = CollectCatalogMetricsForModel(fgJoin.AnchorModel, fgRequestedMetrics, allCatalogMetrics);
+
             var plan = BuildSemanticQueryPlan(
                 fgJoin,
                 fgRequestedMetrics,
@@ -76,15 +107,48 @@ public sealed partial class SemanticMetricQueryService
                 request.SmallGroupStrategyOverride,
                 tableDecisions,
                 anyMetricConsent,
-                catalogVersion);
+                catalogVersion,
+                preferredBackend,
+                measureToSourceMetric,
+                mvCandidates,
+                modelCatalogMetrics);
 
-            var backend = _backends.FirstOrDefault(b => b.CanHandle(plan))
-                ?? throw new InvalidOperationException("No semantic query backend is available to execute the query plan.");
+            var backend = SelectBackendForPlan(plan, preferredBackend);
+            if (backend is DatabricksMetricViewSemanticBackend &&
+                MetricViewRoutingPlanner.TrySelectCandidate(plan, _analyticsOptions.Privacy.DefaultMinGroupSize, out var selectedMapping) &&
+                selectedMapping is not null)
+            {
+                var selectedCandidate = mvCandidates.FirstOrDefault(c => c.Table.Identifier == selectedMapping.Table.Identifier)
+                    ?? new MetricViewCandidate(selectedMapping.Table, selectedMapping.Decision, IsConsistent: true, []);
+                plan = plan with { SelectedMetricView = selectedCandidate };
+            }
 
             prepared.Add(new PreparedFilterGroup(fg, plan, backend));
         }
 
         return prepared;
+    }
+
+    private ISemanticQueryBackend SelectBackendForPlan(SemanticQueryPlan plan, string? preferredBackend)
+    {
+        if (string.Equals(preferredBackend, SemanticBackendKind.DatabricksMetricView, StringComparison.OrdinalIgnoreCase))
+        {
+            return _backends.OfType<DatabricksMetricViewSemanticBackend>().FirstOrDefault(b => b.CanHandle(plan))
+                ?? throw new GatewayInvalidQueryException(
+                    "The requested semantic backend 'databricks_metric_view' cannot serve this query.",
+                    "SEMANTIC_BACKEND_UNAVAILABLE");
+        }
+
+        if (string.Equals(preferredBackend, SemanticBackendKind.SqlEngine, StringComparison.OrdinalIgnoreCase))
+        {
+            return _backends.FirstOrDefault(b => b is not DatabricksMetricViewSemanticBackend && b.CanHandle(plan))
+                ?? throw new GatewayInvalidQueryException(
+                    "The requested semantic backend 'sql_engine' cannot serve this query.",
+                    "SEMANTIC_BACKEND_UNAVAILABLE");
+        }
+
+        return _backends.FirstOrDefault(b => b.CanHandle(plan))
+            ?? throw new InvalidOperationException("No semantic query backend is available to execute the query plan.");
     }
 
     private static async Task<SemanticBackendResult> ExecutePreparedFilterGroupsAsync(
@@ -204,7 +268,11 @@ public sealed partial class SemanticMetricQueryService
         SmallGroupStrategy? smallGroupStrategyOverride,
         IReadOnlyDictionary<string, TableAccessDecision> allTableDecisions,
         bool hasMetricScopedConsent,
-        string manifestVersion)
+        string manifestVersion,
+        string? preferredBackend = null,
+        IReadOnlyDictionary<string, DbtMetric>? measureToSourceMetric = null,
+        IReadOnlyList<MetricViewCandidate>? metricViewCandidates = null,
+        IReadOnlyList<DbtMetric>? modelCatalogMetrics = null)
     {
         var involvedNames = new HashSet<string>(joinPlan.InvolvedModels.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
         var planTables = allResolvedTables
@@ -232,7 +300,13 @@ public sealed partial class SemanticMetricQueryService
             SmallGroupStrategyOverride: smallGroupStrategyOverride,
             TableDecisions: planDecisions,
             HasMetricScopedConsent: hasMetricScopedConsent,
-            ManifestVersion: manifestVersion);
+            ManifestVersion: manifestVersion)
+        {
+            PreferredBackend = preferredBackend,
+            MeasureToSourceMetric = measureToSourceMetric,
+            MetricViewCandidates = metricViewCandidates,
+            ModelCatalogMetrics = modelCatalogMetrics
+        };
     }
 
     private static TableFilterClause? CombineRawFiltersWithWhere(
