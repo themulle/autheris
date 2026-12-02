@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Caching;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Application.Procedures.Services;
 using Autheris.Application.VirtualFilters;
@@ -33,7 +34,9 @@ public sealed partial class ProductSyncService(
     ProcedureDefinitionLoader? procedureLoader = null,
     IProcedureDefinitionRepository? procedureRepository = null,
     ITableMetadataRepository? tableMetadata = null,
-    IVirtualFilterSnapshotProvider? virtualFilters = null)
+    IVirtualFilterSnapshotProvider? virtualFilters = null,
+    IGovernanceDomainRepository? domains = null,
+    IGovernanceWriteInvalidator? writeInvalidator = null)
 {
     /// <summary>A retirement is final (the name stays taken), so one commit retires only a bounded number of products.</summary>
     internal const int MaxRetirementsPerSync = 25;
@@ -55,9 +58,17 @@ public sealed partial class ProductSyncService(
     private readonly IProcedureDefinitionRepository? _procedureRepository = procedureRepository;
     private readonly ITableMetadataRepository? _tableMetadata = tableMetadata;
     private readonly IVirtualFilterSnapshotProvider? _virtualFilters = virtualFilters;
+    private readonly IGovernanceDomainRepository? _domains = domains;
+    private readonly IGovernanceWriteInvalidator? _writeInvalidator = writeInvalidator;
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();
+
+    private sealed class DomainLookupCache
+    {
+        public Dictionary<Guid, GovernanceDomain?> ById { get; } = [];
+        public IReadOnlyList<GovernanceDomain>? AllDomains { get; set; }
+    }
 
     private sealed record Work(
         ProductSyncItem Item,
@@ -66,7 +77,11 @@ public sealed partial class ProductSyncService(
         IReadOnlyList<ProductSyncClassification> Classify,
         ProcedureValidationResult? ProcedureValidation = null,
         bool IsRetiredProcedure = false,
-        DataProduct? Existing = null);
+        DataProduct? Existing = null,
+        GovernanceDomain? TargetDomain = null,
+        Guid? PreviousDomainId = null,
+        bool DomainChanged = false,
+        bool NeedsProductWrite = true);
 
     /// <summary>Validates the commit and reports what an apply would do; nothing is written.</summary>
     public async Task<ProductSyncResult> PlanAsync(ProductSyncRequest request, CancellationToken ct = default)
@@ -87,7 +102,7 @@ public sealed partial class ProductSyncService(
             {
                 switch (w.Item.Action)
                 {
-                    case ProductSyncAction.Create or ProductSyncAction.Change when w.Put is not null:
+                    case ProductSyncAction.Create or ProductSyncAction.Change when w.NeedsProductWrite || w.DomainChanged:
                         await ApplyUpsertWorkAsync(caller, request.Commit, w, compensations, ct).ConfigureAwait(false);
                         break;
                     case ProductSyncAction.Retire:
@@ -160,6 +175,7 @@ public sealed partial class ProductSyncService(
 
         var entries = ProductSyncFileParser.Parse(request.Files ?? []);
         var work = new List<Work>(entries.Count);
+        var domainCache = new DomainLookupCache();
         VirtualFilterSnapshot? filterSnapshot = null;
         var snapshotLoaded = false;
         foreach (var entry in entries)
@@ -170,7 +186,7 @@ public sealed partial class ProductSyncService(
                 snapshotLoaded = true;
             }
 
-            work.Add(await PlanEntryAsync(caller, entry, filterSnapshot, ct).ConfigureAwait(false));
+            work.Add(await PlanEntryAsync(caller, entry, filterSnapshot, domainCache, ct).ConfigureAwait(false));
         }
 
         var declared = entries.Select(static e => (e.Schema, e.Name)).ToHashSet();
@@ -213,7 +229,12 @@ public sealed partial class ProductSyncService(
         return work;
     }
 
-    private async Task<Work> PlanEntryAsync(ProductCaller caller, ProductSyncEntry entry, VirtualFilterSnapshot? filterSnapshot, CancellationToken ct)
+    private async Task<Work> PlanEntryAsync(
+        ProductCaller caller,
+        ProductSyncEntry entry,
+        VirtualFilterSnapshot? filterSnapshot,
+        DomainLookupCache domainCache,
+        CancellationToken ct)
     {
         ProcedureValidationResult? procedureValidation = null;
         var resolvedEntry = entry;
@@ -237,6 +258,12 @@ public sealed partial class ProductSyncService(
             }
         }
 
+        GovernanceDomain? targetDomain = null;
+        if (resolvedEntry.Domain is not null)
+        {
+            targetDomain = await ResolveDomainAsync(caller.Tenant, resolvedEntry.Domain, resolvedEntry.FileIndex, domainCache, ct).ConfigureAwait(false);
+        }
+
         var existing = await _repository.GetProductAsync(caller.Tenant, resolvedEntry.Schema, resolvedEntry.Name, ct).ConfigureAwait(false);
         if (existing is not null && await DriftReasonAsync(caller, resolvedEntry, existing, ct).ConfigureAwait(false) is { } drift)
         {
@@ -247,6 +274,7 @@ public sealed partial class ProductSyncService(
         var put = new ProductPutRequest(
             caller, resolvedEntry.Schema, resolvedEntry.Name, resolvedEntry.Kind, resolvedEntry.Definition, resolvedEntry.Owner,
             existing?.Load ?? resolvedEntry.Load, resolvedEntry.Limits ?? existing?.Limits, existing?.Description ?? resolvedEntry.Description, DryRun: true,
+            Visibility: resolvedEntry.Visibility,
             Procedure: resolvedEntry.Procedure);
         DataProduct planned;
         try
@@ -259,13 +287,50 @@ public sealed partial class ProductSyncService(
         }
 
         var classify = PlanClassification(resolvedEntry, planned, caller);
-        var unchanged = existing is not null &&
-                        existing.DefinitionHash == planned.DefinitionHash &&
-                        existing.Limits == planned.Limits &&
-                        classify.Count == 0 &&
-                        !procedureChanged;
+        var visibilityChanged = existing is not null &&
+                                existing.Visibility.NormalizeOrOnRequest() != planned.Visibility.NormalizeOrOnRequest();
+
+        Guid? previousDomainId = null;
+        var domainChanged = false;
+        if (targetDomain is not null)
+        {
+            if (existing is not null)
+            {
+                var currentContainer = await _domains!.GetContainerForTableAsync(caller.Tenant, existing.Id, ct).ConfigureAwait(false);
+                if (currentContainer.IsValid &&
+                    currentContainer.Container.Kind == ContainerKind.Domain &&
+                    currentContainer.Container.Id != Guid.Empty)
+                {
+                    previousDomainId = currentContainer.Container.Id;
+                }
+
+                domainChanged = previousDomainId != targetDomain.Id;
+            }
+            else
+            {
+                domainChanged = true;
+            }
+        }
+
+        var needsProductWrite = existing is null ||
+                                existing.DefinitionHash != planned.DefinitionHash ||
+                                existing.Limits != planned.Limits ||
+                                visibilityChanged ||
+                                classify.Count > 0 ||
+                                procedureChanged;
+        var unchanged = !needsProductWrite && !domainChanged;
         var action = existing is null ? ProductSyncAction.Create : unchanged ? ProductSyncAction.Unchanged : ProductSyncAction.Change;
-        return new Work(new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, action), resolvedEntry, put, classify, procedureValidation, Existing: existing);
+        return new Work(
+            new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, action),
+            resolvedEntry,
+            put,
+            classify,
+            procedureValidation,
+            Existing: existing,
+            TargetDomain: targetDomain,
+            PreviousDomainId: previousDomainId,
+            DomainChanged: domainChanged,
+            NeedsProductWrite: needsProductWrite);
     }
 
     private async Task ApplyUpsertWorkAsync(
@@ -278,7 +343,7 @@ public sealed partial class ProductSyncService(
         var existing = w.Existing;
         SyncedProcedureDefinition? previousProcRow = null;
         RegisteredProcedure? previousRegistered = null;
-        var hasProcedure = w.Entry?.Procedure is { } procDef && w.Entry.RawYaml is not null && w.Entry.RawYamlHash is not null;
+        var hasProcedure = w.NeedsProductWrite && w.Entry?.Procedure is { } && w.Entry.RawYaml is not null && w.Entry.RawYamlHash is not null;
         var managesRegistry = hasProcedure && _procedures is not null && _procedureLoader?.IsDirectoryManaged(w.Entry!.Procedure!.Name) != true;
 
         if (hasProcedure)
@@ -294,27 +359,48 @@ public sealed partial class ProductSyncService(
             }
         }
 
-        var stored = await _products.PutAsync(w.Put! with { DryRun = false }, ct).ConfigureAwait(false);
-        var latestVersion = stored.Version;
-        var putVersion = stored.Version;
-        var definitionChanged = existing is null ||
-                                !string.Equals(existing.DefinitionHash, stored.DefinitionHash, StringComparison.Ordinal) ||
-                                existing.BaseObjects.Count != stored.BaseObjects.Count ||
-                                !existing.BaseObjects.All(stored.BaseObjects.Contains);
-
-        if (existing is null)
+        DataProduct stored;
+        if (w.NeedsProductWrite)
         {
-            compensations.Add(() => _products.RollbackCreatedAsync(stored, latestVersion, caller.Sid, w.Entry?.Procedure));
+            stored = await _products.PutAsync(w.Put! with { DryRun = false }, ct).ConfigureAwait(false);
+            var latestVersion = stored.Version;
+            var putVersion = stored.Version;
+            var definitionChanged = existing is null ||
+                                    !string.Equals(existing.DefinitionHash, stored.DefinitionHash, StringComparison.Ordinal) ||
+                                    existing.BaseObjects.Count != stored.BaseObjects.Count ||
+                                    !existing.BaseObjects.All(stored.BaseObjects.Contains);
+
+            if (existing is null)
+            {
+                compensations.Add(() => _products.RollbackCreatedAsync(stored, latestVersion, caller.Sid, w.Entry?.Procedure));
+            }
+            else
+            {
+                compensations.Add(() => _products.RollbackReplacedAsync(existing, latestVersion, definitionChanged ? putVersion : null, caller.Sid, previousRegistered?.Definition));
+            }
+
+            foreach (var c in w.Classify)
+            {
+                var classified = await _products.ClassifyColumnAsync(caller, w.Item.Schema, w.Item.Name, c.Column, c.Class, c.Reason, ct).ConfigureAwait(false);
+                latestVersion = classified.Version;
+            }
         }
         else
         {
-            compensations.Add(() => _products.RollbackReplacedAsync(existing, latestVersion, definitionChanged ? putVersion : null, caller.Sid, previousRegistered?.Definition));
+            stored = existing!;
         }
 
-        foreach (var c in w.Classify)
+        if (w.DomainChanged && w.TargetDomain is not null)
         {
-            var classified = await _products.ClassifyColumnAsync(caller, w.Item.Schema, w.Item.Name, c.Column, c.Class, c.Reason, ct).ConfigureAwait(false);
-            latestVersion = classified.Version;
+            await _domains!.AssignTablesAsync(caller.Tenant, w.TargetDomain.Id, [stored.Id], caller.Sid, ct).ConfigureAwait(false);
+            var productId = stored.Id;
+            var previousDomainId = w.PreviousDomainId;
+            compensations.Add(() => RestoreDomainAssignmentAsync(caller.Tenant, productId, previousDomainId, caller.Sid));
+            await AuditDomainAssignmentAsync(caller, w.TargetDomain, productId, ct).ConfigureAwait(false);
+            if (!w.NeedsProductWrite && _writeInvalidator is not null)
+            {
+                await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
+            }
         }
 
         if (hasProcedure)
@@ -360,6 +446,128 @@ public sealed partial class ProductSyncService(
             }
         }
     }
+
+    private async Task<GovernanceDomain> ResolveDomainAsync(
+        TenantId tenant,
+        string domainRef,
+        int fileIndex,
+        DomainLookupCache cache,
+        CancellationToken ct)
+    {
+        if (_domains is null)
+        {
+            throw new ProductSyncRejectedException(ProductSyncReasons.DomainUnknown, fileIndex);
+        }
+
+        var trimmed = domainRef.Trim();
+        if (Guid.TryParse(trimmed, out var domainId))
+        {
+            if (domainId == Guid.Empty)
+            {
+                throw new ProductSyncRejectedException(ProductSyncReasons.DomainUnknown, fileIndex);
+            }
+
+            if (!cache.ById.TryGetValue(domainId, out var byId))
+            {
+                byId = await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+                cache.ById[domainId] = byId;
+            }
+
+            if (byId is null || byId.Tenant != tenant || byId.IsSystemUnassigned)
+            {
+                throw new ProductSyncRejectedException(ProductSyncReasons.DomainUnknown, fileIndex);
+            }
+
+            return byId;
+        }
+
+        if (cache.AllDomains is null)
+        {
+            const int maxPages = 20;
+            var loaded = new List<GovernanceDomain>();
+            var offset = 0;
+            for (var page = 0; page < maxPages; page++)
+            {
+                var batch = await _domains.ListAsync(tenant, IGovernanceDomainRepository.MaxPageSize, offset, ct).ConfigureAwait(false);
+                if (batch.Count == 0)
+                {
+                    break;
+                }
+
+                loaded.AddRange(batch);
+                if (batch.Count < IGovernanceDomainRepository.MaxPageSize)
+                {
+                    break;
+                }
+
+                offset += batch.Count;
+            }
+
+            cache.AllDomains = loaded;
+        }
+
+        var candidates = cache.AllDomains
+            .Where(d => d.Tenant == tenant && !d.IsSystemUnassigned)
+            .ToList();
+        var exact = candidates.FirstOrDefault(d => string.Equals(d.Name, trimmed, StringComparison.Ordinal));
+        if (exact is not null)
+        {
+            return exact;
+        }
+
+        var ciMatches = candidates
+            .Where(d => string.Equals(d.Name, trimmed, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (ciMatches.Count == 1)
+        {
+            return ciMatches[0];
+        }
+
+        throw new ProductSyncRejectedException(ProductSyncReasons.DomainUnknown, fileIndex);
+    }
+
+    private async Task RestoreDomainAssignmentAsync(TenantId tenant, Guid productId, Guid? previousDomainId, Sid actor)
+    {
+        if (_domains is null)
+        {
+            return;
+        }
+
+        if (previousDomainId is { } prevId && prevId != Guid.Empty)
+        {
+            await _domains.AssignTablesAsync(tenant, prevId, [productId], actor, CancellationToken.None).ConfigureAwait(false);
+        }
+        else
+        {
+            await _domains.EnsureUnassignedAsync(tenant, CancellationToken.None).ConfigureAwait(false);
+            await _domains.AssignTablesAsync(tenant, Guid.Empty, [productId], actor, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        if (_writeInvalidator is not null)
+        {
+            await _writeInvalidator.InvalidateWideAsync(tenant, ct: CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private Task AuditDomainAssignmentAsync(ProductCaller caller, GovernanceDomain domain, Guid productId, CancellationToken ct) =>
+        _audit.RecordRequiredAsync(new AuditLogEntry
+        {
+            EventType = AuditEventTypes.GovernanceDomainChanged,
+            TenantId = caller.Tenant,
+            ActorSid = caller.Sid,
+            TargetTable = $"domain:{domain.Id:D}",
+            Decision = "ALLOW",
+            DetailsJson = JsonSerializer.Serialize(new
+            {
+                action = "tables_assigned",
+                domainId = domain.Id,
+                domainName = domain.Name,
+                tableCount = 1,
+                tableIds = new[] { productId },
+                syncOriginated = true
+            }),
+            OccurredAt = _time.GetUtcNow()
+        }, ct);
 
     private async Task ApplyRetireWorkAsync(
         ProductCaller caller,

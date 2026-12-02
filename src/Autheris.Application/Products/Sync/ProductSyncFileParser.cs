@@ -172,7 +172,8 @@ internal static partial class ProductSyncFileParser
         var rawHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(file.Content)));
         return new ProductSyncEntry(
             index, schema, name, DataProductKind.Procedure, target, new Sid(definition.ProductOwner.Trim()),
-            null, null, definition.Description ?? definition.Summary, [], definition, file.Content, rawHash);
+            null, null, definition.Description ?? definition.Summary, [], definition, file.Content, rawHash,
+            definition.ProductVisibility, definition.ProductDomain);
     }
 
     private static ProductSyncEntry ParseProduct(ProductSyncFile file, int index)
@@ -202,9 +203,33 @@ internal static partial class ProductSyncFileParser
             throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid, index);
         }
 
+        CatalogVisibilityMode? visibility = null;
+        if (model.Visibility is not null)
+        {
+            if (!CatalogVisibilityModeExtensions.TryParse(model.Visibility, out var parsedVisibility))
+            {
+                throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid, index);
+            }
+
+            visibility = parsedVisibility;
+        }
+
+        string? domain = null;
+        if (model.Domain is not null)
+        {
+            var trimmedDomain = model.Domain.Trim();
+            if (trimmedDomain.Length == 0 || trimmedDomain.Length > 128 || trimmedDomain.Any(char.IsControl))
+            {
+                throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid, index);
+            }
+
+            domain = trimmedDomain;
+        }
+
         var columns = ParseColumns(model.Columns, index);
         return new ProductSyncEntry(
-            index, schema, name, kind, model.Definition.Trim(), new Sid(ownerRaw.Trim()), ParseLoad(model.Load, index), ParseLimits(model.Limits), model.Description, columns);
+            index, schema, name, kind, model.Definition.Trim(), new Sid(ownerRaw.Trim()), ParseLoad(model.Load, index), ParseLimits(model.Limits), model.Description, columns,
+            Visibility: visibility, Domain: domain);
     }
 
     private static IReadOnlyList<ProductSyncClassification> ParseColumns(List<ColumnYamlModel>? columns, int index)
@@ -269,6 +294,8 @@ internal sealed class ProductYamlModel
     public string? OwnerGroupSid { get; set; }
     public string? ProductOwner { get; set; }
     public string? Description { get; set; }
+    public string? Visibility { get; set; }
+    public string? Domain { get; set; }
     public LoadYamlModel? Load { get; set; }
     public LimitsYamlModel? Limits { get; set; }
     public List<ColumnYamlModel>? Columns { get; set; }

@@ -76,7 +76,9 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetService<ProcedureDefinitionLoader>(),
             sp.GetService<IProcedureDefinitionRepository>(),
             sp.GetService<ITableMetadataRepository>(),
-            sp.GetService<IVirtualFilterSnapshotProvider>()));
+            sp.GetService<IVirtualFilterSnapshotProvider>(),
+            sp.GetService<IGovernanceDomainRepository>(),
+            sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>()));
         services.AddSingleton(sp => new ProductSyncWebhookService(
             sp.GetService<IKeyVaultSecretProvider>(),
             sp.GetService<IDistributedClusterStateProvider>(),
