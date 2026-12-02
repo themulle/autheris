@@ -236,6 +236,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var warnings = new List<string>();
         var rejectedModels = new List<string>();
         var suppressedRelaxations = new List<DbtSuppressedRelaxation>();
+        var removedColumnMetaKeys = new List<DbtRemovedColumnMetaKey>();
+        var removedColumnClassifications = new List<DbtRemovedColumnClassification>();
         IReadOnlyList<DbtModelDefinition> allModels;
         IReadOnlyList<DbtRelationshipDefinition> relationships;
         IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels = ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
@@ -393,6 +395,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
         var pendingModelUpdates = new List<PendingModelUpdate>();
         var pendingGoldenQueries = new List<(TableMetadata Metadata, DbtGoldenQueryMeta Meta)>();
+        var dryRunClassificationBatch = new List<TableMetadata>();
         foreach (var rawModel in models)
         {
             ct.ThrowIfCancellationRequested();
@@ -659,8 +662,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     };
 
                     var updatedColumns = new List<TableColumn>(existingMeta.Columns.Count);
+                    var removedColMeta = new List<string>();
                     foreach (var c in existingMeta.Columns)
                     {
+                        removedColMeta.Clear();
                         var matchingCol = model.Columns.TryGetValue(c.ColumnName, out var dCol) ? dCol : null;
                         var colMeta = DbtManifestRatchet.MergeColumnMeta(
                             existingMeta.Identifier,
@@ -668,7 +673,12 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             c.Meta,
                             matchingCol?.Meta,
                             suppressedRelaxations,
-                            _logger);
+                            _logger,
+                            removedColMeta);
+                        foreach (var removedKey in removedColMeta)
+                        {
+                            removedColumnMetaKeys.Add(new DbtRemovedColumnMetaKey(existingMeta.Identifier, c.ColumnName, removedKey));
+                        }
 
                         var nextRole = c.Role;
                         var nextHidden = c.DiscoveryHidden;
@@ -707,10 +717,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         updatedMetadata = DbtDeclaredKeysImport.Apply(updatedMetadata, declared, _logger);
                     }
 
+                    var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);
+                    var syncClassifications = createdInThisRun || upsertMetadata;
                     if (!dryRun)
                     {
-                        var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);
-                        var syncClassifications = createdInThisRun || upsertMetadata;
                         var importTags = createdInThisRun || model.Tags.Count > 0 || existingMeta.CatalogTags.Count > 0;
                         var hasSyntheticSamples = model.SyntheticSamples is { Count: > 0 } || model.SyntheticSamplesSizeExceeded;
                         if (upsertMetadata || syncClassifications || importTags || hasSyntheticSamples)
@@ -725,6 +735,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                                 model.SyntheticSamplesSizeExceeded));
                         }
                         pendingGoldenQueries.Add((updatedMetadata, model.GoldenQueries ?? DbtGoldenQueryMeta.None));
+                    }
+                    else if (syncClassifications)
+                    {
+                        dryRunClassificationBatch.Add(updatedMetadata);
                     }
                 }
             }
@@ -765,8 +779,13 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             }
         }
 
-        await FlushPendingModelUpdatesAsync(pendingModelUpdates, warnings, ct).ConfigureAwait(false);
+        await FlushPendingModelUpdatesAsync(pendingModelUpdates, warnings, removedColumnClassifications, ct).ConfigureAwait(false);
         pendingModelUpdates.Clear();
+        if (dryRun && dryRunClassificationBatch.Count > 0)
+        {
+            await SyncColumnClassificationsAsync(dryRunClassificationBatch, warnings, removedColumnClassifications, dryRun: true, ct).ConfigureAwait(false);
+            dryRunClassificationBatch.Clear();
+        }
         await SyncGoldenQueriesAsync(pendingGoldenQueries, warnings, ct).ConfigureAwait(false);
         pendingGoldenQueries.Clear();
 
@@ -826,7 +845,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         {
             CreatedTables = creation.Created,
             SkippedItems = creation.Skipped,
-            SkippedItemsTruncated = creation.SkippedTotal > creation.Skipped.Count
+            SkippedItemsTruncated = creation.SkippedTotal > creation.Skipped.Count,
+            RemovedColumnMetaKeys = removedColumnMetaKeys,
+            RemovedColumnClassifications = removedColumnClassifications
         };
     }
 

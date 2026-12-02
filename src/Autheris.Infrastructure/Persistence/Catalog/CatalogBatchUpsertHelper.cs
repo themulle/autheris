@@ -223,7 +223,7 @@ internal static class CatalogBatchUpsertHelper
             var anyStoredBefore = false;
 
             var tableRows = new List<CatalogBatchSqlBuilder.TableUpsertRow>(count);
-            var existingColsPerTable = new Dictionary<string, (Guid Id, string DataType, string? Description, string? LongDescription, string? DocSource, string? Collation, string? LengthSemantics)>[count];
+            var existingColsPerTable = new Dictionary<string, (Guid Id, string DataType, string? Description, string? LongDescription, string? DocSource, string? Collation, string? LengthSemantics, bool HadMeta)>[count];
             var existingMasksPerTable = new Dictionary<string, MaskingRule>[count];
             var colIdByNamePerTable = new Dictionary<string, Guid>[count];
             var removedColIds = new List<Guid>();
@@ -356,9 +356,8 @@ internal static class CatalogBatchUpsertHelper
                         ? CatalogKeyDefinitionStore.WithKeyMarkers(col.Meta, col.ColumnName, incoming.PrimaryKeyColumns)
                         : col.Meta ?? new Dictionary<string, string>();
 
-                    var metaJson = effectiveMeta.Count > 0
-                        ? JsonSerializer.Serialize(effectiveMeta)
-                        : incoming.ReplaceKeyDefinition ? "{}" : null;
+                    var existingHadMeta = existingColsByName.TryGetValue(col.ColumnName, out var existingColMeta) && existingColMeta.HadMeta;
+                    var metaJson = ResolveColumnMetaJson(effectiveMeta, incoming.ReplaceKeyDefinition, existingHadMeta);
 
                     columnRows.Add(new CatalogBatchSqlBuilder.ColumnUpsertRow(
                         colId,
@@ -936,14 +935,22 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
         return sb.ToString();
     }
 
+    internal static string? ResolveColumnMetaJson(
+        IReadOnlyDictionary<string, string> effectiveMeta,
+        bool replaceKeyDefinition,
+        bool existingHadMeta) =>
+        effectiveMeta.Count > 0
+            ? JsonSerializer.Serialize(effectiveMeta)
+            : (replaceKeyDefinition || existingHadMeta) ? "{}" : null;
+
     private static void BuildColumnMaps(
         List<TableColumn> columns,
         Dictionary<string, MaskingRule> maskingRules,
-        out Dictionary<string, (Guid Id, string DataType, string? Description, string? LongDescription, string? DocSource, string? Collation, string? LengthSemantics)> existingColsByName,
+        out Dictionary<string, (Guid Id, string DataType, string? Description, string? LongDescription, string? DocSource, string? Collation, string? LengthSemantics, bool HadMeta)> existingColsByName,
         out Dictionary<string, MaskingRule> existingMaskingRules,
         out Dictionary<string, Guid> colIdByName)
     {
-        existingColsByName = new Dictionary<string, (Guid, string, string?, string?, string?, string?, string?)>(StringComparer.OrdinalIgnoreCase);
+        existingColsByName = new Dictionary<string, (Guid, string, string?, string?, string?, string?, string?, bool)>(StringComparer.OrdinalIgnoreCase);
         existingMaskingRules = new Dictionary<string, MaskingRule>(maskingRules, StringComparer.OrdinalIgnoreCase);
         colIdByName = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
 
@@ -952,7 +959,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
             existingColsByName[col.ColumnName] = (
                 col.Id, col.DataType,
                 col.Description, col.LongDescription, col.DocumentationSource,
-                col.Collation, col.LengthSemantics);
+                col.Collation, col.LengthSemantics, col.Meta.Count > 0);
             colIdByName[col.ColumnName] = col.Id;
         }
     }
