@@ -315,7 +315,7 @@ internal static class DbtEndpoints
     }
 
     /// <summary>Issue #282: the created table names (capped) and counts go into the audit entry; never columns or secrets.</summary>
-    internal static void WriteSyncAudit(HttpContext context, DbtSyncResult? result, bool dryRun)
+    internal static void WriteSyncAudit(HttpContext context, DbtSyncResult? result, bool dryRun, bool rebindOrphaned = false)
     {
         if (context.Features.Get<AuditContext>() is not { } auditContext)
         {
@@ -323,6 +323,7 @@ internal static class DbtEndpoints
         }
 
         var created = result?.CreatedTables ?? [];
+        var rebound = result?.Rebound ?? [];
         auditContext.AdditionalDetails["dry_run"] = dryRun;
         auditContext.AdditionalDetails["created_tables_count"] = created.Count;
         auditContext.AdditionalDetails["created_tables"] = created.Count > MaxAuditedCreatedTables
@@ -331,6 +332,12 @@ internal static class DbtEndpoints
         auditContext.AdditionalDetails["created_tables_truncated"] = created.Count > MaxAuditedCreatedTables;
         auditContext.AdditionalDetails["skipped_items_count"] = result?.SkippedItems.Count ?? 0;
         auditContext.AdditionalDetails["skipped_relations_total"] = result?.SkippedRelationsTotal ?? 0;
+        auditContext.AdditionalDetails["rebind_orphaned"] = rebindOrphaned;
+        auditContext.AdditionalDetails["rebound_count"] = result?.ReboundCount ?? 0;
+        auditContext.AdditionalDetails["rebound_tables"] = rebound.Count > MaxAuditedCreatedTables
+            ? rebound.Take(MaxAuditedCreatedTables).Select(static r => r.Table).ToArray()
+            : rebound.Select(static r => r.Table).ToArray();
+        auditContext.AdditionalDetails["rebound_truncated"] = result?.ReboundTruncated ?? false;
     }
 
     internal static async Task<IResult> HandleGovernanceAsync(
@@ -453,8 +460,9 @@ internal static class DbtEndpoints
     {
         // Review E-7: this endpoint changes global state (metadata, quarantine); a DataOwner role is not enough because
         // it carries no table ownership here. Only global governance administrators or the dedicated DbtAdmin role.
+        var isCanonicalClusterAdmin = requestContext.IsCanonicalClusterAdmin(context.User);
         var isPrivileged = RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin) ||
-                           requestContext.IsCanonicalClusterAdmin(context.User) ||
+                           isCanonicalClusterAdmin ||
                            context.User.IsInRole("DbtAdmin");
         if (!isPrivileged)
         {
@@ -463,6 +471,29 @@ internal static class DbtEndpoints
 
         var dryRun = context.Request.Query.ContainsKey("dryRun") &&
                      bool.TryParse(context.Request.Query["dryRun"], out var dr) && dr;
+
+        var rebindOrphaned = false;
+        if (context.Request.Query.TryGetValue("rebindOrphaned", out var rebindRaw) &&
+            !string.IsNullOrWhiteSpace(rebindRaw))
+        {
+            if (!bool.TryParse(rebindRaw.ToString(), out rebindOrphaned))
+            {
+                return requestContext.BadRequest(
+                    "INVALID_QUERY_PARAMETER",
+                    "Query parameter 'rebindOrphaned' must be 'true' or 'false'.",
+                    context);
+            }
+        }
+
+        if (rebindOrphaned && !isCanonicalClusterAdmin)
+        {
+            if (context.Features.Get<AuditContext>() is { } deniedAudit)
+            {
+                deniedAudit.AdditionalDetails["rebind_orphaned"] = true;
+            }
+
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
 
         Autheris.Domain.Security.SecurityPrincipalContext security;
         try
@@ -490,9 +521,10 @@ internal static class DbtEndpoints
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
             requestContext.GetRequestTenant(context),
-            requestContext.IsCanonicalClusterAdmin(context.User),
+            isCanonicalClusterAdmin,
             requestContext.IsGlobalGovernanceAdmin(context.User),
-            RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin));
+            RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin),
+            RebindOrphaned: rebindOrphaned);
 
         DbtSyncResult? syncResult = null;
         try
@@ -518,6 +550,11 @@ internal static class DbtEndpoints
 
                     return syncResult.Success ? Results.Ok(syncResult) : Results.BadRequest(syncResult);
                 }
+                catch (GatewayForbiddenException ex)
+                {
+                    LogFailure(context, ex, "FORBIDDEN");
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
                 catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
                 {
                     LogFailure(context, ex, "BAD_REQUEST");
@@ -542,7 +579,7 @@ internal static class DbtEndpoints
         }
         finally
         {
-            WriteSyncAudit(context, syncResult, dryRun);
+            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned);
         }
     }
 

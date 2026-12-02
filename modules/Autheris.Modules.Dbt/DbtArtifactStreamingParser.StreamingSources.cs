@@ -261,6 +261,7 @@ public static partial class DbtArtifactStreamingParser
                 SyntheticSamples = srcSamples,
                 SyntheticSamplesSizeExceeded = srcSamplesExceeded,
                 GoldenQueries = DbtGoldenQueryMetaReader.Read(configMetaElem, nodeMetaElem, uniqueId, relations),
+                PreviousUniqueIds = DbtPreviousUniqueIdsReader.Read(configMetaElem, nodeMetaElem, uniqueId, relations),
                 SourceName = sourceInfo.SourceName,
                 SourceDescription = sourceInfo.SourceDescription,
                 SourceMeta = sourceInfo.SourceMeta

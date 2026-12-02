@@ -230,6 +230,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         ArgumentNullException.ThrowIfNull(manifestStream);
         ArgumentNullException.ThrowIfNull(caller);
 
+        if (caller.RebindOrphaned && !caller.IsClusterAdmin)
+        {
+            throw new GatewayForbiddenException("Orphaned dbt_unique_id rebinding requires canonical ClusterAdmin privileges.");
+        }
+
         // One catalog version bump and one catalog:changed event per sync chunk instead of one per table (and per relation).
         await using var catalogWriteScope = Autheris.Application.Catalog.CatalogWriteScopeFactoryExtensions.BeginOrNoop(_catalogWriteScopes, "dbt-manifest-sync");
 
@@ -294,6 +299,21 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var models = new List<DbtModelDefinition>();
         var rejectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        var activeManifestUniqueIds = new HashSet<string>(StringComparer.Ordinal);
+        var previousIdClaimCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var m in allModels)
+        {
+            if (!string.IsNullOrWhiteSpace(m.UniqueId))
+            {
+                activeManifestUniqueIds.Add(m.UniqueId);
+            }
+
+            foreach (var prevId in m.PreviousUniqueIds)
+            {
+                previousIdClaimCounts[prevId] = previousIdClaimCounts.TryGetValue(prevId, out var c) ? c + 1 : 1;
+            }
+        }
+
         var creation = new CatalogCreationRun();
 
         foreach (var m in allModels)
@@ -350,6 +370,25 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 RejectCollision(creation, colliding, warnings);
                 models.Remove(colliding);
             }
+        }
+
+        var physicalTableCounts = new Dictionary<TableIdentifier, int>();
+        foreach (var m in models)
+        {
+            var tid = m.ToTableIdentifier();
+            physicalTableCounts[tid] = physicalTableCounts.TryGetValue(tid, out var c) ? c + 1 : 1;
+        }
+
+        var rebindContext = new RebindContext(
+            caller,
+            activeManifestUniqueIds,
+            previousIdClaimCounts,
+            physicalTableCounts,
+            _gatewayOptions?.Value);
+
+        if (!dryRun && caller.RebindOrphaned)
+        {
+            await RecordRebindOrphanedRequestedAuditAsync(caller, ct).ConfigureAwait(false);
         }
 
         // Feed IDbtTestTargetMap with parsed test-to-models mappings (live runs only; dry runs must not mutate or retain singleton state).
@@ -449,17 +488,25 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 metadataUnavailable = true;
             }
 
-            if (existingMeta != null && !OwnsEntry(existingMeta.Table, model))
+            if (existingMeta != null)
             {
-                RejectCollision(creation, model, warnings);
-                continue;
+                if (!TryAuthorizeExistingEntry(existingMeta, model, tableId, rebindContext, out var rebindMode))
+                {
+                    RejectCollision(creation, model, warnings);
+                    continue;
+                }
+
+                if (rebindMode is not null)
+                {
+                    RecordRebound(creation, existingMeta, tableId, model, rebindMode, caller);
+                }
             }
 
             var createdInThisRun = false;
             if (existingMeta == null && !metadataUnavailable && _gatewayOptions?.Value is { } gatewayValue)
             {
                 var createdCountBefore = creation.Created.Count;
-                existingMeta = await TryRegisterMissingTableAsync(model, tableId, gatewayValue, dryRun, creation, warnings, caller.IsClusterAdmin, ct).ConfigureAwait(false);
+                existingMeta = await TryRegisterMissingTableAsync(model, tableId, gatewayValue, dryRun, creation, warnings, caller.IsClusterAdmin, rebindContext, ct).ConfigureAwait(false);
                 createdInThisRun = creation.Created.Count > createdCountBefore;
             }
 
@@ -806,6 +853,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
         await FlushPendingModelUpdatesAsync(pendingModelUpdates, warnings, removedColumnClassifications, ct).ConfigureAwait(false);
         pendingModelUpdates.Clear();
+        if (!dryRun && creation.ReboundForAudit.Count > 0)
+        {
+            await RecordReboundAuditEventsAsync(creation.ReboundForAudit, caller, ct).ConfigureAwait(false);
+        }
         if (dryRun && dryRunClassificationBatch.Count > 0)
         {
             await SyncColumnClassificationsAsync(dryRunClassificationBatch, warnings, removedColumnClassifications, dryRun: true, ct).ConfigureAwait(false);
@@ -877,7 +928,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             MaxRelationsPerManifest = dryRun ? _maxRelationsPerManifest : null,
             MaxPendingDependsOn = dryRun ? _maxPendingDependsOn : null,
             RemovedColumnMetaKeys = removedColumnMetaKeys,
-            RemovedColumnClassifications = removedColumnClassifications
+            RemovedColumnClassifications = removedColumnClassifications,
+            ReboundCount = creation.ReboundTotal,
+            Rebound = creation.Rebound,
+            ReboundTruncated = creation.ReboundTotal > creation.Rebound.Count
         };
     }
 
@@ -889,9 +943,12 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
     {
         public List<string> Created { get; } = [];
         public List<DbtSyncSkippedItem> Skipped { get; } = [];
+        public List<DbtSyncReboundItem> Rebound { get; } = [];
+        public List<(DbtSyncReboundItem Item, TenantId AuditTenant)> ReboundForAudit { get; } = [];
         public HashSet<string> Seen { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> RejectedIds { get; } = new(StringComparer.Ordinal);
         public int SkippedTotal { get; set; }
+        public int ReboundTotal { get; set; }
     }
 
     /// <summary>
@@ -907,6 +964,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         CatalogCreationRun run,
         List<string> warnings,
         bool applyObjectKind,
+        RebindContext rebindContext,
         CancellationToken ct)
     {
         var kind = string.Equals(model.Materialization, "source", StringComparison.OrdinalIgnoreCase) ? "source" : "model";
@@ -958,8 +1016,13 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             var upsertResult = await _metadataRepository.InsertTableMetadataIfAbsentWithFallbackAsync(built, ct).ConfigureAwait(false);
             if (upsertResult.Kind != CatalogUpsertKind.Created)
             {
-                if (OwnsEntry(upsertResult.Metadata.Table, model))
+                if (TryAuthorizeExistingEntry(upsertResult.Metadata, model, tableId, rebindContext, out var rebindMode))
                 {
+                    if (rebindMode is not null)
+                    {
+                        RecordRebound(run, upsertResult.Metadata, tableId, model, rebindMode, rebindContext.Caller);
+                    }
+
                     return upsertResult.Metadata;
                 }
 

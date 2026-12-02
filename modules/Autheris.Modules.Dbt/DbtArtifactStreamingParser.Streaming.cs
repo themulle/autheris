@@ -800,7 +800,8 @@ public static partial class DbtArtifactStreamingParser
                 PhysicalName = physicalName,
                 SyntheticSamples = modelSamples,
                 SyntheticSamplesSizeExceeded = modelSamplesExceeded,
-                GoldenQueries = DbtGoldenQueryMetaReader.Read(configMetaElem, nodeMetaElem, uniqueId, relations)
+                GoldenQueries = DbtGoldenQueryMetaReader.Read(configMetaElem, nodeMetaElem, uniqueId, relations),
+                PreviousUniqueIds = DbtPreviousUniqueIdsReader.Read(configMetaElem, nodeMetaElem, uniqueId, relations)
             });
         }
         finally
