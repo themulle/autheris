@@ -35,12 +35,11 @@ public static class SqlTransports
 
     /// <summary>
     /// Fail-closed: the server-stamped transports priced by their own pipeline; every other value
-    /// (null, empty, unknown, WebSql, Trino, Parquet) is metered by the statement cost gate.
+    /// (null, empty, unknown, WebSql, Trino, Mcp, Parquet) is metered by the statement cost gate.
     /// </summary>
     public static bool IsCostMetered(string? transport) =>
         string.IsNullOrWhiteSpace(transport)
         || !(string.Equals(transport, Rest, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, Mcp, StringComparison.OrdinalIgnoreCase)
             || string.Equals(transport, ArrowExport, StringComparison.OrdinalIgnoreCase)
             || string.Equals(transport, SqlEndpoints, StringComparison.OrdinalIgnoreCase)
             || string.Equals(transport, AsyncJob, StringComparison.OrdinalIgnoreCase)
@@ -117,6 +116,17 @@ public sealed record GovernedSqlQueryRequest(
     /// the quota, cost and audit paths.
     /// </summary>
     internal bool StructuredViewRead { get; init; }
+
+    /// <summary>
+    /// Pre-evaluated PDP access decisions for gateway-planned semantic queries (including metric-scoped or semantic-object consents).
+    /// Internal to <c>Autheris.Application</c>; honored only when <see cref="PlannedTableRead"/> is true and every decision carries PDP provenance.
+    /// </summary>
+    internal IReadOnlyDictionary<Autheris.Domain.Common.TableIdentifier, Autheris.Domain.Interfaces.TableAccessDecision>? PlannedTableDecisions { get; init; }
+
+    /// <summary>
+    /// Optional minimum group size override resolved by a gateway-planned semantic query (internal; never from client input).
+    /// </summary>
+    internal int? PlannedMinGroupSize { get; init; }
 
     /// <summary>
     /// The parameters a page token binds: the client parameters plus the gateway-owned view values, so a token never continues a page

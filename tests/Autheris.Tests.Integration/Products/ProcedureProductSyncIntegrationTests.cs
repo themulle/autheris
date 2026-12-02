@@ -12,11 +12,14 @@ using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Catalog.External;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Services;
+using Autheris.Application.Catalog.Visibility;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.Routing;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Governance.Protection;
+using Autheris.Application.Governance.Requests;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Application.Procedures.Services;
@@ -245,7 +248,9 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             loader,
             Store.ProcedureDefinitions,
             Store.TableMetadata,
-            virtualFilters);
+            virtualFilters,
+            Store.GovernanceDomains,
+            Store.Services.GetService<IGovernanceWriteInvalidator>());
 
         return (sync, registry, options, toggleCatalogStore);
     }
@@ -443,6 +448,96 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         storedMeta.ShouldNotBeNull();
         storedMeta!.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.Procedure);
         storedMeta.Columns.Select(static c => c.ColumnName).ShouldBe(["order_id", "region", "total"], ignoreOrder: true);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Synced_procedure_with_open_visibility_and_domain_is_visible_to_ungranted_caller_and_requestable()
+    {
+        if (!Store.IsAvailable) return;
+
+        var now = TimeProvider.System.GetUtcNow();
+        var domainId = Guid.NewGuid();
+        var domain = new GovernanceDomain(
+            domainId,
+            Store.TenantA,
+            "Sales Analytics",
+            "Sales governance domain",
+            null,
+            new Sid("S-1-5-21-3001"),
+            ProtectionClass.Confidential,
+            CatalogVisibilityMode.OnRequest,
+            IsSystemUnassigned: false,
+            Version: 0,
+            now,
+            now);
+        var createdDomain = await Store.GovernanceDomains.UpsertAsync(domain, expectedVersion: 0, SyncIdentity);
+        createdDomain.Succeeded.ShouldBeTrue();
+
+        var (sync, registry, options, _) = BuildPipeline();
+        var yaml = BuildProcYaml("open_orders_proc") + "visibility: Open\ndomain: Sales Analytics\n";
+        var file = new ProductSyncFile("main/open_orders_proc.proc.yaml", yaml);
+        var applied = await sync.ApplyAsync(new ProductSyncRequest(SyncCaller(), "0123456789abcde0", [file]));
+        applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
+
+        var productsRepo = Store.Services.GetRequiredService<IDataProductRepository>();
+        var product = await productsRepo.GetProductAsync(Store.TenantA, "main", "open_orders_proc");
+        product.ShouldNotBeNull();
+        product!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
+        var assignedContainer = await Store.GovernanceDomains.GetContainerForTableAsync(Store.TenantA, product.Id);
+        assignedContainer.Container.ShouldBe(new ContainerRef(ContainerKind.Domain, domainId));
+
+        Store.InvalidateMetadataCache();
+        var productObjectId = ProductSource.ObjectOf(Store.TenantA, "main", "open_orders_proc");
+        var protectionProvider = Store.Services.GetRequiredService<IProtectionSnapshotProvider>();
+        var containerVisibility = Store.Services.GetRequiredService<IContainerVisibilitySnapshotProvider>();
+        var pdp = Store.CreateAccessDecisionPoint();
+
+        var discovery = new DiscoveryService(
+            Store.TableMetadata,
+            pdp,
+            Store.Consents,
+            Store.ConsentApprovals,
+            Store.Services.GetRequiredService<IContainerOwnership>(),
+            new EmptyDiscoveryArtifactStore(),
+            Store.Services.GetRequiredService<IAuditWriter>(),
+            options,
+            Microsoft.Extensions.Options.Options.Create(new CatalogDiscoveryOptions()),
+            protectionProvider: protectionProvider,
+            containerVisibility: containerVisibility,
+            procedureRegistry: registry);
+
+        var reader = new ExternalCatalogReader(
+            Store.TableMetadata,
+            discovery,
+            Store.Consents,
+            Store.Services.GetRequiredService<IContainerOwnership>(),
+            Store.ConsentWorkflowConfig,
+            new EmptyCatalogChangeStore(),
+            options,
+            protectionProvider: protectionProvider,
+            containerVisibility: containerVisibility,
+            procedureRegistry: registry);
+
+        var ungrantedPrincipal = MakeCallerPrincipal(new Sid("S-1-5-21-7777"));
+        var detail = await reader.GetObjectAsync(ungrantedPrincipal, Store.TenantA, productObjectId.ToString());
+        detail.IsSuccess.ShouldBeTrue();
+        detail.Value!.Kind.ShouldBe("procedure");
+        detail.Value.CallerState.ShouldNotBeNull();
+        detail.Value.CallerState!.Access.ShouldBe("none");
+        detail.Value.Columns.ShouldBeEmpty();
+        detail.Value.SamplesAvailable.ShouldBeFalse();
+        detail.Value.Parameters!.Select(static p => p.Name).ShouldBe(["p_region"]);
+        detail.Value.Outputs!.Select(static o => o.Name).ShouldBe(["order_id", "region", "total"]);
+
+        var approverResolver = Store.Services.GetRequiredService<ApproverResolver>();
+        var route = await approverResolver.ResolveAsync(
+            Store.TenantA,
+            ConsentRequestKind.Data,
+            new PermissionTarget(Table: productObjectId),
+            requester: new Sid("S-1-5-21-7777"),
+            granteeRef: "S-1-5-21-7777");
+        route.Container.ShouldBe(new ContainerRef(ContainerKind.DataProduct, product.Id));
+        route.OwnerGroupSid.ShouldBe(OwnerGroupSid);
     }
 
     private sealed class ToggleFailingCatalogStore(IProductCatalogStore inner) : IProductCatalogStore

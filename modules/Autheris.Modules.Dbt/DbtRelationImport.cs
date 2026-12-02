@@ -11,6 +11,7 @@ internal static class DbtRelationImport
     private const string Unresolved = "?";
 
     public static void CollectTestFromStream(
+        string testUniqueId,
         string testName,
         bool hasNamespace,
         bool namespaceInvalidType,
@@ -21,8 +22,7 @@ internal static class DbtRelationImport
         IReadOnlyList<string> eligibleDependsOn,
         string? metadataProjectName,
         bool metadataSeen,
-        RelationCollector relations,
-        List<DbtPendingRelation> pending)
+        RelationCollector relations)
     {
         var isSingle = string.Equals(testName, "relationships", StringComparison.OrdinalIgnoreCase);
         var isCombination = string.Equals(testName, "relationships_combination", StringComparison.OrdinalIgnoreCase);
@@ -36,22 +36,24 @@ internal static class DbtRelationImport
             var childColumn = ReadString(kwargs, "column_name");
             var to = ReadString(kwargs, "to");
             var parentColumn = ReadString(kwargs, "field");
-            if (string.IsNullOrWhiteSpace(to) || string.IsNullOrWhiteSpace(childColumn) || !relations.Reserve())
+            if (string.IsNullOrWhiteSpace(to) || string.IsNullOrWhiteSpace(childColumn))
             {
                 return;
             }
 
-            if (relations.ReserveDependsOn(eligibleDependsOn.Count))
-            {
-                pending.Add(new DbtPendingRelation(
-                    to, attached, eligibleDependsOn, string.IsNullOrWhiteSpace(parentColumn) ? [] : [parentColumn], [childColumn], null, null, Unresolved));
-            }
-
-            return;
-        }
-
-        if (!relations.Reserve())
-        {
+            relations.TryEnqueuePending(
+                testUniqueId,
+                testUniqueId,
+                eligibleDependsOn.Count,
+                () => new DbtPendingRelation(
+                    to,
+                    attached,
+                    eligibleDependsOn,
+                    string.IsNullOrWhiteSpace(parentColumn) ? [] : [parentColumn],
+                    [childColumn],
+                    null,
+                    null,
+                    Unresolved));
             return;
         }
 
@@ -85,29 +87,34 @@ internal static class DbtRelationImport
             !kwargs.TryGetProperty("fields", out var fields) || fields.ValueKind != JsonValueKind.Array ||
             relationName.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.String))
         {
-            relations.Skip(Unresolved, Unresolved, Unresolved, "UNSUPPORTED_FORM", reserved: true);
+            relations.Skip(Unresolved, Unresolved, Unresolved, "UNSUPPORTED_FORM");
             return;
         }
 
-        if (relations.ReserveDependsOn(eligibleDependsOn.Count))
-        {
-            pending.Add(new DbtPendingRelation(
-                to2, attached, eligibleDependsOn,
-                DbtArtifactStreamingParser.ReadKeyArray(kwargs, "fields"), DbtArtifactStreamingParser.ReadKeyArray(kwargs, "columns"),
-                relationName.ValueKind == JsonValueKind.String ? relationName.GetString() : null, null, Unresolved,
+        relations.TryEnqueuePending(
+            testUniqueId,
+            testUniqueId,
+            eligibleDependsOn.Count,
+            () => new DbtPendingRelation(
+                to2,
+                attached,
+                eligibleDependsOn,
+                DbtArtifactStreamingParser.ReadKeyArray(kwargs, "fields"),
+                DbtArtifactStreamingParser.ReadKeyArray(kwargs, "columns"),
+                relationName.ValueKind == JsonValueKind.String ? relationName.GetString() : null,
+                null,
+                Unresolved,
                 RequiredNamespace: requiredNamespace,
                 FallbackPackageName: packageName));
-        }
     }
 
-    /// <summary>Resolves every pending relation in manifest order; unresolved or ambiguous ones are skipped with a reason code.</summary>
+    /// <summary>Resolves every retained pending relation in deterministic order; unresolved or ambiguous ones are skipped with a reason code.</summary>
     public static void ResolveAll(
-        List<DbtPendingRelation> pending,
-        DbtManifestReferenceResolver resolver,
         RelationCollector relations,
+        DbtManifestReferenceResolver resolver,
         string? metadataProjectName = null)
     {
-        foreach (var p in pending)
+        foreach (var p in relations.DrainPendingSorted())
         {
             if (p.RequiredNamespace is not null)
             {

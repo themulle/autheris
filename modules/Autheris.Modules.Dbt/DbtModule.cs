@@ -12,6 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 /// </summary>
 public sealed class DbtModule : IAutherisModule
 {
+    private long _maxManifestBytes = DbtModuleOptions.DefaultMaxManifestBytes;
+
     public string Id => "dbt";
 
     public IReadOnlyList<string> ConfigurationSections => ["Gateway:Dbt"];
@@ -25,13 +27,15 @@ public sealed class DbtModule : IAutherisModule
         ArgumentNullException.ThrowIfNull(moduleConfiguration);
         ArgumentNullException.ThrowIfNull(host);
 
-        services.AddDbtIntegration();
+        var options = DbtModuleOptions.BindAndValidate(moduleConfiguration);
+        _maxManifestBytes = options.MaxManifestBytes;
+        services.AddDbtIntegration(moduleConfiguration);
     }
 
     public void MapEndpoints(IModuleEndpointRegistrar endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        DbtEndpoints.MapEndpoints(endpoints);
+        DbtEndpoints.MapEndpoints(endpoints, _maxManifestBytes);
     }
 }

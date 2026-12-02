@@ -68,7 +68,7 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
 
                 if (metadata.ColumnMaskingRules.Count > 0) return true;
 
-                if (metadata.ColumnClassifications.Values.SelectMany(static x => x).Any(static cc => IsSensitiveClassificationCode(cc.Code)))
+                if (metadata.ColumnClassifications.Values.SelectMany(static x => x).Any(static cc => IsMaskingOrStrictClassificationCode(cc.Code)))
                 {
                     return true;
                 }
@@ -80,7 +80,7 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
                     if (columnIds.Count > 0)
                     {
                         var rows = await classRepo.GetColumnClassificationsBatchAsync(columnIds, metadata.OwnerTenantId, ct).ConfigureAwait(false);
-                        if (rows.Values.Any(static list => list.Any(static r => IsSensitiveClassificationCode(r.Code))))
+                        if (rows.Values.Any(static list => list.Any(static r => IsMaskingOrStrictClassificationCode(r.Code))))
                             return true;
                     }
                 }
@@ -101,7 +101,7 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
         }
     }
 
-    private static bool IsSensitiveClassificationCode(string? code)
+    private static bool IsMaskingOrStrictClassificationCode(string? code)
     {
         if (string.IsNullOrWhiteSpace(code)) return false;
         return !string.Equals(code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase) &&

@@ -22,13 +22,18 @@ public sealed partial class GovernedSqlRewriter
         IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions,
         DatabaseDialect targetDatabaseDialect,
         TenantId tenantId,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? plannedMinGroupSize = null)
     {
         int minGroupSize = 0;
         var metricViews = decidedTableMetadata.Values.Where(static t => t.Table.ObjectKind == DiscoveryObjectKind.MetricView).ToList();
         if (metricViews.Count == 1)
         {
             minGroupSize = await ResolveMetricViewMinGroupSizeAsync(metricViews[0], tenantId, ct).ConfigureAwait(false);
+            if (plannedMinGroupSize is > 0)
+            {
+                minGroupSize = Math.Max(minGroupSize, plannedMinGroupSize.Value);
+            }
         }
 
         var guard = MetricViewStatementGuard.Enforce(

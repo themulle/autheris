@@ -27,6 +27,14 @@ public enum SemanticEvaluationKind
     Derived
 }
 
+public sealed record SemanticMetricInputBinding(
+    string SlotKey,
+    string? OffsetWindow = null,
+    string? OffsetToGrain = null)
+{
+    public bool HasOffset => !string.IsNullOrWhiteSpace(OffsetWindow) || !string.IsNullOrWhiteSpace(OffsetToGrain);
+}
+
 public sealed record SemanticMetricEvaluationStep(
     string TargetKey,
     SemanticEvaluationKind Kind,
@@ -34,14 +42,27 @@ public sealed record SemanticMetricEvaluationStep(
     string? SourceSlotKey = null,
     string? NumeratorSlotKey = null,
     string? DenominatorSlotKey = null,
-    IReadOnlyDictionary<string, string>? AliasToSlotKey = null);
+    IReadOnlyDictionary<string, string>? AliasToSlotKey = null,
+    IReadOnlyDictionary<string, SemanticMetricInputBinding>? InputBindings = null,
+    SemanticMetricInputBinding? NumeratorBinding = null,
+    SemanticMetricInputBinding? DenominatorBinding = null);
 
 public sealed record SemanticMetricEvaluationPlan(
     IReadOnlyList<SemanticFilterExecutionGroup> FilterGroups,
     IReadOnlyList<SemanticMetricEvaluationStep> Evaluations,
     IReadOnlyDictionary<string, DbtMetric> AllDependencyMetrics,
     IReadOnlyDictionary<string, ResolvedSemanticMeasure> AllRequiredMeasures,
-    IReadOnlyList<(DbtSemanticModel AnchorModel, string RawFilter)> FilterValidations);
+    IReadOnlyList<(DbtSemanticModel AnchorModel, string RawFilter)> FilterValidations)
+{
+    public bool HasCumulativeMetrics =>
+        Evaluations.Any(static e => e.Kind == SemanticEvaluationKind.Cumulative);
+
+    public bool HasOffsetInputs =>
+        Evaluations.Any(static e =>
+            (e.NumeratorBinding?.HasOffset == true) ||
+            (e.DenominatorBinding?.HasOffset == true) ||
+            (e.InputBindings is { Count: > 0 } && e.InputBindings.Values.Any(static b => b.HasOffset)));
+}
 
 /// <summary>
 /// Compiles a set of requested dbt metrics into filter-scoped atomic execution units and topologically ordered
@@ -232,7 +253,9 @@ public static class SemanticMetricUnitPlanner
                     Kind: SemanticEvaluationKind.Ratio,
                     Metric: metric,
                     NumeratorSlotKey: numSlot,
-                    DenominatorSlotKey: denSlot));
+                    DenominatorSlotKey: denSlot,
+                    NumeratorBinding: new SemanticMetricInputBinding(numSlot, metric.Numerator.OffsetWindow, metric.Numerator.OffsetToGrain),
+                    DenominatorBinding: new SemanticMetricInputBinding(denSlot, metric.Denominator.OffsetWindow, metric.Denominator.OffsetToGrain)));
                 return targetKey;
             }
 
@@ -261,23 +284,21 @@ public static class SemanticMetricUnitPlanner
         private string ResolveDerivedMetric(DbtMetric metric, IReadOnlyList<string> parentFilters, string targetKey)
         {
             var aliasMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var bindings = new Dictionary<string, SemanticMetricInputBinding>(StringComparer.OrdinalIgnoreCase);
 
             if (metric.InputMetrics is { Count: > 0 })
             {
                 foreach (var input in metric.InputMetrics)
                 {
-                    if (!string.IsNullOrWhiteSpace(input.OffsetWindow) || !string.IsNullOrWhiteSpace(input.OffsetToGrain))
-                    {
-                        throw new NotSupportedException(
-                            $"Derived metric '{metric.Name}' uses offset_window/offset_to_grain on input '{input.Name}', which is not supported.");
-                    }
-
                     var childSlot = ResolveMetricInput(metric, input, parentFilters);
+                    var binding = new SemanticMetricInputBinding(childSlot, input.OffsetWindow, input.OffsetToGrain);
                     aliasMap[input.EffectiveAlias] = childSlot;
+                    bindings[input.EffectiveAlias] = binding;
                     if (!string.Equals(input.EffectiveAlias, input.Name, StringComparison.OrdinalIgnoreCase) &&
                         !aliasMap.ContainsKey(input.Name))
                     {
                         aliasMap[input.Name] = childSlot;
+                        bindings[input.Name] = binding;
                     }
                 }
             }
@@ -296,6 +317,7 @@ public static class SemanticMetricUnitPlanner
 
                     var slot = ResolveReferenceName(metric, ident, parentFilters, preferMetric: true);
                     aliasMap[ident] = slot;
+                    bindings[ident] = new SemanticMetricInputBinding(slot);
                 }
             }
             else if (metric.Measures.Count >= 2)
@@ -304,6 +326,8 @@ public static class SemanticMetricUnitPlanner
                 var secondSlot = ResolveReferenceName(metric, metric.Measures[1], parentFilters, preferMetric: false);
                 aliasMap[metric.Measures[0]] = firstSlot;
                 aliasMap[metric.Measures[1]] = secondSlot;
+                bindings[metric.Measures[0]] = new SemanticMetricInputBinding(firstSlot);
+                bindings[metric.Measures[1]] = new SemanticMetricInputBinding(secondSlot);
             }
 
             if (aliasMap.Count == 0 && _atomicUnits.Count == 0)
@@ -315,18 +339,13 @@ public static class SemanticMetricUnitPlanner
                 TargetKey: targetKey,
                 Kind: SemanticEvaluationKind.Derived,
                 Metric: metric,
-                AliasToSlotKey: aliasMap));
+                AliasToSlotKey: aliasMap,
+                InputBindings: bindings));
             return targetKey;
         }
 
         private string ResolveMetricInput(DbtMetric parentMetric, DbtMetricInput input, IReadOnlyList<string> parentFilters)
         {
-            if (!string.IsNullOrWhiteSpace(input.OffsetWindow) || !string.IsNullOrWhiteSpace(input.OffsetToGrain))
-            {
-                throw new NotSupportedException(
-                    $"Metric '{parentMetric.Name}' uses offset_window/offset_to_grain on input '{input.Name}', which is not supported.");
-            }
-
             var inputFilters = CombineFilters(parentFilters, input.Filter);
             return ResolveReferenceName(parentMetric, input.Name, inputFilters, preferMetric: true);
         }

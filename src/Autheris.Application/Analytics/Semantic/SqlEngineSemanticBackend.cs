@@ -8,10 +8,12 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -19,7 +21,7 @@ using Microsoft.Extensions.Options;
 /// Supports single-model aggregations, cross-model star-schema entity joins, and multi-fact grain-aligned merges
 /// (including heterogeneous backends where one model lives on SQL and another on a Databricks metric view).
 /// </summary>
-public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
+public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 {
     private const string InternalGroupCountAlias = "__autheris_group_count";
 
@@ -27,17 +29,23 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
     private readonly IGovernedSqlExecutionService? _sqlService;
     private readonly DatabricksMetricViewSemanticBackend? _databricksBackend;
     private readonly AnalyticsOptions _analyticsOptions;
+    private readonly IProtectionSnapshotProvider? _protectionProvider;
+    private readonly ILogger<SqlEngineSemanticBackend>? _logger;
 
     public SqlEngineSemanticBackend(
         IGovernedAggregationService aggregationService,
         IGovernedSqlExecutionService? sqlService = null,
         DatabricksMetricViewSemanticBackend? databricksBackend = null,
-        IOptions<AnalyticsOptions>? analyticsOptions = null)
+        IOptions<AnalyticsOptions>? analyticsOptions = null,
+        IProtectionSnapshotProvider? protectionProvider = null,
+        ILogger<SqlEngineSemanticBackend>? logger = null)
     {
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));
         _sqlService = sqlService;
         _databricksBackend = databricksBackend;
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
+        _protectionProvider = protectionProvider;
+        _logger = logger;
     }
 
     public string BackendName => SemanticBackendKind.SqlEngine;
@@ -61,10 +69,15 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(plan);
 
-        // Single-model SQL path: delegate directly to IGovernedAggregationService unless a dimension requires a SQL expression.
+        var resolvedMinGroup = await SemanticGroupSizePolicy
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ConfigureAwait(false);
+        plan = plan with { ResolvedMinGroupSize = resolvedMinGroup };
+
+        // Single-model SQL path: delegate directly to IGovernedAggregationService unless a dimension requires a SQL expression (including time bucketing).
         if (plan.Joins.Count == 0 && plan.InvolvedModels.Count <= 1)
         {
-            if (_sqlService is not null && HasNonPlainDimensionExpression(plan.AnchorModel, plan.GroupByDimensions))
+            if (_sqlService is not null && RequiresSqlExpressionPath(plan.AnchorModel, plan.GroupByDimensions, plan.TimeGranularity))
             {
                 return await ExecuteStarSchemaJoinAsync(principal, tenantId, plan, ct).ConfigureAwait(false);
             }
@@ -118,9 +131,10 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             }
         }
 
-        // Map logical dimension names to physical column expressions (when expr differs from name).
+        // Map logical dimension names to physical column expressions (when expr differs from name) and time buckets.
         var logicalToPhysical = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var physicalToLogical = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var timeBuckets = new List<TimeBucketSpecification>();
         List<string>? physicalGroupBy = null;
         bool anyDimRenamed = false;
 
@@ -129,11 +143,28 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             physicalGroupBy = new List<string>(plan.GroupByDimensions.Count);
             foreach (var dim in plan.GroupByDimensions)
             {
-                var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-                var phys = ResolveDimensionColumnExpr(plan.AnchorModel, leaf);
+                string phys;
+                if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, [plan.AnchorModel], out var timeRef) && timeRef is not null)
+                {
+                    var timeDim = timeRef.IsMetricTime
+                        ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(plan.AnchorModel)
+                        : plan.AnchorModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+                    phys = timeDim?.ColumnExpr ?? ResolveDimensionColumnExpr(plan.AnchorModel, timeRef.BaseDimensionName);
+                    var effectiveGrain = timeRef.Grain ?? timeDim?.TimeGranularity ?? plan.TimeGranularity;
+                    if (!string.IsNullOrWhiteSpace(effectiveGrain) && SemanticTimeGrainHelper.IsStandardGranularity(effectiveGrain))
+                    {
+                        timeBuckets.Add(new TimeBucketSpecification(phys, SemanticTimeGrainHelper.ToTimeBucketInterval(effectiveGrain)));
+                    }
+                }
+                else
+                {
+                    var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
+                    phys = ResolveDimensionColumnExpr(plan.AnchorModel, leaf);
+                    logicalToPhysical[leaf] = phys;
+                }
+
                 physicalGroupBy.Add(phys);
                 logicalToPhysical[dim] = phys;
-                logicalToPhysical[leaf] = phys;
                 physicalToLogical[phys] = dim;
                 if (!string.Equals(phys, dim, StringComparison.OrdinalIgnoreCase))
                 {
@@ -151,12 +182,16 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             Aggregates: aggregateSelections,
             Where: effectiveWhere,
             OrderBy: effectiveOrderBy,
-            Limit: plan.Limit,
+            Limit: HasCumulativeOrOffsetMetrics(plan) ? null : plan.Limit,
             MinGroupSizeOverride: plan.MinGroupSizeOverride,
             SmallGroupStrategyOverride: plan.SmallGroupStrategyOverride,
             Transport: "SemanticMetrics",
             BypassTableConsent: plan.HasMetricScopedConsent,
-            PreEvaluatedDecision: decision);
+            PreEvaluatedDecision: decision,
+            TimeBuckets: timeBuckets.Count > 0 ? timeBuckets : null)
+        {
+            SemanticResolvedMinGroupSize = plan.ResolvedMinGroupSize
+        };
 
         var aggResult = await _aggregationService.ExecuteAggregationAsync(principal, aggQuery, ct).ConfigureAwait(false);
         if (!anyDimRenamed)
@@ -193,6 +228,8 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             throw new InvalidOperationException("Governed SQL execution service is required to execute cross-model semantic entity joins.");
         }
 
+        SemanticGroupSizePolicy.ValidatePlanColumns(plan, ResolveMeasureColumn, ParseAggregateFunction);
+
         var sql = BuildJoinedAggregationSql(plan);
         var mergedParams = MergeParameters(plan.Parameters, plan.Where?.Parameters);
         var anchorTable = plan.ResolvedTables[plan.AnchorModel.Name];
@@ -202,11 +239,17 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             Parameters: mergedParams.Count > 0 ? mergedParams : null,
             DataSourceName: anchorTable.Identifier.Domain,
             Transport: SqlTransports.WebSql,
-            PlannedTableRead: true);
+            PlannedTableRead: true)
+        {
+            PlannedTableDecisions = SemanticGroupSizePolicy.BuildPlannedTableDecisions(plan)
+        };
 
         var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, tenantId, ct).ConfigureAwait(false);
 
-        int effectiveMinGroupSize = ResolveEffectiveMinGroupSize(plan);
+        var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ConfigureAwait(false);
+        int effectiveMinGroupSize = effectiveMinGroup.Value;
         var keptGroups = new List<AggregationGroupRow>(sqlResult.Rows.Count);
         int suppressedGroups = 0;
         long suppressedRows = 0;
@@ -246,15 +289,16 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             keptGroups.Add(new AggregationGroupRow(key, groupCount, aggs));
         }
 
+        bool exposedSuppressedCounts = _analyticsOptions.Privacy.ExposeSuppressedGroupsCount;
         var metadata = new AggregationMetadata(
             MinimumGroupSize: effectiveMinGroupSize,
-            Strategy: plan.SmallGroupStrategyOverride ?? SmallGroupStrategy.Suppress,
+            Strategy: SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan),
             Suppressed: suppressedGroups > 0,
-            SuppressedGroupsCount: suppressedGroups,
-            SuppressedRowsCount: suppressedRows,
+            SuppressedGroupsCount: exposedSuppressedCounts ? suppressedGroups : 0,
+            SuppressedRowsCount: exposedSuppressedCounts ? suppressedRows : 0,
             MergedIntoOther: false,
             Truncated: false,
-            MinimumGroupSizeSource: plan.MinGroupSizeOverride.HasValue ? MinGroupSizeSource.Request : MinGroupSizeSource.Default);
+            MinimumGroupSizeSource: effectiveMinGroup.Source);
 
         return new SemanticBackendResult(keptGroups, Totals: null, metadata, BackendName, EnforcementMode);
     }
@@ -267,7 +311,6 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         CancellationToken ct)
     {
         var mergedByKey = new Dictionary<string, (Dictionary<string, object?> Key, Dictionary<string, object?> Aggregates, long RowCount)>(StringComparer.Ordinal);
-        int maxMinGroupSize = 0;
         bool anySuppressed = false;
         int totalSuppressedGroups = 0;
         long totalSuppressedRows = 0;
@@ -285,6 +328,16 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
 
             foreach (var dim in plan.GroupByDimensions)
             {
+                if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, plan.InvolvedModels, out var timeRef) && timeRef is not null)
+                {
+                    if (timeRef.IsMetricTime || HasDimensionOrEntity(factModel, timeRef.BaseDimensionName))
+                    {
+                        subDimToModel[dim] = factModel.Name;
+                        subDimToModel.TryAdd(timeRef.BaseDimensionName, factModel.Name);
+                        continue;
+                    }
+                }
+
                 var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
                 if (HasDimensionOrEntity(factModel, leaf))
                 {
@@ -293,11 +346,12 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
                 }
 
                 // Prefer a dimension model joined directly from this fact model (e.g. orders -> customers for 'region').
+                var lookupLeaf = timeRef is { IsMetricTime: false } ? timeRef.BaseDimensionName : leaf;
                 var directJoin = plan.Joins.FirstOrDefault(j =>
                     (string.Equals(j.LeftModel, factModel.Name, StringComparison.OrdinalIgnoreCase) &&
-                     plan.InvolvedModels.Any(m => string.Equals(m.Name, j.RightModel, StringComparison.OrdinalIgnoreCase) && HasDimensionOrEntity(m, leaf))) ||
+                     plan.InvolvedModels.Any(m => string.Equals(m.Name, j.RightModel, StringComparison.OrdinalIgnoreCase) && HasDimensionOrEntity(m, lookupLeaf))) ||
                     (string.Equals(j.RightModel, factModel.Name, StringComparison.OrdinalIgnoreCase) &&
-                     plan.InvolvedModels.Any(m => string.Equals(m.Name, j.LeftModel, StringComparison.OrdinalIgnoreCase) && HasDimensionOrEntity(m, leaf))));
+                     plan.InvolvedModels.Any(m => string.Equals(m.Name, j.LeftModel, StringComparison.OrdinalIgnoreCase) && HasDimensionOrEntity(m, lookupLeaf))));
 
                 if (directJoin is not null)
                 {
@@ -308,17 +362,19 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
                         ? directJoin
                         : new SemanticModelJoin(factModel.Name, otherModel, directJoin.EntityName, directJoin.RightColumn, directJoin.LeftColumn, "LEFT");
                     neededDimModels.Add(otherModel);
-                    subDimToModel[leaf] = otherModel;
+                    subDimToModel[dim] = otherModel;
+                    subDimToModel[lookupLeaf] = otherModel;
                     if (!subJoins.Any(j => string.Equals(j.LeftModel, orientedJoin.LeftModel, StringComparison.OrdinalIgnoreCase) &&
                                            string.Equals(j.RightModel, orientedJoin.RightModel, StringComparison.OrdinalIgnoreCase)))
                     {
                         subJoins.Add(orientedJoin);
                     }
                 }
-                else if (plan.DimensionToModel.TryGetValue(leaf, out var dimModel))
+                else if (plan.DimensionToModel.TryGetValue(dim, out var dimModel) || plan.DimensionToModel.TryGetValue(lookupLeaf, out dimModel))
                 {
                     neededDimModels.Add(dimModel);
-                    subDimToModel[leaf] = dimModel;
+                    subDimToModel[dim] = dimModel;
+                    subDimToModel[lookupLeaf] = dimModel;
                 }
             }
 
@@ -354,19 +410,18 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
                 : null;
             SemanticBackendResult subResult = delegateBackend is not null
                 ? await delegateBackend.ExecuteAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false)
-                : subPlan.Joins.Count == 0
+                : subPlan.Joins.Count == 0 && !(_sqlService is not null && RequiresSqlExpressionPath(factModel, subPlan.GroupByDimensions, subPlan.TimeGranularity))
                     ? await ExecuteSingleModelAggregationAsync(principal, subPlan, ct).ConfigureAwait(false)
                     : await ExecuteStarSchemaJoinAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false);
 
             usedBackends.Add(subResult.BackendName);
-            maxMinGroupSize = Math.Max(maxMinGroupSize, subResult.Metadata.MinimumGroupSize);
             anySuppressed |= subResult.Metadata.Suppressed;
             totalSuppressedGroups += subResult.Metadata.SuppressedGroupsCount;
             totalSuppressedRows += subResult.Metadata.SuppressedRowsCount;
 
             foreach (var row in subResult.Groups)
             {
-                var groupKeyStr = BuildGroupKeyString(row.GroupKey, plan.GroupByDimensions);
+                var groupKeyStr = BuildCanonicalGroupKeyString(row.GroupKey, plan.GroupByDimensions, plan.InvolvedModels, plan.TimeGranularity);
                 if (!mergedByKey.TryGetValue(groupKeyStr, out var existing))
                 {
                     var keyCopy = new Dictionary<string, object?>(row.GroupKey, StringComparer.OrdinalIgnoreCase);
@@ -389,15 +444,18 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             .Select(entry => new AggregationGroupRow(entry.Key, entry.RowCount, entry.Aggregates))
             .ToList();
 
+        var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ConfigureAwait(false);
         var metadata = new AggregationMetadata(
-            MinimumGroupSize: maxMinGroupSize,
-            Strategy: plan.SmallGroupStrategyOverride ?? SmallGroupStrategy.Suppress,
+            MinimumGroupSize: effectiveMinGroup.Value,
+            Strategy: SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan),
             Suppressed: anySuppressed,
             SuppressedGroupsCount: totalSuppressedGroups,
             SuppressedRowsCount: totalSuppressedRows,
             MergedIntoOther: false,
             Truncated: false,
-            MinimumGroupSizeSource: MinGroupSizeSource.Catalog);
+            MinimumGroupSizeSource: effectiveMinGroup.Source);
 
         var reportedBackend = usedBackends.Count == 1 ? usedBackends.First() : SemanticBackendKind.SqlEngine;
         var reportedEnforcement = usedBackends.Contains(SemanticBackendKind.DatabricksMetricView)
@@ -426,18 +484,9 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
 
         foreach (var dim in plan.GroupByDimensions)
         {
-            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-            var ownerModelName = plan.DimensionToModel.TryGetValue(dim, out var qm) && modelAliases.ContainsKey(qm)
-                ? qm
-                : plan.DimensionToModel.TryGetValue(leaf, out var om) && modelAliases.ContainsKey(om)
-                    ? om
-                    : plan.AnchorModel.Name;
-            var alias = modelAliases[ownerModelName];
-            var ownerModel = modelsByName.TryGetValue(ownerModelName, out var mdl) ? mdl : plan.AnchorModel;
-            var physExpr = ResolveDimensionColumnExpr(ownerModel, leaf);
-            var colExpr = SemanticSqlColumnQualifier.FormatColumnExpression(alias, physExpr);
-            selectParts.Add($"{colExpr} AS {QuoteIdentifier(dim)}");
-            groupByParts.Add(colExpr);
+            var (selectExpr, groupExpr) = BuildSelectAndGroupExpressionForDim(dim, plan, modelAliases, modelsByName);
+            selectParts.Add($"{selectExpr} AS {QuoteIdentifier(dim)}");
+            groupByParts.Add(groupExpr);
         }
 
         foreach (var (measureName, rm) in plan.RequiredMeasures)
@@ -487,7 +536,19 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             sb.Append(string.Join(", ", groupByParts));
         }
 
-        if (plan.Limit is > 0)
+        bool canPushOrderAndLimit = !HasCumulativeOrOffsetMetrics(plan) &&
+            (plan.OrderBy is not { Count: > 0 } ||
+             plan.OrderBy.All(o =>
+                 plan.GroupByDimensions.Contains(o.Column, StringComparer.OrdinalIgnoreCase) ||
+                 plan.RequiredMeasures.ContainsKey(o.Column)));
+
+        if (canPushOrderAndLimit && plan.OrderBy is { Count: > 0 })
+        {
+            sb.Append(" ORDER BY ");
+            sb.Append(string.Join(", ", plan.OrderBy.Select(o => $"{QuoteIdentifier(o.Column)}{(o.Descending ? " DESC" : " ASC")}")));
+        }
+
+        if (canPushOrderAndLimit && plan.Limit is > 0)
         {
             sb.Append(" LIMIT ");
             sb.Append(plan.Limit.Value);
@@ -504,7 +565,7 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         var modelsByName = plan.InvolvedModels.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
         var mappings = new Dictionary<string, SemanticSqlColumnQualifier.ColumnTarget>(StringComparer.OrdinalIgnoreCase);
 
-        // 1. Explicit dimension-to-model assignments (including entity__dim qualified entries).
+        // 1. Explicit dimension-to-model assignments (including entity__dim and time__grain qualified entries).
         foreach (var (dimKey, ownerModelName) in plan.DimensionToModel)
         {
             if (!modelAliases.TryGetValue(ownerModelName, out var alias))
@@ -513,6 +574,19 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             }
 
             var ownerModel = modelsByName.TryGetValue(ownerModelName, out var mdl) ? mdl : plan.AnchorModel;
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(dimKey, plan.InvolvedModels, out var timeRef) && timeRef is not null)
+            {
+                var timeDim = timeRef.IsMetricTime
+                    ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(ownerModel)
+                    : ownerModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+                var tPhys = timeDim?.ColumnExpr ?? ResolveDimensionColumnExpr(ownerModel, timeRef.BaseDimensionName);
+                var expr = !string.IsNullOrWhiteSpace(timeRef.Grain) && SemanticTimeGrainHelper.IsStandardGranularity(timeRef.Grain)
+                    ? $"DATE_TRUNC('{SemanticTimeGrainHelper.NormalizeGranularity(timeRef.Grain)}', {tPhys})"
+                    : tPhys;
+                mappings[dimKey] = new SemanticSqlColumnQualifier.ColumnTarget(alias, expr);
+                continue;
+            }
+
             var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dimKey);
             var physExpr = ResolveDimensionColumnExpr(ownerModel, leaf);
             mappings[dimKey] = new SemanticSqlColumnQualifier.ColumnTarget(alias, physExpr);
@@ -521,6 +595,8 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
                 mappings.TryAdd(physExpr, new SemanticSqlColumnQualifier.ColumnTarget(alias, physExpr));
             }
         }
+
+        AddTimeDimensionWhereMappings(plan, modelAliases, modelsByName, mappings);
 
         // 2. All declared dimensions and entities on every involved model (anchor first so anchor wins ties).
         foreach (var model in plan.InvolvedModels)
@@ -595,21 +671,6 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         return dimName;
     }
 
-    private static bool HasNonPlainDimensionExpression(DbtSemanticModel model, IReadOnlyList<string> groupByDimensions)
-    {
-        foreach (var dim in groupByDimensions)
-        {
-            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-            var expr = ResolveDimensionColumnExpr(model, leaf);
-            if (!SemanticSqlColumnQualifier.IsPlainIdentifier(expr))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static TableFilterClause? RewriteSingleModelWhere(TableFilterClause? where, DbtSemanticModel model)
     {
         if (where is null || string.IsNullOrWhiteSpace(where.SqlPredicate))
@@ -618,6 +679,7 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         }
 
         var renames = BuildSingleModelColumnRenames(model);
+        AddTimeRenamesForSingleModel(model, where, orderBy: null, renames);
         if (renames.Count == 0)
         {
             return where;
@@ -651,6 +713,7 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         }
 
         var renames = BuildSingleModelColumnRenames(model);
+        AddTimeRenamesForSingleModel(model, where: null, orderBy, renames);
         if (renames.Count == 0)
         {
             return orderBy;
@@ -703,39 +766,9 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         };
     }
 
-    private int ResolveEffectiveMinGroupSize(SemanticQueryPlan plan)
-    {
-        int floor = _analyticsOptions.Privacy.DefaultMinGroupSize;
-        if (plan.MinGroupSizeOverride is { } ov && ov > floor)
-        {
-            floor = ov;
-        }
-
-        foreach (var table in plan.ResolvedTables.Values)
-        {
-            if (table.Table.MinGroupSize is { } tMin && tMin > floor)
-            {
-                floor = tMin;
-            }
-        }
-
-        return floor;
-    }
-
     private static bool HasDimensionOrEntity(DbtSemanticModel model, string name) =>
         model.Dimensions.Any(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) ||
         model.Entities.Any(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
-
-    private static string BuildGroupKeyString(IReadOnlyDictionary<string, object?> key, IReadOnlyList<string> dims)
-    {
-        if (dims.Count == 0)
-        {
-            return "__all__";
-        }
-
-        return string.Join("\u001f", dims.Select(d =>
-            key.TryGetValue(d, out var v) && v is not null ? Convert.ToString(v, CultureInfo.InvariantCulture) : "\0"));
-    }
 
     private static Dictionary<string, object?> MergeParameters(
         IReadOnlyDictionary<string, object?>? primary,

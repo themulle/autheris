@@ -61,7 +61,9 @@ public sealed record DbtMetric(
     DbtMetricAggregationParams? AggregationParams = null,
     DbtMetricInput? Numerator = null,
     DbtMetricInput? Denominator = null,
-    IReadOnlyList<DbtMetricInput>? InputMetrics = null
+    IReadOnlyList<DbtMetricInput>? InputMetrics = null,
+    string? CumulativeWindow = null,
+    string? CumulativeGrainToDate = null
 );
 
 /// <summary>
@@ -73,7 +75,8 @@ public sealed record DbtMeasure(
     string? Expr,
     string? Description,
     string? Unit = null,
-    int? MinGroupSize = null
+    int? MinGroupSize = null,
+    string? AggTimeDimension = null
 );
 
 /// <summary>
@@ -107,6 +110,15 @@ public sealed record DbtEntity(
 }
 
 /// <summary>
+/// Time spine table configuration from dbt Semantic Layer (<c>time_spines</c> or <c>time_spine_table_configurations</c>).
+/// </summary>
+public sealed record DbtTimeSpine(
+    string NodeRelation,
+    string ColumnName,
+    string TimeGranularity
+);
+
+/// <summary>
 /// Semantic model grouping dimensions, measures, and entities for a table.
 /// </summary>
 public sealed record DbtSemanticModel(
@@ -115,7 +127,8 @@ public sealed record DbtSemanticModel(
     string NodeRelation,
     IReadOnlyList<DbtEntity> Entities,
     IReadOnlyList<DbtMeasure> Measures,
-    IReadOnlyList<DbtDimension> Dimensions
+    IReadOnlyList<DbtDimension> Dimensions,
+    string? DefaultAggTimeDimension = null
 );
 
 /// <summary>
@@ -124,6 +137,7 @@ public sealed record DbtSemanticModel(
 public sealed record DbtSemanticManifest(
     IReadOnlyList<DbtSemanticModel> SemanticModels,
     IReadOnlyList<DbtMetric> Metrics,
-    string Version = "1.0"
+    string Version = "1.0",
+    IReadOnlyList<DbtTimeSpine>? TimeSpines = null
 );
 

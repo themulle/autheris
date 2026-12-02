@@ -46,6 +46,7 @@ public static class ProductSyncReasons
     public const string ProcedureTableNotRegistered = "PROCEDURE_TABLE_NOT_REGISTERED";
     public const string CommitInvalid = "COMMIT_INVALID";
     public const string ColumnUnknown = "COLUMN_UNKNOWN";
+    public const string DomainUnknown = "DOMAIN_UNKNOWN";
     public const string TooManyRetirements = "TOO_MANY_RETIREMENTS";
     public const string NotAllowed = "NOT_ALLOWED";
 
@@ -83,4 +84,6 @@ internal sealed record ProductSyncEntry(
     IReadOnlyList<ProductSyncClassification> Classifications,
     ProcedureDefinition? Procedure = null,
     string? RawYaml = null,
-    string? RawYamlHash = null);
+    string? RawYamlHash = null,
+    CatalogVisibilityMode? Visibility = null,
+    string? Domain = null);

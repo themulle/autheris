@@ -19,11 +19,11 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.Modules.Dbt;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Catalog;
 using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -135,25 +135,15 @@ public sealed class Issue1383FourHouseClassesTests
         };
         await metaRepo.UpsertTableMetadataAsync(storedTable);
 
-        var domainRepo = Substitute.For<IGovernanceDomainRepository>();
-        ObjectProtection? currentTableProt = null;
-        var currentColProt = new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
-
-        domainRepo.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
-            .Returns(_ => (currentTableProt, (IReadOnlyDictionary<string, ObjectProtection>)new Dictionary<string, ObjectProtection>(currentColProt, StringComparer.OrdinalIgnoreCase)));
-        domainRepo.When(r => r.SetTableProtectionAsync(TenantA, tableId, Arg.Any<ObjectProtection>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()))
-            .Do(ci => currentTableProt = ci.Arg<ObjectProtection>());
-        domainRepo.When(r => r.SetProtectionAsync(TenantA, tableId, Arg.Any<string>(), Arg.Any<ObjectProtection>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()))
-            .Do(ci => currentColProt[ci.ArgAt<string>(2)] = ci.ArgAt<ObjectProtection>(3));
-
-        var cacheInvalidator = Substitute.For<IGovernanceCacheInvalidator>();
+        var domainRepo = new InMemoryProtectionDomainRepository();
+        var cacheInvalidator = new RecordingCacheInvalidator();
         var classRepo = new TestInMemoryClassificationStore(TenantA.Value);
         var options = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
 
         var svc = new DbtMetadataIngestionService(
-            Substitute.For<IDbtProposalRepository>(),
+            new InMemoryDbtProposalRepository(),
             metaRepo,
-            Substitute.For<ILineageGraphStore>(),
+            new InMemoryLineageGraphStore(),
             epochRepository: null,
             options,
             sqlEndpointLoader: null,
@@ -196,10 +186,10 @@ public sealed class Issue1383FourHouseClassesTests
             r1.Warnings.ShouldBeEmpty();
         }
 
-        currentTableProt?.Class.ShouldBe(ProtectionClass.Confidential);
-        currentColProt["salary"].Class.ShouldBe(ProtectionClass.Secret);
-        currentColProt["department"].Class.ShouldBe(ProtectionClass.Confidential);
-        cacheInvalidator.Received().InvalidateTenant(TenantA.Value);
+        domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
+        domainRepo.ColumnProtections["salary"].Class.ShouldBe(ProtectionClass.Secret);
+        domainRepo.ColumnProtections["department"].Class.ShouldBe(ProtectionClass.Confidential);
+        cacheInvalidator.InvalidatedTenants.ShouldContain(TenantA.Value);
 
         // Axis 2: salary gets FINANCIAL only (never CREDENTIALS), department gets nothing (no masking)
         classRepo.ColumnClassifications.Where(c => c.TableColumnId == salaryColId.ToString())
@@ -233,9 +223,9 @@ public sealed class Issue1383FourHouseClassesTests
             r2.Warnings.ShouldContain(w => w.Contains("cannot downgrade protection class from SECRET to CONFIDENTIAL", StringComparison.Ordinal));
         }
 
-        currentTableProt?.Class.ShouldBe(ProtectionClass.Internal);
-        currentColProt["salary"].Class.ShouldBe(ProtectionClass.Secret);
-        currentColProt["department"].Class.ShouldBeNull();
+        domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Internal);
+        domainRepo.ColumnProtections["salary"].Class.ShouldBe(ProtectionClass.Secret);
+        domainRepo.ColumnProtections["department"].Class.ShouldBeNull();
     }
 
     [Theory]
@@ -249,23 +239,21 @@ public sealed class Issue1383FourHouseClassesTests
         bool expectedSensitive)
     {
         var tableId = new TableIdentifier("fin", "dw", "metrics");
-        var metaRepo = Substitute.For<ITableMetadataRepository>();
-        metaRepo.GetStructuralTableMetadataAsync(tableId, Arg.Any<CancellationToken>())
-            .Returns(new TableMetadata
-            {
-                Identifier = tableId,
-                OwnerTenantId = TenantA.Value,
-                Table = new Table { Id = Guid.NewGuid(), SourceName = "fin", SchemaName = "dw", TableName = "metrics" },
-                Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "amount", DataType = "decimal" }]
-            });
+        var metaRepo = new CountingBatchTableMetadataRepository();
+        metaRepo.Seed(new TableMetadata
+        {
+            Identifier = tableId,
+            OwnerTenantId = TenantA.Value,
+            Table = new Table { Id = Guid.NewGuid(), SourceName = "fin", SchemaName = "dw", TableName = "metrics" },
+            Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "amount", DataType = "decimal" }]
+        });
 
-        var protectionProvider = Substitute.For<IProtectionSnapshotProvider>();
         var effective = EffectiveProtectionResolver.Resolve(
             container: new ContainerDefaults(new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), null, tableClass, CatalogVisibilityMode.Open, IsValid: true),
             table: new ObjectProtection(tableClass, null),
             columnOverrides: null,
             columnNames: ["amount"]);
-        protectionProvider.GetAsync(TenantA, tableId, Arg.Any<CancellationToken>()).Returns(effective);
+        var protectionProvider = new FixedProtectionProvider(effective);
 
         var lookup = new TableMetadataSensitivityLookup(metaRepo, protectionProvider: protectionProvider);
         var isSensitive = await lookup.HasSensitiveDataAsync(tableId, CancellationToken.None);
@@ -278,21 +266,80 @@ public sealed class Issue1383FourHouseClassesTests
     public async Task SEC_1383_04_TableMetadataSensitivityLookup_ignores_non_secret_house_class_codes_but_flags_pii()
     {
         var tableId = new TableIdentifier("fin", "dw", "orders");
-        var metaRepo = Substitute.For<ITableMetadataRepository>();
-        metaRepo.GetStructuralTableMetadataAsync(tableId, Arg.Any<CancellationToken>())
-            .Returns(new TableMetadata
+        var metaRepo = new CountingBatchTableMetadataRepository();
+        metaRepo.Seed(new TableMetadata
+        {
+            Identifier = tableId,
+            OwnerTenantId = TenantA.Value,
+            Table = new Table { Id = Guid.NewGuid(), SourceName = "fin", SchemaName = "dw", TableName = "orders" },
+            Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "order_id", DataType = "varchar" }],
+            ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
             {
-                Identifier = tableId,
-                OwnerTenantId = TenantA.Value,
-                Table = new Table { Id = Guid.NewGuid(), SourceName = "fin", SchemaName = "dw", TableName = "orders" },
-                Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "order_id", DataType = "varchar" }],
-                ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["order_id"] = [new ColumnClassification { Scope = ClassificationScopes.Global, TableColumnId = "1", Code = ClassificationScopes.ConfidentialCode, Source = "TEST" }]
-                }
-            });
+                ["order_id"] = [new ColumnClassification { Scope = ClassificationScopes.Global, TableColumnId = "1", Code = ClassificationScopes.ConfidentialCode, Source = "TEST" }]
+            }
+        });
 
         var lookup = new TableMetadataSensitivityLookup(metaRepo);
         (await lookup.HasSensitiveDataAsync(tableId, CancellationToken.None)).ShouldBeFalse();
+    }
+
+    private sealed class InMemoryProtectionDomainRepository : IGovernanceDomainRepository
+    {
+        public ObjectProtection? TableProtection { get; private set; }
+        public Dictionary<string, ObjectProtection> ColumnProtections { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
+            TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+            Task.FromResult((TableProtection, (IReadOnlyDictionary<string, ObjectProtection>)new Dictionary<string, ObjectProtection>(ColumnProtections, StringComparer.OrdinalIgnoreCase)));
+
+        public Task SetTableProtectionAsync(
+            TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
+        {
+            TableProtection = protection;
+            if (clearColumns is { Count: > 0 })
+            {
+                foreach (var col in clearColumns)
+                {
+                    ColumnProtections.Remove(col);
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task SetProtectionAsync(
+            TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
+        {
+            ColumnProtections[column] = protection;
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator
+    {
+        public List<string> InvalidatedTenants { get; } = [];
+        public void InvalidateTenant(string tenantId) => InvalidatedTenants.Add(tenantId);
+        public void InvalidateAll() { }
+    }
+
+    private sealed class FixedProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider
+    {
+        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+            ValueTask.FromResult(protection);
     }
 }

@@ -277,6 +277,29 @@ public static partial class ProcedureDefinitionParser
 
         RejectReservedNames(parameters, contexts);
 
+        CatalogVisibilityMode? productVisibility = null;
+        if (model.Visibility is not null)
+        {
+            if (!CatalogVisibilityModeExtensions.TryParse(model.Visibility, out var parsedVisibility))
+            {
+                throw new FormatException($"Unknown visibility mode '{model.Visibility}'. Allowed: Open, OnRequest.");
+            }
+
+            productVisibility = parsedVisibility;
+        }
+
+        string? productDomain = null;
+        if (model.Domain is not null)
+        {
+            var trimmedDomain = model.Domain.Trim();
+            if (trimmedDomain.Length == 0 || trimmedDomain.Length > 128 || trimmedDomain.Any(char.IsControl))
+            {
+                throw new FormatException("domain must be 1..128 characters without control characters.");
+            }
+
+            productDomain = trimmedDomain;
+        }
+
         var duplicate = parameters.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (duplicate != null)
         {
@@ -321,6 +344,8 @@ public static partial class ProcedureDefinitionParser
             ErrorCodes = ParseErrorCodes(model.ErrorCodes),
             ProductSchema = string.IsNullOrWhiteSpace(model.Schema) ? null : RequireIdentifier(model.Schema.Trim(), "schema"),
             ProductOwner = string.IsNullOrWhiteSpace(model.OwnerGroupSid ?? model.ProductOwner) ? null : (model.OwnerGroupSid ?? model.ProductOwner)!.Trim(),
+            ProductVisibility = productVisibility,
+            ProductDomain = productDomain,
             ClearedReason = string.IsNullOrWhiteSpace(model.ClearedReason) ? null : Sanitize(model.ClearedReason)
         };
     }
@@ -642,6 +667,12 @@ public sealed class ProcedureYamlModel
 
     /// <summary>The product owner (a SID) that decides the grants on the product.</summary>
     public string? ProductOwner { get; set; }
+
+    /// <summary>Optional catalog visibility mode (Open or OnRequest) when exposed as a data product.</summary>
+    public string? Visibility { get; set; }
+
+    /// <summary>Optional governance domain identifier or name when exposed as a data product.</summary>
+    public string? Domain { get; set; }
 
     /// <summary>Why the <c>cleared_columns</c> may leave in clear (required by the Git synchronisation).</summary>
     public string? ClearedReason { get; set; }

@@ -41,7 +41,10 @@ public sealed record ParsedSemanticWebSql(
     long? OuterOffset,
     IReadOnlyDictionary<string, object?> MergedParameters,
     bool Certified,
-    IReadOnlyList<string> UncertifiedColumns);
+    IReadOnlyList<string> UncertifiedColumns,
+    string? TimeGranularity = null,
+    IReadOnlyList<TableOrderBy>? InnerPushableOrderBy = null,
+    int? InnerPushableLimit = null);
 
 /// <summary>
 /// Detects and parses WebSQL queries targeting the semantic layer using <see cref="SqlAstBuilder"/>.
@@ -52,6 +55,7 @@ public static partial class SemanticWebSqlParser
 {
     public const string UnifiedMetricsTable = "metrics";
     public const string ViewGroupingNotSupportedCode = "SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED";
+    public const string TimeGrainNotAllowedCode = SemanticTimeGrainNotAllowedException.ErrorCodeConst;
 
     [GeneratedRegex(@"\bFROM\s+(?:""?semantic""?\.)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SemanticFromPattern();
@@ -266,6 +270,23 @@ public static partial class SemanticWebSqlParser
         }
 
         var (innerLimit, innerOffset) = ExtractPagination(innerPagination);
+        var reducedHaving = ReduceOptionalFilters(innerSpec.Having, mergedParameters);
+        var timeGranularity = ValidateAndResolveTimeGrain(
+            groupByDims,
+            projections,
+            whereClause,
+            requestedMetrics,
+            catalogMetrics,
+            catalogModels);
+
+        var pushableOrderBy = ExtractPushableOrderBy(innerOrderBy, projections, groupByDims, requestedMetrics);
+        int? pushableLimit = innerLimit is > 0 &&
+                             reducedHaving is null &&
+                             (innerOffset is null or <= 0) &&
+                             !projections.Any(static p => p.IsWindowOrPostProcess) &&
+                             (innerOrderBy is null || pushableOrderBy is not null)
+            ? innerLimit
+            : null;
 
         return new ParsedSemanticWebSql(
             ExplicitModelName: subModelName,
@@ -273,7 +294,7 @@ public static partial class SemanticWebSqlParser
             GroupByDimensions: groupByDims,
             Projections: projections,
             InnerWhere: whereClause,
-            Having: ReduceOptionalFilters(innerSpec.Having, mergedParameters),
+            Having: reducedHaving,
             InnerOrderBy: innerOrderBy,
             InnerLimit: innerLimit,
             InnerOffset: innerOffset,
@@ -285,7 +306,10 @@ public static partial class SemanticWebSqlParser
             OuterOffset: outerOffset,
             MergedParameters: mergedParameters,
             Certified: uncertifiedColumns.Count == 0,
-            UncertifiedColumns: uncertifiedColumns);
+            UncertifiedColumns: uncertifiedColumns,
+            TimeGranularity: timeGranularity,
+            InnerPushableOrderBy: pushableOrderBy,
+            InnerPushableLimit: pushableLimit);
     }
 
     private static bool TryExtractSemanticTable(TableSource? from, out string? explicitModelName)
@@ -706,6 +730,208 @@ public static partial class SemanticWebSqlParser
             return null;
         });
         return names;
+    }
+
+    internal static string RenderExpressionSql(
+        Expression expr,
+        IReadOnlyDictionary<string, object?> parameters,
+        HashSet<string> referencedCols,
+        Dictionary<string, object?> usedParams) =>
+        RenderExpressionAsSql(expr, parameters, referencedCols, usedParams);
+
+    private static string? ValidateAndResolveTimeGrain(
+        IReadOnlyList<string> groupByDims,
+        IReadOnlyList<SemanticProjectionColumn> projections,
+        TableFilterClause? whereClause,
+        IReadOnlyList<string> requestedMetrics,
+        IReadOnlyDictionary<string, DbtMetric> catalogMetrics,
+        IReadOnlyList<DbtSemanticModel> catalogModels)
+    {
+        var allRefs = new List<string>(groupByDims);
+        foreach (var p in projections)
+        {
+            if (p.Expression is ColumnReference cr && !allRefs.Contains(cr.Name.SimpleName, StringComparer.OrdinalIgnoreCase))
+            {
+                allRefs.Add(cr.Name.SimpleName);
+            }
+        }
+
+        if (whereClause?.ReferencedColumns is { Count: > 0 })
+        {
+            foreach (var wc in whereClause.ReferencedColumns)
+            {
+                if (!allRefs.Contains(wc, StringComparer.OrdinalIgnoreCase))
+                {
+                    allRefs.Add(wc);
+                }
+            }
+        }
+
+        string? primaryGrain = null;
+        foreach (var colName in allRefs)
+        {
+            if (!SemanticTimeGrainHelper.TryParseDimensionRef(colName, catalogModels, out var timeRef) ||
+                timeRef is null ||
+                string.IsNullOrWhiteSpace(timeRef.Grain))
+            {
+                continue;
+            }
+
+            if (!SemanticTimeGrainHelper.IsStandardGranularity(timeRef.Grain))
+            {
+                throw new WebSqlPolicyException(
+                    $"Time granularity '{timeRef.Grain}' is not allowed.",
+                    TimeGrainNotAllowedCode);
+            }
+
+            var normalized = SemanticTimeGrainHelper.NormalizeGranularity(timeRef.Grain);
+            if (primaryGrain is null && groupByDims.Contains(colName, StringComparer.OrdinalIgnoreCase))
+            {
+                primaryGrain = normalized;
+            }
+
+            foreach (var metricName in requestedMetrics)
+            {
+                if (!catalogMetrics.TryGetValue(metricName, out var metric))
+                {
+                    continue;
+                }
+
+                ValidateMetricAndDependenciesGrain(normalized, metric, timeRef, catalogMetrics, catalogModels, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            }
+        }
+
+        return primaryGrain;
+    }
+
+    private static void ValidateMetricAndDependenciesGrain(
+        string normalizedGrain,
+        DbtMetric metric,
+        SemanticTimeDimensionRef timeRef,
+        IReadOnlyDictionary<string, DbtMetric> catalogMetrics,
+        IReadOnlyList<DbtSemanticModel> catalogModels,
+        HashSet<string> visited)
+    {
+        if (!visited.Add(metric.Name))
+        {
+            return;
+        }
+
+        var ownerModel = ResolveMetricOwnerModel(metric, catalogModels);
+        DbtDimension? timeDim = timeRef.IsMetricTime
+            ? (ownerModel is not null ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(ownerModel, metric) : null)
+            : (ownerModel?.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase))
+                ?? catalogModels.SelectMany(m => m.Dimensions).FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase)));
+
+        try
+        {
+            SemanticTimeGrainHelper.ValidateGrainAllowed(normalizedGrain, metric, timeDim);
+        }
+        catch (SemanticTimeGrainNotAllowedException ex)
+        {
+            throw new WebSqlPolicyException(ex.Message, TimeGrainNotAllowedCode);
+        }
+
+        if (metric.Numerator is not null && catalogMetrics.TryGetValue(metric.Numerator.Name, out var numMetric))
+        {
+            ValidateMetricAndDependenciesGrain(normalizedGrain, numMetric, timeRef, catalogMetrics, catalogModels, visited);
+        }
+
+        if (metric.Denominator is not null && catalogMetrics.TryGetValue(metric.Denominator.Name, out var denMetric))
+        {
+            ValidateMetricAndDependenciesGrain(normalizedGrain, denMetric, timeRef, catalogMetrics, catalogModels, visited);
+        }
+
+        if (metric.InputMetrics is { Count: > 0 })
+        {
+            foreach (var input in metric.InputMetrics)
+            {
+                if (catalogMetrics.TryGetValue(input.Name, out var inputMetric))
+                {
+                    ValidateMetricAndDependenciesGrain(normalizedGrain, inputMetric, timeRef, catalogMetrics, catalogModels, visited);
+                }
+            }
+        }
+    }
+
+    private static DbtSemanticModel? ResolveMetricOwnerModel(DbtMetric metric, IReadOnlyList<DbtSemanticModel> models)
+    {
+        if (metric.AggregationParams is { } ap)
+        {
+            return models.FirstOrDefault(m => string.Equals(m.Name, ap.SemanticModel, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (metric.Meta.TryGetValue("model", out var mm) || metric.Meta.TryGetValue("semantic_model", out mm))
+        {
+            return models.FirstOrDefault(m => string.Equals(m.Name, mm, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (metric.Measures.Count > 0)
+        {
+            return models.FirstOrDefault(m => m.Measures.Any(ms => string.Equals(ms.Name, metric.Measures[0], StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return models.FirstOrDefault();
+    }
+
+    private static IReadOnlyList<TableOrderBy>? ExtractPushableOrderBy(
+        OrderByClause? orderBy,
+        IReadOnlyList<SemanticProjectionColumn> projections,
+        IReadOnlyList<string> groupByDims,
+        IReadOnlyList<string> requestedMetrics)
+    {
+        if (orderBy is null || orderBy.Elements.Count == 0)
+        {
+            return null;
+        }
+
+        var aliasToUnderlying = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var proj in projections)
+        {
+            if (proj.IsWindowOrPostProcess)
+            {
+                continue;
+            }
+
+            if (proj.Expression is ColumnReference cr)
+            {
+                aliasToUnderlying[proj.OutputName] = cr.Name.SimpleName;
+            }
+            else if (proj.Expression is FunctionCallExpression fn &&
+                     string.Equals(fn.Name.SimpleName, "measure", StringComparison.OrdinalIgnoreCase) &&
+                     fn.Arguments.Count == 1 &&
+                     fn.Arguments[0] is ColumnReference mcr)
+            {
+                aliasToUnderlying[proj.OutputName] = mcr.Name.SimpleName;
+            }
+        }
+
+        var allowedTargets = new HashSet<string>(groupByDims, StringComparer.OrdinalIgnoreCase);
+        allowedTargets.UnionWith(requestedMetrics);
+
+        var result = new List<TableOrderBy>(orderBy.Elements.Count);
+        foreach (var item in orderBy.Elements)
+        {
+            if (item.Expression is not ColumnReference cr)
+            {
+                return null;
+            }
+
+            var name = cr.Name.SimpleName;
+            if (aliasToUnderlying.TryGetValue(name, out var underlying))
+            {
+                name = underlying;
+            }
+
+            if (!allowedTargets.Contains(name))
+            {
+                return null;
+            }
+
+            result.Add(new TableOrderBy(name, item.Direction == SortDirection.Descending));
+        }
+
+        return result;
     }
 
     private static (int? Limit, long? Offset) ExtractPagination(PaginationClause? pagination)

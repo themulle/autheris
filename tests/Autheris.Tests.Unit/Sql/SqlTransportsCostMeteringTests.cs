@@ -5,8 +5,8 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// SEC_51_12: only WebSQL-style client SQL is metered by the statement gate; REST, MCP, Arrow, SqlEndpoints, AsyncJob and
-/// OLAP reads are priced by their own transports and must never be charged by the WebSQL gate (federated path included).
+/// SEC_51_12: WebSQL-style client SQL (WebSql, Trino, Mcp, Parquet) and fail-closed unknown/blank transports are metered
+/// by the statement gate; REST, Arrow, SqlEndpoints, AsyncJob and OLAP reads are priced by their own pipelines.
 /// </summary>
 public sealed class SqlTransportsCostMeteringTests
 {
@@ -14,6 +14,8 @@ public sealed class SqlTransportsCostMeteringTests
     [InlineData("WebSql", true)]
     [InlineData("Trino", true)]
     [InlineData("trino", true)]
+    [InlineData("Mcp", true)]
+    [InlineData("mcp", true)]
     [InlineData("Parquet", true)]
     [InlineData("Future", true)]
     [InlineData("  ", true)]
@@ -21,7 +23,6 @@ public sealed class SqlTransportsCostMeteringTests
     [InlineData(null, true)]
     [InlineData("", true)]
     [InlineData("Rest", false)]
-    [InlineData("Mcp", false)]
     [InlineData("ArrowExport", false)]
     [InlineData("SqlEndpoints", false)]
     [InlineData("AsyncJob", false)]

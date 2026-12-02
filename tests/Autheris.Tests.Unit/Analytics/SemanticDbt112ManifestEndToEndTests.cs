@@ -394,7 +394,7 @@ public sealed class SemanticDbt112ManifestEndToEndTests
                 "expr": "a - b",
                 "metrics": [
                   { "name": "valid_metric", "alias": "a" },
-                  { "name": "valid_metric", "alias": "b", "offset_window": { "count": 1, "granularity": "month" } }
+                  { "name": "valid_metric", "alias": "b", "offset_window": "0 fortnights" }
                 ]
               }
             },
@@ -424,13 +424,13 @@ public sealed class SemanticDbt112ManifestEndToEndTests
         // Every failing shape is reported at once in ErrorCodes and MetricDiagnostics.
         ex.ErrorCodes.ShouldContain("AGGREGATION_UNSUPPORTED");
         ex.ErrorCodes.ShouldContain("EXPR_UNSUPPORTED");
-        ex.ErrorCodes.ShouldContain("OFFSET_UNSUPPORTED");
+        ex.ErrorCodes.ShouldContain("OFFSET_INVALID");
         ex.ErrorCodes.ShouldContain("DIMENSION_REFERENCE");
 
         ex.MetricDiagnostics.Count.ShouldBe(4);
         ex.MetricDiagnostics.Single(d => d.SafeMetricName == "bad_agg_metric").ErrorCodes.ShouldContain("AGGREGATION_UNSUPPORTED");
         ex.MetricDiagnostics.Single(d => d.SafeMetricName == "bad_expr_func").ErrorCodes.ShouldContain("EXPR_UNSUPPORTED");
-        ex.MetricDiagnostics.Single(d => d.SafeMetricName == "bad_offset_metric").ErrorCodes.ShouldContain("OFFSET_UNSUPPORTED");
+        ex.MetricDiagnostics.Single(d => d.SafeMetricName == "bad_offset_metric").ErrorCodes.ShouldContain("OFFSET_INVALID");
         ex.MetricDiagnostics.Single(d => d.SafeMetricName == "bad_cross_model_filter").ErrorCodes.ShouldContain("DIMENSION_REFERENCE");
     }
 

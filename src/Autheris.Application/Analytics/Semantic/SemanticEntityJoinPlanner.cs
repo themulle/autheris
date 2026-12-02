@@ -173,6 +173,34 @@ public static class SemanticEntityJoinPlanner
                 continue;
             }
 
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(rawDim, allModels, out var timeRef) && timeRef is not null)
+            {
+                if (timeRef.IsMetricTime)
+                {
+                    dimensionToModel[rawDim] = anchorModel.Name;
+                    dimensionToModel.TryAdd("metric_time", anchorModel.Name);
+                    continue;
+                }
+
+                var timeDimOwner = ResolveDimensionOwner(timeRef.QualifiedBaseName, timeRef.BaseDimensionName, anchorModel, targetModels.Values, allModels);
+                if (timeDimOwner is not null)
+                {
+                    dimensionToModel[rawDim] = timeDimOwner.Name;
+                    dimensionToModel.TryAdd(timeRef.BaseDimensionName, timeDimOwner.Name);
+                    targetModels[timeDimOwner.Name] = timeDimOwner;
+                    if (!factModelNames.Contains(timeDimOwner.Name))
+                    {
+                        dimensionOnlyTargets[timeDimOwner.Name] = timeDimOwner;
+                    }
+                }
+                else
+                {
+                    dimensionToModel.TryAdd(rawDim, anchorModel.Name);
+                }
+
+                continue;
+            }
+
             var dimName = StripEntityPrefix(rawDim);
             var owner = ResolveDimensionOwner(rawDim, dimName, anchorModel, targetModels.Values, allModels);
             if (owner is not null)
@@ -261,17 +289,27 @@ public static class SemanticEntityJoinPlanner
                 else
                 {
                     // Multi-fact models are evaluated independently per fact model and merged by group key,
-                    // so connecting two fact models through a shared primary/unique bridge model is valid.
+                    // so connecting two fact models through a shared primary/unique bridge model OR aligning them on metric_time is valid.
                     var bridgePath = FindShortestEntityJoinPath(involvedModels, factTarget, allModels, allowFanOut: true);
                     if (bridgePath is null)
                     {
-                        throw new ArgumentException(
-                            $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{anchorModel.Name}' and '{factTarget.Name}') with no declared entity join path.");
+                        if (CanAlignFactsOnTimeAxis(anchorModel, factTarget, groupByDimensions, filterColumns, allModels))
+                        {
+                            involvedModels.Add(factTarget);
+                            involvedNames.Add(factTarget.Name);
+                        }
+                        else
+                        {
+                            throw new ArgumentException(
+                                $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{anchorModel.Name}' and '{factTarget.Name}') with no declared entity join path.");
+                        }
                     }
-
-                    foreach (var step in bridgePath)
+                    else
                     {
-                        AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
+                        foreach (var step in bridgePath)
+                        {
+                            AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
+                        }
                     }
                 }
             }
@@ -283,6 +321,55 @@ public static class SemanticEntityJoinPlanner
                 {
                     if (string.IsNullOrWhiteSpace(rawDim))
                     {
+                        continue;
+                    }
+
+                    if (SemanticTimeGrainHelper.TryParseDimensionRef(rawDim, allModels, out var timeRef) && timeRef is not null)
+                    {
+                        if (timeRef.IsMetricTime)
+                        {
+                            if (SemanticTimeGrainHelper.ResolveTimeDimensionForModel(factTarget) is null)
+                            {
+                                throw new ArgumentException(
+                                    $"Semantic model '{factTarget.Name}' does not declare a time dimension for '{rawDim}'.");
+                            }
+
+                            continue;
+                        }
+
+                        var timeLeaf = timeRef.BaseDimensionName;
+                        if (HasDimensionOrEntity(factTarget, timeLeaf))
+                        {
+                            continue;
+                        }
+
+                        var reachableTimeModel = ResolveReachableDimensionOwnerForFact(timeRef.QualifiedBaseName, timeLeaf, factTarget, allModels);
+                        if (reachableTimeModel is null)
+                        {
+                            var timeOwnerName = dimensionToModel.TryGetValue(rawDim, out var tqm) ? tqm
+                                : dimensionToModel.TryGetValue(timeLeaf, out var tlm) ? tlm
+                                : null;
+                            var timeOwner = timeOwnerName is not null
+                                ? allModels.FirstOrDefault(m => string.Equals(m.Name, timeOwnerName, StringComparison.OrdinalIgnoreCase))
+                                : null;
+                            if (timeOwner is not null && !string.Equals(timeOwner.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
+                            {
+                                throw new ArgumentException(
+                                    $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{factTarget.Name}' and '{timeOwner.Name}') with no declared entity join path.");
+                            }
+                        }
+                        else if (!string.Equals(reachableTimeModel.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var safeTimePath = FindShortestEntityJoinPath([factTarget], reachableTimeModel, allModels, allowFanOut: false);
+                            if (safeTimePath is not null)
+                            {
+                                foreach (var step in safeTimePath)
+                                {
+                                    AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
+                                }
+                            }
+                        }
+
                         continue;
                     }
 
@@ -305,8 +392,14 @@ public static class SemanticEntityJoinPlanner
 
                         if (dimOwner is not null && !string.Equals(dimOwner.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
                         {
+                            if (FindShortestEntityJoinPath([factTarget], dimOwner, allModels, allowFanOut: true) is not null)
+                            {
+                                throw new ArgumentException(
+                                    $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' cannot join semantic model '{factTarget.Name}' to '{dimOwner.Name}' because joining from a primary/unique entity to a foreign entity would cause measure fan-out.");
+                            }
+
                             throw new ArgumentException(
-                                $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' cannot join semantic model '{factTarget.Name}' to '{dimOwner.Name}' because joining from a primary/unique entity to a foreign entity would cause measure fan-out.");
+                                $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{factTarget.Name}' and '{dimOwner.Name}') with no declared entity join path.");
                         }
                     }
                     else if (!string.Equals(reachableDimModel.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
@@ -707,6 +800,67 @@ public static class SemanticEntityJoinPlanner
     {
         int idx = dim.IndexOf("__", StringComparison.Ordinal);
         return idx >= 0 && idx + 2 < dim.Length ? dim[(idx + 2)..] : dim;
+    }
+
+    private static bool CanAlignFactsOnTimeAxis(
+        DbtSemanticModel anchorModel,
+        DbtSemanticModel factTarget,
+        IReadOnlyList<string>? groupByDimensions,
+        IReadOnlyCollection<string>? filterColumns,
+        IReadOnlyList<DbtSemanticModel> allModels)
+    {
+        if (groupByDimensions is not { Count: > 0 })
+        {
+            return false;
+        }
+
+        bool hasMetricTime = groupByDimensions.Any(d =>
+            SemanticTimeGrainHelper.TryParseDimensionRef(d, allModels, out var tr) && tr is { IsMetricTime: true });
+        if (!hasMetricTime)
+        {
+            return false;
+        }
+
+        if (SemanticTimeGrainHelper.ResolveTimeDimensionForModel(anchorModel) is null ||
+            SemanticTimeGrainHelper.ResolveTimeDimensionForModel(factTarget) is null)
+        {
+            return false;
+        }
+
+        // Verify any other requested dimension or filter column is independently satisfiable on both models.
+        var allDims = groupByDimensions.Concat(filterColumns ?? Array.Empty<string>());
+        foreach (var rawDim in allDims)
+        {
+            if (string.IsNullOrWhiteSpace(rawDim))
+            {
+                continue;
+            }
+
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(rawDim, allModels, out var tr) && tr is not null)
+            {
+                if (tr.IsMetricTime)
+                {
+                    continue;
+                }
+
+                if (ResolveReachableDimensionOwnerForFact(tr.QualifiedBaseName, tr.BaseDimensionName, anchorModel, allModels) is null ||
+                    ResolveReachableDimensionOwnerForFact(tr.QualifiedBaseName, tr.BaseDimensionName, factTarget, allModels) is null)
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            var leaf = StripEntityPrefix(rawDim);
+            if (ResolveReachableDimensionOwnerForFact(rawDim, leaf, anchorModel, allModels) is null ||
+                ResolveReachableDimensionOwnerForFact(rawDim, leaf, factTarget, allModels) is null)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool ContainsIdentifier(string expr, string identifier) =>

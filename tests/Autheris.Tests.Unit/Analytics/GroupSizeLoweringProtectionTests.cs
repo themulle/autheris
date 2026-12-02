@@ -55,9 +55,9 @@ public sealed class GroupSizeLoweringProtectionTests
     [Theory]
     [InlineData(ProtectionClass.Public, true)]
     [InlineData(ProtectionClass.Internal, true)]
-    [InlineData(ProtectionClass.Confidential, false)]
-    [InlineData(ProtectionClass.Secret, false)]
-    public void Only_public_or_internal_unmasked_tables_lower_group_size(ProtectionClass tableClass, bool shouldLower)
+    [InlineData(ProtectionClass.Confidential, true)]
+    [InlineData(ProtectionClass.Secret, true)]
+    public void Non_personal_unmasked_tables_lower_group_size_regardless_of_protection_class(ProtectionClass tableClass, bool shouldLower)
     {
         var privacy = new AnalyticsPrivacyOptions
         {

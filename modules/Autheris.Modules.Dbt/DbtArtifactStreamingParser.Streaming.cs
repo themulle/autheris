@@ -58,7 +58,6 @@ public static partial class DbtArtifactStreamingParser
         string? metadataProjectName,
         bool metadataSeen,
         RelationCollector relations,
-        List<DbtPendingRelation> pending,
         Dictionary<string, CatalogKeyDefinitionImport.Collector> keyBuilders,
         Dictionary<string, IReadOnlyList<string>> testToModels,
         CancellationToken ct)
@@ -223,6 +222,7 @@ public static partial class DbtArtifactStreamingParser
             if (hasTestMetadata && testName is not null && kwargsDoc is not null && IsRelevantTestName(testName))
             {
                 DbtRelationImport.CollectTestFromStream(
+                    testUniqueId,
                     testName,
                     hasNamespace,
                     namespaceInvalidType,
@@ -233,8 +233,7 @@ public static partial class DbtArtifactStreamingParser
                     eligibleDependsOn,
                     metadataProjectName,
                     metadataSeen,
-                    relations,
-                    pending);
+                    relations);
 
                 CollectUniqueTestFromStream(
                     testUniqueId,
@@ -404,7 +403,6 @@ public static partial class DbtArtifactStreamingParser
         string uniqueId,
         DbtManifestReferenceResolver resolver,
         RelationCollector relations,
-        List<DbtPendingRelation> pending,
         Dictionary<string, CatalogKeyDefinitionImport.Collector> keyBuilders,
         Dictionary<string, CatalogKeyDefinitionImport.Collector> metaIndexBuilders,
         List<DbtModelDefinition> models,
@@ -679,6 +677,7 @@ public static partial class DbtArtifactStreamingParser
 
             if (constraintsDoc is not null)
             {
+                var fkIndex = 0;
                 foreach (var con in constraintsDoc.RootElement.EnumerateArray())
                 {
                     CollectKeyConstraint(modelKeys, con, columnName: null);
@@ -698,10 +697,18 @@ public static partial class DbtArtifactStreamingParser
                         {
                             relations.Skip(relName, name, toModel, "MISSING_TARGET");
                         }
-                        else if (relations.Reserve() && relations.ReserveDependsOn(ownDependsOn.Count))
+                        else
                         {
-                            pending.Add(new DbtPendingRelation(toRaw, null, ownDependsOn, parentCols, childCols, null, uniqueId, name));
+                            var sortKey = $"{uniqueId}\u00010\u0001{toRaw}\u0001{string.Join('\u0002', childCols)}\u0001{string.Join('\u0002', parentCols)}\u0001{fkIndex}";
+                            var displayName = $"{uniqueId}:{relName}";
+                            relations.TryEnqueuePending(
+                                sortKey,
+                                displayName,
+                                ownDependsOn.Count,
+                                () => new DbtPendingRelation(toRaw, null, ownDependsOn, parentCols, childCols, null, uniqueId, name));
                         }
+
+                        fkIndex++;
                     }
                 }
             }
@@ -709,6 +716,7 @@ public static partial class DbtArtifactStreamingParser
             var columnLevelPrimaryKey = new List<string>();
             if (columnConstraints is not null)
             {
+                var colFkIndex = 0;
                 foreach (var (colName, colConsDoc) in columnConstraints)
                 {
                     foreach (var con in colConsDoc.RootElement.EnumerateArray())
@@ -741,10 +749,18 @@ public static partial class DbtArtifactStreamingParser
                             {
                                 relations.Skip(relName, name, toModel, "UNSUPPORTED_FORM");
                             }
-                            else if (relations.Reserve() && relations.ReserveDependsOn(ownDependsOn.Count))
+                            else
                             {
-                                pending.Add(new DbtPendingRelation(toRaw, null, ownDependsOn, parentCols, [colName], null, uniqueId, name));
+                                var sortKey = $"{uniqueId}\u00011\u0001{colName}\u0001{toRaw}\u0001{string.Join('\u0002', parentCols)}\u0001{colFkIndex}";
+                                var displayName = $"{uniqueId}.{colName}";
+                                relations.TryEnqueuePending(
+                                    sortKey,
+                                    displayName,
+                                    ownDependsOn.Count,
+                                    () => new DbtPendingRelation(toRaw, null, ownDependsOn, parentCols, [colName], null, uniqueId, name));
                             }
+
+                            colFkIndex++;
                         }
                     }
                 }

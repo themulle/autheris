@@ -106,6 +106,19 @@ public sealed partial class SemanticManifestValidator
         }
 
         CheckText(manifest.Version, Fail, required: false);
+        if (manifest.TimeSpines is { Count: > 0 })
+        {
+            foreach (var spine in manifest.TimeSpines)
+            {
+                CheckText(spine.NodeRelation, Fail, required: true);
+                CheckText(spine.ColumnName, Fail, required: true);
+                if (!StandardGranularities.Contains(spine.TimeGranularity ?? string.Empty))
+                {
+                    Fail("GRANULARITY");
+                }
+            }
+        }
+
         if (SemanticManifestJson.Serialize(manifest).Length > MaxPersistedJsonBytes)
         {
             Fail("MANIFEST_SIZE");
@@ -127,6 +140,7 @@ public sealed partial class SemanticManifestValidator
 
             CheckText(model.Description, Fail, required: false);
             CheckText(model.NodeRelation, Fail, required: false);
+            CheckText(model.DefaultAggTimeDimension, Fail, required: false);
             foreach (var entity in model.Entities)
             {
                 CheckText(entity.Name, Fail, required: true);
@@ -154,6 +168,10 @@ public sealed partial class SemanticManifestValidator
                 CheckText(dimension.Description, Fail, required: false);
                 CheckText(dimension.Expr, Fail, required: false);
                 CheckText(dimension.TimeGranularity, Fail, required: false);
+                if (!string.IsNullOrWhiteSpace(dimension.TimeGranularity) && !StandardGranularities.Contains(dimension.TimeGranularity.Trim()))
+                {
+                    Fail("GRANULARITY");
+                }
                 CheckGranularities(dimension.AllowedTimeGranularities, Fail);
                 dimensionNames.Add(dimension.Name ?? string.Empty);
             }
@@ -203,6 +221,7 @@ public sealed partial class SemanticManifestValidator
             CheckText(metric.Format, FailMetric, required: false);
             CheckMinGroupSize(metric.MinGroupSize, FailMetric);
             CheckGranularities(metric.AllowedTimeGranularities, FailMetric);
+            CheckCumulativeParams(metric, FailMetric);
 
             if (metric.AggregationParams is { } aggParams)
             {
@@ -372,6 +391,27 @@ public sealed partial class SemanticManifestValidator
         }
     }
 
+    private static void CheckCumulativeParams(DbtMetric metric, Action<string> fail)
+    {
+        bool hasWindow = !string.IsNullOrWhiteSpace(metric.CumulativeWindow);
+        bool hasGrainToDate = !string.IsNullOrWhiteSpace(metric.CumulativeGrainToDate);
+        if (hasWindow && hasGrainToDate)
+        {
+            fail("CUMULATIVE_INVALID");
+            return;
+        }
+
+        if (hasWindow && !SemanticTimeGrainHelper.TryParseWindowSpec(metric.CumulativeWindow, out _, out _))
+        {
+            fail("CUMULATIVE_INVALID");
+        }
+
+        if (hasGrainToDate && !StandardGranularities.Contains(metric.CumulativeGrainToDate!.Trim()))
+        {
+            fail("CUMULATIVE_INVALID");
+        }
+    }
+
     private void ValidateMetricInput(
         DbtSemanticManifest manifest,
         DbtMetricInput input,
@@ -383,9 +423,19 @@ public sealed partial class SemanticManifestValidator
         CheckText(input.Name, fail, required: true);
         CheckText(input.Alias, fail, required: false);
 
-        if (!string.IsNullOrWhiteSpace(input.OffsetWindow) || !string.IsNullOrWhiteSpace(input.OffsetToGrain))
+        if (!string.IsNullOrWhiteSpace(input.OffsetWindow) && !string.IsNullOrWhiteSpace(input.OffsetToGrain))
         {
-            fail("OFFSET_UNSUPPORTED");
+            fail("OFFSET_INVALID");
+        }
+        else if (!string.IsNullOrWhiteSpace(input.OffsetWindow) &&
+                 !SemanticTimeGrainHelper.TryParseWindowSpec(input.OffsetWindow, out _, out _))
+        {
+            fail("OFFSET_INVALID");
+        }
+        else if (!string.IsNullOrWhiteSpace(input.OffsetToGrain) &&
+                 !StandardGranularities.Contains(input.OffsetToGrain.Trim()))
+        {
+            fail("OFFSET_INVALID");
         }
 
         DbtMetric? targetMetric = null;
