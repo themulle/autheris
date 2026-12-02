@@ -279,7 +279,7 @@ Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) w
 
 | Status | Codes |
 |---|---|
-| 400 | `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`, `SQL_PAGING_UNSUPPORTED`, `SQL_VIEW_INVALID`, `BAD_REQUEST` |
+| 400 | `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`, `SQL_PAGING_UNSUPPORTED`, `SQL_VIEW_INVALID`, `SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED`, `BAD_REQUEST` |
 | 403 | `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`, `SQL_VIEW_NOT_ALLOWED` |
 | 422 | `SQL_CONSTRUCT_NOT_SUPPORTED`, `SQL_LIMIT_EXCEEDED`, `SQL_TIMEZONE_ARGUMENT` |
 | 429 | `RATE_LIMIT_EXCEEDED`, `QUERY_COST_QUOTA_EXCEEDED` (with `Retry-After`) |
@@ -326,6 +326,27 @@ For interactive filter/sort/group/page follow-up queries (for example AG-Grid se
 - **Status probe**: `GET /api/v1/sql/materializations/{handle}` validates caller binding, TTL, and live governance epochs without returning row data (`200` with `{ expiresAt, rowCount, truncated, nodeId }`, or `410`).
 - **Missing or invalid handles (`410 MATERIALIZATION_EXPIRED`)**: Any expired, evicted, governance-invalidated, unknown, tampered, or foreign handle returns `410 Gone` with `{ status: 410, code: "MATERIALIZATION_EXPIRED", reason: "ttl | evicted | governance_changed | unavailable", title: "..." }` and `Cache-Control: no-store` (audited). Foreign, tampered, or unknown handles always receive the same `reason: "unavailable"` response so handle existence cannot be probed across identities or tenants.
 - **Client pattern**: On `410 MATERIALIZATION_EXPIRED`, re-materialize the source query **once** and retry the follow-up query **once**; never loop.
+
+### 4.5.11 Semantic Layer Surface (`semantic.metrics`)
+
+When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manifests written by `dbt parse`) is imported via `POST /modules/dbt/semantic-manifest`, clients can query governed metrics directly over WebSQL (`POST /api/v1/sql`) and MCP (`query_sql`) against `semantic.metrics` (or `semantic.<model_name>`).
+
+```json
+{
+  "sql": "SELECT region, total_revenue, completed_revenue_share, variance_pct FROM semantic.metrics WHERE (@region IS NULL OR region = @region) GROUP BY region ORDER BY total_revenue DESC",
+  "parameters": { "region": "EU" }
+}
+```
+
+- **Aggregate-only surface**: Every statement must select at least one registered metric (or `MEASURE(<metric>)`); `SELECT *` and raw row reads without metrics are refused with the same indistinguishable access-denied error (`403 SQL_POLICY_DENIED`).
+- **dbt 1.12 manifest semantics**:
+  - **Metric filters**: Supports both dbt 1.12 object form (`{"where_filters": [{"where_sql_template": "..."}]}`) and string templates using `Dimension('entity__dim')`, `TimeDimension('entity__dim', 'grain')`, and `Entity('entity')`, including dimensions on related semantic models reachable via non-fan-out entity joins.
+  - **Simple metrics**: Supports both measure-backed metrics and dbt 1.12 measure-less metrics (`type_params.metric_aggregation_params` with `semantic_model`, `agg`, `expr`, and `agg_time_dimension`).
+  - **Ratio and derived metrics**: Ratios evaluate `numerator` / `denominator` as independent metric units preserving their own filters; derived metrics evaluate `type_params.expr` over `type_params.metrics` aliases and per-input filters with arithmetic, comparisons, boolean logic (`AND`, `OR`, `NOT`, `IS NULL`, `IS NOT NULL`), `CASE ... WHEN ... THEN ... ELSE ... END`, `coalesce`, `nullif`, `abs`, and `round`. Unsupported expression constructs or time offsets fail explicitly with a validation error code at import rather than returning `null`.
+  - **Entity and dimension `expr`**: Joins, `GROUP BY`, `SELECT`, and `WHERE` resolve each entity and dimension to its declared `expr` (falling back to `name` when `expr` is absent).
+- **Per-metric filter isolation and fan-out protection**: Metrics with distinct filters are evaluated per filter set and merged by group key so filters never leak across sibling metrics or ratio/derived inputs. Joins follow declared `primary`/`unique` entity relationships; one-to-many joins from a primary/unique entity to a foreign entity that would duplicate measure rows are refused.
+- **Certification, post-processing, and `view`**: Direct metric and dimension projections are reported as `certified: true`; ad-hoc arithmetic and post-processing window functions (`RANK`, `DENSE_RANK`, `ROW_NUMBER`, `SUM(...) OVER (...)`) are marked `certified: false` with `uncertifiedColumns`. Structured `view.filter`, `view.orderBy`, and ungrouped `view.totalCount` work over `semantic.*`; `view.groupBy` and `view.aggregates` are refused with `400 SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED` (specify the desired grain directly in the semantic query's `GROUP BY`).
+- **Governance**: Every involved backing model enforces tenant isolation, table or metric-scoped consent, caller RLS row filters, masked-column aggregation refusal (`403 AGGREGATION_ON_MASKED_COLUMN`), minimum group size suppression, and audit logging.
 
 ---
 

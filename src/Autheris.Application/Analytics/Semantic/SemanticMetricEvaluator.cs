@@ -59,6 +59,177 @@ public static class SemanticMetricEvaluator
         return (enrichedGroups, enrichedTotals);
     }
 
+    /// <summary>
+    /// Evaluates filter-scoped metric units and topologically ordered metric steps (<see cref="SemanticMetricEvaluationPlan"/>)
+    /// so every metric, ratio input, and derived alias preserves its own filter scope.
+    /// </summary>
+    public static (IReadOnlyList<AggregationGroupRow> Groups, AggregationGroupRow? Totals) EnrichRowsWithPlan(
+        IReadOnlyList<AggregationGroupRow> groupRows,
+        AggregationGroupRow? totals,
+        SemanticMetricEvaluationPlan evalPlan,
+        IReadOnlyList<DbtSemanticModel> involvedModels,
+        IReadOnlyList<string>? groupByDimensions)
+    {
+        ArgumentNullException.ThrowIfNull(groupRows);
+        ArgumentNullException.ThrowIfNull(evalPlan);
+
+        var enrichedGroups = groupRows.Select(g => ApplyPlanStepsToRow(g, evalPlan.Evaluations)).ToList();
+        var enrichedTotals = totals is not null ? ApplyPlanStepsToRow(totals, evalPlan.Evaluations) : null;
+
+        var cumulativeSteps = evalPlan.Evaluations.Where(s => s.Kind == SemanticEvaluationKind.Cumulative).ToList();
+        if (cumulativeSteps.Count > 0 && enrichedGroups.Count > 0)
+        {
+            var timeDim = FindTimeDimensionInGroupBy(groupByDimensions, involvedModels);
+            if (timeDim is not null)
+            {
+                enrichedGroups = ApplyCumulativeSteps(enrichedGroups, cumulativeSteps, timeDim, groupByDimensions!);
+            }
+
+            var dependentSteps = evalPlan.Evaluations.Where(s => s.Kind is SemanticEvaluationKind.Ratio or SemanticEvaluationKind.Derived).ToList();
+            if (dependentSteps.Count > 0)
+            {
+                enrichedGroups = enrichedGroups.Select(g => ApplyPlanStepsToRow(g, dependentSteps)).ToList();
+            }
+        }
+
+        return (enrichedGroups, enrichedTotals);
+    }
+
+    private static AggregationGroupRow ApplyPlanStepsToRow(AggregationGroupRow row, IReadOnlyList<SemanticMetricEvaluationStep> steps)
+    {
+        var values = new Dictionary<string, object?>(row.Aggregates, StringComparer.OrdinalIgnoreCase);
+        foreach (var step in steps)
+        {
+            switch (step.Kind)
+            {
+                case SemanticEvaluationKind.Simple:
+                case SemanticEvaluationKind.Cumulative:
+                    if (!string.IsNullOrWhiteSpace(step.SourceSlotKey) && values.TryGetValue(step.SourceSlotKey, out var simpleVal))
+                    {
+                        values[step.TargetKey] = simpleVal;
+                    }
+                    else if (!values.ContainsKey(step.TargetKey))
+                    {
+                        values[step.TargetKey] = null;
+                    }
+
+                    break;
+
+                case SemanticEvaluationKind.Ratio:
+                    values[step.TargetKey] = EvaluateRatioBySlots(step.NumeratorSlotKey, step.DenominatorSlotKey, values);
+                    break;
+
+                case SemanticEvaluationKind.Derived:
+                    values[step.TargetKey] = EvaluateDerivedWithBindings(step.Metric, step.AliasToSlotKey, values);
+                    break;
+            }
+        }
+
+        return row with { Aggregates = values };
+    }
+
+    private static object? EvaluateRatioBySlots(
+        string? numSlot,
+        string? denSlot,
+        IReadOnlyDictionary<string, object?> values)
+    {
+        if (string.IsNullOrWhiteSpace(numSlot) || string.IsNullOrWhiteSpace(denSlot))
+        {
+            return null;
+        }
+
+        if (!values.TryGetValue(numSlot, out var numObj) || !values.TryGetValue(denSlot, out var denObj) ||
+            numObj is null || denObj is null)
+        {
+            return null;
+        }
+
+        decimal num = DecimalConversions.ToDecimal(numObj);
+        decimal den = DecimalConversions.ToDecimal(denObj);
+        return den == 0m ? null : Math.Round(num / den, 6);
+    }
+
+    private static object? EvaluateDerivedWithBindings(
+        DbtMetric metric,
+        IReadOnlyDictionary<string, string>? aliasToSlot,
+        IReadOnlyDictionary<string, object?> values)
+    {
+        IReadOnlyDictionary<string, object?> evalScope = values;
+        if (aliasToSlot is { Count: > 0 })
+        {
+            var scoped = new Dictionary<string, object?>(values, StringComparer.OrdinalIgnoreCase);
+            foreach (var (alias, slotKey) in aliasToSlot)
+            {
+                scoped[alias] = values.TryGetValue(slotKey, out var v) ? v : null;
+            }
+
+            evalScope = scoped;
+        }
+
+        return EvaluateDerived(metric, evalScope);
+    }
+
+    private static List<AggregationGroupRow> ApplyCumulativeSteps(
+        List<AggregationGroupRow> rows,
+        List<SemanticMetricEvaluationStep> cumulativeSteps,
+        string timeDim,
+        IReadOnlyList<string> groupByDimensions)
+    {
+        var partitionDims = groupByDimensions.Where(d => !string.Equals(d, timeDim, StringComparison.OrdinalIgnoreCase)).ToList();
+        var indexed = rows.Select((row, idx) => (Row: row, Index: idx)).ToList();
+        var updatedRows = new AggregationGroupRow[rows.Count];
+        var stepWindows = cumulativeSteps.ToDictionary(s => s.TargetKey, s => TryParseCumulativeWindow(s.Metric), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var partition in indexed.GroupBy(item => BuildPartitionKey(item.Row.GroupKey, partitionDims), StringComparer.Ordinal))
+        {
+            var ordered = partition.OrderBy(item => GetComparableTimeKey(item.Row.GroupKey, timeDim)).ToList();
+            var runningTotals = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            var windowBuffer = new List<(DateTimeOffset? Time, IReadOnlyDictionary<string, object?> Values)>(ordered.Count);
+
+            foreach (var item in ordered)
+            {
+                var aggs = new Dictionary<string, object?>(item.Row.Aggregates, StringComparer.OrdinalIgnoreCase);
+                var currentTime = TryParseTimeValue(item.Row.GroupKey, timeDim);
+                windowBuffer.Add((currentTime, item.Row.Aggregates));
+
+                foreach (var step in cumulativeSteps)
+                {
+                    var baseKey = !string.IsNullOrWhiteSpace(step.SourceSlotKey) ? step.SourceSlotKey! : step.TargetKey;
+                    if (stepWindows[step.TargetKey] is { } win && currentTime is { } ct)
+                    {
+                        var cutoff = SubtractWindow(ct, win);
+                        decimal sum = 0m;
+                        bool any = false;
+                        foreach (var entry in windowBuffer)
+                        {
+                            if (entry.Time is { } et && et > cutoff && et <= ct &&
+                                entry.Values.TryGetValue(baseKey, out var v) && v is not null)
+                            {
+                                sum += DecimalConversions.ToDecimal(v);
+                                any = true;
+                            }
+                        }
+
+                        aggs[step.TargetKey] = any ? sum : null;
+                    }
+                    else if (aggs.TryGetValue(baseKey, out var val) && val is not null)
+                    {
+                        runningTotals[step.TargetKey] = runningTotals.GetValueOrDefault(step.TargetKey) + DecimalConversions.ToDecimal(val);
+                        aggs[step.TargetKey] = runningTotals[step.TargetKey];
+                    }
+                    else if (runningTotals.TryGetValue(step.TargetKey, out var existing))
+                    {
+                        aggs[step.TargetKey] = existing;
+                    }
+                }
+
+                updatedRows[item.Index] = item.Row with { Aggregates = aggs };
+            }
+        }
+
+        return [.. updatedRows];
+    }
+
     private static AggregationGroupRow EnrichSingleRow(AggregationGroupRow row, IReadOnlyList<DbtMetric> metrics, bool forceRecompute = false)
     {
         var values = new Dictionary<string, object?>(row.Aggregates, StringComparer.OrdinalIgnoreCase);
@@ -84,6 +255,11 @@ public static class SemanticMetricEvaluator
 
     internal static object? EvaluateRatio(DbtMetric metric, IReadOnlyDictionary<string, object?> values)
     {
+        if (metric.Numerator is not null && metric.Denominator is not null)
+        {
+            return EvaluateRatioBySlots(metric.Numerator.Name, metric.Denominator.Name, values);
+        }
+
         if (metric.Measures.Count >= 2 &&
             values.TryGetValue(metric.Measures[0], out var numObj) &&
             values.TryGetValue(metric.Measures[1], out var denObj) &&
@@ -109,7 +285,22 @@ public static class SemanticMetricEvaluator
                 : null;
         }
 
-        return EvaluateArithmeticExpression(metric.TypeParams, values);
+        IReadOnlyDictionary<string, object?> scope = values;
+        if (metric.InputMetrics is { Count: > 0 })
+        {
+            var aliased = new Dictionary<string, object?>(values, StringComparer.OrdinalIgnoreCase);
+            foreach (var input in metric.InputMetrics)
+            {
+                if (!aliased.ContainsKey(input.EffectiveAlias) && values.TryGetValue(input.Name, out var v))
+                {
+                    aliased[input.EffectiveAlias] = v;
+                }
+            }
+
+            scope = aliased;
+        }
+
+        return EvaluateArithmeticExpression(metric.TypeParams, scope);
     }
 
     private static string? FindTimeDimensionInGroupBy(IReadOnlyList<string>? groupByDimensions, IReadOnlyList<DbtSemanticModel> involvedModels)
@@ -246,107 +437,18 @@ public static class SemanticMetricEvaluator
         _ => current
     };
 
-    /// <summary>Safe recursive-descent arithmetic evaluator (<c>+</c>, <c>-</c>, <c>*</c>, <c>/</c>, unary, parens, identifiers).</summary>
+    /// <summary>
+    /// Evaluates a dbt derived metric expression (arithmetic, comparisons, boolean logic, <c>CASE</c>,
+    /// <c>coalesce</c>, <c>nullif</c>, <c>abs</c>, <c>round</c>). Throws <see cref="SemanticMetricExpressionException"/>
+    /// on invalid syntax or unsupported functions instead of returning a silent <c>null</c>.
+    /// </summary>
     public static decimal? EvaluateArithmeticExpression(string expression, IReadOnlyDictionary<string, object?> values)
     {
-        if (string.IsNullOrWhiteSpace(expression)) return null;
-        var parser = new ArithmeticParser(expression, values);
-        var result = parser.ParseAdditive();
-        parser.SkipWhitespace();
-        return !parser.IsAtEnd || parser.HasError || !result.HasValue ? null : Math.Round(result.Value, 6);
-    }
-
-    private ref struct ArithmeticParser(string text, IReadOnlyDictionary<string, object?> values)
-    {
-        private readonly string _text = text;
-        private readonly IReadOnlyDictionary<string, object?> _values = values;
-        private int _pos = 0;
-
-        public bool HasError { get; private set; }
-        public readonly bool IsAtEnd => _pos >= _text.Length;
-
-        public void SkipWhitespace() { while (_pos < _text.Length && char.IsWhiteSpace(_text[_pos])) _pos++; }
-
-        public decimal? ParseAdditive()
+        if (string.IsNullOrWhiteSpace(expression))
         {
-            var left = ParseMultiplicative();
-            while (!HasError)
-            {
-                SkipWhitespace();
-                if (_pos < _text.Length && (_text[_pos] == '+' || _text[_pos] == '-'))
-                {
-                    char op = _text[_pos++];
-                    var right = ParseMultiplicative();
-                    left = !left.HasValue || !right.HasValue ? null : op == '+' ? left.Value + right.Value : left.Value - right.Value;
-                }
-                else break;
-            }
-
-            return left;
-        }
-
-        private decimal? ParseMultiplicative()
-        {
-            var left = ParseUnary();
-            while (!HasError)
-            {
-                SkipWhitespace();
-                if (_pos < _text.Length && (_text[_pos] == '*' || _text[_pos] == '/'))
-                {
-                    char op = _text[_pos++];
-                    var right = ParseUnary();
-                    left = !left.HasValue || !right.HasValue
-                        ? null
-                        : op == '*' ? left.Value * right.Value : right.Value == 0m ? null : left.Value / right.Value;
-                }
-                else break;
-            }
-
-            return left;
-        }
-
-        private decimal? ParseUnary()
-        {
-            SkipWhitespace();
-            if (_pos < _text.Length && _text[_pos] == '+') { _pos++; return ParseUnary(); }
-            if (_pos < _text.Length && _text[_pos] == '-') { _pos++; var v = ParseUnary(); return v.HasValue ? -v.Value : null; }
-            return ParsePrimary();
-        }
-
-        private decimal? ParsePrimary()
-        {
-            SkipWhitespace();
-            if (_pos >= _text.Length) { HasError = true; return null; }
-            char c = _text[_pos];
-            if (c == '(')
-            {
-                _pos++;
-                var inner = ParseAdditive();
-                SkipWhitespace();
-                if (_pos >= _text.Length || _text[_pos] != ')') { HasError = true; return null; }
-                _pos++;
-                return inner;
-            }
-
-            if (char.IsAsciiDigit(c) || c == '.')
-            {
-                int start = _pos;
-                while (_pos < _text.Length && (char.IsAsciiDigit(_text[_pos]) || _text[_pos] == '.')) _pos++;
-                if (decimal.TryParse(_text.AsSpan(start, _pos - start), NumberStyles.Number, CultureInfo.InvariantCulture, out var num)) return num;
-                HasError = true;
-                return null;
-            }
-
-            if (char.IsLetter(c) || c == '_')
-            {
-                int start = _pos;
-                while (_pos < _text.Length && (char.IsLetterOrDigit(_text[_pos]) || _text[_pos] == '_')) _pos++;
-                string ident = _text[start.._pos];
-                return _values.TryGetValue(ident, out var obj) && obj is not null ? DecimalConversions.ToDecimal(obj) : null;
-            }
-
-            HasError = true;
             return null;
         }
+
+        return SemanticMetricExpressionParser.EvaluateDecimal(expression, values);
     }
 }

@@ -152,9 +152,10 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         foreach (var dim in plan.GroupByDimensions)
         {
             var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-            var quotedCol = QuoteIdentifier(leaf);
+            var physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(plan.AnchorModel, leaf);
+            var quotedCol = SemanticSqlColumnQualifier.FormatColumnExpression(null, physCol);
             var alias = QuoteIdentifier(dim);
-            selectParts.Add(string.Equals(leaf, dim, StringComparison.OrdinalIgnoreCase)
+            selectParts.Add(string.Equals(physCol, dim, StringComparison.OrdinalIgnoreCase) && SemanticSqlColumnQualifier.IsPlainIdentifier(physCol)
                 ? quotedCol
                 : $"{quotedCol} AS {alias}");
             groupByCols.Add(quotedCol);

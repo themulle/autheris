@@ -192,15 +192,36 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             }
         }
 
-        var filterColumns = request.Where?.ReferencedColumns;
-        var joinPlan = SemanticEntityJoinPlanner.BuildPlan(
+        var evalPlan = SemanticMetricUnitPlanner.Plan(
             resolvedMetrics.Values.ToList(),
             allModels,
-            catalogMetrics,
-            request.GroupBy,
-            filterColumns);
+            catalogMetrics);
 
-        foreach (var rm in joinPlan.RequiredMeasures.Values)
+        var filterColumns = request.Where?.ReferencedColumns;
+        var filterGroupPlans = new List<(SemanticFilterExecutionGroup Group, SemanticJoinPlan JoinPlan)>(evalPlan.FilterGroups.Count);
+        var allInvolvedModelsByName = new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var fg in evalPlan.FilterGroups)
+        {
+            var fgJoinPlan = SemanticEntityJoinPlanner.BuildPlanForFilterGroup(
+                fg,
+                resolvedMetrics.Values.ToList(),
+                allModels,
+                evalPlan.AllDependencyMetrics,
+                request.GroupBy,
+                filterColumns);
+            filterGroupPlans.Add((fg, fgJoinPlan));
+
+            foreach (var mdl in fgJoinPlan.InvolvedModels)
+            {
+                allInvolvedModelsByName.TryAdd(mdl.Name, mdl);
+            }
+        }
+
+        var primaryJoinPlan = filterGroupPlans[0].JoinPlan;
+        var allInvolvedModels = allInvolvedModelsByName.Values.ToList();
+
+        foreach (var rm in evalPlan.AllRequiredMeasures.Values)
         {
             if (rm.Measure.MinGroupSize.HasValue)
             {
@@ -210,9 +231,9 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             }
         }
 
-        var targetModel = joinPlan.AnchorModel;
+        var targetModel = primaryJoinPlan.AnchorModel;
         var resolvedTables = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
-        foreach (var model in joinPlan.InvolvedModels)
+        foreach (var model in allInvolvedModels)
         {
             try
             {
@@ -246,7 +267,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         // Evaluate table consent OR metric/semantic-object consent for every involved model.
         var tableDecisions = new Dictionary<string, TableAccessDecision>(StringComparer.OrdinalIgnoreCase);
         bool anyMetricConsent = false;
-        foreach (var model in joinPlan.InvolvedModels)
+        foreach (var model in allInvolvedModels)
         {
             var meta = resolvedTables[model.Name];
             var (modelDecision, modelMetricConsent) = await ResolveMetricAndTableDecisionCoreAsync(
@@ -283,39 +304,29 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             anyMetricConsent |= modelMetricConsent;
         }
 
-        // Re-validate stored filter templates against the current base table so schema drift fails closed.
-        EnsureStoredTemplatesStillParse(joinPlan.AllDependencyMetrics.Values, tableMetadata);
+        // Re-validate every stored filter template (metric & input filters) against the live base tables so schema drift fails closed.
+        EnsureStoredTemplatesStillParse(evalPlan.FilterValidations, allModels, resolvedTables);
 
-        var requestWhere = request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata) : request.Where;
-        var combinedWhere = CombineMetricFiltersWithWhere(joinPlan.AllDependencyMetrics.Values, requestWhere, tableMetadata);
-
-        var queryPlan = new SemanticQueryPlan(
-            AnchorModel: targetModel,
-            InvolvedModels: joinPlan.InvolvedModels,
-            ResolvedTables: resolvedTables,
-            Joins: joinPlan.Joins,
-            RequestedMetrics: resolvedMetrics.Values.ToList(),
-            AllMetrics: joinPlan.AllDependencyMetrics,
-            RequiredMeasures: joinPlan.RequiredMeasures,
-            DimensionToModel: joinPlan.DimensionToModel,
-            GroupByDimensions: request.GroupBy ?? Array.Empty<string>(),
-            TimeGranularity: request.TimeGranularity,
-            Where: combinedWhere,
-            OrderBy: request.OrderBy,
-            Limit: request.Limit,
-            MinGroupSizeOverride: metricOrMeasureMinGroupSize,
-            SmallGroupStrategyOverride: request.SmallGroupStrategyOverride,
-            TableDecisions: tableDecisions,
-            HasMetricScopedConsent: anyMetricConsent,
-            ManifestVersion: catalogVersion);
-
-        var backend = _backends.FirstOrDefault(b => b.CanHandle(queryPlan))
-            ?? throw new InvalidOperationException("No semantic query backend is available to execute the query plan.");
+        var requestWhere = request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata, targetModel) : request.Where;
 
         SemanticBackendResult backendResult;
         try
         {
-            backendResult = await backend.ExecuteAsync(principal, tenantId, queryPlan, ct).ConfigureAwait(false);
+            backendResult = await ExecuteFilterGroupsAsync(
+                principal,
+                tenantId,
+                request,
+                resolvedMetrics,
+                evalPlan,
+                filterGroupPlans,
+                allModels,
+                resolvedTables,
+                tableDecisions,
+                anyMetricConsent,
+                metricOrMeasureMinGroupSize,
+                catalogVersion,
+                requestWhere,
+                ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -330,26 +341,35 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 {
                     ["is_allowed"] = false,
                     ["metrics"] = resolvedMetrics.Keys.ToArray(),
-                    ["backend"] = backend.BackendName,
                     ["reasons"] = new[] { ex.Message }
                 },
                 ct).ConfigureAwait(false);
             throw;
         }
 
-        // Enrich each group row and totals row with simple, ratio, derived, and cumulative metric values.
-        var (enrichedGroups, enrichedTotals) = SemanticMetricEvaluator.EnrichRows(
+        // Enrich each group row and totals row in topological dependency order using exact filter-scoped slots.
+        var (enrichedGroups, enrichedTotals) = SemanticMetricEvaluator.EnrichRowsWithPlan(
             backendResult.Groups,
             backendResult.Totals,
-            joinPlan.AllDependencyMetrics,
-            joinPlan.InvolvedModels,
+            evalPlan,
+            allInvolvedModels,
             request.GroupBy);
+
+        enrichedGroups = StripInternalSlots(enrichedGroups);
+        enrichedTotals = enrichedTotals is not null ? StripInternalSlotsFromRow(enrichedTotals) : null;
+
+        if (filterGroupPlans.Count > 1)
+        {
+            enrichedGroups = ApplyPostMergeOrderAndLimit(enrichedGroups, request.OrderBy, request.Limit);
+        }
 
         string manifestVersion = resolvedMetrics.Values
             .Select(m => m.Version)
             .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
             ?? catalogVersion
             ?? "1.0";
+
+        int totalJoins = filterGroupPlans.Sum(p => p.JoinPlan.Joins.Count);
 
         await RecordMetricAuditAsync(
             tenantId,
@@ -364,8 +384,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 ["metrics"] = resolvedMetrics.Keys.ToArray(),
                 ["manifest_version"] = manifestVersion,
                 ["semantic_model"] = targetModel.Name,
-                ["semantic_models"] = joinPlan.InvolvedModels.Select(m => m.Name).ToArray(),
-                ["joins_count"] = joinPlan.Joins.Count,
+                ["semantic_models"] = allInvolvedModels.Select(m => m.Name).ToArray(),
+                ["joins_count"] = totalJoins,
                 ["backend"] = backendResult.BackendName,
                 ["enforcement"] = backendResult.EnforcementMode,
                 ["group_by"] = request.GroupBy ?? Array.Empty<string>(),
@@ -379,7 +399,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             },
             ct).ConfigureAwait(false);
 
-        var aggregateSelections = BuildValueKindSelections(joinPlan.RequiredMeasures, resolvedMetrics.Values, resolvedTables);
+        var aggregateSelections = BuildValueKindSelections(evalPlan.AllRequiredMeasures, resolvedMetrics.Values, resolvedTables);
 
         return new MetricQueryResult(
             Metrics: resolvedMetrics.Keys.ToList(),
@@ -390,7 +410,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             MetricDefinitions: resolvedMetrics.ToDictionary(kv => kv.Key, kv => MetricDefinitionSummary.From(kv.Value), StringComparer.OrdinalIgnoreCase))
         {
             MetricValueKinds = ComputeMetricValueKinds(resolvedMetrics.Values, aggregateSelections, tableMetadata),
-            DimensionValueKinds = ComputeDimensionValueKinds(request.GroupBy, tableMetadata),
+            DimensionValueKinds = ComputeDimensionValueKinds(request.GroupBy, primaryJoinPlan, resolvedTables),
             Backend = backendResult.BackendName,
             Enforcement = backendResult.EnforcementMode
         };
@@ -424,24 +444,52 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         return list;
     }
 
-    private void EnsureStoredTemplatesStillParse(IEnumerable<DbtMetric> metrics, TableMetadata table)
+    private void EnsureStoredTemplatesStillParse(
+        IReadOnlyList<(DbtSemanticModel AnchorModel, string RawFilter)> validations,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables)
     {
-        foreach (var metric in metrics)
+        foreach (var (anchorModel, rawFilter) in validations)
         {
-            if (string.IsNullOrWhiteSpace(metric.Filter))
+            if (string.IsNullOrWhiteSpace(rawFilter))
             {
                 continue;
             }
 
-            var cleaned = CleanDbtFilterTemplate(metric.Filter);
+            if (!resolvedTables.TryGetValue(anchorModel.Name, out var anchorTable))
+            {
+                throw new AggregationColumnUnavailableException();
+            }
+
+            var cleanedResult = SemanticDbtFilterTemplate.CleanAndResolve(rawFilter, anchorModel, allModels);
+            if (cleanedResult.HasUnreachableReference)
+            {
+                throw new AggregationColumnUnavailableException();
+            }
+
+            List<TableMetadata>? additionalTables = null;
+            if (cleanedResult.ReferencedModels.Count > 0)
+            {
+                additionalTables = new List<TableMetadata>(cleanedResult.ReferencedModels.Count);
+                foreach (var refModel in cleanedResult.ReferencedModels)
+                {
+                    if (!resolvedTables.TryGetValue(refModel.Name, out var refTable))
+                    {
+                        throw new AggregationColumnUnavailableException();
+                    }
+
+                    additionalTables.Add(refTable);
+                }
+            }
+
             try
             {
-                if (!SemanticManifestValidator.IsSafeTemplateText(cleaned))
+                if (!SemanticManifestValidator.IsSafeTemplateText(cleanedResult.CleanedSql))
                 {
                     throw new PolicyParseException("The filter template is not valid.");
                 }
 
-                SemanticManifestValidator.TemplateParser.Parse(_policyParser, cleaned, table);
+                SemanticManifestValidator.TemplateParser.Parse(_policyParser, cleanedResult.CleanedSql, anchorTable, additionalTables);
             }
             catch (Exception ex) when (ex is PolicyParseException or ArgumentException or InvalidOperationException)
             {
@@ -451,11 +499,13 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         }
     }
 
-    private static TableFilterClause BuildTypedWhere(TreeFilter typed, TableMetadata table)
+    private static TableFilterClause BuildTypedWhere(TreeFilter typed, TableMetadata table, DbtSemanticModel? model = null)
     {
         ColumnRef? Resolve(string name)
         {
-            var column = table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, name, StringComparison.OrdinalIgnoreCase));
+            var physName = model is not null ? SqlEngineSemanticBackend.ResolveDimensionColumnExpr(model, SemanticEntityJoinPlanner.StripEntityPrefix(name)) : name;
+            var column = table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, physName, StringComparison.OrdinalIgnoreCase))
+                ?? table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, name, StringComparison.OrdinalIgnoreCase));
             return column is null ? null : new ColumnRef(column.ColumnName, ColumnValueKinds.FromDataType(column.DataType), ColumnValueKinds.IsDateOnly(column.DataType));
         }
 
@@ -533,10 +583,12 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         var result = new Dictionary<string, AggregateValueKind>(StringComparer.OrdinalIgnoreCase);
         foreach (var metric in metrics)
         {
-            if (IsSimpleOrCumulative(metric.Type) && metric.Measures.Count >= 1)
+            if (IsSimpleOrCumulative(metric.Type) && (metric.Measures.Count >= 1 || metric.AggregationParams is not null))
             {
                 var selection = selections.FirstOrDefault(a => string.Equals(a.EffectiveAlias, metric.Name, StringComparison.OrdinalIgnoreCase))
-                    ?? selections.FirstOrDefault(a => string.Equals(a.EffectiveAlias, metric.Measures[0], StringComparison.OrdinalIgnoreCase));
+                    ?? (metric.Measures.Count >= 1
+                        ? selections.FirstOrDefault(a => string.Equals(a.EffectiveAlias, metric.Measures[0], StringComparison.OrdinalIgnoreCase))
+                        : null);
                 result[metric.Name] = selection is null ? AggregateValueKind.Decimal : SelectionKind(selection, table);
             }
             else
@@ -548,12 +600,25 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         return result;
     }
 
-    private static IReadOnlyDictionary<string, AggregateValueKind> ComputeDimensionValueKinds(IReadOnlyList<string>? groupBy, TableMetadata table)
+    private static IReadOnlyDictionary<string, AggregateValueKind> ComputeDimensionValueKinds(
+        IReadOnlyList<string>? groupBy,
+        SemanticJoinPlan joinPlan,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables)
     {
         var result = new Dictionary<string, AggregateValueKind>(StringComparer.OrdinalIgnoreCase);
+        var modelsByName = joinPlan.InvolvedModels.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var name in groupBy ?? [])
         {
-            result[name] = ColumnKind(name, table) is { } kind ? ToAggregateKind(kind) : AggregateValueKind.String;
+            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(name);
+            var ownerName = joinPlan.DimensionToModel.TryGetValue(name, out var qm) ? qm
+                : joinPlan.DimensionToModel.TryGetValue(leaf, out var lm) ? lm
+                : joinPlan.AnchorModel.Name;
+            var ownerModel = modelsByName.TryGetValue(ownerName, out var mdl) ? mdl : joinPlan.AnchorModel;
+            var physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, leaf);
+            var ownerTable = resolvedTables.TryGetValue(ownerName, out var tbl) ? tbl : resolvedTables[joinPlan.AnchorModel.Name];
+            result[name] = ColumnKind(physCol, ownerTable) is { } kind ? ToAggregateKind(kind)
+                : ColumnKind(leaf, ownerTable) is { } fallbackKind ? ToAggregateKind(fallbackKind)
+                : AggregateValueKind.String;
         }
 
         return result;
@@ -589,14 +654,16 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         }
 
         var modelDims = allModels
-            .SelectMany(m => m.Dimensions)
-            .Select(d => d.Name)
+            .SelectMany(m => m.Dimensions.Select(d => d.Name).Concat(m.Entities.Select(e => e.Name)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var dim in groupBy)
         {
+            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
             if (!metric.Dimensions.Contains(dim, StringComparer.OrdinalIgnoreCase) &&
-                !modelDims.Contains(dim))
+                !metric.Dimensions.Contains(leaf, StringComparer.OrdinalIgnoreCase) &&
+                !modelDims.Contains(dim) &&
+                !modelDims.Contains(leaf))
             {
                 throw new ArgumentException(
                     $"Dimension '{dim}' is not declared on metric '{metric.Name}'. Declared dimensions: {string.Join(", ", metric.Dimensions)}.",
@@ -612,6 +679,13 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         if (allModels.Count == 0)
         {
             throw new InvalidOperationException($"Cannot resolve metric '{metric.Name}' because no semantic models are registered in the catalog.");
+        }
+
+        if (metric.AggregationParams is { } aggParams)
+        {
+            var aggModel = allModels.FirstOrDefault(m => string.Equals(m.Name, aggParams.SemanticModel, StringComparison.OrdinalIgnoreCase))
+                ?? throw new ArgumentException($"Metric '{metric.Name}' references unknown semantic model '{aggParams.SemanticModel}'.");
+            return (aggModel, [new DbtMeasure(metric.Name, aggParams.Aggregation, aggParams.Expr, metric.Description, metric.Unit, metric.MinGroupSize)]);
         }
 
         DbtSemanticModel? matchedModel = null;

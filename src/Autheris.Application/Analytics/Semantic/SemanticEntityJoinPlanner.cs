@@ -62,6 +62,63 @@ public static class SemanticEntityJoinPlanner
             throw new ArgumentException($"Requested metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' do not reference any resolvable measure.");
         }
 
+        return BuildPlanFromMeasures(
+            requestedMetrics,
+            allModels,
+            dependencyMetrics,
+            requiredMeasures,
+            measureModels,
+            groupByDimensions,
+            filterColumns,
+            explicitModelName);
+    }
+
+    internal static SemanticJoinPlan BuildPlanForFilterGroup(
+        SemanticFilterExecutionGroup filterGroup,
+        IReadOnlyList<DbtMetric> requestedMetrics,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, DbtMetric> allDependencyMetrics,
+        IReadOnlyList<string>? groupByDimensions = null,
+        IReadOnlyCollection<string>? requestFilterColumns = null,
+        string? explicitModelName = null)
+    {
+        var requiredMeasures = new Dictionary<string, ResolvedSemanticMeasure>(StringComparer.OrdinalIgnoreCase);
+        var measureModels = new List<DbtSemanticModel>();
+        foreach (var unit in filterGroup.Units)
+        {
+            requiredMeasures[unit.Measure.Name] = new ResolvedSemanticMeasure(unit.OwnerModel, unit.Measure);
+            measureModels.Add(unit.OwnerModel);
+        }
+
+        var combinedFilterCols = new List<string>();
+        if (requestFilterColumns is not null)
+        {
+            combinedFilterCols.AddRange(requestFilterColumns);
+        }
+
+        combinedFilterCols.AddRange(filterGroup.FilterDimensionRefs);
+
+        return BuildPlanFromMeasures(
+            requestedMetrics,
+            allModels,
+            allDependencyMetrics,
+            requiredMeasures,
+            measureModels,
+            groupByDimensions,
+            combinedFilterCols,
+            explicitModelName);
+    }
+
+    private static SemanticJoinPlan BuildPlanFromMeasures(
+        IReadOnlyList<DbtMetric> requestedMetrics,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, DbtMetric> dependencyMetrics,
+        Dictionary<string, ResolvedSemanticMeasure> requiredMeasures,
+        List<DbtSemanticModel> measureModels,
+        IReadOnlyList<string>? groupByDimensions,
+        IReadOnlyCollection<string>? filterColumns,
+        string? explicitModelName)
+    {
         // 2. Choose the anchor model (explicitly named model, or the model owning the most required measures).
         DbtSemanticModel anchorModel;
         if (!string.IsNullOrWhiteSpace(explicitModelName) &&
@@ -78,12 +135,20 @@ public static class SemanticEntityJoinPlanner
                 .First();
         }
 
+        var factModels = requiredMeasures.Values
+            .Select(rm => rm.Model)
+            .GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+        var factModelNames = new HashSet<string>(factModels.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+
         // 3. Resolve which model owns each requested dimension (groupBy + filter columns).
         var dimensionToModel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var targetModels = new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase)
         {
             [anchorModel.Name] = anchorModel
         };
+        var dimensionOnlyTargets = new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var rm in requiredMeasures.Values)
         {
@@ -109,59 +174,152 @@ public static class SemanticEntityJoinPlanner
             }
 
             var dimName = StripEntityPrefix(rawDim);
-            if (dimensionToModel.ContainsKey(dimName))
-            {
-                continue;
-            }
-
             var owner = ResolveDimensionOwner(rawDim, dimName, anchorModel, targetModels.Values, allModels);
             if (owner is not null)
             {
-                dimensionToModel[dimName] = owner.Name;
+                if (rawDim.Contains("__", StringComparison.Ordinal))
+                {
+                    dimensionToModel[rawDim] = owner.Name;
+                }
+
+                if (!dimensionToModel.ContainsKey(dimName))
+                {
+                    dimensionToModel[dimName] = owner.Name;
+                }
+
                 targetModels[owner.Name] = owner;
+                if (!factModelNames.Contains(owner.Name))
+                {
+                    dimensionOnlyTargets[owner.Name] = owner;
+                }
             }
-            else
+            else if (!dimensionToModel.ContainsKey(dimName))
             {
                 // Fallback to anchor model for physical columns that are not explicitly listed as semantic dimensions.
                 dimensionToModel[dimName] = anchorModel.Name;
             }
         }
 
-        // 4. Plan entity join paths from anchorModel to every other required model via BFS.
+        // 4. Plan entity join paths without allowing measure fan-out (primary/unique -> foreign).
         var involvedModels = new List<DbtSemanticModel> { anchorModel };
         var involvedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { anchorModel.Name };
         var joins = new List<SemanticModelJoin>();
 
-        foreach (var target in targetModels.Values)
+        // 4a. First join dimension-only targets from anchorModel strictly via fan-out-free paths (right side must be primary/unique).
+        foreach (var dimTarget in dimensionOnlyTargets.Values)
         {
-            if (involvedNames.Contains(target.Name))
+            if (involvedNames.Contains(dimTarget.Name))
             {
                 continue;
             }
 
-            // If target shares the exact same physical NodeRelation as an already-involved model, no join is needed.
-            if (!string.IsNullOrWhiteSpace(target.NodeRelation) &&
-                involvedModels.Any(m => string.Equals(m.NodeRelation, target.NodeRelation, StringComparison.OrdinalIgnoreCase)))
+            if (!string.IsNullOrWhiteSpace(dimTarget.NodeRelation) &&
+                involvedModels.Any(m => string.Equals(m.NodeRelation, dimTarget.NodeRelation, StringComparison.OrdinalIgnoreCase)))
             {
-                involvedModels.Add(target);
-                involvedNames.Add(target.Name);
+                involvedModels.Add(dimTarget);
+                involvedNames.Add(dimTarget.Name);
                 continue;
             }
 
-            var path = FindShortestEntityJoinPath(involvedModels, target, allModels);
-            if (path is null)
-            {
-                throw new ArgumentException(
-                    $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{anchorModel.Name}' and '{target.Name}') with no declared entity join path.");
-            }
+            // In a multi-fact query, a dimension target may be reachable from one of the other fact models directly.
+            var startForDim = factModels.Count > 1
+                ? involvedModels.Concat(factModels).DistinctBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList()
+                : involvedModels;
 
-            foreach (var step in path)
+            var safePath = FindShortestEntityJoinPath(startForDim, dimTarget, allModels, allowFanOut: false);
+            if (safePath is null)
             {
-                joins.Add(step);
-                if (involvedNames.Add(step.RightModel))
+                // Check if only a fan-out path exists to give an explicit diagnostic.
+                var fanOutPath = FindShortestEntityJoinPath(startForDim, dimTarget, allModels, allowFanOut: true);
+                if (fanOutPath is not null)
                 {
-                    var rightModel = allModels.First(m => string.Equals(m.Name, step.RightModel, StringComparison.OrdinalIgnoreCase));
-                    involvedModels.Add(rightModel);
+                    throw new ArgumentException(
+                        $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' cannot join semantic model '{anchorModel.Name}' to '{dimTarget.Name}' because joining from a primary/unique entity to a foreign entity would cause measure fan-out.");
+                }
+
+                throw new ArgumentException(
+                    $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{anchorModel.Name}' and '{dimTarget.Name}') with no declared entity join path.");
+            }
+
+            foreach (var step in safePath)
+            {
+                AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
+            }
+        }
+
+        // 4b. For multi-fact queries, verify each fact model is connected via a valid entity bridge AND can reach every required dimension without fan-out.
+        foreach (var factTarget in factModels)
+        {
+            if (!involvedNames.Contains(factTarget.Name))
+            {
+                if (!string.IsNullOrWhiteSpace(factTarget.NodeRelation) &&
+                    involvedModels.Any(m => string.Equals(m.NodeRelation, factTarget.NodeRelation, StringComparison.OrdinalIgnoreCase)))
+                {
+                    involvedModels.Add(factTarget);
+                    involvedNames.Add(factTarget.Name);
+                }
+                else
+                {
+                    // Multi-fact models are evaluated independently per fact model and merged by group key,
+                    // so connecting two fact models through a shared primary/unique bridge model is valid.
+                    var bridgePath = FindShortestEntityJoinPath(involvedModels, factTarget, allModels, allowFanOut: true);
+                    if (bridgePath is null)
+                    {
+                        throw new ArgumentException(
+                            $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{anchorModel.Name}' and '{factTarget.Name}') with no declared entity join path.");
+                    }
+
+                    foreach (var step in bridgePath)
+                    {
+                        AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
+                    }
+                }
+            }
+
+            // Ensure this fact model can reach every GroupBy dimension without measure fan-out.
+            if (groupByDimensions is { Count: > 0 })
+            {
+                foreach (var rawDim in groupByDimensions)
+                {
+                    if (string.IsNullOrWhiteSpace(rawDim))
+                    {
+                        continue;
+                    }
+
+                    var leaf = StripEntityPrefix(rawDim);
+                    if (HasDimensionOrEntity(factTarget, leaf))
+                    {
+                        continue;
+                    }
+
+                    // Find the best fan-out-free dimension owner reachable from this specific fact model.
+                    var reachableDimModel = ResolveReachableDimensionOwnerForFact(rawDim, leaf, factTarget, allModels);
+                    if (reachableDimModel is null)
+                    {
+                        var dimOwnerName = dimensionToModel.TryGetValue(rawDim, out var qm) ? qm
+                            : dimensionToModel.TryGetValue(leaf, out var lm) ? lm
+                            : null;
+                        var dimOwner = dimOwnerName is not null
+                            ? allModels.FirstOrDefault(m => string.Equals(m.Name, dimOwnerName, StringComparison.OrdinalIgnoreCase))
+                            : null;
+
+                        if (dimOwner is not null && !string.Equals(dimOwner.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new ArgumentException(
+                                $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' cannot join semantic model '{factTarget.Name}' to '{dimOwner.Name}' because joining from a primary/unique entity to a foreign entity would cause measure fan-out.");
+                        }
+                    }
+                    else if (!string.Equals(reachableDimModel.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var safeDimPath = FindShortestEntityJoinPath([factTarget], reachableDimModel, allModels, allowFanOut: false);
+                        if (safeDimPath is not null)
+                        {
+                            foreach (var step in safeDimPath)
+                            {
+                                AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -173,6 +331,78 @@ public static class SemanticEntityJoinPlanner
             RequiredMeasures: requiredMeasures,
             DimensionToModel: dimensionToModel,
             AllDependencyMetrics: dependencyMetrics);
+    }
+
+    private static void AddJoinStep(
+        SemanticModelJoin step,
+        List<SemanticModelJoin> joins,
+        List<DbtSemanticModel> involvedModels,
+        HashSet<string> involvedNames,
+        IReadOnlyList<DbtSemanticModel> allModels)
+    {
+        if (!joins.Any(j =>
+            string.Equals(j.LeftModel, step.LeftModel, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(j.RightModel, step.RightModel, StringComparison.OrdinalIgnoreCase)))
+        {
+            joins.Add(step);
+        }
+
+        if (involvedNames.Add(step.RightModel))
+        {
+            var rightModel = allModels.First(m => string.Equals(m.Name, step.RightModel, StringComparison.OrdinalIgnoreCase));
+            involvedModels.Add(rightModel);
+        }
+    }
+
+    /// <summary>
+    /// Returns true if <paramref name="target"/> is <paramref name="from"/>, shares its physical <c>NodeRelation</c>,
+    /// or is reachable via entity joins whose right side is <c>primary</c> or <c>unique</c> (zero measure fan-out).
+    /// </summary>
+    public static bool CanReachModelWithoutFanOut(
+        DbtSemanticModel from,
+        DbtSemanticModel target,
+        IReadOnlyList<DbtSemanticModel> allModels)
+    {
+        if (string.Equals(from.Name, target.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(from.NodeRelation) &&
+            string.Equals(from.NodeRelation, target.NodeRelation, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return FindShortestEntityJoinPath([from], target, allModels, allowFanOut: false) is not null;
+    }
+
+    private static DbtSemanticModel? ResolveReachableDimensionOwnerForFact(
+        string rawDim,
+        string leaf,
+        DbtSemanticModel factModel,
+        IReadOnlyList<DbtSemanticModel> allModels)
+    {
+        if (HasDimensionOrEntity(factModel, leaf))
+        {
+            return factModel;
+        }
+
+        int dunderIdx = rawDim.IndexOf("__", StringComparison.Ordinal);
+        if (dunderIdx > 0)
+        {
+            var entityPrefix = rawDim[..dunderIdx];
+            var byEntity = allModels.FirstOrDefault(m =>
+                m.Entities.Any(e => IsPrimaryOrUnique(e) && MatchesEntityKey(e, entityPrefix)) &&
+                HasDimensionOrEntity(m, leaf));
+            return byEntity is not null && CanReachModelWithoutFanOut(factModel, byEntity, allModels)
+                ? byEntity
+                : null;
+        }
+
+        return allModels.FirstOrDefault(m =>
+            HasDimensionOrEntity(m, leaf) &&
+            CanReachModelWithoutFanOut(factModel, m, allModels));
     }
 
     private static void CollectMetricDependencies(
@@ -193,8 +423,39 @@ public static class SemanticEntityJoinPlanner
         {
             dependencyMetrics[metric.Name] = metric;
 
+            if (metric.AggregationParams is { } aggParams)
+            {
+                var aggOwner = allModels.FirstOrDefault(m => string.Equals(m.Name, aggParams.SemanticModel, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new ArgumentException($"Metric '{metric.Name}' references unknown semantic model '{aggParams.SemanticModel}'.");
+                var syntheticMeasure = new DbtMeasure(metric.Name, aggParams.Aggregation, aggParams.Expr, metric.Description, metric.Unit, metric.MinGroupSize);
+                requiredMeasures[syntheticMeasure.Name] = new ResolvedSemanticMeasure(aggOwner, syntheticMeasure);
+                measureModels.Add(aggOwner);
+                return;
+            }
+
             var explicitModel = ResolveExplicitModel(metric, allModels);
             var referencedNames = new List<string>(metric.Measures);
+
+            if (metric.Numerator is not null && !referencedNames.Contains(metric.Numerator.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                referencedNames.Add(metric.Numerator.Name);
+            }
+
+            if (metric.Denominator is not null && !referencedNames.Contains(metric.Denominator.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                referencedNames.Add(metric.Denominator.Name);
+            }
+
+            if (metric.InputMetrics is { Count: > 0 })
+            {
+                foreach (var input in metric.InputMetrics)
+                {
+                    if (!referencedNames.Contains(input.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        referencedNames.Add(input.Name);
+                    }
+                }
+            }
 
             if (!string.IsNullOrWhiteSpace(metric.TypeParams))
             {
@@ -222,13 +483,16 @@ public static class SemanticEntityJoinPlanner
                 }
             }
 
+            bool prefersMetrics = metric.Numerator is not null || metric.Denominator is not null || metric.InputMetrics is { Count: > 0 };
+
             foreach (var refName in referencedNames)
             {
-                // If refName refers to another metric (and not directly to a measure of the same name on explicitModel), recurse.
+                // For dbt 1.12 structured ratio/derived inputs, metric references take precedence over measure names.
                 if (!string.Equals(refName, metric.Name, StringComparison.OrdinalIgnoreCase) &&
                     catalogMetrics.TryGetValue(refName, out var subMetric) &&
-                    !HasMeasureNamed(explicitModel, refName) &&
-                    !allModels.Any(m => m.Measures.Any(ms => string.Equals(ms.Name, refName, StringComparison.OrdinalIgnoreCase))))
+                    (prefersMetrics ||
+                     (!HasMeasureNamed(explicitModel, refName) &&
+                      !allModels.Any(m => m.Measures.Any(ms => string.Equals(ms.Name, refName, StringComparison.OrdinalIgnoreCase))))))
                 {
                     CollectMetricDependencies(subMetric, allModels, catalogMetrics, dependencyMetrics, visiting, requiredMeasures, measureModels);
                     continue;
@@ -344,7 +608,8 @@ public static class SemanticEntityJoinPlanner
     private static List<SemanticModelJoin>? FindShortestEntityJoinPath(
         IReadOnlyList<DbtSemanticModel> startModels,
         DbtSemanticModel target,
-        IReadOnlyList<DbtSemanticModel> allModels)
+        IReadOnlyList<DbtSemanticModel> allModels,
+        bool allowFanOut)
     {
         var visited = new HashSet<string>(startModels.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
         var queue = new Queue<(DbtSemanticModel Model, List<SemanticModelJoin> Path)>();
@@ -363,7 +628,7 @@ public static class SemanticEntityJoinPlanner
                     continue;
                 }
 
-                if (TryMatchEntityJoin(current, candidate, out var join))
+                if (TryMatchEntityJoin(current, candidate, allowFanOut, out var join))
                 {
                     var nextPath = new List<SemanticModelJoin>(path) { join };
                     if (string.Equals(candidate.Name, target.Name, StringComparison.OrdinalIgnoreCase))
@@ -383,6 +648,7 @@ public static class SemanticEntityJoinPlanner
     private static bool TryMatchEntityJoin(
         DbtSemanticModel left,
         DbtSemanticModel right,
+        bool allowFanOut,
         out SemanticModelJoin join)
     {
         foreach (var le in left.Entities)
@@ -400,14 +666,20 @@ public static class SemanticEntityJoinPlanner
                     continue;
                 }
 
+                // Prevent one-to-many measure fan-out: joining from primary/unique to foreign multiplies rows on the left side.
+                if (!allowFanOut && !IsPrimaryOrUnique(re))
+                {
+                    continue;
+                }
+
                 var joinType = IsPrimaryOrUnique(re) ? "LEFT" : "INNER";
                 var entityKey = !string.IsNullOrWhiteSpace(le.Role) ? le.Role! : le.Name;
                 join = new SemanticModelJoin(
                     LeftModel: left.Name,
                     RightModel: right.Name,
                     EntityName: entityKey,
-                    LeftColumn: le.Name,
-                    RightColumn: re.Name,
+                    LeftColumn: le.ColumnExpr,
+                    RightColumn: re.ColumnExpr,
                     JoinType: joinType);
                 return true;
             }

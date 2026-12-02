@@ -386,24 +386,8 @@ public sealed partial class SemanticMetricQueryService
         };
     }
 
-    internal static string CleanDbtFilterTemplate(string rawFilter)
-    {
-        var text = rawFilter.Trim();
-        if (text.StartsWith("{{", StringComparison.Ordinal) && text.EndsWith("}}", StringComparison.Ordinal))
-        {
-            text = text[2..^2].Trim();
-        }
-
-        text = System.Text.RegularExpressions.Regex.Replace(
-            text,
-            @"(?:Dimension|TimeDimension|Entity)\(\s*['""](?:[A-Za-z0-9_]+__)?([A-Za-z0-9_]+)['""]\s*\)",
-            "$1");
-
-        // dbt wraps each reference ("{{ Dimension('x') }} = 'y'"): once the reference is a plain column the template braces are noise.
-        text = text.Replace("{{", string.Empty, StringComparison.Ordinal).Replace("}}", string.Empty, StringComparison.Ordinal).Trim();
-
-        return text;
-    }
+    internal static string CleanDbtFilterTemplate(string rawFilter) =>
+        Autheris.Application.Analytics.Semantic.SemanticDbtFilterTemplate.CleanSimple(rawFilter);
 
     internal static bool HasUnbalancedOrBreakoutParentheses(string predicate)
     {

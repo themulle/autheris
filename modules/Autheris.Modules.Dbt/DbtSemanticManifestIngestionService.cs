@@ -20,14 +20,20 @@ using Microsoft.Extensions.Options;
 /// <summary>The manifest failed validation; nothing was changed. Carries no manifest content.</summary>
 public sealed class SemanticManifestInvalidException : Exception
 {
-    public SemanticManifestInvalidException(IReadOnlyList<string> errorCodes)
+    public SemanticManifestInvalidException(
+        IReadOnlyList<string> errorCodes,
+        IReadOnlyList<SemanticManifestMetricDiagnostic>? metricDiagnostics = null)
         : base("The semantic manifest is invalid.")
     {
         ErrorCodes = errorCodes;
+        MetricDiagnostics = metricDiagnostics ?? [];
     }
 
     /// <summary>Fixed validation codes (for the log), never names or template text.</summary>
     public IReadOnlyList<string> ErrorCodes { get; }
+
+    /// <summary>Per-metric validation diagnostics (fixed codes per metric index) for operator diagnostics.</summary>
+    public IReadOnlyList<SemanticManifestMetricDiagnostic> MetricDiagnostics { get; }
 }
 
 /// <summary>The manifest was persisted and swapped in, but a virtual-table upsert failed; a re-import repairs it (M-4).</summary>
@@ -88,7 +94,7 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
         if (!validation.IsValid)
         {
             _logger.LogWarning("Rejected a semantic manifest import of tenant {TenantId} ({ErrorCodes}).", tenantId.Value, string.Join(',', validation.Errors));
-            throw new SemanticManifestInvalidException(validation.Errors);
+            throw new SemanticManifestInvalidException(validation.Errors, validation.MetricDiagnostics);
         }
 
         // Persist and swap the catalog first (atomic, all or nothing); the idempotent virtual-table upserts follow (M-4).
@@ -118,29 +124,21 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
             return result;
         }
 
-        var needed = new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase);
-        foreach (var metric in manifest.Metrics.Where(m => !string.IsNullOrWhiteSpace(m.Filter)))
-        {
-            try
-            {
-                var model = SemanticMetricQueryService.ResolveModelAndMeasures(metric, manifest.SemanticModels).Model;
-                needed[model.Name] = model;
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-            {
-                // The validator reports the unresolvable metric.
-            }
-        }
-
-        if (needed.Count == 0)
+        bool anyFilter = manifest.Metrics.Any(HasAnyFilter);
+        if (!anyFilter)
         {
             return result;
         }
 
         var isVisible = await BuildVisibilityAsync(tenantId, ct).ConfigureAwait(false);
         var resolver = new SemanticBaseTableResolver(_tableRepository);
-        foreach (var model in needed.Values)
+        foreach (var model in manifest.SemanticModels)
         {
+            if (string.IsNullOrWhiteSpace(model.Name))
+            {
+                continue;
+            }
+
             if (await resolver.TryResolveAsync(model, isVisible, ct).ConfigureAwait(false) is { } table)
             {
                 result[model.Name] = table;
@@ -149,6 +147,12 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
 
         return result;
     }
+
+    private static bool HasAnyFilter(DbtMetric metric) =>
+        !string.IsNullOrWhiteSpace(metric.Filter) ||
+        !string.IsNullOrWhiteSpace(metric.Numerator?.Filter) ||
+        !string.IsNullOrWhiteSpace(metric.Denominator?.Filter) ||
+        (metric.InputMetrics is { Count: > 0 } inputs && inputs.Any(i => !string.IsNullOrWhiteSpace(i.Filter)));
 
     /// <summary>The importer's own scope. The catalog owner (default tenant) is unrestricted (physical metadata); every other tenant sees only tables it holds consents on or that are shared.</summary>
     private async Task<Func<TableMetadata, bool>?> BuildVisibilityAsync(TenantId tenantId, CancellationToken ct)
@@ -199,8 +203,9 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     {
                         var eName = e.TryGetProperty("name", out var en) ? en.GetString() ?? "" : "";
                         var eType = e.TryGetProperty("type", out var et) ? et.GetString() ?? "" : "";
-                        var eRole = e.TryGetProperty("role", out var er) ? er.GetString() : null;
-                        entities.Add(new DbtEntity(eName, eType, eRole));
+                        var eRole = e.TryGetProperty("role", out var er) && er.ValueKind == JsonValueKind.String ? er.GetString() : null;
+                        var eExpr = e.TryGetProperty("expr", out var ee) && ee.ValueKind == JsonValueKind.String ? ee.GetString() : null;
+                        entities.Add(new DbtEntity(eName, eType, eRole, eExpr));
                     }
                 }
 
@@ -211,8 +216,8 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     {
                         var msName = ms.TryGetProperty("name", out var msn) ? msn.GetString() ?? "" : "";
                         var agg = ms.TryGetProperty("agg", out var ag) ? ag.GetString() ?? "sum" : "sum";
-                        var expr = ms.TryGetProperty("expr", out var ex) ? ex.GetString() : null;
-                        var msDesc = ms.TryGetProperty("description", out var msd) ? msd.GetString() : null;
+                        var expr = ms.TryGetProperty("expr", out var ex) && ex.ValueKind == JsonValueKind.String ? ex.GetString() : null;
+                        var msDesc = ms.TryGetProperty("description", out var msd) && msd.ValueKind == JsonValueKind.String ? msd.GetString() : null;
                         string? msUnit = ms.TryGetProperty("unit", out var msu) && msu.ValueKind == JsonValueKind.String ? msu.GetString() : null;
                         int? msMinGroupSize = ms.TryGetProperty("min_group_size", out var msmg) && msmg.TryGetInt32(out var msmgVal) ? msmgVal : null;
                         measures.Add(new DbtMeasure(msName, agg, expr, msDesc, msUnit, msMinGroupSize));
@@ -226,15 +231,16 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     {
                         var dimName = dim.TryGetProperty("name", out var dn) ? dn.GetString() ?? "" : "";
                         var dimType = dim.TryGetProperty("type", out var dt) ? dt.GetString() ?? "categorical" : "categorical";
-                        var dimDesc = dim.TryGetProperty("description", out var dd) ? dd.GetString() : null;
-                        var isPart = dim.TryGetProperty("is_partition", out var ip) && ip.GetBoolean();
+                        var dimDesc = dim.TryGetProperty("description", out var dd) && dd.ValueKind == JsonValueKind.String ? dd.GetString() : null;
+                        var isPart = dim.TryGetProperty("is_partition", out var ip) && ip.ValueKind == JsonValueKind.True;
+                        var dimExpr = dim.TryGetProperty("expr", out var dex) && dex.ValueKind == JsonValueKind.String ? dex.GetString() : null;
                         string? dimTimeGranularity = null;
                         if (dim.TryGetProperty("type_params", out var dtp) && dtp.ValueKind == JsonValueKind.Object &&
                             dtp.TryGetProperty("time_granularity", out var dtg) && dtg.ValueKind == JsonValueKind.String)
                         {
                             dimTimeGranularity = dtg.GetString();
                         }
-                        dimensions.Add(new DbtDimension(dimName, dimType, dimDesc, isPart, TimeGranularity: dimTimeGranularity));
+                        dimensions.Add(new DbtDimension(dimName, dimType, dimDesc, isPart, TimeGranularity: dimTimeGranularity, Expr: dimExpr));
                     }
                 }
 
@@ -260,10 +266,10 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
             {
                 var name = mt.TryGetProperty("name", out var mn) ? mn.GetString() ?? "" : "";
                 var type = mt.TryGetProperty("type", out var ty) ? ty.GetString() ?? "simple" : "simple";
-                var desc = mt.TryGetProperty("description", out var md) ? md.GetString() : null;
-                var label = mt.TryGetProperty("label", out var ml) ? ml.GetString() : null;
+                var desc = mt.TryGetProperty("description", out var md) && md.ValueKind == JsonValueKind.String ? md.GetString() : null;
+                var label = mt.TryGetProperty("label", out var ml) && ml.ValueKind == JsonValueKind.String ? ml.GetString() : null;
                 var filter = mt.TryGetProperty("filter", out var mf)
-                    ? (mf.ValueKind == JsonValueKind.String ? mf.GetString() : mf.ToString())
+                    ? ExtractFilterTemplate(mf)
                     : null;
 
                 var dims = new List<string>();
@@ -277,11 +283,25 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
 
                 string? typeParamsExpr = null;
                 var measures = new List<string>();
+                DbtMetricAggregationParams? aggregationParams = null;
+                DbtMetricInput? numerator = null;
+                DbtMetricInput? denominator = null;
+                List<DbtMetricInput>? inputMetrics = null;
+
                 if (mt.TryGetProperty("type_params", out var tp) && tp.ValueKind == JsonValueKind.Object)
                 {
                     if (tp.TryGetProperty("expr", out var tpExpr) && tpExpr.ValueKind == JsonValueKind.String)
                     {
                         typeParamsExpr = tpExpr.GetString();
+                    }
+
+                    if (tp.TryGetProperty("metric_aggregation_params", out var mapElem) && mapElem.ValueKind == JsonValueKind.Object)
+                    {
+                        aggregationParams = ParseMetricAggregationParams(mapElem, tp, typeParamsExpr);
+                        if (string.Equals(type, "simple", StringComparison.OrdinalIgnoreCase))
+                        {
+                            typeParamsExpr = null;
+                        }
                     }
 
                     if (tp.TryGetProperty("measure", out var meas))
@@ -293,6 +313,11 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                         else if (meas.ValueKind == JsonValueKind.Object && meas.TryGetProperty("name", out var mnProp) && mnProp.GetString() is { } mnpStr)
                         {
                             measures.Add(mnpStr);
+                            if (meas.TryGetProperty("filter", out var measFilter))
+                            {
+                                var extractedMeasFilter = ExtractFilterTemplate(measFilter);
+                                filter = CombineRawFilters(filter, extractedMeasFilter);
+                            }
                         }
                     }
 
@@ -311,25 +336,31 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                         }
                     }
 
-                    if (tp.TryGetProperty("numerator", out var numProp))
+                    if (tp.TryGetProperty("numerator", out var numProp) && numProp.ValueKind != JsonValueKind.Null)
                     {
-                        var numName = numProp.ValueKind == JsonValueKind.String
-                            ? numProp.GetString()
-                            : numProp.ValueKind == JsonValueKind.Object && numProp.TryGetProperty("name", out var nn) ? nn.GetString() : null;
-                        if (!string.IsNullOrWhiteSpace(numName))
-                        {
-                            measures.Add(numName!);
-                        }
+                        numerator = ParseMetricInput(numProp);
                     }
 
-                    if (tp.TryGetProperty("denominator", out var denProp))
+                    if (tp.TryGetProperty("denominator", out var denProp) && denProp.ValueKind != JsonValueKind.Null)
                     {
-                        var denName = denProp.ValueKind == JsonValueKind.String
-                            ? denProp.GetString()
-                            : denProp.ValueKind == JsonValueKind.Object && denProp.TryGetProperty("name", out var dn) ? dn.GetString() : null;
-                        if (!string.IsNullOrWhiteSpace(denName))
+                        denominator = ParseMetricInput(denProp);
+                    }
+
+                    if (tp.TryGetProperty("metrics", out var metricsArr) && metricsArr.ValueKind == JsonValueKind.Array)
+                    {
+                        var parsedInputs = new List<DbtMetricInput>();
+                        foreach (var item in metricsArr.EnumerateArray())
                         {
-                            measures.Add(denName!);
+                            var input = ParseMetricInput(item);
+                            if (input is not null)
+                            {
+                                parsedInputs.Add(input);
+                            }
+                        }
+
+                        if (parsedInputs.Count > 0)
+                        {
+                            inputMetrics = parsedInputs;
                         }
                     }
                 }
@@ -384,11 +415,171 @@ public sealed class DbtSemanticManifestIngestionService : IDbtSemanticManifestIn
                     Unit: unit,
                     MinGroupSize: metricMinGroupSize,
                     AllowedTimeGranularities: allowedGranularities,
-                    Version: manifestVersion));
+                    Version: manifestVersion,
+                    AggregationParams: aggregationParams,
+                    Numerator: numerator,
+                    Denominator: denominator,
+                    InputMetrics: inputMetrics));
             }
         }
 
         return new DbtSemanticManifest(semanticModels, metrics, manifestVersion);
+    }
+
+    internal static string? ExtractFilterTemplate(JsonElement element)
+    {
+        if (element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            var str = element.GetString();
+            return string.IsNullOrWhiteSpace(str) ? null : str;
+        }
+
+        if (element.ValueKind == JsonValueKind.Object &&
+            element.TryGetProperty("where_filters", out var whereFilters) &&
+            whereFilters.ValueKind == JsonValueKind.Array)
+        {
+            var clauses = new List<string>();
+            foreach (var item in whereFilters.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object ||
+                    !item.TryGetProperty("where_sql_template", out var tmpl) ||
+                    tmpl.ValueKind != JsonValueKind.String)
+                {
+                    // Preserve invalid filter object so the validator fails closed with TEMPLATE_INVALID.
+                    return element.ToString();
+                }
+
+                var sql = tmpl.GetString();
+                if (!string.IsNullOrWhiteSpace(sql))
+                {
+                    clauses.Add(sql.Trim());
+                }
+            }
+
+            if (clauses.Count == 0)
+            {
+                return null;
+            }
+
+            return clauses.Count == 1
+                ? clauses[0]
+                : string.Join(" AND ", clauses.Select(c => $"({c})"));
+        }
+
+        return element.ToString();
+    }
+
+    private static string? CombineRawFilters(string? a, string? b)
+    {
+        if (string.IsNullOrWhiteSpace(a)) return b;
+        if (string.IsNullOrWhiteSpace(b)) return a;
+        return $"({a.Trim()}) AND ({b.Trim()})";
+    }
+
+    private static DbtMetricAggregationParams ParseMetricAggregationParams(
+        JsonElement mapElem,
+        JsonElement typeParamsElem,
+        string? typeParamsExpr)
+    {
+        var semModel = mapElem.TryGetProperty("semantic_model", out var sm) && sm.ValueKind == JsonValueKind.String
+            ? sm.GetString() ?? ""
+            : "";
+        var agg = mapElem.TryGetProperty("agg", out var ag) && ag.ValueKind == JsonValueKind.String
+            ? ag.GetString() ?? "sum"
+            : "sum";
+        var expr = mapElem.TryGetProperty("expr", out var ex) && ex.ValueKind == JsonValueKind.String
+            ? ex.GetString()
+            : typeParamsExpr;
+        var aggTimeDim = mapElem.TryGetProperty("agg_time_dimension", out var atd) && atd.ValueKind == JsonValueKind.String
+            ? atd.GetString()
+            : null;
+
+        bool joinToTimespine =
+            (mapElem.TryGetProperty("join_to_timespine", out var jts1) && jts1.ValueKind == JsonValueKind.True) ||
+            (typeParamsElem.TryGetProperty("join_to_timespine", out var jts2) && jts2.ValueKind == JsonValueKind.True);
+
+        string? nonAdditiveDim = null;
+        if (mapElem.TryGetProperty("non_additive_dimension", out var nad1) && nad1.ValueKind != JsonValueKind.Null)
+        {
+            nonAdditiveDim = nad1.ValueKind == JsonValueKind.String ? nad1.GetString() : nad1.ToString();
+        }
+        else if (typeParamsElem.TryGetProperty("non_additive_dimension", out var nad2) && nad2.ValueKind != JsonValueKind.Null)
+        {
+            nonAdditiveDim = nad2.ValueKind == JsonValueKind.String ? nad2.GetString() : nad2.ToString();
+        }
+
+        Dictionary<string, string>? aggParams = null;
+        if (mapElem.TryGetProperty("agg_params", out var apElem) && apElem.ValueKind == JsonValueKind.Object)
+        {
+            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in apElem.EnumerateObject())
+            {
+                if (p.Value.ValueKind != JsonValueKind.Null)
+                {
+                    dict[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString();
+                }
+            }
+
+            if (dict.Count > 0)
+            {
+                aggParams = dict;
+            }
+        }
+
+        return new DbtMetricAggregationParams(semModel, agg, expr, aggTimeDim, joinToTimespine, nonAdditiveDim, aggParams);
+    }
+
+    private static DbtMetricInput? ParseMetricInput(JsonElement elem)
+    {
+        if (elem.ValueKind == JsonValueKind.String)
+        {
+            var s = elem.GetString();
+            return string.IsNullOrWhiteSpace(s) ? null : new DbtMetricInput(s.Trim());
+        }
+
+        if (elem.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var name = elem.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        var alias = elem.TryGetProperty("alias", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
+        var filter = elem.TryGetProperty("filter", out var f) ? ExtractFilterTemplate(f) : null;
+        string? offsetWindow = null;
+        if (elem.TryGetProperty("offset_window", out var ow) && ow.ValueKind != JsonValueKind.Null)
+        {
+            if (ow.ValueKind == JsonValueKind.String)
+            {
+                offsetWindow = ow.GetString();
+            }
+            else if (ow.ValueKind == JsonValueKind.Object &&
+                     ow.TryGetProperty("count", out var cnt) &&
+                     ow.TryGetProperty("granularity", out var gran) &&
+                     gran.ValueKind == JsonValueKind.String)
+            {
+                offsetWindow = $"{cnt} {gran.GetString()}";
+            }
+            else
+            {
+                offsetWindow = ow.ToString();
+            }
+        }
+
+        var offsetToGrain = elem.TryGetProperty("offset_to_grain", out var otg) && otg.ValueKind == JsonValueKind.String
+            ? otg.GetString()
+            : null;
+
+        return new DbtMetricInput(name.Trim(), string.IsNullOrWhiteSpace(alias) ? null : alias.Trim(), filter, offsetWindow, offsetToGrain);
     }
 
     private async Task UpsertVirtualTablesAsync(IReadOnlyList<DbtSemanticModel> semanticModels, TenantId tenantId, CancellationToken cancellationToken)

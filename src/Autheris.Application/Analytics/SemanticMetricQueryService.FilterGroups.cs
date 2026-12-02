@@ -1,0 +1,370 @@
+namespace Autheris.Application.Analytics;
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Analytics.Semantic;
+using Autheris.Domain.Common;
+using Autheris.Domain.Model;
+using Autheris.Domain.Security;
+
+public sealed partial class SemanticMetricQueryService
+{
+    private async Task<SemanticBackendResult> ExecuteFilterGroupsAsync(
+        ClaimsPrincipal principal,
+        TenantId tenantId,
+        MetricQueryRequest request,
+        IReadOnlyDictionary<string, DbtMetric> resolvedMetrics,
+        SemanticMetricEvaluationPlan evalPlan,
+        IReadOnlyList<(SemanticFilterExecutionGroup Group, SemanticJoinPlan JoinPlan)> filterGroupPlans,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions,
+        bool anyMetricConsent,
+        int? metricOrMeasureMinGroupSize,
+        string catalogVersion,
+        TableFilterClause? requestWhere,
+        CancellationToken ct)
+    {
+        var groupByDims = request.GroupBy ?? Array.Empty<string>();
+        bool singleFilterGroup = filterGroupPlans.Count == 1;
+
+        if (singleFilterGroup)
+        {
+            var (fg, fgJoin) = filterGroupPlans[0];
+            var fgWhere = CombineRawFiltersWithWhere(
+                fg.RawFilters,
+                requestWhere,
+                fgJoin.AnchorModel,
+                allModels,
+                resolvedTables,
+                preserveEntityPrefixForCrossModel: fgJoin.Joins.Count > 0);
+
+            var queryPlan = BuildSemanticQueryPlan(
+                fgJoin,
+                resolvedMetrics.Values.ToList(),
+                evalPlan.AllDependencyMetrics,
+                resolvedTables,
+                groupByDims,
+                request.TimeGranularity,
+                fgWhere,
+                request.OrderBy,
+                request.Limit,
+                metricOrMeasureMinGroupSize,
+                request.SmallGroupStrategyOverride,
+                tableDecisions,
+                anyMetricConsent,
+                catalogVersion);
+
+            var backend = _backends.FirstOrDefault(b => b.CanHandle(queryPlan))
+                ?? throw new InvalidOperationException("No semantic query backend is available to execute the query plan.");
+
+            var result = await backend.ExecuteAsync(principal, tenantId, queryPlan, ct).ConfigureAwait(false);
+            var slottedGroups = result.Groups.Select(r => AttachSlotsToRow(r, fg.Units)).ToList();
+            var slottedTotals = result.Totals is not null ? AttachSlotsToRow(result.Totals, fg.Units) : null;
+            return result with { Groups = slottedGroups, Totals = slottedTotals };
+        }
+
+        // Multiple distinct filter sets: evaluate each filter group independently and merge by group key.
+        var mergedByKey = new Dictionary<string, (Dictionary<string, object?> Key, Dictionary<string, object?> Aggregates, long RowCount)>(StringComparer.Ordinal);
+        Dictionary<string, object?>? mergedTotalsAggs = null;
+        long mergedTotalsCount = 0;
+
+        int maxMinGroupSize = 0;
+        bool anySuppressed = false;
+        int totalSuppressedGroups = 0;
+        long totalSuppressedRows = 0;
+        SmallGroupStrategy effectiveStrategy = request.SmallGroupStrategyOverride ?? SmallGroupStrategy.Suppress;
+        MinGroupSizeSource effectiveSource = MinGroupSizeSource.Default;
+        var usedBackends = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedEnforcements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (fg, fgJoin) in filterGroupPlans)
+        {
+            var fgWhere = CombineRawFiltersWithWhere(
+                fg.RawFilters,
+                requestWhere,
+                fgJoin.AnchorModel,
+                allModels,
+                resolvedTables,
+                preserveEntityPrefixForCrossModel: fgJoin.Joins.Count > 0);
+
+            var fgMetrics = fg.Units
+                .Where(u => u.SourceMetric is not null)
+                .Select(u => u.SourceMetric!)
+                .DistinctBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var subPlan = BuildSemanticQueryPlan(
+                fgJoin,
+                fgMetrics.Count > 0 ? fgMetrics : resolvedMetrics.Values.ToList(),
+                evalPlan.AllDependencyMetrics,
+                resolvedTables,
+                groupByDims,
+                request.TimeGranularity,
+                fgWhere,
+                orderBy: null,
+                limit: null,
+                metricOrMeasureMinGroupSize,
+                request.SmallGroupStrategyOverride,
+                tableDecisions,
+                anyMetricConsent,
+                catalogVersion);
+
+            var backend = _backends.FirstOrDefault(b => b.CanHandle(subPlan))
+                ?? throw new InvalidOperationException("No semantic query backend is available to execute the query plan.");
+
+            var subResult = await backend.ExecuteAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false);
+            usedBackends.Add(subResult.BackendName);
+            usedEnforcements.Add(subResult.EnforcementMode);
+
+            if (subResult.Metadata.MinimumGroupSize >= maxMinGroupSize)
+            {
+                maxMinGroupSize = subResult.Metadata.MinimumGroupSize;
+                effectiveSource = subResult.Metadata.MinimumGroupSizeSource;
+                effectiveStrategy = subResult.Metadata.Strategy;
+            }
+
+            anySuppressed |= subResult.Metadata.Suppressed;
+            totalSuppressedGroups += subResult.Metadata.SuppressedGroupsCount;
+            totalSuppressedRows += subResult.Metadata.SuppressedRowsCount;
+
+            foreach (var row in subResult.Groups)
+            {
+                var groupKeyStr = BuildGroupKeyString(row.GroupKey, groupByDims);
+                if (!mergedByKey.TryGetValue(groupKeyStr, out var existing))
+                {
+                    var keyCopy = new Dictionary<string, object?>(row.GroupKey, StringComparer.OrdinalIgnoreCase);
+                    var aggCopy = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                    PopulateUnitSlots(row.Aggregates, fg.Units, aggCopy);
+                    mergedByKey[groupKeyStr] = (keyCopy, aggCopy, row.Count);
+                }
+                else
+                {
+                    PopulateUnitSlots(row.Aggregates, fg.Units, existing.Aggregates);
+                    mergedByKey[groupKeyStr] = (existing.Key, existing.Aggregates, Math.Max(existing.RowCount, row.Count));
+                }
+            }
+
+            if (subResult.Totals is not null)
+            {
+                mergedTotalsAggs ??= new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                PopulateUnitSlots(subResult.Totals.Aggregates, fg.Units, mergedTotalsAggs);
+                mergedTotalsCount = Math.Max(mergedTotalsCount, subResult.Totals.Count);
+            }
+        }
+
+        var mergedGroups = mergedByKey.Values
+            .Select(entry => new AggregationGroupRow(entry.Key, entry.RowCount, entry.Aggregates))
+            .ToList();
+
+        AggregationGroupRow? mergedTotals = mergedTotalsAggs is not null
+            ? new AggregationGroupRow(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase), mergedTotalsCount, mergedTotalsAggs)
+            : null;
+
+        var mergedMeta = new AggregationMetadata(
+            MinimumGroupSize: maxMinGroupSize,
+            Strategy: effectiveStrategy,
+            Suppressed: anySuppressed,
+            SuppressedGroupsCount: totalSuppressedGroups,
+            SuppressedRowsCount: totalSuppressedRows,
+            MergedIntoOther: false,
+            Truncated: false,
+            MinimumGroupSizeSource: effectiveSource);
+
+        var reportedBackend = usedBackends.Count == 1 ? usedBackends.First() : SemanticBackendKind.SqlEngine;
+        var reportedEnforcement = usedEnforcements.Count == 1
+            ? usedEnforcements.First()
+            : usedEnforcements.Contains(SemanticEnforcementMode.Hybrid)
+                ? SemanticEnforcementMode.Hybrid
+                : SemanticEnforcementMode.AutherisGateway;
+
+        return new SemanticBackendResult(mergedGroups, mergedTotals, mergedMeta, reportedBackend, reportedEnforcement);
+    }
+
+    private static SemanticQueryPlan BuildSemanticQueryPlan(
+        SemanticJoinPlan joinPlan,
+        IReadOnlyList<DbtMetric> requestedMetrics,
+        IReadOnlyDictionary<string, DbtMetric> allMetrics,
+        IReadOnlyDictionary<string, TableMetadata> allResolvedTables,
+        IReadOnlyList<string> groupByDims,
+        string? timeGranularity,
+        TableFilterClause? where,
+        IReadOnlyList<TableOrderBy>? orderBy,
+        int? limit,
+        int? minGroupSizeOverride,
+        SmallGroupStrategy? smallGroupStrategyOverride,
+        IReadOnlyDictionary<string, TableAccessDecision> allTableDecisions,
+        bool hasMetricScopedConsent,
+        string manifestVersion)
+    {
+        var involvedNames = new HashSet<string>(joinPlan.InvolvedModels.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+        var planTables = allResolvedTables
+            .Where(kv => involvedNames.Contains(kv.Key))
+            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+        var planDecisions = allTableDecisions
+            .Where(kv => involvedNames.Contains(kv.Key))
+            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+
+        return new SemanticQueryPlan(
+            AnchorModel: joinPlan.AnchorModel,
+            InvolvedModels: joinPlan.InvolvedModels,
+            ResolvedTables: planTables,
+            Joins: joinPlan.Joins,
+            RequestedMetrics: requestedMetrics,
+            AllMetrics: allMetrics,
+            RequiredMeasures: joinPlan.RequiredMeasures,
+            DimensionToModel: joinPlan.DimensionToModel,
+            GroupByDimensions: groupByDims,
+            TimeGranularity: timeGranularity,
+            Where: where,
+            OrderBy: orderBy,
+            Limit: limit,
+            MinGroupSizeOverride: minGroupSizeOverride,
+            SmallGroupStrategyOverride: smallGroupStrategyOverride,
+            TableDecisions: planDecisions,
+            HasMetricScopedConsent: hasMetricScopedConsent,
+            ManifestVersion: manifestVersion);
+    }
+
+    private static TableFilterClause? CombineRawFiltersWithWhere(
+        IReadOnlyList<string> rawFilters,
+        TableFilterClause? requestWhere,
+        DbtSemanticModel anchorModel,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        bool preserveEntityPrefixForCrossModel)
+    {
+        var anchorTable = resolvedTables[anchorModel.Name];
+        if (rawFilters.Count == 0)
+        {
+            return CombineMetricFiltersWithWhere([], requestWhere, anchorTable);
+        }
+
+        // Translate dbt filter templates (resolving dimension/entity expr and cross-model prefixes) before combining with requestWhere.
+        var cleanedMetrics = new List<DbtMetric>(rawFilters.Count);
+        foreach (var raw in rawFilters)
+        {
+            var cleaned = SemanticDbtFilterTemplate.CleanAndResolve(
+                raw,
+                anchorModel,
+                allModels,
+                preserveEntityPrefixForCrossModel: preserveEntityPrefixForCrossModel);
+            cleanedMetrics.Add(new DbtMetric(
+                Name: "__filter",
+                Type: "simple",
+                Description: null,
+                Label: null,
+                Filter: cleaned.CleanedSql,
+                TypeParams: null,
+                Dimensions: [],
+                Measures: [],
+                Meta: new Dictionary<string, string>()));
+        }
+
+        return CombineMetricFiltersWithWhere(cleanedMetrics, requestWhere, anchorTable);
+    }
+
+    private static AggregationGroupRow AttachSlotsToRow(AggregationGroupRow row, IReadOnlyList<SemanticAtomicMetricUnit> units)
+    {
+        var copy = new Dictionary<string, object?>(row.Aggregates, StringComparer.OrdinalIgnoreCase);
+        PopulateUnitSlots(row.Aggregates, units, copy);
+        return row with { Aggregates = copy };
+    }
+
+    private static void PopulateUnitSlots(
+        IReadOnlyDictionary<string, object?> sourceAggs,
+        IReadOnlyList<SemanticAtomicMetricUnit> units,
+        Dictionary<string, object?> targetAggs)
+    {
+        foreach (var unit in units)
+        {
+            if (sourceAggs.TryGetValue(unit.MeasureAlias, out var val) ||
+                (unit.SourceMetric is not null && sourceAggs.TryGetValue(unit.SourceMetric.Name, out val)))
+            {
+                targetAggs[unit.SlotKey] = val;
+            }
+        }
+    }
+
+    private static IReadOnlyList<AggregationGroupRow> StripInternalSlots(IReadOnlyList<AggregationGroupRow> rows) =>
+        rows.Select(StripInternalSlotsFromRow).ToList();
+
+    private static AggregationGroupRow StripInternalSlotsFromRow(AggregationGroupRow row)
+    {
+        bool anyInternal = row.Aggregates.Keys.Any(IsInternalSlotKey);
+        if (!anyInternal)
+        {
+            return row;
+        }
+
+        var cleaned = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in row.Aggregates)
+        {
+            if (!IsInternalSlotKey(k))
+            {
+                cleaned[k] = v;
+            }
+        }
+
+        return row with { Aggregates = cleaned };
+    }
+
+    private static bool IsInternalSlotKey(string key) =>
+        key.StartsWith("__slot_", StringComparison.Ordinal) ||
+        key.StartsWith("__eval_", StringComparison.Ordinal);
+
+    private static string BuildGroupKeyString(IReadOnlyDictionary<string, object?> key, IReadOnlyList<string> dims)
+    {
+        if (dims.Count == 0)
+        {
+            return "__all__";
+        }
+
+        return string.Join("\u001f", dims.Select(d =>
+            key.TryGetValue(d, out var v) && v is not null ? Convert.ToString(v, CultureInfo.InvariantCulture) : "\0"));
+    }
+
+    private static IReadOnlyList<AggregationGroupRow> ApplyPostMergeOrderAndLimit(
+        IReadOnlyList<AggregationGroupRow> rows,
+        IReadOnlyList<TableOrderBy>? orderBy,
+        int? limit)
+    {
+        IEnumerable<AggregationGroupRow> seq = rows;
+        if (orderBy is { Count: > 0 } && rows.Count > 1)
+        {
+            var list = rows.ToList();
+            list.Sort((a, b) =>
+            {
+                foreach (var o in orderBy)
+                {
+                    a.Aggregates.TryGetValue(o.Column, out var av);
+                    if (av is null) a.GroupKey.TryGetValue(o.Column, out av);
+
+                    b.Aggregates.TryGetValue(o.Column, out var bv);
+                    if (bv is null) b.GroupKey.TryGetValue(o.Column, out bv);
+
+                    int cmp = SemanticPostProcessor.CompareValues(av, bv);
+                    if (cmp != 0)
+                    {
+                        return o.Descending ? -cmp : cmp;
+                    }
+                }
+
+                return 0;
+            });
+            seq = list;
+        }
+
+        if (limit is > 0)
+        {
+            seq = seq.Take(limit.Value);
+        }
+
+        return seq is IReadOnlyList<AggregationGroupRow> ro ? ro : seq.ToList();
+    }
+}

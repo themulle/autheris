@@ -61,9 +61,14 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(plan);
 
-        // Single-model SQL path: delegate directly to IGovernedAggregationService.
+        // Single-model SQL path: delegate directly to IGovernedAggregationService unless a dimension requires a SQL expression.
         if (plan.Joins.Count == 0 && plan.InvolvedModels.Count <= 1)
         {
+            if (_sqlService is not null && HasNonPlainDimensionExpression(plan.AnchorModel, plan.GroupByDimensions))
+            {
+                return await ExecuteStarSchemaJoinAsync(principal, tenantId, plan, ct).ConfigureAwait(false);
+            }
+
             return await ExecuteSingleModelAggregationAsync(principal, plan, ct).ConfigureAwait(false);
         }
 
@@ -113,12 +118,39 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             }
         }
 
+        // Map logical dimension names to physical column expressions (when expr differs from name).
+        var logicalToPhysical = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var physicalToLogical = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        List<string>? physicalGroupBy = null;
+        bool anyDimRenamed = false;
+
+        if (plan.GroupByDimensions.Count > 0)
+        {
+            physicalGroupBy = new List<string>(plan.GroupByDimensions.Count);
+            foreach (var dim in plan.GroupByDimensions)
+            {
+                var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
+                var phys = ResolveDimensionColumnExpr(plan.AnchorModel, leaf);
+                physicalGroupBy.Add(phys);
+                logicalToPhysical[dim] = phys;
+                logicalToPhysical[leaf] = phys;
+                physicalToLogical[phys] = dim;
+                if (!string.Equals(phys, dim, StringComparison.OrdinalIgnoreCase))
+                {
+                    anyDimRenamed = true;
+                }
+            }
+        }
+
+        var effectiveWhere = RewriteSingleModelWhere(plan.Where, plan.AnchorModel);
+        var effectiveOrderBy = RewriteSingleModelOrderBy(plan.OrderBy, plan.AnchorModel);
+
         var aggQuery = new AggregationQuery(
             Table: table.Identifier,
-            GroupBy: plan.GroupByDimensions.Count > 0 ? plan.GroupByDimensions : null,
+            GroupBy: physicalGroupBy,
             Aggregates: aggregateSelections,
-            Where: plan.Where,
-            OrderBy: plan.OrderBy,
+            Where: effectiveWhere,
+            OrderBy: effectiveOrderBy,
             Limit: plan.Limit,
             MinGroupSizeOverride: plan.MinGroupSizeOverride,
             SmallGroupStrategyOverride: plan.SmallGroupStrategyOverride,
@@ -127,7 +159,27 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             PreEvaluatedDecision: decision);
 
         var aggResult = await _aggregationService.ExecuteAggregationAsync(principal, aggQuery, ct).ConfigureAwait(false);
-        return new SemanticBackendResult(aggResult.Groups, aggResult.Totals, aggResult.Metadata, BackendName, EnforcementMode);
+        if (!anyDimRenamed)
+        {
+            return new SemanticBackendResult(aggResult.Groups, aggResult.Totals, aggResult.Metadata, BackendName, EnforcementMode);
+        }
+
+        var remappedGroups = aggResult.Groups.Select(row =>
+        {
+            var mappedKey = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dim in plan.GroupByDimensions)
+            {
+                var phys = logicalToPhysical[dim];
+                if (row.GroupKey.TryGetValue(phys, out var v) || row.GroupKey.TryGetValue(dim, out v))
+                {
+                    mappedKey[dim] = v;
+                }
+            }
+
+            return row with { GroupKey = mappedKey };
+        }).ToList();
+
+        return new SemanticBackendResult(remappedGroups, aggResult.Totals, aggResult.Metadata, BackendName, EnforcementMode);
     }
 
     private async Task<SemanticBackendResult> ExecuteStarSchemaJoinAsync(
@@ -359,9 +411,11 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
     {
         // Assign deterministic short aliases m0, m1, ... to each involved model.
         var modelAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var modelsByName = new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < plan.InvolvedModels.Count; i++)
         {
             modelAliases[plan.InvolvedModels[i].Name] = $"m{i}";
+            modelsByName[plan.InvolvedModels[i].Name] = plan.InvolvedModels[i];
         }
 
         var sb = new StringBuilder();
@@ -373,11 +427,15 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         foreach (var dim in plan.GroupByDimensions)
         {
             var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-            var ownerModel = plan.DimensionToModel.TryGetValue(leaf, out var om) && modelAliases.ContainsKey(om)
-                ? om
-                : plan.AnchorModel.Name;
-            var alias = modelAliases[ownerModel];
-            var colExpr = $"{alias}.{QuoteIdentifier(leaf)}";
+            var ownerModelName = plan.DimensionToModel.TryGetValue(dim, out var qm) && modelAliases.ContainsKey(qm)
+                ? qm
+                : plan.DimensionToModel.TryGetValue(leaf, out var om) && modelAliases.ContainsKey(om)
+                    ? om
+                    : plan.AnchorModel.Name;
+            var alias = modelAliases[ownerModelName];
+            var ownerModel = modelsByName.TryGetValue(ownerModelName, out var mdl) ? mdl : plan.AnchorModel;
+            var physExpr = ResolveDimensionColumnExpr(ownerModel, leaf);
+            var colExpr = SemanticSqlColumnQualifier.FormatColumnExpression(alias, physExpr);
             selectParts.Add($"{colExpr} AS {QuoteIdentifier(dim)}");
             groupByParts.Add(colExpr);
         }
@@ -412,13 +470,9 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
             sb.Append(' ');
             sb.Append(rightAlias);
             sb.Append(" ON ");
-            sb.Append(leftAlias);
-            sb.Append('.');
-            sb.Append(QuoteIdentifier(join.LeftColumn));
+            sb.Append(SemanticSqlColumnQualifier.FormatColumnExpression(leftAlias, join.LeftColumn));
             sb.Append(" = ");
-            sb.Append(rightAlias);
-            sb.Append('.');
-            sb.Append(QuoteIdentifier(join.RightColumn));
+            sb.Append(SemanticSqlColumnQualifier.FormatColumnExpression(rightAlias, join.RightColumn));
         }
 
         if (plan.Where is not null && !string.IsNullOrWhiteSpace(plan.Where.SqlPredicate))
@@ -442,29 +496,191 @@ public sealed class SqlEngineSemanticBackend : ISemanticQueryBackend
         return sb.ToString();
     }
 
-    private static string QualifyWhereColumns(
+    internal static string QualifyWhereColumns(
         string predicate,
         SemanticQueryPlan plan,
         Dictionary<string, string> modelAliases)
     {
-        var result = predicate;
-        // Qualify unqualified dimension names so joined tables never produce ambiguous column references.
-        foreach (var (dimName, ownerModel) in plan.DimensionToModel.OrderByDescending(kv => kv.Key.Length))
+        var modelsByName = plan.InvolvedModels.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
+        var mappings = new Dictionary<string, SemanticSqlColumnQualifier.ColumnTarget>(StringComparer.OrdinalIgnoreCase);
+
+        // 1. Explicit dimension-to-model assignments (including entity__dim qualified entries).
+        foreach (var (dimKey, ownerModelName) in plan.DimensionToModel)
         {
-            if (!modelAliases.TryGetValue(ownerModel, out var alias))
+            if (!modelAliases.TryGetValue(ownerModelName, out var alias))
             {
                 continue;
             }
 
-            result = System.Text.RegularExpressions.Regex.Replace(
-                result,
-                $@"(?<![\w.@""`])\b{System.Text.RegularExpressions.Regex.Escape(dimName)}\b(?!\s*\()",
-                $"{alias}.{QuoteIdentifier(dimName)}",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase,
-                TimeSpan.FromMilliseconds(100));
+            var ownerModel = modelsByName.TryGetValue(ownerModelName, out var mdl) ? mdl : plan.AnchorModel;
+            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dimKey);
+            var physExpr = ResolveDimensionColumnExpr(ownerModel, leaf);
+            mappings[dimKey] = new SemanticSqlColumnQualifier.ColumnTarget(alias, physExpr);
+            if (SemanticSqlColumnQualifier.IsPlainIdentifier(physExpr))
+            {
+                mappings.TryAdd(physExpr, new SemanticSqlColumnQualifier.ColumnTarget(alias, physExpr));
+            }
         }
 
-        return result;
+        // 2. All declared dimensions and entities on every involved model (anchor first so anchor wins ties).
+        foreach (var model in plan.InvolvedModels)
+        {
+            if (!modelAliases.TryGetValue(model.Name, out var alias))
+            {
+                continue;
+            }
+
+            var primaryKeys = model.Entities
+                .Where(e => string.Equals(e.Type, "primary", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(e.Type, "unique", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            foreach (var dim in model.Dimensions)
+            {
+                var target = new SemanticSqlColumnQualifier.ColumnTarget(alias, dim.ColumnExpr);
+                mappings.TryAdd(dim.Name, target);
+                if (SemanticSqlColumnQualifier.IsPlainIdentifier(dim.ColumnExpr))
+                {
+                    mappings.TryAdd(dim.ColumnExpr, target);
+                }
+
+                foreach (var pk in primaryKeys)
+                {
+                    mappings[$"{pk.Name}__{dim.Name}"] = target;
+                    if (!string.IsNullOrWhiteSpace(pk.Role))
+                    {
+                        mappings[$"{pk.Role}__{dim.Name}"] = target;
+                    }
+                }
+            }
+
+            foreach (var ent in model.Entities)
+            {
+                var target = new SemanticSqlColumnQualifier.ColumnTarget(alias, ent.ColumnExpr);
+                mappings.TryAdd(ent.Name, target);
+                if (SemanticSqlColumnQualifier.IsPlainIdentifier(ent.ColumnExpr))
+                {
+                    mappings.TryAdd(ent.ColumnExpr, target);
+                }
+            }
+        }
+
+        // 3. Remaining physical columns on the anchor table.
+        if (modelAliases.TryGetValue(plan.AnchorModel.Name, out var anchorAlias) &&
+            plan.ResolvedTables.TryGetValue(plan.AnchorModel.Name, out var anchorTable))
+        {
+            foreach (var col in anchorTable.Columns)
+            {
+                mappings.TryAdd(col.ColumnName, new SemanticSqlColumnQualifier.ColumnTarget(anchorAlias, col.ColumnName));
+            }
+        }
+
+        return SemanticSqlColumnQualifier.Rewrite(predicate, mappings, quotePlainIdentifiers: true);
+    }
+
+    internal static string ResolveDimensionColumnExpr(DbtSemanticModel model, string dimName)
+    {
+        var dim = model.Dimensions.FirstOrDefault(d => string.Equals(d.Name, dimName, StringComparison.OrdinalIgnoreCase));
+        if (dim is not null)
+        {
+            return dim.ColumnExpr;
+        }
+
+        var ent = model.Entities.FirstOrDefault(e => string.Equals(e.Name, dimName, StringComparison.OrdinalIgnoreCase));
+        if (ent is not null)
+        {
+            return ent.ColumnExpr;
+        }
+
+        return dimName;
+    }
+
+    private static bool HasNonPlainDimensionExpression(DbtSemanticModel model, IReadOnlyList<string> groupByDimensions)
+    {
+        foreach (var dim in groupByDimensions)
+        {
+            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
+            var expr = ResolveDimensionColumnExpr(model, leaf);
+            if (!SemanticSqlColumnQualifier.IsPlainIdentifier(expr))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static TableFilterClause? RewriteSingleModelWhere(TableFilterClause? where, DbtSemanticModel model)
+    {
+        if (where is null || string.IsNullOrWhiteSpace(where.SqlPredicate))
+        {
+            return where;
+        }
+
+        var renames = BuildSingleModelColumnRenames(model);
+        if (renames.Count == 0)
+        {
+            return where;
+        }
+
+        var rewrittenSql = SemanticSqlColumnQualifier.Rewrite(where.SqlPredicate, renames, quotePlainIdentifiers: false);
+        var rewrittenRefs = where.ReferencedColumns
+            .Select(c => renames.TryGetValue(c, out var t) ? t.PhysicalExpr : c)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var rewrittenConstrained = where.ConstrainedColumns?
+            .Select(c => renames.TryGetValue(c, out var t) ? t.PhysicalExpr : c)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var original = where;
+        return where with
+        {
+            SqlPredicate = rewrittenSql,
+            ReferencedColumns = rewrittenRefs,
+            ConstrainedColumns = rewrittenConstrained,
+            TrinoSqlFactory = resolve => SemanticSqlColumnQualifier.Rewrite(original.GetTrinoPredicate(resolve), renames, quotePlainIdentifiers: false)
+        };
+    }
+
+    private static IReadOnlyList<TableOrderBy>? RewriteSingleModelOrderBy(IReadOnlyList<TableOrderBy>? orderBy, DbtSemanticModel model)
+    {
+        if (orderBy is not { Count: > 0 })
+        {
+            return orderBy;
+        }
+
+        var renames = BuildSingleModelColumnRenames(model);
+        if (renames.Count == 0)
+        {
+            return orderBy;
+        }
+
+        return orderBy
+            .Select(o => renames.TryGetValue(o.Column, out var t) ? o with { Column = t.PhysicalExpr } : o)
+            .ToList();
+    }
+
+    private static Dictionary<string, SemanticSqlColumnQualifier.ColumnTarget> BuildSingleModelColumnRenames(DbtSemanticModel model)
+    {
+        var renames = new Dictionary<string, SemanticSqlColumnQualifier.ColumnTarget>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dim in model.Dimensions)
+        {
+            if (!string.Equals(dim.ColumnExpr, dim.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                renames[dim.Name] = new SemanticSqlColumnQualifier.ColumnTarget(null, dim.ColumnExpr);
+            }
+        }
+
+        foreach (var ent in model.Entities)
+        {
+            if (!string.Equals(ent.ColumnExpr, ent.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                renames[ent.Name] = new SemanticSqlColumnQualifier.ColumnTarget(null, ent.ColumnExpr);
+            }
+        }
+
+        return renames;
     }
 
     private static string BuildAggregateSqlExpression(AggregateFunction func, string tableAlias, string? colName)
