@@ -48,9 +48,17 @@ public static class TrinoColumnTypes
         ArgumentNullException.ThrowIfNull(values);
 
         Type? clrType = column.ClrType;
+        int? precision = column.NumericPrecision;
+        int? scale = column.NumericScale;
         if (clrType == null)
         {
-            return TrinoColumnType.Varchar;
+            (clrType, var parsedPrecision, var parsedScale) = ResolveDeclaredType(column.DataTypeName, values);
+            precision ??= parsedPrecision;
+            scale ??= parsedScale;
+            if (clrType == null)
+            {
+                return TrinoColumnType.Varchar;
+            }
         }
 
         // Every value must have the reported type.
@@ -94,7 +102,7 @@ public static class TrinoColumnTypes
             _ when clrType == typeof(uint) || clrType == typeof(long) => BigInt,
             _ when clrType == typeof(float) => Real,
             _ when clrType == typeof(double) => Double,
-            _ when clrType == typeof(decimal) => Decimal(column.NumericPrecision, column.NumericScale, maxScale),
+            _ when clrType == typeof(decimal) => Decimal(precision, scale, maxScale),
             _ when clrType == typeof(string) || clrType == typeof(char) => TrinoColumnType.Varchar,
             _ when clrType == typeof(DateOnly) => Date,
             _ when clrType == typeof(DateTime) && dataTypeName.Equals("date", StringComparison.OrdinalIgnoreCase) => Date,
@@ -149,4 +157,85 @@ public static class TrinoColumnTypes
     }
 
     private static TrinoColumnType Simple(string name) => new(name, name, []);
+
+    private static (Type? ClrType, int? Precision, int? Scale) ResolveDeclaredType(string? dataTypeName, IEnumerable<object?> values)
+    {
+        if (string.IsNullOrWhiteSpace(dataTypeName))
+        {
+            return (null, null, null);
+        }
+
+        string lower = dataTypeName.Trim().ToLowerInvariant();
+        if (lower.Contains("interval", StringComparison.Ordinal))
+        {
+            return (typeof(string), null, null);
+        }
+
+        int splitIdx = lower.IndexOfAny(['(', '[', ' ']);
+        string baseType = splitIdx >= 0 ? lower[..splitIdx] : lower;
+
+        if (lower.Contains("with time zone", StringComparison.Ordinal) || baseType is "datetimeoffset" or "timestamptz")
+        {
+            return (typeof(DateTimeOffset), null, null);
+        }
+
+        return baseType switch
+        {
+            "bit" or "bool" or "boolean" => (typeof(bool), null, null),
+            "tinyint" => (typeof(sbyte), null, null),
+            "smallint" or "int2" => (typeof(short), null, null),
+            "int" or "integer" or "int4" => (typeof(int), null, null),
+            "bigint" or "int8" or "long" => (typeof(long), null, null),
+            "real" or "float4" => (typeof(float), null, null),
+            "float" or "double" or "float8" => (typeof(double), null, null),
+            "decimal" or "numeric" or "money" or "smallmoney" => ResolveDecimalType(lower),
+            "date" => ResolveDateType(values),
+            "datetime" or "datetime2" or "smalldatetime" or "timestamp" => (typeof(DateTime), null, null),
+            "time" => (typeof(TimeOnly), null, null),
+            "uniqueidentifier" or "uuid" or "guid" => (typeof(Guid), null, null),
+            "varbinary" or "binary" or "bytea" or "blob" or "image" => (typeof(byte[]), null, null),
+            _ => (null, null, null)
+        };
+    }
+
+    private static (Type? ClrType, int? Precision, int? Scale) ResolveDateType(IEnumerable<object?> values)
+    {
+        foreach (var value in values)
+        {
+            if (value is DateTime)
+            {
+                return (typeof(DateTime), null, null);
+            }
+        }
+
+        return (typeof(DateOnly), null, null);
+    }
+
+    private static (Type? ClrType, int? Precision, int? Scale) ResolveDecimalType(string lower)
+    {
+        int open = lower.IndexOf('(', StringComparison.Ordinal);
+        if (open >= 0)
+        {
+            var rest = lower.AsSpan(open + 1);
+            int closeOffset = rest.IndexOf(')');
+            if (closeOffset > 0)
+            {
+                var inner = rest[..closeOffset];
+                int comma = inner.IndexOf(',');
+                if (comma < 0 && int.TryParse(inner.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int pOnly))
+                {
+                    return (typeof(decimal), pOnly, 0);
+                }
+
+                if (comma > 0 &&
+                    int.TryParse(inner[..comma].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) &&
+                    int.TryParse(inner[(comma + 1)..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int s))
+                {
+                    return (typeof(decimal), p, s);
+                }
+            }
+        }
+
+        return (typeof(decimal), null, null);
+    }
 }

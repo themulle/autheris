@@ -278,7 +278,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                 // a coarse signal only, it reveals nothing about which rows exist.
                 truncated = scopedRaw.Rows.Count > effectiveLimit || raw.MoreRowsAvailable;
                 raw = scopedRaw.Rows.Count > effectiveLimit
-                    ? new RawProcedureResult(scopedRaw.Columns, scopedRaw.Rows.Take(effectiveLimit).ToList(), raw.MoreRowsAvailable)
+                    ? new RawProcedureResult(scopedRaw.Columns, scopedRaw.Rows.Take(effectiveLimit).ToList(), raw.MoreRowsAvailable, scopedRaw.ColumnDescriptions)
                     : scopedRaw;
             }
 
@@ -322,7 +322,16 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                 governed.Rows.Count,
                 true,
                 ExtractDecisionGrants(decisions.Values.Select(d => d.Decision)));
-            return new GovernedProcedureResult(governed.Columns, governed.Rows, governed.Rows.Count, truncated, sw.ElapsedMilliseconds, governed.AnyMasked);
+            return new GovernedProcedureResult(
+                governed.Columns,
+                governed.Rows,
+                governed.Rows.Count,
+                truncated,
+                sw.ElapsedMilliseconds,
+                governed.AnyMasked,
+                governed.ColumnDescriptions,
+                governed.MaskedColumns,
+                BuildDatasetFacts(decisions));
         }
         finally
         {
@@ -850,7 +859,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             }
         }
 
-        return new RawProcedureResult(raw.Columns, kept, raw.MoreRowsAvailable);
+        return new RawProcedureResult(raw.Columns, kept, raw.MoreRowsAvailable, raw.ColumnDescriptions);
     }
 
     private static Dictionary<string, string> HashParameters(IReadOnlyDictionary<string, object?> values)

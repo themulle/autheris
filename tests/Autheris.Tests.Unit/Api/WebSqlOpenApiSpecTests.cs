@@ -87,7 +87,7 @@ public sealed class WebSqlOpenApiSpecTests
     {
         var values = Schema(Spec(), "WebSqlPagingUnavailable")["enum"]!.AsArray().Select(n => n!.GetValue<string>());
 
-        values.OrderBy(v => v, StringComparer.Ordinal).ShouldBe(new[] { "caller_not_bindable", "federated", "offset_limit", "order_by_required", "statement_has_limit" });
+        values.OrderBy(v => v, StringComparer.Ordinal).ShouldBe(new[] { "caller_not_bindable", "federated", "offset_limit", "order_by_required", "procedure", "statement_has_limit" });
     }
 
     [Fact]

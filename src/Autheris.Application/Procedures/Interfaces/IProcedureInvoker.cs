@@ -12,7 +12,11 @@ public sealed record ProcedureSecurityContext(string TenantId, string UserSid, s
 /// Ungoverned first result set returned by the invoker. <paramref name="MoreRowsAvailable"/> is true when at least one
 /// further raw row existed after the requested row budget (never a count, never a value).
 /// </summary>
-public sealed record RawProcedureResult(IReadOnlyList<string> Columns, IReadOnlyList<object?[]> Rows, bool MoreRowsAvailable);
+public sealed record RawProcedureResult(
+    IReadOnlyList<string> Columns,
+    IReadOnlyList<object?[]> Rows,
+    bool MoreRowsAvailable,
+    IReadOnlyList<Autheris.Application.Sql.SqlResultColumn>? ColumnDescriptions = null);
 
 /// <summary>Outcome of a write procedure call: the affected-row count the driver reported (null when it reports none), never a value.</summary>
 public sealed record ProcedureWriteOutcome(long? RowsAffected);

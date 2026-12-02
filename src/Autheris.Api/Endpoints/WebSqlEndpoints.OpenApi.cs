@@ -119,10 +119,10 @@ public static partial class WebSqlEndpoints
 
         schemas["WebSqlPagingUnavailable"] = Obj(
             ("type", "string"),
-            ("enum", new[] { "federated", "statement_has_limit", "order_by_required", "offset_limit", "caller_not_bindable" }),
+            ("enum", new[] { "federated", "statement_has_limit", "order_by_required", "offset_limit", "caller_not_bindable", "procedure" }),
             ("description",
                 "Why the answer has no next token. order_by_required, statement_has_limit and federated: the rows came back unpaged under the normal row limit. " +
-                $"offset_limit: the next offset would exceed {webSql.Paging.MaxOffset}. caller_not_bindable: the caller has no stable identity."));
+                $"offset_limit: the next offset would exceed {webSql.Paging.MaxOffset}. caller_not_bindable: the caller has no stable identity. procedure: stored procedure CALL result (single page only)."));
     }
 
     /// <summary>The optional structured view of the request. The only place that describes it in this document.</summary>
