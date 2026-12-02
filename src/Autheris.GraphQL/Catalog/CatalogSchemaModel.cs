@@ -51,6 +51,9 @@ public sealed record CatalogTableType(
 /// <summary>Feature attached to every catalog root field on <c>Query</c> so request middleware can inspect table and column references.</summary>
 public sealed record CatalogRootFieldFeature(CatalogTableType Table, CatalogSchemaModel SchemaModel);
 
+/// <summary>Feature attached to every governed procedure root field on <c>Query</c> so request middleware can enforce visibility and shield denials.</summary>
+public sealed record ProcedureRootFieldFeature(string ProcedureName);
+
 /// <summary>BUG #157: why an active SQL catalog table is not part of the generated GraphQL schema.</summary>
 public enum CatalogTableOmissionReason
 {
