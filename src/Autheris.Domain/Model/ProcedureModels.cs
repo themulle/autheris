@@ -92,6 +92,12 @@ public sealed record ProcedureDefinition(
     /// <summary>The product owner (SID) declared by the file; used by the Git synchronisation only.</summary>
     public string? ProductOwner { get; init; }
 
+    /// <summary>Optional catalog visibility mode declared by the file; used by the Git synchronisation only.</summary>
+    public CatalogVisibilityMode? ProductVisibility { get; init; }
+
+    /// <summary>Optional governance domain identifier or name declared by the file; used by the Git synchronisation only.</summary>
+    public string? ProductDomain { get; init; }
+
     /// <summary>The reason the <see cref="ClearedResultColumns"/> may leave in clear; used by the Git synchronisation only.</summary>
     public string? ClearedReason { get; init; }
 
