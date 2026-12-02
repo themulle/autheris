@@ -43,7 +43,7 @@ public sealed partial class DbtMetadataIngestionService
             ? string.Equals(owner, model.UniqueId, StringComparison.Ordinal)
             : !IsAliased(model);
 
-    private static bool TryAuthorizeExistingEntry(
+    private static bool TryMatchOrRebindEntryOwnership(
         TableMetadata existingMeta,
         DbtModelDefinition model,
         TableIdentifier tableId,

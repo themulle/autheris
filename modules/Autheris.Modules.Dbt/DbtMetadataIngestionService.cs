@@ -490,7 +490,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
             if (existingMeta != null)
             {
-                if (!TryAuthorizeExistingEntry(existingMeta, model, tableId, rebindContext, out var rebindMode))
+                if (!TryMatchOrRebindEntryOwnership(existingMeta, model, tableId, rebindContext, out var rebindMode))
                 {
                     RejectCollision(creation, model, warnings);
                     continue;
@@ -1016,7 +1016,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             var upsertResult = await _metadataRepository.InsertTableMetadataIfAbsentWithFallbackAsync(built, ct).ConfigureAwait(false);
             if (upsertResult.Kind != CatalogUpsertKind.Created)
             {
-                if (TryAuthorizeExistingEntry(upsertResult.Metadata, model, tableId, rebindContext, out var rebindMode))
+                if (TryMatchOrRebindEntryOwnership(upsertResult.Metadata, model, tableId, rebindContext, out var rebindMode))
                 {
                     if (rebindMode is not null)
                     {
