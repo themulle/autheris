@@ -245,7 +245,7 @@ public sealed class DatabricksBoundedDmlTests
     }
 
     [Fact]
-    public async Task BoundedDatabricksUpdateAndDelete_WithPkPredicate_ExecutesUnderMaxAffectedRows_AndRejectsMissingPkOrOr()
+    public async Task BoundedDatabricksUpdateAndDelete_WithPkPredicate_RejectsMissingPkOrOr_DoesNotSetPreBound_AndFailsClosedUnderMaxAffectedRows()
     {
         var engine = new FastSqlEngine();
         var updatePermit = new DmlWritePermit(
@@ -256,38 +256,50 @@ public sealed class DatabricksBoundedDmlTests
             PrimaryKeyColumns: ["param_id"],
             BoundedMaxRows: 5);
 
-        // Single-PK UPDATE succeeds and carries SELECT RLS + tenant predicate in WHERE
+        // Single-PK UPDATE compiles with SELECT RLS + tenant predicate, but does NOT claim IsPreBoundedDml because Delta PKs are informational (unenforced)
         var compiledUpdate = engine.Compile(
             "UPDATE main.report_params SET param_value = __param_v WHERE param_id = __param_id".AsMemory(),
             CreateDatabricksRequest(updatePermit, DepartmentRls("FINANCE"), StatementPermissions.Update),
             CancellationToken.None);
-        Assert.True(compiledUpdate.IsPreBoundedDml);
-        Assert.Equal(1L, compiledUpdate.PreBoundedMaxRows);
+        Assert.False(compiledUpdate.IsPreBoundedDml);
+        Assert.Null(compiledUpdate.PreBoundedMaxRows);
         Assert.Contains("department_id", compiledUpdate.Sql, StringComparison.OrdinalIgnoreCase);
 
-        var conn = new FakeDbConnection { Affected = 1 };
         var executor = CompiledSqlBinders.CheckedExecutorFor(TargetSqlDialect.Databricks);
+
+        // Under an affected-row limit, Databricks UPDATE is rejected BEFORE touching DB (cannot enforce row cap without enforced PK or rollback)
+        var connWithLimit = new FakeDbConnection { Affected = 1 };
+        await Assert.ThrowsAsync<SqlCompileNotSupportedException>(() =>
+            executor.ExecuteInTransactionAsync(
+                connWithLimit.BeginFakeTx(),
+                compiledUpdate,
+                new Dictionary<string, object?> { ["v"] = "new-val", ["id"] = "p-1" },
+                new CheckedDmlLimits(30, MaxAffectedRows: 5)));
+        Assert.Equal(0, connWithLimit.CommandsExecuted);
+
+        // Without an affected-row limit (MaxAffectedRows == 0), UPDATE executes non-transactionally
+        var connNoLimit = new FakeDbConnection { Affected = 1 };
         int updated = await executor.ExecuteInTransactionAsync(
-            conn.BeginFakeTx(),
+            connNoLimit.BeginFakeTx(),
             compiledUpdate,
             new Dictionary<string, object?> { ["v"] = "new-val", ["id"] = "p-1" },
-            new CheckedDmlLimits(30, MaxAffectedRows: 5));
+            new CheckedDmlLimits(30, MaxAffectedRows: 0));
         Assert.Equal(1, updated);
-        Assert.Equal(1, conn.CommandsExecuted);
+        Assert.Equal(1, connNoLimit.CommandsExecuted);
 
-        // UPDATE without PK column in WHERE is rejected at compile time
+        // UPDATE without PK column in WHERE is still rejected at compile time
         Assert.Throws<SecurityException>(() => engine.Compile(
             "UPDATE main.report_params SET param_value = __param_v WHERE param_value = 'old'".AsMemory(),
             CreateDatabricksRequest(updatePermit, DepartmentRls("FINANCE"), StatementPermissions.Update),
             CancellationToken.None));
 
-        // UPDATE with top-level OR is rejected at compile time
+        // UPDATE with top-level OR is still rejected at compile time
         Assert.Throws<SecurityException>(() => engine.Compile(
             "UPDATE main.report_params SET param_value = __param_v WHERE param_id = 'a' OR param_id = 'b'".AsMemory(),
             CreateDatabricksRequest(updatePermit, DepartmentRls("FINANCE"), StatementPermissions.Update),
             CancellationToken.None));
 
-        // DELETE with single-PK IN exceeding BoundedMaxRows is rejected at compile time
+        // DELETE with single-PK IN exceeding BoundedMaxRows is still rejected at compile time
         var deletePermit = new DmlWritePermit(
             DmlWriteOperation.Delete,
             ImmutableHashSet<string>.Empty,
@@ -301,20 +313,145 @@ public sealed class DatabricksBoundedDmlTests
             CreateDatabricksRequest(deletePermit, DepartmentRls("FINANCE"), StatementPermissions.Delete),
             CancellationToken.None));
 
-        // DELETE with single-PK IN within BoundedMaxRows compiles with PreBoundedMaxRows = 2
+        // DELETE with single-PK IN within BoundedMaxRows compiles without IsPreBoundedDml and is rejected when MaxAffectedRows > 0
         var compiledDelete = engine.Compile(
             "DELETE FROM main.report_params WHERE param_id IN ('1', '2')".AsMemory(),
             CreateDatabricksRequest(deletePermit, DepartmentRls("FINANCE"), StatementPermissions.Delete),
             CancellationToken.None);
-        Assert.True(compiledDelete.IsPreBoundedDml);
-        Assert.Equal(2L, compiledDelete.PreBoundedMaxRows);
+        Assert.False(compiledDelete.IsPreBoundedDml);
+        Assert.Null(compiledDelete.PreBoundedMaxRows);
 
-        // Exceeding executor limits.MaxAffectedRows still fails closed before touching DB
-        var connOverLimit = new FakeDbConnection { Affected = 2 };
+        var connDeleteLimit = new FakeDbConnection { Affected = 2 };
         await Assert.ThrowsAsync<SqlCompileNotSupportedException>(() =>
             executor.ExecuteInTransactionAsync(
-                connOverLimit.BeginFakeTx(), compiledDelete, new Dictionary<string, object?>(), new CheckedDmlLimits(30, MaxAffectedRows: 1)));
-        Assert.Equal(0, connOverLimit.CommandsExecuted);
+                connDeleteLimit.BeginFakeTx(), compiledDelete, new Dictionary<string, object?>(), new CheckedDmlLimits(30, MaxAffectedRows: 5)));
+        Assert.Equal(0, connDeleteLimit.CommandsExecuted);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task BoundedDatabricksUpdateAndDelete_WithUnenforcedOrDuplicatedPrimaryKey_FailsClosedUnderRowLimit()
+    {
+        var engine = new FastSqlEngine();
+        var updatePermit = new DmlWritePermit(
+            DmlWriteOperation.Update,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_value" },
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "param_id" },
+            BoundedSingleTable: true,
+            PrimaryKeyColumns: ["param_id"],
+            BoundedMaxRows: 10);
+
+        var compiledUpdate = engine.Compile(
+            "UPDATE main.report_params SET param_value = __param_v WHERE param_id = __param_id".AsMemory(),
+            CreateDatabricksRequest(updatePermit, DepartmentRls("FINANCE"), StatementPermissions.Update),
+            CancellationToken.None);
+
+        // Even if a pre-bound UPDATE/DELETE CompiledSql were supplied (simulating a duplicated informational PK), executor rejects it under MaxAffectedRows > 0
+        var forgedPreBoundUpdate = compiledUpdate with { IsPreBoundedDml = true, PreBoundedMaxRows = 1L };
+        var forgedPreBoundDelete = new CompiledSql(
+            "DELETE FROM `main`.`report_params` WHERE `param_id` = '1'",
+            ImmutableArray<BoundParameter>.Empty,
+            TargetSqlDialect.Databricks,
+            SqlStatementClass.Delete,
+            ImmutableArray<SecurityPredicateId>.Empty,
+            "test")
+        {
+            IsPreBoundedDml = true,
+            PreBoundedMaxRows = 1L
+        };
+
+        var executor = CompiledSqlBinders.CheckedExecutorFor(TargetSqlDialect.Databricks);
+        var conn = new FakeDbConnection { Affected = 10_000 };
+
+        await Assert.ThrowsAsync<SqlCompileNotSupportedException>(() =>
+            executor.ExecuteInTransactionAsync(
+                conn.BeginFakeTx(),
+                compiledUpdate,
+                new Dictionary<string, object?> { ["v"] = "x", ["id"] = "dup" },
+                new CheckedDmlLimits(30, MaxAffectedRows: 100)));
+        await Assert.ThrowsAsync<SqlCompileNotSupportedException>(() =>
+            executor.ExecuteInTransactionAsync(
+                conn.BeginFakeTx(),
+                forgedPreBoundUpdate,
+                new Dictionary<string, object?> { ["v"] = "x", ["id"] = "dup" },
+                new CheckedDmlLimits(30, MaxAffectedRows: 100)));
+        await Assert.ThrowsAsync<SqlCompileNotSupportedException>(() =>
+            executor.ExecuteInTransactionAsync(
+                conn.BeginFakeTx(),
+                forgedPreBoundDelete,
+                new Dictionary<string, object?>(),
+                new CheckedDmlLimits(30, MaxAffectedRows: 100)));
+        Assert.Equal(0, conn.CommandsExecuted);
+
+        // Contrast: a dialect with enforced primary keys (PostgreSQL) preserves IsPreBoundedDml = true and PreBoundedMaxRows = 1
+        var pgRequest = CreateDatabricksRequest(updatePermit, DepartmentRls("FINANCE"), StatementPermissions.Update) with
+        {
+            TargetDialect = TargetSqlDialect.PostgreSql,
+            AllowExperimentalDialect = false
+        };
+        var pgUpdate = engine.Compile(
+            "UPDATE main.report_params SET param_value = __param_v WHERE param_id = __param_id".AsMemory(),
+            pgRequest,
+            CancellationToken.None);
+        Assert.True(pgUpdate.IsPreBoundedDml);
+        Assert.Equal(1L, pgUpdate.PreBoundedMaxRows);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(11)]
+    [Trait("Category", "Security")]
+    public async Task BoundedDatabricksInsert_WithUnreportedOrExcessiveAffectedRows_FailsClosedWithoutSubstitutingPreBound(int driverAffected)
+    {
+        var engine = new FastSqlEngine();
+        var permit = new DmlWritePermit(
+            DmlWriteOperation.Insert,
+            AllWritableColumns(),
+            ImmutableHashSet<string>.Empty,
+            BoundedSingleTable: true,
+            PrimaryKeyColumns: ["param_id"],
+            BoundedMaxRows: 10);
+
+        const string sql = "INSERT INTO main.report_params (param_id, department_id, owner_group_sid, param_value, tenant_id) VALUES (__param_p_id, __param_p_dept, __param_p_grp, __param_p_val, 'tenant-a')";
+        var compiled = engine.Compile(sql.AsMemory(), CreateDatabricksRequest(permit, DepartmentRls("FINANCE"), StatementPermissions.Insert), CancellationToken.None);
+        Assert.True(compiled.IsPreBoundedDml);
+        Assert.Equal(1L, compiled.PreBoundedMaxRows);
+
+        var conn = new FakeDbConnection { Affected = driverAffected };
+        var executor = CompiledSqlBinders.CheckedExecutorFor(TargetSqlDialect.Databricks);
+        bool beforeCommitCalled = false;
+        var validParams = new Dictionary<string, object?>
+        {
+            ["p_id"] = "p-1",
+            ["p_dept"] = "FINANCE",
+            ["p_grp"] = "S-1-5-GRP-FIN",
+            ["p_val"] = "2026-Q4"
+        };
+
+        var ex = await Assert.ThrowsAsync<DmlAffectedRowsLimitException>(() =>
+            executor.ExecuteInTransactionAsync(
+                conn.BeginFakeTx(),
+                compiled,
+                validParams,
+                new CheckedDmlLimits(30, MaxAffectedRows: 10),
+                (_, _) => { beforeCommitCalled = true; return Task.CompletedTask; }));
+
+        Assert.Equal(TargetSqlDialect.Databricks, ex.Dialect);
+        Assert.False(beforeCommitCalled);
+
+        // Even with MaxAffectedRows == 0 (no limit), -1 is passed through as -1 and never replaced with PreBoundedMaxRows
+        if (driverAffected < 0)
+        {
+            int? observedInHook = null;
+            int returned = await executor.ExecuteInTransactionAsync(
+                conn.BeginFakeTx(),
+                compiled,
+                validParams,
+                new CheckedDmlLimits(30, MaxAffectedRows: 0),
+                (rows, _) => { observedInHook = rows; return Task.CompletedTask; });
+            Assert.Equal(-1, returned);
+            Assert.Equal(-1, observedInHook);
+        }
     }
 
     [Fact]
