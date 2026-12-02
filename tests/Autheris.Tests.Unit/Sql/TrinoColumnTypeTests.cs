@@ -48,6 +48,36 @@ public sealed class TrinoColumnTypeTests
         TrinoColumnTypes.Map(new SqlResultColumn("c", clrType), []).Name.ShouldBe(expected);
     }
 
+    [Theory]
+    [InlineData("int", "integer")]
+    [InlineData("integer", "integer")]
+    [InlineData("bigint", "bigint")]
+    [InlineData("smallint", "smallint")]
+    [InlineData("tinyint", "tinyint")]
+    [InlineData("bit", "boolean")]
+    [InlineData("boolean", "boolean")]
+    [InlineData("decimal(12,2)", "decimal(12,2)")]
+    [InlineData("numeric(10,4)", "decimal(10,4)")]
+    [InlineData("decimal", "decimal(38,0)")]
+    [InlineData("float", "double")]
+    [InlineData("real", "real")]
+    [InlineData("date", "date")]
+    [InlineData("datetime", "timestamp(3)")]
+    [InlineData("datetime2", "timestamp(3)")]
+    [InlineData("timestamp", "timestamp(3)")]
+    [InlineData("datetimeoffset", "timestamp(3) with time zone")]
+    [InlineData("timestamp with time zone", "timestamp(3) with time zone")]
+    [InlineData("time", "time(3)")]
+    [InlineData("uniqueidentifier", "uuid")]
+    [InlineData("uuid", "uuid")]
+    [InlineData("nvarchar(100)", "varchar")]
+    [InlineData("varchar", "varchar")]
+    [InlineData("varbinary(max)", "varbinary")]
+    public void Map_DeclaredSqlType_WhenClrTypeIsNull_MapsToTrinoType(string declaredSqlType, string expected)
+    {
+        TrinoColumnTypes.Map(new SqlResultColumn("c", ClrType: null, DataTypeName: declaredSqlType), []).Name.ShouldBe(expected);
+    }
+
     [Fact]
     public void Map_Decimal_UsesSchemaPrecisionAndScale()
     {

@@ -154,7 +154,7 @@ public sealed class QueryLanguageReferenceTests
         var pagingSchema = (Dictionary<string, object>)schemas["WebSqlPagingUnavailable"];
         var pagingReasons = (string[])pagingSchema["enum"];
 
-        pagingReasons.Length.ShouldBe(5);
+        pagingReasons.Length.ShouldBe(6);
         foreach (var reason in pagingReasons)
         {
             reference.ShouldContain($"`{reason}`");

@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Procedures.Interfaces;
+using Autheris.Application.Sql;
+using Autheris.Application.Sql.Tree;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -12,7 +14,14 @@ using TableDecision = (Autheris.Domain.Interfaces.TableAccessDecision Decision, 
 
 public sealed partial class GovernedProcedureExecutionService
 {
-    private (IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, bool AnyMasked) GovernResult(
+    private sealed record GovernedProcedureOutput(
+        IReadOnlyList<string> Columns,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows,
+        bool AnyMasked,
+        IReadOnlyList<SqlResultColumn> ColumnDescriptions,
+        IReadOnlySet<string> MaskedColumns);
+
+    private GovernedProcedureOutput GovernResult(
         ProcedureDefinition definition,
         RawProcedureResult raw,
         Dictionary<string, TableDecision> decisions,
@@ -161,8 +170,86 @@ public sealed partial class GovernedProcedureExecutionService
             rows.Add(output);
         }
 
-        return (plan.Select(p => p.Name).ToList(), rows, rows.Count > 0 && plan.Any(p => p.Level == ColumnAccessLevel.Mask));
+        return BuildGovernedOutput(
+            definition,
+            raw,
+            plan.Select(p => (p.Index, p.Name, p.Level)).ToList(),
+            rows);
     }
+
+    private static GovernedProcedureOutput BuildGovernedOutput(
+        ProcedureDefinition definition,
+        RawProcedureResult raw,
+        IReadOnlyList<(int Index, string Name, ColumnAccessLevel Level)> planned,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+    {
+        var columns = new List<string>(planned.Count);
+        var descriptions = new List<SqlResultColumn>(planned.Count);
+        var maskedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (index, colName, level) in planned)
+        {
+            columns.Add(colName);
+            bool isMasked = level == ColumnAccessLevel.Mask;
+            if (isMasked)
+            {
+                maskedColumns.Add(colName);
+            }
+
+            SqlResultColumn desc;
+            if (raw.ColumnDescriptions is { } rawDescs && index < rawDescs.Count)
+            {
+                desc = rawDescs[index];
+                if (desc.ClrType == null &&
+                    string.IsNullOrWhiteSpace(desc.DataTypeName) &&
+                    definition.DeclaredOutputTypes.TryGetValue(colName, out var declType))
+                {
+                    desc = desc with { DataTypeName = declType };
+                }
+            }
+            else
+            {
+                definition.DeclaredOutputTypes.TryGetValue(colName, out var declType);
+                desc = new SqlResultColumn(colName, ClrType: null, DataTypeName: declType);
+            }
+
+            if (isMasked)
+            {
+                desc = desc with { AllowDbNull = true };
+                if (FirstNonNullType(rows, colName) is { } maskedClrType &&
+                    maskedClrType != desc.ClrType &&
+                    (desc.ClrType != null || maskedClrType == typeof(string)))
+                {
+                    desc = new SqlResultColumn(colName, maskedClrType, AllowDbNull: true);
+                }
+            }
+
+            descriptions.Add(desc);
+        }
+
+        return new GovernedProcedureOutput(
+            columns,
+            rows,
+            rows.Count > 0 && maskedColumns.Count > 0,
+            descriptions,
+            maskedColumns);
+    }
+
+    private static Type? FirstNonNullType(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, string colName)
+    {
+        foreach (var row in rows)
+        {
+            if (row.TryGetValue(colName, out var val) && val is not null and not DBNull)
+            {
+                return val.GetType();
+            }
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<DatasetAccessFacts> BuildDatasetFacts(Dictionary<string, TableDecision> decisions) =>
+        decisions.Values.Select(d => DatasetAccessFacts.From(d.Meta.Identifier, [], d.Decision)).ToList();
 
     private static bool TryFindDecision(
         Dictionary<string, TableDecision> decisions,

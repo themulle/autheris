@@ -14,7 +14,10 @@ public sealed record GovernedProcedureResult(
     int RowCount,
     bool Truncated,
     long ElapsedMilliseconds,
-    [property: System.Text.Json.Serialization.JsonIgnore] bool HasMaskedValues = false);
+    [property: System.Text.Json.Serialization.JsonIgnore] bool HasMaskedValues = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<Autheris.Application.Sql.SqlResultColumn>? ColumnDescriptions = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlySet<string>? MaskedColumns = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>? DatasetFacts = null);
 
 public interface IProcedureExecutionService
 {

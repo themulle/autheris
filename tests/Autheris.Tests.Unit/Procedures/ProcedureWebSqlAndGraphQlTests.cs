@@ -11,17 +11,21 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
+using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Application.Procedures.Services;
+using Autheris.Application.Products;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.GraphQL.Catalog;
 using Autheris.Tests.Unit.TestDoubles;
+using Autheris.Tests.Unit.TestSupport;
 using HotChocolate;
 using HotChocolate.Execution;
 using HotChocolate.Types;
@@ -35,7 +39,7 @@ using Xunit;
 /// <summary>
 /// Unit and security tests for governed stored procedure exposure via WebSQL (<c>CALL</c>) and GraphQL typed query fields.
 /// </summary>
-public sealed class ProcedureWebSqlAndGraphQlTests
+public sealed partial class ProcedureWebSqlAndGraphQlTests
 {
     private static readonly TenantId TestTenant = new("tenant-alpha");
 
@@ -120,7 +124,9 @@ public sealed class ProcedureWebSqlAndGraphQlTests
         IProcedureCatalog? catalog,
         ClaimsPrincipal? user = null,
         bool proceduresEnabled = true,
-        string queryString = "")
+        string queryString = "",
+        ICatalogVisibilityService? visibility = null,
+        int maxAllowedRows = 10000)
     {
         var services = new ServiceCollection();
         if (procedureService is not null)
@@ -131,6 +137,11 @@ public sealed class ProcedureWebSqlAndGraphQlTests
         if (catalog is not null)
         {
             services.AddSingleton(catalog);
+        }
+
+        if (visibility is not null)
+        {
+            services.AddSingleton(visibility);
         }
 
         var sp = services.BuildServiceProvider();
@@ -148,7 +159,7 @@ public sealed class ProcedureWebSqlAndGraphQlTests
 
         var options = Options.Create(new GatewayOptions
         {
-            WebSql = new WebSqlOptions { Enabled = true },
+            WebSql = new WebSqlOptions { Enabled = true, MaxAllowedRows = maxAllowedRows },
             SqlEndpoints = new SqlEndpointsOptions
             {
                 Procedures = new ProcedureEndpointsOptions { Enabled = proceduresEnabled }
@@ -377,22 +388,6 @@ public sealed class ProcedureWebSqlAndGraphQlTests
         disabledStatus.ShouldBe(StatusCodes.Status403Forbidden);
         fakeSql.CallCount.ShouldBe(0);
         fakeProc.CallCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task WebSqlCall_IncompatibleOptions_RejectedFailClosed()
-    {
-        var fakeSql = new FakeSqlExecutionService();
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
-            throw new InvalidOperationException("Must never execute."));
-
-        var withPage = JsonSerializer.Serialize(new { sql = "CALL get_orders()", page = new { size = 10 } });
-        var (pageStatus, _, _) = await InvokeWebSqlAsync(withPage, fakeSql, fakeProc, catalog: null);
-        pageStatus.ShouldBe(StatusCodes.Status400BadRequest);
-
-        var withMaterialize = JsonSerializer.Serialize(new { sql = "CALL get_orders()", materialize = true });
-        var (matStatus, _, _) = await InvokeWebSqlAsync(withMaterialize, fakeSql, fakeProc, catalog: null);
-        matStatus.ShouldBe(StatusCodes.Status400BadRequest);
     }
 
     // ---------- GraphQL Tests ----------

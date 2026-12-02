@@ -140,6 +140,8 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                         columns.Add(reader.GetName(i));
                     }
 
+                    var columnDescriptions = Autheris.Application.Sql.SqlResultColumns.Describe(reader);
+
                     var maxBytes = settings.MaxResponseBytes > 0 ? settings.MaxResponseBytes : 10 * 1024 * 1024;
                     long estimatedBytes = 0;
                     var rows = new List<object?[]>();
@@ -180,7 +182,7 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                         rows.Add(values);
                     }
 
-                    return new RawProcedureResult(columns, rows, moreRowsAvailable);
+                    return new RawProcedureResult(columns, rows, moreRowsAvailable, columnDescriptions);
                 }
                 catch (DbException ex) when (TryGetBusinessError(ex, definition, out int? errorNumber, out string? sqlState))
                 {

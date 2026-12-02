@@ -173,6 +173,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("  - `federated`: cross-source query (rows returned unpaged up to the row limit).");
         sb.AppendLine("  - `offset_limit`: next offset exceeds the installation offset limit and the statement is not keyset-eligible.");
         sb.AppendLine("  - `caller_not_bindable`: caller lacks a bindable stable identity for token signing.");
+        sb.AppendLine("  - `procedure`: stored procedure `CALL` result (single page only; not continuable).");
         sb.AppendLine();
     }
 

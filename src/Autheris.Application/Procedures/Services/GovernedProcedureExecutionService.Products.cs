@@ -96,7 +96,7 @@ public sealed partial class GovernedProcedureExecutionService
     }
 
     /// <summary>Result governance of a product: only declared output columns leave, each in the state its class and the product grant allow.</summary>
-    private (IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, bool AnyMasked) GovernProductResult(
+    private GovernedProcedureOutput GovernProductResult(
         ProcedureDefinition definition,
         RawProcedureResult raw,
         Dictionary<string, TableDecision> decisions,
@@ -161,7 +161,11 @@ public sealed partial class GovernedProcedureExecutionService
             rows.Add(output);
         }
 
-        return (plan.Select(p => p.Name).ToList(), rows, rows.Count > 0 && plan.Any(p => p.Level == ColumnAccessLevel.Mask));
+        return BuildGovernedOutput(
+            definition,
+            raw,
+            plan.Select(p => (p.Index, p.Name, p.Level)).ToList(),
+            rows);
     }
 
     /// <summary>A write procedure runs only as a product, on REST, MCP or WebSQL, for a caller whose token permits writes.</summary>
@@ -251,6 +255,12 @@ public sealed partial class GovernedProcedureExecutionService
             }, traceId, ct).ConfigureAwait(false);
         RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.Allow, affected, true,
             ExtractDecisionGrants(visibility.Decisions.Values.Select(d => d.Decision)));
-        return new GovernedProcedureResult([], [], affected, false, sw.ElapsedMilliseconds);
+        return new GovernedProcedureResult(
+            [],
+            [],
+            affected,
+            false,
+            sw.ElapsedMilliseconds,
+            DatasetFacts: BuildDatasetFacts(visibility.Decisions));
     }
 }
