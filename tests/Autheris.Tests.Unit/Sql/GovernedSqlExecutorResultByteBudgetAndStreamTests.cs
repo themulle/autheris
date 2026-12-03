@@ -7,6 +7,8 @@ using System.Data.Common;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Audit;
+using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Errors;
@@ -17,12 +19,12 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Autheris.Tests.Common;
-using Autheris.Tests.Unit.Catalog;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
@@ -40,7 +42,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             new Claim("tenant_id", Tenant)
         ], "TestAuth")));
 
-    private static (GovernedSqlExecutionService Service, GovernedSqlExecutor Executor, List<AuditLogEntry> Audits) CreatePipeline(
+    private static (GovernedSqlExecutionService Service, GovernedSqlExecutor Executor, InMemoryAuditLogRepository AuditRepo) CreatePipeline(
         Func<DbDataReader> createReader)
     {
         var table = new TableMetadata
@@ -62,39 +64,11 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             ]
         };
 
-        var repo = Substitute.For<ITableMetadataRepository>();
-        repo.StubTables([table]);
-        repo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
-            .Returns(ci => Task.FromResult<TableMetadata?>(ci.Arg<TableIdentifier>().TableName == "items" ? table : null));
-
-        var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(),
-                Arg.Any<TableIdentifier>(),
-                Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
-
-        var resolution = Substitute.For<IConsentResolutionService>();
-        resolution.ResolveAccess(
-                Arg.Any<Sid>(),
-                Arg.Any<IReadOnlySet<Sid>>(),
-                Arg.Any<IReadOnlySet<string>>(),
-                Arg.Any<TableIdentifier>(),
-                Arg.Any<IReadOnlyList<Consent>>(),
-                Arg.Any<DatabaseDialect>(),
-                callerScopes: Arg.Any<IReadOnlySet<string>?>())
-            .Returns(ci => TableAccessDecision.Allowed(
-                ci.ArgAt<TableIdentifier>(3),
-                new Dictionary<string, ColumnAccessLevel>(),
-                null,
-                hasUnconstrainedColumnAllow: true));
-
-        var audits = new List<AuditLogEntry>();
-        var auditRepo = Substitute.For<IAuditLogRepository>();
-        auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(audits.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        var repo = new SingleTableMetadataRepository(table);
+        var consents = new EmptyConsentRepository();
+        var resolution = new AllowAllConsentResolutionService();
+        var auditRepo = new InMemoryAuditLogRepository();
+        var sessionInitializer = new NoOpDbSessionContextInitializer();
 
         var options = Options.Create(new GatewayOptions
         {
@@ -138,7 +112,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             policyFactory: GovernedTestSupport.PolicyFactory(repo, options),
             typedPolicies: GovernedTestSupport.TypedPolicies(options));
 
-        var auditWriter = new Autheris.Application.Audit.AuditWriter(auditRepo, NullLogger<Autheris.Application.Audit.AuditWriter>.Instance);
+        var auditWriter = new AuditWriter(auditRepo, NullLogger<AuditWriter>.Instance);
         var executor = new GovernedSqlExecutor(
             rewriter,
             options,
@@ -147,7 +121,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             connectionFactory: factory,
             environment: new TestHostEnvironment("Development"),
             logger: NullLogger<GovernedSqlExecutor>.Instance,
-            sessionInitializer: Substitute.For<IDbSessionContextInitializer>());
+            sessionInitializer: sessionInitializer);
 
         var service = GovernedSqlExecutionServiceFactory.Create(
             options,
@@ -161,10 +135,10 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             consentRepository: consents,
             policyFactory: GovernedTestSupport.PolicyFactory(repo, options),
             typedPolicies: GovernedTestSupport.TypedPolicies(options),
-            sessionInitializer: Substitute.For<IDbSessionContextInitializer>(),
+            sessionInitializer: sessionInitializer,
             auditWriter: auditWriter);
 
-        return (service, executor, audits);
+        return (service, executor, auditRepo);
     }
 
     [Fact]
@@ -172,7 +146,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
     {
         // Reuse a single 8 MiB UTF-16 string across 10 rows so memory stays small while accounted UTF-16 bytes exceed 64 MiB.
         var wideValue = new string('a', 4 * 1024 * 1024);
-        var (service, _, audits) = CreatePipeline(() =>
+        var (service, _, auditRepo) = CreatePipeline(() =>
         {
             int row = 0;
             return new SpyDbDataReader
@@ -198,7 +172,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         mapping.Code.ShouldBe(GovernedSqlErrorCodes.LimitExceeded);
         mapping.Limit.ShouldBe(nameof(SqlLimitKind.ResultBytes));
 
-        audits.ShouldContain(a =>
+        auditRepo.Entries.ShouldContain(a =>
             a.EventType == AuditEventTypes.QueryExecutionError &&
             a.DetailsJson.Contains(GovernedSqlErrorCodes.LimitExceeded, StringComparison.Ordinal));
     }
@@ -386,7 +360,11 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
 
             try
             {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+                var waitForCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var registration = cancellationToken.Register(
+                    static state => ((TaskCompletionSource)state!).TrySetCanceled(),
+                    waitForCancel);
+                await waitForCancel.Task.ConfigureAwait(false);
                 return false;
             }
             catch (OperationCanceledException)
@@ -492,5 +470,75 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         public override int GetInt32(int ordinal) => 1;
         public override long GetInt64(int ordinal) => 1;
         public override string GetString(int ordinal) => "row1";
+    }
+
+    private sealed class SingleTableMetadataRepository(TableMetadata table) : ITableMetadataRepository
+    {
+        public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier tableId, CancellationToken ct = default) =>
+            Task.FromResult<TableMetadata?>(string.Equals(tableId.TableName, table.Identifier.TableName, StringComparison.OrdinalIgnoreCase) ? table : null);
+
+        public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<TableMetadata>>([table]);
+
+        public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(
+            TableIdentifier tableId,
+            IReadOnlyList<string> primaryKey,
+            IReadOnlyList<TableIndexDefinition> indexes,
+            IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class EmptyConsentRepository : IConsentRepository
+    {
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Consent>>([]);
+
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Consent>>([]);
+
+        public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
+        public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
+        public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(Guid consentRequestId, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<bool> RevokeSystemConsentAsync(Guid consentId, Guid consentRequestId, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery query, CancellationToken ct = default) =>
+            Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage([], null));
+        public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class AllowAllConsentResolutionService : IConsentResolutionService
+    {
+        public TableAccessDecision ResolveAccess(
+            Sid userSid,
+            IReadOnlySet<Sid> subjectGroupSids,
+            IReadOnlySet<string> userRoles,
+            TableIdentifier table,
+            IReadOnlyList<Consent> activeConsents,
+            DatabaseDialect dialect = DatabaseDialect.SqlServer,
+            IReadOnlySet<Sid>? allUserSids = null,
+            IReadOnlySet<string>? callerScopes = null) =>
+            TableAccessDecision.Allowed(
+                table,
+                new Dictionary<string, ColumnAccessLevel>(),
+                null,
+                hasUnconstrainedColumnAllow: true);
+    }
+
+    private sealed class NoOpDbSessionContextInitializer : IDbSessionContextInitializer
+    {
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            Task.FromResult<DbTransaction?>(null);
+
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, string? provider, TenantId tenantId, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            Task.FromResult<DbTransaction?>(null);
+
+        public Task InitializeSessionAsync(DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, TenantId tenantId, string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
+            Task.CompletedTask;
     }
 }
