@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using TrinoSqlEngine.Ast.Nodes;
 
@@ -694,5 +695,130 @@ public static class SemanticPostProcessor
             regexPattern,
             System.Text.RegularExpressions.RegexOptions.IgnoreCase,
             TimeSpan.FromMilliseconds(100));
+    }
+
+    internal static bool TryMapOrderByToMeasureStage(
+        SemanticQueryPlan plan,
+        bool hasCumulativeOrOffsetMetrics,
+        out IReadOnlyList<TableOrderBy>? mappedOrderBy)
+    {
+        if (hasCumulativeOrOffsetMetrics)
+        {
+            mappedOrderBy = null;
+            return false;
+        }
+
+        if (plan.OrderBy is not { Count: > 0 })
+        {
+            mappedOrderBy = null;
+            return true;
+        }
+
+        var mapped = new List<TableOrderBy>(plan.OrderBy.Count);
+        foreach (var o in plan.OrderBy)
+        {
+            var dimMatch = plan.GroupByDimensions.FirstOrDefault(d => string.Equals(d, o.Column, StringComparison.OrdinalIgnoreCase));
+            if (dimMatch is not null)
+            {
+                mapped.Add(o with { Column = dimMatch });
+                continue;
+            }
+
+            var measureKey = plan.RequiredMeasures.Keys.FirstOrDefault(m => string.Equals(m, o.Column, StringComparison.OrdinalIgnoreCase));
+            if (measureKey is not null)
+            {
+                mapped.Add(o with { Column = measureKey });
+                continue;
+            }
+
+            // Simple single-measure metrics map directly to their underlying measure alias at the backend stage.
+            var metric = plan.RequestedMetrics.FirstOrDefault(m =>
+                string.Equals(m.Name, o.Column, StringComparison.OrdinalIgnoreCase) &&
+                (string.IsNullOrWhiteSpace(m.Type) || string.Equals(m.Type, "simple", StringComparison.OrdinalIgnoreCase)) &&
+                m.Measures.Count == 1);
+            if (metric is not null)
+            {
+                var underlyingMeasure = plan.RequiredMeasures.Keys.FirstOrDefault(m => string.Equals(m, metric.Measures[0], StringComparison.OrdinalIgnoreCase));
+                if (underlyingMeasure is not null)
+                {
+                    mapped.Add(o with { Column = underlyingMeasure });
+                    continue;
+                }
+            }
+
+            mappedOrderBy = null;
+            return false;
+        }
+
+        mappedOrderBy = mapped;
+        return true;
+    }
+
+    internal static string? BuildSqlOrderByClause(
+        SemanticQueryPlan plan,
+        bool hasCumulativeOrOffsetMetrics,
+        Func<string, string> quoteIdentifier)
+    {
+        if (TryMapOrderByToMeasureStage(plan, hasCumulativeOrOffsetMetrics, out var mappedOrderBy) &&
+            mappedOrderBy is { Count: > 0 })
+        {
+            return string.Join(", ", mappedOrderBy.Select(o => $"{quoteIdentifier(o.Column)}{(o.Descending ? " DESC" : " ASC")}"));
+        }
+
+        if (plan.GroupByDimensions.Count > 0)
+        {
+            return string.Join(", ", plan.GroupByDimensions.Select(quoteIdentifier));
+        }
+
+        return null;
+    }
+
+    internal static (IReadOnlyList<AggregationGroupRow> Rows, bool LimitTruncated) ApplyOrderAndLimit(
+        IReadOnlyList<AggregationGroupRow> rows,
+        IReadOnlyList<TableOrderBy>? orderBy,
+        int? limit)
+    {
+        IEnumerable<AggregationGroupRow> seq = rows;
+        if (orderBy is { Count: > 0 } && rows.Count > 1)
+        {
+            var list = rows.ToList();
+            list.Sort((a, b) =>
+            {
+                foreach (var o in orderBy)
+                {
+                    a.Aggregates.TryGetValue(o.Column, out var av);
+                    if (av is null) a.GroupKey.TryGetValue(o.Column, out av);
+
+                    b.Aggregates.TryGetValue(o.Column, out var bv);
+                    if (bv is null) b.GroupKey.TryGetValue(o.Column, out bv);
+
+                    int cmp = CompareValues(av, bv);
+                    if (cmp != 0)
+                    {
+                        return o.Descending ? -cmp : cmp;
+                    }
+                }
+
+                return 0;
+            });
+            seq = list;
+        }
+
+        bool limitTruncated = false;
+        if (limit is > 0)
+        {
+            var orderedList = seq as IReadOnlyList<AggregationGroupRow> ?? seq.ToList();
+            if (orderedList.Count > limit.Value)
+            {
+                limitTruncated = true;
+                seq = orderedList.Take(limit.Value).ToList();
+            }
+            else
+            {
+                seq = orderedList;
+            }
+        }
+
+        return (seq as IReadOnlyList<AggregationGroupRow> ?? seq.ToList(), limitTruncated);
     }
 }

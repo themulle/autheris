@@ -28,10 +28,13 @@ public sealed partial class DbtMetadataIngestionService
         bool UpsertMetadata,
         bool SyncClassifications,
         bool ImportTags,
-        bool SyntheticSamplesSizeExceeded = false);
+        bool SyntheticSamplesSizeExceeded = false,
+        IReadOnlyDictionary<string, string>? TableMeta = null,
+        bool SyncProtection = false);
 
     private async Task FlushPendingModelUpdatesAsync(
         IReadOnlyList<PendingModelUpdate> pendingModelUpdates,
+        TenantId fallbackTenant,
         List<string> warnings,
         List<DbtRemovedColumnClassification> removedColumnClassifications,
         List<DbtSuppressedRelaxation> suppressedRelaxations,
@@ -70,6 +73,15 @@ public sealed partial class DbtMetadataIngestionService
                 codeRanks,
                 dryRun: false,
                 ct).ConfigureAwait(false);
+        }
+
+        var protectionBatch = pendingModelUpdates
+            .Where(static u => u.SyncProtection)
+            .Select(static u => (u.Metadata, u.TableMeta))
+            .ToList();
+        if (protectionBatch.Count > 0)
+        {
+            await SyncProtectionClassesAsync(protectionBatch, fallbackTenant, warnings, dryRun: false, ct).ConfigureAwait(false);
         }
 
         foreach (var update in pendingModelUpdates)

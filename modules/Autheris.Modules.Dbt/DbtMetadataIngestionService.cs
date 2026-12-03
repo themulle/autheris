@@ -464,6 +464,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var pendingModelUpdates = new List<PendingModelUpdate>();
         var pendingGoldenQueries = new List<(TableMetadata Metadata, DbtGoldenQueryMeta Meta)>();
         var dryRunClassificationBatch = new List<TableMetadata>();
+        var dryRunProtectionBatch = new List<(TableMetadata Metadata, IReadOnlyDictionary<string, string>? TableMeta)>();
         foreach (var rawModel in models)
         {
             ct.ThrowIfCancellationRequested();
@@ -805,11 +806,12 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                     var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);
                     var syncClassifications = createdInThisRun || upsertMetadata || (_classificationRepository is not null && existingMeta.Columns.Count > 0);
+                    var syncProtection = _governanceDomainRepository is not null;
                     if (!dryRun)
                     {
                         var importTags = createdInThisRun || model.Tags.Count > 0 || existingMeta.CatalogTags.Count > 0;
                         var hasSyntheticSamples = model.SyntheticSamples is { Count: > 0 } || model.SyntheticSamplesSizeExceeded;
-                        if (upsertMetadata || syncClassifications || importTags || hasSyntheticSamples)
+                        if (upsertMetadata || syncClassifications || syncProtection || importTags || hasSyntheticSamples)
                         {
                             pendingModelUpdates.Add(new PendingModelUpdate(
                                 updatedMetadata,
@@ -818,13 +820,22 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                                 upsertMetadata,
                                 syncClassifications,
                                 importTags,
-                                model.SyntheticSamplesSizeExceeded));
+                                model.SyntheticSamplesSizeExceeded,
+                                model.Meta,
+                                syncProtection));
                         }
                         pendingGoldenQueries.Add((updatedMetadata, model.GoldenQueries ?? DbtGoldenQueryMeta.None));
                     }
-                    else if (syncClassifications)
+                    else
                     {
-                        dryRunClassificationBatch.Add(updatedMetadata);
+                        if (syncClassifications)
+                        {
+                            dryRunClassificationBatch.Add(updatedMetadata);
+                        }
+                        if (syncProtection)
+                        {
+                            dryRunProtectionBatch.Add((updatedMetadata, model.Meta));
+                        }
                     }
                 }
             }
@@ -867,6 +878,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
         await FlushPendingModelUpdatesAsync(
             pendingModelUpdates,
+            caller.Tenant,
             warnings,
             removedColumnClassifications,
             suppressedRelaxations,
@@ -890,6 +902,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 dryRun: true,
                 ct).ConfigureAwait(false);
             dryRunClassificationBatch.Clear();
+        }
+        if (dryRun && dryRunProtectionBatch.Count > 0)
+        {
+            await SyncProtectionClassesAsync(dryRunProtectionBatch, caller.Tenant, warnings, dryRun: true, ct).ConfigureAwait(false);
+            dryRunProtectionBatch.Clear();
         }
         await SyncGoldenQueriesAsync(pendingGoldenQueries, warnings, ct).ConfigureAwait(false);
         pendingGoldenQueries.Clear();

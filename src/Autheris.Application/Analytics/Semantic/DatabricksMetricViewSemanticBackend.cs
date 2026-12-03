@@ -102,7 +102,8 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
                 $"Databricks metric view '{table.Identifier}' cannot enforce minimum group size {effectiveMinGroupSize} without an eligible count measure.");
         }
 
-        var sql = BuildMetricViewSql(plan, mapping, countMeasureCol);
+        int maxGroups = GovernedAggregationService.ResolveMaxGroupsCap(_analyticsOptions);
+        var sql = BuildMetricViewSql(plan, mapping, countMeasureCol, maxGroups);
 
         var mergedParams = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (plan.Parameters is not null)
@@ -134,14 +135,16 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         };
 
         var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, tenantId, ct).ConfigureAwait(false);
+        bool sourceTruncated = sqlResult.Truncated || sqlResult.Rows.Count > maxGroups;
+        var boundedRows = sqlResult.Rows.Count > maxGroups ? sqlResult.Rows.Take(maxGroups).ToList() : sqlResult.Rows;
 
         var matchingMeasureCountAlias = ResolveMatchingMeasureAlias(mapping, table);
         var dimBindingByName = mapping.Dimensions.ToDictionary(d => d.RequestedDimension, StringComparer.OrdinalIgnoreCase);
-        var groups = new List<AggregationGroupRow>(sqlResult.Rows.Count);
+        var groups = new List<AggregationGroupRow>(boundedRows.Count);
         int suppressedGroups = 0;
         long suppressedRows = 0;
 
-        foreach (var row in sqlResult.Rows)
+        foreach (var row in boundedRows)
         {
             long groupCount = 0;
             bool hasCount = false;
@@ -187,6 +190,14 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             groups.Add(new AggregationGroupRow(key, Count: groupCount, aggs));
         }
 
+        IReadOnlyList<AggregationGroupRow> finalGroups = groups;
+        bool limitTruncated = false;
+        if (SemanticPostProcessor.TryMapOrderByToMeasureStage(plan, SqlEngineSemanticBackend.HasCumulativeOrOffsetMetrics(plan), out var mappedOrderBy))
+        {
+            int? effectiveLimit = plan.Limit is > 0 ? Math.Min(plan.Limit.Value, maxGroups) : null;
+            (finalGroups, limitTruncated) = SemanticPostProcessor.ApplyOrderAndLimit(groups, mappedOrderBy, effectiveLimit);
+        }
+
         bool exposedSuppressedCounts = _analyticsOptions.Privacy.ExposeSuppressedGroupsCount;
         var metadata = new AggregationMetadata(
             MinimumGroupSize: effectiveMinGroupSize,
@@ -195,16 +206,17 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             SuppressedGroupsCount: exposedSuppressedCounts ? suppressedGroups : 0,
             SuppressedRowsCount: exposedSuppressedCounts ? suppressedRows : 0,
             MergedIntoOther: false,
-            Truncated: false,
+            Truncated: sourceTruncated || limitTruncated,
             MinimumGroupSizeSource: effectiveMinGroup.Source);
 
-        return new SemanticBackendResult(groups, Totals: null, metadata, BackendName, EnforcementMode);
+        return new SemanticBackendResult(finalGroups, Totals: null, metadata, BackendName, EnforcementMode);
     }
 
     internal static string BuildMetricViewSql(
         SemanticQueryPlan plan,
         MetricViewQueryMapping mapping,
-        string? countMeasureCol = null)
+        string? countMeasureCol = null,
+        int? maxGroupsLimit = null)
     {
         var sb = new StringBuilder();
         sb.Append("SELECT ");
@@ -258,22 +270,20 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             sb.Append(string.Join(", ", groupByCols));
         }
 
-        bool canPushOrderAndLimit = !SqlEngineSemanticBackend.HasCumulativeOrOffsetMetrics(plan) &&
-            (plan.OrderBy is not { Count: > 0 } ||
-             plan.OrderBy.All(o =>
-                 plan.GroupByDimensions.Contains(o.Column, StringComparer.OrdinalIgnoreCase) ||
-                 plan.RequiredMeasures.ContainsKey(o.Column)));
-
-        if (canPushOrderAndLimit && plan.OrderBy is { Count: > 0 })
+        var orderByClause = SemanticPostProcessor.BuildSqlOrderByClause(
+            plan,
+            SqlEngineSemanticBackend.HasCumulativeOrOffsetMetrics(plan),
+            QuoteIdentifier);
+        if (!string.IsNullOrEmpty(orderByClause))
         {
             sb.Append(" ORDER BY ");
-            sb.Append(string.Join(", ", plan.OrderBy.Select(o => $"{QuoteIdentifier(o.Column)}{(o.Descending ? " DESC" : " ASC")}")));
+            sb.Append(orderByClause);
         }
 
-        if (canPushOrderAndLimit && plan.Limit is > 0)
+        if (maxGroupsLimit is > 0)
         {
             sb.Append(" LIMIT ");
-            sb.Append(plan.Limit.Value);
+            sb.Append((maxGroupsLimit.Value + 1).ToString(CultureInfo.InvariantCulture));
         }
 
         return sb.ToString();

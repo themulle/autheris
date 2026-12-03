@@ -96,5 +96,17 @@ public sealed class ExternalWorkflowDecisionIntegrationTests(GovernancePostgresF
 
         public Task<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, System.Threading.CancellationToken ct = default) where T : class =>
             Task.FromResult(_items.TryAdd(key, value));
+
+        public Task SetAsync<T>(string key, T value, TimeSpan ttl, System.Threading.CancellationToken ct = default) where T : class
+        {
+            _items[key] = value;
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveAsync(string key, System.Threading.CancellationToken ct = default)
+        {
+            _items.TryRemove(key, out _);
+            return Task.CompletedTask;
+        }
     }
 }

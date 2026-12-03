@@ -12,4 +12,10 @@ internal sealed class ClusterWideTestIdempotencyStore : IClusterWideIdempotencyS
 
     public Task<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class =>
         _inner.SetIfNotExistsAsync(key, value, ttl, ct);
+
+    public Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class =>
+        _inner.SetAsync(key, value, ttl, ct);
+
+    public Task RemoveAsync(string key, CancellationToken ct = default) =>
+        _inner.RemoveAsync(key, ct);
 }

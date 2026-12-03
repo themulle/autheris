@@ -47,7 +47,13 @@ internal static class SemanticGroupSizePolicy
 
         if (plan.ResolvedTables.Count == 0 && additionalMetricView is null)
         {
-            return new EffectiveMinGroupSize(Math.Max(1, analyticsOptions.Privacy.DefaultMinGroupSize), MinGroupSizeSource.Default);
+            int defaultFloor = Math.Max(1, analyticsOptions.Privacy.DefaultMinGroupSize);
+            if (plan.MinGroupSizeOverride is > 0 && plan.MinGroupSizeOverride.Value > defaultFloor)
+            {
+                return new EffectiveMinGroupSize(plan.MinGroupSizeOverride.Value, MinGroupSizeSource.Request);
+            }
+
+            return new EffectiveMinGroupSize(defaultFloor, MinGroupSizeSource.Default);
         }
 
         var tables = plan.ResolvedTables.Values.ToList();
@@ -68,23 +74,35 @@ internal static class SemanticGroupSizePolicy
             }
         }
 
+        var operatorFloor = GovernedAggregationService.BuildOperatorFloor(analyticsOptions, hasExplicitOptions: true, tables);
+        var query = new AggregationQuery(tables[0].Identifier, MinGroupSizeOverride: plan.MinGroupSizeOverride);
+        var resolved = GovernedAggregationService.Resolve(tables, query, operatorFloor, analyticsOptions.Privacy, logger, protections);
+
         // Minimum group size protects aggregate-only callers and personal data.
         // When a caller holds PDP-verified row-level read access on every involved backing table (excluding inherently
         // aggregate-only metric views) and neither the tables nor an acceleration metric view carry personal data
-        // or a stricter catalog threshold, groups are not suppressed so semantic results match table/WebSQL queries.
+        // or a stricter catalog threshold, only the implicit default floor is lowered to 1; explicit operator floors,
+        // catalog raises, and metric/measure overrides are preserved.
         bool viewAllowsRowReadEquivalence = additionalMetricView is null ||
-            (additionalMetricView.EffectiveNonPersonal &&
+            (additionalMetricView.NonPersonal == true &&
              !ClassificationMetadata.IsTableSensitive(additionalMetricView) &&
              (additionalMetricView.EffectiveMinGroupSize is null or <= 1));
 
-        if (viewAllowsRowReadEquivalence && CallerHasRowReadOnAllTables(plan) && !InvolvesPersonalData(tables, protections))
+        if (viewAllowsRowReadEquivalence &&
+            CallerHasRowReadOnAllTables(plan) &&
+            !InvolvesPersonalData(tables, protections) &&
+            !operatorFloor.IsExplicit &&
+            resolved.Source == MinGroupSizeSource.Default)
         {
+            if (plan.MinGroupSizeOverride is > 1)
+            {
+                return new EffectiveMinGroupSize(plan.MinGroupSizeOverride.Value, MinGroupSizeSource.Request);
+            }
+
             return new EffectiveMinGroupSize(1, MinGroupSizeSource.Default);
         }
 
-        var floor = GovernedAggregationService.BuildOperatorFloor(analyticsOptions, hasExplicitOptions: true, tables);
-        var query = new AggregationQuery(tables[0].Identifier, MinGroupSizeOverride: plan.MinGroupSizeOverride);
-        return GovernedAggregationService.Resolve(tables, query, floor, analyticsOptions.Privacy, logger, protections);
+        return resolved;
     }
 
     public static SmallGroupStrategy ResolveEffectiveStrategy(AnalyticsOptions options, SemanticQueryPlan plan) =>
@@ -269,7 +287,7 @@ internal static class SemanticGroupSizePolicy
     {
         foreach (var table in tables)
         {
-            if (table.NonPersonal == false)
+            if (table.NonPersonal != true)
             {
                 return true;
             }
@@ -297,5 +315,175 @@ internal static class SemanticGroupSizePolicy
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Enforces the <c>RestrictNegatedFilters</c> guard across joined/expression semantic paths using the union of
+    /// involved table metadata and resolved grouped columns.
+    /// </summary>
+    public static void EnforceNegatedFilterGuard(
+        SemanticQueryPlan plan,
+        int effectiveMinGroupSize,
+        bool restrictNegatedFilters)
+    {
+        if (effectiveMinGroupSize <= 1 ||
+            !restrictNegatedFilters ||
+            plan.Where is null ||
+            string.IsNullOrWhiteSpace(plan.Where.SqlPredicate) ||
+            plan.ResolvedTables.Count == 0)
+        {
+            return;
+        }
+
+        var combinedColumns = new List<TableColumn>();
+        var seenColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var primaryKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var uniqueIndexes = new List<TableIndexDefinition>();
+
+        foreach (var table in plan.ResolvedTables.Values)
+        {
+            foreach (var col in table.Columns)
+            {
+                if (seenColumns.Add(col.ColumnName))
+                {
+                    combinedColumns.Add(col);
+                }
+            }
+
+            foreach (var pk in table.PrimaryKeyColumns)
+            {
+                primaryKeys.Add(pk);
+            }
+
+            foreach (var idx in table.Indexes)
+            {
+                if (idx.IsUnique)
+                {
+                    uniqueIndexes.Add(idx);
+                }
+            }
+        }
+
+        // Include logical dimension/entity names that alias physical isolating columns or SQL keywords.
+        var tableIsolatingCols = new HashSet<string>(primaryKeys, StringComparer.OrdinalIgnoreCase);
+        foreach (var idx in uniqueIndexes)
+        {
+            foreach (var col in idx.Columns)
+            {
+                tableIsolatingCols.Add(col);
+            }
+        }
+
+        foreach (var model in plan.InvolvedModels)
+        {
+            if (!plan.ResolvedTables.TryGetValue(model.Name, out var modelTable))
+            {
+                continue;
+            }
+
+            var modelUniqueCols = new HashSet<string>(modelTable.PrimaryKeyColumns, StringComparer.OrdinalIgnoreCase);
+            foreach (var idx in modelTable.Indexes.Where(i => i.IsUnique))
+            {
+                foreach (var c in idx.Columns)
+                {
+                    modelUniqueCols.Add(c);
+                }
+            }
+
+            foreach (var dim in model.Dimensions)
+            {
+                if (seenColumns.Add(dim.Name))
+                {
+                    combinedColumns.Add(new TableColumn { ColumnName = dim.Name, DataType = "varchar" });
+                }
+
+                if (modelUniqueCols.Contains(dim.ColumnExpr))
+                {
+                    primaryKeys.Add(dim.Name);
+                }
+            }
+
+            foreach (var ent in model.Entities)
+            {
+                if (seenColumns.Add(ent.Name))
+                {
+                    combinedColumns.Add(new TableColumn { ColumnName = ent.Name, DataType = "varchar" });
+                }
+
+                if (modelUniqueCols.Contains(ent.ColumnExpr))
+                {
+                    primaryKeys.Add(ent.Name);
+                }
+            }
+        }
+
+        var anchorTable = plan.ResolvedTables.TryGetValue(plan.AnchorModel.Name, out var anchor)
+            ? anchor
+            : plan.ResolvedTables.Values.First();
+
+        var combinedMetadata = anchorTable with
+        {
+            Columns = combinedColumns,
+            PrimaryKeyColumns = primaryKeys.ToList(),
+            Indexes = uniqueIndexes
+        };
+
+        var groupedColumns = CollectGroupedColumnsForNegationGuard(plan);
+        if (AggregationNegationGuard.RejectsPredicate(plan.Where.SqlPredicate, groupedColumns, combinedMetadata, knownColumnsOnly: false))
+        {
+            throw new AggregationFilterRejectedException();
+        }
+    }
+
+    private static HashSet<string> CollectGroupedColumnsForNegationGuard(SemanticQueryPlan plan)
+    {
+        var grouped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var modelsByName = plan.InvolvedModels.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var dim in plan.GroupByDimensions)
+        {
+            grouped.Add(dim);
+            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
+            grouped.Add(leaf);
+
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, plan.InvolvedModels, out var timeRef) && timeRef is not null)
+            {
+                grouped.Add(timeRef.BaseDimensionName);
+                grouped.Add(timeRef.QualifiedBaseName);
+
+                var ownerName = timeRef.IsMetricTime
+                    ? plan.AnchorModel.Name
+                    : plan.DimensionToModel.TryGetValue(dim, out var qm) && modelsByName.ContainsKey(qm)
+                        ? qm
+                        : plan.DimensionToModel.TryGetValue(timeRef.BaseDimensionName, out var bm) && modelsByName.ContainsKey(bm)
+                            ? bm
+                            : plan.AnchorModel.Name;
+                var ownerModel = modelsByName.TryGetValue(ownerName, out var mdl) ? mdl : plan.AnchorModel;
+                var timeDim = timeRef.IsMetricTime
+                    ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(ownerModel)
+                    : ownerModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+                if (timeDim is not null)
+                {
+                    grouped.Add(timeDim.Name);
+                    grouped.Add(timeDim.ColumnExpr);
+                }
+                else
+                {
+                    grouped.Add(SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, timeRef.BaseDimensionName));
+                }
+
+                continue;
+            }
+
+            var dimOwnerName = plan.DimensionToModel.TryGetValue(dim, out var dq) && modelsByName.ContainsKey(dq)
+                ? dq
+                : plan.DimensionToModel.TryGetValue(leaf, out var dl) && modelsByName.ContainsKey(dl)
+                    ? dl
+                    : plan.AnchorModel.Name;
+            var dimOwner = modelsByName.TryGetValue(dimOwnerName, out var foundModel) ? foundModel : plan.AnchorModel;
+            grouped.Add(SqlEngineSemanticBackend.ResolveDimensionColumnExpr(dimOwner, leaf));
+        }
+
+        return grouped;
     }
 }

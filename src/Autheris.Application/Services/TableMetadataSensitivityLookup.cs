@@ -5,23 +5,41 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
 public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
 {
     private readonly Func<ITableMetadataRepository?> _repositoryAccessor;
     private readonly Func<IClassificationRepository?>? _classificationRepoAccessor;
+    private readonly Func<IProtectionSnapshotProvider?>? _protectionProviderAccessor;
     private readonly ILogger<TableMetadataSensitivityLookup>? _logger;
 
-    public TableMetadataSensitivityLookup(ITableMetadataRepository repository, ILogger<TableMetadataSensitivityLookup>? logger = null, IClassificationRepository? classificationRepository = null)
-        : this(() => repository, logger, classificationRepository is not null ? () => classificationRepository : null) { }
+    public TableMetadataSensitivityLookup(
+        ITableMetadataRepository repository,
+        ILogger<TableMetadataSensitivityLookup>? logger = null,
+        IClassificationRepository? classificationRepository = null,
+        IProtectionSnapshotProvider? protectionProvider = null)
+        : this(
+            () => repository,
+            logger,
+            classificationRepository is not null ? () => classificationRepository : null,
+            protectionProvider is not null ? () => protectionProvider : null)
+    {
+    }
 
-    public TableMetadataSensitivityLookup(Func<ITableMetadataRepository?> repositoryAccessor, ILogger<TableMetadataSensitivityLookup>? logger = null, Func<IClassificationRepository?>? classificationRepositoryAccessor = null)
+    public TableMetadataSensitivityLookup(
+        Func<ITableMetadataRepository?> repositoryAccessor,
+        ILogger<TableMetadataSensitivityLookup>? logger = null,
+        Func<IClassificationRepository?>? classificationRepositoryAccessor = null,
+        Func<IProtectionSnapshotProvider?>? protectionProviderAccessor = null)
     {
         _repositoryAccessor = repositoryAccessor ?? throw new ArgumentNullException(nameof(repositoryAccessor));
         _classificationRepoAccessor = classificationRepositoryAccessor;
+        _protectionProviderAccessor = protectionProviderAccessor;
         _logger = logger;
     }
 
@@ -36,7 +54,25 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
             var metadata = await repo.GetStructuralTableMetadataAsync(table, ct).ConfigureAwait(false);
             if (metadata?.Table != null)
             {
-                if (ClassificationMetadata.IsTableSensitive(metadata)) return true;
+                // Issue #1383: Among the four house protection classes (public/internal/confidential/secret), only SECRET marks a table as highly sensitive.
+                if (_protectionProviderAccessor?.Invoke() is { } protectionProvider &&
+                    !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) &&
+                    TenantId.TryParse(metadata.OwnerTenantId, out var ownerTenant))
+                {
+                    var protection = await protectionProvider.GetAsync(ownerTenant, table, ct).ConfigureAwait(false);
+                    if (protection is not null && SecretFourEyesRule.MaxEffectiveClass(protection) == ProtectionClass.Secret)
+                    {
+                        return true;
+                    }
+                }
+
+                if (metadata.ColumnMaskingRules.Count > 0) return true;
+
+                if (metadata.ColumnClassifications.Values.SelectMany(static x => x).Any(static cc => IsMaskingOrStrictClassificationCode(cc.Code)))
+                {
+                    return true;
+                }
+
                 if (_classificationRepoAccessor?.Invoke() is { } classRepo && metadata.Columns is { Count: > 0 })
                 {
                     // Issue #1043: one read for all columns (the owner tenant's rows on top of the hydrated global ones), not one per column.
@@ -44,7 +80,7 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
                     if (columnIds.Count > 0)
                     {
                         var rows = await classRepo.GetColumnClassificationsBatchAsync(columnIds, metadata.OwnerTenantId, ct).ConfigureAwait(false);
-                        if (rows.Values.Any(static list => list.Any(static r => !string.Equals(r.Code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase))))
+                        if (rows.Values.Any(static list => list.Any(static r => IsMaskingOrStrictClassificationCode(r.Code))))
                             return true;
                     }
                 }
@@ -63,5 +99,13 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
             _logger?.LogWarning(ex, "Failed to resolve table metadata sensitivity for {Table}; treating as highly sensitive (fail-closed).", table);
             return true;
         }
+    }
+
+    private static bool IsMaskingOrStrictClassificationCode(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return false;
+        return !string.Equals(code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase) &&
+               !string.Equals(code, "INTERNAL", StringComparison.OrdinalIgnoreCase) &&
+               !string.Equals(code, ClassificationScopes.ConfidentialCode, StringComparison.OrdinalIgnoreCase);
     }
 }

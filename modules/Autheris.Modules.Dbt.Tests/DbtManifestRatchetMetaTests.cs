@@ -483,7 +483,7 @@ public sealed class DbtManifestRatchetMetaTests
         result.SuppressedRelaxations.ShouldBeEmpty();
         result.RemovedColumnClassifications.ShouldContain(c => c.ColumnName == "email" && c.Code == ClassificationScopes.PiiSpecialCode);
         classRepo.Rows.ShouldNotContain(r => r.Code == ClassificationScopes.PiiSpecialCode);
-        classRepo.Rows.ShouldContain(r => r.Code == ClassificationScopes.PublicCode && r.Source == "INGESTION");
+        classRepo.Rows.ShouldNotContain(r => r.Code == ClassificationScopes.PublicCode);
     }
 
     private sealed class FakeClassificationRepository : IClassificationRepository

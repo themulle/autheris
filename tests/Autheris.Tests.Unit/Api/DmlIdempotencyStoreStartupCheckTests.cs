@@ -19,6 +19,8 @@ public sealed class DmlIdempotencyStoreStartupCheckTests
     {
         public Task<T?> GetAsync<T>(string key, CancellationToken ct = default) where T : class => Task.FromResult<T?>(null);
         public Task<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class => Task.FromResult(true);
+        public Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class => Task.CompletedTask;
+        public Task RemoveAsync(string key, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private static DmlIdempotencyStoreStartupCheck Check(bool allowDml, IIdempotencyStore store) =>

@@ -360,13 +360,7 @@ public sealed partial class GovernedAggregationService
 
         if (_sqlExecutionService != null)
         {
-            int sqlLimit = Math.Min(
-                _analyticsOptions.Aggregation.MaxGroups > 0 ? _analyticsOptions.Aggregation.MaxGroups : AggregationOptions.DefaultMaxGroups,
-                AggregationOptions.UpperBoundMaxGroups);
-            if (Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var sqlScopeLease) && sqlScopeLease.MaxResultRows is > 0)
-            {
-                sqlLimit = sqlScopeLease.ClampRows(sqlLimit);
-            }
+            int sqlLimit = ResolveMaxGroupsCap(_analyticsOptions);
 
             TableFilterClause? trinoFilter = EnsureTrinoCapableFilter(query.Where, metadata);
             PlannedTableAggregate planned;

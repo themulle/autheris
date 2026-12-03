@@ -276,8 +276,17 @@ public sealed class WebSqlKeysetUniqueIndexAndCaseTests
     {
         var nonNullUnique = TableWithIndexes(indexes: [new TableIndexDefinition("ux_id", ["id"], IsUnique: true)]);
         var repo = new InMemoryTableMetadataRepository(nonNullUnique);
+        var pdp = Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Returning(r =>
+            Autheris.Domain.Interfaces.TableAccessDecision.Allowed(
+                r.Object.Identifier,
+                new Dictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel>(),
+                rowFilterSql: null,
+                hasUnconstrainedColumnAllow: true));
+        var user = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u1")], "Test"));
+        var tenant = new TenantId("tenant_a");
 
-        var resolved = await WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(repo, "crm", ["crm", "customers"]);
+        var resolved = await WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(
+            repo, pdp, user, tenant, Autheris.Application.Policy.Pdp.AccessTransport.WebSql, "crm", ["crm", "customers"]);
         resolved.ShouldNotBeNull();
         resolved!.ToArray().ShouldBe(["id"]);
 
@@ -293,7 +302,8 @@ public sealed class WebSqlKeysetUniqueIndexAndCaseTests
                 }
             ]);
         var nullableRepo = new InMemoryTableMetadataRepository(nullableUnique);
-        (await WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(nullableRepo, "crm", ["crm", "customers"])).ShouldBeNull();
+        (await WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(
+            nullableRepo, pdp, user, tenant, Autheris.Application.Policy.Pdp.AccessTransport.WebSql, "crm", ["crm", "customers"])).ShouldBeNull();
     }
 
     [Fact]

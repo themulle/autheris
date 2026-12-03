@@ -18,7 +18,7 @@ internal static class DbtManifestRatchet
 {
     private static readonly HashSet<string> ProtectedMetaKeys = new(StringComparer.OrdinalIgnoreCase)
     {
-        "pii", "is_pii", "sensitivity", "classification", "classifications",
+        "pii", "is_pii", "sensitivity", "classification", "classifications", "data_categories", "data_category",
         "release_value_list", "release_allowed_values", "classification_review"
     };
 
@@ -279,8 +279,10 @@ internal static class DbtManifestRatchet
         var activeCodes = new HashSet<string>(ranks.Keys, StringComparer.OrdinalIgnoreCase);
         var (storedCodes, _) = IngestionClassificationMapper.MapDbtMeta(storedSubset, activeCodes);
         var (incomingCodes, incomingUnknown) = IngestionClassificationMapper.MapDbtMeta(incomingSubset, activeCodes);
+        var (storedProt, _) = IngestionClassificationMapper.MapDbtProtection(storedSubset, activeCodes);
+        var (incomingProt, incomingProtUnknown) = IngestionClassificationMapper.MapDbtProtection(incomingSubset, activeCodes);
 
-        if (incomingUnknown.Count > 0)
+        if (incomingUnknown.Count > 0 || incomingProtUnknown.Count > 0)
         {
             CopyClassificationKeys(stored, result);
             logger?.LogWarning(
@@ -293,9 +295,12 @@ internal static class DbtManifestRatchet
             return;
         }
 
-        var maxStoredRank = storedCodes.Count == 0 ? 0 : storedCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks));
-        var maxIncomingRank = incomingCodes.Count == 0 ? -1 : incomingCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks));
-        if (maxIncomingRank < maxStoredRank)
+        var axis2Downgrade = storedCodes.Count > 0 &&
+            (incomingCodes.Count == 0 ||
+             incomingCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks)) <
+             storedCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks)));
+        var axis1Downgrade = storedProt is { } sp && (incomingProt is null || incomingProt.Value < sp);
+        if (axis2Downgrade || axis1Downgrade)
         {
             CopyClassificationKeys(stored, result);
             logger?.LogWarning(
@@ -316,14 +321,12 @@ internal static class DbtManifestRatchet
         out Dictionary<string, string> subset)
     {
         subset = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (source.TryGetValue("classification", out var single) && !string.IsNullOrWhiteSpace(single))
+        foreach (var key in new[] { "classification", "classifications", "data_categories", "data_category" })
         {
-            subset["classification"] = single;
-        }
-
-        if (source.TryGetValue("classifications", out var multi) && !string.IsNullOrWhiteSpace(multi))
-        {
-            subset["classifications"] = multi;
+            if (source.TryGetValue(key, out var val) && !string.IsNullOrWhiteSpace(val))
+            {
+                subset[key] = val;
+            }
         }
 
         return subset.Count > 0;
@@ -333,14 +336,12 @@ internal static class DbtManifestRatchet
         IReadOnlyDictionary<string, string> source,
         Dictionary<string, string> target)
     {
-        if (source.TryGetValue("classification", out var single))
+        foreach (var key in new[] { "classification", "classifications", "data_categories", "data_category" })
         {
-            target["classification"] = single;
-        }
-
-        if (source.TryGetValue("classifications", out var multi))
-        {
-            target["classifications"] = multi;
+            if (source.TryGetValue(key, out var val))
+            {
+                target[key] = val;
+            }
         }
     }
 

@@ -192,13 +192,18 @@ public static partial class WebSqlEndpoints
             return;
         }
 
+        // Resolve Tenant canonically
+        var user = httpContext.User;
+        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
+        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
+
         // An optional structured view narrows and sorts the result of the fixed statement. It is compiled to a wrapper around the statement
         // (the statement still decides what can be read); a refused view never reaches the governed pipeline.
         Autheris.Application.Sql.View.WebSqlViewPlan? viewPlan = null;
         if (bodyDto?.View is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } viewElement)
         {
             // Issue #1295: per-scope disable (reuses #1198 TableRootsOnlyScopes) — 403 before view composition.
-            if (Autheris.Application.Sql.View.WebSqlViewScopePolicy.IsViewDisabled(httpContext.User, gatewayOptions.Value.GraphQL?.TableRootsOnlyScopes))
+            if (Autheris.Application.Sql.View.WebSqlViewScopePolicy.IsViewDisabled(user, gatewayOptions.Value.GraphQL?.TableRootsOnlyScopes))
             {
                 await ApiProblems.WriteAsync(
                     httpContext,
@@ -210,6 +215,15 @@ public static partial class WebSqlEndpoints
             }
 
             var tableRepo = httpContext.RequestServices?.GetService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>();
+            var decisionPoint = httpContext.RequestServices?.GetService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
+            var clientIp = httpContext.RequestServices?.GetService<Autheris.Application.Common.Interfaces.IClientIpResolver>()?.ResolveClientIp();
+            var accessTransport = ingress switch
+            {
+                DataSourceTransportFlags.Trino => Autheris.Application.Policy.Pdp.AccessTransport.Trino,
+                DataSourceTransportFlags.Mcp => Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
+                DataSourceTransportFlags.Rest or DataSourceTransportFlags.GraphQL or DataSourceTransportFlags.OData => Autheris.Application.Policy.Pdp.AccessTransport.Rest,
+                _ => Autheris.Application.Policy.Pdp.AccessTransport.WebSql
+            };
             var effectiveViewDataSource = dataSource ?? gatewayOptions.Value.WebSql?.DefaultDataSourceName;
             bool viewPagingRequested = bodyDto?.Page != null || bodyDto?.Next != null;
             try
@@ -217,9 +231,11 @@ public static partial class WebSqlEndpoints
                 viewPlan = await Autheris.Application.Sql.View.WebSqlViewComposer.PlanAsync(
                     sql,
                     viewElement,
-                    (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(tableRepo, effectiveViewDataSource, parts, token),
+                    (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(
+                        tableRepo, decisionPoint, user, tenantId, accessTransport, effectiveViewDataSource, parts, clientIp, token),
                     viewPagingRequested
-                        ? (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(tableRepo, effectiveViewDataSource, parts, token)
+                        ? (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(
+                            tableRepo, decisionPoint, user, tenantId, accessTransport, effectiveViewDataSource, parts, clientIp, token)
                         : null,
                     ct).ConfigureAwait(false);
             }
@@ -239,11 +255,6 @@ public static partial class WebSqlEndpoints
             await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, InvalidResultCacheOptionMessage, ct);
             return;
         }
-
-        // Resolve Tenant canonically
-        var user = httpContext.User;
-        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
-        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
 
         // Check if array format requested (?format=arrays)
         bool formatArrays = httpContext.Request.Query.TryGetValue("format", out var formatVal) &&

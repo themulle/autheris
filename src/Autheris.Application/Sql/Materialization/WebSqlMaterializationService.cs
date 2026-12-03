@@ -123,6 +123,12 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         int maxCopiesPerUser = Math.Clamp(webSql.ResultCacheMaxEntriesPerUser > 0 ? webSql.ResultCacheMaxEntriesPerUser : 100, 1, 1000);
 
         IReadOnlyList<TableIdentifier>? accessedTables = null;
+        ResultCacheEpochSnapshot? epochSnapshot = null;
+        IReadOnlyList<SqlResultColumn> columnDescriptions = Array.Empty<SqlResultColumn>();
+        var keptRows = new List<IReadOnlyDictionary<string, object?>>();
+        long estimatedBytes = 0;
+        bool truncated = false;
+
         var execRequest = request with
         {
             DataSourceName = dataSourceName,
@@ -135,37 +141,61 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             }
         };
 
-        var result = await _sqlService.ExecuteQueryBufferedAsync(execRequest, user, tenantId, ct).ConfigureAwait(false);
-
-        if (accessedTables is null || accessedTables.Count == 0)
-        {
-            throw new WebSqlPolicyException("Materialization requires at least one governed source table.");
-        }
-
-        if (connOpts.ResultCacheTables is { Count: > 0 } allowedTables)
-        {
-            var allowedSet = new HashSet<string>(allowedTables.Where(static t => !string.IsNullOrWhiteSpace(t)).Select(static t => t.Trim()), StringComparer.OrdinalIgnoreCase);
-            foreach (var table in accessedTables)
+        await _sqlService.ExecuteGovernedQueryAsync(
+            execRequest,
+            user,
+            tenantId,
+            async (reader, info, token) =>
             {
-                if (!allowedSet.Contains(table.ToQualifiedName()))
+                // Validate governed source allowlist and capture authoritative epoch before streaming any rows.
+                epochSnapshot = await ValidateSourcesAndCaptureEpochAsync(accessedTables, connOpts, tenantId, token).ConfigureAwait(false);
+
+                columnDescriptions = info.Columns.Count > 0 ? info.Columns : SqlResultColumns.Describe(reader);
+                var colNames = new string[reader.FieldCount];
+                for (int i = 0; i < reader.FieldCount; i++)
                 {
-                    throw new WebSqlPolicyException("One or more referenced tables are not enabled for result materialization.");
+                    colNames[i] = i < columnDescriptions.Count
+                        ? columnDescriptions[i].Name
+                        : reader.GetName(i);
                 }
-            }
-        }
 
-        // Fail closed when epoch state is not authoritative.
-        var epochSnapshot = await ResultCacheEpochSnapshot.TryCaptureAsync(
-            _governanceEpochs, _tableEpochs, tenantId, accessedTables, ct).ConfigureAwait(false);
-        if (epochSnapshot is null)
-        {
-            throw new WebSqlPolicyException("Result materialization is unavailable because governance epoch state is not authoritative.");
-        }
+                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                {
+                    if (keptRows.Count >= maxRows)
+                    {
+                        truncated = true;
+                        break;
+                    }
 
-        var (boundedRows, estimatedBytes, byteTruncated) = BoundRowsByBytes(result.Rows, maxRows, maxBytesPerCopy);
-        bool truncated = result.Truncated || byteTruncated;
+                    var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < reader.FieldCount; i++)
+                    {
+                        row[colNames[i]] = await reader.IsDBNullAsync(i, token).ConfigureAwait(false)
+                            ? null
+                            : reader.GetValue(i);
+                    }
 
-        var columns = BuildColumnInfos(result);
+                    long rowBytes = EstimateRowBytes(row);
+                    if (keptRows.Count > 0 && estimatedBytes + rowBytes > maxBytesPerCopy)
+                    {
+                        truncated = true;
+                        break;
+                    }
+
+                    keptRows.Add(row);
+                    estimatedBytes += rowBytes;
+                }
+
+                if (reader is IRowLimitProbe { HasMoreRows: true })
+                {
+                    truncated = true;
+                }
+            },
+            ct).ConfigureAwait(false);
+
+        epochSnapshot ??= await ValidateSourcesAndCaptureEpochAsync(accessedTables, connOpts, tenantId, ct).ConfigureAwait(false);
+
+        var columns = BuildColumnInfos(columnDescriptions);
         var stagingMeta = BuildStagingMetadata(columns);
         var now = _time.GetUtcNow();
         int clampedTtlSeconds = Math.Clamp(connOpts.ResultCacheTtlSeconds, 1, WebSqlOptions.ResultCacheHardMaxTtlSeconds);
@@ -183,10 +213,10 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             PrincipalCacheKey = principalKey,
             SourceStatementDigest = digest,
             DataSourceName = dataSourceName,
-            AccessedTables = accessedTables,
+            AccessedTables = accessedTables!,
             EpochSnapshot = epochSnapshot,
             Columns = columns,
-            Rows = boundedRows,
+            Rows = keptRows,
             StagingMetadata = stagingMeta,
             EstimatedBytes = Math.Max(64, estimatedBytes),
             Truncated = truncated,
@@ -209,7 +239,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
                 ["operation"] = "materialize",
                 ["materialization_id"] = materializationId,
                 ["source_statement_digest"] = digest,
-                ["row_count"] = boundedRows.Count,
+                ["row_count"] = keptRows.Count,
                 ["truncated"] = truncated
             },
             ct).ConfigureAwait(false);
@@ -217,7 +247,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         return new WebSqlMaterializationCreated(
             Handle: handle,
             ExpiresAt: entry.EffectiveExpiresAt,
-            RowCount: boundedRows.Count,
+            RowCount: keptRows.Count,
             Truncated: truncated,
             NodeId: _nodeId,
             Columns: columns);
@@ -291,6 +321,40 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             MaterializationId: entry.MaterializationId,
             SourceStatementDigest: entry.SourceStatementDigest,
             ExpiresAt: entry.EffectiveExpiresAt);
+    }
+
+    private async Task<ResultCacheEpochSnapshot> ValidateSourcesAndCaptureEpochAsync(
+        IReadOnlyList<TableIdentifier>? accessedTables,
+        DataSourceConnectionOptions connOpts,
+        TenantId tenantId,
+        CancellationToken ct)
+    {
+        if (accessedTables is null || accessedTables.Count == 0)
+        {
+            throw new WebSqlPolicyException("Materialization requires at least one governed source table.");
+        }
+
+        if (connOpts.ResultCacheTables is { Count: > 0 } allowedTables)
+        {
+            var allowedSet = new HashSet<string>(allowedTables.Where(static t => !string.IsNullOrWhiteSpace(t)).Select(static t => t.Trim()), StringComparer.OrdinalIgnoreCase);
+            foreach (var table in accessedTables)
+            {
+                if (!allowedSet.Contains(table.ToQualifiedName()))
+                {
+                    throw new WebSqlPolicyException("One or more referenced tables are not enabled for result materialization.");
+                }
+            }
+        }
+
+        // Fail closed when epoch state is not authoritative.
+        var epochSnapshot = await ResultCacheEpochSnapshot.TryCaptureAsync(
+            _governanceEpochs, _tableEpochs, tenantId, accessedTables, ct).ConfigureAwait(false);
+        if (epochSnapshot is null)
+        {
+            throw new WebSqlPolicyException("Result materialization is unavailable because governance epoch state is not authoritative.");
+        }
+
+        return epochSnapshot;
     }
 
     private async Task<WebSqlMaterializedEntry> ValidateAndResolveAsync(
@@ -379,37 +443,6 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         return _auditWriter.RecordAsync(entry, ct);
     }
 
-    private static (IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, long EstimatedBytes, bool Truncated) BoundRowsByBytes(
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> sourceRows,
-        int maxRows,
-        long maxBytes)
-    {
-        var kept = new List<IReadOnlyDictionary<string, object?>>(Math.Min(sourceRows.Count, maxRows));
-        long totalBytes = 0;
-        bool truncated = false;
-
-        foreach (var row in sourceRows)
-        {
-            if (kept.Count >= maxRows)
-            {
-                truncated = true;
-                break;
-            }
-
-            long rowBytes = EstimateRowBytes(row);
-            if (kept.Count > 0 && totalBytes + rowBytes > maxBytes)
-            {
-                truncated = true;
-                break;
-            }
-
-            kept.Add(row);
-            totalBytes += rowBytes;
-        }
-
-        return (kept, totalBytes, truncated);
-    }
-
     private static long EstimateRowBytes(IReadOnlyDictionary<string, object?> row)
     {
         long bytes = 64;
@@ -428,15 +461,10 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         return bytes;
     }
 
-    private static IReadOnlyList<MaterializedColumnInfo> BuildColumnInfos(GovernedSqlResult result)
-    {
-        if (result.ColumnDescriptions is { Count: > 0 } descriptions)
-        {
-            return descriptions.Select(static d => new MaterializedColumnInfo(d.Name, string.IsNullOrWhiteSpace(d.DataTypeName) ? "varchar" : d.DataTypeName)).ToList();
-        }
-
-        return result.Columns.Select(static c => new MaterializedColumnInfo(c, "varchar")).ToList();
-    }
+    private static IReadOnlyList<MaterializedColumnInfo> BuildColumnInfos(IReadOnlyList<SqlResultColumn> descriptions) =>
+        descriptions
+            .Select(static d => new MaterializedColumnInfo(d.Name, string.IsNullOrWhiteSpace(d.DataTypeName) ? "varchar" : d.DataTypeName))
+            .ToList();
 
     private static TableMetadata BuildStagingMetadata(IReadOnlyList<MaterializedColumnInfo> columns)
     {

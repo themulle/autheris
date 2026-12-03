@@ -101,6 +101,12 @@ internal static class GraphQlValidationErrorDisclosure
             return false;
         }
 
+        var procedureNames = CollectProcedureRoots(document, schema);
+        if (procedureNames.Count > 0 && !await GraphQlEnumerationShieldMiddleware.AreProceduresVisibleAsync(context, procedureNames).ConfigureAwait(false))
+        {
+            return false;
+        }
+
         if (!NamesCatalogRoot(document, schema))
         {
             return true;
@@ -108,6 +114,27 @@ internal static class GraphQlValidationErrorDisclosure
 
         return CatalogDocumentLocator.TryCreate(document, schema) is { } locator
             && await AllTablesFullyVisibleAsync(context, locator.Tables).ConfigureAwait(false);
+    }
+
+    private static HashSet<string> CollectProcedureRoots(HotChocolate.Language.DocumentNode document, ISchemaDefinition schema)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (schema.QueryType is not { } queryType)
+        {
+            return names;
+        }
+
+        foreach (var selection in document.Definitions.SelectMany(RootSelections))
+        {
+            if (selection is HotChocolate.Language.FieldNode field
+                && queryType.Fields.TryGetField(field.Name.Value, out var definition)
+                && definition.Features.Get<ProcedureRootFieldFeature>() is { } proc)
+            {
+                names.Add(proc.ProcedureName);
+            }
+        }
+
+        return names;
     }
 
     private static bool NamesCatalogRoot(HotChocolate.Language.DocumentNode document, ISchemaDefinition schema)

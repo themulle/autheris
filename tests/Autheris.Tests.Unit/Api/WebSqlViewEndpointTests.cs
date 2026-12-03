@@ -30,12 +30,18 @@ public sealed class WebSqlViewEndpointTests
     private static (DefaultHttpContext Context, MemoryStream Response) CreateContext(
         string body,
         string? scope = null,
-        Autheris.Application.Common.Interfaces.ITableMetadataRepository? tableRepo = null)
+        Autheris.Application.Common.Interfaces.ITableMetadataRepository? tableRepo = null,
+        Autheris.Application.Policy.Pdp.IAccessDecisionPoint? decisionPoint = null)
     {
         var services = new ServiceCollection();
         if (tableRepo is not null)
         {
             services.AddSingleton(tableRepo);
+        }
+
+        if (decisionPoint is not null)
+        {
+            services.AddSingleton(decisionPoint);
         }
 
         var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
@@ -63,10 +69,11 @@ public sealed class WebSqlViewEndpointTests
         string body,
         GatewayOptions? options = null,
         string? scope = null,
-        Autheris.Application.Common.Interfaces.ITableMetadataRepository? tableRepo = null)
+        Autheris.Application.Common.Interfaces.ITableMetadataRepository? tableRepo = null,
+        Autheris.Application.Policy.Pdp.IAccessDecisionPoint? decisionPoint = null)
     {
         var service = new RecordingService();
-        var (context, response) = CreateContext(body, scope, tableRepo);
+        var (context, response) = CreateContext(body, scope, tableRepo, decisionPoint);
 
         await WebSqlEndpoints.HandleWebSqlRequest(context, service, Options.Create(options ?? new GatewayOptions()), NullLoggerFactory.Instance);
 
@@ -74,6 +81,14 @@ public sealed class WebSqlViewEndpointTests
         var root = response.Length == 0 ? default : JsonDocument.Parse(response).RootElement.Clone();
         return (service, root, context.Response.StatusCode);
     }
+
+    private static Autheris.Application.Policy.Pdp.IAccessDecisionPoint AllowAllDecisionPoint() =>
+        Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Returning(r =>
+            Autheris.Domain.Interfaces.TableAccessDecision.Allowed(
+                r.Object.Identifier,
+                new Dictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel>(),
+                rowFilterSql: null,
+                hasUnconstrainedColumnAllow: true));
 
     [Fact]
     public async Task A_view_is_composed_into_the_governed_request_with_bound_values()
@@ -226,19 +241,176 @@ public sealed class WebSqlViewEndpointTests
             }
         ]);
 
+        var pdp = AllowAllDecisionPoint();
         var (okService, _, okStatus) = await PostAsync(
             """{ "sql": "SELECT * FROM erp.sales.auftraege", "view": { "filter": { "column": "werk", "op": "eq", "value": "Ehingen" }, "orderBy": [ { "column": "betrag", "direction": "desc" } ] } }""",
-            tableRepo: tableRepo);
+            tableRepo: tableRepo,
+            decisionPoint: pdp);
         okStatus.ShouldBe(StatusCodes.Status200OK);
         okService.Requests.Single().Sql.ShouldContain("WHERE v.werk = @__gql_tf_0 ORDER BY v.betrag DESC");
 
         // Unknown column on SELECT * is still refused before reaching the pipeline.
         var (badService, badRoot, badStatus) = await PostAsync(
             """{ "sql": "SELECT * FROM erp.sales.auftraege", "view": { "filter": { "column": "geheim", "op": "eq", "value": 1 } } }""",
-            tableRepo: tableRepo);
+            tableRepo: tableRepo,
+            decisionPoint: pdp);
         badStatus.ShouldBe(StatusCodes.Status400BadRequest);
         badRoot.GetProperty("code").GetString().ShouldBe("SQL_VIEW_INVALID");
         badService.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Select_star_view_on_denied_table_is_indistinguishable_from_nonexistent_table()
+    {
+        var tableRepo = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository([
+            new Autheris.Domain.Model.TableMetadata
+            {
+                Identifier = new TableIdentifier("erp", "sales", "denied_tbl"),
+                Table = new Autheris.Domain.Model.Table
+                {
+                    Id = Guid.NewGuid(),
+                    SourceName = "erp",
+                    SchemaName = "sales",
+                    TableName = "denied_tbl",
+                    IsActive = true
+                },
+                Columns =
+                [
+                    new Autheris.Domain.Model.TableColumn { ColumnName = "id", DataType = "integer" },
+                    new Autheris.Domain.Model.TableColumn { ColumnName = "salary", DataType = "decimal" }
+                ]
+            }
+        ]);
+        var denyingPdp = Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Denying();
+
+        string[] views =
+        [
+            """{ "filter": { "column": "salary", "op": "isNull" } }""",
+            """{ "filter": { "column": "nonexistent_col", "op": "isNull" } }""",
+            """{ "orderBy": [ { "column": "id" } ] }""",
+            """{ "totalCount": true }"""
+        ];
+
+        foreach (var view in views)
+        {
+            var (missingSvc, missingRoot, missingStatus) = await PostAsync(
+                $$"""{ "sql": "SELECT * FROM erp.sales.missing_tbl", "view": {{view}} }""",
+                tableRepo: tableRepo,
+                decisionPoint: denyingPdp);
+            var (deniedSvc, deniedRoot, deniedStatus) = await PostAsync(
+                $$"""{ "sql": "SELECT * FROM erp.sales.denied_tbl", "view": {{view}} }""",
+                tableRepo: tableRepo,
+                decisionPoint: denyingPdp);
+
+            missingStatus.ShouldBe(StatusCodes.Status400BadRequest);
+            deniedStatus.ShouldBe(missingStatus);
+            missingRoot.GetProperty("code").GetString().ShouldBe("SQL_VIEW_INVALID");
+            NormalizeProblemJson(deniedRoot).ShouldBe(NormalizeProblemJson(missingRoot));
+            missingSvc.Requests.ShouldBeEmpty();
+            deniedSvc.Requests.ShouldBeEmpty();
+        }
+
+        // Missing IAccessDecisionPoint fails closed identically.
+        var (noPdpSvc, noPdpRoot, noPdpStatus) = await PostAsync(
+            """{ "sql": "SELECT * FROM erp.sales.denied_tbl", "view": { "filter": { "column": "salary", "op": "isNull" } } }""",
+            tableRepo: tableRepo,
+            decisionPoint: null);
+        noPdpStatus.ShouldBe(StatusCodes.Status400BadRequest);
+        noPdpRoot.GetProperty("code").GetString().ShouldBe("SQL_VIEW_INVALID");
+        noPdpSvc.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Select_star_view_on_denied_or_hidden_column_is_indistinguishable_from_nonexistent_column()
+    {
+        var withDeniedCol = new Autheris.Domain.Model.TableMetadata
+        {
+            Identifier = new TableIdentifier("erp", "sales", "tbl_denied_col"),
+            Table = new Autheris.Domain.Model.Table { Id = Guid.NewGuid(), SourceName = "erp", SchemaName = "sales", TableName = "tbl_denied_col", IsActive = true },
+            Columns =
+            [
+                new Autheris.Domain.Model.TableColumn { ColumnName = "id", DataType = "integer" },
+                new Autheris.Domain.Model.TableColumn { ColumnName = "masked_col", DataType = "text" },
+                new Autheris.Domain.Model.TableColumn { ColumnName = "salary", DataType = "decimal" }
+            ]
+        };
+        var withHiddenCol = new Autheris.Domain.Model.TableMetadata
+        {
+            Identifier = new TableIdentifier("erp", "sales", "tbl_hidden_col"),
+            Table = new Autheris.Domain.Model.Table { Id = Guid.NewGuid(), SourceName = "erp", SchemaName = "sales", TableName = "tbl_hidden_col", IsActive = true },
+            Columns =
+            [
+                new Autheris.Domain.Model.TableColumn { ColumnName = "id", DataType = "integer" },
+                new Autheris.Domain.Model.TableColumn { ColumnName = "salary", DataType = "decimal", DiscoveryHidden = true }
+            ]
+        };
+        var withoutCol = new Autheris.Domain.Model.TableMetadata
+        {
+            Identifier = new TableIdentifier("erp", "sales", "tbl_no_col"),
+            Table = new Autheris.Domain.Model.Table { Id = Guid.NewGuid(), SourceName = "erp", SchemaName = "sales", TableName = "tbl_no_col", IsActive = true },
+            Columns =
+            [
+                new Autheris.Domain.Model.TableColumn { ColumnName = "id", DataType = "integer" }
+            ]
+        };
+
+        var tableRepo = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository([withDeniedCol, withHiddenCol, withoutCol]);
+        var pdp = Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Returning(r =>
+        {
+            var access = new Dictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
+            if (r.Object.Identifier.TableName == "tbl_denied_col")
+            {
+                access["salary"] = Autheris.Domain.Interfaces.ColumnAccessLevel.Deny;
+                access["masked_col"] = Autheris.Domain.Interfaces.ColumnAccessLevel.Mask;
+            }
+
+            return Autheris.Domain.Interfaces.TableAccessDecision.Allowed(r.Object.Identifier, access, rowFilterSql: null, hasUnconstrainedColumnAllow: true);
+        });
+
+        const string view = """{ "filter": { "column": "salary", "op": "isNull" } }""";
+        var (deniedSvc, deniedRoot, deniedStatus) = await PostAsync(
+            $$"""{ "sql": "SELECT * FROM erp.sales.tbl_denied_col", "view": {{view}} }""", tableRepo: tableRepo, decisionPoint: pdp);
+        var (hiddenSvc, hiddenRoot, hiddenStatus) = await PostAsync(
+            $$"""{ "sql": "SELECT * FROM erp.sales.tbl_hidden_col", "view": {{view}} }""", tableRepo: tableRepo, decisionPoint: pdp);
+        var (absentSvc, absentRoot, absentStatus) = await PostAsync(
+            $$"""{ "sql": "SELECT * FROM erp.sales.tbl_no_col", "view": {{view}} }""", tableRepo: tableRepo, decisionPoint: pdp);
+
+        absentStatus.ShouldBe(StatusCodes.Status400BadRequest);
+        deniedStatus.ShouldBe(absentStatus);
+        hiddenStatus.ShouldBe(absentStatus);
+        absentRoot.GetProperty("code").GetString().ShouldBe("SQL_VIEW_INVALID");
+        NormalizeProblemJson(deniedRoot).ShouldBe(NormalizeProblemJson(absentRoot));
+        NormalizeProblemJson(hiddenRoot).ShouldBe(NormalizeProblemJson(absentRoot));
+        deniedSvc.Requests.ShouldBeEmpty();
+        hiddenSvc.Requests.ShouldBeEmpty();
+        absentSvc.Requests.ShouldBeEmpty();
+
+        // Masked columns remain resolvable in SELECT * metadata (existence is not hidden; only value is masked).
+        var (maskedSvc, _, maskedStatus) = await PostAsync(
+            """{ "sql": "SELECT * FROM erp.sales.tbl_denied_col", "view": { "filter": { "column": "masked_col", "op": "isNull" } } }""",
+            tableRepo: tableRepo,
+            decisionPoint: pdp);
+        maskedStatus.ShouldBe(StatusCodes.Status200OK);
+        maskedSvc.Requests.Count.ShouldBe(1);
+    }
+
+    private static string NormalizeProblemJson(JsonElement root)
+    {
+        var sorted = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, "traceId", StringComparison.Ordinal) ||
+                string.Equals(prop.Name, "correlationId", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            sorted[prop.Name] = prop.Value.GetRawText();
+        }
+
+        return JsonSerializer.Serialize(sorted);
     }
 
     [Fact]
@@ -267,9 +439,11 @@ public sealed class WebSqlViewEndpointTests
         ]);
 
         // Paged view with free sort appends missing projected PK column as ASC tie-breaker.
+        var pdp = AllowAllDecisionPoint();
         var (pagedService, _, pagedStatus) = await PostAsync(
             Body("""{ "orderBy": [ { "column": "betrag", "direction": "desc" } ] }""", """, "page": { "size": 50 }"""),
-            tableRepo: tableRepo);
+            tableRepo: tableRepo,
+            decisionPoint: pdp);
         pagedStatus.ShouldBe(StatusCodes.Status200OK);
         pagedService.Requests.Single().Sql.ShouldEndWith("ORDER BY v.betrag DESC, v.id ASC");
 

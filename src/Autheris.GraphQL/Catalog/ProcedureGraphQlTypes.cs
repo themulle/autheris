@@ -212,7 +212,10 @@ internal static class ProcedureGraphQlTypes
             var captured = proc;
             field.Resolve(async ctx => await ResolveProcedureAsync(ctx, captured).ConfigureAwait(false));
             field.Extend().OnBeforeCreate(definition =>
-                definition.Features.Set(new TransportSourceFeature(captured.LogicalSource)));
+            {
+                definition.Features.Set(new TransportSourceFeature(captured.LogicalSource));
+                definition.Features.Set(new ProcedureRootFieldFeature(captured.ProcedureName));
+            });
         }
     }
 

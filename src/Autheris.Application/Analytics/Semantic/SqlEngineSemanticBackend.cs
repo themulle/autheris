@@ -180,14 +180,15 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
         var effectiveWhere = RewriteSingleModelWhere(plan.Where, plan.AnchorModel);
         var effectiveOrderBy = RewriteSingleModelOrderBy(plan.OrderBy, plan.AnchorModel);
+        bool canOrderAtMeasureStage = SemanticPostProcessor.TryMapOrderByToMeasureStage(plan, HasCumulativeOrOffsetMetrics(plan), out _);
 
         var aggQuery = new AggregationQuery(
             Table: table.Identifier,
             GroupBy: physicalGroupBy,
             Aggregates: aggregateSelections,
             Where: effectiveWhere,
-            OrderBy: effectiveOrderBy,
-            Limit: HasCumulativeOrOffsetMetrics(plan) ? null : plan.Limit,
+            OrderBy: canOrderAtMeasureStage ? effectiveOrderBy : null,
+            Limit: canOrderAtMeasureStage ? plan.Limit : null,
             MinGroupSizeOverride: plan.MinGroupSizeOverride,
             SmallGroupStrategyOverride: plan.SmallGroupStrategyOverride,
             Transport: "SemanticMetrics",
@@ -235,7 +236,14 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
         SemanticGroupSizePolicy.ValidatePlanColumns(plan, ResolveMeasureColumn, ParseAggregateFunction);
 
-        var sql = BuildJoinedAggregationSql(plan);
+        var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ConfigureAwait(false);
+        int effectiveMinGroupSize = effectiveMinGroup.Value;
+        SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, effectiveMinGroupSize, _analyticsOptions.Privacy.RestrictNegatedFilters);
+
+        int maxGroups = GovernedAggregationService.ResolveMaxGroupsCap(_analyticsOptions);
+        var sql = BuildJoinedAggregationSql(plan, maxGroups);
         var mergedParams = MergeParameters(plan.Parameters, plan.Where?.Parameters);
         var anchorTable = plan.ResolvedTables[plan.AnchorModel.Name];
 
@@ -250,16 +258,14 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         };
 
         var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, tenantId, ct).ConfigureAwait(false);
+        bool sourceTruncated = sqlResult.Truncated || sqlResult.Rows.Count > maxGroups;
+        var boundedRows = sqlResult.Rows.Count > maxGroups ? sqlResult.Rows.Take(maxGroups).ToList() : sqlResult.Rows;
 
-        var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
-            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
-            .ConfigureAwait(false);
-        int effectiveMinGroupSize = effectiveMinGroup.Value;
-        var keptGroups = new List<AggregationGroupRow>(sqlResult.Rows.Count);
+        var keptGroups = new List<AggregationGroupRow>(boundedRows.Count);
         int suppressedGroups = 0;
         long suppressedRows = 0;
 
-        foreach (var row in sqlResult.Rows)
+        foreach (var row in boundedRows)
         {
             long groupCount = row.TryGetValue(InternalGroupCountAlias, out var cntObj) && cntObj is not null
                 ? Convert.ToInt64(cntObj, CultureInfo.InvariantCulture)
@@ -294,6 +300,14 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             keptGroups.Add(new AggregationGroupRow(key, groupCount, aggs));
         }
 
+        IReadOnlyList<AggregationGroupRow> finalGroups = keptGroups;
+        bool limitTruncated = false;
+        if (SemanticPostProcessor.TryMapOrderByToMeasureStage(plan, HasCumulativeOrOffsetMetrics(plan), out var mappedOrderBy))
+        {
+            int? effectiveLimit = plan.Limit is > 0 ? Math.Min(plan.Limit.Value, maxGroups) : null;
+            (finalGroups, limitTruncated) = SemanticPostProcessor.ApplyOrderAndLimit(keptGroups, mappedOrderBy, effectiveLimit);
+        }
+
         bool exposedSuppressedCounts = _analyticsOptions.Privacy.ExposeSuppressedGroupsCount;
         var metadata = new AggregationMetadata(
             MinimumGroupSize: effectiveMinGroupSize,
@@ -302,10 +316,10 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             SuppressedGroupsCount: exposedSuppressedCounts ? suppressedGroups : 0,
             SuppressedRowsCount: exposedSuppressedCounts ? suppressedRows : 0,
             MergedIntoOther: false,
-            Truncated: false,
+            Truncated: sourceTruncated || limitTruncated,
             MinimumGroupSizeSource: effectiveMinGroup.Source);
 
-        return new SemanticBackendResult(keptGroups, Totals: null, metadata, BackendName, EnforcementMode);
+        return new SemanticBackendResult(finalGroups, Totals: null, metadata, BackendName, EnforcementMode);
     }
 
     private async Task<SemanticBackendResult> ExecuteMultiFactMergeAsync(
@@ -315,8 +329,14 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         List<IGrouping<string, ResolvedSemanticMeasure>> measureOwnerGroups,
         CancellationToken ct)
     {
+        var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
+            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ConfigureAwait(false);
+        SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, effectiveMinGroup.Value, _analyticsOptions.Privacy.RestrictNegatedFilters);
+
         var mergedByKey = new Dictionary<string, (Dictionary<string, object?> Key, Dictionary<string, object?> Aggregates, long RowCount)>(StringComparer.Ordinal);
         bool anySuppressed = false;
+        bool anyTruncated = false;
         int totalSuppressedGroups = 0;
         long totalSuppressedRows = 0;
         var usedBackends = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -423,6 +443,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
             usedBackends.Add(subResult.BackendName);
             anySuppressed |= subResult.Metadata.Suppressed;
+            anyTruncated |= subResult.Metadata.Truncated;
             totalSuppressedGroups += subResult.Metadata.SuppressedGroupsCount;
             totalSuppressedRows += subResult.Metadata.SuppressedRowsCount;
 
@@ -451,9 +472,15 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             .Select(entry => new AggregationGroupRow(entry.Key, entry.RowCount, entry.Aggregates))
             .ToList();
 
-        var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
-            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
-            .ConfigureAwait(false);
+        IReadOnlyList<AggregationGroupRow> finalGroups = mergedGroups;
+        if (SemanticPostProcessor.TryMapOrderByToMeasureStage(plan, HasCumulativeOrOffsetMetrics(plan), out var mappedOrderBy))
+        {
+            int maxGroups = GovernedAggregationService.ResolveMaxGroupsCap(_analyticsOptions);
+            int? effectiveLimit = plan.Limit is > 0 ? Math.Min(plan.Limit.Value, maxGroups) : null;
+            (finalGroups, var limitTruncated) = SemanticPostProcessor.ApplyOrderAndLimit(mergedGroups, mappedOrderBy, effectiveLimit);
+            anyTruncated |= limitTruncated;
+        }
+
         var metadata = new AggregationMetadata(
             MinimumGroupSize: effectiveMinGroup.Value,
             Strategy: SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan),
@@ -461,7 +488,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             SuppressedGroupsCount: totalSuppressedGroups,
             SuppressedRowsCount: totalSuppressedRows,
             MergedIntoOther: false,
-            Truncated: false,
+            Truncated: anyTruncated,
             MinimumGroupSizeSource: effectiveMinGroup.Source);
 
         var reportedBackend = usedBackends.Count == 1 ? usedBackends.First() : SemanticBackendKind.SqlEngine;
@@ -469,10 +496,10 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             ? SemanticEnforcementMode.Hybrid
             : SemanticEnforcementMode.AutherisGateway;
 
-        return new SemanticBackendResult(mergedGroups, Totals: null, metadata, reportedBackend, reportedEnforcement);
+        return new SemanticBackendResult(finalGroups, Totals: null, metadata, reportedBackend, reportedEnforcement);
     }
 
-    internal static string BuildJoinedAggregationSql(SemanticQueryPlan plan)
+    internal static string BuildJoinedAggregationSql(SemanticQueryPlan plan, int? maxGroupsLimit = null)
     {
         // Assign deterministic short aliases m0, m1, ... to each involved model.
         var modelAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -543,22 +570,17 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             sb.Append(string.Join(", ", groupByParts));
         }
 
-        bool canPushOrderAndLimit = !HasCumulativeOrOffsetMetrics(plan) &&
-            (plan.OrderBy is not { Count: > 0 } ||
-             plan.OrderBy.All(o =>
-                 plan.GroupByDimensions.Contains(o.Column, StringComparer.OrdinalIgnoreCase) ||
-                 plan.RequiredMeasures.ContainsKey(o.Column)));
-
-        if (canPushOrderAndLimit && plan.OrderBy is { Count: > 0 })
+        var orderByClause = SemanticPostProcessor.BuildSqlOrderByClause(plan, HasCumulativeOrOffsetMetrics(plan), QuoteIdentifier);
+        if (!string.IsNullOrEmpty(orderByClause))
         {
             sb.Append(" ORDER BY ");
-            sb.Append(string.Join(", ", plan.OrderBy.Select(o => $"{QuoteIdentifier(o.Column)}{(o.Descending ? " DESC" : " ASC")}")));
+            sb.Append(orderByClause);
         }
 
-        if (canPushOrderAndLimit && plan.Limit is > 0)
+        if (maxGroupsLimit is > 0)
         {
             sb.Append(" LIMIT ");
-            sb.Append(plan.Limit.Value);
+            sb.Append((maxGroupsLimit.Value + 1).ToString(CultureInfo.InvariantCulture));
         }
 
         return sb.ToString();

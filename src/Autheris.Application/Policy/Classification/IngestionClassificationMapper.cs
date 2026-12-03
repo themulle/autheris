@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
 public static class IngestionClassificationMapper
@@ -18,13 +19,71 @@ public static class IngestionClassificationMapper
         ["GDPR"] = ClassificationScopes.PiiCode, ["PERSONAL"] = ClassificationScopes.PiiCode,
         ["PERSONAL_DATA"] = ClassificationScopes.PiiCode, ["GDPR_ART9"] = ClassificationScopes.PiiSpecialCode,
         ["ART9"] = ClassificationScopes.PiiSpecialCode, ["SPECIAL_CATEGORY"] = ClassificationScopes.PiiSpecialCode,
-        ["SECRET"] = ClassificationScopes.CredentialsCode, ["SECRETS"] = ClassificationScopes.CredentialsCode,
+        ["SECRETS"] = ClassificationScopes.CredentialsCode,
         ["API_KEY"] = ClassificationScopes.CredentialsCode, ["RESTRICTED"] = ClassificationScopes.ConfidentialCode
     };
 
     public static IReadOnlyDictionary<string, int> BuiltInCodeRanks { get; } =
         ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions
             .ToDictionary(static kv => kv.Key, static kv => kv.Value.RestrictionRank, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Parses one of the four canonical house protection classes (<c>public</c>, <c>internal</c>, <c>confidential</c>, <c>secret</c>),
+    /// case-insensitively. Legacy numeric prefixes such as <c>1_public</c> or <c>2_internal</c> are rejected.
+    /// </summary>
+    public static bool TryParseHouseProtectionClass(string? token, out ProtectionClass protectionClass)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            protectionClass = ProtectionClass.Confidential;
+            return false;
+        }
+
+        var normalized = token.Trim().Trim('"', '\'');
+        return ProtectionClassExtensions.TryParse(normalized, out protectionClass);
+    }
+
+    /// <summary>
+    /// Maps table- or column-level dbt <c>meta</c> (<c>classification</c> / <c>protection_class</c>) to Axis 1 (<see cref="ProtectionClass"/>).
+    /// Unknown tokens (including legacy numeric prefixes like <c>2_internal</c>) fail closed to <see cref="ProtectionClass.Confidential"/>.
+    /// Known Axis 2 data-category codes (e.g. <c>PII</c>, <c>PII_SPECIAL</c>, <c>FINANCIAL</c>, <c>CREDENTIALS</c>) passed in
+    /// <paramref name="dataCategoryCodes"/> are skipped so legacy column <c>meta.classification</c> entries do not emit spurious warnings.
+    /// </summary>
+    public static (ProtectionClass? ProtectionClass, IReadOnlyList<string> Unknown) MapDbtProtection(
+        IReadOnlyDictionary<string, string>? meta,
+        IReadOnlySet<string>? dataCategoryCodes = null)
+    {
+        if (meta is null || meta.Count == 0) return (null, []);
+        ProtectionClass? resolved = null;
+        var unknown = new List<string>();
+        foreach (var key in new[] { "classification", "protection_class" })
+        {
+            if (!meta.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
+            foreach (var tok in SplitMetaTokens(raw))
+            {
+                if (TryParseHouseProtectionClass(tok, out var parsed))
+                {
+                    resolved = resolved is { } cur ? ProtectionClassExtensions.Max(cur, parsed) : parsed;
+                }
+                else
+                {
+                    var norm = NormalizeToken(tok);
+                    if (string.IsNullOrEmpty(norm)) continue;
+                    if (IsKnownDataCategoryToken(norm, dataCategoryCodes)) continue;
+                    unknown.Add(norm);
+                }
+            }
+        }
+
+        if (unknown.Count > 0)
+        {
+            resolved = resolved is { } cur
+                ? ProtectionClassExtensions.Max(cur, ProtectionClass.Confidential)
+                : ProtectionClass.Confidential;
+        }
+
+        return (resolved, unknown);
+    }
 
     public static async Task<IReadOnlySet<string>> LoadActiveCodesAsync(IClassificationRepository repo, CancellationToken ct = default)
     {
@@ -74,11 +133,21 @@ public static class IngestionClassificationMapper
         var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unknown = new List<string>();
         if (IsTrue(meta, "pii") || IsTrue(meta, "is_pii")) codes.Add(ClassificationScopes.PiiCode);
+        foreach (var key in new[] { "data_categories", "data_category" })
+        {
+            if (!meta.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
+            foreach (var tok in SplitMetaTokens(raw))
+                ResolveToken(tok, activeCodes, codes, unknown);
+        }
+
         foreach (var key in new[] { "classification", "classifications" })
         {
             if (!meta.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
-            foreach (var tok in raw.Trim().TrimStart('[').TrimEnd(']').Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var tok in SplitMetaTokens(raw))
+            {
+                if (TryParseHouseProtectionClass(tok, out _)) continue;
                 ResolveToken(tok, activeCodes, codes, unknown);
+            }
         }
         return FinalizeResolved(codes, unknown);
     }
@@ -197,11 +266,24 @@ public static class IngestionClassificationMapper
 
     private static void ResolveToken(string token, IReadOnlySet<string> activeCodes, HashSet<string> codes, List<string> unknown)
     {
-        var norm = token.Trim().Trim('"', '\'').ToUpperInvariant();
+        var norm = NormalizeToken(token);
         if (string.IsNullOrEmpty(norm)) return;
         if (SafeSynonyms.TryGetValue(norm, out var syn) && activeCodes.Contains(syn)) codes.Add(syn);
         else if (activeCodes.Contains(norm)) codes.Add(norm);
         else unknown.Add(norm);
+    }
+
+    private static string[] SplitMetaTokens(string raw) =>
+        raw.Trim().TrimStart('[').TrimEnd(']').Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string NormalizeToken(string token) =>
+        token.Trim().Trim('"', '\'').ToUpperInvariant();
+
+    private static bool IsKnownDataCategoryToken(string normalizedToken, IReadOnlySet<string>? dataCategoryCodes)
+    {
+        if (dataCategoryCodes is null) return false;
+        if (SafeSynonyms.TryGetValue(normalizedToken, out var syn) && dataCategoryCodes.Contains(syn)) return true;
+        return dataCategoryCodes.Contains(normalizedToken);
     }
 
     private static string? ExtractCandidate(string tag)

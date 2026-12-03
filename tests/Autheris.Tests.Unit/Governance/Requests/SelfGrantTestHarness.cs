@@ -88,6 +88,8 @@ internal sealed class SelfGrantHarness
     public Func<Guid, Consent?>? ConsentLookup { get; set; }
     public RecordingConsentEventOutbox Events { get; } = new();
     public System.Data.Common.DbTransaction Transaction { get; } = new StubDbTransaction();
+    public ProtectionClass TableClass { get; set; }
+    public ProtectionClass? ColumnClass { get; set; }
     public PermissionRequestEngine Engine { get; }
     public SelfGrantService Service { get; }
 
@@ -99,25 +101,30 @@ internal sealed class SelfGrantHarness
         bool grantWriteFails = false,
         TenantAccessPolicy? tenantPolicy = null)
     {
+        TableClass = tableClass;
+        ColumnClass = columnClass;
         Audit = new InMemoryAuditWriter(auditFailure);
         DataApplier = new StubGrantApplier(ConsentRequestKind.Data, grantWriteFails);
         UnmaskApplier = new StubGrantApplier(ConsentRequestKind.Unmask, grantWriteFails);
 
-        var columns = new Dictionary<string, ColumnProtection>(StringComparer.OrdinalIgnoreCase);
-        if (columnClass is { } cc)
+        var container = new ContainerRef(ContainerKind.Domain, Guid.NewGuid());
+        var provider = NullFake.Create<IProtectionSnapshotProvider>((_, _) =>
         {
-            columns["ssn"] = new ColumnProtection(cc, null);
-        }
+            var columns = new Dictionary<string, ColumnProtection>(StringComparer.OrdinalIgnoreCase);
+            if (ColumnClass is { } cc)
+            {
+                columns["ssn"] = new ColumnProtection(cc, null);
+            }
 
-        var protection = new EffectiveProtection(
-            new ContainerRef(ContainerKind.Domain, Guid.NewGuid()),
-            ownerGroup,
-            tableClass,
-            tableClass,
-            null,
-            columns,
-            default);
-        var provider = NullFake.Create<IProtectionSnapshotProvider>((m, _) => new ValueTask<EffectiveProtection>(protection));
+            return new ValueTask<EffectiveProtection>(new EffectiveProtection(
+                container,
+                ownerGroup,
+                TableClass,
+                TableClass,
+                null,
+                columns,
+                default));
+        });
 
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, args) =>
         {
@@ -151,7 +158,7 @@ internal sealed class SelfGrantHarness
         IAccessPolicySettingsProvider? policyProvider = tenantPolicy is null
             ? null
             : NullFake.Create<IAccessPolicySettingsProvider>((m, _) => Task.FromResult(tenantPolicy));
-        var capabilities = new GovernanceCapabilities();
+        var capabilities = new HarnessCapabilities(ownerGroup);
         var consentRepo = NullFake.Create<IConsentRepository>((m, args) =>
         {
             switch (m.Name)
@@ -289,4 +296,16 @@ internal sealed class SelfGrantHarness
         GranteeType granteeType = GranteeType.User,
         string? grantee = null) =>
         new(actor, kind, PermissionTarget.ForTable(Orders), granteeType, grantee ?? actor.UserSid.Value, Now.AddDays(days), justification);
+
+    private sealed class HarnessCapabilities(Sid? ownerGroup) : IGovernanceCapabilities
+    {
+        private readonly GovernanceCapabilities _inner = new();
+        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => _inner.IsGovernance(principal, tenant);
+        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => _inner.IsItAdmin(principal, tenant);
+        public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
+            ValueTask.FromResult(ownerGroup is { } og && principal.GroupSids.Contains(og));
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) =>
+            _inner.CanClassifyAsync(principal, container, objectTenant, ct);
+        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => _inner.CanEditPolicy(principal, objectTenant);
+    }
 }
