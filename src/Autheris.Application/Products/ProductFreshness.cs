@@ -5,13 +5,16 @@ using Autheris.Domain.Model;
 
 public enum ProductFreshnessState { Fresh, Stale, TooStale, NotLoaded }
 
-/// <summary>Age rules of a stage-1 result: <c>onDemand</c> ttl, the optional <c>MaxStaleness</c> and the stale marker of a failed load.</summary>
+/// <summary>Age rules of a stage-1 result: <c>onDemand</c> ttl, <c>live</c> minimum freshness window, the optional <c>MaxStaleness</c> and the stale marker of a failed load.</summary>
 public static class ProductFreshness
 {
+    /// <summary>Minimum freshness window during which consecutive <c>live</c> reads share the active materialization.</summary>
+    public static readonly TimeSpan LiveMinFreshnessWindow = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// <c>NotLoaded</c> without a result; <c>TooStale</c> when <c>MaxStaleness</c> is set and the last successful load is older (reads are
-    /// denied with <c>PRODUCT_STALE</c>); <c>Stale</c> when the product is marked stale or the ttl of an <c>onDemand</c> result has passed;
-    /// otherwise <c>Fresh</c>. Without <c>MaxStaleness</c> the last result is served, marked stale.
+    /// denied with <c>PRODUCT_STALE</c>); <c>Stale</c> when the product is marked stale, the ttl of an <c>onDemand</c> result has passed,
+    /// or a <c>live</c> result is older than <see cref="LiveMinFreshnessWindow"/>; otherwise <c>Fresh</c>. Without <c>MaxStaleness</c> the last result is served, marked stale.
     /// </summary>
     public static ProductFreshnessState Evaluate(DataProduct product, DateTimeOffset? loadedAt, DateTimeOffset now)
     {
@@ -27,7 +30,12 @@ public static class ProductFreshness
             return ProductFreshnessState.TooStale;
         }
 
-        var ttlPassed = product.Load.Mode == LoadMode.OnDemand && age > TimeSpan.FromMinutes(product.Load.TtlMinutes);
+        var ttlPassed = product.Load.Mode switch
+        {
+            LoadMode.OnDemand => age > TimeSpan.FromMinutes(product.Load.TtlMinutes),
+            LoadMode.Live => age >= LiveMinFreshnessWindow,
+            _ => false
+        };
         return product.Status == DataProductStatus.Stale || ttlPassed ? ProductFreshnessState.Stale : ProductFreshnessState.Fresh;
     }
 
