@@ -69,6 +69,35 @@ public sealed class InMemoryTableMetadataRepository : ITableMetadataRepository
         }
     }
 
+    public Task<CatalogTablePage> QueryTablesAsync(CatalogTableQuery query, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.EnsureValid(out var domain, out var schema, out var namePrefix, out var after);
+        var limit = query.EffectiveLimit;
+        List<TableMetadata> snapshot;
+        lock (_gate)
+        {
+            snapshot = [.. _tables.Values];
+        }
+
+        var matched = snapshot
+            .Where(t => query.IncludeInactive || t.Table.IsActive)
+            .Where(t => domain is null || string.Equals(t.Identifier.Domain, domain, StringComparison.OrdinalIgnoreCase))
+            .Where(t => schema is null || string.Equals(t.Identifier.Schema, schema, StringComparison.OrdinalIgnoreCase))
+            .Where(t => namePrefix is null || t.Identifier.TableName.StartsWith(namePrefix, StringComparison.OrdinalIgnoreCase))
+            .Where(t => after is null || CatalogTableCursor.Compare(t.Identifier, after.Value) > 0)
+            .OrderBy(t => t.Identifier.Domain, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(t => t.Identifier.Schema, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(t => t.Identifier.TableName, StringComparer.OrdinalIgnoreCase)
+            .Take(limit + 1)
+            .ToList();
+
+        var hasMore = matched.Count > limit;
+        var items = hasMore ? matched.Take(limit).ToList() : matched;
+        var nextAfter = hasMore ? CatalogTableCursor.Encode(items[^1].Identifier) : null;
+        return Task.FromResult(new CatalogTablePage(items, nextAfter));
+    }
+
     public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
     {
         OnUpsert?.Invoke(metadata);

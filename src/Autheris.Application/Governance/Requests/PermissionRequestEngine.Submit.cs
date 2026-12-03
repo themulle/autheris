@@ -32,58 +32,20 @@ public sealed partial class PermissionRequestEngine
         return await SubmitSingleInternalAsync(submission, enforcePendingCap: true, bundleIdOverride: submission.BundleId, ct).ConfigureAwait(false);
     }
 
-    public async Task<PermissionSubmitResult> SubmitBundleAsync(
-        ClaimsPrincipal caller,
-        TenantId tenantId,
-        IReadOnlyList<PermissionRequestSubmission> items,
-        SecurityPrincipalContext? callerContext = null,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(caller);
-        ArgumentNullException.ThrowIfNull(items);
-        if (items.Count == 0)
-        {
-            throw new ConsentRequestException("VALIDATION_ERROR", "Bundle must contain at least one request item.");
-        }
+    private sealed record PreparedPermissionSubmission(
+        ConsentRequest Draft,
+        SecurityPrincipalContext CallerCtx,
+        string NormalizedJustification,
+        PermissionGrantKind GrantKind,
+        DateTimeOffset CreatedAt,
+        Autheris.Application.Governance.Grants.GrantRequest? PolicyRequest);
 
-        var validTenant = ValidateTenant(tenantId);
-        var callerCtx = ValidateAuthenticatedCaller(caller, callerContext, validTenant);
-        var policy = await GetTenantPolicyAsync(validTenant, ct).ConfigureAwait(false);
-        var maxBundle = policy?.MaxBundleItems ?? 50;
-        if (items.Count > maxBundle)
-        {
-            throw new ConsentRequestException("BUNDLE_LIMIT_EXCEEDED", $"Bundle exceeds maximum of {maxBundle} items.");
-        }
-
-        var maxPending = policy?.MaxPendingRequestsPerRequester ?? 100;
-        var existingPending = await _approvalRepository.CountPendingRequestsForRequesterAsync(validTenant, callerCtx.UserSid, ct).ConfigureAwait(false);
-        if (existingPending + items.Count > maxPending)
-        {
-            throw new ConsentRequestException("PENDING_REQUEST_LIMIT_EXCEEDED", $"Pending requests per requester cannot exceed {maxPending}.");
-        }
-
-        var bundleId = Guid.NewGuid();
-        var created = new List<ConsentRequest>(items.Count);
-        foreach (var item in items)
-        {
-            var normalizedItem = item with
-            {
-                Caller = caller,
-                TenantId = validTenant,
-                BundleId = bundleId,
-                CallerContext = callerCtx
-            };
-            var single = await SubmitSingleInternalAsync(normalizedItem, enforcePendingCap: false, bundleIdOverride: bundleId, ct).ConfigureAwait(false);
-            created.Add(single.Request);
-        }
-
-        return new PermissionSubmitResult(created[0], created, bundleId);
-    }
-
-    private async Task<PermissionSubmitResult> SubmitSingleInternalAsync(
+    private async Task<PreparedPermissionSubmission> PrepareSubmissionAsync(
         PermissionRequestSubmission submission,
         bool enforcePendingCap,
         Guid? bundleIdOverride,
+        TenantAccessPolicy? preloadedPolicy,
+        IReadOnlyList<ConsentRequest>? intraBundlePending,
         CancellationToken ct)
     {
         ConsentSubmissionGuards.EnsureSelfServiceEnabled(_gatewayOptions);
@@ -110,7 +72,7 @@ public sealed partial class PermissionRequestEngine
 
         var normalizedJustification = JustificationPolicy.Validate(submission.Justification);
 
-        var policy = await GetTenantPolicyAsync(validTenant, ct).ConfigureAwait(false);
+        var policy = preloadedPolicy ?? await GetTenantPolicyAsync(validTenant, ct).ConfigureAwait(false);
         if (enforcePendingCap)
         {
             var maxPending = policy?.MaxPendingRequestsPerRequester ?? 100;
@@ -127,13 +89,14 @@ public sealed partial class PermissionRequestEngine
         var now = _time.GetUtcNow().ToUniversalTime();
         var validFrom = (submission.ValidFrom ?? now).ToUniversalTime();
         var requestedValidTo = ResolveRequestedValidToCore(submission, now, validFrom);
+        Autheris.Application.Governance.Grants.GrantRequest? policyRequest = null;
         if (requestedValidTo < DateTimeOffset.MaxValue.AddDays(-1))
         {
             var upperCapacity = submission.RequestKind == ConsentRequestKind.ProfileAssignment
                 ? ApproverCapacity.Governance
                 : ApproverCapacity.DataOwner;
 
-            var eval = _grantPolicy.Evaluate(new GrantRequest(
+            policyRequest = new Autheris.Application.Governance.Grants.GrantRequest(
                 submission.GranteeType,
                 submission.GranteeRef.Trim(),
                 MapPolicyGrantKind(submission.RequestKind),
@@ -143,13 +106,10 @@ public sealed partial class PermissionRequestEngine
                 Capacity: upperCapacity,
                 SelfGrant: false,
                 TenantPolicy: policy,
-                Justification: normalizedJustification));
-
-            if (!eval.Allowed)
-            {
-                throw new ConsentRequestException(eval.ErrorCode ?? GrantErrorCodes.Indeterminate, eval.Reason);
-            }
+                Justification: normalizedJustification);
         }
+
+        EnsureGrantsAllowedByPolicy(policyRequest);
 
         await EnsureNoDuplicatePendingAsync(
             validTenant,
@@ -160,6 +120,7 @@ public sealed partial class PermissionRequestEngine
             containerKind,
             containerId,
             profileId,
+            intraBundlePending,
             ct).ConfigureAwait(false);
 
         await EnsureNotAlreadyCoveredByActiveUnmaskGrantAsync(
@@ -207,32 +168,68 @@ public sealed partial class PermissionRequestEngine
             BundleId = bundleIdOverride ?? submission.BundleId
         };
 
-        var created = await _approvalRepository.CreateConsentRequestAsync(draft, ct).ConfigureAwait(false);
-        var actorKind = PermissionAuditDetails.ResolveActorKind(callerCtx);
+        return new PreparedPermissionSubmission(draft, callerCtx, normalizedJustification, grantKind, now, policyRequest);
+    }
 
-        var auditEntry = new AuditLogEntry
+    private void EnsureGrantsAllowedByPolicy(Autheris.Application.Governance.Grants.GrantRequest? policyRequest)
+    {
+        if (policyRequest is null)
+        {
+            return;
+        }
+
+        var eval = _grantPolicy.Evaluate(policyRequest);
+        if (!eval.Allowed)
+        {
+            throw new ConsentRequestException(eval.ErrorCode ?? GrantErrorCodes.Indeterminate, eval.Reason);
+        }
+    }
+
+    private AuditLogEntry BuildSubmissionAuditEntry(ConsentRequest created, PreparedPermissionSubmission prepared)
+    {
+        var actorKind = PermissionAuditDetails.ResolveActorKind(prepared.CallerCtx);
+        return new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            OccurredAt = now,
+            OccurredAt = prepared.CreatedAt,
             EventType = AuditEventTypes.PermissionRequested,
-            ActorSid = callerCtx.UserSid,
+            ActorSid = prepared.CallerCtx.UserSid,
             TargetTable = FormatTargetObject(created),
             Decision = "PENDING",
             TraceId = GetTraceId(),
-            TenantId = validTenant,
+            TenantId = created.TenantId,
             DetailsJson = new PermissionAuditDetails(
-                Actor: callerCtx.UserSid.Value,
+                Actor: prepared.CallerCtx.UserSid.Value,
                 Subject: created.RequestedGranteeRef,
                 TargetObject: FormatTargetObject(created),
                 ValidFrom: created.RequestedValidFrom,
                 ValidTo: created.RequestedValidTo,
-                Justification: normalizedJustification,
+                Justification: prepared.NormalizedJustification,
                 Capacity: null,
                 SelfGrant: false,
                 RequestId: created.Id,
                 ActorKind: actorKind,
-                GrantKind: grantKind.ToSqlString()).ToDetailsJson()
+                GrantKind: prepared.GrantKind.ToSqlString()).ToDetailsJson()
         };
+    }
+
+    private async Task<PermissionSubmitResult> SubmitSingleInternalAsync(
+        PermissionRequestSubmission submission,
+        bool enforcePendingCap,
+        Guid? bundleIdOverride,
+        CancellationToken ct)
+    {
+        var prepared = await PrepareSubmissionAsync(
+            submission,
+            enforcePendingCap,
+            bundleIdOverride,
+            preloadedPolicy: null,
+            intraBundlePending: null,
+            ct).ConfigureAwait(false);
+        EnsureGrantsAllowedByPolicy(prepared.PolicyRequest);
+
+        var created = await _approvalRepository.CreateConsentRequestAsync(prepared.Draft, ct).ConfigureAwait(false);
+        var auditEntry = BuildSubmissionAuditEntry(created, prepared);
 
         try
         {
@@ -256,7 +253,7 @@ public sealed partial class PermissionRequestEngine
         await AppendRequestEventAsync(
             Autheris.Application.ConsentRequests.Events.ConsentEventTypes.RequestCreated,
             created,
-            Autheris.Application.ConsentRequests.Events.ConsentEventPayloads.ForRequest(created, now),
+            Autheris.Application.ConsentRequests.Events.ConsentEventPayloads.ForRequest(created, prepared.CreatedAt),
             transaction: null,
             ct).ConfigureAwait(false);
 
@@ -264,24 +261,24 @@ public sealed partial class PermissionRequestEngine
             "Created permission request {RequestId} of kind {RequestKind} in tenant {TenantId}.",
             created.Id,
             created.RequestKind,
-            validTenant.Value);
+            created.TenantId.Value);
 
         if (_notificationDispatcher is not null)
         {
             await _notificationDispatcher.DispatchAsync(
                 new GovernanceNotificationMessage(
                     AuditEventTypes.PermissionRequested,
-                    validTenant.Value,
+                    created.TenantId.Value,
                     string.Empty,
                     created.RequestedGranteeRef,
                     $"Permission request {created.Id:D} ({created.RequestKind}) submitted.",
-                    now,
+                    prepared.CreatedAt,
                     ObjectName: FormatTargetObject(created),
-                    Justification: normalizedJustification),
+                    Justification: prepared.NormalizedJustification),
                 ct).ConfigureAwait(false);
         }
 
-        if (await TryInsecureAutoApproveAsync(created, callerCtx, normalizedJustification, ct).ConfigureAwait(false) is { } approved)
+        if (await TryInsecureAutoApproveAsync(created, prepared.CallerCtx, prepared.NormalizedJustification, ct).ConfigureAwait(false) is { } approved)
         {
             return new PermissionSubmitResult(approved, BundleId: approved.BundleId, AutoApproved: true);
         }
@@ -713,13 +710,20 @@ public sealed partial class PermissionRequestEngine
         ContainerKind? containerKind,
         Guid? containerId,
         Guid? profileId,
+        IReadOnlyList<ConsentRequest>? intraBundlePending,
         CancellationToken ct)
     {
         var pending = await _approvalRepository.GetRequestsByRequesterSidAsync(requesterSid, tenant, "PENDING", ct).ConfigureAwait(false);
-        // A request awaiting its second approval (#1121) is still open: a duplicate of it is refused like a duplicate of a pending one.
+        // A request awaiting its second approval (#1121) or external approval is still open: a duplicate of it is refused like a duplicate of a pending one.
         var awaitingSecond = await _approvalRepository.GetRequestsByRequesterSidAsync(
             requesterSid, tenant, SecretFourEyesRule.PendingSecondApproval, ct).ConfigureAwait(false);
-        var existing = (pending ?? []).Concat(awaitingSecond ?? []).ToList();
+        var awaitingExternal = await _approvalRepository.GetRequestsByRequesterSidAsync(
+            requesterSid, tenant, "PENDING_EXTERNAL_APPROVAL", ct).ConfigureAwait(false);
+        var existing = (pending ?? [])
+            .Concat(awaitingSecond ?? [])
+            .Concat(awaitingExternal ?? [])
+            .Concat(intraBundlePending ?? [])
+            .ToList();
         if (existing.Count == 0)
         {
             return;

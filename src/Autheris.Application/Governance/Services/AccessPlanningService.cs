@@ -214,8 +214,20 @@ public class AccessPlanningService : IAccessPlanningService
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSid);
 
+        var normalizedTenant = NormalizeTenant(tenantId);
+        var claimTenant = caller is not null && normalizedTenant is null
+            ? TenantClaimReader.Read(caller)
+            : default;
+        var planTenant = normalizedTenant is not null
+            ? new TenantId(normalizedTenant)
+            : claimTenant.Kind == ClaimTenantKind.Valid ? claimTenant.Tenant : default;
+
         var tableId = ParseTableIdentifier(request.DatasetId);
         var meta = await _tableRepo.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+        if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(meta, planTenant, allowDiscoveryHidden: true))
+        {
+            meta = null;
+        }
 
         var diffs = new List<AccessPlanDiffItem>();
         var warnings = new List<string>();
@@ -252,13 +264,6 @@ public class AccessPlanningService : IAccessPlanningService
         }
 
         var now = _time.GetUtcNow();
-        var normalizedTenant = NormalizeTenant(tenantId);
-        var claimTenant = caller is not null && normalizedTenant is null
-            ? TenantClaimReader.Read(caller)
-            : default;
-        var planTenant = normalizedTenant is not null
-            ? new TenantId(normalizedTenant)
-            : claimTenant.Kind == ClaimTenantKind.Valid ? claimTenant.Tenant : default;
         var actorSid = new Sid(adminSid);
 
         // every individual (user) principal needs a mandatory, class-bounded validUntil already at planning time.
@@ -382,6 +387,10 @@ public class AccessPlanningService : IAccessPlanningService
 
             // Re-evaluated at apply time before consuming the confirmation token so stale or invalid plans do not burn it.
             var applyMeta = await _tableRepo.GetTableMetadataAsync(tableId, innerCt).ConfigureAwait(false);
+            if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(applyMeta, tenantId, allowDiscoveryHidden: true))
+            {
+                applyMeta = null;
+            }
             now = _time.GetUtcNow();
             var maxValidTo = await EnsureGrantsAllowedAsync(
                 tenantId, caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
@@ -722,6 +731,8 @@ public class AccessPlanningService : IAccessPlanningService
             Message: "Datasource registered in inactive status (SEC M-30).");
     }
 
+    internal const string LifecycleStateSourceMetaKey = "autheris.lifecycle_state";
+
     public async Task<AdminSetDatasetStateResult> SetDatasetStateAsync(
         AdminSetDatasetStateRequest request,
         string adminSid,
@@ -740,7 +751,7 @@ public class AccessPlanningService : IAccessPlanningService
         }
 
         var tableId = ParseTableIdentifier(request.DatasetId);
-        var existing = await _tableRepo.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+        var existing = await FindTableIncludingInactiveAsync(tableId, ct).ConfigureAwait(false);
 
         // GHSA-9229: a missing table, or one owned by another tenant than the confined caller, is "not found" (no write, no audit).
         if (existing == null ||
@@ -749,9 +760,9 @@ public class AccessPlanningService : IAccessPlanningService
             return new AdminSetDatasetStateResult(request.DatasetId, "unknown", newState, false);
         }
 
-        string previousState = existing.Table.IsActive == false ? "inactive" : "active";
+        var previousState = ResolveDatasetLifecycleState(existing.Table);
+        var updatedTable = WithLifecycleState(existing.Table, newState);
 
-        var isActive = string.Equals(newState, "active", StringComparison.OrdinalIgnoreCase);
         // Write-ahead: the required record exists before the state change.
         await RecordAdminAuditAsync(
             AuditEventTypes.AdminSetDatasetState, TenantId.TryParse(tenantId, out var auditTenant) ? auditTenant : TenantId.Platform, adminSid, request.DatasetId,
@@ -763,15 +774,15 @@ public class AccessPlanningService : IAccessPlanningService
                 reason = request.Reason
             }, ct).ConfigureAwait(false);
 
-        await _tableRepo.UpsertTableMetadataAsync(existing with { Table = existing.Table with { IsActive = isActive } }, ct).ConfigureAwait(false);
+        await _tableRepo.UpsertTableMetadataAsync(existing with { Table = updatedTable }, ct).ConfigureAwait(false);
 
         if (_eventBus != null)
         {
             await _eventBus.PublishAsync(new DatasetStateChangedEvent(
                 EventId: Guid.NewGuid().ToString("N"),
                 DatasetId: request.DatasetId,
-                OldState: string.Equals(previousState, "active", StringComparison.OrdinalIgnoreCase),
-                NewState: string.Equals(newState, "active", StringComparison.OrdinalIgnoreCase),
+                OldState: existing.Table.IsActive,
+                NewState: updatedTable.IsActive,
                 ChangedBySid: adminSid,
                 Reason: request.Reason,
                 Timestamp: DateTimeOffset.UtcNow,
@@ -779,6 +790,106 @@ public class AccessPlanningService : IAccessPlanningService
         }
 
         return new AdminSetDatasetStateResult(request.DatasetId, previousState, newState, true);
+    }
+
+    private async Task<TableMetadata?> FindTableIncludingInactiveAsync(TableIdentifier tableId, CancellationToken ct)
+    {
+        if (_tableRepo is null)
+        {
+            return null;
+        }
+
+        var active = await _tableRepo.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+        if (active is not null)
+        {
+            return active;
+        }
+
+        string? after = null;
+        for (var page = 0; page < 5; page++)
+        {
+            var result = await _tableRepo.QueryTablesAsync(
+                new Autheris.Application.Catalog.CatalogTableQuery(
+                    DataSource: tableId.Domain,
+                    Schema: tableId.Schema,
+                    NamePrefix: tableId.TableName,
+                    IncludeInactive: true,
+                    Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit,
+                    After: after),
+                ct).ConfigureAwait(false);
+
+            if (result is null || result.Items.Count == 0)
+            {
+                break;
+            }
+
+            foreach (var item in result.Items)
+            {
+                if (item.Identifier == tableId)
+                {
+                    return item;
+                }
+            }
+
+            if (string.IsNullOrEmpty(result.NextAfter) || string.Equals(result.NextAfter, after, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            after = result.NextAfter;
+        }
+
+        return null;
+    }
+
+    internal static string ResolveDatasetLifecycleState(Table table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        if (table.SourceMeta is not null &&
+            table.SourceMeta.TryGetValue(LifecycleStateSourceMetaKey, out var stored) &&
+            !string.IsNullOrWhiteSpace(stored))
+        {
+            var normalized = stored.Trim().ToLowerInvariant();
+            if (!table.IsActive && normalized is "quarantined" or "inactive")
+            {
+                return normalized;
+            }
+
+            if (table.IsActive && normalized is "deprecated" or "active")
+            {
+                return normalized;
+            }
+        }
+
+        return table.IsActive ? "active" : "inactive";
+    }
+
+    private static Table WithLifecycleState(Table table, string newState)
+    {
+        // Deprecated datasets stay queryable (IsActive = true) and retain their lifecycle marker in reserved SourceMeta;
+        // quarantined and inactive datasets are disabled (IsActive = false) with distinct persisted lifecycle markers.
+        var isActive = newState is "active" or "deprecated";
+        IReadOnlyDictionary<string, string>? updatedMeta = table.SourceMeta;
+        if (newState is "quarantined" or "deprecated")
+        {
+            var copy = table.SourceMeta is not null
+                ? new Dictionary<string, string>(table.SourceMeta, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            copy[LifecycleStateSourceMetaKey] = newState;
+            updatedMeta = copy;
+        }
+        else if (table.SourceMeta is not null && table.SourceMeta.ContainsKey(LifecycleStateSourceMetaKey))
+        {
+            var copy = new Dictionary<string, string>(table.SourceMeta, StringComparer.OrdinalIgnoreCase);
+            copy.Remove(LifecycleStateSourceMetaKey);
+            updatedMeta = copy.Count > 0 ? copy : null;
+        }
+
+        return table with
+        {
+            IsActive = isActive,
+            SourceMeta = updatedMeta
+        };
     }
 
     public async Task<AdminResolvePrincipalResult> ResolvePrincipalAsync(

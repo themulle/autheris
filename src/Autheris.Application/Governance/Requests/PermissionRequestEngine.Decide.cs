@@ -178,6 +178,34 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException("NOT_FOUND", $"Permission request '{req.Id}' was not found.", 404);
         }
 
+        if ((req.WorkflowMode == ConsentWorkflowMode.External ||
+             string.Equals(req.Status, "PENDING_EXTERNAL_APPROVAL", StringComparison.OrdinalIgnoreCase)) &&
+            command.External is null)
+        {
+            throw new ConsentDecisionException(
+                ConsentDecisionErrorCodes.WorkflowModeMismatch,
+                "The request uses an external workflow and cannot be decided internally.",
+                409);
+        }
+
+        if (req.WorkflowMode != ConsentWorkflowMode.External && command.External is not null)
+        {
+            throw new ConsentDecisionException(
+                ConsentDecisionErrorCodes.WorkflowModeMismatch,
+                "The request uses the internal workflow and cannot be decided externally.",
+                409);
+        }
+
+        if (command.External is not null &&
+            req.ExternalSystemId is { } expectedExternalSystemId &&
+            expectedExternalSystemId != command.External.ExternalSystemId)
+        {
+            throw new ConsentDecisionException(
+                ConsentDecisionErrorCodes.ExternalSystemNotAuthorized,
+                "The external workflow system does not match the request.",
+                403);
+        }
+
         var target = BuildTargetFromRequest(req);
         var approverSet = await _approverResolver.ResolveAsync(
             req.TenantId,

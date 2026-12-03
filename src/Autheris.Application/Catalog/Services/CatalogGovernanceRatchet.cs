@@ -48,7 +48,7 @@ public static class CatalogGovernanceRatchet
             Description = inTable.Description ?? exTable.Description,
             LongDescription = inTable.LongDescription ?? exTable.LongDescription,
             SourceDescription = inTable.SourceDescription ?? exTable.SourceDescription,
-            SourceMeta = inTable.SourceMeta is { Count: > 0 } ? inTable.SourceMeta : exTable.SourceMeta,
+            SourceMeta = MergeSourceMeta(exTable.SourceMeta, inTable.SourceMeta),
             Texts = inTable.Texts is { IsEmpty: false } ? inTable.Texts : exTable.Texts,
             DocumentationSource = inTable.DocumentationSource ?? exTable.DocumentationSource,
             IsActive = exTable.IsActive && inTable.IsActive,
@@ -397,4 +397,25 @@ public static class CatalogGovernanceRatchet
         "HMAC" or "HMAC_SHA256" or "TOKENIZE" or "TOKENIZATION" => 2,
         _ => 1
     };
+
+    private static IReadOnlyDictionary<string, string>? MergeSourceMeta(
+        IReadOnlyDictionary<string, string>? existing,
+        IReadOnlyDictionary<string, string>? incoming)
+    {
+        var baseMeta = incoming is { Count: > 0 } ? incoming : existing;
+        const string lifecycleKey = Autheris.Application.Governance.Services.AccessPlanningService.LifecycleStateSourceMetaKey;
+        if (existing is not null &&
+            existing.TryGetValue(lifecycleKey, out var persistedState) &&
+            !string.IsNullOrWhiteSpace(persistedState) &&
+            (baseMeta is null || !baseMeta.ContainsKey(lifecycleKey)))
+        {
+            var merged = baseMeta is not null
+                ? new Dictionary<string, string>(baseMeta, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            merged[lifecycleKey] = persistedState;
+            return merged;
+        }
+
+        return baseMeta;
+    }
 }

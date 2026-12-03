@@ -219,12 +219,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             compilePrincipal = scopedPrincipal;
         }
 
-        var allTables = await CatalogTablePageReader.ReadAllAsync(
-            _metadataRepository,
-            new CatalogTableQuery(IncludeInactive: false),
-            static t => t.Table.IsActive,
-            ct: ct).ConfigureAwait(false);
-        var tableLookup = BuildTableLookup(allTables);
+        var callerTenant = callerPrincipal.GetTenantId();
+        var tableLookup = await ResolveReferencedTablesAsync(queries, callerTenant, ct).ConfigureAwait(false);
         var activeConsents = await LoadActiveConsentsAsync(effectivePrincipal, effectiveSid.Value, resolvedSimulatedGroups, ct).ConfigureAwait(false);
         var sunsetRules = await LoadSunsettingRulesAsync(ct).ConfigureAwait(false);
 
@@ -909,24 +905,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         }
 
         return rules;
-    }
-
-    private static Dictionary<string, TableMetadata> BuildTableLookup(IEnumerable<TableMetadata> tables)
-    {
-        var dict = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
-        foreach (var table in tables)
-        {
-            var fullId = FormatDatasetId(table.Identifier);
-            dict[fullId] = table;
-            dict.TryAdd($"{table.Identifier.Schema}.{table.Identifier.TableName}", table);
-            dict.TryAdd(table.Identifier.TableName, table);
-            if (!string.IsNullOrWhiteSpace(table.Table.TableName))
-            {
-                dict.TryAdd(table.Table.TableName, table);
-            }
-        }
-
-        return dict;
     }
 
     internal static string FormatDatasetId(TableIdentifier id) =>

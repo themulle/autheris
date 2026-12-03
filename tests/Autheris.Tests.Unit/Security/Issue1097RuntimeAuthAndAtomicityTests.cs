@@ -26,6 +26,7 @@ using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.Services;
 using Autheris.Application.Runtime.Jobs.Services;
 using Autheris.Application.Security;
+using Autheris.Application.Security.Totp.Services;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Streaming.Interfaces;
@@ -459,10 +460,18 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             new GovernanceCapabilities(domainRepository: store),
             timeProvider: new FakeTimeProvider(T0));
 
+        var totpService = new TotpVerificationService();
+        var totpSecrets = new InMemoryTotpSecretStore();
+        var enrollment = totpService.GenerateEnrollment(AliceSid.Value, "alice@test.local");
+        await totpSecrets.SetSecretAsync(AliceSid.Value, enrollment.SecretBase32);
+        var totpCode = totpService.GenerateTotpCode(enrollment.SecretBase32);
+
         var stateMachine = new ClassificationWorkflowStateMachine(
             new FakeOptionsMonitor<GatewayOptions>(new GatewayOptions()),
             NullLogger<ClassificationWorkflowStateMachine>.Instance,
             proposalStore,
+            totpService: totpService,
+            totpSecretStore: totpSecrets,
             governanceDomainService: domainSvcOk,
             capabilities: new GovernanceCapabilities(domainRepository: store),
             domainRepository: store,
@@ -478,6 +487,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
                 new ColumnClassificationDecision("email", "ACCEPT_PROPOSAL", "Confidential", 1, "PII_EMAIL", "MaskEmail", EffectiveProtectionClass: ProtectionClass.Confidential, EffectiveMaskCategory: "PII_EMAIL"),
                 new ColumnClassificationDecision("ssn", "ACCEPT_PROPOSAL", "Secret", 1, "PII_SSN", "MaskHash", EffectiveProtectionClass: ProtectionClass.Secret, EffectiveMaskCategory: "PII_SSN")
             ],
+            StepUpAuthToken: totpCode,
             TenantId: TenantA,
             Caller: govAdmin);
 

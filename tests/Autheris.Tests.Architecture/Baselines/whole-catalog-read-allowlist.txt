@@ -19,7 +19,6 @@ Autheris.Application.Common.Interfaces.ITableMetadataRepository::QueryTablesAsyn
 Autheris.Application.DataSources.Connectors.Adapters.LegacyDataSourceExecutorAdapter/LegacyConnectorMetadata::ListSchemasAsync | Legacy connector adapter schema enumeration fallback.
 Autheris.Application.DataSources.Connectors.Adapters.LegacyDataSourceExecutorAdapter/LegacyConnectorMetadata::ListTablesAsync | Legacy connector adapter table enumeration fallback.
 Autheris.Application.Federation.Services.CatalogFederatedMaskingCatalog::GetClassificationsAsync | Federation masking catalog builder reading active classifications.
-Autheris.Application.Governance.Analysis.QueryAnalysisService::AnalyzeQueriesAsync | Governance admin query analysis resolving referenced catalog tables.
 Autheris.Application.Governance.Domains.GovernanceDomainService::AssignTablesAsync | Governance domain administration resolving unassigned tables.
 Autheris.Application.Governance.Domains.GovernanceDomainService::ValidateDelegatedDomainUpdateAsync | Governance domain update validating delegated tables.
 Autheris.Application.Mcp.Services.AiDataGuardrailService::ExecuteToolWithGuardrailAsync | Guardrail evaluation explicit fallback when no snapshot provider is wired.
