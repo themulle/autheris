@@ -131,10 +131,25 @@ public sealed partial class PermissionInboxService
         var now = _time.GetUtcNow();
         var relations = await _deputyRelations.ListAsync(tenant, new DeputyRelationFilter(ActiveAt: now), MaxDeputyRelationsScanned, ct).ConfigureAwait(false) ?? [];
         var effective = new List<EffectiveContainerDeputy>();
+        var membershipCache = new Dictionary<(string PrincipalKey, string PrincipalRef, string PrincipalAltKey), bool>();
         foreach (var relation in relations)
         {
-            if (relation.TenantId == tenant && relation.IsActiveAt(now) &&
-                await _deputies.IsPrincipalOwnerMemberAsync(tenant, relation, group, ct).ConfigureAwait(false))
+            if (!relation.IsActiveAt(now) || relation.TenantId != tenant)
+            {
+                continue;
+            }
+
+            var principalKey = (
+                relation.PrincipalKey.ToUpperInvariant(),
+                relation.PrincipalRef.ToUpperInvariant(),
+                (relation.PrincipalAltKey ?? string.Empty).ToUpperInvariant());
+            if (!membershipCache.TryGetValue(principalKey, out var isMember))
+            {
+                isMember = await _deputies.IsPrincipalOwnerMemberAsync(tenant, relation, group, ct).ConfigureAwait(false);
+                membershipCache[principalKey] = isMember;
+            }
+
+            if (isMember)
             {
                 effective.Add(new EffectiveContainerDeputy(relation));
             }

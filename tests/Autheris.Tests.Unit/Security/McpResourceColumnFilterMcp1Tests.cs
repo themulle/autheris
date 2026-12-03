@@ -57,7 +57,12 @@ public sealed class McpResourceColumnFilterMcp1Tests
         consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents.ToList()));
 
-        return new SemanticMcpCompiler(repo, NullLogger<SemanticMcpCompiler>.Instance, null, consentRepo);
+        return new SemanticMcpCompiler(
+            repo,
+            NullLogger<SemanticMcpCompiler>.Instance,
+            null,
+            consentRepo,
+            decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
     }
 
     [Fact]

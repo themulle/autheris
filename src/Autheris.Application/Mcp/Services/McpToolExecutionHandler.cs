@@ -307,31 +307,14 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
 
         if (string.Equals(tool.Name, McpDatasetTools.QueryDataset, StringComparison.OrdinalIgnoreCase))
         {
-            var dataset = root.TryGetProperty("dataset", out var dsProp) ? dsProp.GetString() : null;
-            if (string.IsNullOrWhiteSpace(dataset) || !McpDatasetCatalog.TryParseDatasetId(dataset, out var tableId))
+            if (!TryReadQueryDatasetRequest(root, sessionContext.TenantId, tool.Name, out var datasetRequest, out var argErrorJson))
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing or invalid required argument 'dataset'.");
+                return argErrorJson!;
             }
-
-            IReadOnlyList<string>? select = null;
-            if (root.TryGetProperty("select", out var selProp) && selProp.ValueKind == JsonValueKind.Array)
-            {
-                select = selProp.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
-            }
-
-            var filter = root.TryGetProperty("filter", out var fProp) ? fProp.GetString() : null;
-            var orderBy = root.TryGetProperty("orderBy", out var oProp) ? oProp.GetString() : null;
-            var limit = root.TryGetProperty("limit", out var lProp) && lProp.TryGetInt32(out var l) ? l : 50;
-            if (Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var activeScope) && limit > 0)
-            {
-                limit = activeScope.ClampRows(limit);
-            }
-            var offset = root.TryGetProperty("offset", out var offProp) && offProp.TryGetInt32(out var off) ? off : 0;
 
             try
             {
-                var datasetRequest = new DatasetQueryRequest(tableId, select, filter, orderBy, limit, offset, SqlTransports.Mcp);
-                var result = await _dataQueryService.ExecuteQueryAsync(datasetRequest, requestContext, ct).ConfigureAwait(false);
+                var result = await _dataQueryService.ExecuteQueryAsync(datasetRequest!, requestContext, ct).ConfigureAwait(false);
                 McpResultMasking.Report(result.Data.Count > 0 && result.Columns.Any(c => c.Masked));
                 return JsonSerializer.Serialize(result, JsonOpts);
             }

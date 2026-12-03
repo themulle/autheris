@@ -21,15 +21,16 @@ using RequestDelegate = HotChocolate.Execution.RequestDelegate;
 
 /// <summary>
 /// Tokens that carry a scope listed in <c>Gateway:GraphQL:TableRootsOnlyScopes</c> may only use catalog table root fields
-/// (list, aggregate and connection roots) and <c>__typename</c>. Known-disallowed roots and every mutation or subscription
-/// operation are rejected before validation and cost accounting with <see cref="Code"/> and HTTP 403. Names that the schema
-/// does not know are not matched here, so the answer never reveals whether a table exists or is readable.
+/// (list, aggregate and connection roots) and <c>__typename</c>. Non-table schema roots, <c>procedure_*</c> roots, and every mutation
+/// or subscription operation are rejected before validation and cost accounting with <see cref="Code"/>, a fixed message, and HTTP 403.
+/// Unknown non-procedure names are not matched here so the downstream shield keeps missing and denied tables indistinguishable.
 /// </summary>
 public sealed class TableRootsOnlyScopeMiddleware(RequestDelegate next)
 {
     public const string Code = "ROOT_FIELD_NOT_ALLOWED";
 
     private const string TypenameField = "__typename";
+    private const string RejectedMessage = "Only table root fields are permitted for this token.";
 
     public async ValueTask InvokeAsync(RequestContext context)
     {
@@ -49,20 +50,20 @@ public sealed class TableRootsOnlyScopeMiddleware(RequestDelegate next)
         }
 
         var document = context.OperationDocumentInfo?.Document;
-        var disallowed = document is null
+        var reason = document is null
             ? "operation"
             : FindDisallowedRoot(document, context.Request.OperationName, context.Schema);
-        if (disallowed is null)
+        if (reason is null)
         {
             await next(context).ConfigureAwait(false);
             return;
         }
 
         context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger<TableRootsOnlyScopeMiddleware>()
-            .LogDebug("GraphQL request rejected for a table-roots-only token: root {Root}", disallowed);
+            .LogDebug("GraphQL request rejected for a table-roots-only token: reason {Reason}", reason);
         context.Result = new OperationResult(ImmutableList.Create(
             ErrorBuilder.New()
-                .SetMessage($"Root field '{disallowed}' is not allowed for this token; only table root fields are permitted.")
+                .SetMessage(RejectedMessage)
                 .SetCode(Code)
                 .Build()))
         {
@@ -93,7 +94,7 @@ public sealed class TableRootsOnlyScopeMiddleware(RequestDelegate next)
     }
 
     /// <summary>
-    /// Returns the schema name of the first known-disallowed root in document order (or a fixed literal), or null when none is found.
+    /// Returns a fixed rejection reason category if a disallowed root is present in document order, or null when none is found.
     /// </summary>
     internal static string? FindDisallowedRoot(DocumentNode document, string? operationName, ISchemaDefinition schema)
     {
@@ -146,14 +147,27 @@ public sealed class TableRootsOnlyScopeMiddleware(RequestDelegate next)
                     var name = field.Name.Value;
                     if (name is "__schema" or "__type")
                     {
-                        return name;
+                        return "introspection";
                     }
 
-                    if (name != TypenameField
-                        && schema.QueryType.Fields.TryGetField(name, out var definition)
-                        && definition.Features.Get<CatalogRootFieldFeature>() is null)
+                    if (name == TypenameField)
                     {
-                        return definition.Name;
+                        break;
+                    }
+
+                    if (schema.QueryType.Fields.TryGetField(name, out var definition))
+                    {
+                        if (definition.Features.Get<CatalogRootFieldFeature>() is null)
+                        {
+                            return name.StartsWith("procedure_", StringComparison.Ordinal) ? "procedure" : "non_table_root";
+                        }
+
+                        break;
+                    }
+
+                    if (name.StartsWith("procedure_", StringComparison.Ordinal))
+                    {
+                        return "procedure";
                     }
 
                     break;

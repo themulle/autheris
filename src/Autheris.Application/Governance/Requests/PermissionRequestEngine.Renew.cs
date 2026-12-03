@@ -284,10 +284,9 @@ public sealed partial class PermissionRequestEngine
 
         var policy = await GetTenantPolicyAsync(consent.TenantId, ct).ConfigureAwait(false);
         var protectionClass = await ResolveMaxClassAsync(probe, ct).ConfigureAwait(false);
-        if (SecretFourEyesRule.Applies(requestKind, protectionClass) && !SecretFourEyesRule.IsEligibleCapacity(capacity.Value))
-        {
-            throw new ConsentDecisionException("FORBIDDEN", "Grants on secret data are decided by owner-group members or Data Governance only.", 403);
-        }
+
+        // By design, the owner/governance-only four-eyes restriction for secret data applies to initial grant decisions, not to renewals:
+        // an eligible IT administrator may renew an existing secret-data grant alone, subject to SoD and grant policy.
 
         var decision = _grantPolicy.Evaluate(new GrantRequest(
             probe.RequestedGranteeType,

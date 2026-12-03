@@ -16,6 +16,7 @@ using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Git synchronisation of data products. The repository state is validated as a whole before anything is written: the first violation
@@ -36,7 +37,8 @@ public sealed partial class ProductSyncService(
     ITableMetadataRepository? tableMetadata = null,
     IVirtualFilterSnapshotProvider? virtualFilters = null,
     IGovernanceDomainRepository? domains = null,
-    IGovernanceWriteInvalidator? writeInvalidator = null)
+    IGovernanceWriteInvalidator? writeInvalidator = null,
+    ILogger<ProductSyncService>? logger = null)
 {
     /// <summary>A retirement is final (the name stays taken), so one commit retires only a bounded number of products.</summary>
     internal const int MaxRetirementsPerSync = 25;
@@ -60,6 +62,7 @@ public sealed partial class ProductSyncService(
     private readonly IVirtualFilterSnapshotProvider? _virtualFilters = virtualFilters;
     private readonly IGovernanceDomainRepository? _domains = domains;
     private readonly IGovernanceWriteInvalidator? _writeInvalidator = writeInvalidator;
+    private readonly ILogger<ProductSyncService>? _logger = logger;
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();
@@ -113,16 +116,16 @@ public sealed partial class ProductSyncService(
         }
         catch (ProductException ex)
         {
-            await RunCompensationsAsync(compensations).ConfigureAwait(false);
-            await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "ERROR", new { phase = "apply", code = ex.Code }, ct).ConfigureAwait(false);
+            var compensationFailed = await RunCompensationsAsync(compensations).ConfigureAwait(false);
+            await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "ERROR", new { phase = "apply", code = ex.Code, compensation_failed = compensationFailed }, ct).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
         {
-            await RunCompensationsAsync(compensations).ConfigureAwait(false);
+            var compensationFailed = await RunCompensationsAsync(compensations).ConfigureAwait(false);
             if (ex is not OperationCanceledException)
             {
-                await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "ERROR", new { phase = "apply", code = ex.GetType().Name }, ct).ConfigureAwait(false);
+                await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "ERROR", new { phase = "apply", code = ex.GetType().Name, compensation_failed = compensationFailed }, ct).ConfigureAwait(false);
             }
 
             throw;
@@ -633,19 +636,24 @@ public sealed partial class ProductSyncService(
         }
     }
 
-    private static async Task RunCompensationsAsync(List<Func<Task>> compensations)
+    private async Task<int> RunCompensationsAsync(List<Func<Task>> compensations)
     {
+        var failed = 0;
         for (var i = compensations.Count - 1; i >= 0; i--)
         {
             try
             {
                 await compensations[i]().ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex)
             {
-                // Best-effort compensation: continue unwinding remaining operations so the original failure is preserved.
+                // Best-effort compensation: log and count failures while unwinding remaining operations so the original failure is preserved.
+                failed++;
+                _logger?.LogWarning("Product sync compensation step failed with {ExceptionType}.", ex.GetType().Name);
             }
         }
+
+        return failed;
     }
 
     private static void RestoreRegisteredProcedure(IProcedureRegistry registry, TenantId tenant, string name, RegisteredProcedure? previous)

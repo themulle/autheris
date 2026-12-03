@@ -39,6 +39,20 @@ public sealed class UcProvisioningStore(
     private const string FenceInsert = " (data_source, fencing_token, updated_at) VALUES (@fenceSource, @fencingToken, @fencedAt)";
     private const string FenceExists = " WHERE data_source = @fenceSource";
 
+    private const string PgFenceUpsert =
+        "INSERT INTO " + PgFence + " (data_source, fencing_token, updated_at) VALUES (@fenceSource, @fencingToken, @fencedAt)" +
+        " ON CONFLICT (data_source) DO UPDATE SET fencing_token = EXCLUDED.fencing_token, updated_at = EXCLUDED.updated_at" +
+        " WHERE " + PgFence + ".fencing_token <= EXCLUDED.fencing_token";
+
+    private const string SsFenceMerge =
+        "MERGE " + SsFence + " WITH (HOLDLOCK) AS target" +
+        " USING (SELECT @fenceSource AS data_source, @fencingToken AS fencing_token, @fencedAt AS updated_at) AS src" +
+        " ON target.data_source = src.data_source" +
+        " WHEN MATCHED AND target.fencing_token <= src.fencing_token THEN" +
+        " UPDATE SET fencing_token = src.fencing_token, updated_at = src.updated_at" +
+        " WHEN NOT MATCHED THEN" +
+        " INSERT (data_source, fencing_token, updated_at) VALUES (src.data_source, src.fencing_token, src.updated_at);";
+
     private const string PgLedger = "uc_provisioned_privileges";
     private const string SsLedger = "dbo.UC_PROVISIONED_PRIVILEGES";
     private const string PgFeedback = "uc_grant_provisioning";
@@ -83,6 +97,8 @@ public sealed class UcProvisioningStore(
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
+
+    private bool IsPostgreSql => _dialect is PostgreSqlGovernanceDialect;
 
     private string Ledger => IsSqlServer ? SsLedger : PgLedger;
 
@@ -547,13 +563,29 @@ public sealed class UcProvisioningStore(
     private async Task FenceAsync(DbConnection conn, DbTransaction tx, string source, long fencingToken, CancellationToken ct)
     {
         var now = _time.GetUtcNow();
-        await using (var update = Command(conn, tx, "UPDATE " + Fence + FenceUpdate))
+        if (IsSqlServer || IsPostgreSql)
         {
-            BindFence(update, source, fencingToken, now);
-            if (await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0)
+            var sql = IsSqlServer ? SsFenceMerge : PgFenceUpsert;
+            await using var cmd = Command(conn, tx, sql);
+            BindFence(cmd, source, fencingToken, now);
+            try
             {
-                return;
+                if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0)
+                {
+                    return;
+                }
+
+                throw new Autheris.Application.State.FencingTokenRejectedException("uc-provisioning:" + source, fencingToken);
             }
+            catch (DbException ex) when (IsSqlServer && _dialect.IsUniqueViolation(ex))
+            {
+                // Retry via the conditional update below if a concurrent first insert raced under relaxed lock escalation.
+            }
+        }
+
+        if (await TryUpdateFenceAsync(conn, tx, source, fencingToken, now, ct).ConfigureAwait(false))
+        {
+            return;
         }
 
         await using (var exists = Command(conn, tx, "SELECT COUNT(*) FROM " + Fence + FenceExists))
@@ -567,7 +599,26 @@ public sealed class UcProvisioningStore(
 
         await using var insert = Command(conn, tx, "INSERT INTO " + Fence + FenceInsert);
         BindFence(insert, source, fencingToken, now);
-        await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbException ex) when (_dialect.IsUniqueViolation(ex))
+        {
+            if (await TryUpdateFenceAsync(conn, tx, source, fencingToken, now, ct).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            throw new Autheris.Application.State.FencingTokenRejectedException("uc-provisioning:" + source, fencingToken);
+        }
+    }
+
+    private async Task<bool> TryUpdateFenceAsync(DbConnection conn, DbTransaction tx, string source, long fencingToken, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var update = Command(conn, tx, "UPDATE " + Fence + FenceUpdate);
+        BindFence(update, source, fencingToken, now);
+        return await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
     }
 
     private static void BindFence(DbCommand cmd, string source, long fencingToken, DateTimeOffset now)
