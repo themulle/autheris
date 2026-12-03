@@ -23,6 +23,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
 
@@ -547,6 +548,138 @@ public sealed class HttpOAuth2ClientCredentialsTests
         res2.Diagnostics.ProbeDetails!["TokenAcquisition"].ShouldBe("Success");
         res2.Diagnostics.ProbeDetails["FailedStep"].ShouldBe("upstream_probe");
         upstreamCalls.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task TokenProvider_FailureBackoff_PerSecondPollingOver60s_RecoversAfterWindowWithoutExtendingBackoff()
+    {
+        var start = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(start);
+        var healthyAt = start.AddSeconds(5);
+        var secrets = new InMemorySecretProvider { [SecretRef] = ClientSecretValue };
+        int tokenCalls = 0;
+
+        var tokenHandler = new StubHttpMessageHandler((_, _) =>
+        {
+            Interlocked.Increment(ref tokenCalls);
+            if (clock.GetUtcNow() < healthyAt)
+            {
+                return Task.FromResult(JsonResponse(
+                    HttpStatusCode.ServiceUnavailable,
+                    """{"error":"temporarily_unavailable"}"""));
+            }
+
+            return Task.FromResult(JsonResponse(
+                HttpStatusCode.OK,
+                """{"access_token":"recovered-token","expires_in":300,"token_type":"Bearer"}"""));
+        });
+
+        var factory = new NamedHttpClientFactory(new Dictionary<string, HttpMessageHandler>
+        {
+            [HttpOAuth2TokenProvider.HttpClientName] = tokenHandler
+        });
+
+        using var tokenProvider = new HttpOAuth2TokenProvider(
+            factory,
+            NullLogger<HttpOAuth2TokenProvider>.Instance,
+            secrets,
+            Options.Create(OptionsAllowingTokenHost("idp.partner.example")),
+            environment: null,
+            timeProvider: clock,
+            resolvedUrlValidator: (_, _, _) => Task.CompletedTask);
+
+        var descriptor = CreateOAuth2Descriptor();
+
+        // Fail at t=0s -> 1s backoff (retry allowed at t=1s).
+        await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"));
+        tokenCalls.ShouldBe(1);
+
+        int? recoveredAtSecond = null;
+        for (int second = 1; second <= 60; second++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+
+            if (recoveredAtSecond is null)
+            {
+                try
+                {
+                    var token = await tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a");
+                    token.ShouldBe("recovered-token");
+                    recoveredAtSecond = second;
+                }
+                catch (HttpOAuth2TokenException ex)
+                {
+                    if (second is 2 or 4 or 5 or 6)
+                    {
+                        ex.Message.ShouldContain("backoff");
+                    }
+                }
+            }
+            else
+            {
+                var cached = await tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a");
+                cached.ShouldBe("recovered-token");
+            }
+        }
+
+        // Backoff windows: t=0 fails -> 1s (retries at t=1s), t=1s fails -> 2s (retries at t=3s),
+        // t=3s fails -> 4s (next retry allowed at t=7s). Blocked calls at t=2,4,5,6s must not extend backoff.
+        recoveredAtSecond.ShouldBe(7);
+        tokenCalls.ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task TokenProvider_SingleFailure_SubSecondPollingDuringInitialWindow_SucceedsRightAfterInitialBackoff()
+    {
+        var start = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(start);
+        var secrets = new InMemorySecretProvider { [SecretRef] = ClientSecretValue };
+        int tokenCalls = 0;
+
+        var tokenHandler = new StubHttpMessageHandler((_, _) =>
+        {
+            var n = Interlocked.Increment(ref tokenCalls);
+            if (n == 1)
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.ServiceUnavailable, """{"error":"temporarily_unavailable"}"""));
+            }
+
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, """{"access_token":"healthy-after-1s","expires_in":300}"""));
+        });
+
+        var factory = new NamedHttpClientFactory(new Dictionary<string, HttpMessageHandler>
+        {
+            [HttpOAuth2TokenProvider.HttpClientName] = tokenHandler
+        });
+
+        using var tokenProvider = new HttpOAuth2TokenProvider(
+            factory,
+            NullLogger<HttpOAuth2TokenProvider>.Instance,
+            secrets,
+            Options.Create(OptionsAllowingTokenHost("idp.partner.example")),
+            environment: null,
+            timeProvider: clock,
+            resolvedUrlValidator: (_, _, _) => Task.CompletedTask);
+
+        var descriptor = CreateOAuth2Descriptor();
+
+        await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"));
+        tokenCalls.ShouldBe(1);
+
+        // Five blocked calls inside the initial 1s backoff window must not push out NextRetryAllowedUtc.
+        for (int i = 0; i < 5; i++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(150));
+            var blockedEx = await Should.ThrowAsync<HttpOAuth2TokenException>(() => tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a"));
+            blockedEx.Message.ShouldContain("backoff");
+        }
+        tokenCalls.ShouldBe(1);
+
+        // Advancing past the initial 1s window (5 * 150ms + 250ms = 1000ms) succeeds immediately.
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        var token = await tokenProvider.GetAccessTokenAsync(descriptor, "tenant-a");
+        token.ShouldBe("healthy-after-1s");
+        tokenCalls.ShouldBe(2);
     }
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
