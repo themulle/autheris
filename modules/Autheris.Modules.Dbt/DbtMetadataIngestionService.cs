@@ -457,6 +457,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             }
         }
 
+        var codeRanks = _classificationRepository is not null
+            ? await Autheris.Application.Policy.Classification.IngestionClassificationMapper.LoadActiveCodeRanksAsync(_classificationRepository, ct).ConfigureAwait(false)
+            : Autheris.Application.Policy.Classification.IngestionClassificationMapper.BuiltInCodeRanks;
+
         var pendingModelUpdates = new List<PendingModelUpdate>();
         var pendingGoldenQueries = new List<(TableMetadata Metadata, DbtGoldenQueryMeta Meta)>();
         var dryRunClassificationBatch = new List<TableMetadata>();
@@ -750,7 +754,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             matchingCol?.Meta,
                             suppressedRelaxations,
                             _logger,
-                            removedColMeta);
+                            removedColMeta,
+                            allowClassificationRelaxation: caller.IsClusterAdmin,
+                            classificationRanks: codeRanks);
                         foreach (var removedKey in removedColMeta)
                         {
                             removedColumnMetaKeys.Add(new DbtRemovedColumnMetaKey(existingMeta.Identifier, c.ColumnName, removedKey));
@@ -799,7 +805,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     }
 
                     var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);
-                    var syncClassifications = createdInThisRun || upsertMetadata;
+                    var syncClassifications = createdInThisRun || upsertMetadata || (_classificationRepository is not null && existingMeta.Columns.Count > 0);
                     var syncProtection = _governanceDomainRepository is not null;
                     if (!dryRun)
                     {
@@ -870,7 +876,15 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             }
         }
 
-        await FlushPendingModelUpdatesAsync(pendingModelUpdates, caller.Tenant, warnings, removedColumnClassifications, ct).ConfigureAwait(false);
+        await FlushPendingModelUpdatesAsync(
+            pendingModelUpdates,
+            caller.Tenant,
+            warnings,
+            removedColumnClassifications,
+            suppressedRelaxations,
+            caller.IsClusterAdmin,
+            codeRanks,
+            ct).ConfigureAwait(false);
         pendingModelUpdates.Clear();
         if (!dryRun && creation.ReboundForAudit.Count > 0)
         {
@@ -878,7 +892,15 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         }
         if (dryRun && dryRunClassificationBatch.Count > 0)
         {
-            await SyncColumnClassificationsAsync(dryRunClassificationBatch, warnings, removedColumnClassifications, dryRun: true, ct).ConfigureAwait(false);
+            await SyncColumnClassificationsAsync(
+                dryRunClassificationBatch,
+                warnings,
+                removedColumnClassifications,
+                suppressedRelaxations,
+                caller.IsClusterAdmin,
+                codeRanks,
+                dryRun: true,
+                ct).ConfigureAwait(false);
             dryRunClassificationBatch.Clear();
         }
         if (dryRun && dryRunProtectionBatch.Count > 0)

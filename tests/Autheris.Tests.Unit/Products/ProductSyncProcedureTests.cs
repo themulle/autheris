@@ -448,6 +448,66 @@ public sealed class ProductSyncProcedureTests : IDisposable
         registered!.Definition.DdlHash.ShouldStartWith("sha256:0123");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SEC_TwoTenants_SameNamedProcedure_IsolatedInRegistryAndReconcile()
+    {
+        var tenantA = ProductHarness.Tenant;
+        var tenantB = new TenantId("tenant-b");
+        var callerA = new ProductCaller(ProductHarness.SyncIdentity, tenantA, false, true, false);
+        var callerB = new ProductCaller(ProductHarness.SyncIdentity, tenantB, false, true, false);
+
+        var yamlA = ValidProcYaml + "summary: tenant-a-proc\n";
+        var yamlB = ValidProcYaml.Replace("sha256:0123", "sha256:bbbb", StringComparison.Ordinal) + "summary: tenant-b-proc\n";
+
+        await _sync.ApplyAsync(new ProductSyncRequest(callerA, "abcdef1", [new ProductSyncFile("sales/orders_proc.proc.yaml", yamlA)]));
+        await _sync.ApplyAsync(new ProductSyncRequest(callerB, "abcdef2", [new ProductSyncFile("sales/orders_proc.proc.yaml", yamlB)]));
+
+        _registry.TryGet(tenantA, "orders_proc", out var regA).ShouldBeTrue();
+        regA!.Definition.Summary.ShouldBe("tenant-a-proc");
+        regA.Definition.DdlHash.ShouldStartWith("sha256:0123");
+
+        _registry.TryGet(tenantB, "orders_proc", out var regB).ShouldBeTrue();
+        regB!.Definition.Summary.ShouldBe("tenant-b-proc");
+        regB.Definition.DdlHash.ShouldStartWith("sha256:bbbb");
+
+        // Ambiguous tenant-less lookup fails closed when two tenants declare the same procedure name.
+        _registry.TryGet("orders_proc", out _).ShouldBeFalse();
+
+        // Replica reconciliation loads both tenants' procedures deterministically without skipping either.
+        var replicaRegistry = new InMemoryProcedureRegistry();
+        var replicaLoader = new ProcedureDefinitionLoader(replicaRegistry, _options, null, null, _virtualFilters);
+        var services = new ServiceCollection();
+        services.AddSingleton<IProcedureDefinitionRepository>(_procRepo);
+        services.AddSingleton<ITableMetadataRepository>(_tableRepo);
+        services.AddSingleton<IVirtualFilterSnapshotProvider>(_virtualFilters);
+        var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var registration = new ProcedureRegistrationService(replicaLoader, replicaRegistry, scopeFactory, _options);
+
+        await registration.ValidateDueAsync(CancellationToken.None);
+
+        replicaRegistry.TryGet(tenantA, "orders_proc", out var repA).ShouldBeTrue();
+        repA!.State.ShouldBe(ProcedureState.Active);
+        repA.Definition.Summary.ShouldBe("tenant-a-proc");
+
+        replicaRegistry.TryGet(tenantB, "orders_proc", out var repB).ShouldBeTrue();
+        repB!.State.ShouldBe(ProcedureState.Active);
+        repB.Definition.Summary.ShouldBe("tenant-b-proc");
+
+        // Retiring in tenant B leaves tenant A intact in both the primary registry and reconciled replica.
+        await _sync.ApplyAsync(new ProductSyncRequest(callerB, "abcdef3", []));
+
+        _registry.TryGet(tenantB, "orders_proc", out _).ShouldBeFalse();
+        _registry.TryGet(tenantA, "orders_proc", out var stillA).ShouldBeTrue();
+        stillA!.Definition.Summary.ShouldBe("tenant-a-proc");
+
+        await registration.ValidateDueAsync(CancellationToken.None);
+        replicaRegistry.TryGet(tenantB, "orders_proc", out _).ShouldBeFalse();
+        replicaRegistry.TryGet(tenantA, "orders_proc", out var repStillA).ShouldBeTrue();
+        repStillA!.State.ShouldBe(ProcedureState.Active);
+        repStillA.Definition.Summary.ShouldBe("tenant-a-proc");
+    }
+
     private sealed class InMemoryProcedureDefinitionRepository : IProcedureDefinitionRepository
     {
         private readonly Dictionary<(string Tenant, string Name), SyncedProcedureDefinition> _rows = [];

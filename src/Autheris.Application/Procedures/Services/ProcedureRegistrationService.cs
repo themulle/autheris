@@ -27,12 +27,27 @@ public sealed class ProcedureRegistrationService : BackgroundService
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DisabledRetryInterval = TimeSpan.FromMinutes(1);
 
+    private readonly record struct SyncedProcedureKey(string TenantId, string Name)
+    {
+        public bool Equals(SyncedProcedureKey other) =>
+            string.Equals(TenantId, other.TenantId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase);
+
+        public override int GetHashCode()
+        {
+            var h = new HashCode();
+            h.Add(TenantId, StringComparer.OrdinalIgnoreCase);
+            h.Add(Name, StringComparer.OrdinalIgnoreCase);
+            return h.ToHashCode();
+        }
+    }
+
     private readonly ProcedureDefinitionLoader _loader;
     private readonly IProcedureRegistry _registry;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger<ProcedureRegistrationService>? _logger;
-    private readonly ConcurrentDictionary<string, string> _syncedHashes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<SyncedProcedureKey, string> _syncedHashes = new();
     private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
     public ProcedureRegistrationService(
@@ -172,26 +187,30 @@ public sealed class ProcedureRegistrationService : BackgroundService
         }
 
         var activeRows = await repository.ListActiveAsync(ct).ConfigureAwait(false);
-        var presentNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in activeRows)
+        var orderedRows = activeRows
+            .OrderBy(static r => r.TenantId.Value, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static r => r.Name, StringComparer.OrdinalIgnoreCase);
+        var presentKeys = new HashSet<SyncedProcedureKey>();
+        foreach (var row in orderedRows)
         {
             ct.ThrowIfCancellationRequested();
 
-            if (!presentNames.Add(row.Name))
+            var key = new SyncedProcedureKey(row.TenantId.Value, row.Name);
+            if (!presentKeys.Add(key))
             {
-                _logger?.LogWarning("Synced procedure declaration '{Procedure}' skipped: duplicate endpoint name across tenants.", row.Name);
                 continue;
             }
 
             if (_loader.IsDirectoryManaged(row.Name))
             {
-                _syncedHashes.TryRemove(row.Name, out _);
+                _syncedHashes.TryRemove(key, out _);
                 continue;
             }
 
-            if (_syncedHashes.TryGetValue(row.Name, out var knownHash)
+            if (_syncedHashes.TryGetValue(key, out var knownHash)
                 && string.Equals(knownHash, row.YamlHash, StringComparison.Ordinal)
-                && _registry.TryGet(row.Name, out _))
+                && _registry.TryGet(row.TenantId, row.Name, out var existing)
+                && string.Equals(existing?.Definition.TenantId, row.TenantId.Value, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -199,37 +218,38 @@ public sealed class ProcedureRegistrationService : BackgroundService
             try
             {
                 var definition = ProcedureDefinitionParser.ParseYaml(
-                    row.YamlContent, row.Name, allowRlsNone: _loader.AllowRlsNone, maxTimeoutSeconds: _loader.MaxTimeoutSeconds);
+                    row.YamlContent, row.Name, allowRlsNone: _loader.AllowRlsNone, maxTimeoutSeconds: _loader.MaxTimeoutSeconds)
+                    with { TenantId = row.TenantId.Value };
                 var policyRejection = _loader.CheckPolicy(definition);
                 if (policyRejection != null)
                 {
                     _logger?.LogWarning("Synced procedure declaration '{Procedure}' rejected: {Reason}", row.Name, policyRejection);
-                    ForgetSynced(row.Name);
+                    ForgetSynced(key);
                     continue;
                 }
 
-                _registry.Register(definition);
-                _syncedHashes[row.Name] = row.YamlHash;
+                _registry.Register(row.TenantId, definition);
+                _syncedHashes[key] = row.YamlHash;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 _logger?.LogWarning(ex, "Synced procedure declaration '{Procedure}' is invalid and was skipped.", row.Name);
-                ForgetSynced(row.Name);
+                ForgetSynced(key);
             }
         }
 
-        foreach (var known in _syncedHashes.Keys.Where(k => !presentNames.Contains(k)).ToList())
+        foreach (var known in _syncedHashes.Keys.Where(k => !presentKeys.Contains(k)).ToList())
         {
             ForgetSynced(known);
         }
     }
 
-    private void ForgetSynced(string name)
+    private void ForgetSynced(SyncedProcedureKey key)
     {
-        _syncedHashes.TryRemove(name, out _);
-        if (!_loader.IsDirectoryManaged(name))
+        _syncedHashes.TryRemove(key, out _);
+        if (!_loader.IsDirectoryManaged(key.Name))
         {
-            _registry.Unregister(name);
+            _registry.Unregister(new TenantId(key.TenantId), key.Name);
         }
     }
 

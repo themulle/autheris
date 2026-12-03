@@ -25,7 +25,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
-public sealed class HttpApiSyncTests
+public sealed partial class HttpApiSyncTests
 {
     private const string ValidCommit = "0123456789abcdef";
     private const string NextCommit = "fedcba9876543210";

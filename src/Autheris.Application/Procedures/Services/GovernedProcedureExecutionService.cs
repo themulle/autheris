@@ -136,7 +136,10 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
         // 1. Registry lookup. An unknown name is audited through the same writer as every denial (one awaited write, no early
         // return) and answered exactly like an invisible procedure (04).
-        if (string.IsNullOrWhiteSpace(name) || !_registry.TryGet(name, out var registered) || registered == null)
+        if (string.IsNullOrWhiteSpace(name) ||
+            !_registry.TryGet(tenantId, name, out var registered) ||
+            registered == null ||
+            (registered.Definition.TenantId is { } procTenant && !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
         {
             RecordUnknownProcedureUsage(name, user, tenantId);
             await AuditUnknownAsync(name, user, tenantId, traceId, ct).ConfigureAwait(false);
