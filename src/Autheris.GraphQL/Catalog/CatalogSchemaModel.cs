@@ -236,7 +236,9 @@ public sealed partial class CatalogSchemaModel
         long lastProgressTimestamp = buildStartTimestamp;
 
         var allTables = await Autheris.Application.Catalog.CatalogTablePageReader.ReadAllAsync(
-            metadataRepository, new Autheris.Application.Catalog.CatalogTableQuery(IncludeInactive: false), ct: ct).ConfigureAwait(false);
+            metadataRepository,
+            new Autheris.Application.Catalog.CatalogTableQuery(Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit, IncludeInactive: false),
+            ct: ct).ConfigureAwait(false);
 
         var (omittedTables, tableBuilders, tableMapById, tablesProcessed) = PrepareTableBuilders(
             allTables,

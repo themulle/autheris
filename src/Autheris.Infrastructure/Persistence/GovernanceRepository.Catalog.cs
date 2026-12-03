@@ -289,7 +289,9 @@ public partial class GovernanceRepository
             prefetchedKeys = await CatalogKeyDefinitionStore.ReadBatchAsync(conn, null, KeyDialect, allActiveTableIds, ct).ConfigureAwait(false);
         }
 
-        var classificationsByTable = await CatalogRowHydrator.ReadAllClassificationsAsync(conn, ct).ConfigureAwait(false);
+        var classificationsByTable = allActiveTableIds.Count <= 500
+            ? await CatalogRowHydrator.ReadClassificationsByTableIdsAsync(conn, allActiveTableIds, ct).ConfigureAwait(false)
+            : await CatalogRowHydrator.ReadAllClassificationsAsync(conn, ct).ConfigureAwait(false);
 
         if (epochs != null && AfterMetadataSnapshotForTesting is { } hook)
         {

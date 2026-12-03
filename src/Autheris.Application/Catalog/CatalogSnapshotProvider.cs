@@ -193,7 +193,7 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
             try
             {
                 tables = await CatalogTablePageReader.ReadAllAsync(
-                    _governanceRepo, new CatalogTableQuery(IncludeInactive: false), ct: ct).ConfigureAwait(false);
+                    _governanceRepo, new CatalogTableQuery(Limit: CatalogTableQuery.MaxLimit, IncludeInactive: false), ct: ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

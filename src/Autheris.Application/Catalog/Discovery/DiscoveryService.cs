@@ -423,13 +423,21 @@ public sealed partial class DiscoveryService : IDiscoveryService
                         isColumnRestricted: null,
                         ct).ConfigureAwait(false);
 
-                    var candidates = new List<TableMetadata>(hits.Count + unindexed.Count);
+                    var directCandidates = new List<TableMetadata>(hits.Count + unindexed.Count);
+                    var sourceOnlyCandidates = new List<TableMetadata>();
                     var seen = new HashSet<TableIdentifier>();
                     foreach (var hit in hits)
                     {
                         if (visibleById.TryGetValue(hit.TableIdentifier, out var meta) && seen.Add(meta.Identifier))
                         {
-                            candidates.Add(meta);
+                            if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(meta, trimmed))
+                            {
+                                directCandidates.Add(meta);
+                            }
+                            else
+                            {
+                                sourceOnlyCandidates.Add(meta);
+                            }
                         }
                     }
 
@@ -437,15 +445,35 @@ public sealed partial class DiscoveryService : IDiscoveryService
                     {
                         if (seen.Add(table.Identifier))
                         {
-                            candidates.Add(table);
+                            if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(table, trimmed))
+                            {
+                                directCandidates.Add(table);
+                            }
+                            else
+                            {
+                                sourceOnlyCandidates.Add(table);
+                            }
                         }
                     }
 
                     restrictedScores.Clear();
-                    matchedTables = await KeepCallerVisibleMatchesAsync(
-                        caller, sid, scopeKey, candidates, options.Language,
-                        (table, projected) => DiscoveryVisibleTextMatcher.MatchesAnyTerm(table, projected, trimmed), ct,
-                        restrictedScores, (table, projected) => DiscoveryVisibleTextMatcher.VisibleTermMatchCount(table, projected, trimmed)).ConfigureAwait(false);
+                    matchedTables = [];
+                    if (directCandidates.Count > 0)
+                    {
+                        matchedTables = await KeepCallerVisibleMatchesAsync(
+                            caller, sid, scopeKey, directCandidates, options.Language,
+                            (table, projected) => DiscoveryVisibleTextMatcher.MatchesAnyDirectTerm(table, projected, trimmed), ct,
+                            restrictedScores, (table, projected) => DiscoveryVisibleTextMatcher.DirectVisibleTermMatchCount(table, projected, trimmed)).ConfigureAwait(false);
+                    }
+
+                    if (matchedTables.Count == 0 && sourceOnlyCandidates.Count > 0)
+                    {
+                        restrictedScores.Clear();
+                        matchedTables = await KeepCallerVisibleMatchesAsync(
+                            caller, sid, scopeKey, sourceOnlyCandidates, options.Language,
+                            (table, projected) => DiscoveryVisibleTextMatcher.MatchesAnyTerm(table, projected, trimmed), ct,
+                            restrictedScores, (table, projected) => DiscoveryVisibleTextMatcher.VisibleTermMatchCount(table, projected, trimmed)).ConfigureAwait(false);
+                    }
 
                     if (matchedTables.Count >= limit || hits.Count < window)
                     {
@@ -481,20 +509,41 @@ public sealed partial class DiscoveryService : IDiscoveryService
                     q = q.Where(t => string.Equals(t.Identifier.Domain, d, StringComparison.OrdinalIgnoreCase));
                 }
 
-                if (!string.IsNullOrWhiteSpace(trimmed))
+                if (string.IsNullOrWhiteSpace(trimmed))
                 {
-                    q = q.Where(t => MatchesNonHiddenText(t, trimmed));
+                    matchedTables = q.Take(limit).ToList();
                 }
-
-                // Without search text there is nothing to verify: the plain listing needs no per-caller projection here.
-                matchedTables = string.IsNullOrWhiteSpace(trimmed)
-                    ? q.Take(limit).ToList()
-                    : await KeepCallerVisibleMatchesAsync(
-                        caller, sid, scopeKey, q.ToList(), options.Language,
-                        (table, projected) => DiscoveryVisibleTextMatcher.ContainsQuery(table, projected, trimmed), ct).ConfigureAwait(false);
-                if (matchedTables.Count > limit)
+                else
                 {
-                    matchedTables.RemoveRange(limit, matchedTables.Count - limit);
+                    var scopedList = q.ToList();
+                    var directFallback = scopedList.Where(t => MatchesNonHiddenText(t, trimmed, includeSourceText: false)).ToList();
+                    matchedTables = directFallback.Count > 0
+                        ? await KeepCallerVisibleMatchesAsync(
+                            caller, sid, scopeKey, directFallback, options.Language,
+                            (table, projected) => DiscoveryVisibleTextMatcher.MatchesDirectVisibleSearch(table, projected, trimmed),
+                            ct,
+                            alwaysVisibleTableMatch: table => DiscoveryVisibleTextMatcher.MatchesAlwaysVisibleTableLevel(table, trimmed, includeSourceText: false)).ConfigureAwait(false)
+                        : [];
+
+                    if (matchedTables.Count == 0)
+                    {
+                        var sourceOnlyFallback = scopedList
+                            .Where(t => DiscoveryTextSanitizer.MatchesSourceText(t.Table.SourceDescription, t.Table.SourceMeta, trimmed))
+                            .ToList();
+                        if (sourceOnlyFallback.Count > 0)
+                        {
+                            matchedTables = await KeepCallerVisibleMatchesAsync(
+                                caller, sid, scopeKey, sourceOnlyFallback, options.Language,
+                                (table, projected) => DiscoveryVisibleTextMatcher.ContainsQuery(table, projected, trimmed),
+                                ct,
+                                alwaysVisibleTableMatch: table => DiscoveryVisibleTextMatcher.MatchesAlwaysVisibleTableLevel(table, trimmed, includeSourceText: true)).ConfigureAwait(false);
+                        }
+                    }
+
+                    if (matchedTables.Count > limit)
+                    {
+                        matchedTables.RemoveRange(limit, matchedTables.Count - limit);
+                    }
                 }
             }
 
@@ -552,51 +601,6 @@ public sealed partial class DiscoveryService : IDiscoveryService
             RecordFailure(ex, "Discovery SearchAsync failed closed.");
             return [];
         }
-    }
-
-    /// <summary>
-    /// Keeps the candidates a search may return for this caller: a table with nothing hidden from the caller passes as is; a
-    /// column-restricted table (a denied column, a withheld column text, or no access at all) passes only when
-    /// <paramref name="matchesVisibleText"/> holds for the caller-projected object, the same projection describe_dataset returns.
-    /// The projection resolves all column decisions in one batch for the candidates; any mismatch fails closed.
-    /// </summary>
-    private async Task<List<TableMetadata>> KeepCallerVisibleMatchesAsync(
-        CatalogCaller caller,
-        Sid sid,
-        ScopeMemoKey scopeKey,
-        List<TableMetadata> candidates,
-        string? language,
-        Func<TableMetadata, DiscoveryObject, bool> matchesVisibleText,
-        CancellationToken ct,
-        Dictionary<TableIdentifier, int>? restrictedScores = null,
-        Func<TableMetadata, DiscoveryObject, int>? visibleScore = null)
-    {
-        if (candidates.Count == 0)
-        {
-            return candidates;
-        }
-
-        var projected = await ResolveObjectsBatchAsync(caller, sid, scopeKey, candidates, language, ct).ConfigureAwait(false);
-        if (projected.Count != candidates.Count)
-        {
-            throw new InvalidOperationException("Discovery projection returned a mismatched object count.");
-        }
-
-        var kept = new List<TableMetadata>(candidates.Count);
-        for (var i = 0; i < candidates.Count; i++)
-        {
-            var restricted = DiscoveryVisibleTextMatcher.IsRestricted(candidates[i], projected[i]);
-            if (!restricted || matchesVisibleText(candidates[i], projected[i]))
-            {
-                kept.Add(candidates[i]);
-                if (restricted)
-                {
-                    restrictedScores?[candidates[i].Identifier] = visibleScore?.Invoke(candidates[i], projected[i]) ?? 0;
-                }
-            }
-        }
-
-        return kept;
     }
 
     private async ValueTask<List<EligibleDiscoveryProcedure>> LoadEligibleProceduresAsync(
@@ -829,14 +833,14 @@ public sealed partial class DiscoveryService : IDiscoveryService
             _ => CatalogSearchMode.Hybrid
         };
 
-    private static bool MatchesNonHiddenText(TableMetadata table, string query)
+    private static bool MatchesNonHiddenText(TableMetadata table, string query, bool includeSourceText = true)
     {
         if (table.Identifier.TableName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             table.Identifier.Domain.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             table.Identifier.Schema.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             (table.Table.DisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
             (table.Table.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
-            DiscoveryTextSanitizer.MatchesSourceText(table.Table.SourceDescription, table.Table.SourceMeta, query))
+            (includeSourceText && DiscoveryTextSanitizer.MatchesSourceText(table.Table.SourceDescription, table.Table.SourceMeta, query)))
         {
             return true;
         }

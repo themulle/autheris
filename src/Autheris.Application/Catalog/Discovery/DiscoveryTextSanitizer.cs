@@ -1,6 +1,7 @@
 namespace Autheris.Application.Catalog.Discovery;
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -23,6 +24,9 @@ public static class DiscoveryTextSanitizer
     public const int MaxTagRunes = 64;
     public const int MaxTagCount = 20;
     public const int MaxMcpPayloadBytes = 64 * 1024;
+    private const int SourceDescriptionCacheMaxEntries = 64;
+
+    private static readonly ConcurrentDictionary<string, string> SourceDescriptionCache = new(StringComparer.Ordinal);
 
     private static readonly HashSet<string> ReservedSourceMetaKeys = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -59,8 +63,24 @@ public static class DiscoveryTextSanitizer
 
     public static string? SanitizeSourceDescription(string? input)
     {
-        var clean = SanitizeText(input, MaxSourceDescriptionRunes, allowNewlinesAndTabs: true);
-        return string.IsNullOrEmpty(clean) ? null : clean;
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return null;
+        }
+
+        if (SourceDescriptionCache.TryGetValue(input, out var cached))
+        {
+            return cached.Length == 0 ? null : cached;
+        }
+
+        var clean = SanitizeText(input, MaxSourceDescriptionRunes, allowNewlinesAndTabs: true) ?? string.Empty;
+        if (SourceDescriptionCache.Count >= SourceDescriptionCacheMaxEntries)
+        {
+            SourceDescriptionCache.Clear();
+        }
+
+        SourceDescriptionCache.TryAdd(input, clean);
+        return clean.Length == 0 ? null : clean;
     }
 
     public static IReadOnlyDictionary<string, string>? SanitizeSourceMeta(IReadOnlyDictionary<string, string>? sourceMeta)
@@ -71,6 +91,7 @@ public static class DiscoveryTextSanitizer
         }
 
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var upperBoundJsonBytes = 2; // "{}"
         foreach (var (rawKey, rawValue) in sourceMeta
             .OrderBy(static kv => kv.Key, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static kv => kv.Key, StringComparer.Ordinal))
@@ -103,7 +124,10 @@ public static class DiscoveryTextSanitizer
             }
 
             result[cleanKey] = cleanValue;
-            if (JsonSerializer.SerializeToUtf8Bytes(result).Length > MaxSourceMetaJsonBytes)
+            // Worst-case JSON expansion is 6 bytes per UTF-16 code unit (\uXXXX) plus quotes, colon, comma.
+            upperBoundJsonBytes += 6 * (cleanKey.Length + cleanValue.Length) + 6;
+            if (upperBoundJsonBytes > MaxSourceMetaJsonBytes &&
+                JsonSerializer.SerializeToUtf8Bytes(result).Length > MaxSourceMetaJsonBytes)
             {
                 result.Remove(cleanKey);
                 break;

@@ -1,6 +1,7 @@
 namespace Autheris.Application.Catalog.Search;
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -13,6 +14,26 @@ using Autheris.Domain.Model;
 /// </summary>
 internal static class CatalogSearchDocumentBuilder
 {
+    private const int SourceRedactionCacheMaxEntries = 64;
+    private static readonly ConcurrentDictionary<string, string> SourceRedactionCache = new(StringComparer.Ordinal);
+
+    private static string RedactSourceText(string text)
+    {
+        if (SourceRedactionCache.TryGetValue(text, out var cached))
+        {
+            return cached;
+        }
+
+        var redacted = SecretScrubber.Redact(text);
+        if (SourceRedactionCache.Count >= SourceRedactionCacheMaxEntries)
+        {
+            SourceRedactionCache.Clear();
+        }
+
+        SourceRedactionCache.TryAdd(text, redacted);
+        return redacted;
+    }
+
     public static string BuildScrubbedDocumentText(TableMetadata t, IReadOnlySet<string>? hiddenTextColumns = null) =>
         BuildDocuments(t, hiddenTextColumns).CombinedText;
 
@@ -37,7 +58,7 @@ internal static class CatalogSearchDocumentBuilder
         foreach (var sourceText in Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.EnumerateSearchableSourceText(
             t.Table.SourceDescription, t.Table.SourceMeta))
         {
-            Append(sourceText);
+            Append(RedactSourceText(sourceText), scrub: false);
         }
         foreach (var (_, entry) in t.Table.Texts.Entries)
         {
@@ -94,7 +115,7 @@ internal static class CatalogSearchDocumentBuilder
         foreach (var sourceText in Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.EnumerateSearchableSourceText(
             t.Table.SourceDescription, t.Table.SourceMeta))
         {
-            Add(Bm25Field.LongDescription, sourceText);
+            Add(Bm25Field.LongDescription, RedactSourceText(sourceText), scrub: false);
         }
 
         // All table translation texts (scrubbed), each in the field of its source text

@@ -126,4 +126,34 @@ public sealed partial class CatalogDiscoveryService
         row.CatalogView is CatalogView.Granted or CatalogView.Unmarked
             ? Autheris.Application.Catalog.Discovery.CatalogAccessStatus.Granted
             : Autheris.Application.Catalog.Discovery.CatalogAccessStatus.None;
+
+    private static List<TableMetadata> FilterFallbackDirectPreferred(
+        IReadOnlyList<TableMetadata> permitted,
+        string? domain,
+        string? query)
+    {
+        var domainScoped = permitted
+            .Where(d => string.IsNullOrWhiteSpace(domain) || string.Equals(d.Identifier.Domain, domain, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return domainScoped;
+        }
+
+        var direct = domainScoped
+            .Where(d => d.Identifier.TableName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        d.Identifier.Domain.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        (d.Table.Description != null && d.Table.Description.Contains(query, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (direct.Count > 0)
+        {
+            return direct;
+        }
+
+        return domainScoped
+            .Where(d => Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MatchesSourceText(
+                d.Table.SourceDescription, d.Table.SourceMeta, query))
+            .ToList();
+    }
 }

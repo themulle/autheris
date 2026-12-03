@@ -359,6 +359,8 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
 
         Volatile.Write(ref _lastBuiltTables, schemaModel.Tables.Count);
         Volatile.Write(ref _lastBuiltOmitted, schemaModel.OmittedTables.Count);
+        var activeProcedures = Autheris.Application.Procedures.Services.ProcedureCatalog.ListActiveReadOnly(_procedureRegistry);
+        _builtProceduresFingerprint = ProcedureGraphQlTypes.ComputeFingerprint(activeProcedures);
         EnsureRefreshTimer();
 
         var types = new List<ITypeSystemMember>();
@@ -414,8 +416,6 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         Volatile.Write(ref _lastBuildRecipeRebuildCount, rebuiltRecipes);
         Interlocked.Add(ref _totalRecipeRebuildCount, rebuiltRecipes);
 
-        var activeProcedures = Autheris.Application.Procedures.Services.ProcedureCatalog.ListActiveReadOnly(_procedureRegistry);
-        _builtProceduresFingerprint = ProcedureGraphQlTypes.ComputeFingerprint(activeProcedures);
         var procedureDescriptors = ProcedureGraphQlTypes.BuildDescriptors(activeProcedures, logger: _logger);
         ProcedureGraphQlTypes.RegisterTypes(types, procedureDescriptors);
 
