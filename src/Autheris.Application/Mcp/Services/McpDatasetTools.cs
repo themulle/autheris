@@ -14,6 +14,7 @@ public static class McpDatasetTools
     public const string ListDatasets = "list_datasets";
     public const string DescribeDataset = "describe_dataset";
     public const string DescribeMyAccess = "describe_my_access";
+    public const string AnalyzeQuery = "analyze_query";
     public const string SampleRows = "sample_rows";
     public const string RequestAccess = "request_access";
     public const string QueryGraphQl = "query_graphql";
@@ -51,6 +52,7 @@ public static class McpDatasetTools
         string.Equals(toolName, ListDatasets, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, DescribeDataset, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, DescribeMyAccess, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(toolName, AnalyzeQuery, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, SampleRows, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, RequestAccess, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, QueryGraphQl, StringComparison.OrdinalIgnoreCase) ||
@@ -130,6 +132,11 @@ public static class McpDatasetTools
                    McpDatasetCatalog.TryParseDatasetId(ds, out var id)
                 ? id
                 : null;
+        }
+
+        if (string.Equals(toolName, AnalyzeQuery, StringComparison.OrdinalIgnoreCase))
+        {
+            return new TableIdentifier("governance", "analysis", "queries");
         }
 
         if (string.Equals(toolName, CallProcedure, StringComparison.OrdinalIgnoreCase))
@@ -305,6 +312,22 @@ public static class McpDatasetTools
             }
             """,
             TargetGraphQLOperation: DescribeMyAccess);
+
+        yield return new McpToolDefinition(
+            Name: AnalyzeQuery,
+            Description: "Statically checks whether a read-only SQL statement would be allowed, its estimated cost against the applicable limit, and execution index hints without executing against the database or returning values. Optionally evaluates under an allowlisted read-only targetScope for the same verified person." + McpErrorCodes.ErrorsSentence("INVALID_TARGET_SCOPE", "SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_METHOD_NOT_ALLOWED", "QUERY_COST_QUOTA_EXCEEDED"),
+            InputJsonSchema: """
+            {
+              "type": "object",
+              "required": ["sql"],
+              "properties": {
+                "sql": { "type": "string", "description": "Read-only SQL SELECT query to check statically." },
+                "dataSource": { "type": "string", "description": "Optional data source name; default is the gateway's default source." },
+                "targetScope": { "type": "string", "description": "Optional allowlisted read-only target scope under which to check access for the same verified person." }
+              }
+            }
+            """,
+            TargetGraphQLOperation: AnalyzeQuery);
 
         yield return new McpToolDefinition(
             Name: QuerySql,

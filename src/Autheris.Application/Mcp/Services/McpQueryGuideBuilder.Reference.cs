@@ -514,13 +514,18 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
     }
 
-    private static void AppendMaskedColumnRules(StringBuilder sb, bool includeDescribeMyAccess)
+    private static void AppendMaskedColumnRules(StringBuilder sb, bool includeDescribeMyAccess, bool includeAnalyzeQuery = false)
     {
         sb.AppendLine("- **Masked Columns (`access: mask`):** Values come back masked. A masked column cannot be used in `where`, `orderBy` or a join (`FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (`AGGREGATION_ON_MASKED_COLUMN`).");
         sb.AppendLine("- **Keys Over Masked Columns:** The primary key, key order and indexes are listed even when a key column is masked, so a query can be planned along the key (for example a query that an app later runs under a scope where those columns are clear). Under this token, filter, order and join only on clear columns; a key or index over a denied or hidden column is not listed.");
         if (includeDescribeMyAccess)
         {
             sb.AppendLine($"- **Restricted Scopes:** `{McpDatasetTools.DescribeMyAccess}` returns `restrictedScope: true` when this token carries a restricted scope (for example an agent scope). A column in `scopeClearRequiredColumns` is masked only for the restricted scope of this token; the same person reads it as the base rule says (for example in an app that runs with the person's own scope), so no access request is needed for it. Do not ask the person to request access for these columns.");
+        }
+
+        if (includeAnalyzeQuery)
+        {
+            sb.AppendLine($"- **Cross-Scope Read Check (`{McpDatasetTools.AnalyzeQuery}`):** Use `{McpDatasetTools.AnalyzeQuery}` with `sql` and an allowlisted `targetScope` to verify statically (zero database execution, zero values returned) whether the same person's query is authorized under that scope, its estimated cost against the scope's limit, and query index hints.");
         }
     }
 
