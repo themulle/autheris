@@ -292,58 +292,85 @@ public sealed class GrantRevocationService : IGrantRevocationService
                new Sid(request.RequestedGranteeRef.Trim()) == subject;
     }
 
-    private async Task<bool> TryRevokeGrantAsync(TenantId tenant, Sid subject, Consent consent, string reason, CancellationToken ct)
+    private Task<bool> TryRevokeGrantAsync(TenantId tenant, Sid subject, Consent consent, string reason, CancellationToken ct)
+    {
+        var target = !string.IsNullOrWhiteSpace(consent.TableIdentifier.TableName)
+            ? consent.TableIdentifier.ToString()
+            : consent.ObjectPattern ?? consent.Id.ToString("D");
+        return TryExecuteWithAuditAsync(
+            AuditEventTypes.GrantRevokedDeprovisioned,
+            tenant,
+            subject,
+            target,
+            consent.Id,
+            consent.GrantKind.ToSqlString(),
+            reason,
+            () => _consents.RevokeSystemConsentByIdAsync(tenant, consent.Id, SystemActor, reason, SystemRevocationKind.Revoked, ct: ct),
+            "Revoking grant",
+            ct);
+    }
+
+    private Task<bool> TryRevokeCatalogGrantAsync(TenantId tenant, Sid subject, CatalogVisibilityGrant grant, string reason, DateTimeOffset now, CancellationToken ct) =>
+        TryExecuteWithAuditAsync(
+            AuditEventTypes.GrantRevokedDeprovisioned,
+            tenant,
+            subject,
+            $"{grant.ContainerKind}:{grant.ContainerId:D}",
+            grant.Id,
+            PermissionGrantKind.Catalog.ToSqlString(),
+            reason,
+            () => _catalog!.RevokeAsync(tenant, grant.Id, SystemActor, reason, now, null, ct),
+            "Revoking catalog grant",
+            ct);
+
+    private Task<bool> TryWithdrawAsync(TenantId tenant, Sid subject, ConsentRequest request, string reason, CancellationToken ct) =>
+        TryExecuteWithAuditAsync(
+            AuditEventTypes.ConsentWithdrawn,
+            tenant,
+            subject,
+            request.TableIdentifier.TableName.Length > 0 ? request.TableIdentifier.ToString() : request.Id.ToString("D"),
+            request.Id,
+            request.GrantKind.ToSqlString(),
+            reason,
+            () => _approvals.WithdrawConsentRequestAsync(tenant, request.Id, request.RequesterSid, ct),
+            "Withdrawing request",
+            ct);
+
+    private async Task<bool> TryExecuteWithAuditAsync(
+        string successEventType,
+        TenantId tenant,
+        Sid subject,
+        string target,
+        Guid itemId,
+        string grantKind,
+        string reason,
+        Func<Task<bool>> revokeAsync,
+        string operation,
+        CancellationToken ct)
     {
         try
         {
-            var target = !string.IsNullOrWhiteSpace(consent.TableIdentifier.TableName)
-                ? consent.TableIdentifier.ToString()
-                : consent.ObjectPattern ?? consent.Id.ToString("D");
             await AuditItemAsync(
-                AuditEventTypes.GrantRevokedDeprovisioned, tenant, subject, target, consent.Id, consent.GrantKind.ToSqlString(), reason, ct).ConfigureAwait(false);
-            var done = await _consents.RevokeSystemConsentByIdAsync(tenant, consent.Id, SystemActor, reason, SystemRevocationKind.Revoked, ct: ct).ConfigureAwait(false);
-            return done;
+                AuditEventTypes.GrantRevocationAttempted, tenant, subject, target, itemId, grantKind, reason, "REVOKE_ATTEMPT", ct).ConfigureAwait(false);
+            var done = await revokeAsync().ConfigureAwait(false);
+            if (!done)
+            {
+                _logger?.LogWarning("{Operation} for item {ItemId} returned false during deprovisioning; it will be retried.", operation, itemId);
+                return false;
+            }
+
+            await AuditItemAsync(
+                successEventType, tenant, subject, target, itemId, grantKind, reason, "REVOKED", ct).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger?.LogWarning(ex, "Revoking grant {GrantId} during deprovisioning failed; it will be retried.", consent.Id);
+            _logger?.LogWarning(ex, "{Operation} for item {ItemId} during deprovisioning failed; it will be retried.", operation, itemId);
             return false;
         }
     }
 
-    private async Task<bool> TryRevokeCatalogGrantAsync(TenantId tenant, Sid subject, CatalogVisibilityGrant grant, string reason, DateTimeOffset now, CancellationToken ct)
-    {
-        try
-        {
-            await AuditItemAsync(
-                AuditEventTypes.GrantRevokedDeprovisioned, tenant, subject, $"{grant.ContainerKind}:{grant.ContainerId:D}", grant.Id, PermissionGrantKind.Catalog.ToSqlString(), reason, ct).ConfigureAwait(false);
-            var done = await _catalog!.RevokeAsync(tenant, grant.Id, SystemActor, reason, now, null, ct).ConfigureAwait(false);
-            return done;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger?.LogWarning(ex, "Revoking catalog grant {GrantId} during deprovisioning failed; it will be retried.", grant.Id);
-            return false;
-        }
-    }
-
-    private async Task<bool> TryWithdrawAsync(TenantId tenant, Sid subject, ConsentRequest request, string reason, CancellationToken ct)
-    {
-        try
-        {
-            await AuditItemAsync(
-                AuditEventTypes.ConsentWithdrawn, tenant, subject, request.TableIdentifier.TableName.Length > 0 ? request.TableIdentifier.ToString() : request.Id.ToString("D"), request.Id, request.GrantKind.ToSqlString(), reason, ct).ConfigureAwait(false);
-            var done = await _approvals.WithdrawConsentRequestAsync(tenant, request.Id, request.RequesterSid, ct).ConfigureAwait(false);
-            return done;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger?.LogWarning(ex, "Withdrawing request {RequestId} during deprovisioning failed; it will be retried.", request.Id);
-            return false;
-        }
-    }
-
-    private Task AuditItemAsync(string eventType, TenantId tenant, Sid subject, string target, Guid itemId, string grantKind, string reason, CancellationToken ct) =>
+    private Task AuditItemAsync(string eventType, TenantId tenant, Sid subject, string target, Guid itemId, string grantKind, string reason, string decision, CancellationToken ct) =>
         _audit.RecordRequiredAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
@@ -351,7 +378,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
             EventType = eventType,
             ActorSid = SystemActor,
             TargetTable = target,
-            Decision = "REVOKED",
+            Decision = decision,
             TraceId = Guid.NewGuid().ToString("N"),
             TenantId = tenant,
             DetailsJson = System.Text.Json.JsonSerializer.Serialize(new

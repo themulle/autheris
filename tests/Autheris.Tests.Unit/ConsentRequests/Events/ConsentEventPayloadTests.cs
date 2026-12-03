@@ -277,7 +277,8 @@ public sealed class ConsentEventPayloadTests
             Options.Create(new ConsentEventsOptions { MaxAttempts = 12 }),
             NullLogger<ConsentWebhookDispatcherHostedService>.Instance,
             secretProtector: null,
-            timeProvider: clock);
+            timeProvider: clock,
+            allowPlaintextSecret: true);
 
         await dispatcher.RunOnceAsync("worker-1", CancellationToken.None);
 

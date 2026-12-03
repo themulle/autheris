@@ -3,8 +3,10 @@ namespace Autheris.Tests.Unit.Governance;
 using Autheris.Tests.Common;
 using System;
 using System.Collections.Generic;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Services;
+using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -15,6 +17,16 @@ using Xunit;
 
 public sealed class ClassificationWorkflowStateMachineTests
 {
+    private static readonly TenantId TenantA = new("tenant-a");
+
+    private static ClaimsPrincipal GovAdminPrincipal(string sid) =>
+        new(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.PrimarySid, sid),
+            new Claim("tenant_id", TenantA.Value),
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")
+        ], "Bearer"));
+
     [Fact]
     public async Task TransitionAsync_RequiresStepUpMfa_ForHighSensitivityRank()
     {
@@ -24,7 +36,8 @@ public sealed class ClassificationWorkflowStateMachineTests
             new StaticOptionsMonitor<GatewayOptions>(options),
             NullLogger<ClassificationWorkflowStateMachine>.Instance,
             totpService: new SrH04FakeTotpService("valid-mfa-token-12345"),
-            totpSecretStore: new SrH04FakeTotpSecretStore());
+            totpSecretStore: new SrH04FakeTotpSecretStore(),
+            capabilities: new GovernanceCapabilities());
 
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -35,7 +48,8 @@ public sealed class ClassificationWorkflowStateMachineTests
             {
                 new("pan_card", "varchar(16)", "L4_STRICTLY_CONFIDENTIAL", 4, "CREDIT_CARD", "CREDIT_CARD_LAST_4", 0.95, false)
             },
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            TenantId: TenantA);
 
         // Approval attempt without Step-Up MFA token for Rank 4
         var requestWithoutMfa = new TableClassificationApprovalRequest(
@@ -48,7 +62,9 @@ public sealed class ClassificationWorkflowStateMachineTests
             {
                 new("pan_card", "ACCEPT_PROPOSAL", "L4_STRICTLY_CONFIDENTIAL", 4, "CREDIT_CARD_LAST_4")
             },
-            StepUpAuthToken: null); // Missing token
+            StepUpAuthToken: null,
+            TenantId: TenantA,
+            Caller: GovAdminPrincipal("owner@corp.local")); // Missing token
 
         var resultWithoutMfa = await stateMachine.TransitionAsync(proposal, requestWithoutMfa);
         resultWithoutMfa.Success.ShouldBeFalse();
@@ -66,7 +82,9 @@ public sealed class ClassificationWorkflowStateMachineTests
             {
                 new("pan_card", "ACCEPT_PROPOSAL", "L4_STRICTLY_CONFIDENTIAL", 4, "CREDIT_CARD_LAST_4")
             },
-            StepUpAuthToken: "valid-mfa-token-12345");
+            StepUpAuthToken: "valid-mfa-token-12345",
+            TenantId: TenantA,
+            Caller: GovAdminPrincipal("owner@corp.local"));
 
         var resultWithMfa = await stateMachine.TransitionAsync(proposal, requestWithMfa);
         resultWithMfa.Success.ShouldBeTrue();
@@ -79,7 +97,8 @@ public sealed class ClassificationWorkflowStateMachineTests
         var options = new GatewayOptions { Classification = new ClassificationOptions() };
         var stateMachine = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(options),
-            NullLogger<ClassificationWorkflowStateMachine>.Instance);
+            NullLogger<ClassificationWorkflowStateMachine>.Instance,
+            capabilities: new GovernanceCapabilities());
 
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -90,7 +109,8 @@ public sealed class ClassificationWorkflowStateMachineTests
             {
                 new("iban", "varchar(34)", "L3_CONFIDENTIAL", 3, "IBAN", "IBAN_STANDARD_4_4", 0.95, false)
             },
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            TenantId: TenantA);
 
         // Single approval (Amendment 2): the Data Owner's decision classifies a rank-3 proposal immediately, without a second stage.
         var ownerRequest = new TableClassificationApprovalRequest(
@@ -102,7 +122,9 @@ public sealed class ClassificationWorkflowStateMachineTests
             ColumnDecisions: new List<ColumnClassificationDecision>
             {
                 new("iban", "ACCEPT_PROPOSAL", "L3_CONFIDENTIAL", 3, "IBAN_STANDARD_4_4")
-            });
+            },
+            TenantId: TenantA,
+            Caller: GovAdminPrincipal("owner@corp.local"));
 
         var ownerResult = await stateMachine.TransitionAsync(proposal, ownerRequest);
         ownerResult.Success.ShouldBeTrue();
@@ -118,7 +140,9 @@ public sealed class ClassificationWorkflowStateMachineTests
             ColumnDecisions: new List<ColumnClassificationDecision>
             {
                 new("iban", "ACCEPT_PROPOSAL", "L3_CONFIDENTIAL", 3, "IBAN_STANDARD_4_4")
-            });
+            },
+            TenantId: TenantA,
+            Caller: GovAdminPrincipal("dg-member@corp.local"));
 
         var legacyPending = proposal with { Status = "PENDING_GOVERNANCE_REVIEW" };
         var reviewerResult = await stateMachine.TransitionAsync(legacyPending, reviewerRequest);

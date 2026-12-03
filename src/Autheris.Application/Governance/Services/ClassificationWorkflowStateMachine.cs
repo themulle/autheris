@@ -192,6 +192,21 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 $"Proposal in status '{proposal.Status}' cannot be transitioned.");
         }
 
+        if (_capabilities is null ||
+            request.Caller is null ||
+            request.TenantId is not { } tenant ||
+            string.IsNullOrWhiteSpace(tenant.Value))
+        {
+            return Fail(proposal, request, "CLASSIFY_FORBIDDEN", "Caller is not authorized to classify or transition classification for this dataset.");
+        }
+
+        var containerRef = await ResolveContainerRefAsync(tenant, proposal.TableIdentifier, ct).ConfigureAwait(false);
+        var callerCtx = SecurityPrincipalContext.FromPrincipal(request.Caller, tenant);
+        if (!await _capabilities.CanClassifyAsync(callerCtx, containerRef, tenant, ct).ConfigureAwait(false))
+        {
+            return Fail(proposal, request, "CLASSIFY_FORBIDDEN", "Caller is not authorized to classify or transition classification for this dataset.");
+        }
+
         IReadOnlyList<string>? firstApproverIdentifiers = null;
         if (isReject)
         {
@@ -215,16 +230,6 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 Diagnostics.ClassificationDiagnostics.RecordSodViolation(proposal.TableIdentifier.ToQualifiedName());
                 Diagnostics.ClassificationDiagnostics.RecordTransition(request.Action, request.ReviewerRole, "BLOCKED_SOD");
                 return Fail(proposal, request, "SOD_REQUESTER_DOWNGRADE_FORBIDDEN", "SoD Violation: Requester cannot decide their own classification downgrade.", recordTransition: false);
-            }
-
-            if (_capabilities is not null && request.Caller is not null && request.TenantId is { } tenant)
-            {
-                var containerRef = await ResolveContainerRefAsync(tenant, proposal.TableIdentifier, ct).ConfigureAwait(false);
-                var callerCtx = SecurityPrincipalContext.FromPrincipal(request.Caller, tenant);
-                if (!await _capabilities.CanClassifyAsync(callerCtx, containerRef, tenant, ct).ConfigureAwait(false))
-                {
-                    return Fail(proposal, request, "CLASSIFY_FORBIDDEN", "Caller is not authorized to approve classification for this dataset.");
-                }
             }
 
             // Effective maximum rank across ALL proposal columns. Caller-supplied decisions may only raise a rank,

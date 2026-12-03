@@ -98,7 +98,8 @@ public sealed class ClassificationLevelMappingTests
         var options = new GatewayOptions { Classification = new ClassificationOptions() };
         var sm = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(options),
-            NullLogger<ClassificationWorkflowStateMachine>.Instance);
+            NullLogger<ClassificationWorkflowStateMachine>.Instance,
+            capabilities: new GovernanceCapabilities());
 
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -124,7 +125,7 @@ public sealed class ClassificationLevelMappingTests
             ],
             Justification: "Requester trying to lower own proposal.",
             TenantId: TenantA,
-            Caller: PrincipalFor(ProposerSid, "Consumer"));
+            Caller: PrincipalFor(ProposerSid, "GovernanceAdmin"));
 
         var result = await sm.TransitionAsync(proposal, request);
 

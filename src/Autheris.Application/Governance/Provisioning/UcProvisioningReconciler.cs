@@ -108,6 +108,7 @@ public sealed partial class UcProvisioningReconciler(
     private readonly UcProvisioningState _state = state ?? new UcProvisioningState();
     private long _fencingToken;
     private Autheris.Application.State.IDistributedLease? _lease;
+    private CycleAccountedBase? _cycleAccountedBase;
 
     /// <summary>The configured provisioning sections (name, Databricks options, provisioning options).</summary>
     public static IEnumerable<(string Name, DatabricksDataSourceOptions Databricks, DatabricksProvisioningOptions Provisioning)> ProvisionedSources(GatewayOptions gateway)
@@ -127,6 +128,7 @@ public sealed partial class UcProvisioningReconciler(
         ArgumentNullException.ThrowIfNull(context);
         _fencingToken = context.FencingToken;
         _lease = context.Lease;
+        _cycleAccountedBase = null;
         var sources = ProvisionedSources(options.CurrentValue).ToList();
         long overdue = 0;
         foreach (var (name, db, provisioning) in sources)
@@ -253,9 +255,7 @@ public sealed partial class UcProvisioningReconciler(
         IReadOnlyDictionary<UcPrivilegeKey, (UcKeyStatus Status, string? ErrorCode)> keys = provisioning.Mode switch
         {
             DatabricksProvisioningMode.Enforce => await GrantAsync(name, tenant, desired, ledger.ToDictionary(row => row.Key), now, ct).ConfigureAwait(false),
-            DatabricksProvisioningMode.DryRun => desired.Privileges.Keys
-                .Where(k => !ledger.Any(row => row.Key == k && row.State == UcLedgerState.Applied))
-                .ToDictionary(k => k, _ => (UcKeyStatus.Planned, (string?)null)),
+            DatabricksProvisioningMode.DryRun => BuildDryRunPlannedKeys(desired, ledger),
             _ => new Dictionary<UcPrivilegeKey, (UcKeyStatus, string?)>()
         };
         if (provisioning.Mode == DatabricksProvisioningMode.DryRun)
@@ -324,6 +324,7 @@ public sealed partial class UcProvisioningReconciler(
         }
 
         var patterns = (await context.GetActivePatternConsentsAsync(tenant, now, ct).ConfigureAwait(false)).Where(c => c.IsActive(now)).ToList();
+        var nonAllowConsents = consents.Where(c => c.Effect != ConsentEffect.Allow).ToList();
         var virtualFilters = await context.HasMandatoryRowFiltersAsync(tenant, ct).ConfigureAwait(false);
         var facts = new Dictionary<TableIdentifier, UcTableFacts?>();
         var uncertain = new Dictionary<Guid, string>();
@@ -354,7 +355,7 @@ public sealed partial class UcProvisioningReconciler(
             }
 
             var restrictions = new UcTableRestrictions(
-                UcProvisioningPlanner.HasDeny(consent.TableIdentifier, consents, patterns),
+                UcProvisioningPlanner.HasDeny(consent.TableIdentifier, nonAllowConsents, patterns),
                 virtualFilters,
                 table.HasColumnClassifications);
             evaluated.Add((consent, UcProvisioningEligibility.Evaluate(name, db, consent, table.Table, table.Protection, restrictions)));

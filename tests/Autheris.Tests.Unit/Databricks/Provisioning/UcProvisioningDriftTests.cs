@@ -1,8 +1,12 @@
 namespace Autheris.Tests.Unit.Databricks.Provisioning;
 
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Autheris.Application.Governance.Provisioning;
 using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
+using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -147,5 +151,368 @@ public sealed class UcProvisioningDriftTests
         await RunAfterIntervalAsync();
 
         _client.Calls.ShouldNotContain(c => c.StartsWith("get:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task DriftCheck_10kSecurables_AvoidsQuadraticScaling_AndLoadsAccountedOncePerCycle()
+    {
+        var tablesBySource = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["dbx-a"] = 3500,
+            ["dbx-b"] = 3500,
+            ["dbx-c"] = 3000
+        };
+        var now = DateTimeOffset.Parse("2026-11-27T10:00:00Z");
+        var time = new FakeTimeProvider(now);
+        var state = new UcProvisioningState();
+        var store = new ScaleUcStore();
+        var client = new ScaleUcClient();
+        var context = new FakeUcContext();
+
+        client.Principals[GroupOid] = Group("analysts");
+        client.CatalogAccess.Add("analysts");
+
+        var connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (src, tableCount) in tablesBySource)
+        {
+            connections[src] = new DataSourceConnectionOptions
+            {
+                Provider = "databricks",
+                Databricks = new DatabricksDataSourceOptions
+                {
+                    Host = DatabricksTestSupport.Host,
+                    WarehouseId = "wh-" + src,
+                    Catalog = "main",
+                    Auth = new DatabricksAuthOptions(),
+                    Provisioning = new DatabricksProvisioningOptions
+                    {
+                        Mode = DatabricksProvisioningMode.Enforce,
+                        DriftMode = src == "dbx-a" ? DatabricksDriftMode.Revert : DatabricksDriftMode.Report,
+                        Tenant = Tenant.Value,
+                        AllowedSchemas = ["main.sales"],
+                        Auth = new DatabricksAuthOptions { ClientId = "prov-sp", ClientSecretRef = "kv://prov" }
+                    }
+                }
+            };
+
+            var schemaKey = new UcPrivilegeKey(UcSecurableType.Schema, "main.sales", GroupOid, UcPrivileges.UseSchema);
+            store.Ledger[(src, schemaKey)] = new UcLedgerEntry
+            {
+                DataSource = src,
+                SecurableType = UcSecurableType.Schema,
+                FullName = "main.sales",
+                PrincipalExternalId = GroupOid,
+                Principal = "analysts",
+                Privilege = UcPrivileges.UseSchema,
+                State = UcLedgerState.Applied,
+                AppliedAt = now,
+                VerifiedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            client.Permissions[(UcSecurableType.Schema, "main.sales")] = [new UcPrivilegeAssignment("analysts", [UcPrivileges.UseSchema])];
+
+            for (var i = 0; i < tableCount; i++)
+            {
+                var tableName = $"orders_{i:D5}";
+                var fullName = $"main.sales.{tableName}";
+                var tid = new TableIdentifier(src, "sales", tableName);
+                var tableFacts = Facts(tableName);
+                context.Tables[tid] = new UcTableFacts(
+                    new TableMetadata
+                    {
+                        Table = new Table { Id = Guid.NewGuid(), SourceType = "Databricks", SourceName = src, SchemaName = "sales", TableName = tableName },
+                        Identifier = tid,
+                        Columns = tableFacts.Table!.Columns
+                    },
+                    tableFacts.Protection,
+                    false);
+
+                var consent = new Consent
+                {
+                    TableIdentifier = tid,
+                    DataSource = src,
+                    Effect = ConsentEffect.Allow,
+                    TenantId = Tenant,
+                    GranteeType = GranteeType.Group,
+                    GranteeSid = new Sid(GroupOid),
+                    GrantKind = PermissionGrantKind.Data,
+                    ValidFrom = now.AddDays(-1),
+                    ValidTo = now.AddDays(30)
+                };
+                store.Consents.Add(consent);
+
+                var key = new UcPrivilegeKey(UcSecurableType.Table, fullName, GroupOid, UcPrivileges.Select);
+                store.Ledger[(src, key)] = new UcLedgerEntry
+                {
+                    DataSource = src,
+                    SecurableType = UcSecurableType.Table,
+                    FullName = fullName,
+                    PrincipalExternalId = GroupOid,
+                    Principal = "analysts",
+                    Privilege = UcPrivileges.Select,
+                    State = UcLedgerState.Applied,
+                    AppliedAt = now,
+                    VerifiedAt = now,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                client.Permissions[(UcSecurableType.Table, fullName)] = [new UcPrivilegeAssignment("analysts", [UcPrivileges.Select])];
+            }
+        }
+
+        // Seed 100 stale revert failures on dbx-a (resolved foreign findings on orders_00000..00099) and 1 unresolved on an unvisited table.
+        for (var i = 0; i < 100; i++)
+        {
+            var fn = $"main.sales.orders_{i:D5}";
+            var slot = $"dbx-a|{fn}|MODIFY|stale-user";
+            state.RevertFailures[slot] = (2, now.AddMinutes(10));
+            state.RevertFailureIndex.GetOrAdd(("dbx-a", fn), _ => new HashSet<string>(StringComparer.Ordinal)).Add(slot);
+        }
+
+        var keepSlot = "dbx-a|main.sales.unvisited_table|MODIFY|still-there";
+        state.RevertFailures[keepSlot] = (2, now.AddMinutes(10));
+        state.RevertFailureIndex.GetOrAdd(("dbx-a", "main.sales.unvisited_table"), _ => new HashSet<string>(StringComparer.Ordinal)).Add(keepSlot);
+
+        var opts = new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions
+        {
+            DataSources = new SqlDataSourceOptions { Connections = connections }
+        });
+        var reconciler = new UcProvisioningReconciler(opts, store, client, context, NullLogger<UcProvisioningReconciler>.Instance, time, state);
+
+        var sw = Stopwatch.StartNew();
+        await reconciler.ExecuteAsync(new ClusterJobContext(1, null!), CancellationToken.None);
+        sw.Stop();
+
+        sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15), "10k securables drift check must scale linearly, not quadratically.");
+        // 1 call in AccountedPrincipalsAsync (shared across all 3 data sources) + 1 call in CountOrphanedRowsAsync.
+        store.ListLedgerDataSourcesCalls.ShouldBe(2, "AccountedPrincipals must load ledger data sources once per cycle across all 3 data sources.");
+        store.ListLedgerCallsBySource["dbx-b"].ShouldBe(3);
+        store.ListLedgerCallsBySource["dbx-c"].ShouldBe(3);
+        state.RevertFailures.Count.ShouldBe(1);
+        state.RevertFailures.ContainsKey(keepSlot).ShouldBeTrue();
+        client.DriftPermissionsCount.ShouldBe(10000 + tablesBySource.Count);
+    }
+
+    [Fact]
+    public async Task DriftCheck_BoundsConcurrentGetPermissionsCalls()
+    {
+        const int tableCount = 32;
+        var now = DateTimeOffset.Parse("2026-11-27T10:00:00Z");
+        var time = new FakeTimeProvider(now);
+        var state = new UcProvisioningState();
+        var store = new ScaleUcStore();
+        var client = new ConcurrentTrackingUcClient(expectedBarrierCount: 8);
+        var context = new FakeUcContext();
+
+        client.Principals[GroupOid] = Group("analysts");
+        client.CatalogAccess.Add("analysts");
+
+        var schemaKey = new UcPrivilegeKey(UcSecurableType.Schema, "main.sales", GroupOid, UcPrivileges.UseSchema);
+        store.Ledger[(Source, schemaKey)] = new UcLedgerEntry
+        {
+            DataSource = Source,
+            SecurableType = UcSecurableType.Schema,
+            FullName = "main.sales",
+            PrincipalExternalId = GroupOid,
+            Principal = "analysts",
+            Privilege = UcPrivileges.UseSchema,
+            State = UcLedgerState.Applied,
+            AppliedAt = now,
+            VerifiedAt = now,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        client.Permissions[(UcSecurableType.Schema, "main.sales")] = [new UcPrivilegeAssignment("analysts", [UcPrivileges.UseSchema])];
+
+        for (var i = 0; i < tableCount; i++)
+        {
+            var tableName = $"orders_{i:D2}";
+            var fullName = $"main.sales.{tableName}";
+            var tid = TableId(tableName);
+            context.Tables[tid] = Facts(tableName);
+            store.Consents.Add(Grant(now, tableName));
+            var key = new UcPrivilegeKey(UcSecurableType.Table, fullName, GroupOid, UcPrivileges.Select);
+            store.Ledger[(Source, key)] = new UcLedgerEntry
+            {
+                DataSource = Source,
+                SecurableType = UcSecurableType.Table,
+                FullName = fullName,
+                PrincipalExternalId = GroupOid,
+                Principal = "analysts",
+                Privilege = UcPrivileges.Select,
+                State = UcLedgerState.Applied,
+                AppliedAt = now,
+                VerifiedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            client.Permissions[(UcSecurableType.Table, fullName)] = [new UcPrivilegeAssignment("analysts", [UcPrivileges.Select])];
+        }
+
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var reconciler = new UcProvisioningReconciler(_options, store, client, context, NullLogger<UcProvisioningReconciler>.Instance, time, state);
+        await reconciler.ExecuteAsync(new ClusterJobContext(1, null!), timeoutCts.Token);
+
+        client.DriftGetCalls.ShouldBe(tableCount + 1);
+        client.MaxInFlight.ShouldBeGreaterThan(1);
+        client.MaxInFlight.ShouldBeLessThanOrEqualTo(8);
+    }
+
+    // Helper types placed after all [Fact]/[Theory] methods so SecurityTestInventoryTests records outer class FQN cleanly.
+    private sealed class ScaleUcStore : IUcProvisioningStore
+    {
+        private readonly Dictionary<string, List<Consent>> _consentsBySource = new(StringComparer.OrdinalIgnoreCase);
+        public List<Consent> Consents { get; } = [];
+        public Dictionary<(string Source, UcPrivilegeKey Key), UcLedgerEntry> Ledger { get; } = [];
+        public int ListLedgerDataSourcesCalls { get; private set; }
+        public Dictionary<string, int> ListLedgerCallsBySource { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        private void EnsureConsentIndex()
+        {
+            if (_consentsBySource.Count == 0 && Consents.Count > 0)
+            {
+                foreach (var c in Consents)
+                {
+                    if (!_consentsBySource.TryGetValue(c.TableIdentifier.Domain, out var list))
+                    {
+                        list = [];
+                        _consentsBySource[c.TableIdentifier.Domain] = list;
+                    }
+                    list.Add(c);
+                }
+            }
+        }
+
+        public Task<IReadOnlyList<Consent>> ListTableConsentsAsync(TenantId tenant, string dataSource, DateTimeOffset now, CancellationToken ct)
+        {
+            EnsureConsentIndex();
+            return Task.FromResult<IReadOnlyList<Consent>>(
+                _consentsBySource.TryGetValue(dataSource, out var list) ? list : []);
+        }
+
+        public Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<TenantId>>([Tenant]);
+
+        public Task<IReadOnlyList<UcLedgerEntry>> ListLedgerAsync(string dataSource, CancellationToken ct)
+        {
+            ListLedgerCallsBySource[dataSource] = ListLedgerCallsBySource.TryGetValue(dataSource, out var count) ? count + 1 : 1;
+            var result = new List<UcLedgerEntry>();
+            foreach (var (key, entry) in Ledger)
+            {
+                if (string.Equals(key.Source, dataSource, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(entry);
+                }
+            }
+
+            return Task.FromResult<IReadOnlyList<UcLedgerEntry>>(result);
+        }
+
+        public Task<IReadOnlyList<string>> ListLedgerDataSourcesAsync(CancellationToken ct)
+        {
+            ListLedgerDataSourcesCalls++;
+            return Task.FromResult<IReadOnlyList<string>>(Ledger.Keys.Select(k => k.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        }
+
+        public Task ClaimFenceAsync(string dataSource, long fencingToken, CancellationToken ct) => Task.CompletedTask;
+        public Task<IReadOnlyList<UcRevertIntent>> ListRevertIntentsAsync(string dataSource, CancellationToken ct) => Task.FromResult<IReadOnlyList<UcRevertIntent>>([]);
+        public Task SaveRevertIntentAsync(string dataSource, long fencingToken, UcRevertIntent intent, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) => Task.CompletedTask;
+        public Task CompleteRevertIntentAsync(string dataSource, long fencingToken, Guid intentId, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) => Task.CompletedTask;
+        public Task SaveLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) => Task.CompletedTask;
+        public Task DeleteLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) => Task.CompletedTask;
+        public Task<IReadOnlyList<TenantId>> ListFeedbackTenantsAsync(string dataSource, CancellationToken ct) => Task.FromResult<IReadOnlyList<TenantId>>([]);
+        public Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(TenantId tenant, string dataSource, CancellationToken ct) => Task.FromResult<IReadOnlyList<UcGrantFeedback>>([]);
+        public Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(TenantId tenant, IReadOnlyCollection<Guid> consentIds, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, UcGrantFeedback>>(new Dictionary<Guid, UcGrantFeedback>());
+        public Task SaveFeedbackAsync(TenantId tenant, string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit, IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class ScaleUcClient : IUnityCatalogPermissionsClient
+    {
+        public Dictionary<(UcSecurableType, string), IReadOnlyList<UcPrivilegeAssignment>> Permissions { get; } = [];
+        public Dictionary<string, UcPrincipalResolution> Principals { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> CatalogAccess { get; } = new(StringComparer.Ordinal);
+        public int DriftPermissionsCount { get; private set; }
+
+        public Task<IReadOnlyList<UcPrivilegeAssignment>> GetPermissionsAsync(string dataSource, UcSecurableType type, string fullName, CancellationToken ct)
+        {
+            if (type != UcSecurableType.Catalog)
+            {
+                DriftPermissionsCount++;
+            }
+
+            return Task.FromResult(Permissions.TryGetValue((type, fullName), out var list) ? list : (IReadOnlyList<UcPrivilegeAssignment>)[]);
+        }
+
+        public Task<IReadOnlyList<UcPrivilegeAssignment>> UpdatePermissionsAsync(string dataSource, UcSecurableType type, string fullName, IReadOnlyList<UcPermissionChange> changes, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<UcPrivilegeAssignment>>([]);
+
+        public Task<bool> HasEffectivePrivilegeAsync(string dataSource, UcSecurableType type, string fullName, string principal, IReadOnlyCollection<string> privileges, CancellationToken ct) =>
+            Task.FromResult(CatalogAccess.Contains(principal));
+
+        public Task<UcPrincipalResolution> ResolvePrincipalAsync(string dataSource, GranteeType type, string externalId, CancellationToken ct) =>
+            Task.FromResult(Principals.TryGetValue(externalId, out var res) ? res : UcPrincipalResolution.NotFound);
+    }
+
+    private sealed class ConcurrentTrackingUcClient(int expectedBarrierCount) : IUnityCatalogPermissionsClient
+    {
+        private int _inFlight;
+        private int _maxInFlight;
+        private int _driftGetCalls;
+        private readonly TaskCompletionSource _barrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ConcurrentDictionary<(UcSecurableType, string), IReadOnlyList<UcPrivilegeAssignment>> Permissions { get; } = new();
+        public Dictionary<string, UcPrincipalResolution> Principals { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> CatalogAccess { get; } = new(StringComparer.Ordinal);
+        public int MaxInFlight => Volatile.Read(ref _maxInFlight);
+        public int DriftGetCalls => Volatile.Read(ref _driftGetCalls);
+
+        public async Task<IReadOnlyList<UcPrivilegeAssignment>> GetPermissionsAsync(string dataSource, UcSecurableType type, string fullName, CancellationToken ct)
+        {
+            if (type == UcSecurableType.Catalog)
+            {
+                return Permissions.TryGetValue((type, fullName), out var catList) ? catList : [];
+            }
+
+            var callNumber = Interlocked.Increment(ref _driftGetCalls);
+            var active = Interlocked.Increment(ref _inFlight);
+            while (true)
+            {
+                var observed = Volatile.Read(ref _maxInFlight);
+                if (active <= observed || Interlocked.CompareExchange(ref _maxInFlight, active, observed) == observed)
+                {
+                    break;
+                }
+            }
+
+            try
+            {
+                if (callNumber <= expectedBarrierCount)
+                {
+                    if (active >= expectedBarrierCount)
+                    {
+                        _barrier.TrySetResult();
+                    }
+
+                    await _barrier.Task.WaitAsync(ct).ConfigureAwait(false);
+                }
+
+                return Permissions.TryGetValue((type, fullName), out var list) ? list : [];
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _inFlight);
+            }
+        }
+
+        public Task<IReadOnlyList<UcPrivilegeAssignment>> UpdatePermissionsAsync(string dataSource, UcSecurableType type, string fullName, IReadOnlyList<UcPermissionChange> changes, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<UcPrivilegeAssignment>>([]);
+
+        public Task<bool> HasEffectivePrivilegeAsync(string dataSource, UcSecurableType type, string fullName, string principal, IReadOnlyCollection<string> privileges, CancellationToken ct) =>
+            Task.FromResult(CatalogAccess.Contains(principal));
+
+        public Task<UcPrincipalResolution> ResolvePrincipalAsync(string dataSource, GranteeType type, string externalId, CancellationToken ct) =>
+            Task.FromResult(Principals.TryGetValue(externalId, out var res) ? res : UcPrincipalResolution.NotFound);
     }
 }
