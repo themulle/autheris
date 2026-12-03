@@ -88,22 +88,26 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
         Autheris.Application.Usage.IUsageRecorder? usageRecorder = null,
         Autheris.Application.Products.IDataProductRepository? productRepository = null,
-        Autheris.Application.State.IDistributedClusterStateProvider? clusterState = null)
+        Autheris.Application.State.IDistributedClusterStateProvider? clusterState = null,
+        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null)
     {
         _clusterState = clusterState;
         _products = productRepository;
-        _accessDecisionPoint = accessDecisionPoint ?? new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
-            options,
-            consentResolution,
-            consentRepository,
-            consentCache,
-            clientIpResolver,
-            mandatoryFilters,
-            accessProfileRepository: accessProfileRepository,
-            memoryCache: memoryCache,
-            accessProfileCache: accessProfileCache,
-            typedPolicies: typedPolicies,
-            productRepository: productRepository);
+        _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
+            servicePresence,
+            nameof(GovernedProcedureExecutionService),
+            () => new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+                options,
+                consentResolution,
+                consentRepository,
+                consentCache,
+                clientIpResolver,
+                mandatoryFilters,
+                accessProfileRepository: accessProfileRepository,
+                memoryCache: memoryCache,
+                accessProfileCache: accessProfileCache,
+                typedPolicies: typedPolicies,
+                productRepository: productRepository));
         _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
         _concurrencyGate = concurrencyGate;
         _denialAuditLimiter = denialAuditLimiter ?? new ProcedureDenialAuditLimiter();

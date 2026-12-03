@@ -39,9 +39,9 @@ public sealed class HotChocolateGraphQlCostAnalysisEngine : IGraphQlCostAnalysis
             ? _options.GraphQL.MaxRootFieldsPerOperation
             : 10;
 
-        // Hard root field limit per operation to prevent alias amplification attacks
-        int maxRootFieldCount = QueryCostAnalyzerRule.CountMaxRootFields(document, maxRootFields);
-        if (maxRootFieldCount > maxRootFields)
+        // Hard root field limit per operation to prevent alias amplification and diamond-fragment attacks
+        int maxRootFieldCount = QueryCostAnalyzerRule.CountMaxRootFields(document, maxRootFields, out bool spreadLimitExceeded);
+        if (spreadLimitExceeded || maxRootFieldCount > maxRootFields)
         {
             var maxAllowedComplexity = _options.GraphQL.MaxAllowedComplexity > 0
                 ? _options.GraphQL.MaxAllowedComplexity
