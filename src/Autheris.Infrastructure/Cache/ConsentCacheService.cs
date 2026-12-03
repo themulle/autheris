@@ -734,8 +734,12 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
 
     private static string NormalizeTableKey(TableIdentifier table) => table.ToString().ToLowerInvariant();
 
-    public static string ComputeSubjectContextHash(IReadOnlySet<Sid>? groupSids, IReadOnlySet<string>? roles, IReadOnlySet<string>? scopes = null) =>
-        IConsentCacheService.ComputeSubjectContextHash(groupSids, roles, scopes);
+    public static string ComputeSubjectContextHash(
+        IReadOnlySet<Sid>? groupSids,
+        IReadOnlySet<string>? roles,
+        IReadOnlySet<string>? scopes = null,
+        IReadOnlySet<Sid>? allUserSids = null) =>
+        IConsentCacheService.ComputeSubjectContextHash(groupSids, roles, scopes, allUserSids);
 
     // INF-03: ':' is legal in table components, so each part is escaped to keep the key unambiguous.
     private static string EscapeTablePart(string part) => Uri.EscapeDataString(part.ToLowerInvariant());

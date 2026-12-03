@@ -3,6 +3,7 @@ namespace Autheris.Tests.Unit.Policy.Pdp;
 
 using System.Security.Claims;
 using System.Text.Json;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Plugins.Auth;
 using Autheris.Application.Policy;
 using Autheris.Application.Policy.Classification;
@@ -166,6 +167,47 @@ public sealed class AllowOnlyDiscoverDecisionTests
         batched[1][fixture.Tables.FindIndex(static t => t.Identifier.TableName == "denied")].IsAllowed.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task DecideAllowedManyAsync_ThrowingProtectionProvider_DoesNotRetryBatchPrefetchPerObject()
+    {
+        var fixture = Fixture.Create();
+        var throwingBatch = new CountingProtectionProvider(throwOnResolveMany: true, throwOnGet: false);
+        var pdpWithFallback = fixture.CreatePdp(protectionProvider: throwingBatch);
+
+        var allowed = await pdpWithFallback.DecideAllowedManyAsync(Subject(), fixture.Tables);
+
+        throwingBatch.ResolveManyCalls.ShouldBe(1);
+        allowed.Count.ShouldBe(fixture.Tables.Count);
+        allowed[fixture.Tables.FindIndex(static t => t.Identifier.TableName == "plain")].ShouldBeTrue();
+        allowed[fixture.Tables.FindIndex(static t => t.Identifier.TableName == "no_grant")].ShouldBeFalse();
+
+        // Full protection store outage (both batch and per-table throw): still only 1 batch prefetch attempt across all objects.
+        var fullOutage = new CountingProtectionProvider(throwOnResolveMany: true, throwOnGet: true);
+        var pdpOutage = fixture.CreatePdp(protectionProvider: fullOutage);
+
+        var outageDecisions = await pdpOutage.DecideAllowedManyWithTransientAsync(Subject(), fixture.Tables);
+
+        fullOutage.ResolveManyCalls.ShouldBe(1);
+        for (var i = 0; i < fixture.Tables.Count; i++)
+        {
+            outageDecisions[i].IsAllowed.ShouldBeFalse();
+            if (fixture.Tables[i].Table.IsActive)
+            {
+                outageDecisions[i].IsTransientFailure.ShouldBeTrue();
+            }
+        }
+
+        // Healthy batch provider without tenant policy settings still prefetches protection once for the whole batch.
+        var healthy = new CountingProtectionProvider(throwOnResolveMany: false, throwOnGet: false);
+        var pdpHealthy = fixture.CreatePdp(protectionProvider: healthy);
+
+        var healthyAllowed = await pdpHealthy.DecideAllowedManyAsync(Subject(), fixture.Tables);
+
+        healthy.ResolveManyCalls.ShouldBe(1);
+        healthy.GetCalls.ShouldBe(0);
+        healthyAllowed.ShouldBe(allowed);
+    }
+
     private static string Describe(TableAccessDecision d) =>
         $"{d.IsAllowed}|{d.WriteGrant?.DenyCode}|{d.WriteGrant?.RowScope}|{string.Join(",", d.WriteGrant?.WritableColumns.Order(StringComparer.OrdinalIgnoreCase).ToArray() ?? [])}|{d.DenialKind}";
 
@@ -281,7 +323,10 @@ public sealed class AllowOnlyDiscoverDecisionTests
             return t;
         }
 
-        public AccessDecisionPoint CreatePdp(IAuthPluginHost? hooks = null, RowScopeCompiler? rowScopeCompiler = null)
+        public AccessDecisionPoint CreatePdp(
+            IAuthPluginHost? hooks = null,
+            RowScopeCompiler? rowScopeCompiler = null,
+            IProtectionSnapshotProvider? protectionProvider = null)
         {
             var time = new AdjustableClassificationTimeProvider(Now);
             var options = new GatewayOptions
@@ -306,7 +351,8 @@ public sealed class AllowOnlyDiscoverDecisionTests
                 rowScopeCompiler: rowScopeCompiler ?? new RowScopeCompiler(
                     new EmptySnapshot(),
                     new StructuredFilterSqlBuilder(),
-                    rowPolicyFactory: new RowPolicyFactory(new PolicyPredicateRenderer(), new PolicyExpressionParser(FastSqlEngine.Default))));
+                    rowPolicyFactory: new RowPolicyFactory(new PolicyPredicateRenderer(), new PolicyExpressionParser(FastSqlEngine.Default))),
+                protectionProvider: protectionProvider);
         }
 
         private TableMetadata Table(string schema, string name, bool classify, bool active = true, bool hidden = false)
@@ -396,6 +442,48 @@ public sealed class AllowOnlyDiscoverDecisionTests
 
         public void Invalidate()
         {
+        }
+    }
+
+    private sealed class CountingProtectionProvider(bool throwOnResolveMany, bool throwOnGet) : IProtectionSnapshotProvider
+    {
+        private static readonly EffectiveProtection DefaultConfidential = new(
+            Container: ContainerDefaults.Unassigned.Container,
+            OwnerGroupSid: null,
+            TableClass: ProtectionClass.Confidential,
+            DeclaredTableClass: ProtectionClass.Confidential,
+            TableMaskCategory: null,
+            Columns: new Dictionary<string, ColumnProtection>(StringComparer.OrdinalIgnoreCase),
+            Visibility: CatalogVisibilityMode.OnRequest);
+
+        public int ResolveManyCalls { get; private set; }
+        public int GetCalls { get; private set; }
+
+        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        {
+            GetCalls++;
+            if (throwOnGet)
+            {
+                throw new InvalidOperationException("Protection store unavailable.");
+            }
+
+            return ValueTask.FromResult(DefaultConfidential);
+        }
+
+        public ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>> ResolveManyAsync(
+            TenantId tenant,
+            IReadOnlyList<TableMetadata> tables,
+            CancellationToken ct = default)
+        {
+            ResolveManyCalls++;
+            if (throwOnResolveMany)
+            {
+                throw new InvalidOperationException("Protection batch store unavailable.");
+            }
+
+            IReadOnlyDictionary<TableIdentifier, EffectiveProtection> map =
+                tables.ToDictionary(static t => t.Identifier, static _ => DefaultConfidential);
+            return ValueTask.FromResult(map);
         }
     }
 }

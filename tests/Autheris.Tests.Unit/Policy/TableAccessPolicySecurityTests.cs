@@ -1,17 +1,26 @@
 namespace Autheris.Tests.Unit.Policy;
 
+using System;
 using System.Collections.Generic;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Governance.Paging;
+using Autheris.Application.Policy;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.Services;
 using Autheris.Application.Services;
 using Autheris.Application.VirtualFilters;
+using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
+using Autheris.Infrastructure.Cache;
+using Autheris.Infrastructure.Messaging;
 using Autheris.Tests.Unit.Governance;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
@@ -68,5 +77,139 @@ public sealed class TableAccessPolicySecurityTests
         update.IsAllowed.ShouldBeFalse();
         insert.IsAllowed.ShouldBeFalse();
         delete.IsAllowed.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DecisionCache_SameUserSidWithDifferentAllUserSids_DoesNotCrossServe()
+    {
+        var tenant = new TenantId("tenant-cache-allusersids");
+        var primarySid = new Sid("c032cb03-518d-4e92-9430-803513a96860");
+        var altOnPremSidA = new Sid("S-1-5-21-1000-2000-3000-101");
+        var altOnPremSidB = new Sid("S-1-5-21-1000-2000-3000-202");
+        var tableId = new TableIdentifier("prod", "sales", "orders");
+        var metadata = new TableMetadata
+        {
+            Identifier = tableId,
+            Table = new Table { Id = Guid.NewGuid(), SourceName = "prod", SchemaName = "sales", TableName = "orders", SourceType = "PostgreSql", IsActive = true },
+            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
+        };
+
+        var consentRepo = new CountingConsentRepository(new Consent
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant,
+            TableIdentifier = tableId,
+            GranteeType = GranteeType.User,
+            GranteeSid = altOnPremSidA,
+            Effect = ConsentEffect.Allow,
+            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
+            ValidTo = DateTimeOffset.UtcNow.AddDays(1),
+            ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
+        });
+
+        using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+        await using var bus = new InProcessChannelEventBus();
+        using var cache = new ConsentCacheService(memoryCache, new EpochValidationService(), bus);
+        var policy = new TableAccessPolicy(
+            consentRepo,
+            new ConsentResolutionService(),
+            cache,
+            new GatewayOptions(),
+            NullMandatoryRowFilterResolver.Instance);
+
+        var emptyGroups = new HashSet<Sid>();
+        var emptyRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var queryWithAltA = new TableAccessQuery(
+            primarySid,
+            tenant,
+            emptyGroups,
+            emptyRoles,
+            metadata,
+            AllUserSids: new HashSet<Sid> { primarySid, altOnPremSidA });
+        var queryWithoutAlt = new TableAccessQuery(
+            primarySid,
+            tenant,
+            emptyGroups,
+            emptyRoles,
+            metadata,
+            AllUserSids: new HashSet<Sid> { primarySid });
+        var queryWithAltB = new TableAccessQuery(
+            primarySid,
+            tenant,
+            emptyGroups,
+            emptyRoles,
+            metadata,
+            AllUserSids: new HashSet<Sid> { primarySid, altOnPremSidB });
+        var queryWithAltAReordered = new TableAccessQuery(
+            primarySid,
+            tenant,
+            emptyGroups,
+            emptyRoles,
+            metadata,
+            AllUserSids: new HashSet<Sid> { altOnPremSidA, primarySid });
+
+        // 1. Token with altOnPremSidA populates the cache with an Allow decision.
+        var decisionA = await policy.DecideAsync(queryWithAltA, CancellationToken.None);
+        decisionA.IsAllowed.ShouldBeTrue();
+        consentRepo.Calls.ShouldBe(1);
+
+        // 2. Token with the same UserSid but without altOnPremSidA must NOT receive A's cached Allow.
+        var decisionNoAlt = await policy.DecideAsync(queryWithoutAlt, CancellationToken.None);
+        decisionNoAlt.IsAllowed.ShouldBeFalse();
+        consentRepo.Calls.ShouldBe(2);
+
+        // 3. Token with the same UserSid and a different alternate SID (altOnPremSidB) also gets its own cache entry.
+        var decisionB = await policy.DecideAsync(queryWithAltB, CancellationToken.None);
+        decisionB.IsAllowed.ShouldBeFalse();
+        consentRepo.Calls.ShouldBe(3);
+
+        // 4. Token with the exact same effective alternate SIDs (in any order) hits the cache without extra repository reads.
+        var decisionAReordered = await policy.DecideAsync(queryWithAltAReordered, CancellationToken.None);
+        decisionAReordered.IsAllowed.ShouldBeTrue();
+        consentRepo.Calls.ShouldBe(3);
+
+        // 5. Token with AllUserSids = null shares the canonical entry of AllUserSids = { UserSid }.
+        var queryWithNullAlt = queryWithoutAlt with { AllUserSids = null };
+        var decisionNullAlt = await policy.DecideAsync(queryWithNullAlt, CancellationToken.None);
+        decisionNullAlt.IsAllowed.ShouldBeFalse();
+        consentRepo.Calls.ShouldBe(3);
+    }
+
+    private sealed class CountingConsentRepository(Consent consent) : IConsentRepository
+    {
+        public int Calls { get; private set; }
+
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
+            IEnumerable<Sid> subjects,
+            TableIdentifier table,
+            DateTimeOffset atTime,
+            TenantId? tenantId,
+            CancellationToken ct = default)
+        {
+            Calls++;
+            var subjectSet = subjects.ToHashSet();
+            if (consent.TableIdentifier == table &&
+                (tenantId is null || consent.TenantId == tenantId.Value) &&
+                consent.IsActive(atTime) &&
+                consent.GranteeSid is { } gs &&
+                subjectSet.Contains(gs))
+            {
+                return Task.FromResult<IReadOnlyList<Consent>>([consent]);
+            }
+
+            return Task.FromResult<IReadOnlyList<Consent>>([]);
+        }
+
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<Consent> CreateConsentAsync(Consent consentToCreate, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
+        public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(Guid consentRequestId, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<bool> RevokeSystemConsentAsync(Guid consentId, Guid consentRequestId, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
     }
 }
