@@ -448,7 +448,7 @@
 0447 Autheris.Application.Governance.Requests.GrantRevokeAuthority Singleton key=- type:Autheris.Application.Governance.Requests.GrantRevokeAuthority
 0448 Autheris.Application.Governance.Requests.PermissionInboxService Scoped key=- factory:Autheris.Application.Governance.Requests.PermissionInboxService
 0449 Autheris.Application.Governance.Grants.IGrantRevocationService Singleton key=- factory:Autheris.Application.Governance.Grants.IGrantRevocationService
-0450 Microsoft.Extensions.Hosting.IHostedService Singleton key=- type:Autheris.Application.ConsentRequests.Events.ConsentWebhookDispatcherHostedService
+0450 Microsoft.Extensions.Hosting.IHostedService Singleton key=- factory:Autheris.Application.ConsentRequests.Events.ConsentWebhookDispatcherHostedService
 0451 Microsoft.Extensions.Hosting.IHostedService Singleton key=- type:Autheris.Application.Governance.Grants.GrantExpiryHostedService
 0452 Microsoft.Extensions.Hosting.IHostedService Singleton key=- type:Autheris.Application.Policy.RowScopes.PatternCoverageMonitor
 0453 Autheris.Application.Lineage.ILineageGraphStore Singleton key=- type:Autheris.Infrastructure.Lineage.LineageGraphStore

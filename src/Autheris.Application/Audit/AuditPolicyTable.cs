@@ -188,6 +188,7 @@ public static class AuditPolicyTable
         [AuditEventTypes.GrantRenewed] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.GrantRenewalRollbackFailed] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.GrantRevoked] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.GrantRevocationAttempted] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.GrantRevokedDeprovisioned] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.DeputyRelationCreated] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.DeputyRelationUpdated] = AuditFailurePolicy.FailClosed,

@@ -321,7 +321,8 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             Options.Create(new ConsentEventsOptions()),
             NullLogger<ConsentWebhookDispatcherHostedService>.Instance,
             secretProtector: null,
-            timeProvider: TimeProvider.System);
+            timeProvider: TimeProvider.System,
+            allowPlaintextSecret: true);
     }
 
     private static ClaimsPrincipal BuildPrincipal(string sid, TenantId tenant, string role) =>

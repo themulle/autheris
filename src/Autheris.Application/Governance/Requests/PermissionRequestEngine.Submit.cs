@@ -125,6 +125,7 @@ public sealed partial class PermissionRequestEngine
 
         await EnsureNotAlreadyCoveredByActiveUnmaskGrantAsync(
             validTenant,
+            callerCtx,
             submission,
             tableIdentifier,
             normalizedColumns,
@@ -779,6 +780,7 @@ public sealed partial class PermissionRequestEngine
 
     private async Task EnsureNotAlreadyCoveredByActiveUnmaskGrantAsync(
         TenantId tenant,
+        SecurityPrincipalContext callerCtx,
         PermissionRequestSubmission submission,
         TableIdentifier table,
         IReadOnlyList<string>? normalizedColumns,
@@ -793,6 +795,11 @@ public sealed partial class PermissionRequestEngine
         }
 
         var granteeNorm = submission.GranteeRef.Trim();
+        if (!IsGranteeCallerOrOwnGroup(callerCtx, submission.GranteeType, granteeNorm))
+        {
+            return;
+        }
+
         var activeGrants = await _consentRepository.GetActiveUnmaskGrantsForSubjectsAsync(
             [new Sid(granteeNorm)],
             table,
@@ -891,6 +898,30 @@ public sealed partial class PermissionRequestEngine
                     coveringGrantId: coveringId);
             }
         }
+    }
+
+    private static bool IsGranteeCallerOrOwnGroup(
+        SecurityPrincipalContext caller,
+        GranteeType granteeType,
+        string granteeNorm)
+    {
+        if (granteeType == GranteeType.User)
+        {
+            if (string.Equals(caller.UserSid.Value.Trim(), granteeNorm, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return caller.Principal is not null &&
+                   caller.Principal.GetAllUserSids().Any(s => string.Equals(s.Value.Trim(), granteeNorm, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (granteeType == GranteeType.Group && caller.GroupSids is { Count: > 0 })
+        {
+            return caller.GroupSids.Any(g => string.Equals(g.Value.Trim(), granteeNorm, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return false;
     }
 
     /// <summary>

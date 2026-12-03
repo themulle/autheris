@@ -43,6 +43,7 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
     private readonly IWebhookSecretProtector? _secretProtector;
     private readonly TimeProvider _timeProvider;
     private readonly IAuditWriter? _auditWriter;
+    private readonly bool _allowPlaintextSecret;
     private long _lastPurgeTicks;
 
     public ConsentWebhookDispatcherHostedService(
@@ -54,7 +55,8 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
         ILogger<ConsentWebhookDispatcherHostedService> logger,
         IWebhookSecretProtector? secretProtector = null,
         TimeProvider? timeProvider = null,
-        IAuditWriter? auditWriter = null)
+        IAuditWriter? auditWriter = null,
+        bool allowPlaintextSecret = false)
     {
         _auditWriter = auditWriter;
         _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
@@ -65,6 +67,7 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _secretProtector = secretProtector;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _allowPlaintextSecret = allowPlaintextSecret;
         _lastPurgeTicks = _timeProvider.GetUtcNow().UtcTicks;
     }
 
@@ -195,7 +198,36 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
             return;
         }
 
-        string? secret = ResolveSecret(system);
+        string? secret;
+        try
+        {
+            secret = ExternalWorkflowSecretResolver.ResolveSecret(system, _secretProtector, _allowPlaintextSecret);
+        }
+        catch (WebhookSecretUnavailableException)
+        {
+            if (item.Attempts >= maxAttempts)
+            {
+                await DeadLetterAsync(item, leaseOwner, WebhookDeliveryErrorCodes.SecretMissing, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var retryAt = _timeProvider.GetUtcNow() + _retryPolicy.ComputeDelay(item.Attempts, retryAfter: null);
+            await _outbox.RescheduleDeliveryAsync(
+                item.EventId,
+                item.ExternalSystemId,
+                leaseOwner,
+                retryAt,
+                ct).ConfigureAwait(false);
+            DeliveriesCounter.Add(1, new KeyValuePair<string, object?>("outcome", "retry"));
+            _logger.LogWarning(
+                "Consent webhook event {EventId} for external system {ExternalSystemId} deferred ({ErrorCode}) on attempt {Attempts}.",
+                item.EventId,
+                item.ExternalSystemId,
+                WebhookDeliveryErrorCodes.SecretMissing,
+                item.Attempts);
+            return;
+        }
+
         if (string.IsNullOrEmpty(secret))
         {
             await DeadLetterAsync(item, leaseOwner, WebhookDeliveryErrorCodes.SecretMissing, ct).ConfigureAwait(false);
@@ -269,27 +301,6 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
                 DeliveriesCounter.Add(1, new KeyValuePair<string, object?>("outcome", "retry"));
                 return;
         }
-    }
-
-    private string? ResolveSecret(ExternalWorkflowSystem system)
-    {
-        var stored = system.WebhookSecretProtected;
-        if (string.IsNullOrEmpty(stored))
-        {
-            return null;
-        }
-
-        if (stored.StartsWith("enc:v1:", StringComparison.Ordinal))
-        {
-            if (_secretProtector is null)
-            {
-                return null;
-            }
-
-            return _secretProtector.Unprotect(system.TenantId, system.Id.ToString("D"), stored);
-        }
-
-        return _secretProtector is null ? stored : null;
     }
 
     private async Task DeadLetterAsync(

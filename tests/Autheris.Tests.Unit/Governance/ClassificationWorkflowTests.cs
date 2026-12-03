@@ -4,10 +4,12 @@ using Autheris.Tests.Common;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Diagnostics;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Governance.Services;
+using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -101,7 +103,8 @@ public sealed class ClassificationWorkflowTests
         var stateMachine = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(options),
             NullLogger<ClassificationWorkflowStateMachine>.Instance,
-            store);
+            store,
+            capabilities: new GovernanceCapabilities());
 
         var table = new TableIdentifier("sales_db", "crm", "customer_contacts");
         var proposal = new TableClassificationProposal(
@@ -130,7 +133,8 @@ public sealed class ClassificationWorkflowTests
                 new("email", "ACCEPT_PROPOSAL", "L3_CONFIDENTIAL", 3, "MASK_EMAIL")
             },
             OverallComment: "Confirmed customer email column.",
-            TenantId: TenantA);
+            TenantId: TenantA,
+            Caller: GovAdminPrincipal("crm_owner_sid"));
 
         var result = await stateMachine.TransitionAsync(proposal, ownerRequest);
 
@@ -151,7 +155,8 @@ public sealed class ClassificationWorkflowTests
         var stateMachine = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(options),
             NullLogger<ClassificationWorkflowStateMachine>.Instance,
-            store);
+            store,
+            capabilities: new GovernanceCapabilities());
 
         var table = new TableIdentifier("warehouse", "raw", "temp_import");
         var proposal = new TableClassificationProposal(
@@ -176,7 +181,8 @@ public sealed class ClassificationWorkflowTests
             Action: "REJECT",
             ColumnDecisions: new List<ColumnClassificationDecision>(),
             OverallComment: "Schema is obsolete, dropping table.",
-            TenantId: TenantA);
+            TenantId: TenantA,
+            Caller: GovAdminPrincipal("data_steward"));
 
         var result = await stateMachine.TransitionAsync(proposal, rejectRequest);
 
@@ -187,5 +193,13 @@ public sealed class ClassificationWorkflowTests
         updated.ShouldNotBeNull();
         updated.Status.ShouldBe("REJECTED");
     }
+
+    private static ClaimsPrincipal GovAdminPrincipal(string sid) =>
+        new(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.PrimarySid, sid),
+            new Claim("tenant_id", TenantA.Value),
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")
+        ], "Bearer"));
 
 }

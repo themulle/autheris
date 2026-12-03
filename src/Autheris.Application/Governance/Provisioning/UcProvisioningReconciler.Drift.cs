@@ -31,6 +31,9 @@ public sealed class UcProvisioningState
 
     /// <summary>Failed removals of foreign privileges (per data source, table, principal and privilege): attempts and next attempt.</summary>
     public ConcurrentDictionary<string, (int Attempts, DateTimeOffset NextAttemptAt)> RevertFailures { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Indexed lookup of revert failure slots keyed by <c>(dataSource, fullName)</c> so pruning avoids scanning the full dictionary.</summary>
+    internal ConcurrentDictionary<(string DataSource, string FullName), HashSet<string>> RevertFailureIndex { get; } = new();
 }
 
 /// <summary>
@@ -62,6 +65,9 @@ internal sealed class UcRevertGuard(string dataSource, IReadOnlySet<string> bloc
 
 public sealed partial class UcProvisioningReconciler
 {
+    /// <summary>Maximum number of concurrent <c>GetPermissionsAsync</c> calls during a drift check.</summary>
+    private const int MaxDriftReadConcurrency = 8;
+
     /// <summary>How often the managed securables of one data source are read back for drift.</summary>
     public static readonly TimeSpan DriftCheckInterval = TimeSpan.FromMinutes(10);
 
@@ -70,6 +76,25 @@ public sealed partial class UcProvisioningReconciler
 
     /// <summary>Per-process key of the opaque ids that stand for foreign principals in the audit; never stored or logged.</summary>
     private static readonly byte[] ForeignIdKey = RandomNumberGenerator.GetBytes(32);
+
+    private static Dictionary<UcPrivilegeKey, (UcKeyStatus Status, string? ErrorCode)> BuildDryRunPlannedKeys(
+        UcDesiredState desired, IReadOnlyList<UcLedgerEntry> ledger)
+    {
+        var applied = ledger
+            .Where(row => row.State == UcLedgerState.Applied)
+            .Select(row => row.Key)
+            .ToHashSet();
+        var result = new Dictionary<UcPrivilegeKey, (UcKeyStatus, string?)>();
+        foreach (var k in desired.Privileges.Keys)
+        {
+            if (!applied.Contains(k))
+            {
+                result[k] = (UcKeyStatus.Planned, null);
+            }
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// Reads every table and schema with an applied privilege back from Unity Catalog. A missing Autheris privilege that is still
@@ -92,39 +117,105 @@ public sealed partial class UcProvisioningReconciler
         await CompleteOpenRevertIntentsAsync(dataSource, ct).ConfigureAwait(false);
         var revert = new UcRevertCheck(db.Provisioning?.DriftMode == DatabricksDriftMode.Revert);
         var ledger = await store.ListLedgerAsync(dataSource, ct).ConfigureAwait(false);
-        var accounted = await AccountedPrincipalsAsync(desired, ct).ConfigureAwait(false);
-        foreach (var securable in ledger.Where(row => row.State == UcLedgerState.Applied).GroupBy(row => (row.SecurableType, row.FullName)))
+
+        var rowsBySecurable = new Dictionary<(UcSecurableType SecurableType, string FullName), List<UcLedgerEntry>>();
+        var appliedBySecurable = new Dictionary<(UcSecurableType SecurableType, string FullName), List<UcLedgerEntry>>();
+        foreach (var row in ledger)
         {
-            var rows = ledger.Where(row => row.SecurableType == securable.Key.SecurableType && row.FullName == securable.Key.FullName).ToList();
-            var unsettled = rows.Any(row => desired.ProtectedExternalIds.Contains(row.PrincipalExternalId) ||
-                                            (desired.Privileges.TryGetValue(row.Key, out var w) && !string.Equals(w.Principal, row.Principal, StringComparison.Ordinal)));
-            IReadOnlyList<UcPrivilegeAssignment> actual;
-            try
+            var securableKey = (row.SecurableType, row.FullName);
+            if (!rowsBySecurable.TryGetValue(securableKey, out var allRows))
             {
-                actual = await client.GetPermissionsAsync(dataSource, securable.Key.SecurableType, securable.Key.FullName, ct).ConfigureAwait(false);
+                allRows = [];
+                rowsBySecurable[securableKey] = allRows;
             }
-            catch (UcProvisioningException ex)
+
+            allRows.Add(row);
+
+            if (row.State == UcLedgerState.Applied)
+            {
+                if (!appliedBySecurable.TryGetValue(securableKey, out var appliedRows))
+                {
+                    appliedRows = [];
+                    appliedBySecurable[securableKey] = appliedRows;
+                }
+
+                appliedRows.Add(row);
+            }
+        }
+
+        var accounted = await AccountedPrincipalsAsync(dataSource, ledger, desired, ct).ConfigureAwait(false);
+        var securables = appliedBySecurable.ToList();
+        var fetched = new (IReadOnlyList<UcPrivilegeAssignment>? Actual, UcProvisioningException? Error)[securables.Count];
+        if (securables.Count > 0)
+        {
+            using var throttle = new SemaphoreSlim(MaxDriftReadConcurrency, MaxDriftReadConcurrency);
+            var fetchTasks = new Task[securables.Count];
+            for (var i = 0; i < securables.Count; i++)
+            {
+                var idx = i;
+                var (secType, secName) = securables[idx].Key;
+                fetchTasks[idx] = FetchPermissionsAsync(throttle, dataSource, secType, secName, fetched, idx, ct);
+            }
+
+            await Task.WhenAll(fetchTasks).ConfigureAwait(false);
+        }
+
+        for (var i = 0; i < securables.Count; i++)
+        {
+            var (securableKey, appliedRows) = securables[i];
+            var (actual, error) = fetched[i];
+            fetched[i] = default;
+
+            if (error is not null || actual is null)
             {
                 UcProvisioningMetrics.Count("drift", "failed");
-                logger.LogWarning("Drift check of a securable on {DataSource} failed ({Code}).", dataSource, ex.Code);
+                logger.LogWarning("Drift check of a securable on {DataSource} failed ({Code}).", dataSource, error?.Code ?? UcErrorCodes.Unavailable);
                 continue;
             }
 
-            await RepairMissingAsync(dataSource, tenant, desired, securable.ToList(), actual, rows, repaired, now, ct).ConfigureAwait(false);
+            var rows = rowsBySecurable[securableKey];
+            var unsettled = rows.Any(row => desired.ProtectedExternalIds.Contains(row.PrincipalExternalId) ||
+                                            (desired.Privileges.TryGetValue(row.Key, out var w) && !string.Equals(w.Principal, row.Principal, StringComparison.Ordinal)));
+
+            await RepairMissingAsync(dataSource, tenant, desired, appliedRows, actual, rows, repaired, now, ct).ConfigureAwait(false);
             if (unsettled)
             {
                 continue;
             }
 
-            var foreign = ForeignPrivileges(securable.Key.SecurableType, securable.Key.FullName, actual, accounted);
-            await ReportForeignAsync(dataSource, tenant, securable.Key.SecurableType, securable.Key.FullName, foreign, ct).ConfigureAwait(false);
-            if (revert.Active && securable.Key.SecurableType == UcSecurableType.Table)
+            var foreign = ForeignPrivileges(securableKey.SecurableType, securableKey.FullName, actual, accounted);
+            await ReportForeignAsync(dataSource, tenant, securableKey.SecurableType, securableKey.FullName, foreign, ct).ConfigureAwait(false);
+            if (revert.Active && securableKey.SecurableType == UcSecurableType.Table)
             {
-                await RevertTableAsync(dataSource, db, tenant, desired, securable.Key.FullName, actual, foreign, accounted, revert, now, ct).ConfigureAwait(false);
+                await RevertTableAsync(dataSource, db, tenant, desired, securableKey.FullName, actual, foreign, accounted, revert, now, ct).ConfigureAwait(false);
             }
         }
 
         return repaired;
+    }
+
+    private async Task FetchPermissionsAsync(
+        SemaphoreSlim throttle,
+        string dataSource,
+        UcSecurableType type,
+        string fullName,
+        (IReadOnlyList<UcPrivilegeAssignment>? Actual, UcProvisioningException? Error)[] results,
+        int index,
+        CancellationToken ct)
+    {
+        await throttle.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            results[index] = (await client.GetPermissionsAsync(dataSource, type, fullName, ct).ConfigureAwait(false), null);
+        }
+        catch (UcProvisioningException ex)
+        {
+            results[index] = (null, ex);
+        }
+        finally
+        {
+            throttle.Release();
+        }
     }
 
     /// <summary>
@@ -184,7 +275,31 @@ public sealed partial class UcProvisioningReconciler
 
         public UcRevertGuard? Guard { get; set; }
 
-        public HashSet<string>? Lenient { get; set; }
+        public Dictionary<string, List<UcDesiredPrivilege>>? WantedTablesByFullName { get; set; }
+    }
+
+    private sealed class CycleAccountedBase(HashSet<string> pairs, HashSet<string> principals)
+    {
+        private HashSet<string>? _lenientPairs;
+
+        public HashSet<string> Pairs { get; } = pairs;
+        public HashSet<string> Principals { get; } = principals;
+
+        public HashSet<string> GetOrBuildLenientPairs() =>
+            _lenientPairs ??= new HashSet<string>(Pairs, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private sealed class AccountedLookup(CycleAccountedBase cycleBase, HashSet<string> sourcePairs)
+    {
+        private HashSet<string>? _sourceLenientPairs;
+
+        public bool ContainsPrincipal(string principal) => cycleBase.Principals.Contains(principal);
+
+        public bool ContainsPair(string pair) => cycleBase.Pairs.Contains(pair) || sourcePairs.Contains(pair);
+
+        public bool ContainsLenientPair(string pair) =>
+            cycleBase.GetOrBuildLenientPairs().Contains(pair)
+            || (_sourceLenientPairs ??= new HashSet<string>(sourcePairs, StringComparer.OrdinalIgnoreCase)).Contains(pair);
     }
 
     /// <summary>
@@ -202,20 +317,18 @@ public sealed partial class UcProvisioningReconciler
         string fullName,
         IReadOnlyList<UcPrivilegeAssignment> actual,
         IReadOnlyList<(string Principal, string Privilege)> foreign,
-        (HashSet<string> Pairs, HashSet<string> Principals) accounted,
+        AccountedLookup accounted,
         UcRevertCheck revert,
         DateTimeOffset now,
         CancellationToken ct)
     {
         PruneRevertFailures(dataSource, fullName, foreign);
-        revert.Lenient ??= new HashSet<string>(accounted.Pairs, StringComparer.OrdinalIgnoreCase);
-        var wanted = desired.Privileges.Values
-            .Where(w => w.Key.SecurableType == UcSecurableType.Table && string.Equals(w.Key.FullName, fullName, StringComparison.Ordinal))
-            .ToList();
+        revert.WantedTablesByFullName ??= BuildWantedTablesByFullName(desired);
+        var wanted = revert.WantedTablesByFullName.TryGetValue(fullName, out var list) ? list : [];
         var holders = wanted.Select(w => w.Principal).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var removable = foreign
             .Where(f => !holders.Contains(f.Principal) &&
-                        !revert.Lenient.Contains(Pair(UcSecurableType.Table, fullName, f.Principal, f.Privilege)) &&
+                        !accounted.ContainsLenientPair(Pair(UcSecurableType.Table, fullName, f.Principal, f.Privilege)) &&
                         !InBackoff(dataSource, fullName, f, now))
             .ToList();
         if (removable.Count == 0)
@@ -265,21 +378,43 @@ public sealed partial class UcProvisioningReconciler
         }
     }
 
+    private static Dictionary<string, List<UcDesiredPrivilege>> BuildWantedTablesByFullName(UcDesiredState desired)
+    {
+        var byTable = new Dictionary<string, List<UcDesiredPrivilege>>(StringComparer.Ordinal);
+        foreach (var w in desired.Privileges.Values)
+        {
+            if (w.Key.SecurableType != UcSecurableType.Table)
+            {
+                continue;
+            }
+
+            if (!byTable.TryGetValue(w.Key.FullName, out var list))
+            {
+                list = [];
+                byTable[w.Key.FullName] = list;
+            }
+
+            list.Add(w);
+        }
+
+        return byTable;
+    }
+
     /// <summary>The direct privileges on a securable that nothing accounts for (principal, privilege), in a stable order.</summary>
     private static List<(string Principal, string Privilege)> ForeignPrivileges(
-        UcSecurableType type, string fullName, IReadOnlyList<UcPrivilegeAssignment> actual, (HashSet<string> Pairs, HashSet<string> Principals) accounted)
+        UcSecurableType type, string fullName, IReadOnlyList<UcPrivilegeAssignment> actual, AccountedLookup accounted)
     {
         var foreign = new List<(string Principal, string Privilege)>();
         foreach (var assignment in actual)
         {
-            if (accounted.Principals.Contains(assignment.Principal))
+            if (accounted.ContainsPrincipal(assignment.Principal))
             {
                 continue;
             }
 
             foreach (var privilege in assignment.Privileges.Distinct(StringComparer.Ordinal))
             {
-                if (!accounted.Pairs.Contains(Pair(type, fullName, assignment.Principal, privilege)))
+                if (!accounted.ContainsPair(Pair(type, fullName, assignment.Principal, privilege)))
                 {
                     foreign.Add((assignment.Principal, privilege));
                 }
@@ -405,13 +540,13 @@ public sealed partial class UcProvisioningReconciler
             if (gone || (error is null && after is not null && !Holds(after, principal, privilege)))
             {
                 reverted.Add(principal + "|" + privilege);
-                _state.RevertFailures.TryRemove(slot, out _);
+                RemoveRevertFailure(dataSource, fullName, slot);
                 audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioningDrift, gone ? "SECURABLE_GONE" : "REVERTED", dataSource, key, []));
                 continue;
             }
 
             var attempts = (_state.RevertFailures.TryGetValue(slot, out var failure) ? failure.Attempts : 0) + 1;
-            _state.RevertFailures[slot] = (attempts, now + UcProvisioningPlanner.Backoff(attempts, RevertBackoffCap));
+            RecordRevertFailure(dataSource, fullName, slot, attempts, now + UcProvisioningPlanner.Backoff(attempts, RevertBackoffCap));
             audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioningFailed, "REVERT_FAILED", dataSource, key, [], error ?? UcErrorCodes.Rejected, attempts));
             if (attempts == OverdueRevokeAttempts)
             {
@@ -439,16 +574,65 @@ public sealed partial class UcProvisioningReconciler
         _state.RevertFailures.TryGetValue(RevertFailureSlot(dataSource, fullName, finding.Principal, finding.Privilege), out var failure) &&
         failure.NextAttemptAt > now;
 
-    /// <summary>Forgets the backoff of findings on the table that are no longer there.</summary>
+    private void RecordRevertFailure(string dataSource, string fullName, string slot, int attempts, DateTimeOffset nextAttemptAt)
+    {
+        _state.RevertFailures[slot] = (attempts, nextAttemptAt);
+        var index = _state.RevertFailureIndex.GetOrAdd((dataSource, fullName), _ => new HashSet<string>(StringComparer.Ordinal));
+        lock (index)
+        {
+            index.Add(slot);
+        }
+    }
+
+    private void RemoveRevertFailure(string dataSource, string fullName, string slot)
+    {
+        _state.RevertFailures.TryRemove(slot, out _);
+        if (_state.RevertFailureIndex.TryGetValue((dataSource, fullName), out var index))
+        {
+            lock (index)
+            {
+                index.Remove(slot);
+                if (index.Count == 0)
+                {
+                    _state.RevertFailureIndex.TryRemove((dataSource, fullName), out _);
+                }
+            }
+        }
+    }
+
+    /// <summary>Forgets the backoff of findings on the table that are no longer there using the per-table failure index.</summary>
     private void PruneRevertFailures(string dataSource, string fullName, IReadOnlyList<(string Principal, string Privilege)> foreign)
     {
-        var prefix = RevertFailureSlot(dataSource, fullName, string.Empty, string.Empty)[..^1];
-        var current = foreign.Select(f => RevertFailureSlot(dataSource, fullName, f.Principal, f.Privilege)).ToHashSet(StringComparer.Ordinal);
-        foreach (var slot in _state.RevertFailures.Keys)
+        if (!_state.RevertFailureIndex.TryGetValue((dataSource, fullName), out var index))
         {
-            if (slot.StartsWith(prefix, StringComparison.Ordinal) && !current.Contains(slot))
+            return;
+        }
+
+        var current = foreign.Select(f => RevertFailureSlot(dataSource, fullName, f.Principal, f.Privilege)).ToHashSet(StringComparer.Ordinal);
+        lock (index)
+        {
+            List<string>? stale = null;
+            foreach (var slot in index)
             {
-                _state.RevertFailures.TryRemove(slot, out _);
+                if (!current.Contains(slot))
+                {
+                    stale ??= [];
+                    stale.Add(slot);
+                }
+            }
+
+            if (stale is not null)
+            {
+                foreach (var slot in stale)
+                {
+                    index.Remove(slot);
+                    _state.RevertFailures.TryRemove(slot, out _);
+                }
+            }
+
+            if (index.Count == 0)
+            {
+                _state.RevertFailureIndex.TryRemove((dataSource, fullName), out _);
             }
         }
     }
@@ -471,43 +655,64 @@ public sealed partial class UcProvisioningReconciler
 
     /// <summary>
     /// Principal/privilege pairs that are not foreign on a securable: Autheris rows of every data source, the wanted privileges of this
-    /// cycle, and every provisioning or query principal of a Databricks data source (by name, any privilege).
+    /// cycle, and every provisioning or query principal of a Databricks data source (by name, any privilege). Ledger rows across all
+    /// configured data sources are loaded once per reconcile cycle.
     /// </summary>
-    private async Task<(HashSet<string> Pairs, HashSet<string> Principals)> AccountedPrincipalsAsync(UcDesiredState desired, CancellationToken ct)
+    private async Task<AccountedLookup> AccountedPrincipalsAsync(
+        string currentDataSource,
+        IReadOnlyList<UcLedgerEntry> currentLedger,
+        UcDesiredState desired,
+        CancellationToken ct)
     {
-        var pairs = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var source in await store.ListLedgerDataSourcesAsync(ct).ConfigureAwait(false))
+        var cycleBase = _cycleAccountedBase;
+        if (cycleBase is null)
         {
-            foreach (var row in await store.ListLedgerAsync(source, ct).ConfigureAwait(false))
+            var basePairs = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var source in await store.ListLedgerDataSourcesAsync(ct).ConfigureAwait(false))
             {
-                pairs.Add(Pair(row.SecurableType, row.FullName, row.Principal, row.Privilege));
+                var sourceRows = string.Equals(source, currentDataSource, StringComparison.OrdinalIgnoreCase)
+                    ? currentLedger
+                    : await store.ListLedgerAsync(source, ct).ConfigureAwait(false);
+                foreach (var row in sourceRows)
+                {
+                    basePairs.Add(Pair(row.SecurableType, row.FullName, row.Principal, row.Privilege));
+                }
             }
+
+            var principals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var connection in options.CurrentValue.DataSources.Connections.Values)
+            {
+                if (connection?.Databricks is not { } db)
+                {
+                    continue;
+                }
+
+                foreach (var id in new[] { db.Auth.ClientId, db.Auth.Obo?.ClientId, db.Provisioning?.Auth?.ClientId }
+                             .Concat(db.Auth.Tenants.Values.Select(t => t?.ClientId)))
+                {
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        principals.Add(id.Trim());
+                    }
+                }
+            }
+
+            cycleBase = new CycleAccountedBase(basePairs, principals);
+            _cycleAccountedBase = cycleBase;
+        }
+
+        var sourcePairs = new HashSet<string>(desired.Privileges.Count + currentLedger.Count, StringComparer.Ordinal);
+        foreach (var row in currentLedger)
+        {
+            sourcePairs.Add(Pair(row.SecurableType, row.FullName, row.Principal, row.Privilege));
         }
 
         foreach (var wanted in desired.Privileges.Values)
         {
-            pairs.Add(Pair(wanted.Key.SecurableType, wanted.Key.FullName, wanted.Principal, wanted.Key.Privilege));
+            sourcePairs.Add(Pair(wanted.Key.SecurableType, wanted.Key.FullName, wanted.Principal, wanted.Key.Privilege));
         }
 
-        var principals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var connection in options.CurrentValue.DataSources.Connections.Values)
-        {
-            if (connection?.Databricks is not { } db)
-            {
-                continue;
-            }
-
-            foreach (var id in new[] { db.Auth.ClientId, db.Auth.Obo?.ClientId, db.Provisioning?.Auth?.ClientId }
-                         .Concat(db.Auth.Tenants.Values.Select(t => t?.ClientId)))
-            {
-                if (!string.IsNullOrWhiteSpace(id))
-                {
-                    principals.Add(id.Trim());
-                }
-            }
-        }
-
-        return (pairs, principals);
+        return new AccountedLookup(cycleBase, sourcePairs);
     }
 
     private static string Pair(UcSecurableType type, string fullName, string principal, string privilege) =>

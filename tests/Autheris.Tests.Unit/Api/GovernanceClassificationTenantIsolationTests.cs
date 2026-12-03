@@ -390,8 +390,6 @@ public sealed class GovernanceClassificationTenantIsolationTests
         var store = new InMemoryClassificationProposalStore();
         var options = new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Classification = new ClassificationOptions() });
         var engine = new ClassificationEngine(options, NullLogger<ClassificationEngine>.Instance, proposalStore: store);
-        var stateMachine = new ClassificationWorkflowStateMachine(options, NullLogger<ClassificationWorkflowStateMachine>.Instance, store);
-
         var domainId = Guid.NewGuid();
         var tableId = Guid.NewGuid();
         var domains = new StubDomainRepo(domainId, OwnerGroupASid);
@@ -403,6 +401,13 @@ public sealed class GovernanceClassificationTenantIsolationTests
             Columns = [new TableColumn { ColumnName = "email", DataType = "varchar(255)" }]
         });
         var capabilities = new GovernanceCapabilities(domainRepository: domains);
+        var stateMachine = new ClassificationWorkflowStateMachine(
+            options,
+            NullLogger<ClassificationWorkflowStateMachine>.Instance,
+            store,
+            capabilities: capabilities,
+            domainRepository: domains,
+            tableMetadataRepository: tables);
 
         var services = new ServiceCollection();
         services.AddRouting();

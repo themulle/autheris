@@ -4,11 +4,13 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Security;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Services;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Mcp.Services;
+using Autheris.Application.Security;
 using Autheris.Application.Security.Totp.Interfaces;
 using Autheris.Application.Security.Totp.Services;
 using Autheris.Application.State;
@@ -199,7 +201,14 @@ public sealed class TotpReplayTests
             NullLogger<ClassificationWorkflowStateMachine>.Instance,
             proposalStore,
             totpService: totp,
-            totpSecretStore: secretStore);
+            totpSecretStore: secretStore,
+            capabilities: new GovernanceCapabilities());
+        var approverPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.PrimarySid, approverSid),
+            new Claim("tenant_id", tenantA.Value),
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")
+        ], "Bearer"));
         var classResult = await workflow.TransitionAsync(
             proposal,
             new TableClassificationApprovalRequest(
@@ -210,7 +219,8 @@ public sealed class TotpReplayTests
                 "APPROVE",
                 [],
                 StepUpAuthToken: "123456",
-                TenantId: tenantA));
+                TenantId: tenantA,
+                Caller: approverPrincipal));
         classResult.Success.ShouldBeFalse();
         classResult.ErrorCode.ShouldBe("INVALID_STEP_UP_AUTH_TOKEN");
 

@@ -3,6 +3,8 @@ namespace Autheris.Tests.Unit.Security;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,27 +12,34 @@ using Autheris.Application.Audit;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests;
+using Autheris.Application.ConsentRequests.Events;
+using Autheris.Application.ConsentRequests.Routing;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Governance.ConsentRequests;
 using Autheris.Application.Governance.Domains;
 using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Interfaces;
+using Autheris.Application.Governance.Policy;
 using Autheris.Application.Governance.Protection;
 using Autheris.Application.Governance.Requests;
 using Autheris.Application.Governance.Services;
 using Autheris.Application.Security;
 using Autheris.Application.Security.Totp.Interfaces;
 using Autheris.Application.Security.Totp.Services;
+using Autheris.Application.Webhooks;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
+using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -562,6 +571,366 @@ public sealed class Issue1436ConsentAndClassificationSecurityTests
     }
 
     // ------------------------------------------------------------------
+    // Finding #6: Fail-closed capability enforcement on APPROVE and REJECT
+    // ------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("APPROVE")]
+    [InlineData("REJECT")]
+    public async Task ClassificationTransition_FailsClosed_WhenCapabilitiesCallerTenantMissingOrDenied(string action)
+    {
+        var store = new InMemoryClassificationProposalStore();
+        var cap = new GovernanceCapabilities();
+        var options = new FakeOptionsMonitor<GatewayOptions>(new GatewayOptions { Classification = new ClassificationOptions() });
+
+        var proposal = new TableClassificationProposal(
+            Guid.NewGuid(),
+            OrdersId,
+            "user:owner",
+            "PENDING_OWNER_REVIEW",
+            [new ColumnClassificationProposal("id", "int", "L1_PUBLIC", 1, null, "NONE", 0.99, false, ProposedProtectionClass: ProtectionClass.Public)],
+            Now,
+            ProposedBySid: "user:proposer",
+            TenantId: TenantA);
+        await store.SaveProposalAsync(proposal);
+
+        // 1. Missing _capabilities fails closed for both APPROVE and REJECT.
+        var smNoCaps = new ClassificationWorkflowStateMachine(options, NullLogger<ClassificationWorkflowStateMachine>.Instance, store);
+        var noCapsRes = await smNoCaps.TransitionAsync(proposal, new TableClassificationApprovalRequest(
+            proposal.ProposalId, OrdersId, new Sid("user:gov"), "DATA_GOVERNANCE_REVIEWER", action, [],
+            TenantId: TenantA, Caller: AdminPrincipal("user:gov", TenantA, "GovernanceAdmin")));
+        noCapsRes.Success.ShouldBeFalse();
+        noCapsRes.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
+        (await store.GetProposalByIdAsync(proposal.ProposalId, TenantA))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
+
+        // 2. Missing request.Caller fails closed for both APPROVE and REJECT.
+        var smWithCaps = new ClassificationWorkflowStateMachine(options, NullLogger<ClassificationWorkflowStateMachine>.Instance, store, capabilities: cap);
+        var noCallerRes = await smWithCaps.TransitionAsync(proposal, new TableClassificationApprovalRequest(
+            proposal.ProposalId, OrdersId, new Sid("user:gov"), "DATA_GOVERNANCE_REVIEWER", action, [],
+            TenantId: TenantA, Caller: null));
+        noCallerRes.Success.ShouldBeFalse();
+        noCallerRes.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
+
+        // 3. Missing TenantId fails closed even without a proposal store.
+        var smNoStore = new ClassificationWorkflowStateMachine(options, NullLogger<ClassificationWorkflowStateMachine>.Instance, capabilities: cap);
+        var tenantlessProposal = proposal with { TenantId = null };
+        var noTenantRes = await smNoStore.TransitionAsync(tenantlessProposal, new TableClassificationApprovalRequest(
+            tenantlessProposal.ProposalId, OrdersId, new Sid("user:gov"), "DATA_GOVERNANCE_REVIEWER", action, [],
+            TenantId: null, Caller: AdminPrincipal("user:gov", TenantA, "GovernanceAdmin")));
+        noTenantRes.Success.ShouldBeFalse();
+        noTenantRes.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
+
+        // 4. Unauthorized caller (Consumer / TenantAdmin) fails closed for both APPROVE and REJECT.
+        var unauthorizedRes = await smWithCaps.TransitionAsync(proposal, new TableClassificationApprovalRequest(
+            proposal.ProposalId, OrdersId, new Sid("user:it"), "DATA_GOVERNANCE_REVIEWER", action, [],
+            TenantId: TenantA, Caller: AdminPrincipal("user:it", TenantA, "TenantAdmin")));
+        unauthorizedRes.Success.ShouldBeFalse();
+        unauthorizedRes.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
+        (await store.GetProposalByIdAsync(proposal.ProposalId, TenantA))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
+
+        // 5. Authorized GovernanceAdmin succeeds for REJECT as well as APPROVE.
+        var authorizedRes = await smWithCaps.TransitionAsync(proposal, new TableClassificationApprovalRequest(
+            proposal.ProposalId, OrdersId, new Sid("user:gov"), "DATA_GOVERNANCE_REVIEWER", action, [],
+            TenantId: TenantA, Caller: AdminPrincipal("user:gov", TenantA, "GovernanceAdmin")));
+        authorizedRes.Success.ShouldBeTrue(authorizedRes.Message);
+        authorizedRes.NewStatus.ShouldBe(action == "REJECT" ? "REJECTED" : "CLASSIFIED");
+    }
+
+    // ------------------------------------------------------------------
+    // Finding #8: ALREADY_COVERED does not disclose other principals' unmask grants
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task SubmitUnmaskRequest_ForOtherUserOrNonMemberGroup_DoesNotDiscloseAlreadyCovered()
+    {
+        var pendingStore = new List<ConsentRequest>();
+        var approvals = Substitute.For<IConsentApprovalRepository>();
+        approvals.CountPendingRequestsForRequesterAsync(TenantA, Arg.Any<Sid>(), Arg.Any<CancellationToken>())
+            .Returns(ci => pendingStore.Count(r => r.RequesterSid == ci.ArgAt<Sid>(1)));
+        approvals.GetRequestsByRequesterSidAsync(Arg.Any<Sid>(), TenantA, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ci => pendingStore.Where(r => r.RequesterSid == ci.ArgAt<Sid>(0) && string.Equals(r.Status, ci.ArgAt<string>(2), StringComparison.OrdinalIgnoreCase)).ToList());
+        approvals.CreateConsentRequestAsync(Arg.Any<ConsentRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                var req = ci.Arg<ConsentRequest>();
+                pendingStore.Add(req);
+                return req;
+            });
+
+        var aliceGrantId = Guid.NewGuid();
+        var colleagueGrantId = Guid.NewGuid();
+        var ownGroupGrantId = Guid.NewGuid();
+        var otherGroupGrantId = Guid.NewGuid();
+        var grants = new List<Consent>
+        {
+            new()
+            {
+                Id = aliceGrantId, TenantId = TenantA, TableIdentifier = OrdersId, GranteeType = GranteeType.User, GranteeSid = new Sid("user:alice"),
+                Effect = ConsentEffect.Allow, GrantKind = PermissionGrantKind.Unmask, TargetColumns = ["email"], ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30)
+            },
+            new()
+            {
+                Id = colleagueGrantId, TenantId = TenantA, TableIdentifier = OrdersId, GranteeType = GranteeType.User, GranteeSid = new Sid("user:colleague"),
+                Effect = ConsentEffect.Allow, GrantKind = PermissionGrantKind.Unmask, TargetColumns = ["email"], ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30)
+            },
+            new()
+            {
+                Id = ownGroupGrantId, TenantId = TenantA, TableIdentifier = OrdersId, GranteeType = GranteeType.Group, GranteeSid = new Sid("group:analysts"),
+                Effect = ConsentEffect.Allow, GrantKind = PermissionGrantKind.Unmask, TargetColumns = ["email"], ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30)
+            },
+            new()
+            {
+                Id = otherGroupGrantId, TenantId = TenantA, TableIdentifier = OrdersId, GranteeType = GranteeType.Group, GranteeSid = new Sid("group:finance"),
+                Effect = ConsentEffect.Allow, GrantKind = PermissionGrantKind.Unmask, TargetColumns = ["email"], ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30)
+            }
+        };
+
+        var queriedSubjects = new List<string>();
+        var consents = Substitute.For<IConsentRepository>();
+        consents.GetActiveUnmaskGrantsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), OrdersId, Arg.Any<DateTimeOffset>(), TenantA, Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                var subjects = ci.Arg<IEnumerable<Sid>>().Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                queriedSubjects.AddRange(subjects);
+                return grants.Where(g => g.GranteeSid is { } sid && subjects.Contains(sid.Value)).ToList();
+            });
+
+        var engine = new PermissionRequestEngine(
+            approvals,
+            new InMemoryAuditWriter(),
+            new ApproverResolver(),
+            new ApproverEligibility(new GovernanceCapabilities()),
+            new SeparationOfDutiesService(),
+            new GrantPolicy(),
+            GrantValidityPolicy.CreateDefault(),
+            [],
+            metadataRepository: new InMemoryTableMetadataRepository(OrdersTable(TenantA)),
+            timeProvider: new FakeTimeProvider(Now),
+            consentRepository: consents,
+            gatewayOptions: Options.Create(new GatewayOptions()));
+
+        var alicePrincipal = AdminPrincipal("user:alice", TenantA, "Consumer");
+        var aliceCtx = new SecurityPrincipalContext
+        {
+            UserSid = new Sid("user:alice"),
+            TenantId = TenantA,
+            GroupSids = new HashSet<Sid> { new("group:analysts") },
+            GroupResolutionStatus = GroupResolutionStatus.Complete,
+            TenantRoles = new HashSet<string>(["Consumer"]),
+            ClusterRoles = new HashSet<string>(),
+            AuthenticationScheme = "Bearer",
+            IsAuthenticated = true,
+            Principal = alicePrincipal
+        };
+
+        var target = PermissionTarget.ForTable(OrdersId, ["email"]);
+
+        // 1. Probing a colleague's active unmask grant must NOT return ALREADY_COVERED or look up colleague grants.
+        var forColleague = await engine.SubmitAsync(new PermissionRequestSubmission(
+            alicePrincipal, TenantA, ConsentRequestKind.Unmask, target, GranteeType.User, "user:colleague",
+            "Need colleague unmask check", DurationDays: 7, CallerContext: aliceCtx));
+        forColleague.Request.Status.ShouldBe("PENDING");
+        queriedSubjects.ShouldNotContain("user:colleague");
+
+        // Second identical request hits normal DUPLICATE_PENDING_REQUEST instead of ALREADY_COVERED.
+        var dupColleague = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(new PermissionRequestSubmission(
+            alicePrincipal, TenantA, ConsentRequestKind.Unmask, target, GranteeType.User, "user:colleague",
+            "Need colleague unmask check", DurationDays: 7, CallerContext: aliceCtx)));
+        dupColleague.Code.ShouldBe("DUPLICATE_PENDING_REQUEST");
+
+        // 2. Probing an unrelated group's active unmask grant must NOT return ALREADY_COVERED or look up that group.
+        var forOtherGroup = await engine.SubmitAsync(new PermissionRequestSubmission(
+            alicePrincipal, TenantA, ConsentRequestKind.Unmask, target, GranteeType.Group, "group:finance",
+            "Need finance group unmask check", DurationDays: 7, CallerContext: aliceCtx));
+        forOtherGroup.Request.Status.ShouldBe("PENDING");
+        queriedSubjects.ShouldNotContain("group:finance");
+
+        // 3. Requesting for self or caller's own group DOES detect ALREADY_COVERED.
+        var selfCovered = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(new PermissionRequestSubmission(
+            alicePrincipal, TenantA, ConsentRequestKind.Unmask, target, GranteeType.User, "user:alice",
+            "Need own unmask access", DurationDays: 7, CallerContext: aliceCtx)));
+        selfCovered.Code.ShouldBe("ALREADY_COVERED");
+        selfCovered.CoveringGrantId.ShouldBe(aliceGrantId);
+
+        var groupCovered = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(new PermissionRequestSubmission(
+            alicePrincipal, TenantA, ConsentRequestKind.Unmask, target, GranteeType.Group, "group:analysts",
+            "Need own group unmask access", DurationDays: 7, CallerContext: aliceCtx)));
+        groupCovered.Code.ShouldBe("ALREADY_COVERED");
+        groupCovered.CoveringGrantId.ShouldBe(ownGroupGrantId);
+    }
+
+    // ------------------------------------------------------------------
+    // Finding #9: Deprovisioning audit REVOKED runs only after revocation succeeds
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task GrantRevocationService_WhenRevocationFailsOrReturnsFalse_EmitsNoRevokedAuditEntry()
+    {
+        var subject = new Sid("S-1-5-21-DEPROV-9");
+        var grantReturnFalse = new Consent
+        {
+            Id = Guid.NewGuid(), TenantId = TenantA, TableIdentifier = OrdersId, GranteeSid = subject,
+            Effect = ConsentEffect.Allow, GrantKind = PermissionGrantKind.Data, ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(10)
+        };
+        var grantThrow = new Consent
+        {
+            Id = Guid.NewGuid(), TenantId = TenantA, TableIdentifier = OrdersId, GranteeSid = subject,
+            Effect = ConsentEffect.Allow, GrantKind = PermissionGrantKind.Unmask, ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(10)
+        };
+        var grantSucceed = new Consent
+        {
+            Id = Guid.NewGuid(), TenantId = TenantA, TableIdentifier = OrdersId, GranteeSid = subject,
+            Effect = ConsentEffect.Allow, GrantKind = PermissionGrantKind.Data, ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(10)
+        };
+        var catGrantFalse = new CatalogVisibilityGrant
+        {
+            Id = Guid.NewGuid(), TenantId = TenantA, ContainerKind = ContainerKind.Domain, ContainerId = Guid.NewGuid(), GranteeSid = subject
+        };
+        var reqWithdrawFalse = new ConsentRequest
+        {
+            Id = Guid.NewGuid(), TenantId = TenantA, TableIdentifier = OrdersId, RequesterSid = subject, Status = "PENDING"
+        };
+
+        var consents = Substitute.For<IConsentRepository>();
+        consents.GetActiveGrantsForSubjectsAsync(TenantA, Arg.Any<IReadOnlyCollection<Sid>>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([grantReturnFalse, grantThrow, grantSucceed]);
+        consents.RevokeSystemConsentByIdAsync(TenantA, grantReturnFalse.Id, Arg.Any<Sid>(), Arg.Any<string>(), SystemRevocationKind.Revoked, null, Arg.Any<CancellationToken>())
+            .Returns(false);
+        consents.RevokeSystemConsentByIdAsync(TenantA, grantThrow.Id, Arg.Any<Sid>(), Arg.Any<string>(), SystemRevocationKind.Revoked, null, Arg.Any<CancellationToken>())
+            .Returns<Task<bool>>(_ => throw new InvalidOperationException("db transient error"));
+        consents.RevokeSystemConsentByIdAsync(TenantA, grantSucceed.Id, Arg.Any<Sid>(), Arg.Any<string>(), SystemRevocationKind.Revoked, null, Arg.Any<CancellationToken>())
+            .Returns(true);
+
+        var catalog = Substitute.For<ICatalogVisibilityGrantRepository>();
+        catalog.ListForDeprovisioningAsync(TenantA, Arg.Any<IReadOnlyCollection<Sid>>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns([catGrantFalse]);
+        catalog.RevokeAsync(TenantA, catGrantFalse.Id, Arg.Any<Sid>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), null, Arg.Any<CancellationToken>())
+            .Returns(false);
+
+        var approvals = Substitute.For<IConsentApprovalRepository>();
+        approvals.GetPendingRequestsForSubjectAsync(subject, TenantA, Arg.Any<CancellationToken>())
+            .Returns([reqWithdrawFalse]);
+        approvals.WithdrawConsentRequestAsync(reqWithdrawFalse.Id, subject, Arg.Any<CancellationToken>())
+            .Returns(false);
+
+        var audit = new InMemoryAuditWriter();
+        var svc = new GrantRevocationService(consents, approvals, audit, catalog, timeProvider: new FakeTimeProvider(Now));
+
+        var result = await svc.RevokeAllForSubjectAsync(TenantA, subject, "SCIM_DEPROVISION");
+
+        result.Complete.ShouldBeFalse();
+        result.GrantsRevoked.ShouldBe(1);
+        result.CatalogGrantsRevoked.ShouldBe(0);
+        result.RequestsWithdrawn.ShouldBe(0);
+        result.Failed.ShouldBe(4);
+
+        var entries = audit.Entries.ToList();
+        var revokedEntries = entries.Where(e => e.Decision == "REVOKED").ToList();
+        revokedEntries.Count.ShouldBe(1);
+        revokedEntries[0].EventType.ShouldBe(AuditEventTypes.GrantRevokedDeprovisioned);
+        revokedEntries[0].DetailsJson.ShouldContain(grantSucceed.Id.ToString("D"));
+
+        // Attempt entry for grantSucceed must precede its REVOKED entry; failing items must have no REVOKED entry at all.
+        var attemptIdx = entries.FindIndex(e => e.EventType == AuditEventTypes.GrantRevocationAttempted && e.DetailsJson.Contains(grantSucceed.Id.ToString("D")));
+        var revokedIdx = entries.FindIndex(e => e.Decision == "REVOKED" && e.DetailsJson.Contains(grantSucceed.Id.ToString("D")));
+        attemptIdx.ShouldBeGreaterThanOrEqualTo(0);
+        revokedIdx.ShouldBeGreaterThan(attemptIdx);
+        entries.Where(e => e.Decision == "REVOKED" && (e.DetailsJson.Contains(grantReturnFalse.Id.ToString("D")) || e.DetailsJson.Contains(grantThrow.Id.ToString("D")) || e.DetailsJson.Contains(catGrantFalse.Id.ToString("D")) || e.DetailsJson.Contains(reqWithdrawFalse.Id.ToString("D"))))
+            .ShouldBeEmpty();
+    }
+
+    // ------------------------------------------------------------------
+    // Finding #11: Shared webhook secret resolution, Development gate, and error transition
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task ConsentWebhookDispatcher_RejectsPlaintextSecretOutsideDevelopment_AndHandlesUnavailableProtector()
+    {
+        var systemId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(Now);
+        var gatewayOptions = new GatewayOptions();
+        var retryPolicy = new WebhookRetryPolicy(gatewayOptions.Webhooks, clock, () => 1.0);
+
+        static ExternalWorkflowSystem SystemWithSecret(Guid id, string secret) =>
+            new(id, TenantA.Value, "ServiceNow", "sn-client", "https://workflow.example.test/hook", secret,
+                Enabled: true, CreatedBy: "admin", CreatedAt: Now, DisabledAt: null);
+
+        static PendingConsentEventDelivery Delivery(Guid eventId, Guid sysId, int attempts) =>
+            new(eventId, sysId, TenantA.Value, ConsentEventTypes.RequestCreated, eventId.ToString("D"), "{}", Now, attempts, Now);
+
+        // 1. Plaintext secret with no protector and allowPlaintextSecret=false -> dead-letters SecretMissing without HTTP send (matches ExternalDecisionGuard).
+        var event1 = Guid.NewGuid();
+        var outbox1 = Substitute.For<IConsentEventOutbox>();
+        outbox1.ClaimDeliveriesAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeSpan>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns([Delivery(event1, systemId, 1)]);
+        var cfg1 = Substitute.For<IConsentWorkflowConfigRepository>();
+        cfg1.GetExternalWorkflowSystemAsync(TenantA, systemId, Arg.Any<CancellationToken>())
+            .Returns(SystemWithSecret(systemId, "plain-secret"));
+        var handler1 = new StubWebhookHttpHandler(HttpStatusCode.Accepted);
+        var client1 = new WebhookDeliveryClient(new HttpClient(handler1), Options.Create(gatewayOptions), retryPolicy, NullLogger<WebhookDeliveryClient>.Instance, new TestHostEnvironment(Environments.Production), clock, (_, _, _) => Task.CompletedTask);
+        var audit1 = new InMemoryAuditWriter();
+
+        var prodDispatcher = new ConsentWebhookDispatcherHostedService(
+            outbox1, cfg1, client1, retryPolicy, Options.Create(new ConsentEventsOptions { MaxAttempts = 3 }),
+            NullLogger<ConsentWebhookDispatcherHostedService>.Instance, secretProtector: null, timeProvider: clock, auditWriter: audit1, allowPlaintextSecret: false);
+
+        await prodDispatcher.RunOnceAsync("w-prod", CancellationToken.None);
+
+        handler1.CallCount.ShouldBe(0);
+        await outbox1.Received(1).MarkDeadLetteredAsync(event1, systemId, "w-prod", Now, Arg.Any<CancellationToken>());
+        audit1.Entries.ShouldContain(e => e.EventType == AuditEventTypes.WebhookDeliveryFailed && e.DetailsJson.Contains(WebhookDeliveryErrorCodes.SecretMissing));
+
+        // 2. Same plaintext secret with allowPlaintextSecret=true (Development) -> delivers.
+        var event2 = Guid.NewGuid();
+        var outbox2 = Substitute.For<IConsentEventOutbox>();
+        outbox2.ClaimDeliveriesAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeSpan>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns([Delivery(event2, systemId, 1)]);
+        var handler2 = new StubWebhookHttpHandler(HttpStatusCode.Accepted);
+        var client2 = new WebhookDeliveryClient(new HttpClient(handler2), Options.Create(gatewayOptions), retryPolicy, NullLogger<WebhookDeliveryClient>.Instance, new TestHostEnvironment(Environments.Development), clock, (_, _, _) => Task.CompletedTask);
+        var devDispatcher = new ConsentWebhookDispatcherHostedService(
+            outbox2, cfg1, client2, retryPolicy, Options.Create(new ConsentEventsOptions { MaxAttempts = 3 }),
+            NullLogger<ConsentWebhookDispatcherHostedService>.Instance, secretProtector: null, timeProvider: clock, auditWriter: new InMemoryAuditWriter(), allowPlaintextSecret: true);
+
+        await devDispatcher.RunOnceAsync("w-dev", CancellationToken.None);
+
+        handler2.CallCount.ShouldBe(1);
+        await outbox2.Received(1).MarkDeliveredAsync(event2, systemId, "w-dev", Now, Arg.Any<CancellationToken>());
+
+        // 3. Key Vault / protector outage (WebhookSecretUnavailableException) reschedules before MaxAttempts and dead-letters with SecretMissing at MaxAttempts.
+        var failingProtector = Substitute.For<IWebhookSecretProtector>();
+        failingProtector.Unprotect(TenantA.Value, systemId.ToString("D"), "enc:v1:cipher")
+            .Returns(_ => throw new WebhookSecretUnavailableException());
+        var cfgEncrypted = Substitute.For<IConsentWorkflowConfigRepository>();
+        cfgEncrypted.GetExternalWorkflowSystemAsync(TenantA, systemId, Arg.Any<CancellationToken>())
+            .Returns(SystemWithSecret(systemId, "enc:v1:cipher"));
+
+        var event3 = Guid.NewGuid();
+        var outboxRetry = Substitute.For<IConsentEventOutbox>();
+        outboxRetry.ClaimDeliveriesAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeSpan>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns([Delivery(event3, systemId, 1)]);
+        var outboxDead = Substitute.For<IConsentEventOutbox>();
+        outboxDead.ClaimDeliveriesAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeSpan>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns([Delivery(event3, systemId, 3)]);
+        var auditDead = new InMemoryAuditWriter();
+
+        var retryDispatcher = new ConsentWebhookDispatcherHostedService(
+            outboxRetry, cfgEncrypted, client1, retryPolicy, Options.Create(new ConsentEventsOptions { MaxAttempts = 3 }),
+            NullLogger<ConsentWebhookDispatcherHostedService>.Instance, secretProtector: failingProtector, timeProvider: clock, auditWriter: auditDead, allowPlaintextSecret: false);
+        await retryDispatcher.RunOnceAsync("w-kv", CancellationToken.None);
+
+        await outboxRetry.Received(1).RescheduleDeliveryAsync(event3, systemId, "w-kv", Arg.Is<DateTimeOffset>(t => t > Now), Arg.Any<CancellationToken>());
+        await outboxRetry.DidNotReceive().MarkDeadLetteredAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+
+        var deadDispatcher = new ConsentWebhookDispatcherHostedService(
+            outboxDead, cfgEncrypted, client1, retryPolicy, Options.Create(new ConsentEventsOptions { MaxAttempts = 3 }),
+            NullLogger<ConsentWebhookDispatcherHostedService>.Instance, secretProtector: failingProtector, timeProvider: clock, auditWriter: auditDead, allowPlaintextSecret: false);
+        await deadDispatcher.RunOnceAsync("w-kv", CancellationToken.None);
+
+        await outboxDead.Received(1).MarkDeadLetteredAsync(event3, systemId, "w-kv", Now, Arg.Any<CancellationToken>());
+        auditDead.Entries.ShouldContain(e => e.EventType == AuditEventTypes.WebhookDeliveryFailed && e.DetailsJson.Contains(WebhookDeliveryErrorCodes.SecretMissing));
+    }
+
+    // ------------------------------------------------------------------
     // Hand-crafted test doubles
     // ------------------------------------------------------------------
 
@@ -792,6 +1161,17 @@ public sealed class Issue1436ConsentAndClassificationSecurityTests
                 RequestedAt = Current.RequestedAt, RequestedValidTo = Current.RequestedValidTo
             };
             return new DecisionCasResult(DecisionCasOutcome.Applied, Current, grants);
+        }
+    }
+
+    private sealed class StubWebhookHttpHandler(HttpStatusCode status) : HttpMessageHandler
+    {
+        public int CallCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            CallCount++;
+            return Task.FromResult(new HttpResponseMessage(status));
         }
     }
 }

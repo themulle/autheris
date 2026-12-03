@@ -2,9 +2,11 @@ namespace Autheris.Tests.Unit.Governance;
 
 using System;
 using System.Collections.Generic;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Services;
+using Autheris.Application.Security;
 using Autheris.Application.Security.Totp.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -33,7 +35,8 @@ public sealed class ClassificationWorkflowSrH04Tests
             NullLogger<ClassificationWorkflowStateMachine>.Instance,
             store,
             totpService: totp ? new SrH04FakeTotpService(GoodCode) : null,
-            totpSecretStore: totp ? new SrH04FakeTotpSecretStore() : null);
+            totpSecretStore: totp ? new SrH04FakeTotpSecretStore() : null,
+            capabilities: new GovernanceCapabilities());
         return (sm, store);
     }
 
@@ -51,7 +54,21 @@ public sealed class ClassificationWorkflowSrH04Tests
     private static TableClassificationApprovalRequest Req(
         TableClassificationProposal p, string sid, string role, string action = "APPROVE",
         string? token = null, params ColumnClassificationDecision[] decisions) =>
-        new(p.ProposalId, p.TableIdentifier, new Sid(sid), role, action, decisions, StepUpAuthToken: token, TenantId: TenantA);
+        new(
+            p.ProposalId,
+            p.TableIdentifier,
+            new Sid(sid),
+            role,
+            action,
+            decisions,
+            StepUpAuthToken: token,
+            TenantId: TenantA,
+            Caller: new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.PrimarySid, sid),
+                new Claim("tenant_id", TenantA.Value),
+                new Claim(ClaimTypes.Role, "GovernanceAdmin")
+            ], "Bearer")));
 
     // Problem 1: client-supplied proposal is ignored; the stored one is authoritative.
     [Fact]

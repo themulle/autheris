@@ -237,6 +237,7 @@ public static class AuditEventTypes
     public const string GrantRenewed = "GRANT_RENEWED";
     public const string GrantRenewalRollbackFailed = "GRANT_RENEWAL_ROLLBACK_FAILED";
     public const string GrantRevoked = "GRANT_REVOKED";
+    public const string GrantRevocationAttempted = "GRANT_REVOCATION_ATTEMPTED";
     public const string GrantRevokedDeprovisioned = "GRANT_REVOKED_DEPROVISIONED";
 
     // Externally sourced deputy relations (issue #1126): every create, change and end is audited fail-closed with source, externalId and

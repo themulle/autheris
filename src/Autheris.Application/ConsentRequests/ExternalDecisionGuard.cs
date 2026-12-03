@@ -220,31 +220,14 @@ public sealed class ExternalDecisionGuard(
 
     private string? ResolveSecret(ExternalWorkflowSystem system)
     {
-        var stored = system.WebhookSecretProtected;
-        if (string.IsNullOrEmpty(stored))
+        try
+        {
+            return ExternalWorkflowSecretResolver.ResolveSecret(system, secretProtector, allowPlaintextSecret);
+        }
+        catch (WebhookSecretUnavailableException)
         {
             return null;
         }
-
-        if (stored.StartsWith("enc:v1:", StringComparison.Ordinal))
-        {
-            if (secretProtector is null)
-            {
-                return null;
-            }
-
-            try
-            {
-                return secretProtector.Unprotect(system.TenantId, system.Id.ToString("D"), stored);
-            }
-            catch (WebhookSecretUnavailableException)
-            {
-                return null;
-            }
-        }
-
-        // A plaintext stored secret is only tolerated where explicitly allowed (Development) and no protector is registered.
-        return secretProtector is null && allowPlaintextSecret ? stored : null;
     }
 
     private static ConsentDecisionException Invalid(string message) => new(InvalidEvidenceCode, message, 403);
