@@ -120,32 +120,38 @@ public static partial class ConsentApiEndpoints
         var (tenantId, userSid, _, isServicePrincipal, _, isPrivReader) = ResolveCaller(context);
         var effectiveGrantee = string.IsNullOrWhiteSpace(grantee) ? null : grantee;
         IReadOnlyList<string>? effectiveGrantees = null;
+        var groupsTruncated = false;
         if (!isServicePrincipal && !isPrivReader)
         {
             if (!userSid.HasValue)
             {
-                return Results.Ok(new { items = Array.Empty<ConsentGrantDto>(), nextCursor = (string?)null, totalCount = 0 });
+                return Results.Ok(new { items = Array.Empty<ConsentGrantDto>(), nextCursor = (string?)null, totalCount = 0, groupsTruncated = false });
             }
 
             if (includeGroups == true)
             {
                 // Issue #1325: only the caller's own SID and identity-pipeline-resolved group SIDs, never a group SID from the query string.
-                var groupSids = context.User.GetGroupSids();
-                var list = new List<string>(1 + Math.Min(groupSids.Count, ConsentPageQuery.MaxGranteeFilterCount - 1))
+                // Sort deterministically before enforcing MaxGranteeFilterCount so truncation is repeatable across requests.
+                var groupSids = context.User.GetGroupSids()
+                    .OrderBy(static g => g.Value, StringComparer.OrdinalIgnoreCase);
+                var list = new List<string>(ConsentPageQuery.MaxGranteeFilterCount)
                 {
                     userSid.Value.Value
                 };
                 foreach (var groupSid in groupSids)
                 {
+                    if (string.Equals(groupSid.Value, userSid.Value.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
                     if (list.Count >= ConsentPageQuery.MaxGranteeFilterCount)
                     {
+                        groupsTruncated = true;
                         break;
                     }
 
-                    if (!string.Equals(groupSid.Value, userSid.Value.Value, StringComparison.OrdinalIgnoreCase))
-                    {
-                        list.Add(groupSid.Value);
-                    }
+                    list.Add(groupSid.Value);
                 }
 
                 effectiveGrantee = null;
@@ -181,7 +187,8 @@ public static partial class ConsentApiEndpoints
         {
             items = page.Items.Select(g => ToGrantDto(g) with { Provisioning = provisioning.GetValueOrDefault(g.Id) }).ToArray(),
             nextCursor = page.NextAfterId is { } nextId ? PageCursor.Encode(nextId.ToString()) : null,
-            totalCount = page.Items.Count
+            totalCount = page.Items.Count,
+            groupsTruncated
         });
     }
 

@@ -153,7 +153,9 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
 
         foreach (var relation in changes.Inserts)
         {
-            await using (var exists = Command(conn, tx, "SELECT COUNT(*) FROM " + Table + " WHERE tenant_id = @tenantId AND source = @source AND external_id = @externalId"))
+            var existsSql = "SELECT COUNT(*) FROM " + Table + (IsSqlServer ? " WITH (UPDLOCK, HOLDLOCK)" : string.Empty) +
+                            " WHERE tenant_id = @tenantId AND source = @source AND external_id = @externalId";
+            await using (var exists = Command(conn, tx, existsSql))
             {
                 exists.AddBound("@tenantId", tenant);
                 exists.AddBound("@source", relation.Source);
@@ -172,7 +174,14 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
             cmd.AddBound("@createdBy", relation.CreatedBy.Value);
             cmd.AddBound("@createdAt", relation.CreatedAt.ToUniversalTime(), DbType.DateTimeOffset);
             BindValues(cmd, relation);
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+            catch (DbException ex) when (_dialect.IsUniqueViolation(ex))
+            {
+                return false;
+            }
         }
 
         return true;
