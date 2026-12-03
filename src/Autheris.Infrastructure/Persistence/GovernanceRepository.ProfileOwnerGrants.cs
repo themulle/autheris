@@ -59,7 +59,7 @@ ON CONFLICT (tenant_id, request_id, item_no, owner_sid) DO UPDATE SET
     decided_at = EXCLUDED.decided_at";
 
     private const string SsUpsertProfileItemSql = @"
-MERGE dbo.PROFILE_ASSIGNMENT_ITEMS AS target
+MERGE dbo.PROFILE_ASSIGNMENT_ITEMS WITH (HOLDLOCK) AS target
 USING (SELECT @tenantId AS tenant_id, @requestId AS request_id, @itemNo AS item_no, @ownerSid AS owner_sid) AS src
    ON target.tenant_id = src.tenant_id AND target.request_id = src.request_id
   AND target.item_no = src.item_no AND target.owner_sid = src.owner_sid
