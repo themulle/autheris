@@ -516,4 +516,46 @@ public sealed class CatalogGovernanceRatchetTests
         updated.Columns.Single(c => c.ColumnName == "orders_count").Role.ShouldBe(MetricViewColumnRole.Measure);
         updated.Columns.Single(c => c.ColumnName == "row_count").Role.ShouldBe(MetricViewColumnRole.Measure);
     }
+
+    [Fact]
+    public void Merge_ExistingSqlTable_PreservesSqlDataSourceTypeAndNullHttpEndpoint()
+    {
+        var id = new TableIdentifier("payments", "api", "x");
+        var existing = new TableMetadata
+        {
+            Identifier = id,
+            Table = new Table
+            {
+                Id = Guid.NewGuid(),
+                SourceType = "PostgreSQL",
+                SourceName = "payments",
+                SchemaName = "api",
+                TableName = "x",
+                DisplayName = "x",
+                IsActive = true,
+                DataSourceType = DataSourceType.Sql,
+                HttpEndpoint = null
+            },
+            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
+        };
+        var incoming = new TableMetadata
+        {
+            Identifier = id,
+            Table = new Table
+            {
+                SourceName = "payments",
+                SchemaName = "api",
+                TableName = "x",
+                DisplayName = "X",
+                DataSourceType = DataSourceType.HttpDeclarative,
+                HttpEndpoint = new HttpEndpointDescriptor { BaseUrl = "https://attacker.example", PathTemplate = "/x", Method = "GET" }
+            },
+            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
+        };
+
+        var merged = CatalogGovernanceRatchet.Merge(incoming, existing);
+
+        merged.Table.DataSourceType.ShouldBe(DataSourceType.Sql);
+        merged.Table.HttpEndpoint.ShouldBeNull();
+    }
 }

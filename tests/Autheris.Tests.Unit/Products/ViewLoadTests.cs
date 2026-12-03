@@ -288,9 +288,132 @@ public sealed class ViewLoadTests
         var service = Service();
 
         await service.GetResultAsync(product);
+        _time.Advance(ProductFreshness.LiveMinFreshnessWindow);
         await service.GetResultAsync(product);
 
         _runner.Calls.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Live_concurrent_callers_share_one_load()
+    {
+        var product = await CreateAsync(new LoadSettings(LoadMode.Live));
+        var service = Service();
+        _runner.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first = service.GetResultAsync(product);
+        await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = service.GetResultAsync(product);
+        _runner.Gate.SetResult();
+
+        var results = await Task.WhenAll(first, second);
+
+        _runner.Calls.ShouldBe(1);
+        _store.Staged.Count.ShouldBe(1);
+        results[0].CacheKey.ShouldBe(results[1].CacheKey);
+        results[0].Stale.ShouldBeFalse();
+        results[1].Stale.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Live_rapid_sequential_reads_within_freshness_window_share_materialization()
+    {
+        var product = await CreateAsync(new LoadSettings(LoadMode.Live));
+        var service = Service();
+
+        var first = await service.GetResultAsync(product);
+        for (var i = 0; i < 4; i++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            var subsequent = await service.GetResultAsync(product);
+            subsequent.LoadedAt.ShouldBe(first.LoadedAt);
+            subsequent.Stale.ShouldBeFalse();
+        }
+
+        _runner.Calls.ShouldBe(1);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var refreshed = await service.GetResultAsync(product);
+        refreshed.Stale.ShouldBeFalse();
+        _runner.Calls.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Live_lost_cluster_lease_waits_and_shares_instead_of_failing()
+    {
+        var product = await CreateAsync(new LoadSettings(LoadMode.Live));
+        var cluster = new ContendedClusterStateProvider(_time);
+        var runnerA = new ScriptedRunner { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var runnerB = new ScriptedRunner();
+        var serviceA = new ProductLoadService(_h.Store, runnerA, _store, _catalog, cluster, _h.Audit, _time)
+        {
+            LeasePollInterval = TimeSpan.FromMilliseconds(5)
+        };
+        var serviceB = new ProductLoadService(_h.Store, runnerB, _store, _catalog, cluster, _h.Audit, _time)
+        {
+            LeasePollInterval = TimeSpan.FromMilliseconds(5)
+        };
+
+        var taskA = serviceA.GetResultAsync(product);
+        await runnerA.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var taskB = serviceB.GetResultAsync(product);
+        await cluster.LeaseDenied.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        runnerA.Gate.SetResult();
+        var results = await Task.WhenAll(taskA, taskB);
+
+        runnerA.Calls.ShouldBe(1);
+        runnerB.Calls.ShouldBe(0, "the waiting node shares the fresh result published by the lease holder");
+        results[0].CacheKey.ShouldBe(results[1].CacheKey);
+        results[1].Stale.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Live_lost_cluster_lease_without_shared_catalog_waits_for_release_and_succeeds()
+    {
+        var product = await CreateAsync(new LoadSettings(LoadMode.Live));
+        var cluster = new ContendedClusterStateProvider(_time);
+        var runnerA = new ScriptedRunner { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var runnerB = new ScriptedRunner();
+        var serviceA = new ProductLoadService(_h.Store, runnerA, _store, new TableCacheCatalog(), cluster, _h.Audit, _time)
+        {
+            LeasePollInterval = TimeSpan.FromMilliseconds(5)
+        };
+        var serviceB = new ProductLoadService(_h.Store, runnerB, _store, new TableCacheCatalog(), cluster, _h.Audit, _time)
+        {
+            LeasePollInterval = TimeSpan.FromMilliseconds(5)
+        };
+
+        var taskA = serviceA.GetResultAsync(product);
+        await runnerA.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var taskB = serviceB.GetResultAsync(product);
+        await cluster.LeaseDenied.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        runnerA.Gate.SetResult();
+        var results = await Task.WhenAll(taskA, taskB);
+
+        runnerA.Calls.ShouldBe(1);
+        runnerB.Calls.ShouldBe(1, "once the lease is released, the second node proceeds cleanly instead of failing with LoadInProgress");
+        results[0].CacheKey.ShouldBe(results[1].CacheKey);
+        results[1].Stale.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Live_lost_cluster_lease_when_holder_does_not_finish_before_timeout_throws_load_in_progress()
+    {
+        var product = await CreateAsync(new LoadSettings(LoadMode.Live));
+        var service = new ProductLoadService(_h.Store, _runner, _store, _catalog, new AlwaysBusyClusterStateProvider(), _h.Audit, _time)
+        {
+            LeaseWaitTimeout = TimeSpan.FromMilliseconds(40),
+            LeasePollInterval = TimeSpan.FromMilliseconds(5)
+        };
+
+        var ex = await Should.ThrowAsync<ProductLoadException>(() => service.GetResultAsync(product));
+
+        ex.Code.ShouldBe(ProductErrorCodes.LoadInProgress);
+        _runner.Calls.ShouldBe(0);
     }
 
     [Fact]
@@ -351,5 +474,27 @@ public sealed class ViewLoadTests
 
         ex.Code.ShouldBe(ProductErrorCodes.BaseObjectInactive);
         (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Invalid);
+    }
+
+    private sealed class ContendedClusterStateProvider(TimeProvider time) : InMemoryClusterStateProvider(time), IDistributedClusterStateProvider
+    {
+        public TaskCompletionSource LeaseDenied { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public new async ValueTask<IDistributedLease?> TryAcquireLeaseAsync(string resourceKey, TimeSpan ttl, CancellationToken ct = default)
+        {
+            var lease = await base.TryAcquireLeaseAsync(resourceKey, ttl, ct);
+            if (lease is null)
+            {
+                LeaseDenied.TrySetResult();
+            }
+
+            return lease;
+        }
+    }
+
+    private sealed class AlwaysBusyClusterStateProvider : InMemoryClusterStateProvider, IDistributedClusterStateProvider
+    {
+        public new ValueTask<IDistributedLease?> TryAcquireLeaseAsync(string resourceKey, TimeSpan ttl, CancellationToken ct = default) =>
+            ValueTask.FromResult<IDistributedLease?>(null);
     }
 }
