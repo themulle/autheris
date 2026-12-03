@@ -46,12 +46,14 @@ public sealed class WebSqlMaterializationStore
 {
     public const int DefaultMaxTombstones = 2048;
 
+    private readonly record struct TombstoneEntry((string Tenant, string Sid, string Id) Key, string Reason);
+
     private readonly object _gate = new();
     private readonly Dictionary<string, LinkedListNode<WebSqlMaterializedEntry>> _byId = new(StringComparer.Ordinal);
     private readonly LinkedList<WebSqlMaterializedEntry> _lru = new();
     private readonly Dictionary<(string Tenant, string Sid), LinkedList<string>> _userOrders = new();
-    private readonly Dictionary<(string Tenant, string Sid, string Id), string> _tombstones = new();
-    private readonly Queue<(string Tenant, string Sid, string Id)> _tombstoneOrder = new();
+    private readonly Dictionary<(string Tenant, string Sid, string Id), LinkedListNode<TombstoneEntry>> _tombstones = new();
+    private readonly LinkedList<TombstoneEntry> _tombstoneLru = new();
     private readonly int _maxTombstones;
     private readonly TimeProvider _time;
     private long _totalBytes;
@@ -80,6 +82,28 @@ public sealed class WebSqlMaterializationStore
             lock (_gate)
             {
                 return _totalBytes;
+            }
+        }
+    }
+
+    internal int TombstoneCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _tombstones.Count;
+            }
+        }
+    }
+
+    internal int TombstoneOrderCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _tombstoneLru.Count;
             }
         }
     }
@@ -125,11 +149,19 @@ public sealed class WebSqlMaterializationStore
                 RemoveLocked(existing, null);
             }
 
+            // Re-register userList in case eviction emptied it and RemoveLocked removed userKey.
+            _userOrders[userKey] = userList;
+
             var node = _lru.AddFirst(entry);
             _byId[entry.MaterializationId] = node;
             userList.AddFirst(entry.MaterializationId);
             _totalBytes += entry.EstimatedBytes;
-            _tombstones.Remove((entry.TenantId, entry.UserSid, entry.MaterializationId));
+
+            var tombstoneKey = (entry.TenantId, entry.UserSid, entry.MaterializationId);
+            if (_tombstones.Remove(tombstoneKey, out var existingTombstone))
+            {
+                _tombstoneLru.Remove(existingTombstone);
+            }
         }
     }
 
@@ -173,9 +205,9 @@ public sealed class WebSqlMaterializationStore
                 return true;
             }
 
-            if (_tombstones.TryGetValue((tenantId.Value, userSid, materializationId), out var tombstoneReason))
+            if (_tombstones.TryGetValue((tenantId.Value, userSid, materializationId), out var tombstoneNode))
             {
-                expiredReason = tombstoneReason;
+                expiredReason = tombstoneNode.Value.Reason;
                 return false;
             }
 
@@ -254,19 +286,17 @@ public sealed class WebSqlMaterializationStore
     private void RecordTombstoneLocked(string tenantId, string userSid, string materializationId, string reason)
     {
         var key = (tenantId, userSid, materializationId);
-        if (_tombstones.ContainsKey(key))
+        if (_tombstones.TryGetValue(key, out var existingNode))
         {
-            _tombstones[key] = reason;
-            return;
+            _tombstoneLru.Remove(existingNode);
         }
 
-        while (_tombstoneOrder.Count >= _maxTombstones)
+        while (_tombstones.Count >= _maxTombstones && _tombstoneLru.Last is { } oldest)
         {
-            var oldest = _tombstoneOrder.Dequeue();
-            _tombstones.Remove(oldest);
+            _tombstones.Remove(oldest.Value.Key);
+            _tombstoneLru.RemoveLast();
         }
 
-        _tombstones[key] = reason;
-        _tombstoneOrder.Enqueue(key);
+        _tombstones[key] = _tombstoneLru.AddFirst(new TombstoneEntry(key, reason));
     }
 }
