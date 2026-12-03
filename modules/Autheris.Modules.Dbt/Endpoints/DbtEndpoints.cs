@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Security;
@@ -284,11 +285,35 @@ internal static class DbtEndpoints
 
     private const int MaxAuditedCreatedTables = 100;
     private const int LargeSyncCompactionThreshold = 500;
+    internal static readonly TimeSpan CompactionCooldown = TimeSpan.FromMinutes(5);
+    private static long _lastCompactionTickMs = long.MinValue;
+
+    internal static bool TryClaimCompactionWindow(long nowMs, ref long lastTickMs, long cooldownMs)
+    {
+        while (true)
+        {
+            var previous = Volatile.Read(ref lastTickMs);
+            if (previous != long.MinValue && nowMs - previous < cooldownMs)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref lastTickMs, nowMs, previous) == previous)
+            {
+                return true;
+            }
+        }
+    }
 
     private static void ReclaimLargeSyncMemory()
     {
+        if (!TryClaimCompactionWindow(Environment.TickCount64, ref _lastCompactionTickMs, (long)CompactionCooldown.TotalMilliseconds))
+        {
+            return;
+        }
+
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
     }
 
     private static IResult HandleInsufficientMemory(

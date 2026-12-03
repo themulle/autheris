@@ -1,11 +1,13 @@
 namespace Autheris.Application.Mcp.Services;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.Sql.Errors;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Paging;
@@ -42,11 +44,7 @@ public sealed partial class McpToolExecutionHandler
         }
 
         var webSqlOptions = _gatewayOptions?.WebSql ?? new WebSqlOptions();
-        var maxAllowedRows = Autheris.Application.Sql.SqlRowLimit.For(webSqlOptions).MaxAllowedRows;
-        if (maxAllowedRows <= 0)
-        {
-            maxAllowedRows = Autheris.Application.Sql.SqlRowLimit.HardMaxRows;
-        }
+        var (cap, boundedRowLimit, maxAllowedRows) = McpRowCap.ResolveSqlRowBounds(_gatewayOptions?.Mcp, webSqlOptions);
 
         int? requestedSize = null;
         var pageGiven = false;
@@ -153,25 +151,8 @@ public sealed partial class McpToolExecutionHandler
         GovernedSqlQueryRequest WithView(GovernedSqlQueryRequest request) => viewPlan is null ? request : viewPlan.Apply(request);
 
         // The executed page size: never above Mcp:MaxResultRows, the WebSQL maximum or the scope clamp, and never above what was asked.
-        var cap = McpRowCap.ResolveCap(_gatewayOptions?.Mcp?.MaxResultRows ?? McpRowCap.DefaultCap);
-        if (maxAllowedRows < cap)
-        {
-            cap = (int)maxAllowedRows;
-        }
-
-        bool hasSqlScope = Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var activeSqlScope);
-        if (hasSqlScope && cap > 0)
-        {
-            cap = activeSqlScope.ClampRows(cap);
-        }
-
         var executedSize = Math.Min(requestedSize ?? cap, cap);
         var sizeReduced = requestedSize is { } asked && executedSize < asked;
-        var boundedRowLimit = Autheris.Application.Sql.SqlRowLimit.For(webSqlOptions).CappedAt(cap);
-        if (hasSqlScope && activeSqlScope.MaxResultRows is > 0)
-        {
-            boundedRowLimit = activeSqlScope.ClampRowLimit(boundedRowLimit);
-        }
 
         var paging = pageGiven || next is not null;
         IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>? accessFacts = null;
@@ -271,5 +252,109 @@ public sealed partial class McpToolExecutionHandler
         {
             return McpToolError.Serialize(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied, string.Empty);
         }
+    }
+
+    private static bool TryReadQueryDatasetRequest(
+        JsonElement root,
+        string tenantId,
+        string toolName,
+        out DatasetQueryRequest? request,
+        out string? errorJson)
+    {
+        request = null;
+        errorJson = null;
+
+        if (!root.TryGetProperty("dataset", out var dsProp) || dsProp.ValueKind != JsonValueKind.String)
+        {
+            errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Missing or invalid required argument 'dataset'.");
+            return false;
+        }
+
+        var dataset = dsProp.GetString();
+        if (string.IsNullOrWhiteSpace(dataset) || !McpDatasetCatalog.TryParseDatasetId(dataset, out var tableId))
+        {
+            errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Missing or invalid required argument 'dataset'.");
+            return false;
+        }
+
+        IReadOnlyList<string>? select = null;
+        if (root.TryGetProperty("select", out var selProp) && selProp.ValueKind != JsonValueKind.Null)
+        {
+            if (selProp.ValueKind != JsonValueKind.Array)
+            {
+                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'select': expected an array of strings.");
+                return false;
+            }
+
+            var list = new List<string>();
+            foreach (var elem in selProp.EnumerateArray())
+            {
+                if (elem.ValueKind != JsonValueKind.String)
+                {
+                    errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'select': expected an array of strings.");
+                    return false;
+                }
+
+                var col = elem.GetString();
+                if (!string.IsNullOrEmpty(col))
+                {
+                    list.Add(col);
+                }
+            }
+
+            select = list;
+        }
+
+        string? filter = null;
+        if (root.TryGetProperty("filter", out var fProp) && fProp.ValueKind != JsonValueKind.Null)
+        {
+            if (fProp.ValueKind != JsonValueKind.String)
+            {
+                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'filter': expected a string.");
+                return false;
+            }
+
+            filter = fProp.GetString();
+        }
+
+        string? orderBy = null;
+        if (root.TryGetProperty("orderBy", out var oProp) && oProp.ValueKind != JsonValueKind.Null)
+        {
+            if (oProp.ValueKind != JsonValueKind.String)
+            {
+                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'orderBy': expected a string.");
+                return false;
+            }
+
+            orderBy = oProp.GetString();
+        }
+
+        var limit = 50;
+        if (root.TryGetProperty("limit", out var lProp) && lProp.ValueKind != JsonValueKind.Null)
+        {
+            if (lProp.ValueKind != JsonValueKind.Number || !lProp.TryGetInt32(out limit))
+            {
+                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'limit': expected an integer.");
+                return false;
+            }
+        }
+
+        if (Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var activeScope) && limit > 0)
+        {
+            limit = activeScope.ClampRows(limit);
+        }
+
+        var offset = 0;
+        if (root.TryGetProperty("offset", out var offProp) && offProp.ValueKind != JsonValueKind.Null)
+        {
+            if (offProp.ValueKind != JsonValueKind.Number || !offProp.TryGetInt32(out offset))
+            {
+                errorJson = CreateMcpError(tenantId, toolName, InvalidParamsCode, "Invalid argument 'offset': expected an integer.");
+                return false;
+            }
+        }
+
+        request = new DatasetQueryRequest(tableId, select, filter, orderBy, limit, offset, SqlTransports.Mcp);
+        return true;
     }
 }

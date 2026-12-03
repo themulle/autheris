@@ -5,6 +5,9 @@ using System.Collections.Generic;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Autheris.Application.Common.Quota;
+using Autheris.Application.Sql;
+using Autheris.Domain.Options;
 
 /// <summary>
 /// Server-side enforcement of <c>Mcp:MaxResultRows</c>. The cap is the smaller of the option and any client
@@ -22,6 +25,37 @@ public static class McpRowCap
 
     /// <summary>a client value can lower the cap, never raise it.</summary>
     public static int Effective(int? requested, int optionCap) => Math.Min(requested ?? optionCap, optionCap);
+
+    /// <summary>Computes the effective row cap and <see cref="SqlRowLimit"/> across <c>Mcp:MaxResultRows</c>, WebSQL limits, and any active scope clamp.</summary>
+    internal static (int Cap, SqlRowLimit BoundedRowLimit, long MaxAllowedRows) ResolveSqlRowBounds(McpOptions? mcpOptions, WebSqlOptions? webSqlOptions)
+    {
+        var baseLimit = SqlRowLimit.For(webSqlOptions ?? new WebSqlOptions());
+        var maxAllowedRows = baseLimit.MaxAllowedRows;
+        if (maxAllowedRows <= 0)
+        {
+            maxAllowedRows = SqlRowLimit.HardMaxRows;
+        }
+
+        var cap = ResolveCap(mcpOptions?.MaxResultRows ?? DefaultCap);
+        if (maxAllowedRows < cap)
+        {
+            cap = (int)maxAllowedRows;
+        }
+
+        var hasSqlScope = ScopeQueryExecutionGuard.TryGetCurrent(out var activeSqlScope);
+        if (hasSqlScope && cap > 0)
+        {
+            cap = activeSqlScope.ClampRows(cap);
+        }
+
+        var boundedRowLimit = baseLimit.CappedAt(cap);
+        if (hasSqlScope && activeSqlScope.MaxResultRows is > 0)
+        {
+            boundedRowLimit = activeSqlScope.ClampRowLimit(boundedRowLimit);
+        }
+
+        return (cap, boundedRowLimit, maxAllowedRows);
+    }
 
     /// <summary>The argument that carries a client row limit for a tool, or null when the tool has none.</summary>
     public static string? LimitArgument(string toolName) => toolName.ToLowerInvariant() switch

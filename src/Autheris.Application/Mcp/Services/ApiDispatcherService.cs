@@ -42,6 +42,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
     private readonly IReadPathSwitches? _switches;
     private readonly GraphQLOptions _graphQlOptions;
     private readonly AggregationOptions? _aggregationOptions;
+    private readonly McpOptions? _mcpOptions;
     private readonly WebSqlOptions? _webSqlOptions;
 
     // 115 A-5: what each branch reaches. Without switches (direct construction) everything is allowed, as before.
@@ -63,6 +64,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         _switches = switches;
         _aggregationOptions = analyticsOptions?.Value.Aggregation;
         _graphQlOptions = gatewayOptions?.Value.GraphQL ?? new GraphQLOptions();
+        _mcpOptions = gatewayOptions?.Value.Mcp;
         _webSqlOptions = gatewayOptions?.Value.WebSql;
         _catalogOwner = TenantResolver.EffectiveDefaultOf(gatewayOptions?.Value.Tenancy);
         _dataQueryService = dataQueryService;
@@ -215,8 +217,9 @@ public sealed class ApiDispatcherService : IApiDispatcherService
                 return SerializeError("InvalidParams", 400, "Missing required 'sql' or 'query' parameter for WebSQL execution.");
             }
 
+            var (_, boundedRowLimit, _) = McpRowCap.ResolveSqlRowBounds(_mcpOptions, _webSqlOptions);
             var sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest(sql, Transport: SqlTransports.Mcp),
+                new GovernedSqlQueryRequest(sql, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp),
                 effectiveContext.User,
                 effectiveContext.TenantId,
                 ct).ConfigureAwait(false);

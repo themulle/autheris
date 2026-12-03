@@ -2,6 +2,7 @@
 namespace Autheris.Tests.Unit.TestSupport;
 
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System;
@@ -23,6 +24,19 @@ internal static class PdpTestDoubles
                 ci.Arg<AccessRequest>().Object.Identifier,
                 new Dictionary<string, ColumnAccessLevel>(),
                 hasUnconstrainedColumnAllow: true)));
+        pdp.DecideManyAsync(
+                Arg.Any<Autheris.Domain.Security.SecurityPrincipalContext>(),
+                Arg.Any<IReadOnlyList<TableMetadata>>(),
+                Arg.Any<AccessOperation>(),
+                Arg.Any<AccessTransport>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ci => new ValueTask<IReadOnlyList<TableAccessDecision>>(
+                ci.Arg<IReadOnlyList<TableMetadata>>()
+                    .Select(t => TableAccessDecision.Allowed(
+                        t.Identifier,
+                        new Dictionary<string, ColumnAccessLevel>(),
+                        hasUnconstrainedColumnAllow: true))
+                    .ToList()));
         return pdp;
     }
 

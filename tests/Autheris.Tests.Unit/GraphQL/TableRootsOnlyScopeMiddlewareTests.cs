@@ -46,7 +46,7 @@ public sealed class TableRootsOnlyScopeMiddlewareTests
                     .Extend().OnBeforeCreate(def => def.Features.Set(new CatalogRootFieldFeature(null!, null!)));
             }
 
-            foreach (var name in new[] { "table", "catalog", "myAccess" })
+            foreach (var name in new[] { "table", "catalog", "myAccess", "procedure_payroll" })
             {
                 d.Field(name).Type<StringType>().Argument("a", a => a.Type<StringType>())
                     .Resolve(_ => { counters.Resolved++; return "x"; });
@@ -139,11 +139,13 @@ public sealed class TableRootsOnlyScopeMiddlewareTests
 
     private static void NoErrors(OperationResult r) => (r.Errors ?? []).ShouldBeEmpty();
 
-    private static void ShouldBeRejectedAs(OperationResult r, string name)
+    private static void ShouldBeRejectedAs(OperationResult r, string fieldName)
     {
         r.Errors.ShouldNotBeNull();
         r.Errors.ShouldHaveSingleItem().Code.ShouldBe(Rejected);
-        r.Errors[0].Message.ShouldBe($"Root field '{name}' is not allowed for this token; only table root fields are permitted.");
+        r.Errors[0].Message.ShouldBe("Only table root fields are permitted for this token.");
+        r.Errors[0].Message.ShouldNotContain($"'{fieldName}'");
+        r.Errors[0].Message.ShouldNotContain("procedure_");
         r.Data.ShouldBeNull();
         r.ContextData.ShouldContainKeyAndValue(ExecutionContextData.HttpStatusCode, HttpStatusCode.Forbidden);
         r.ContextData.ShouldNotContainKey(ExecutionContextData.ValidationErrors);
@@ -488,10 +490,24 @@ public sealed class TableRootsOnlyScopeMiddlewareTests
     }
 
     [Fact]
+    public async Task Existing_and_unknown_procedure_roots_yield_identical_403_without_name_echo()
+    {
+        var ex = await BuildAsync(new Counters(), Gateway("Agent.Read"));
+        var existing = await RunAsync(ex, "{ procedure_payroll }", Restricted());
+        var unknown = await RunAsync(ex, "{ procedure_nonexistent }", Restricted());
+
+        ShouldBeRejectedAs(existing, "procedure_payroll");
+        ShouldBeRejectedAs(unknown, "procedure_nonexistent");
+        existing.ToJson().ShouldBe(unknown.ToJson());
+        existing.ToJson().ShouldNotContain("payroll");
+        unknown.ToJson().ShouldNotContain("nonexistent");
+    }
+
+    [Fact]
     public void Sanitizer_keeps_code_and_message_outside_development()
     {
         var filter = new ErrorSanitizingFilter(new Autheris.Tests.Common.TestHostEnvironment("Production"), NullLogger<ErrorSanitizingFilter>.Instance);
-        var message = "Root field 'catalog' is not allowed for this token; only table root fields are permitted.";
+        var message = "Only table root fields are permitted for this token.";
         var error = ErrorBuilder.New().SetMessage(message).SetCode(Rejected).Build();
         var sanitized = filter.OnError(error);
         sanitized.Code.ShouldBe(Rejected);

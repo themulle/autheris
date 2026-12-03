@@ -62,10 +62,12 @@ public sealed class Issue1198TableRootsOnlyScopeIntegrationTests : IClassFixture
     {
         status.ShouldBe(HttpStatusCode.Forbidden, body);
         using var doc = JsonDocument.Parse(body);
-        doc.RootElement.TryGetProperty("data", out var data).ShouldBeFalse(body);
+        doc.RootElement.TryGetProperty("data", out _).ShouldBeFalse(body);
         var error = doc.RootElement.GetProperty("errors")[0];
         error.GetProperty("extensions").GetProperty("code").GetString().ShouldBe(Code);
-        error.GetProperty("message").GetString()!.ShouldContain($"'{field}'");
+        var message = error.GetProperty("message").GetString();
+        message.ShouldBe("Only table root fields are permitted for this token.");
+        message!.ShouldNotContain($"'{field}'");
     }
 
     [Theory]

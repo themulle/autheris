@@ -289,9 +289,20 @@ public sealed partial class DeputyRelationService
         if (ownerGroup is { } og)
         {
             var effective = new List<DeputyRelation>();
+            var membershipCache = new Dictionary<(string PrincipalKey, string PrincipalRef, string PrincipalAltKey), bool>();
             foreach (var row in rows)
             {
-                if (await _authority!.IsPrincipalOwnerMemberAsync(tenant, row, og, ct).ConfigureAwait(false))
+                var principalKey = (
+                    row.PrincipalKey.ToUpperInvariant(),
+                    row.PrincipalRef.ToUpperInvariant(),
+                    (row.PrincipalAltKey ?? string.Empty).ToUpperInvariant());
+                if (!membershipCache.TryGetValue(principalKey, out var isMember))
+                {
+                    isMember = await _authority!.IsPrincipalOwnerMemberAsync(tenant, row, og, ct).ConfigureAwait(false);
+                    membershipCache[principalKey] = isMember;
+                }
+
+                if (isMember)
                 {
                     effective.Add(row);
                 }

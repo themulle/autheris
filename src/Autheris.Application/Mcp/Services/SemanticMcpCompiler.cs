@@ -584,37 +584,44 @@ public sealed class SemanticMcpCompiler(
         CancellationToken ct)
     {
         var result = new Dictionary<TableIdentifier, IReadOnlySet<string>>();
-        if (decisionPoint is null || tables.Count == 0 || _options?.Value.IsMcpAuthBypassed == true)
+        if (tables.Count == 0 || _options?.Value.IsMcpAuthBypassed == true)
         {
             return result;
         }
 
         Dictionary<TableIdentifier, Autheris.Domain.Interfaces.TableAccessDecision> byTable = [];
-        try
+        if (decisionPoint is null)
         {
-            if (principal is null)
+            _logger.LogWarning("Semantic resource text visibility has no access decision point registered; catalog text of all columns is withheld");
+        }
+        else
+        {
+            try
             {
-                throw new InvalidOperationException("No caller identity.");
-            }
-
-            var decisions = await decisionPoint.DecideManyAsync(
-                Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, McpCatalogVisibility.TryTenantId(principal)),
-                tables,
-                Autheris.Application.Policy.Pdp.AccessOperation.Discover,
-                Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
-                ct).ConfigureAwait(false);
-            foreach (var d in decisions ?? [])
-            {
-                if (d is not null)
+                if (principal is null)
                 {
-                    byTable[d.Table] = d;
+                    throw new InvalidOperationException("No caller identity.");
+                }
+
+                var decisions = await decisionPoint.DecideManyAsync(
+                    Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, McpCatalogVisibility.TryTenantId(principal)),
+                    tables,
+                    Autheris.Application.Policy.Pdp.AccessOperation.Discover,
+                    Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
+                    ct).ConfigureAwait(false);
+                foreach (var d in decisions ?? [])
+                {
+                    if (d is not null)
+                    {
+                        byTable[d.Table] = d;
+                    }
                 }
             }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Semantic resource text visibility could not be decided; catalog text of all columns is withheld");
-            byTable.Clear();
+            catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Semantic resource text visibility could not be decided; catalog text of all columns is withheld");
+                byTable.Clear();
+            }
         }
 
         var hideForRestrictedScopes = _discoveryOptions?.Value.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true;

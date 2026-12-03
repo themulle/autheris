@@ -94,23 +94,22 @@ public sealed class GrantRenewalTests
     [InlineData(PermissionGrantKind.Data, ProtectionClass.Secret, null)]
     [InlineData(PermissionGrantKind.Unmask, ProtectionClass.Secret, null)]
     [InlineData(PermissionGrantKind.Data, ProtectionClass.Internal, ProtectionClass.Secret)]
-    public async Task It_administrator_cannot_renew_secret_grant(
+    public async Task It_administrator_can_renew_secret_grant_alone(
         PermissionGrantKind kind,
         ProtectionClass tableClass,
         ProtectionClass? columnClass)
     {
-        // Without an owner group, IT is otherwise eligible; for secret data only owner members and Data Governance may renew.
+        // Owner decision on #1417 finding 1: initial secret-data decisions require owner/governance four-eyes, but renewals may be approved alone by an eligible IT admin.
         var c = Grant(kind: kind);
         var h = new H(tableClass, columnClass: columnClass) { Existing = c };
 
-        var ex = await Should.ThrowAsync<ConsentDecisionException>(() =>
-            h.Engine.RenewGrantAsync(Cmd(c, H.Actor("user:it", "TenantAdmin"))));
+        var res = await h.Engine.RenewGrantAsync(Cmd(c, H.Actor("user:it", "TenantAdmin")));
 
-        ex.StatusCode.ShouldBe(403);
-        ex.ErrorCode.ShouldBe("FORBIDDEN");
-        h.CreatedConsents.ShouldBeEmpty();
-        h.RevokedConsents.ShouldBeEmpty();
-        h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ConsentDenied && e.DetailsJson.Contains("FORBIDDEN"));
+        res.Capacity.ShouldBe(ApproverCapacity.ItAdmin);
+        res.Renewed.RenewalCount.ShouldBe(1);
+        h.CreatedConsents.ShouldHaveSingleItem().Id.ShouldBe(res.Renewed.Id);
+        h.RevokedConsents.ShouldHaveSingleItem().ShouldBe(c.Id);
+        h.Audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.PermissionApprovalRecorded);
     }
 
     [Fact]
@@ -134,7 +133,7 @@ public sealed class GrantRenewalTests
     }
 
     [Fact]
-    public async Task Reclassified_secret_target_blocks_it_admin_renewal_but_allows_owner_and_governance()
+    public async Task Reclassified_secret_target_allows_it_admin_owner_and_governance_renewal()
     {
         // Initial grant could be renewed by IT admin while the table was Internal.
         var ownerGroup = new Sid("S-1-5-21-5-5-5-1001");
@@ -143,24 +142,23 @@ public sealed class GrantRenewalTests
         var firstRenewal = await h.Engine.RenewGrantAsync(Cmd(initial, H.Actor("user:it-1", "TenantAdmin")));
         firstRenewal.Capacity.ShouldBe(ApproverCapacity.ItAdmin);
 
-        // Table is later reclassified to Secret; a different IT admin can no longer renew the existing grant.
+        // Table is later reclassified to Secret; a different IT admin can still renew the existing grant alone.
         h.TableClass = ProtectionClass.Secret;
         h.Existing = firstRenewal.Renewed;
 
-        var denied = await Should.ThrowAsync<ConsentDecisionException>(() =>
-            h.Engine.RenewGrantAsync(Cmd(firstRenewal.Renewed, H.Actor("user:it-2", "TenantAdmin"))));
-        denied.StatusCode.ShouldBe(403);
-        denied.ErrorCode.ShouldBe("FORBIDDEN");
-        h.CreatedConsents.Count.ShouldBe(1);
+        var secondRenewal = await h.Engine.RenewGrantAsync(Cmd(firstRenewal.Renewed, H.Actor("user:it-2", "TenantAdmin")));
+        secondRenewal.Capacity.ShouldBe(ApproverCapacity.ItAdmin);
+        secondRenewal.Renewed.RenewalCount.ShouldBe(2);
 
-        // Data Governance and owner-group members can still renew after reclassification.
-        var govRenewal = await h.Engine.RenewGrantAsync(Cmd(firstRenewal.Renewed, H.Actor("user:dg", "GovernanceAdmin")));
+        // Data Governance and owner-group members can also continue renewing after reclassification (check each from renewal 2 so campaign cap at >3 is not hit).
+        h.Existing = secondRenewal.Renewed;
+        var govRenewal = await h.Engine.RenewGrantAsync(Cmd(secondRenewal.Renewed, H.Actor("user:dg", "GovernanceAdmin")));
         govRenewal.Capacity.ShouldBe(ApproverCapacity.Governance);
-        govRenewal.Renewed.RenewalCount.ShouldBe(2);
+        govRenewal.Renewed.RenewalCount.ShouldBe(3);
 
-        var ownerHarness = Harness(govRenewal.Renewed, owner: ownerGroup, cls: ProtectionClass.Secret);
+        var ownerHarness = Harness(secondRenewal.Renewed, owner: ownerGroup, cls: ProtectionClass.Secret);
         var ownerRenewal = await ownerHarness.Engine.RenewGrantAsync(
-            Cmd(govRenewal.Renewed, H.Actor("user:owner-1", "Reader", groups: [ownerGroup.Value])));
+            Cmd(secondRenewal.Renewed, H.Actor("user:owner-1", "Reader", groups: [ownerGroup.Value])));
         ownerRenewal.Capacity.ShouldBe(ApproverCapacity.DataOwner);
         ownerRenewal.Renewed.RenewalCount.ShouldBe(3);
     }

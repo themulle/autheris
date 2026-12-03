@@ -151,20 +151,27 @@ public sealed class PreExecutionRowCheck
         ArgumentNullException.ThrowIfNull(clientParameterValues);
 
         var normalizedClient = NormalizeClientParameters(clientParameterValues);
-        foreach (var row in _rows)
+        try
         {
-            var rowValues = new Dictionary<string, object?>(_policyColumns.Count, StringComparer.OrdinalIgnoreCase);
-            foreach (var col in _policyColumns)
+            foreach (var row in _rows)
             {
-                int idx = _columnIndices[col];
-                rowValues[col] = EvaluateValue(row[idx], rowValues: null, policyValues, normalizedClient);
-            }
+                var rowValues = new Dictionary<string, object?>(_policyColumns.Count, StringComparer.OrdinalIgnoreCase);
+                foreach (var col in _policyColumns)
+                {
+                    int idx = _columnIndices[col];
+                    rowValues[col] = EvaluateValue(row[idx], rowValues: null, policyValues, normalizedClient);
+                }
 
-            bool? outcome = EvaluatePredicate(_policyPredicate, rowValues, policyValues, normalizedClient);
-            if (outcome != true)
-            {
-                throw new DmlCheckOptionViolationException(dialect);
+                bool? outcome = EvaluatePredicate(_policyPredicate, rowValues, policyValues, normalizedClient);
+                if (outcome != true)
+                {
+                    throw new DmlCheckOptionViolationException(dialect);
+                }
             }
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or InvalidCastException)
+        {
+            throw new DmlCheckOptionViolationException(dialect);
         }
     }
 
@@ -205,8 +212,15 @@ public sealed class PreExecutionRowCheck
         ValidatePolicyAst(policyPredicate, map);
 
         var emptyClient = ImmutableDictionary<string, object?>.Empty;
-        bool? outcome = EvaluatePredicate(policyPredicate, rowValues, policyValues, emptyClient);
-        if (outcome != true)
+        try
+        {
+            bool? outcome = EvaluatePredicate(policyPredicate, rowValues, policyValues, emptyClient);
+            if (outcome != true)
+            {
+                throw new DmlCheckOptionViolationException(dialect);
+            }
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or InvalidCastException)
         {
             throw new DmlCheckOptionViolationException(dialect);
         }
@@ -380,7 +394,14 @@ public sealed class PreExecutionRowCheck
                         continue;
                     }
 
-                    if (CompareValues(lhs, rhs, BinaryOperator.Equal) == true)
+                    var eq = CompareValues(lhs, rhs, BinaryOperator.Equal);
+                    if (eq is null)
+                    {
+                        sawNull = true;
+                        continue;
+                    }
+
+                    if (eq == true)
                     {
                         return inList.IsNotIn ? false : true;
                     }
@@ -403,9 +424,23 @@ public sealed class PreExecutionRowCheck
             {
                 var leftVal = EvaluateValue(distinct.Left, rowValues, policyValues, clientValues);
                 var rightVal = EvaluateValue(distinct.Right, rowValues, policyValues, clientValues);
-                bool equal = leftVal is null && rightVal is null
-                    || (leftVal is not null && rightVal is not null && CompareValues(leftVal, rightVal, BinaryOperator.Equal) == true);
-                return distinct.IsNotDistinctFrom ? equal : !equal;
+                if (leftVal is null && rightVal is null)
+                {
+                    return distinct.IsNotDistinctFrom;
+                }
+
+                if (leftVal is null || rightVal is null)
+                {
+                    return !distinct.IsNotDistinctFrom;
+                }
+
+                var eq = CompareValues(leftVal, rightVal, BinaryOperator.Equal);
+                if (eq is null)
+                {
+                    return null;
+                }
+
+                return distinct.IsNotDistinctFrom ? eq.Value : !eq.Value;
             }
             default:
                 return false;
@@ -482,9 +517,9 @@ public sealed class PreExecutionRowCheck
             "varchar" or "nvarchar" or "char" or "nchar" or "text" or "string" =>
                 Convert.ToString(value, CultureInfo.InvariantCulture),
             "int" or "integer" or "int4" or "bigint" or "int8" or "smallint" or "int2" =>
-                Convert.ToInt64(value, CultureInfo.InvariantCulture),
+                CoerceToInt64(value),
             "decimal" or "numeric" or "double" or "float" or "real" =>
-                Convert.ToDecimal(value, CultureInfo.InvariantCulture),
+                CoerceToDecimal(value),
             "bool" or "boolean" or "bit" =>
                 Convert.ToBoolean(value, CultureInfo.InvariantCulture),
             "uuid" or "uniqueidentifier" =>
@@ -492,6 +527,59 @@ public sealed class PreExecutionRowCheck
             _ => value
         };
     }
+
+    private static long CoerceToInt64(object value) => value switch
+    {
+        sbyte v => v,
+        byte v => v,
+        short v => v,
+        ushort v => v,
+        int v => v,
+        uint v => v,
+        long v => v,
+        ulong v => checked((long)v),
+        decimal v => checked((long)Math.Truncate(v)),
+        double v => TruncateDoubleToInt64(v),
+        float v => TruncateDoubleToInt64(v),
+        bool v => v ? 1L : 0L,
+        string s => ParseStringToInt64(s),
+        _ => Convert.ToInt64(value, CultureInfo.InvariantCulture)
+    };
+
+    private static long TruncateDoubleToInt64(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+        {
+            throw new OverflowException("Cannot cast non-finite floating-point value to integer.");
+        }
+
+        double truncated = Math.Truncate(value);
+        if (truncated < -9223372036854775808d || truncated >= 9223372036854775808d)
+        {
+            throw new OverflowException("Floating-point value overflows Int64.");
+        }
+
+        return (long)truncated;
+    }
+
+    private static long ParseStringToInt64(string text)
+    {
+        var trimmed = text.Trim();
+        if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return parsed;
+        }
+
+        var dec = decimal.Parse(trimmed, NumberStyles.Number, CultureInfo.InvariantCulture);
+        return checked((long)Math.Truncate(dec));
+    }
+
+    private static decimal CoerceToDecimal(object value) => value switch
+    {
+        float v when float.IsNaN(v) || float.IsInfinity(v) => throw new OverflowException("Cannot cast non-finite floating-point value to decimal."),
+        double v when double.IsNaN(v) || double.IsInfinity(v) => throw new OverflowException("Cannot cast non-finite floating-point value to decimal."),
+        _ => Convert.ToDecimal(value, CultureInfo.InvariantCulture)
+    };
 
     private static bool? ThreeValuedNot(bool? value) => value.HasValue ? !value.Value : null;
 
@@ -526,8 +614,8 @@ public sealed class PreExecutionRowCheck
         }
         else
         {
-            // Fail closed on incompatible runtime types.
-            return false;
+            // Fail closed on incompatible runtime types (unknown -> NULL semantics).
+            return null;
         }
 
         return op switch
