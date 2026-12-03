@@ -242,13 +242,22 @@ public sealed class ExternalDecisionEngineTests
         var h = Create(new() { ["alice"] = Person("user:alice", "GovernanceAdmin") });
         var signed = h.Sign(Envelope(h, "alice"));
 
-        var internalResult = await h.Engine.DecideAsync(new PermissionDecisionCommand(h.Repo.Current.Id, 1, Person("user:carol", "GovernanceAdmin"), Approve: true));
-        internalResult.Request.Status.ShouldBe("APPROVED");
+        var preEmptEx = await Should.ThrowAsync<ConsentDecisionException>(() =>
+            h.Engine.DecideAsync(new PermissionDecisionCommand(h.Repo.Current.Id, 1, Person("user:carol", "GovernanceAdmin"), Approve: true)));
+        preEmptEx.StatusCode.ShouldBe(409);
+        preEmptEx.ErrorCode.ShouldBe(ConsentDecisionErrorCodes.WorkflowModeMismatch);
+        h.Repo.Current.Status.ShouldBe("PENDING");
+        h.Consents.Count.ShouldBe(0);
 
-        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => DecideAsync(h, signed));
+        var externalResult = await DecideAsync(h, signed);
+        externalResult.Request.Status.ShouldBe("APPROVED");
+        h.Consents.Count.ShouldBe(1);
 
-        ex.StatusCode.ShouldBe(409);
-        ex.ErrorCode.ShouldBe("REQUEST_ALREADY_DECIDED");
+        var postEx = await Should.ThrowAsync<ConsentDecisionException>(() =>
+            h.Engine.DecideAsync(new PermissionDecisionCommand(h.Repo.Current.Id, 2, Person("user:carol", "GovernanceAdmin"), Approve: true)));
+
+        postEx.StatusCode.ShouldBe(409);
+        postEx.ErrorCode.ShouldBe("REQUEST_ALREADY_DECIDED");
         h.Consents.Count.ShouldBe(1);
     }
 

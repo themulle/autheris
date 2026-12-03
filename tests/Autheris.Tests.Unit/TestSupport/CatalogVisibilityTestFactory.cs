@@ -95,6 +95,44 @@ internal static class CatalogVisibilityTestFactory
                 var nextAfter = hasMore ? Autheris.Application.Catalog.CatalogTableCursor.Encode(items[^1].Identifier) : null;
                 return new Autheris.Application.Catalog.CatalogTablePage(items, nextAfter);
             });
+        repo.GetTableMetadataBatchAsync(Arg.Any<IReadOnlyList<TableIdentifier>>(), Arg.Any<CancellationToken>())
+            .Returns(async ci =>
+            {
+                var requested = ci.Arg<IReadOnlyList<TableIdentifier>>();
+                var ct = ci.Arg<CancellationToken>();
+                var results = new TableMetadata?[requested.Count];
+                var missing = new List<(int Index, TableIdentifier Id)>();
+                for (var i = 0; i < requested.Count; i++)
+                {
+                    var single = await repo.GetTableMetadataAsync(requested[i], ct).ConfigureAwait(false);
+                    if (single is not null)
+                    {
+                        results[i] = single;
+                    }
+                    else
+                    {
+                        missing.Add((i, requested[i]));
+                    }
+                }
+
+                if (missing.Count > 0)
+                {
+                    var fetched = await repo.GetTablesAsync(missing.Select(m => m.Id).Distinct().ToArray(), ct).ConfigureAwait(false);
+                    if (fetched is { Count: > 0 })
+                    {
+                        var byId = fetched.ToDictionary(t => t.Identifier);
+                        foreach (var (index, id) in missing)
+                        {
+                            if (byId.TryGetValue(id, out var found))
+                            {
+                                results[index] = found;
+                            }
+                        }
+                    }
+                }
+
+                return (IReadOnlyList<TableMetadata?>)results;
+            });
         return repo;
     }
 

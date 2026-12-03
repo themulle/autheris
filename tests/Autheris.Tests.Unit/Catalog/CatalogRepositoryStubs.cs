@@ -26,6 +26,14 @@ internal static class CatalogRepositoryStubs
                 var wanted = ci.Arg<IReadOnlyCollection<TableIdentifier>>().ToHashSet();
                 return Task.FromResult<IReadOnlyList<TableMetadata>>(all.Where(t => wanted.Contains(t.Identifier)).ToList());
             });
+        repo.GetTableMetadataBatchAsync(Arg.Any<IReadOnlyList<TableIdentifier>>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                var wanted = ci.Arg<IReadOnlyList<TableIdentifier>>();
+                var byId = all.ToDictionary(t => t.Identifier);
+                IReadOnlyList<TableMetadata?> res = wanted.Select(id => byId.GetValueOrDefault(id)).ToArray();
+                return Task.FromResult(res);
+            });
     }
 
     public static CatalogTablePage Page(IReadOnlyList<TableMetadata> tables, CatalogTableQuery query)

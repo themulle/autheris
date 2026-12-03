@@ -105,11 +105,13 @@ public sealed record TableClassificationProposal(
     Guid ProposalId,
     TableIdentifier TableIdentifier,
     string? DataOwnerSid,
-    string Status, // "UNCLASSIFIED", "PENDING_OWNER_REVIEW", "CLASSIFIED", "REJECTED" (legacy "PENDING_GOVERNANCE_REVIEW" is still open)
+    string Status, // "UNCLASSIFIED", "PENDING_OWNER_REVIEW", "PENDING_SECOND_APPROVAL", "CLASSIFIED", "REJECTED" (legacy "PENDING_GOVERNANCE_REVIEW" is still open)
     IReadOnlyList<ColumnClassificationProposal> Columns,
     DateTimeOffset CreatedAtUtc,
     string? ProposedBySid = null,
-    string? ApprovedBySid = null);
+    string? ApprovedBySid = null,
+    bool IsAiAssisted = false,
+    IReadOnlyList<string>? FirstApproverIdentifiers = null);
 
 /// <summary>
 /// Column-level human approval or override decision.

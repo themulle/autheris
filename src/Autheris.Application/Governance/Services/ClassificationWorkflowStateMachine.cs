@@ -3,11 +3,17 @@ namespace Autheris.Application.Governance.Services;
 using System;
 using System.Collections.Generic;
 using System.Security;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.ConsentRequests;
 using Autheris.Application.Governance.Domains;
+using Autheris.Application.Governance.ConsentRequests;
 using Autheris.Application.Governance.Interfaces;
+using Autheris.Application.Governance.Protection;
+using Autheris.Application.Governance.Requests;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
@@ -34,6 +40,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
     private readonly IGovernanceCapabilities? _capabilities;
     private readonly IGovernanceDomainRepository? _domainRepository;
     private readonly ITableMetadataRepository? _tableMetadataRepository;
+    private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly ILogger<ClassificationWorkflowStateMachine> _logger;
 
     public ClassificationWorkflowStateMachine(
@@ -46,7 +53,8 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         GovernanceDomainService? governanceDomainService = null,
         IGovernanceCapabilities? capabilities = null,
         IGovernanceDomainRepository? domainRepository = null,
-        ITableMetadataRepository? tableMetadataRepository = null)
+        ITableMetadataRepository? tableMetadataRepository = null,
+        IProtectionSnapshotProvider? protectionProvider = null)
     {
         _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -58,11 +66,17 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         _capabilities = capabilities;
         _domainRepository = domainRepository;
         _tableMetadataRepository = tableMetadataRepository;
+        _protectionProvider = protectionProvider;
     }
 
     public bool CanZeroTouchAutoApprove(TableClassificationProposal proposal)
     {
         ArgumentNullException.ThrowIfNull(proposal);
+
+        if (proposal.IsAiAssisted)
+        {
+            return false;
+        }
 
         var options = _gatewayOptions.CurrentValue.Classification ?? new ClassificationOptions();
         var profile = options.Workflow.GetActiveProfile();
@@ -156,8 +170,11 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         }
 
         // Single approval (Amendment 2): one decision by a DG or owner member settles an open proposal. A legacy proposal still waiting
-        // for the retired second stage (PENDING_GOVERNANCE_REVIEW) is open as well.
-        var isOpenStatus = IsStatus(proposal, "UNCLASSIFIED") || IsStatus(proposal, "PENDING_OWNER_REVIEW") || IsStatus(proposal, "PENDING_GOVERNANCE_REVIEW");
+        // for the retired second stage (PENDING_GOVERNANCE_REVIEW) is open as well, and four-eyes downgrades wait in PENDING_SECOND_APPROVAL.
+        var isOpenStatus = IsStatus(proposal, "UNCLASSIFIED")
+            || IsStatus(proposal, "PENDING_OWNER_REVIEW")
+            || IsStatus(proposal, "PENDING_GOVERNANCE_REVIEW")
+            || IsStatus(proposal, SecretFourEyesRule.PendingSecondApproval);
         if (!isOpenStatus)
         {
             // CLASSIFIED / REJECTED (and anything unknown) are terminal: sealed proposals cannot be re-approved or re-rejected.
@@ -165,6 +182,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 $"Proposal in status '{proposal.Status}' cannot be transitioned.");
         }
 
+        IReadOnlyList<string>? firstApproverIdentifiers = null;
         if (isReject)
         {
             _logger.LogInformation("Proposal {ProposalId} rejected by {Reviewer}.", proposal.ProposalId, LogSanitizer.Sanitize(request.ReviewerSid));
@@ -174,16 +192,21 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 Message: "Classification proposal was rejected.");
             Diagnostics.ClassificationDiagnostics.RecordTransition(request.Action, request.ReviewerRole, "REJECTED");
         }
-        else if (IsRequesterDecidingOwnDowngrade(proposal, request, reviewerSid, options))
-        {
-            _logger.LogWarning("SoD Violation: Requester {Sid} attempted to decide their own classification downgrade on proposal {ProposalId}.",
-                LogSanitizer.Sanitize(reviewerSid), proposal.ProposalId);
-            Diagnostics.ClassificationDiagnostics.RecordSodViolation(proposal.TableIdentifier.ToQualifiedName());
-            Diagnostics.ClassificationDiagnostics.RecordTransition(request.Action, request.ReviewerRole, "BLOCKED_SOD");
-            return Fail(proposal, request, "SOD_REQUESTER_DOWNGRADE_FORBIDDEN", "SoD Violation: Requester cannot decide their own classification downgrade.", recordTransition: false);
-        }
         else
         {
+            var existingProtection = await LoadExistingProtectionAsync(request.TenantId, proposal.TableIdentifier, ct).ConfigureAwait(false);
+            var writtenPlan = ResolveWrittenProtection(proposal, request, options);
+            var protectionChange = EvaluateProtectionChange(existingProtection, request.ExistingTableClass, writtenPlan);
+
+            if (IsRequesterDecidingOwnDowngrade(proposal, request, reviewerSid, options, existingProtection, protectionChange))
+            {
+                _logger.LogWarning("SoD Violation: Requester {Sid} attempted to decide their own classification downgrade on proposal {ProposalId}.",
+                    LogSanitizer.Sanitize(reviewerSid), proposal.ProposalId);
+                Diagnostics.ClassificationDiagnostics.RecordSodViolation(proposal.TableIdentifier.ToQualifiedName());
+                Diagnostics.ClassificationDiagnostics.RecordTransition(request.Action, request.ReviewerRole, "BLOCKED_SOD");
+                return Fail(proposal, request, "SOD_REQUESTER_DOWNGRADE_FORBIDDEN", "SoD Violation: Requester cannot decide their own classification downgrade.", recordTransition: false);
+            }
+
             if (_capabilities is not null && request.Caller is not null && request.TenantId is { } tenant)
             {
                 var containerRef = await ResolveContainerRefAsync(tenant, proposal.TableIdentifier, ct).ConfigureAwait(false);
@@ -230,16 +253,21 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 }
             }
 
-            var stepUpRequired = maxEffectiveRank >= pipeline.RequireStepUpAuthThresholdRank;
+            var stepUpRequired = maxEffectiveRank >= pipeline.RequireStepUpAuthThresholdRank
+                || writtenPlan.MaxWrittenClass >= ProtectionClass.Secret
+                || writtenPlan.MaxDecisionClass >= ProtectionClass.Secret
+                || protectionChange.IsDowngrade;
             if (stepUpRequired && string.IsNullOrWhiteSpace(request.StepUpAuthToken))
             {
-                _logger.LogWarning("Step-Up 2FA required for high sensitivity rank {Rank} on proposal {ProposalId}.",
-                    maxEffectiveRank, proposal.ProposalId);
+                _logger.LogWarning("Step-Up 2FA required for proposal {ProposalId} (max rank {Rank}, max class {Class}, downgrade {IsDowngrade}).",
+                    proposal.ProposalId, maxEffectiveRank, writtenPlan.MaxWrittenClass, protectionChange.IsDowngrade);
 
                 result = new TableClassificationApprovalResult(
                     Success: false,
                     NewStatus: proposal.Status,
-                    Message: $"Step-Up 2FA/MFA token is required for sensitivity rank {maxEffectiveRank}.",
+                    Message: protectionChange.IsDowngrade
+                        ? "Step-Up 2FA/MFA token is required to downgrade existing classification protection."
+                        : $"Step-Up 2FA/MFA token is required for sensitivity rank {maxEffectiveRank}.",
                     RequiresStepUpAuth: true,
                     ErrorCode: "STEP_UP_AUTH_REQUIRED");
 
@@ -258,31 +286,57 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                     ErrorCode: "STEP_UP_AUTH_UNAVAILABLE");
                 Diagnostics.ClassificationDiagnostics.RecordTransition(request.Action, request.ReviewerRole, "STEP_UP_FAILED");
             }
-            else if (stepUpRequired)
-            {
-                var secret = await _totpSecretStore!.GetSecretAsync(reviewerSid, ct).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(secret) ||
-                    !await _totpService!.VerifyAndConsumeTotpAsync(reviewerSid, secret, request.StepUpAuthToken!, ct).ConfigureAwait(false))
-                {
-                    _logger.LogWarning("Invalid or consumed Step-Up 2FA token submitted by {Reviewer} for proposal {ProposalId}.",
-                        LogSanitizer.Sanitize(request.ReviewerSid), proposal.ProposalId);
-
-                    result = new TableClassificationApprovalResult(
-                        Success: false,
-                        NewStatus: proposal.Status,
-                        Message: "Invalid or consumed Step-Up 2FA/MFA verification token.",
-                        RequiresStepUpAuth: true,
-                        ErrorCode: "INVALID_STEP_UP_AUTH_TOKEN");
-
-                    Diagnostics.ClassificationDiagnostics.RecordTransition(request.Action, request.ReviewerRole, "STEP_UP_FAILED");
-                    return result;
-                }
-
-                result = Classified(request);
-            }
             else
             {
-                result = Classified(request);
+                if (stepUpRequired)
+                {
+                    var secret = await _totpSecretStore!.GetSecretAsync(reviewerSid, ct).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(secret) ||
+                        !await _totpService!.VerifyAndConsumeTotpAsync(reviewerSid, secret, request.StepUpAuthToken!, ct).ConfigureAwait(false))
+                    {
+                        _logger.LogWarning("Invalid or consumed Step-Up 2FA token submitted by {Reviewer} for proposal {ProposalId}.",
+                            LogSanitizer.Sanitize(request.ReviewerSid), proposal.ProposalId);
+
+                        result = new TableClassificationApprovalResult(
+                            Success: false,
+                            NewStatus: proposal.Status,
+                            Message: "Invalid or consumed Step-Up 2FA/MFA verification token.",
+                            RequiresStepUpAuth: true,
+                            ErrorCode: "INVALID_STEP_UP_AUTH_TOKEN");
+
+                        Diagnostics.ClassificationDiagnostics.RecordTransition(request.Action, request.ReviewerRole, "STEP_UP_FAILED");
+                        return result;
+                    }
+                }
+
+                if (protectionChange.LowersSecret)
+                {
+                    if (_proposalStore is null)
+                    {
+                        return Fail(proposal, request, "FOUR_EYES_STORE_REQUIRED", "Four-eyes approval for lowering Secret protection requires a persistent proposal store.");
+                    }
+
+                    if (IsStatus(proposal, SecretFourEyesRule.PendingSecondApproval))
+                    {
+                        if (IsSameApprover(proposal, request, reviewerSid))
+                        {
+                            _logger.LogWarning("Four-eyes violation: reviewer {Reviewer} attempted duplicate approval for lowering Secret protection on proposal {ProposalId}.",
+                                LogSanitizer.Sanitize(reviewerSid), proposal.ProposalId);
+                            return Fail(proposal, request, ConsentDecisionErrorCodes.FourEyesSameApprover, "Four-eyes violation: a distinct second approver is required to lower Secret protection.");
+                        }
+
+                        result = Classified(request);
+                    }
+                    else
+                    {
+                        firstApproverIdentifiers = CollectApproverIdentifiers(request);
+                        result = PendingSecondApprovalResult(request);
+                    }
+                }
+                else
+                {
+                    result = Classified(request);
+                }
             }
         }
 
@@ -290,7 +344,8 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             string.Equals(result.NewStatus, "CLASSIFIED", StringComparison.OrdinalIgnoreCase) &&
             _governanceDomainService is not null)
         {
-            var writeFailure = await WriteEffectiveProtectionAsync(proposal, request, options, ct).ConfigureAwait(false);
+            var writtenPlanForSave = ResolveWrittenProtection(proposal, request, options);
+            var writeFailure = await WriteEffectiveProtectionAsync(proposal, request, writtenPlanForSave, ct).ConfigureAwait(false);
             if (writeFailure is not null)
             {
                 result = writeFailure;
@@ -302,8 +357,11 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             var updatedProposal = proposal with { Status = result.NewStatus };
             if (isApprove)
             {
-                // The single decider is recorded on the proposal.
-                updatedProposal = updatedProposal with { ApprovedBySid = reviewerSid };
+                updatedProposal = updatedProposal with
+                {
+                    ApprovedBySid = reviewerSid,
+                    FirstApproverIdentifiers = firstApproverIdentifiers ?? proposal.FirstApproverIdentifiers
+                };
             }
 
             await _proposalStore.SaveProposalAsync(updatedProposal, ct).ConfigureAwait(false);
@@ -329,6 +387,15 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             Message: "Classification activated and approved.");
     }
 
+    private static TableClassificationApprovalResult PendingSecondApprovalResult(TableClassificationApprovalRequest request)
+    {
+        Diagnostics.ClassificationDiagnostics.RecordTransition(request.Action, request.ReviewerRole, SecretFourEyesRule.PendingSecondApproval);
+        return new TableClassificationApprovalResult(
+            Success: true,
+            NewStatus: SecretFourEyesRule.PendingSecondApproval,
+            Message: "First approval recorded; awaiting distinct second approver to lower Secret protection.");
+    }
+
     private static bool IsStatus(TableClassificationProposal proposal, string status) =>
         string.Equals(proposal.Status, status, StringComparison.OrdinalIgnoreCase);
 
@@ -352,14 +419,257 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             ErrorCode: errorCode);
     }
 
+    private async Task<EffectiveProtection?> LoadExistingProtectionAsync(
+        TenantId? tenant,
+        TableIdentifier tableId,
+        CancellationToken ct)
+    {
+        if (tenant is not { } validTenant || _protectionProvider is null)
+        {
+            return null;
+        }
+
+        if (_tableMetadataRepository is not null)
+        {
+            var meta = await _tableMetadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+            if (meta is null || !CatalogTenantOwnership.IsEligibleTargetInTenant(meta, validTenant, allowDiscoveryHidden: true))
+            {
+                return null;
+            }
+        }
+
+        return await _protectionProvider.GetAsync(validTenant, tableId, ct).ConfigureAwait(false);
+    }
+
+    private sealed record WrittenProtectionPlan(
+        ProtectionClass BaselineClass,
+        ProtectionClass MaxWrittenClass,
+        ProtectionClass MaxDecisionClass,
+        List<(string ColumnName, ProtectionClass Class, string? MaskCategory)> Columns);
+
+    private sealed record ProtectionChangeEvaluation(
+        bool IsDowngrade,
+        bool LowersSecret,
+        ProtectionClass? EffectiveExistingTableClass);
+
+    private static WrittenProtectionPlan ResolveWrittenProtection(
+        TableClassificationProposal proposal,
+        TableClassificationApprovalRequest request,
+        ClassificationOptions options)
+    {
+        var decisionByCol = new Dictionary<string, ColumnClassificationDecision>(StringComparer.OrdinalIgnoreCase);
+        var maxDecisionClass = ProtectionClass.Public;
+        if (request.ColumnDecisions is not null)
+        {
+            foreach (var dec in request.ColumnDecisions)
+            {
+                decisionByCol[dec.ColumnName] = dec;
+                var decClass = ResolveDecisionProtectionClass(dec, options);
+                if (decClass > maxDecisionClass)
+                {
+                    maxDecisionClass = decClass;
+                }
+            }
+        }
+
+        var resolvedColumns = new List<(string ColumnName, ProtectionClass Class, string? MaskCategory)>(proposal.Columns.Count);
+        var maxWrittenClass = ProtectionClass.Public;
+        foreach (var col in proposal.Columns)
+        {
+            decisionByCol.TryGetValue(col.ColumnName, out var dec);
+            var colClass = dec is not null
+                ? ResolveDecisionProtectionClass(dec, options, col)
+                : ResolveColumnProposedProtectionClass(col, options);
+            var maskCategory = NormalizeMaskCategory(dec?.EffectiveMaskCategory)
+                ?? NormalizeMaskCategory(col.ProposedMaskCategory)
+                ?? ResolveMaskCategoryFromPiiKey(col.DetectedPiiCategoryKey);
+            resolvedColumns.Add((col.ColumnName, colClass, maskCategory));
+            if (colClass > maxWrittenClass)
+            {
+                maxWrittenClass = colClass;
+            }
+        }
+
+        var baselineClass = resolvedColumns.Count > 0
+            ? resolvedColumns[0].Class
+            : options.ResolveProtectionClass(options.DefaultSensitivityKey).NormalizeOrConfidential();
+        foreach (var item in resolvedColumns)
+        {
+            if (item.Class < baselineClass)
+            {
+                baselineClass = item.Class;
+            }
+        }
+
+        if (resolvedColumns.Count == 0 && maxDecisionClass > maxWrittenClass)
+        {
+            maxWrittenClass = maxDecisionClass;
+        }
+
+        return new WrittenProtectionPlan(baselineClass, maxWrittenClass, maxDecisionClass, resolvedColumns);
+    }
+
+    private static ProtectionClass ResolveDecisionProtectionClass(
+        ColumnClassificationDecision dec,
+        ClassificationOptions options,
+        ColumnClassificationProposal? fallbackCol = null)
+    {
+        if (dec.EffectiveProtectionClass is { } explicitClass)
+        {
+            return explicitClass.NormalizeOrConfidential();
+        }
+
+        if (!string.IsNullOrWhiteSpace(dec.EffectiveSensitivityKey) || dec.EffectiveSensitivityRank > 0)
+        {
+            return options.ResolveProtectionClass(dec.EffectiveSensitivityKey, dec.EffectiveSensitivityRank).NormalizeOrConfidential();
+        }
+
+        return fallbackCol is not null
+            ? ResolveColumnProposedProtectionClass(fallbackCol, options)
+            : ProtectionClass.Confidential;
+    }
+
+    private static ProtectionClass ResolveColumnProposedProtectionClass(
+        ColumnClassificationProposal col,
+        ClassificationOptions options)
+    {
+        var resolved = options.ResolveProtectionClass(col.ProposedSensitivityKey, col.ProposedSensitivityRank).NormalizeOrConfidential();
+        if (col.ProposedProtectionClass != ProtectionClass.Confidential &&
+            col.ProposedProtectionClass.NormalizeOrConfidential() > resolved)
+        {
+            return col.ProposedProtectionClass.NormalizeOrConfidential();
+        }
+
+        return resolved;
+    }
+
+    private static ProtectionChangeEvaluation EvaluateProtectionChange(
+        EffectiveProtection? existing,
+        ProtectionClass? callerExistingTableClass,
+        WrittenProtectionPlan writtenPlan)
+    {
+        ProtectionClass? effectiveExistingTable = (existing?.DeclaredTableClass.NormalizeOrConfidential(), callerExistingTableClass?.NormalizeOrConfidential()) switch
+        {
+            ({ } stored, { } caller) => stored >= caller ? stored : caller,
+            ({ } stored, null) => stored,
+            (null, { } caller) => caller,
+            _ => null
+        };
+
+        var isDowngrade = false;
+        var lowersSecret = false;
+
+        if (effectiveExistingTable is { } existingTableClass && writtenPlan.BaselineClass < existingTableClass)
+        {
+            isDowngrade = true;
+            if (existingTableClass >= ProtectionClass.Secret)
+            {
+                lowersSecret = true;
+            }
+        }
+
+        if (existing is not null)
+        {
+            foreach (var (colName, writtenClass, _) in writtenPlan.Columns)
+            {
+                if (!existing.Columns.TryGetValue(colName, out var existingCol))
+                {
+                    continue;
+                }
+
+                var prevClass = existingCol.EffectiveClass.NormalizeOrConfidential();
+                if (writtenClass < prevClass)
+                {
+                    isDowngrade = true;
+                    if (prevClass >= ProtectionClass.Secret)
+                    {
+                        lowersSecret = true;
+                    }
+                }
+            }
+        }
+
+        return new ProtectionChangeEvaluation(isDowngrade, lowersSecret, effectiveExistingTable);
+    }
+
+    private static HashSet<string> CollectPersonalIdentifiers(ClaimsPrincipal? principal, Sid actorSid) =>
+        SeparationOfDutiesService.CollectServicePrincipalIdentifiers(principal, actorSid.Value);
+
+    private static IReadOnlyList<string> CollectApproverIdentifiers(TableClassificationApprovalRequest request) =>
+        [.. CollectPersonalIdentifiers(request.Caller, request.ReviewerSid)];
+
+    private static bool IsSameApprover(
+        TableClassificationProposal proposal,
+        TableClassificationApprovalRequest request,
+        string reviewerSid)
+    {
+        if (!string.IsNullOrWhiteSpace(proposal.ApprovedBySid) &&
+            string.Equals(proposal.ApprovedBySid, reviewerSid, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var currentIds = CollectPersonalIdentifiers(request.Caller, request.ReviewerSid);
+        if (!string.IsNullOrWhiteSpace(proposal.ApprovedBySid) &&
+            SeparationOfDutiesService.AnyOverlap(currentIds, proposal.ApprovedBySid, includeLocalAccountForms: true))
+        {
+            return true;
+        }
+
+        if (proposal.FirstApproverIdentifiers is { Count: > 0 })
+        {
+            var firstIds = new HashSet<string>(proposal.FirstApproverIdentifiers, StringComparer.OrdinalIgnoreCase);
+            if (SeparationOfDutiesService.AnyOverlap(firstIds, reviewerSid, includeLocalAccountForms: true))
+            {
+                return true;
+            }
+
+            foreach (var id in currentIds)
+            {
+                if (SeparationOfDutiesService.AnyOverlap(firstIds, id, includeLocalAccountForms: true))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool IsRequesterDecidingOwnDowngrade(
         TableClassificationProposal proposal,
         TableClassificationApprovalRequest request,
         string reviewerSid,
-        ClassificationOptions options)
+        ClassificationOptions options,
+        EffectiveProtection? existingProtection,
+        ProtectionChangeEvaluation protectionChange)
     {
-        if (string.IsNullOrWhiteSpace(proposal.ProposedBySid) ||
-            !string.Equals(proposal.ProposedBySid, reviewerSid, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(proposal.ProposedBySid))
+        {
+            return false;
+        }
+
+        var reviewerIds = CollectPersonalIdentifiers(request.Caller, request.ReviewerSid);
+        var isSameActor = string.Equals(proposal.ProposedBySid, reviewerSid, StringComparison.OrdinalIgnoreCase)
+            || SeparationOfDutiesService.AnyOverlap(reviewerIds, proposal.ProposedBySid, includeLocalAccountForms: true);
+        if (!isSameActor)
+        {
+            return false;
+        }
+
+        if (protectionChange.IsDowngrade)
+        {
+            return true;
+        }
+
+        var maxEffective = request.ColumnsCountOrPublicFallback(options, proposal);
+        var existingClass = protectionChange.EffectiveExistingTableClass ?? existingProtection?.DeclaredTableClass;
+        if (existingClass is { } resolvedExisting && maxEffective < resolvedExisting.NormalizeOrConfidential())
+        {
+            return true;
+        }
+
+        if (request.ColumnDecisions is null)
         {
             return false;
         }
@@ -370,17 +680,6 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             proposedByCol[col.ColumnName] = col;
         }
 
-        var maxEffective = request.ColumnsCountOrPublicFallback(options, proposal);
-        if (request.ExistingTableClass is { } existingClass && maxEffective < existingClass.NormalizeOrConfidential())
-        {
-            return true;
-        }
-
-        if (request.ColumnDecisions is null)
-        {
-            return false;
-        }
-
         foreach (var dec in request.ColumnDecisions)
         {
             if (!proposedByCol.TryGetValue(dec.ColumnName, out var proposed))
@@ -388,9 +687,8 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 continue;
             }
 
-            var proposedClass = options.ResolveProtectionClass(proposed.ProposedSensitivityKey, proposed.ProposedSensitivityRank);
-            var effectiveClass = dec.EffectiveProtectionClass
-                ?? options.ResolveProtectionClass(dec.EffectiveSensitivityKey, dec.EffectiveSensitivityRank);
+            var proposedClass = ResolveColumnProposedProtectionClass(proposed, options);
+            var effectiveClass = ResolveDecisionProtectionClass(dec, options, proposed);
             if (effectiveClass < proposedClass || dec.EffectiveSensitivityRank < proposed.ProposedSensitivityRank)
             {
                 return true;
@@ -421,7 +719,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
     private async Task<TableClassificationApprovalResult?> WriteEffectiveProtectionAsync(
         TableClassificationProposal proposal,
         TableClassificationApprovalRequest request,
-        ClassificationOptions options,
+        WrittenProtectionPlan writtenPlan,
         CancellationToken ct)
     {
         if (_governanceDomainService is null || request.TenantId is not { } tenant)
@@ -442,39 +740,8 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 IsAuthenticated = true
             };
 
-        var decisionByCol = new Dictionary<string, ColumnClassificationDecision>(StringComparer.OrdinalIgnoreCase);
-        if (request.ColumnDecisions is not null)
-        {
-            foreach (var dec in request.ColumnDecisions)
-            {
-                decisionByCol[dec.ColumnName] = dec;
-            }
-        }
-
-        var resolvedColumns = new List<(string ColumnName, ProtectionClass Class, string? MaskCategory)>(proposal.Columns.Count);
-        foreach (var col in proposal.Columns)
-        {
-            decisionByCol.TryGetValue(col.ColumnName, out var dec);
-            var colClass = dec?.EffectiveProtectionClass
-                ?? (dec is not null && !string.IsNullOrWhiteSpace(dec.EffectiveSensitivityKey)
-                    ? options.ResolveProtectionClass(dec.EffectiveSensitivityKey, dec.EffectiveSensitivityRank)
-                    : options.ResolveProtectionClass(col.ProposedSensitivityKey, col.ProposedSensitivityRank));
-            var maskCategory = NormalizeMaskCategory(dec?.EffectiveMaskCategory)
-                ?? NormalizeMaskCategory(col.ProposedMaskCategory)
-                ?? ResolveMaskCategoryFromPiiKey(col.DetectedPiiCategoryKey);
-            resolvedColumns.Add((col.ColumnName, colClass, maskCategory));
-        }
-
-        var baselineClass = resolvedColumns.Count > 0
-            ? resolvedColumns[0].Class
-            : options.ResolveProtectionClass(options.DefaultSensitivityKey);
-        foreach (var item in resolvedColumns)
-        {
-            if (item.Class < baselineClass)
-            {
-                baselineClass = item.Class;
-            }
-        }
+        var baselineClass = writtenPlan.BaselineClass;
+        var resolvedColumns = writtenPlan.Columns;
 
         var datasetId = proposal.TableIdentifier.ToString();
         var atomic = _domainRepository as IAtomicGovernanceDomainRepository ?? _governanceDomainService!.AtomicRepository;

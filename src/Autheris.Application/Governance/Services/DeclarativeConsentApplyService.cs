@@ -316,6 +316,10 @@ public sealed partial class DeclarativeConsentApplyService(
             totalEvaluated++;
             var tableId = new TableIdentifier(policy.Domain, policy.Schema, policy.TableName);
             var metadata = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+            if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, tenantId, allowDiscoveryHidden: true))
+            {
+                metadata = null;
+            }
             if (metadata == null)
             {
                 if (GranteeTypeParsing.TryParse(policy.GranteeType, out var parsedType))

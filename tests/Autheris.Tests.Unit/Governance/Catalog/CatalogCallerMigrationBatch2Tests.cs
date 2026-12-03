@@ -451,8 +451,9 @@ public sealed class CatalogCallerMigrationBatch2Tests
         var analysis = new QueryAnalysisService(repo, consents, NullAuditLogRepository.Instance);
         var analyzed = await analysis.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM alpha.dbo.orders")], UserWithSid(), ct: CancellationToken.None);
         analyzed.ShouldNotBeNull();
+        analyzed.ValidationReport.OutputColumns.ShouldContain(c => c.Column == "id");
 
         repo.GetAllCalls.ShouldBe(0);
-        repo.QueryCalls.Count.ShouldBeGreaterThanOrEqualTo(6);
+        repo.QueryCalls.Count.ShouldBeGreaterThanOrEqualTo(4);
     }
 }

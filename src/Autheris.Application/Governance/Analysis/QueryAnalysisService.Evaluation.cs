@@ -33,7 +33,8 @@ public sealed partial class QueryAnalysisService
         CancellationToken ct,
         IReadOnlyList<string>? extraValidationColumns = null)
     {
-        if (!tableLookup.TryGetValue(rawDatasetName, out var table))
+        if (!tableLookup.TryGetValue(rawDatasetName, out var table) ||
+            !Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(table, effectivePrincipal.GetTenantId(), allowDiscoveryHidden: true))
         {
             outcome.Diagnostics.Add(new QueryValidationDiagnostic(
                 QueryDiagnosticCodes.UnknownTable,
