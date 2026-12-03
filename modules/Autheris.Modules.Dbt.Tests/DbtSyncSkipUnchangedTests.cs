@@ -340,7 +340,7 @@ public sealed class DbtSyncSkipUnchangedTests
                     columns = new Dictionary<string, object>
                     {
                         ["id"] = new { name = "id", data_type = "bigint", description = "Customer ID", tags = Array.Empty<string>(), meta = new { } },
-                        ["city"] = new { name = "city", data_type = "varchar", description = "City", tags = Array.Empty<string>(), meta = new Dictionary<string, string> { ["classification"] = "PUBLIC" } }
+                        ["city"] = new { name = "city", data_type = "varchar", description = "City", tags = Array.Empty<string>(), meta = new Dictionary<string, string> { ["classification"] = "PUBLIC", ["data_categories"] = "PII" } }
                     },
                     depends_on = new { nodes = Array.Empty<string>() }
                 }
