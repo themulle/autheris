@@ -239,7 +239,7 @@ public sealed class DeprovisioningGrantRevocationTests
                     case nameof(IConsentApprovalRepository.GetPendingRequestsForSubjectAsync):
                         return Task.FromResult<IReadOnlyList<ConsentRequest>>(Pending.Where(r => !Withdrawn.Contains(r.Id)).ToList());
                     case nameof(IConsentApprovalRepository.WithdrawConsentRequestAsync):
-                        Withdrawn.Add((Guid)args![0]!);
+                        Withdrawn.Add(args![0] is Guid g ? g : (Guid)args[1]!);
                         return Task.FromResult(true);
                     default:
                         return NullFake.UseDefault;

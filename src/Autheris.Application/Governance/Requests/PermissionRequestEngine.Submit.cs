@@ -239,7 +239,7 @@ public sealed partial class PermissionRequestEngine
         {
             try
             {
-                await _approvalRepository.DeleteConsentRequestAsync(created.Id, CancellationToken.None).ConfigureAwait(false);
+                await _approvalRepository.DeleteConsentRequestAsync(created.TenantId, created.Id, CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {
@@ -328,7 +328,7 @@ public sealed partial class PermissionRequestEngine
         }
 
         await _approvalRepository.ActivateConsentForAutoApproveAsync(created.Id, ct).ConfigureAwait(false);
-        var approved = await _approvalRepository.GetConsentRequestAsync(created.Id, ct).ConfigureAwait(false) ?? created;
+        var approved = await _approvalRepository.GetConsentRequestAsync(created.TenantId, created.Id, ct).ConfigureAwait(false) ?? created;
         await _auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),

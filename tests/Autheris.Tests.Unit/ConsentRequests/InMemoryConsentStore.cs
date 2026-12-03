@@ -151,6 +151,9 @@ internal sealed class InMemoryConsentStore(
     public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
         Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId));
 
+    public Task<ConsentRequest?> GetConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default) =>
+        Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId && r.TenantId == tenantId));
+
     public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
     {
         var filtered = Requests.Where(r => r.TenantId == query.TenantId
@@ -213,6 +216,14 @@ internal sealed class InMemoryConsentStore(
     public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default)
     {
         var existing = Requests.FirstOrDefault(r => r.Id == requestId && r.RequesterSid == requesterSid && r.Status.StartsWith("PENDING", StringComparison.OrdinalIgnoreCase));
+        if (existing is null) return Task.FromResult(false);
+        existing.Status = "WITHDRAWN";
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> WithdrawConsentRequestAsync(TenantId tenantId, Guid requestId, Sid requesterSid, CancellationToken ct = default)
+    {
+        var existing = Requests.FirstOrDefault(r => r.Id == requestId && r.TenantId == tenantId && r.RequesterSid == requesterSid && r.Status.StartsWith("PENDING", StringComparison.OrdinalIgnoreCase));
         if (existing is null) return Task.FromResult(false);
         existing.Status = "WITHDRAWN";
         return Task.FromResult(true);

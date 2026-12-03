@@ -333,7 +333,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
         {
             await AuditItemAsync(
                 AuditEventTypes.ConsentWithdrawn, tenant, subject, request.TableIdentifier.TableName.Length > 0 ? request.TableIdentifier.ToString() : request.Id.ToString("D"), request.Id, request.GrantKind.ToSqlString(), reason, ct).ConfigureAwait(false);
-            var done = await _approvals.WithdrawConsentRequestAsync(request.Id, request.RequesterSid, ct).ConfigureAwait(false);
+            var done = await _approvals.WithdrawConsentRequestAsync(tenant, request.Id, request.RequesterSid, ct).ConfigureAwait(false);
             return done;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

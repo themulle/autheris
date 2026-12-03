@@ -13,6 +13,8 @@ using Microsoft.Data.SqlClient;
 
 public partial class GovernanceRepository : ICloudEventSubscriptionStore
 {
+    // Executed only inside RegisterSubscriptionPgAsync after acquiring the per-tenant pg_advisory_xact_lock
+    // in the same transaction; running the lock as a prior statement ensures READ COMMITTED takes a post-lock snapshot.
     private const string InsertPg = @"
                 INSERT INTO CLOUDEVENT_SUBSCRIPTIONS (id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms)
                 SELECT @id, @tenant, @url, @filter, @ops, @secret, @enabled, @headers, @sid, @groups, @roles, @created

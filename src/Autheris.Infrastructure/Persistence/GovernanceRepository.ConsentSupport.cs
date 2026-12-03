@@ -3,15 +3,28 @@ namespace Autheris.Infrastructure.Persistence;
 using System.Data.Common;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Infrastructure.Persistence.Dialects;
 public partial class GovernanceRepository
 {
-    public async Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default)
+    public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
+        DeleteConsentRequestCoreAsync(tenantId: null, requestId, ct);
+
+    public Task DeleteConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default) =>
+        DeleteConsentRequestCoreAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests)), requestId, ct);
+
+    private async Task DeleteConsentRequestCoreAsync(TenantId? tenantId, Guid requestId, CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, tx, requestId, ct).ConfigureAwait(false);
+            var effectiveTenant = tenantId
+                ?? (await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, ConsentSql.SelectConsentRequestByIdSql, requestId, loadSteps: false, ct).ConfigureAwait(false))?.TenantId;
+            if (effectiveTenant is { } validTenant)
+            {
+                await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, tx, validTenant, requestId, ct).ConfigureAwait(false);
+            }
+
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
         }
         catch

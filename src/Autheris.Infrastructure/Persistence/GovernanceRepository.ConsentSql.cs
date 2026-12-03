@@ -582,7 +582,7 @@ internal static class ConsentSqlCore
         return ConsentWorkflowSql.BuildCreatedRequest(request, reqId, tableGuid);
     }
 
-    public static async Task<ConsentRequest?> ReadConsentRequestAsync(DbConnection conn, DbTransaction? tx, string selectRequestSql, Guid requestId, bool loadSteps, CancellationToken ct)
+    public static async Task<ConsentRequest?> ReadConsentRequestAsync(DbConnection conn, DbTransaction? tx, string selectRequestSql, Guid requestId, bool loadSteps, CancellationToken ct, TenantId? tenantId = null)
     {
         ConsentRequest? req = null;
         await using (var cmd = conn.CreateCommand())
@@ -590,6 +590,11 @@ internal static class ConsentSqlCore
             cmd.Transaction = tx;
             cmd.CommandText = selectRequestSql;
             cmd.AddBound("@id", requestId.ToString());
+            if (tenantId is { } tenant)
+            {
+                cmd.AddBound("@tenant", tenant.Value);
+            }
+
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (await reader.ReadAsync(ct).ConfigureAwait(false)) req = ReadFullConsentRequestRow(reader);
         }
@@ -714,12 +719,14 @@ internal static class ConsentSqlCore
         return list;
     }
 
-    public static async Task<string> ReadRequestStatusOrThrowAsync(DbConnection conn, DbTransaction? tx, string selectStatusSql, Guid requestId, CancellationToken ct)
+    public static async Task<string> ReadRequestStatusOrThrowAsync(DbConnection conn, DbTransaction? tx, string selectStatusSql, Guid requestId, TenantId tenantId, CancellationToken ct)
     {
+        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
         await using var checkCmd = conn.CreateCommand();
         checkCmd.Transaction = tx;
         checkCmd.CommandText = selectStatusSql;
         checkCmd.AddBound("@id", requestId.ToString());
+        checkCmd.AddBound("@tenant", validTenant.Value);
         var statusObj = await checkCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (statusObj == null) throw new InvalidOperationException($"Request {requestId} not found.");
         return statusObj.ToString()!;
@@ -778,13 +785,20 @@ internal static class ConsentSqlCore
         ConsentApprovalPolicy.EnsureTransitionApplied(await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false), requestId);
     }
 
-    public static async Task<bool> ExecuteWithdrawUpdateAsync(DbConnection conn, DbTransaction tx, Guid requestId, Sid requesterSid, CancellationToken ct)
+    public static async Task<bool> ExecuteWithdrawUpdateAsync(DbConnection conn, DbTransaction tx, Guid requestId, Sid requesterSid, CancellationToken ct, TenantId? tenantId = null)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         // a withdrawal is a status change: it advances the version like a decision or a reroute (the withdrawal event carries it)
-        cmd.CommandText = "UPDATE CONSENT_REQUESTS SET status = 'WITHDRAWN', version = version + 1 WHERE id = @id AND requester_sid = @sid AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')";
+        cmd.CommandText = tenantId is { } tenant
+            ? "UPDATE CONSENT_REQUESTS SET status = 'WITHDRAWN', version = version + 1 WHERE id = @id AND tenant_id = @tenant AND requester_sid = @sid AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')"
+            : "UPDATE CONSENT_REQUESTS SET status = 'WITHDRAWN', version = version + 1 WHERE id = @id AND requester_sid = @sid AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL')";
         cmd.AddBound("@id", requestId.ToString());
+        if (tenantId is { } scopedTenant)
+        {
+            cmd.AddBound("@tenant", scopedTenant.Value);
+        }
+
         cmd.AddBound("@sid", requesterSid.Value);
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
     }
@@ -809,23 +823,27 @@ internal static class ConsentSqlCore
     public static async Task<(bool Claimed, Guid ConsentId, Consent? DraftConsent)> TryClaimConsentRequestActivationAsync(
         DbConnection conn, DbTransaction tx, ConsentRequest req, bool allowPendingAutoApprove, string effectLiteral, DateTimeOffset now, CancellationToken ct)
     {
+        var validTenant = TenantScope.RequireTenant(req.TenantId, nameof(GovernanceTable.ConsentRequests));
+
         await using (var updateReq = conn.CreateCommand())
         {
             updateReq.Transaction = tx;
             updateReq.CommandText = allowPendingAutoApprove
                 ? @"UPDATE CONSENT_REQUESTS SET status = 'APPROVED'
-                    WHERE id = @id AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL', 'APPROVED')"
+                    WHERE id = @id AND tenant_id = @tenant AND status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPROVAL', 'APPROVED')"
                 : @"UPDATE CONSENT_REQUESTS SET status = 'APPROVED'
-                    WHERE id = @id AND status = 'APPROVED'";
+                    WHERE id = @id AND tenant_id = @tenant AND status = 'APPROVED'";
             updateReq.AddBound("@id", req.Id.ToString());
+            updateReq.AddBound("@tenant", validTenant.Value);
             if (await updateReq.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) return (false, Guid.Empty, null);
         }
 
         await using (var existsCmd = conn.CreateCommand())
         {
             existsCmd.Transaction = tx;
-            existsCmd.CommandText = "SELECT COUNT(1) FROM CONSENTS WHERE consent_request_id = @reqId";
+            existsCmd.CommandText = "SELECT COUNT(1) FROM CONSENTS WHERE consent_request_id = @reqId AND tenant_id = @tenant";
             existsCmd.AddBound("@reqId", req.Id.ToString());
+            existsCmd.AddBound("@tenant", validTenant.Value);
             if (Convert.ToInt64(await existsCmd.ExecuteScalarAsync(ct).ConfigureAwait(false)) > 0) return (false, Guid.Empty, null);
         }
 
@@ -913,21 +931,25 @@ internal static class ConsentSqlCore
         }
     }
 
-    public static async Task DeleteConsentRequestRowsAsync(DbConnection conn, DbTransaction? tx, Guid requestId, CancellationToken ct)
+    public static async Task DeleteConsentRequestRowsAsync(DbConnection conn, DbTransaction? tx, TenantId tenantId, Guid requestId, CancellationToken ct)
     {
+        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
+
         await using (var stepCmd = conn.CreateCommand())
         {
             stepCmd.Transaction = tx;
-            stepCmd.CommandText = "DELETE FROM APPROVAL_STEPS WHERE consent_request_id = @id";
+            stepCmd.CommandText = "DELETE FROM APPROVAL_STEPS WHERE consent_request_id = @id AND EXISTS (SELECT 1 FROM CONSENT_REQUESTS WHERE id = @id AND tenant_id = @tenant)";
             stepCmd.AddBound("@id", requestId.ToString());
+            stepCmd.AddBound("@tenant", validTenant.Value);
             await stepCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         await using (var cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "DELETE FROM CONSENT_REQUESTS WHERE id = @id";
+            cmd.CommandText = "DELETE FROM CONSENT_REQUESTS WHERE id = @id AND tenant_id = @tenant";
             cmd.AddBound("@id", requestId.ToString());
+            cmd.AddBound("@tenant", validTenant.Value);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
     }

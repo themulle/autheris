@@ -135,13 +135,13 @@ public sealed partial class PermissionRequestEngine
         }
         catch
         {
-            await TryDeleteRequestAsync(created.Id).ConfigureAwait(false);
+            await TryDeleteRequestAsync(created.TenantId, created.Id).ConfigureAwait(false);
             throw;
         }
 
         if (cas.Outcome != DecisionCasOutcome.Applied || cas.Request is null)
         {
-            await TryDeleteRequestAsync(created.Id).ConfigureAwait(false);
+            await TryDeleteRequestAsync(created.TenantId, created.Id).ConfigureAwait(false);
             throw new ConsentDecisionException("REQUEST_ALREADY_DECIDED", "The self-grant request could not be completed.", 409);
         }
 
@@ -156,11 +156,11 @@ public sealed partial class PermissionRequestEngine
         return new PermissionDecisionResult(finalized, grants, grants.Count > 0 ? grants[0] : null);
     }
 
-    private async Task TryDeleteRequestAsync(Guid requestId)
+    private async Task TryDeleteRequestAsync(TenantId tenantId, Guid requestId)
     {
         try
         {
-            await _approvalRepository.DeleteConsentRequestAsync(requestId, CancellationToken.None).ConfigureAwait(false);
+            await _approvalRepository.DeleteConsentRequestAsync(tenantId, requestId, CancellationToken.None).ConfigureAwait(false);
         }
         catch
         {

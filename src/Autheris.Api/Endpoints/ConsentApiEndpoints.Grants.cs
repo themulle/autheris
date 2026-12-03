@@ -324,7 +324,7 @@ public static partial class ConsentApiEndpoints
                 return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Consent grant '{id}' was not found.", context);
             }
 
-            var originReq = await approvalRepo.GetConsentRequestAsync(consent.ConsentRequestId.Value, ct).ConfigureAwait(false);
+            var originReq = await approvalRepo.GetConsentRequestAsync(tenantId, consent.ConsentRequestId.Value, ct).ConfigureAwait(false);
             if (originReq is null || originReq.TenantId != consent.TenantId || originReq.ExternalSystemId != callerSystem!.Id)
             {
                 return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Consent grant '{id}' was not found.", context);
@@ -449,7 +449,7 @@ public static partial class ConsentApiEndpoints
             return replayResult!;
         }
 
-        var req = await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false);
+        var req = await approvalRepo.GetConsentRequestAsync(tenantId, id, ct).ConfigureAwait(false);
         if (req is not null && req.TenantId != tenantId)
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Profile assignment '{id}' was not found.", context);

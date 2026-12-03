@@ -217,7 +217,7 @@ public sealed partial class PermissionInboxService(
     {
         var withSteps = request.ApprovalSteps.Count > 0
             ? request
-            : await _approvals.GetConsentRequestAsync(request.Id, ct).ConfigureAwait(false);
+            : await _approvals.GetConsentRequestAsync(request.TenantId, request.Id, ct).ConfigureAwait(false);
         if (withSteps is null)
         {
             return false;

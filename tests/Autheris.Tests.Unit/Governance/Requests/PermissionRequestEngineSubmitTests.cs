@@ -136,7 +136,8 @@ public sealed class PermissionRequestEngineSubmitTests
                     created[(Guid)args[0]!].Status = "APPROVED";
                     return Task.CompletedTask;
                 case nameof(IConsentApprovalRepository.GetConsentRequestAsync):
-                    return Task.FromResult(created.TryGetValue((Guid)args![0]!, out var found) ? found : null);
+                    var lookupId = args![0] is Guid g ? g : (Guid)args[1]!;
+                    return Task.FromResult(created.TryGetValue(lookupId, out var found) ? found : null);
                 default:
                     return NullFake.UseDefault;
             }

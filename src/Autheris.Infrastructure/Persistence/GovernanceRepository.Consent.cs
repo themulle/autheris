@@ -49,6 +49,8 @@ public partial class GovernanceRepository
                                 LEFT JOIN TABLES t ON r.table_id = t.id
                                 WHERE r.id = @id";
 
+        public const string SelectConsentRequestByIdAndTenantSql = SelectConsentRequestByIdSql + " AND r.tenant_id = @tenant";
+
         public const string SelectRequestsByRequesterBaseSql = @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                                        r.business_justification, r.status, r.requested_at, r.requested_valid_to,
                                        t.source_name, t.schema_name, t.table_name, r.context_json, r.requested_write_rules_json,
@@ -126,8 +128,8 @@ public partial class GovernanceRepository
     // Transitional: StartsWith("WITH") engine sniffing goes away when lock clauses live in the dialect.
     private string SelectRequestStatusForUpdateSql =>
         _dialect.LockRowsForUpdate.StartsWith("WITH", StringComparison.OrdinalIgnoreCase)
-            ? "SELECT status FROM CONSENT_REQUESTS WITH (UPDLOCK, ROWLOCK, HOLDLOCK) WHERE id = @id"
-            : "SELECT status FROM CONSENT_REQUESTS WHERE id = @id FOR UPDATE";
+            ? "SELECT status FROM CONSENT_REQUESTS WITH (UPDLOCK, ROWLOCK, HOLDLOCK) WHERE id = @id AND tenant_id = @tenant"
+            : "SELECT status FROM CONSENT_REQUESTS WHERE id = @id AND tenant_id = @tenant FOR UPDATE";
 
     private string SelectSystemRevokeTargetSql =>
         BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.tenant_id, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.consent_request_id = @reqId AND c.is_revoked = 0", null);
@@ -555,6 +557,13 @@ public partial class GovernanceRepository
         return await ConsentSqlCore.ReadConsentRequestAsync(conn, null, ConsentSql.SelectConsentRequestByIdSql, requestId, loadSteps: true, ct).ConfigureAwait(false);
     }
 
+    public async Task<ConsentRequest?> GetConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default)
+    {
+        var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await ConsentSqlCore.ReadConsentRequestAsync(conn, null, ConsentSql.SelectConsentRequestByIdAndTenantSql, requestId, loadSteps: true, ct, validTenant).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default)
     {
         var validTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
@@ -592,13 +601,19 @@ public partial class GovernanceRepository
         CancellationToken ct = default) =>
         PermissionRequests.TryDecideAsync(requestId, expectedVersion, decideInTransaction, applyEffect, ct);
 
-    public async Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default)
+    public Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default) =>
+        WithdrawConsentRequestCoreAsync(tenantId: null, requestId, requesterSid, ct);
+
+    public Task<bool> WithdrawConsentRequestAsync(TenantId tenantId, Guid requestId, Sid requesterSid, CancellationToken ct = default) =>
+        WithdrawConsentRequestCoreAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests)), requestId, requesterSid, ct);
+
+    private async Task<bool> WithdrawConsentRequestCoreAsync(TenantId? tenantId, Guid requestId, Sid requesterSid, CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!await ConsentSqlCore.ExecuteWithdrawUpdateAsync(conn, tx, requestId, requesterSid, ct).ConfigureAwait(false))
+            if (!await ConsentSqlCore.ExecuteWithdrawUpdateAsync(conn, tx, requestId, requesterSid, ct, tenantId).ConfigureAwait(false))
             {
                 await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
                 return false;
@@ -606,7 +621,10 @@ public partial class GovernanceRepository
 
             // The row is read on the withdrawal's own connection and transaction: a second connection would wait on this
             // transaction's row lock where reads are locking (SQL Server without READ_COMMITTED_SNAPSHOT).
-            var req = await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, ConsentSql.SelectConsentRequestByIdSql, requestId, loadSteps: true, ct)
+            var selectSql = tenantId.HasValue
+                ? ConsentSql.SelectConsentRequestByIdAndTenantSql
+                : ConsentSql.SelectConsentRequestByIdSql;
+            var req = await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, selectSql, requestId, loadSteps: true, ct, tenantId)
                 .ConfigureAwait(false);
             if (req != null)
             {
@@ -688,7 +706,7 @@ public partial class GovernanceRepository
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, ct).ConfigureAwait(false);
+            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, req.TenantId, ct).ConfigureAwait(false);
             if (!ConsentApprovalPolicy.IsRejectableStatus(currentStatus))
             {
                 throw new Autheris.Application.Governance.ConsentRequests.ConsentRequestStatusConflictException(requestId);

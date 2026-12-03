@@ -336,7 +336,7 @@ public sealed class ScimDeprovisioningSqlAndRetryTests
                     return Task.FromResult<IReadOnlyList<ConsentRequest>>(rows);
                 }
                 case nameof(IConsentApprovalRepository.WithdrawConsentRequestAsync):
-                    withdrawn.Add((Guid)args![0]!);
+                    withdrawn.Add(args![0] is Guid g ? g : (Guid)args[1]!);
                     return Task.FromResult(true);
                 default:
                     return NullFake.UseDefault;

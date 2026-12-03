@@ -374,15 +374,20 @@ internal sealed partial class IdentityStore(
     public async Task AddGroupMemberAsync(TenantId tenantId, string realmId, string groupId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
-        await using var cmd = scope.Connection.CreateCommand();
         var now = DialectValueCodec.Ts(Sql, DateTimeOffset.UtcNow);
+        await using var tx = dialect == IdentityStoreDialect.PostgreSql
+            ? null
+            : await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var cmd = scope.Connection.CreateCommand();
+        cmd.Transaction = tx;
         if (dialect == IdentityStoreDialect.PostgreSql)
         {
             cmd.CommandText = "INSERT INTO IDENTITY_GROUP_MEMBERS (tenant_id, realm_id, group_id, user_key, created_at) VALUES (@tenantId, @realmId, @groupId, @userKey, @createdAt) ON CONFLICT DO NOTHING";
         }
         else
         {
-            cmd.CommandText = @"IF NOT EXISTS (SELECT 1 FROM dbo.IDENTITY_GROUP_MEMBERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND group_id = @groupId AND user_key = @userKey)
+            // Explicit transaction keeps the HOLDLOCK range lock held between the existence probe and the insert.
+            cmd.CommandText = @"IF NOT EXISTS (SELECT 1 FROM dbo.IDENTITY_GROUP_MEMBERS WITH (UPDLOCK, HOLDLOCK) WHERE tenant_id = @tenantId AND realm_id = @realmId AND group_id = @groupId AND user_key = @userKey)
 INSERT INTO dbo.IDENTITY_GROUP_MEMBERS (tenant_id, realm_id, group_id, user_key, created_at) VALUES (@tenantId, @realmId, @groupId, @userKey, @createdAt)";
         }
 
@@ -393,6 +398,10 @@ INSERT INTO dbo.IDENTITY_GROUP_MEMBERS (tenant_id, realm_id, group_id, user_key,
         AddParam(cmd, "@createdAt", now);
 
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (tx is not null)
+        {
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }
     }
 
     public async Task RemoveGroupMemberAsync(TenantId tenantId, string realmId, string groupId, string userKey, CancellationToken ct = default)
@@ -551,14 +560,19 @@ LEFT JOIN IDENTITY_GROUPS g ON g.tenant_id = @tenantId AND g.realm_id = @realmId
     public async Task AddGroupNestingEdgeAsync(TenantId tenantId, string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
+        await using var tx = dialect == IdentityStoreDialect.PostgreSql
+            ? null
+            : await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
+        cmd.Transaction = tx;
         if (dialect == IdentityStoreDialect.PostgreSql)
         {
             cmd.CommandText = "INSERT INTO IDENTITY_GROUP_NESTING (tenant_id, realm_id, parent_group_id, child_group_id) VALUES (@tenantId, @realmId, @parentGroupId, @childGroupId) ON CONFLICT DO NOTHING";
         }
         else
         {
-            cmd.CommandText = @"IF NOT EXISTS (SELECT 1 FROM dbo.IDENTITY_GROUP_NESTING WHERE tenant_id = @tenantId AND realm_id = @realmId AND parent_group_id = @parentGroupId AND child_group_id = @childGroupId)
+            // Explicit transaction keeps the HOLDLOCK range lock held between the existence probe and the insert.
+            cmd.CommandText = @"IF NOT EXISTS (SELECT 1 FROM dbo.IDENTITY_GROUP_NESTING WITH (UPDLOCK, HOLDLOCK) WHERE tenant_id = @tenantId AND realm_id = @realmId AND parent_group_id = @parentGroupId AND child_group_id = @childGroupId)
 INSERT INTO dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, parent_group_id, child_group_id) VALUES (@tenantId, @realmId, @parentGroupId, @childGroupId)";
         }
 
@@ -568,6 +582,10 @@ INSERT INTO dbo.IDENTITY_GROUP_NESTING (tenant_id, realm_id, parent_group_id, ch
         AddParam(cmd, "@childGroupId", childGroupId);
 
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (tx is not null)
+        {
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }
     }
 
     public async Task RemoveGroupNestingEdgeAsync(TenantId tenantId, string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
