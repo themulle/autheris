@@ -256,4 +256,51 @@ public sealed class AuditRetentionPurgeWorkerTests
 
         capturedThreshold.ShouldBe(fixedNow - TimeSpan.FromDays(5000));
     }
+
+    [Fact]
+    public async Task ExecutePurgeCycle_LogsLinearChainFloorWarning_WhenCategoryHorizonBelowEffectiveMax()
+    {
+        var fixedNow = new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new FakeTimeProvider(fixedNow);
+        var capturingLogger = new Autheris.Tests.Common.CapturingLogger<AuditRetentionPurgeWorker>();
+
+        var worker = new AuditRetentionPurgeWorker(
+            _scopeFactory,
+            _clusterState,
+            _optionsMonitor,
+            _auditWriter,
+            _anchorStore,
+            capturingLogger,
+            _keyProvider,
+            null,
+            timeProvider);
+
+        var options = new AuditRetentionOptions
+        {
+            Enabled = true,
+            RetentionDays = 3650,
+            SecurityDays = 3650,
+            DataAccessDays = 400,
+            OperationsDays = 30,
+            AggregatedDays = 90,
+            BatchSize = 100,
+            InterBatchDelay = TimeSpan.Zero
+        };
+
+        DateTimeOffset? capturedThreshold = null;
+        _repository.PlanPurgePrefixAsync(
+                Arg.Do<DateTimeOffset>(t => capturedThreshold = t),
+                Arg.Any<CancellationToken>())
+            .Returns(((long, long, string, long)?)null);
+
+        await worker.ExecutePurgeCycleAsync(options, CancellationToken.None);
+
+        capturedThreshold.ShouldBe(fixedNow - TimeSpan.FromDays(3650));
+        capturingLogger.Warnings.ShouldContain(w =>
+            w.Contains("linear hash chain", StringComparison.OrdinalIgnoreCase) &&
+            w.Contains("OperationsDays=30d", StringComparison.Ordinal) &&
+            w.Contains("AggregatedDays=90d", StringComparison.Ordinal) &&
+            w.Contains("DataAccessDays=400d", StringComparison.Ordinal) &&
+            w.Contains("3650", StringComparison.Ordinal));
+    }
 }

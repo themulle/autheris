@@ -4,8 +4,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using Autheris.Application.Audit;
 using Autheris.Application.Extensibility;
+using Autheris.Domain.Audit;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -166,15 +169,44 @@ public sealed class GatewayExtensibilityMiddleware
         ReadOnlyMemory<byte> responseMemory = boundedStream.WrittenMemory;
 
         // 3. Egress phase
+        var auditContext = context.Features.Get<AuditContext>();
         var egressContext = new EgressContext
         {
             IngressContext = ingressContext,
             StatusCode = context.Response.StatusCode,
             ResponseBytes = responseMemory,
-            Elapsed = sw.Elapsed
+            Elapsed = sw.Elapsed,
+            GovernanceStatus = ResolveGovernanceStatus(context, auditContext)
         };
 
         var egressResult = await _pipeline.ProcessEgressAsync(egressContext, context.RequestAborted);
+
+        if (auditContext is not null)
+        {
+            var lineageHash = egressContext.AuditLineageHash;
+            if (string.IsNullOrEmpty(lineageHash) &&
+                egressResult.AdditionalHeaders.TryGetValue("X-Audit-Lineage-Hash", out var headerHash))
+            {
+                lineageHash = headerHash;
+            }
+
+            if (!string.IsNullOrEmpty(lineageHash))
+            {
+                auditContext.AdditionalDetails["audit_lineage_hash"] = lineageHash;
+            }
+
+            var govStatus = egressContext.GovernanceStatus;
+            if (string.IsNullOrEmpty(govStatus) &&
+                egressResult.AdditionalHeaders.TryGetValue("X-Governance-Status", out var headerStatus))
+            {
+                govStatus = headerStatus;
+            }
+
+            if (!string.IsNullOrEmpty(govStatus))
+            {
+                auditContext.AdditionalDetails["governance_status"] = govStatus;
+            }
+        }
 
         foreach (var (k, v) in egressResult.AdditionalHeaders)
         {
@@ -196,5 +228,42 @@ public sealed class GatewayExtensibilityMiddleware
             context.Response.ContentLength = finalMemory.Length;
             await context.Response.Body.WriteAsync(finalMemory, context.RequestAborted);
         }
+    }
+
+    private static string ResolveGovernanceStatus(HttpContext context, AuditContext? auditContext)
+    {
+        var endpoint = context.GetEndpoint();
+        if (endpoint?.Metadata.GetMetadata<AuditExemption>() is not null)
+        {
+            return "Exempt";
+        }
+
+        int statusCode = context.Response.StatusCode;
+        if (string.Equals(auditContext?.Decision, "DENY", StringComparison.Ordinal) ||
+            statusCode is StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden or StatusCodes.Status429TooManyRequests)
+        {
+            return "Denied";
+        }
+
+        if (string.Equals(auditContext?.Decision, "ERROR", StringComparison.Ordinal) ||
+            statusCode >= StatusCodes.Status500InternalServerError)
+        {
+            return "Error";
+        }
+
+        bool hasAuthenticatedPrincipal = context.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var secObj)
+            && secObj is SecurityPrincipalContext { IsAuthenticated: true };
+
+        if (auditContext is { IsHandled: true }
+            || !string.IsNullOrEmpty(auditContext?.EventType)
+            || !string.IsNullOrEmpty(auditContext?.Target)
+            || auditContext?.AdditionalDetails.Count > 0
+            || (endpoint?.Metadata.GetMetadata<AuditPolicy>() is not null && statusCode < StatusCodes.Status400BadRequest)
+            || (hasAuthenticatedPrincipal && statusCode < StatusCodes.Status400BadRequest))
+        {
+            return "Evaluated";
+        }
+
+        return "NotEvaluated";
     }
 }

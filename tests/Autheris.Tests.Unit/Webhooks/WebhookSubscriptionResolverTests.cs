@@ -80,4 +80,52 @@ public sealed class WebhookSubscriptionResolverTests
 
         (await resolver.ResolveAsync(Row(), default))!.Secret.ShouldBeEmpty();
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ConfiguredSubscription_TenantDifferingOnlyByCase_ReturnsNull()
+    {
+        var gatewayOptions = new GatewayOptions();
+        gatewayOptions.Webhooks.Subscriptions.Add(new WebhookSubscription
+        {
+            Id = "sub-acme",
+            TenantId = "Acme",
+            TargetUrl = "https://hooks.example.test/acme",
+            Secret = "secret-123",
+            IsActive = true
+        });
+
+        var resolver = new WebhookSubscriptionResolver(
+            Options.Create(gatewayOptions),
+            new ServiceCollection().BuildServiceProvider());
+
+        var now = DateTimeOffset.UtcNow;
+        var wrongOwnerCase = new WebhookOutboxMessage(
+            Id: Guid.NewGuid().ToString("N"),
+            Source: WebhookSubscriptionSource.Configured,
+            SubscriptionId: "sub-acme",
+            OwnerTenantId: "acme",
+            EventTenantId: "Acme",
+            EventId: Guid.NewGuid().ToString("N"),
+            EventType: "governance.consent.approved",
+            EventSource: "/governance",
+            EventTime: now,
+            PayloadJson: "{}",
+            Attempt: 0,
+            MaxAttempts: 3,
+            State: WebhookOutboxState.Pending,
+            NextAttemptAt: now,
+            LeaseUntil: null,
+            LeaseOwner: null,
+            LastStatusCode: null,
+            LastErrorCode: null,
+            CreatedAt: now);
+
+        var wrongEventCase = wrongOwnerCase with { OwnerTenantId = "Acme", EventTenantId = "acme" };
+        var exactMatch = wrongOwnerCase with { OwnerTenantId = "Acme", EventTenantId = "Acme" };
+
+        (await resolver.ResolveAsync(wrongOwnerCase, default)).ShouldBeNull();
+        (await resolver.ResolveAsync(wrongEventCase, default)).ShouldBeNull();
+        (await resolver.ResolveAsync(exactMatch, default)).ShouldNotBeNull();
+    }
 }

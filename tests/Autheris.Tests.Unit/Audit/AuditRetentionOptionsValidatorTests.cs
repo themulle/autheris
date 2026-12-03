@@ -195,4 +195,28 @@ public sealed class AuditRetentionOptionsValidatorTests
 
         result.Succeeded.ShouldBeTrue();
     }
+
+    [Fact]
+    public void Validate_Production_ShorterCategoryHorizons_LogsFloorWarningAndSucceeds()
+    {
+        var logger = new CapturingLogger<AuditRetentionOptionsValidator>();
+        var validator = new AuditRetentionOptionsValidator(_prodEnvironment, logger);
+        var options = new AuditRetentionOptions
+        {
+            RetentionDays = 3650,
+            SecurityDays = 3650,
+            DataAccessDays = 400,
+            OperationsDays = 30,
+            AggregatedDays = 90
+        };
+
+        var result = validator.Validate(null, options);
+
+        result.Succeeded.ShouldBeTrue();
+        logger.Warnings.ShouldContain(w =>
+            w.Contains("minimum floor horizons", StringComparison.OrdinalIgnoreCase) &&
+            w.Contains("OperationsDays=30d", StringComparison.Ordinal) &&
+            w.Contains("DataAccessDays=400d", StringComparison.Ordinal) &&
+            w.Contains("3650", StringComparison.Ordinal));
+    }
 }

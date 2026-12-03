@@ -16,7 +16,13 @@ public sealed class OpenMetadataClient : IOpenMetadataClient
     private readonly HttpClient _httpClient;
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger<OpenMetadataClient> _logger;
-    private const long MaxAllowedResponseBytes = 10 * 1024 * 1024; // 10 MB maximum payload cap
+    private const long MaxAllowedResponseBytes = 10 * 1024 * 1024; // 10 MB maximum per-page payload cap
+    internal const int DefaultMaxPages = 1000;
+    internal const int DefaultMaxPagedItems = 100_000;
+    internal const long DefaultMaxTotalResponseBytes = 100L * 1024 * 1024;
+
+    internal int MaxPagedItems { get; init; } = DefaultMaxPagedItems;
+    internal long MaxTotalResponseBytes { get; init; } = DefaultMaxTotalResponseBytes;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -115,23 +121,30 @@ public sealed class OpenMetadataClient : IOpenMetadataClient
         var allItems = new List<T>();
         string? afterCursor = null;
         var visitedCursors = new HashSet<string>(StringComparer.Ordinal);
-        const int maxPages = 1000;
         int pageCount = 0;
+        long totalBytes = 0;
 
         try
         {
             do
             {
-                if (++pageCount > maxPages)
+                if (++pageCount > DefaultMaxPages)
                 {
-                    _logger.LogError("Pagination limit of {MaxPages} pages reached while fetching from {Url}. Aborting to prevent partial synchronization.", maxPages, baseUrl);
-                    throw new InvalidOperationException($"Pagination limit of {maxPages} pages reached while fetching from {baseUrl}. Aborting to prevent partial synchronization.");
+                    _logger.LogError("Pagination limit of {MaxPages} pages reached while fetching from {Url}. Aborting to prevent partial synchronization.", DefaultMaxPages, baseUrl);
+                    throw new InvalidOperationException($"Pagination limit of {DefaultMaxPages} pages reached while fetching from {baseUrl}. Aborting to prevent partial synchronization.");
                 }
 
                 if (!string.IsNullOrEmpty(afterCursor) && !visitedCursors.Add(afterCursor))
                 {
                     _logger.LogError("Duplicate cursor detected '{Cursor}' while fetching from {Url}. Aborting to prevent partial synchronization.", afterCursor, baseUrl);
                     throw new InvalidOperationException($"Duplicate cursor detected '{afterCursor}' while fetching from {baseUrl}. Aborting to prevent partial synchronization.");
+                }
+
+                long remainingBytes = MaxTotalResponseBytes - totalBytes;
+                if (remainingBytes <= 0)
+                {
+                    _logger.LogError("Cumulative response size limit of {MaxTotalBytes} bytes reached while fetching from {Url}. Aborting to prevent partial synchronization.", MaxTotalResponseBytes, baseUrl);
+                    throw new InvalidOperationException($"Total response size limit of {MaxTotalResponseBytes} bytes exceeded while fetching from {baseUrl}. Aborting to prevent partial synchronization.");
                 }
 
                 var separator = baseUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?";
@@ -142,12 +155,20 @@ public sealed class OpenMetadataClient : IOpenMetadataClient
                 using var response = await _httpClient.GetAsync(url, ct);
                 response.EnsureSuccessStatusCode();
 
-                await using var stream = await BoundedHttpContentReader.ReadBoundedStreamAsync(response, "OpenMetadata", MaxAllowedResponseBytes, ct);
+                var pageByteCap = Math.Min(MaxAllowedResponseBytes, remainingBytes);
+                await using var stream = await BoundedHttpContentReader.ReadBoundedStreamAsync(response, "OpenMetadata", pageByteCap, ct);
+                totalBytes += stream.Length;
                 var paged = await JsonSerializer.DeserializeAsync<PagedResponse<T>>(stream, JsonOptions, ct);
 
                 if (paged?.Data == null || paged.Data.Count == 0)
                 {
                     break;
+                }
+
+                if (paged.Data.Count > MaxPagedItems - allItems.Count)
+                {
+                    _logger.LogError("Total item limit of {MaxItems} items exceeded while fetching from {Url}. Aborting to prevent partial synchronization.", MaxPagedItems, baseUrl);
+                    throw new InvalidOperationException($"Total item limit of {MaxPagedItems} items exceeded while fetching from {baseUrl}. Aborting to prevent partial synchronization.");
                 }
 
                 allItems.AddRange(paged.Data);

@@ -214,6 +214,73 @@ public sealed class OpenMetadataClientTests
         Assert.Single(resUsers);
         Assert.Equal("alice", resUsers[0].Name);
     }
+
+    [Fact]
+    public async Task GetTablesAsync_Aborts_WhenTotalPagedItemsExceedCap()
+    {
+        int page = 0;
+        var handler = new MockHttpMessageHandler(_ =>
+        {
+            page++;
+            var items = new[]
+            {
+                new OpenMetadataTable { Id = Guid.NewGuid(), Name = $"t{page}a", FullyQualifiedName = $"svc.db.sch.t{page}a" },
+                new OpenMetadataTable { Id = Guid.NewGuid(), Name = $"t{page}b", FullyQualifiedName = $"svc.db.sch.t{page}b" }
+            };
+            var json = JsonSerializer.Serialize(new { data = items, paging = new { total = 100, after = $"cursor-{page}" } });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+            };
+        });
+
+        var options = Options.Create(new GatewayOptions
+        {
+            OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", ServerUrl = "http://openmetadata-test:8585/api/v1" }
+        });
+
+        var client = new OpenMetadataClient(new HttpClient(handler), options, NullLogger<OpenMetadataClient>.Instance, null, new DevEnvironment())
+        {
+            MaxPagedItems = 3
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetTablesAsync());
+        Assert.Contains("Total item limit", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(2, page);
+    }
+
+    [Fact]
+    public async Task GetTablesAsync_Aborts_WhenCumulativeResponseBytesExceedCap()
+    {
+        int page = 0;
+        var handler = new MockHttpMessageHandler(_ =>
+        {
+            page++;
+            var items = new[]
+            {
+                new OpenMetadataTable { Id = Guid.NewGuid(), Name = $"t{page}", FullyQualifiedName = $"svc.db.sch.table_with_long_name_{page}" }
+            };
+            var json = JsonSerializer.Serialize(new { data = items, paging = new { total = 100, after = $"cursor-{page}" } });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+            };
+        });
+
+        var options = Options.Create(new GatewayOptions
+        {
+            OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", ServerUrl = "http://openmetadata-test:8585/api/v1" }
+        });
+
+        // Each page is ~150 bytes (well under the 10 MB per-page cap), so 3 pages exceed 350 cumulative bytes.
+        var client = new OpenMetadataClient(new HttpClient(handler), options, NullLogger<OpenMetadataClient>.Instance, null, new DevEnvironment())
+        {
+            MaxTotalResponseBytes = 350
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetTablesAsync());
+        Assert.Contains("exceeds maximum allowed limit", ex.Message, StringComparison.Ordinal);
+    }
 }
 
 internal sealed class DevEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment

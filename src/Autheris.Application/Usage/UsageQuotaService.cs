@@ -57,14 +57,13 @@ public sealed class UsageQuotaService : IUsageQuotaService
         }
 
         var userKey = UsageAttribution.ComputeUserKey(identity.UserSid, _options.PseudonymizeUsers, _hmacKey);
-        var (_, filteredGroups) = UsageAttribution.FilterAndComputeGroupSet(
+        var normalizedGroups = UsageAttribution.NormalizeAndFilterGroups(
             identity.GroupSids,
             _options.ExcludedGroupSidPrefixes,
-            _options.IncludedGroupSidPrefixes,
-            _options.MaxGroupsPerUser);
-        var billingGroup = UsageAttribution.ResolveBillingGroup(identity.Tenant, filteredGroups, _options.BillingGroups);
+            _options.IncludedGroupSidPrefixes);
+        var billingGroup = UsageAttribution.ResolveBillingGroup(identity.Tenant, normalizedGroups, _options.BillingGroups);
 
-        var applicable = CollectApplicableQuotas(quotas, identity.Tenant, identity.UserSid, filteredGroups, billingGroup);
+        var applicable = CollectApplicableQuotas(quotas, identity.Tenant, identity.UserSid, normalizedGroups, billingGroup);
         if (applicable.Count == 0)
         {
             return UsageQuotaDecision.AllowDecision;
@@ -90,7 +89,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         return EvaluateApplicableQuotas(
             identity.Tenant,
             userKey,
-            filteredGroups,
+            normalizedGroups,
             billingGroup,
             applicable,
             mergedEntries,
@@ -229,7 +228,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
             }
 
             if (!string.Equals(quota.Tenant, "*", StringComparison.Ordinal)
-                && !string.Equals(quota.Tenant, tenant.Value, StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(quota.Tenant, tenant.Value, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -253,7 +252,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         {
             UsageQuotaScope.User =>
                 string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-                || string.Equals(quota.Subject, userSid.Value, StringComparison.OrdinalIgnoreCase),
+                || (!string.IsNullOrEmpty(quota.Subject) && userSid.Equals(new Sid(quota.Subject))),
             UsageQuotaScope.Group =>
                 string.Equals(quota.Subject, "*", StringComparison.Ordinal)
                     ? filteredGroups.Count > 0
@@ -262,10 +261,10 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 !string.IsNullOrEmpty(billingGroup)
                 && !string.Equals(billingGroup, UsageAttribution.UnassignedBillingGroup, StringComparison.Ordinal)
                 && (string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-                    || string.Equals(billingGroup, quota.Subject, StringComparison.OrdinalIgnoreCase)),
+                    || (!string.IsNullOrEmpty(quota.Subject) && new Sid(billingGroup).Equals(new Sid(quota.Subject)))),
             UsageQuotaScope.Tenant =>
                 string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-                || string.Equals(quota.Subject, tenant.Value, StringComparison.OrdinalIgnoreCase),
+                || string.Equals(quota.Subject, tenant.Value, StringComparison.Ordinal),
             _ => false
         };
 
@@ -445,7 +444,10 @@ public sealed class UsageQuotaService : IUsageQuotaService
         {
             UsageQuotaScope.Tenant => true,
             UsageQuotaScope.User => string.Equals(entry.UserKey, targetUserKey, StringComparison.Ordinal),
-            UsageQuotaScope.BillingGroup => string.Equals(entry.BillingGroup, targetBillingGroup, StringComparison.OrdinalIgnoreCase),
+            UsageQuotaScope.BillingGroup =>
+                !string.IsNullOrEmpty(entry.BillingGroup)
+                && !string.IsNullOrEmpty(targetBillingGroup)
+                && new Sid(entry.BillingGroup).Equals(new Sid(targetBillingGroup)),
             UsageQuotaScope.Group =>
                 groupSets.TryGetValue(entry.GroupSetId, out var sids) && ContainsSid(sids, targetGroupSid),
             _ => false
@@ -511,9 +513,15 @@ public sealed class UsageQuotaService : IUsageQuotaService
 
     private static bool ContainsSid(IReadOnlyList<Sid> sids, string target)
     {
+        if (string.IsNullOrEmpty(target))
+        {
+            return false;
+        }
+
+        var targetSid = new Sid(target);
         foreach (var sid in sids)
         {
-            if (string.Equals(sid.Value, target, StringComparison.OrdinalIgnoreCase))
+            if (sid.Equals(targetSid))
             {
                 return true;
             }
