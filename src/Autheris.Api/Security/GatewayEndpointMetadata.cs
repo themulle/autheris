@@ -27,6 +27,8 @@ public sealed class CsrfLoginExemptMetadata
 
 public sealed record ReadOnlyTokenAccessMetadata(string Method, bool StrictRawPath = false);
 
+public sealed record PersistentConnectionMetadata(string? Method = null);
+
 public static class GatewayEndpointMetadata
 {
     public static TBuilder WithHealthProbe<TBuilder>(this TBuilder builder)
@@ -44,6 +46,10 @@ public static class GatewayEndpointMetadata
     public static TBuilder WithReadOnlyTokenAccess<TBuilder>(this TBuilder builder, string method, bool strictRawPath = false)
         where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new ReadOnlyTokenAccessMetadata(method, strictRawPath));
+
+    public static TBuilder WithPersistentConnection<TBuilder>(this TBuilder builder, string? method = null)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new PersistentConnectionMetadata(method));
 
     public static bool IsHealthProbe(HttpContext context) =>
         context.GetEndpoint()?.Metadata.GetMetadata<HealthProbeMetadata>() is not null ||

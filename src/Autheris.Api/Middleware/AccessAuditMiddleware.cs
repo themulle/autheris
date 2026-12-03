@@ -16,6 +16,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -32,6 +33,7 @@ public sealed class AccessAuditMiddleware
     private readonly ILogger<AccessAuditMiddleware> _logger;
     private readonly IAuthFailureAggregator? _authFailureAggregator;
     private const int MaxTargetLength = 256;
+    private const int MaxAuditResponseBufferBytes = 16 * 1024 * 1024;
     private const int UnroutedLogSampleInterval = 100;
     private static long _unroutedLogSequence;
 
@@ -59,6 +61,34 @@ public sealed class AccessAuditMiddleware
         auditContext.Channel = ResolveChannel(path, context);
         auditContext.SourceIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         auditContext.TraceId = Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier;
+
+        BoundedResponseBufferStream? bufferStream = null;
+        IHttpResponseBodyFeature? originalBodyFeature = null;
+        BufferedAuditResponseBodyFeature? bufferedBodyFeature = null;
+        Stream? originalBodyStream = null;
+
+        if (ShouldBufferForRequiredAudit(context))
+        {
+            originalBodyFeature = context.Features.Get<IHttpResponseBodyFeature>();
+            if (originalBodyFeature is null)
+            {
+                _ = context.Response.Body;
+                originalBodyFeature = context.Features.Get<IHttpResponseBodyFeature>();
+            }
+
+            if (originalBodyFeature is not null)
+            {
+                bufferStream = new BoundedResponseBufferStream(originalBodyFeature.Stream, MaxAuditResponseBufferBytes, context.Response);
+                bufferedBodyFeature = new BufferedAuditResponseBodyFeature(originalBodyFeature, bufferStream);
+                context.Features.Set<IHttpResponseBodyFeature>(bufferedBodyFeature);
+            }
+            else
+            {
+                originalBodyStream = context.Response.Body;
+                bufferStream = new BoundedResponseBufferStream(originalBodyStream, MaxAuditResponseBufferBytes, context.Response);
+                context.Response.Body = bufferStream;
+            }
+        }
 
         var exceptionOccurred = false;
         int? exceptionStatus = null;
@@ -88,22 +118,50 @@ public sealed class AccessAuditMiddleware
         }
         finally
         {
-            await FinalizeAuditAsync(context, auditWriter, auditContext, exceptionOccurred, exceptionStatus).ConfigureAwait(false);
+            if (bufferedBodyFeature is not null)
+            {
+                await bufferedBodyFeature.FlushWriterAsync(CancellationToken.None).ConfigureAwait(false);
+                bufferedBodyFeature.Dispose();
+                context.Features.Set<IHttpResponseBodyFeature>(originalBodyFeature!);
+            }
+            else if (originalBodyStream is not null)
+            {
+                context.Response.Body = originalBodyStream;
+            }
+
+            var shouldFlushBuffer = await FinalizeAuditAsync(context, auditWriter, auditContext, exceptionOccurred, exceptionStatus, bufferStream).ConfigureAwait(false);
+            if (shouldFlushBuffer
+                && !exceptionOccurred
+                && bufferStream is not null
+                && !bufferStream.IsPassThrough
+                && bufferStream.BufferedLength > 0)
+            {
+                var targetStream = originalBodyFeature?.Stream ?? originalBodyStream!;
+                await targetStream.WriteAsync(bufferStream.WrittenMemory, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            bufferStream?.Dispose();
         }
     }
 
-    private async Task FinalizeAuditAsync(HttpContext context, IAuditWriter auditWriter, AuditContext auditContext, bool exceptionOccurred, int? statusOverride = null)
+    private async Task<bool> FinalizeAuditAsync(
+        HttpContext context,
+        IAuditWriter auditWriter,
+        AuditContext auditContext,
+        bool exceptionOccurred,
+        int? statusOverride = null,
+        BoundedResponseBufferStream? bufferStream = null)
     {
         if (auditContext.IsHandled)
         {
-            return;
+            return true;
         }
 
         var endpoint = context.GetEndpoint();
         var exemption = endpoint?.Metadata.GetMetadata<AuditExemption>();
         if (exemption != null)
         {
-            return;
+            return true;
         }
 
         var policy = endpoint?.Metadata.GetMetadata<AuditPolicy>();
@@ -119,14 +177,14 @@ public sealed class AccessAuditMiddleware
         {
             RecordUnroutedRequest(context, auditContext, statusCode);
             auditContext.MarkHandled();
-            return;
+            return true;
         }
         var isDelegated = policy?.Level == AuditLevel.Delegated;
         if (isDelegated && !exceptionOccurred && statusCode < StatusCodes.Status400BadRequest)
         {
             // Delegated routes audit their successful path in the domain layer (which calls MarkHandled).
             // Denials, failures and exceptions are never delegated away: they are finalized here (fail-closed).
-            return;
+            return true;
         }
 
         ResolveSecurityContext(context, auditContext);
@@ -188,41 +246,106 @@ public sealed class AccessAuditMiddleware
             DetailsJson = detailsBuilder.Build()
         };
 
-        if ((statusCode == StatusCodes.Status401Unauthorized || statusCode == StatusCodes.Status429TooManyRequests)
-            && _authFailureAggregator != null)
+        if (statusCode == StatusCodes.Status401Unauthorized && _authFailureAggregator != null)
         {
-            if (statusCode == StatusCodes.Status429TooManyRequests)
-            {
-                await _authFailureAggregator.RecordRateLimitAsync(
-                    auditContext.SourceIp ?? "unknown",
-                    auditContext.ActorSid.Value,
-                    auditTenant.Value).ConfigureAwait(false);
-            }
-            else
-            {
-                await _authFailureAggregator.RecordFailureAsync(
-                    auditContext.SourceIp ?? "unknown",
-                    auditContext.ReasonCode ?? "AUTH_FAILED",
-                    auditContext.ActorSid.Value,
-                    auditTenant.Value).ConfigureAwait(false);
-            }
+            await _authFailureAggregator.RecordFailureAsync(
+                auditContext.SourceIp ?? "unknown",
+                auditContext.ReasonCode ?? "AUTH_FAILED",
+                auditContext.ActorSid.Value,
+                auditTenant.Value).ConfigureAwait(false);
+        }
+        else if (statusCode == StatusCodes.Status429TooManyRequests && _authFailureAggregator != null)
+        {
+            await _authFailureAggregator.RecordRateLimitAsync(
+                auditContext.SourceIp ?? "unknown",
+                auditContext.ActorSid.Value,
+                auditTenant.Value).ConfigureAwait(false);
+        }
+        else if (statusCode == StatusCodes.Status403Forbidden && _authFailureAggregator != null)
+        {
+            await _authFailureAggregator.RecordForbiddenAsync(
+                entry,
+                context.Request.Path.Value ?? "/",
+                CancellationToken.None).ConfigureAwait(false);
         }
         else
         {
-            // The denial never depends on the audit outcome: a DENY is written best-effort (failures are logged and counted by the
-            // writer), every other decision is required and an unavailable store fails the request closed (AuditUnavailableException).
-            // The write is not tied to the request token: the response may already be decided and the client may have disconnected.
+            // Denials never depend on the audit outcome: a DENY is written best-effort (failures are logged and counted by
+            // the writer), whereas non-denial outcomes use required audit and fail closed via AuditUnavailableException.
+            // Required-audit REST/attributed routes buffer their response body so RecordRequiredAsync completes before
+            // response bytes reach the client; non-buffered or pass-through fallback writes record with CancellationToken.None.
             if (auditContext.Decision == "DENY")
             {
                 await auditWriter.RecordBestEffortAsync(entry, CancellationToken.None).ConfigureAwait(false);
             }
             else
             {
-                await auditWriter.RecordRequiredAsync(entry, CancellationToken.None).ConfigureAwait(false);
+                var responseAlreadyStarted = context.Response.HasStarted || (bufferStream?.IsPassThrough == true);
+                if (responseAlreadyStarted)
+                {
+                    GatewayDiagnostics.AuditResponseAlreadyStartedCounter.Add(
+                        1,
+                        new KeyValuePair<string, object?>("channel", auditContext.Channel),
+                        new KeyValuePair<string, object?>("status_code", statusCode));
+                    _logger.LogWarning(
+                        "Required audit running after response already started for {Method} {Path} (StatusCode={StatusCode}, Reason={Reason})",
+                        LogSanitizer.Sanitize(context.Request.Method),
+                        Truncate(LogSanitizer.Sanitize(context.Request.Path.Value ?? "/"), 128),
+                        statusCode,
+                        bufferStream?.PassThroughReason ?? "ResponseStarted");
+                }
+
+                try
+                {
+                    await auditWriter.RecordRequiredAsync(entry, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (AuditUnavailableException) when (!exceptionOccurred && bufferStream is not null && !responseAlreadyStarted)
+                {
+                    bufferStream.DiscardBufferedBytes();
+                    ResetResponseBodyHeadersForFailClosed(context.Response);
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    context.Response.Headers.RetryAfter = "5";
+                    auditContext.MarkHandled();
+                    return false;
+                }
             }
         }
 
         auditContext.MarkHandled();
+        return true;
+    }
+
+    private bool ShouldBufferForRequiredAudit(HttpContext context)
+    {
+        var endpoint = context.GetEndpoint();
+        if (endpoint is null || endpoint.Metadata.GetMetadata<AuditExemption>() is not null)
+        {
+            return false;
+        }
+
+        var policy = endpoint.Metadata.GetMetadata<AuditPolicy>();
+        if (policy is not { Level: AuditLevel.Full or AuditLevel.Summarized })
+        {
+            return false;
+        }
+
+        if (context.WebSockets.IsWebSocketRequest ||
+            ResourceGroupMiddleware.IsPersistentConnectionRequest(context, _options.Value))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void ResetResponseBodyHeadersForFailClosed(HttpResponse response)
+    {
+        response.ContentLength = null;
+        response.ContentType = null;
+        response.Headers.Remove("Content-Encoding");
+        response.Headers.Remove("Content-Disposition");
+        response.Headers.Remove("ETag");
+        response.Headers.Remove("Transfer-Encoding");
     }
 
     private void RecordUnroutedRequest(HttpContext context, AuditContext auditContext, int statusCode)

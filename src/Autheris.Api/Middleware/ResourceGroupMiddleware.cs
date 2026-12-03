@@ -115,38 +115,40 @@ public sealed class ResourceGroupMiddleware
     }
 
     /// <summary>
-    /// SEC H-07: Detects requests that open a long-lived connection: WebSocket upgrades (HTTP/1.1 Upgrade or
-    /// HTTP/2 extended CONNECT), Server-Sent Events (Accept: text/event-stream) and the MCP SSE handshake.
-    /// Detection is header based because UseWebSockets runs later in the pipeline.
+    /// Detects requests that open a long-lived connection from server-verified upgrade features or
+    /// matched endpoint metadata (explicit persistent-connection metadata or MCP GET transport metadata).
+    /// Client-supplied Accept and Upgrade headers are never used for classification.
     /// </summary>
     internal static bool IsPersistentConnectionRequest(HttpContext context, GatewayOptions? options = null)
     {
-        if (context.Features.Get<IHttpUpgradeFeature>()?.IsUpgradableRequest == true ||
-            context.Features.Get<IHttpExtendedConnectFeature>()?.IsExtendedConnect == true)
+        var method = context.Request.Method;
+        bool isUpgradeSafeMethod = string.IsNullOrEmpty(method) ||
+                                   HttpMethods.IsGet(method) ||
+                                   HttpMethods.IsConnect(method);
+
+        if (isUpgradeSafeMethod &&
+            (context.Features.Get<IHttpUpgradeFeature>()?.IsUpgradableRequest == true ||
+             context.Features.Get<IHttpExtendedConnectFeature>()?.IsExtendedConnect == true))
         {
             return true;
         }
 
-        var upgradeHeader = context.Request.Headers.Upgrade.ToString();
-        if (upgradeHeader.Contains("websocket", StringComparison.OrdinalIgnoreCase))
+        var endpoint = context.GetEndpoint();
+        if (endpoint is null)
+        {
+            return false;
+        }
+
+        var persistentMetadata = endpoint.Metadata.GetMetadata<PersistentConnectionMetadata>();
+        if (persistentMetadata is not null &&
+            (persistentMetadata.Method is null ||
+             string.Equals(persistentMetadata.Method, method, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
 
-        bool isMcpRequest = GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.Mcp) ||
-                            McpPathResolver.IsMcpRequest(context.Request.Path, options);
-
-        // MCP streamable-HTTP POSTs advertise text/event-stream but are short-lived tool calls: keep them in the slots.
-        var accept = context.Request.Headers.Accept.ToString();
-        if (accept.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase) &&
-            (HttpMethods.IsGet(context.Request.Method) || !isMcpRequest))
-        {
-            return true;
-        }
-
-        var path = context.Request.Path.Value ?? string.Empty;
-        return isMcpRequest &&
-               path.EndsWith("/sse", StringComparison.OrdinalIgnoreCase);
+        return GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.Mcp) &&
+               HttpMethods.IsGet(method);
     }
 
     internal const string UnscopedTenantKey = "_unscoped";
