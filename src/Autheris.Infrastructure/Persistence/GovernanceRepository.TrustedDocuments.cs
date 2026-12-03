@@ -31,7 +31,7 @@ public partial class GovernanceRepository : ITrustedDocumentRepository
         string appId, string version, IReadOnlyList<string> origins, IReadOnlyList<string> hashes, int maxActiveVersions, DateTimeOffset at, CancellationToken ct = default)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await TrustedDocumentStore.ReplaceVersionAsync(conn, appId, version, origins, hashes, maxActiveVersions, at, ct).ConfigureAwait(false);
+        return await TrustedDocumentStore.ReplaceVersionAsync(conn, _dialect, appId, version, origins, hashes, maxActiveVersions, at, ct).ConfigureAwait(false);
     }
 
     public async Task<TrustedDocumentRetireOutcome> RetireTrustedDocumentVersionAsync(string appId, string version, DateTimeOffset at, CancellationToken ct = default)

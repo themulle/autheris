@@ -656,7 +656,7 @@ ON CONFLICT (tenant_id, realm_id) DO UPDATE SET
         }
         else
         {
-            cmd.CommandText = @"MERGE INTO dbo.SCIM_REALM_SYNC_STATE AS target
+            cmd.CommandText = @"MERGE INTO dbo.SCIM_REALM_SYNC_STATE WITH (HOLDLOCK) AS target
 USING (VALUES (@tenantId, @realmId, @lastContactAt, @lastWriteAt))
   AS source (tenant_id, realm_id, last_contact_at, last_write_at)
 ON target.tenant_id = source.tenant_id AND target.realm_id = source.realm_id
@@ -705,7 +705,7 @@ RETURNING deprovision_epoch";
         }
         else
         {
-            cmd.CommandText = @"MERGE INTO dbo.SCIM_REALM_SYNC_STATE AS target
+            cmd.CommandText = @"MERGE INTO dbo.SCIM_REALM_SYNC_STATE WITH (HOLDLOCK) AS target
 USING (VALUES (@tenantId, @realmId)) AS source (tenant_id, realm_id)
 ON target.tenant_id = source.tenant_id AND target.realm_id = source.realm_id
 WHEN MATCHED THEN UPDATE SET target.deprovision_epoch = target.deprovision_epoch + 1
@@ -746,7 +746,7 @@ ON CONFLICT (tenant_id, realm_id, user_key) DO UPDATE SET
         }
         else
         {
-            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_USERS AS target
+            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_USERS WITH (HOLDLOCK) AS target
 USING (VALUES (@tenantId, @realmId, @userKey, @externalId, @userName, @email, @displayName, @active, @deactivatedAt, @createdAt, @updatedAt, @objectSid, @immutableId, @upn, @entraObjectId))
   AS source (tenant_id, realm_id, user_key, external_id, user_name, email, display_name, active, deactivated_at, created_at, updated_at, object_sid, immutable_id, upn, entra_object_id)
 ON target.tenant_id = source.tenant_id AND target.realm_id = source.realm_id AND target.user_key = source.user_key
@@ -803,7 +803,7 @@ ON CONFLICT (tenant_id, realm_id, group_id) DO UPDATE SET
         }
         else
         {
-            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_GROUPS AS target
+            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_GROUPS WITH (HOLDLOCK) AS target
 USING (VALUES (@tenantId, @realmId, @groupId, @externalId, @displayName, @createdAt, @updatedAt, @objectSid))
   AS source (tenant_id, realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid)
 ON target.tenant_id = source.tenant_id AND target.realm_id = source.realm_id AND target.group_id = source.group_id
