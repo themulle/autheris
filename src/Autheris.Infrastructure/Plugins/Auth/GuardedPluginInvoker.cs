@@ -7,17 +7,32 @@ using System.Threading.Tasks;
 using Autheris.Domain.Plugins.Auth;
 using Microsoft.Extensions.Logging;
 
-public sealed class GuardedPluginInvoker
+public sealed class GuardedPluginInvoker : IDisposable
 {
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<GuardedPluginInvoker> _logger;
+    private readonly PluginExecutionBulkhead _bulkhead;
 
     public GuardedPluginInvoker(
         TimeProvider? timeProvider = null,
         ILogger<GuardedPluginInvoker>? logger = null)
+        : this(
+            timeProvider,
+            logger,
+            PluginExecutionBulkhead.DefaultMaxConcurrencyPerPlugin,
+            PluginExecutionBulkhead.DefaultMaxAbandonedCallsPerPlugin)
+    {
+    }
+
+    internal GuardedPluginInvoker(
+        TimeProvider? timeProvider,
+        ILogger<GuardedPluginInvoker>? logger,
+        int maxConcurrencyPerPlugin,
+        int maxAbandonedCallsPerPlugin)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<GuardedPluginInvoker>.Instance;
+        _bulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, maxAbandonedCallsPerPlugin);
     }
 
     public async ValueTask<TResult> InvokeAsync<TResult>(
@@ -34,8 +49,7 @@ public sealed class GuardedPluginInvoker
         ArgumentNullException.ThrowIfNull(invocation);
         ArgumentNullException.ThrowIfNull(failureFactory);
 
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(callerCt);
-        linkedCts.CancelAfter(timeout);
+        callerCt.ThrowIfCancellationRequested();
 
         using var activity = AuthPluginDiagnostics.ActivitySource.StartActivity($"auth.plugin.{extensionPoint}");
         activity?.SetTag("plugin.name", pluginName);
@@ -48,12 +62,41 @@ public sealed class GuardedPluginInvoker
         long startTimestamp = _timeProvider.GetTimestamp();
         string outcome = "success";
 
+        if (!_bulkhead.TryEnter(pluginName, out var slot, out var circuitOpen))
+        {
+            outcome = circuitOpen ? "circuit_open" : "bulkhead";
+            if (circuitOpen)
+            {
+                _logger.LogError(
+                    "Auth plugin '{PluginName}' ({ExtensionPoint}) circuit is open due to abandoned calls (Fail-Closed).",
+                    pluginName, extensionPoint);
+            }
+            else
+            {
+                _logger.LogError(
+                    "Auth plugin '{PluginName}' ({ExtensionPoint}) exceeded concurrency bulkhead (Fail-Closed).",
+                    pluginName, extensionPoint);
+            }
+
+            var elapsed = _timeProvider.GetElapsedTime(startTimestamp);
+            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds, tenant);
+            activity?.SetTag("auth.outcome", outcome);
+            return failureFactory(
+                "AUTH_PLUGIN_FAILED",
+                circuitOpen
+                    ? $"Plugin '{pluginName}' circuit is open due to abandoned executions."
+                    : $"Plugin '{pluginName}' exceeded concurrency limit.");
+        }
+
         try
         {
-            // Asynchronous timeout protection with guaranteed pipeline unblocking
-            var task = invocation(linkedCts.Token).AsTask();
-            var result = await task.WaitAsync(timeout, _timeProvider, callerCt).ConfigureAwait(false);
-            return result;
+            // Offload execution before WaitAsync so synchronously blocking plugins cannot pin request threads past timeout.
+            return await _bulkhead.ExecuteOffloadedAsync(
+                slot,
+                timeout,
+                _timeProvider,
+                invocation,
+                callerCt).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -83,4 +126,6 @@ public sealed class GuardedPluginInvoker
             activity?.SetTag("auth.outcome", outcome);
         }
     }
+
+    public void Dispose() => _bulkhead.Dispose();
 }

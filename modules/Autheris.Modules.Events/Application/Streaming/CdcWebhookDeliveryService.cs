@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 using System.Linq;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -56,6 +57,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
     private readonly CdcStreamCompatFeed? _compatFeed;
 
     private readonly ConcurrentDictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(string Tenant, string Realm, string UserKey), GroupCacheEntry> _groupCache = new();
     private readonly Dictionary<(string Tenant, string Subscription), AuditBatch> _batches = [];
     private readonly object _batchGate = new();
 
@@ -86,11 +88,13 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
     }
 
     private const int MaxCachedTenants = 1024;
+    private const int MaxCachedCreatorGroups = 4096;
 
     /// <summary>Number of tenants currently cached (bounded by <see cref="MaxCachedTenants"/>).</summary>
     internal int CachedTenantCount => _cache.Count;
 
     private sealed record CacheEntry(DateTimeOffset ExpiresAt, IReadOnlyList<CloudEventWebhookSubscription> Subscriptions);
+    private sealed record GroupCacheEntry(DateTimeOffset ExpiresAt, IReadOnlyList<string> Groups);
 
     private sealed class AuditBatch
     {
@@ -225,101 +229,9 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         var subscriptions = await GetSubscriptionsAsync(cdcEvent, options, ct).ConfigureAwait(false);
         foreach (var subscription in subscriptions)
         {
-            // Defence in depth: the store lookup is tenant-scoped, but a foreign row must never be served.
-            if (!string.Equals(subscription.TenantId, cdcEvent.TenantId, StringComparison.Ordinal))
-            {
-                Drop("tenant_mismatch");
-                continue;
-            }
-
-            // History replay (initial sync, snapshot re-reads): a subscription only receives changes that happened after its creation.
-            if (subscription.CreatedAt is { } createdAt && cdcEvent.Timestamp < createdAt)
-            {
-                Drop("before_subscription");
-                continue;
-            }
-
-            var denial = CdcSubscriptionPrincipal.Evaluate(subscription, _time, options, out var principal);
-            if (principal is null)
-            {
-                Drop(denial == CdcSnapshotDenial.Expired ? "snapshot_expired" : "no_snapshot");
-                Record(subscription, b => b.DroppedDenied++);
-                continue;
-            }
-
-            StreamSecurityDecision decision;
-            await using (var scope = _scopeFactory.CreateAsyncScope())
-            {
-                scope.ServiceProvider.GetService<Autheris.Application.DataSources.IIngressTransportContext>()
-                    ?.Set(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest);
-
-                var identityStore = scope.ServiceProvider.GetService<Autheris.Domain.Interfaces.IIdentityStoreRepository>();
-                if (identityStore != null && !string.IsNullOrWhiteSpace(subscription.CreatedBySid))
-                {
-                    var tId = new Autheris.Domain.Common.TenantId(subscription.TenantId);
-                    var realmRegistry = scope.ServiceProvider.GetService<Autheris.Application.Identity.IIdentityRealmRegistry>();
-                    var candidateRealms = new List<string> { "default" };
-                    if (realmRegistry != null)
-                    {
-                        candidateRealms.AddRange(realmRegistry.GetAllRealms().Select(r => r.RealmId));
-                    }
-
-                    var isLockedOrInactive = false;
-                    foreach (var realm in candidateRealms.Distinct(StringComparer.OrdinalIgnoreCase))
-                    {
-                        if (await identityStore.IsSubjectLockedAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false))
-                        {
-                            isLockedOrInactive = true;
-                            Drop("subject_locked");
-                            break;
-                        }
-
-                        var user = await identityStore.GetUserAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false);
-                        if (user != null && !user.Active)
-                        {
-                            isLockedOrInactive = true;
-                            Drop("subject_inactive");
-                            break;
-                        }
-                    }
-
-                    if (isLockedOrInactive)
-                    {
-                        Record(subscription, b => b.DroppedDenied++);
-                        continue;
-                    }
-                }
-
-                var enforcer = scope.ServiceProvider.GetRequiredService<IStreamRlsPolicyEnforcer>();
-                decision = await enforcer.EvaluateAndMaskAsync(cdcEvent, principal, ct).ConfigureAwait(false);
-            }
-
-            if (!decision.IsAllowed || decision.MaskedPayload is not { Count: > 0 })
-            {
-                Drop(decision.IsTransportDenied ? "transport_denied" : "denied");
-                Record(subscription, b => b.DroppedDenied++);
-                continue;
-            }
-
-            var envelope = _transformer.Transform(cdcEvent, decision.MaskedPayload) with { Id = fromStream ? cdcEvent.EventId : CdcWebhookEventId.From(cdcEvent) };
-
-            WebhookOutboxMessage message;
             try
             {
-                message = CloudEventOutboxMessageFactory.Create(
-                    subscription, envelope, _time.GetUtcNow(), DefaultMaxAttempts, webhooks.EffectiveMaxPayloadBytes);
-            }
-            catch (WebhookOutboxBoundsException)
-            {
-                Drop("bounds");
-                Record(subscription, b => b.DroppedBounds++);
-                continue;
-            }
-
-            bool inserted;
-            try
-            {
-                inserted = await _outbox.EnqueueAsync(message, ct).ConfigureAwait(false);
+                await EvaluateSubscriptionAsync(cdcEvent, fromStream, subscription, options, webhooks, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -327,29 +239,331 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             }
             catch (Exception ex)
             {
-                // At-most-once at channel level: the event is lost for this subscription. Type only.
-                Drop("enqueue_failed");
-                _logger.LogError("CDC webhook enqueue failed ({ErrorType}).", ex.GetType().Name);
-                continue;
+                Drop("subscription_error");
+                _logger.LogError("CDC webhook subscription evaluation failed ({ErrorType}).", ex.GetType().Name);
+            }
+        }
+    }
+
+    private async Task EvaluateSubscriptionAsync(
+        CdcEvent cdcEvent,
+        bool fromStream,
+        CloudEventWebhookSubscription subscription,
+        CdcWebhooksOptions options,
+        WebhooksOptions webhooks,
+        CancellationToken ct)
+    {
+        // Defence in depth: the store lookup is tenant-scoped, but a foreign row must never be served.
+        if (!string.Equals(subscription.TenantId, cdcEvent.TenantId, StringComparison.Ordinal))
+        {
+            Drop("tenant_mismatch");
+            return;
+        }
+
+        // History replay (initial sync, snapshot re-reads): a subscription only receives changes that happened after its creation.
+        if (subscription.CreatedAt is { } createdAt && cdcEvent.Timestamp < createdAt)
+        {
+            Drop("before_subscription");
+            return;
+        }
+
+        var denial = CdcSubscriptionPrincipal.Evaluate(subscription, _time, options, out var principal);
+        if (principal is null)
+        {
+            Drop(denial == CdcSnapshotDenial.Expired ? "snapshot_expired" : "no_snapshot");
+            Record(subscription, b => b.DroppedDenied++);
+            return;
+        }
+
+        StreamSecurityDecision decision;
+        await using (var scope = _scopeFactory.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetService<Autheris.Application.DataSources.IIngressTransportContext>()
+                ?.Set(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest);
+
+            var (alive, resolvedPrincipal) = await ResolveLivePrincipalAsync(
+                subscription, scope.ServiceProvider, options, principal, ct).ConfigureAwait(false);
+            if (!alive || resolvedPrincipal is null)
+            {
+                Record(subscription, b => b.DroppedDenied++);
+                return;
             }
 
+            var enforcer = scope.ServiceProvider.GetRequiredService<IStreamRlsPolicyEnforcer>();
+            decision = await enforcer.EvaluateAndMaskAsync(cdcEvent, resolvedPrincipal, ct).ConfigureAwait(false);
+        }
+
+        if (!decision.IsAllowed || decision.MaskedPayload is not { Count: > 0 })
+        {
+            Drop(decision.IsTransportDenied ? "transport_denied" : "denied");
+            Record(subscription, b => b.DroppedDenied++);
+            return;
+        }
+
+        var envelope = _transformer.Transform(cdcEvent, decision.MaskedPayload) with { Id = fromStream ? cdcEvent.EventId : CdcWebhookEventId.From(cdcEvent) };
+
+        WebhookOutboxMessage message;
+        try
+        {
+            message = CloudEventOutboxMessageFactory.Create(
+                subscription, envelope, _time.GetUtcNow(), DefaultMaxAttempts, webhooks.EffectiveMaxPayloadBytes);
+        }
+        catch (WebhookOutboxBoundsException)
+        {
+            Drop("bounds");
+            Record(subscription, b => b.DroppedBounds++);
+            return;
+        }
+
+        bool inserted;
+        try
+        {
+            inserted = await _outbox.EnqueueAsync(message, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // At-most-once at channel level: the event is lost for this subscription. Type only.
+            Drop("enqueue_failed");
+            _logger.LogError("CDC webhook enqueue failed ({ErrorType}).", ex.GetType().Name);
+            return;
+        }
+
+        if (inserted)
+        {
+            EnqueuedCounter.Add(1);
+        }
+
+        Record(subscription, b =>
+        {
             if (inserted)
             {
-                EnqueuedCounter.Add(1);
+                b.Enqueued++;
+            }
+            else
+            {
+                b.Deduped++;
+            }
+        });
+    }
+
+    private async ValueTask<(bool Allowed, ClaimsPrincipal? Principal)> ResolveLivePrincipalAsync(
+        CloudEventWebhookSubscription subscription,
+        IServiceProvider serviceProvider,
+        CdcWebhooksOptions options,
+        ClaimsPrincipal snapshotPrincipal,
+        CancellationToken ct)
+    {
+        var identityStore = serviceProvider.GetService<Autheris.Domain.Interfaces.IIdentityStoreRepository>();
+        if (identityStore == null || string.IsNullOrWhiteSpace(subscription.CreatedBySid))
+        {
+            return (true, snapshotPrincipal);
+        }
+
+        var tId = new TenantId(subscription.TenantId);
+        var realmRegistry = serviceProvider.GetService<Autheris.Application.Identity.IIdentityRealmRegistry>();
+        var realmsById = new Dictionary<string, Autheris.Domain.Identity.IdentityRealm>(StringComparer.OrdinalIgnoreCase);
+        var candidateRealms = new List<string> { "default" };
+        if (realmRegistry != null)
+        {
+            foreach (var r in realmRegistry.GetAllRealms())
+            {
+                realmsById.TryAdd(r.RealmId, r);
+                candidateRealms.Add(r.RealmId);
+            }
+        }
+
+        Autheris.Domain.Identity.ScimUser? activeUser = null;
+        string? activeRealm = null;
+
+        foreach (var realm in candidateRealms.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (await identityStore.IsSubjectLockedAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false))
+            {
+                Drop("subject_locked");
+                return (false, null);
             }
 
-            Record(subscription, b =>
+            var user = await identityStore.GetUserAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false)
+                ?? await identityStore.GetUserByObjectSidAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false);
+            if (user != null)
             {
-                if (inserted)
+                if (!string.IsNullOrWhiteSpace(user.Id) &&
+                    !string.Equals(user.Id, subscription.CreatedBySid, StringComparison.Ordinal) &&
+                    await identityStore.IsSubjectLockedAsync(tId, realm, user.Id, ct).ConfigureAwait(false))
                 {
-                    b.Enqueued++;
+                    Drop("subject_locked");
+                    return (false, null);
                 }
-                else
+
+                if (!user.Active)
                 {
-                    b.Deduped++;
+                    Drop("subject_inactive");
+                    return (false, null);
                 }
-            });
+
+                if (activeUser is null)
+                {
+                    activeUser = user;
+                    activeRealm = realm;
+                }
+            }
         }
+
+        if (activeUser is null || activeRealm is null)
+        {
+            Drop("subject_unknown");
+            return (false, null);
+        }
+
+        var userKey = string.IsNullOrWhiteSpace(activeUser.UserKey) ? subscription.CreatedBySid : activeUser.UserKey;
+        realmsById.TryGetValue(activeRealm, out var activeRealmObj);
+        var liveGroups = await ResolveCreatorGroupsCachedAsync(
+            tId, activeRealm, activeRealmObj, userKey, identityStore, options, ct).ConfigureAwait(false);
+        if (liveGroups is null)
+        {
+            Drop("groups_unresolved");
+            return (false, null);
+        }
+
+        return (true, CdcSubscriptionPrincipal.BuildPrincipal(subscription, liveGroups, _time, options));
+    }
+
+    private async ValueTask<IReadOnlyList<string>?> ResolveCreatorGroupsCachedAsync(
+        TenantId tenantId,
+        string realmId,
+        Autheris.Domain.Identity.IdentityRealm? realm,
+        string userKey,
+        Autheris.Domain.Interfaces.IIdentityStoreRepository identityStore,
+        CdcWebhooksOptions options,
+        CancellationToken ct)
+    {
+        var ttlSeconds = Math.Max(0, options.CreatorGroupCacheSeconds);
+        var now = _time.GetUtcNow();
+        var cacheKey = (tenantId.Value, realmId, userKey);
+        if (ttlSeconds > 0 && _groupCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > now)
+        {
+            return cached.Groups;
+        }
+
+        var effective = await identityStore.GetEffectiveGroupSidsForUserAsync(
+            tenantId, realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
+        if (effective is null)
+        {
+            // Unimplemented test fake: never fall back to frozen snapshot groups.
+            return Array.Empty<string>();
+        }
+
+        if (effective.MaxDepthExceeded || effective.HasNonCanonicalSid ||
+            !TryProjectCreatorGroups(effective, realm, realmId, out var projected))
+        {
+            return null;
+        }
+
+        var groups = projected.ToArray();
+        if (ttlSeconds > 0)
+        {
+            if (_groupCache.Count >= MaxCachedCreatorGroups)
+            {
+                foreach (var (k, v) in _groupCache)
+                {
+                    if (v.ExpiresAt <= now)
+                    {
+                        _groupCache.TryRemove(k, out _);
+                    }
+                }
+
+                if (_groupCache.Count >= MaxCachedCreatorGroups)
+                {
+                    _groupCache.Clear();
+                }
+            }
+
+            _groupCache[cacheKey] = new GroupCacheEntry(now.AddSeconds(ttlSeconds), groups);
+        }
+
+        return groups;
+    }
+
+    private static bool TryProjectCreatorGroups(
+        Autheris.Domain.Interfaces.EffectiveScimGroupsResult effective,
+        Autheris.Domain.Identity.IdentityRealm? realm,
+        string realmId,
+        out HashSet<string> result)
+    {
+        result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (realm is not null)
+        {
+            if (SidFormat.UsesWorkforceAdSids(realm.Kind))
+            {
+                foreach (var rawSid in effective.GroupObjectSids)
+                {
+                    if (!SidFormat.IsGroupSid(rawSid)
+                        || (SidFormat.IsEntraCloudSid(rawSid) && !SidFormat.HasTenantBoundEntraIssuers(realm))
+                        || (SidFormat.IsRealmGroupKey(rawSid) && !SidFormat.MatchesRealmGroupKey(rawSid, realm.Id)))
+                    {
+                        return false;
+                    }
+
+                    result.Add(rawSid);
+                }
+
+                return true;
+            }
+
+            foreach (var rawSid in effective.GroupObjectSids)
+            {
+                if (SidFormat.IsCanonical(rawSid) || !SidFormat.MatchesRealmGroupKey(rawSid, realm.Id))
+                {
+                    return false;
+                }
+
+                result.Add(rawSid);
+            }
+
+            if (effective.GroupIds is not null)
+            {
+                foreach (var groupId in effective.GroupIds)
+                {
+                    if (string.IsNullOrWhiteSpace(groupId))
+                    {
+                        return false;
+                    }
+
+                    result.Add(SidFormat.FormatRealmGroupKey(realm.Id, groupId));
+                }
+            }
+
+            return true;
+        }
+
+        foreach (var raw in effective.GroupObjectSids)
+        {
+            if (!SidFormat.IsValidGroupIdentifierForRealm(raw, null, realmId))
+            {
+                return false;
+            }
+
+            result.Add(raw);
+        }
+
+        if (effective.GroupIds is not null)
+        {
+            foreach (var groupId in effective.GroupIds)
+            {
+                if (!SidFormat.TryFormatRealmGroupKey(realmId, groupId, out var qualified))
+                {
+                    return false;
+                }
+
+                result.Add(qualified);
+            }
+        }
+
+        return true;
     }
 
     private async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(

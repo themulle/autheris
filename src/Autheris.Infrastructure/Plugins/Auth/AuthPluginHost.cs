@@ -31,6 +31,7 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly IAuditWriter? _auditWriter;
     private readonly GuardedPluginInvoker _invoker;
+    private readonly bool _ownsInvoker;
     private readonly AuthPluginRoleEscalationGuard _guard;
 
     private readonly List<IPluginRoleProvider> _roleProviders = [];
@@ -56,6 +57,7 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
         _serviceProvider = serviceProvider;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _auditWriter = auditWriter;
+        _ownsInvoker = invoker is null;
         _invoker = invoker ?? new GuardedPluginInvoker(_timeProvider, serviceProvider?.GetService<ILogger<GuardedPluginInvoker>>());
         _guard = guard ?? new AuthPluginRoleEscalationGuard(
             _options.Value.Plugins.Auth,
@@ -522,6 +524,11 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
             _roleProviders.Clear();
             _attributeProviders.Clear();
             _hooks.Clear();
+        }
+
+        if (_ownsInvoker)
+        {
+            _invoker.Dispose();
         }
     }
 }

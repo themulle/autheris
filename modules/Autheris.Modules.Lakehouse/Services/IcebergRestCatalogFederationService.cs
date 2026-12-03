@@ -175,6 +175,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         => VendCredentialAsync(tenantId, table.Schema, table.TableName, principal, ct);
 
     private const string MissingSubjectReason = "missing subject identifier";
+    private const int MaxLocationOverlapScanPages = 200;
 
     public async ValueTask<IcebergLoadTableResponse> LoadTableAsync(
         string tenantId,
@@ -208,9 +209,42 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         }
 
         TableMetadata tableMeta;
+        string exposedLocation;
+        string exposedMetadataLocation;
+        IcebergTableMetadata filteredMetadata;
         try
         {
             tableMeta = await EnsureConsentedRawAccessAsync(tenantId, @namespace, table, principal, ct).ConfigureAwait(false);
+            EnsureExclusiveCatalogTable(tenantId, @namespace, table, tableMeta);
+
+            var location = tableMeta.Table.Location ?? $"lakehouse/{tenantId}/{@namespace}/{table}";
+            LakehouseLocationGuard.EnsureNoTraversal(location, location);
+
+            var metadataLocation = IcebergMetadataReader.IsExplicitMetadataFileLocation(location)
+                ? location
+                : await _metadataReader.ResolveMetadataLocationAsync(location, ct).ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(metadataLocation))
+            {
+                throw new InvalidOperationException($"Iceberg metadata location could not be resolved for '{location}'.");
+            }
+
+            LakehouseLocationGuard.EnsureNoTraversal(metadataLocation, location);
+
+            var loadedMetadata = await _metadataReader.LoadTableMetadataAsync(metadataLocation, ct).ConfigureAwait(false)
+                ?? throw new InvalidOperationException($"Iceberg table metadata could not be loaded from '{metadataLocation}'.");
+
+            if (!string.IsNullOrWhiteSpace(loadedMetadata.Location))
+            {
+                LakehouseLocationGuard.EnsureNoTraversal(loadedMetadata.Location, location);
+            }
+
+            EnsureNoLoadedTenantColumn(@namespace, table, loadedMetadata);
+            await EnsureExclusivePhysicalLocationAsync(
+                tenantId, @namespace, table, tableMeta, location, loadedMetadata.Location, ct).ConfigureAwait(false);
+
+            (exposedLocation, exposedMetadataLocation) = BuildExposedLocations(tenantId, @namespace, table, metadataLocation);
+            filteredMetadata = SanitizeLoadedMetadata(tableMeta, loadedMetadata, exposedLocation);
         }
         catch (SecurityException ex)
         {
@@ -218,22 +252,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             throw;
         }
 
-        var location = tableMeta.Table.Location ?? $"lakehouse/{tenantId}/{@namespace}/{table}";
-        LakehouseLocationGuard.EnsureNoTraversal(location, location);
-
         var config = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var metadataLocation = IcebergMetadataReader.IsExplicitMetadataFileLocation(location)
-            ? location
-            : await _metadataReader.ResolveMetadataLocationAsync(location, ct).ConfigureAwait(false);
-
-        if (string.IsNullOrWhiteSpace(metadataLocation))
-        {
-            throw new InvalidOperationException($"Iceberg metadata location could not be resolved for '{location}'.");
-        }
-
-        LakehouseLocationGuard.EnsureNoTraversal(metadataLocation, location);
-
-        var filteredMetadata = await LoadDeclaredColumnMetadataAsync(tableMeta, metadataLocation, ct).ConfigureAwait(false);
 
         await _auditRepository.RecordAuditEventAsync(new AuditLogEntry
         {
@@ -242,11 +261,11 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             ActorSid = actorSid,
             TargetTable = tableMeta.Identifier.ToString(),
             Decision = "ALLOW",
-            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { metadataLocation })
+            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { metadataLocation = exposedMetadataLocation })
         }, ct).ConfigureAwait(false);
 
         return new IcebergLoadTableResponse(
-            metadataLocation,
+            exposedMetadataLocation,
             filteredMetadata,
             config);
     }
@@ -356,30 +375,250 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { reason })
         }, ct);
 
-    private async ValueTask<IcebergTableMetadata> LoadDeclaredColumnMetadataAsync(
-        TableMetadata tableMeta,
-        string metadataLocation,
-        CancellationToken ct)
+    private void EnsureExclusiveCatalogTable(
+        string tenantId,
+        string @namespace,
+        string table,
+        TableMetadata tableMeta)
     {
-        var loadedMetadata = await _metadataReader.LoadTableMetadataAsync(metadataLocation, ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Iceberg table metadata could not be loaded from '{metadataLocation}'.");
-
-        if (loadedMetadata.CurrentSchema?.Fields == null)
+        if (!string.IsNullOrEmpty(tableMeta.OwnerTenantId) &&
+            !string.Equals(tableMeta.OwnerTenantId, tenantId, StringComparison.Ordinal))
         {
-            return loadedMetadata;
+            throw new SecurityException($"Access to table '{@namespace}.{table}' denied by policy.");
         }
 
+        if (IsSharedCatalogTable(tenantId, @namespace, table, tableMeta.Identifier))
+        {
+            throw new SecurityException($"Access to shared lakehouse table '{@namespace}.{table}' via Iceberg REST LoadTable is denied.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(tableMeta.TenantColumnName) ||
+            !string.IsNullOrEmpty(LakehouseLocationGuard.ResolveTenantColumn(
+                tableMeta.Columns.Select(static c => c.ColumnName), string.Empty)))
+        {
+            throw new SecurityException($"Access to shared tenant-scoped table '{@namespace}.{table}' via Iceberg REST LoadTable is denied.");
+        }
+    }
+
+    private bool IsSharedCatalogTable(string tenantId, string @namespace, string table, TableIdentifier tableIdentifier)
+    {
+        var configured = _options.Value.Catalog.SharedTables;
+        if (configured is null || configured.Count == 0)
+        {
+            return false;
+        }
+
+        var parsed = Autheris.Application.Catalog.Discovery.DiscoveryTenantScope.ParseSharedTables(configured);
+        if (parsed.Contains(tableIdentifier))
+        {
+            return true;
+        }
+
+        var schemaTable = $"{@namespace}.{table}";
+        var fullName = $"{tenantId}.{@namespace}.{table}";
+        foreach (var entry in configured)
+        {
+            if (string.IsNullOrWhiteSpace(entry))
+            {
+                continue;
+            }
+
+            var trimmed = entry.Trim();
+            if (string.Equals(trimmed, fullName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, schemaTable, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, table, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void EnsureNoLoadedTenantColumn(string @namespace, string table, IcebergTableMetadata loadedMetadata)
+    {
+        var schemaHasTenant = !string.IsNullOrEmpty(LakehouseLocationGuard.ResolveTenantColumn(
+            loadedMetadata.CurrentSchema?.Fields?.Select(static f => f.Name) ?? [], string.Empty));
+        var partitionHasTenant = !string.IsNullOrEmpty(LakehouseLocationGuard.ResolveTenantColumn(
+            loadedMetadata.PartitionSpec?.Fields?.Select(static pf => pf.Name) ?? [], string.Empty));
+
+        if (schemaHasTenant || partitionHasTenant)
+        {
+            throw new SecurityException($"Access to shared tenant-scoped table '{@namespace}.{table}' via Iceberg REST LoadTable is denied.");
+        }
+    }
+
+    private async ValueTask EnsureExclusivePhysicalLocationAsync(
+        string tenantId,
+        string @namespace,
+        string table,
+        TableMetadata tableMeta,
+        string tableLocation,
+        string? loadedLocation,
+        CancellationToken ct)
+    {
+        foreach (var kv in _options.Value.Lakehouse.Tables)
+        {
+            if (IsCurrentTableConfigKey(kv.Key, tenantId, @namespace, table) ||
+                string.IsNullOrWhiteSpace(kv.Value.Location))
+            {
+                continue;
+            }
+
+            if (LocationsOverlap(kv.Value.Location, tableLocation) ||
+                (!string.IsNullOrWhiteSpace(loadedLocation) && LocationsOverlap(kv.Value.Location, loadedLocation)))
+            {
+                throw new SecurityException($"Access to non-exclusive lakehouse location for table '{@namespace}.{table}' is denied.");
+            }
+        }
+
+        string? after = null;
+        for (var pageIndex = 0; pageIndex < MaxLocationOverlapScanPages; pageIndex++)
+        {
+            var page = await _metadataRepo.QueryTablesAsync(
+                new Autheris.Application.Catalog.CatalogTableQuery(
+                    After: after,
+                    Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
+                ct).ConfigureAwait(false);
+            if (page?.Items is null)
+            {
+                break;
+            }
+
+            foreach (var candidate in page.Items)
+            {
+                if (candidate is null ||
+                    !candidate.Table.IsActive ||
+                    candidate.Identifier.Equals(tableMeta.Identifier) ||
+                    string.IsNullOrWhiteSpace(candidate.Table.Location))
+                {
+                    continue;
+                }
+
+                if (LocationsOverlap(candidate.Table.Location, tableLocation) ||
+                    (!string.IsNullOrWhiteSpace(loadedLocation) && LocationsOverlap(candidate.Table.Location, loadedLocation)))
+                {
+                    throw new SecurityException($"Access to non-exclusive lakehouse location for table '{@namespace}.{table}' is denied.");
+                }
+            }
+
+            if (!page.HasMore || string.IsNullOrEmpty(page.NextAfter) || string.Equals(after, page.NextAfter, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            if (pageIndex == MaxLocationOverlapScanPages - 1)
+            {
+                throw new SecurityException($"Unable to verify exclusive lakehouse location for table '{@namespace}.{table}'.");
+            }
+
+            after = page.NextAfter;
+        }
+    }
+
+    private static bool IsCurrentTableConfigKey(string key, string tenantId, string @namespace, string table) =>
+        string.Equals(key, table, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(key, $"{@namespace}.{table}", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(key, $"{tenantId}.{@namespace}.{table}", StringComparison.OrdinalIgnoreCase);
+
+    private static bool LocationsOverlap(string? left, string? right)
+    {
+        var a = NormalizeTableLocation(left);
+        var b = NormalizeTableLocation(right);
+        if (a.Length == 0 || b.Length == 0)
+        {
+            return false;
+        }
+
+        return string.Equals(a, b, StringComparison.OrdinalIgnoreCase)
+            || a.StartsWith(b + "/", StringComparison.OrdinalIgnoreCase)
+            || b.StartsWith(a + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeTableLocation(string? location)
+    {
+        if (string.IsNullOrWhiteSpace(location))
+        {
+            return string.Empty;
+        }
+
+        var normalized = location.Trim().Replace('\\', '/').TrimEnd('/');
+        if (IcebergMetadataReader.IsExplicitMetadataFileLocation(normalized))
+        {
+            var lastSlash = normalized.LastIndexOf('/');
+            if (lastSlash > 0)
+            {
+                normalized = normalized[..lastSlash];
+                if (normalized.EndsWith("/metadata", StringComparison.OrdinalIgnoreCase))
+                {
+                    normalized = normalized[..^"/metadata".Length];
+                }
+                else if (string.Equals(normalized, "metadata", StringComparison.OrdinalIgnoreCase))
+                {
+                    normalized = string.Empty;
+                }
+            }
+        }
+
+        return normalized.TrimEnd('/');
+    }
+
+    private static (string ExposedLocation, string ExposedMetadataLocation) BuildExposedLocations(
+        string tenantId,
+        string @namespace,
+        string table,
+        string resolvedMetadataLocation)
+    {
+        var exposedLocation = $"lakehouse/{tenantId}/{@namespace}/{table}";
+        var fileName = System.IO.Path.GetFileName(resolvedMetadataLocation.Replace('\\', '/').TrimEnd('/'));
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            fileName = "metadata.json";
+        }
+
+        return (exposedLocation, $"{exposedLocation}/metadata/{fileName}");
+    }
+
+    private static IcebergTableMetadata SanitizeLoadedMetadata(
+        TableMetadata tableMeta,
+        IcebergTableMetadata loadedMetadata,
+        string exposedLocation)
+    {
         var declaredSet = new HashSet<string>(
-            tableMeta.Columns.Select(c => c.ColumnName),
+            tableMeta.Columns.Select(static c => c.ColumnName),
             StringComparer.OrdinalIgnoreCase);
 
-        var filteredFields = loadedMetadata.CurrentSchema.Fields
+        var filteredFields = (loadedMetadata.CurrentSchema?.Fields ?? [])
             .Where(f => declaredSet.Contains(f.Name))
+            .ToList();
+
+        var allowedFieldIds = new HashSet<int>(filteredFields.Select(static f => f.Id));
+        var filteredPartitionFields = (loadedMetadata.PartitionSpec?.Fields ?? [])
+            .Where(pf => allowedFieldIds.Contains(pf.SourceId) && declaredSet.Contains(pf.Name))
+            .ToList();
+
+        var sanitizedSchema = loadedMetadata.CurrentSchema is null
+            ? new IcebergSchema(0, filteredFields)
+            : loadedMetadata.CurrentSchema with { Fields = filteredFields };
+
+        var sanitizedPartitionSpec = loadedMetadata.PartitionSpec is null
+            ? new IcebergPartitionSpec(0, filteredPartitionFields)
+            : loadedMetadata.PartitionSpec with { Fields = filteredPartitionFields };
+
+        var sanitizedSnapshots = (loadedMetadata.Snapshots ?? [])
+            .Select(static s => s with
+            {
+                ManifestListLocation = string.Empty,
+                Summary = null
+            })
             .ToList();
 
         return loadedMetadata with
         {
-            CurrentSchema = loadedMetadata.CurrentSchema with { Fields = filteredFields }
+            Location = exposedLocation,
+            CurrentSchema = sanitizedSchema,
+            PartitionSpec = sanitizedPartitionSpec,
+            Snapshots = sanitizedSnapshots
         };
     }
 }

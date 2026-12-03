@@ -36,4 +36,10 @@ public sealed class AuthPluginOptions
         "GovernanceAdmin",
         "TenantAdmin"
     ];
+
+    /// <summary>Explicit allowlist of business role names that authentication plugins may enrich. Empty strips all plugin-supplied roles (fail closed).</summary>
+    public List<string> AllowedRoles { get; init; } = [];
+
+    /// <summary>Explicit allowlist of group SID prefixes or GUIDs that authentication plugins may enrich. Empty strips all plugin-supplied group SIDs (fail closed).</summary>
+    public List<string> AllowedGroupSidPrefixes { get; init; } = [];
 }

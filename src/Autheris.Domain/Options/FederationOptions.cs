@@ -42,11 +42,11 @@ public sealed class FederationOptions
     public Dictionary<string, string> FieldClassifications { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// SR-L-12: when the catalog classification cannot be loaded, mask all scalar result values except identifiers
+    /// When the catalog classification cannot be loaded, mask all scalar result values except identifiers
     /// (<c>id</c>, <c>*Id</c>, <c>__typename</c>) instead of relying on the name heuristic alone (fail closed).
-    /// Default false for compatibility; recommended true for new installations.
+    /// Defaults to <c>true</c> so catalog outages never expose unmasked non-identifier scalars.
     /// </summary>
-    public bool DefaultMaskUnknownSensitiveScalars { get; init; }
+    public bool DefaultMaskUnknownSensitiveScalars { get; init; } = true;
 
     /// <summary>
     /// SR-L-12: lifetime in seconds of the per-tenant catalog classification cache used for federated masking.
