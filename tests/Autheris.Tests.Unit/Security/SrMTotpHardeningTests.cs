@@ -4,10 +4,13 @@ namespace Autheris.Tests.Unit.Security;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Autheris.Api.Extensions.DependencyInjection;
 using Autheris.Application.Security.Totp.Interfaces;
 using Autheris.Application.Security.Totp.Services;
 using Autheris.Application.State;
 using Autheris.Domain.Options;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
 using Xunit;
@@ -260,5 +263,86 @@ public class SrMTotpHardeningTests
         var enrollment = new TotpEnrollmentService(totp, new ClusterTotpSecretStore(), cluster);
 
         (await enrollment.CompleteEnrollmentAsync(Sid, "123456", null)).ShouldBe(TotpEnrollmentOutcome.StoreUnavailable);
+    }
+
+    [Fact]
+    public async Task SR_L_05_PendingSeed_IsStoredEncrypted_AndRoundTrips()
+    {
+        var cluster = new InMemoryClusterStateProvider();
+        var protector = new ReversingTotpSecretProtector();
+
+        var totp = new TotpVerificationService(cluster);
+        var store = new ClusterTotpSecretStore(cluster, protector);
+        var enrollment = new TotpEnrollmentService(totp, store, cluster, protector: protector);
+
+        var begun = await enrollment.BeginEnrollmentAsync(Sid, "u@example.com", "Autheris");
+        begun.ShouldNotBeNull();
+
+        var rawPending = await cluster.GetAsync<string>($"totp:pending:{Sid}");
+        rawPending.ShouldNotBeNull();
+        rawPending.ShouldStartWith(ClusterTotpSecretStore.ProtectedPrefix);
+        rawPending.ShouldNotContain(begun.SecretBase32, Case.Sensitive);
+
+        var code = totp.GenerateTotpCode(begun.SecretBase32);
+        (await enrollment.CompleteEnrollmentAsync(Sid, code, null)).ShouldBe(TotpEnrollmentOutcome.Completed);
+        (await store.GetSecretAsync(Sid)).ShouldBe(begun.SecretBase32);
+    }
+
+    [Fact]
+    public async Task SR_L_05_PendingSeed_FailsClosedOnProtectionMismatch()
+    {
+        var cluster = new InMemoryClusterStateProvider();
+        var protector = new ReversingTotpSecretProtector();
+
+        var totp = new TotpVerificationService(cluster);
+        var seed = totp.GenerateEnrollment(Sid, "u@example.com").SecretBase32;
+        var code = totp.GenerateTotpCode(seed);
+
+        // Plaintext pending entry rejected when protector is configured.
+        await cluster.SetAsync($"totp:pending:{Sid}", seed, TimeSpan.FromMinutes(5));
+        var protectedEnrollment = new TotpEnrollmentService(totp, new ClusterTotpSecretStore(cluster, protector), cluster, protector: protector);
+        (await protectedEnrollment.CompleteEnrollmentAsync(Sid, code, null)).ShouldBe(TotpEnrollmentOutcome.StoreUnavailable);
+
+        // Protected pending entry rejected when no protector is configured.
+        await cluster.SetAsync($"totp:pending:{Sid}", ClusterTotpSecretStore.ProtectedPrefix + protector.Protect(seed), TimeSpan.FromMinutes(5));
+        var unprotectedEnrollment = new TotpEnrollmentService(totp, new ClusterTotpSecretStore(cluster), cluster);
+        (await unprotectedEnrollment.CompleteEnrollmentAsync(Sid, code, null)).ShouldBe(TotpEnrollmentOutcome.StoreUnavailable);
+    }
+
+    [Fact]
+    public async Task SR_L_05_AddAutheris2Fa_ProtectsPendingSeed_WhenEncryptSecretsAtRestEnabled()
+    {
+        var cluster = new InMemoryClusterStateProvider();
+        var services = new ServiceCollection();
+        services.AddDataProtection();
+        services.AddSingleton<IDistributedClusterStateProvider>(cluster);
+        services.AddSingleton(Options.Create(new GatewayOptions
+        {
+            Totp = new TotpOptions { EncryptSecretsAtRest = true }
+        }));
+        services.AddAutheris2Fa();
+
+        await using var sp = services.BuildServiceProvider();
+        var enrollment = sp.GetRequiredService<ITotpEnrollmentService>();
+        var totp = sp.GetRequiredService<ITotpVerificationService>();
+        var secretStore = sp.GetRequiredService<ITotpSecretStore>();
+
+        var begun = await enrollment.BeginEnrollmentAsync(Sid, "u@example.com", "Autheris");
+        begun.ShouldNotBeNull();
+
+        var rawPending = await cluster.GetAsync<string>($"totp:pending:{Sid}");
+        rawPending.ShouldNotBeNull();
+        rawPending.ShouldStartWith(ClusterTotpSecretStore.ProtectedPrefix);
+        rawPending.ShouldNotContain(begun.SecretBase32, Case.Sensitive);
+
+        var code = totp.GenerateTotpCode(begun.SecretBase32);
+        (await enrollment.CompleteEnrollmentAsync(Sid, code, null)).ShouldBe(TotpEnrollmentOutcome.Completed);
+        (await secretStore.GetSecretAsync(Sid)).ShouldBe(begun.SecretBase32);
+    }
+
+    private sealed class ReversingTotpSecretProtector : ITotpSecretProtector
+    {
+        public string Protect(string plaintext) => "enc(" + new string(plaintext.Reverse().ToArray()) + ")";
+        public string Unprotect(string protectedValue) => new(protectedValue["enc(".Length..^1].Reverse().ToArray());
     }
 }

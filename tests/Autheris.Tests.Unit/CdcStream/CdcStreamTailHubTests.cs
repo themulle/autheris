@@ -1,9 +1,11 @@
+using System.Diagnostics.Metrics;
 using Autheris.Application.Streaming.Interfaces;
 using Autheris.Application.State;
 using Autheris.Application.Streaming;
 using Autheris.Application.Streaming.Crypto;
 using Autheris.Application.Streaming.Services;
 using Autheris.Domain.Common;
+using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -339,5 +341,95 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         (await next.WaitAsync(Guard)).ShouldBeTrue();
         e.Current.Change.ShouldBeNull();
         e.Current.Control!.CurrentVersion.ShouldBe(9);
+    }
+
+    [Fact]
+    public async Task TamperedRecord_ExceedingRetryThreshold_PublishesPoisonGap_RecordsMetric_AndContinuesToNextOffset()
+    {
+        long poisonedMetricTotal = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (ReferenceEquals(instrument.Meter, GatewayDiagnostics.Meter)
+                && instrument.Name == "autheris_cdc_stream_poisoned_events_total")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref poisonedMetricTotal, value));
+        listener.Start();
+
+        await using var e = Hub().AttachAsync(Id, null, CancellationToken.None).GetAsyncEnumerator();
+        var first = e.MoveNextAsync().AsTask();
+
+        await AppendAsync(1, "one");
+        var payloadTwo = new CdcChangePayload(
+            new Dictionary<string, object?> { ["Id"] = 2 }, null, new Dictionary<string, object?> { ["Amount"] = "two" }, false, false);
+        var validBlob = await _crypto.ProtectEventAsync(Id, 2, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, CdcPayloadCodec.EncodeChange(payloadTwo));
+        // Tamper the stored ciphertext at offset 2 so AES-GCM authentication fails permanently.
+        var tamperedData = (byte[])validBlob.Data.Clone();
+        tamperedData[^1] ^= 0xFF;
+        _store.Add(new CdcStreamEventRecord(Id, 2, 2, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "acme", null,
+            new CdcProtectedBlob(validBlob.DekId, tamperedData), _time.GetUtcNow()));
+        await AppendAsync(3, "three");
+        await _signal.NotifyAdvancedAsync(Id, 3);
+
+        (await first.WaitAsync(Guard)).ShouldBeTrue();
+        e.Current.Record.Offset.ShouldBe(1);
+        e.Current.Change!.After!["Amount"].ShouldBe("one");
+
+        // Advance time across poll cycles until the bounded decode failure threshold trips and emits the gap marker.
+        var second = e.MoveNextAsync().AsTask();
+        for (var i = 0; i < 200_000 && !second.IsCompleted; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(1000));
+            await Task.Yield();
+        }
+
+        (await second.WaitAsync(Guard)).ShouldBeTrue();
+        e.Current.Record.Kind.ShouldBe(CdcStreamEventKind.Gap);
+        e.Current.Record.Offset.ShouldBe(2);
+        e.Current.Change.ShouldBeNull();
+        e.Current.Control!.Reason.ShouldBe("poison");
+        e.Current.Control.StoredVersion.ShouldBe(2);
+        e.Current.Control.MinValidVersion.ShouldBe(3);
+
+        var third = await NextAsync(e);
+        third.Record.Offset.ShouldBe(3);
+        third.Change!.After!["Amount"].ShouldBe("three");
+
+        Interlocked.Read(ref poisonedMetricTotal).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task CorruptPayloadCodec_ExceedingRetryThreshold_PublishesPoisonGap_AndContinuesToNextOffset()
+    {
+        await using var e = Hub().AttachAsync(Id, null, CancellationToken.None).GetAsyncEnumerator();
+        var first = e.MoveNextAsync().AsTask();
+
+        await AppendAsync(1, "one");
+        var badBlob = await _crypto.ProtectEventAsync(Id, 2, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, "{corrupt"u8.ToArray());
+        _store.Add(new CdcStreamEventRecord(Id, 2, 2, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "acme", null, badBlob, _time.GetUtcNow()));
+        await AppendAsync(3, "three");
+        await _signal.NotifyAdvancedAsync(Id, 3);
+
+        (await first.WaitAsync(Guard)).ShouldBeTrue();
+        e.Current.Record.Offset.ShouldBe(1);
+
+        var second = e.MoveNextAsync().AsTask();
+        for (var i = 0; i < 200_000 && !second.IsCompleted; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(1000));
+            await Task.Yield();
+        }
+
+        (await second.WaitAsync(Guard)).ShouldBeTrue();
+        e.Current.Record.Kind.ShouldBe(CdcStreamEventKind.Gap);
+        e.Current.Record.Offset.ShouldBe(2);
+        e.Current.Control!.Reason.ShouldBe("poison");
+
+        var third = await NextAsync(e);
+        third.Record.Offset.ShouldBe(3);
+        third.Change!.After!["Amount"].ShouldBe("three");
     }
 }

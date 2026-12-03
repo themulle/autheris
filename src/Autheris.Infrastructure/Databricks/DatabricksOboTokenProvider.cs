@@ -98,7 +98,7 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
             return (clientId, clientSecretRef, clientId);
         }
 
-        if (!string.IsNullOrWhiteSpace(tenantId) && auth.Tenants.Count > 0 && !auth.FallbackToGlobalPrincipal)
+        if (auth.Tenants.Count > 0 && !auth.FallbackToGlobalPrincipal)
         {
             throw new DatabricksProviderException(DatabricksErrorCodes.Configuration, "No Databricks principal configured for the tenant.");
         }

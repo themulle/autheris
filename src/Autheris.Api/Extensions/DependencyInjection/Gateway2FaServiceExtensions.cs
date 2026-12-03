@@ -18,21 +18,9 @@ public static class Gateway2FaServiceExtensions
     public static IServiceCollection AddAutheris2Fa(this IServiceCollection services)
     {
         services.AddSingleton<ITotpSecretStore>(sp =>
-        {
-            var cluster = sp.GetService<IDistributedClusterStateProvider>();
-            var totpOptions = sp.GetService<IOptions<GatewayOptions>>()?.Value.Totp;
-
-            // SR-L-05: opt-in encryption of TOTP seeds at rest (needs a persisted, shared Data Protection key ring)
-            ITotpSecretProtector? protector = null;
-            if (totpOptions?.EncryptSecretsAtRest == true)
-            {
-                var provider = sp.GetService<IDataProtectionProvider>()
-                    ?? throw new InvalidOperationException("Totp.EncryptSecretsAtRest is enabled but no IDataProtectionProvider is registered.");
-                protector = new DataProtectionTotpSecretProtector(provider);
-            }
-
-            return new ClusterTotpSecretStore(cluster, protector);
-        });
+            new ClusterTotpSecretStore(
+                sp.GetService<IDistributedClusterStateProvider>(),
+                CreateProtector(sp)));
 
         services.AddSingleton<ITotpVerificationService>(sp =>
         {
@@ -45,8 +33,28 @@ public static class Gateway2FaServiceExtensions
             sp.GetRequiredService<ITotpVerificationService>(),
             sp.GetRequiredService<ITotpSecretStore>(),
             sp.GetService<IDistributedClusterStateProvider>(),
-            sp.GetService<IOptions<GatewayOptions>>()?.Value.Totp));
+            sp.GetService<IOptions<GatewayOptions>>()?.Value.Totp,
+            CreateProtector(sp)));
 
         return services;
+    }
+
+    private static ITotpSecretProtector? CreateProtector(IServiceProvider sp)
+    {
+        var existing = sp.GetService<ITotpSecretProtector>();
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var totpOptions = sp.GetService<IOptions<GatewayOptions>>()?.Value.Totp;
+        if (totpOptions?.EncryptSecretsAtRest == true)
+        {
+            var provider = sp.GetService<IDataProtectionProvider>()
+                ?? throw new InvalidOperationException("Totp.EncryptSecretsAtRest is enabled but no IDataProtectionProvider is registered.");
+            return new DataProtectionTotpSecretProtector(provider);
+        }
+
+        return null;
     }
 }

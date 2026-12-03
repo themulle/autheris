@@ -3,12 +3,14 @@ namespace Autheris.Application.Streaming.Services;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Autheris.Application.Streaming.Crypto;
 using Autheris.Application.Streaming.Interfaces;
+using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
@@ -47,12 +49,18 @@ public sealed class CdcResyncRequiredException : Exception
 /// Node-local shared tail reader (99 D-A13, D-B7): one reader per stream with at least one local listener, started at the
 /// head, decrypting each event once and fanning the immutable <see cref="CdcStreamDelivery"/> out to bounded per-subscriber buffers.
 /// A full buffer completes that subscriber with <see cref="CdcResyncRequiredException"/>; it never blocks the reader or other
-/// subscribers. Readers wake on <see cref="ICdcStreamSignal"/> and also poll, so a lost signal only adds latency. An event that cannot
-/// be decrypted is never skipped (fail closed); the reader retries until retention moves the tail past it, which is reported as a gap.
+/// subscribers. Readers wake on <see cref="ICdcStreamSignal"/> and also poll, so a lost signal only adds latency. Transient decode/
+/// decryption failures retry in place up to <see cref="MaxConsecutiveDecodeFailures"/> attempts on the same offset; persistent
+/// failures emit an explicit poison gap delivery and advance past the poisoned record so healthy subsequent offsets continue flowing.
 /// </summary>
 public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
 {
     private const int ReadPageSize = 100;
+    internal const int MaxConsecutiveDecodeFailures = 5;
+
+    private static readonly Counter<long> PoisonedEvents = GatewayDiagnostics.Meter.CreateCounter<long>(
+        "autheris_cdc_stream_poisoned_events_total",
+        description: "CDC stream records skipped with an explicit gap marker after consecutive decode failures");
 
     private readonly ICdcStreamStore _store;
     private readonly ICdcStreamCrypto _crypto;
@@ -272,12 +280,17 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
     /// Synthesised gap delivery: <see cref="CdcControlPayload.StoredVersion"/> carries the requested offset and
     /// <see cref="CdcControlPayload.MinValidVersion"/> the resume offset (the first retained offset); there is no row data.
     /// </summary>
-    internal static CdcStreamDelivery GapDelivery(CdcStreamId id, Autheris.Domain.Common.TableIdentifier table, long fromOffset, long resumeOffset) =>
+    internal static CdcStreamDelivery GapDelivery(
+        CdcStreamId id,
+        Autheris.Domain.Common.TableIdentifier table,
+        long fromOffset,
+        long resumeOffset,
+        string reason = "retention") =>
         new(
             new CdcStreamEventRecord(id, resumeOffset - 1, 0, CdcStreamEventKind.Gap, null, CdcTenantScope.Unresolved, null, null,
                 new CdcProtectedBlob(string.Empty, []), DateTimeOffset.MinValue),
             null,
-            new CdcControlPayload("retention", fromOffset, resumeOffset, null),
+            new CdcControlPayload(reason, fromOffset, resumeOffset, null),
             table);
 
     private sealed class Subscriber(Channel<CdcStreamDelivery> buffer)
@@ -300,6 +313,8 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
         private TaskCompletionSource _wake = NewWake();
         private bool _pendingWake;
         private long _position;
+        private long _failedOffset = -1;
+        private int _consecutiveDecodeFailures;
         private bool _stopped;
         private Task? _loop;
 
@@ -458,6 +473,8 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
             var result = await _hub._store.ReadAsync(_id, from, ReadPageSize, ct).ConfigureAwait(false);
             if (result.TailOffset > from)
             {
+                _failedOffset = -1;
+                _consecutiveDecodeFailures = 0;
                 Publish(GapDelivery(_id, _table, from, result.TailOffset), result.TailOffset - 1);
                 return true;
             }
@@ -474,7 +491,43 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
                     return false;
                 }
 
-                var delivery = await _hub.DecodeAsync(record, _table, ct).ConfigureAwait(false);
+                CdcStreamDelivery delivery;
+                try
+                {
+                    delivery = await _hub.DecodeAsync(record, _table, ct).ConfigureAwait(false);
+                    _failedOffset = -1;
+                    _consecutiveDecodeFailures = 0;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    if (_failedOffset == record.Offset)
+                    {
+                        _consecutiveDecodeFailures++;
+                    }
+                    else
+                    {
+                        _failedOffset = record.Offset;
+                        _consecutiveDecodeFailures = 1;
+                    }
+
+                    if (_consecutiveDecodeFailures >= MaxConsecutiveDecodeFailures)
+                    {
+                        _hub._logger.LogWarning(
+                            "CDC tail reader skipped poisoned record on stream {StreamId} at offset {Offset} after {Attempts} consecutive decode failures ({ErrorType}).",
+                            _id.Value,
+                            record.Offset,
+                            _consecutiveDecodeFailures,
+                            ex.GetType().Name);
+                        PoisonedEvents.Add(1, new KeyValuePair<string, object?>("stream", _id.Value));
+                        _failedOffset = -1;
+                        _consecutiveDecodeFailures = 0;
+                        Publish(GapDelivery(_id, _table, record.Offset, record.Offset + 1, "poison"), record.Offset);
+                        continue;
+                    }
+
+                    throw;
+                }
+
                 Publish(delivery, record.Offset);
             }
 

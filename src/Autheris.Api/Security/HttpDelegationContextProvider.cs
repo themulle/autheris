@@ -2,6 +2,7 @@ namespace Autheris.Api.Security;
 
 using System;
 using System.Diagnostics;
+using Autheris.Api.Middleware;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Connectors;
@@ -37,15 +38,11 @@ public sealed class HttpDelegationContextProvider(IHttpContextAccessor? httpCont
             tenantId = secCtx.TenantId;
         }
 
-        string? correlationId = null;
-        if (context.Request.Headers.TryGetValue("X-Correlation-Id", out var cVals) && cVals.Count > 0)
-        {
-            correlationId = cVals[0];
-        }
-        else
-        {
-            correlationId = context.TraceIdentifier;
-        }
+        string correlationId = context.Items.TryGetValue(CorrelationIdMiddleware.ItemKey, out var corrObj)
+            && corrObj is string validatedCorrelationId
+            && !string.IsNullOrWhiteSpace(validatedCorrelationId)
+            ? validatedCorrelationId
+            : CorrelationIdMiddleware.ResolveCorrelationId(context);
 
         string? traceId = Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier;
 

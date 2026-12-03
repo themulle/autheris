@@ -60,6 +60,13 @@ public static class MaskSemanticsCorpus
         new("iban.text", Rule("MASK_IBAN"), "DE89370400440532013000", "text", "****"),
         new("iban.short", Rule("MASK_IBAN"), "DE12", "text", "****"),
 
+        // Phone, tokenize, and regex degrade to the shared constant redaction in both SQL and in-memory engines.
+        new("phone.text", Rule("MASK_PHONE"), "+491701234567", "text", "***"),
+        new("tokenize.text", new MaskingRule { RuleType = "TOKENIZE", TokenDomain = "CUST" }, "cust-42", "text", "***"),
+        new("tokenization.text", new MaskingRule { RuleType = "TOKENIZATION", TokenDomain = "CUST" }, "cust-42", "text", "***"),
+        new("regex.text", Rule("REGEX"), "123-45-6789", "text", "***"),
+        new("regex.replacement", new MaskingRule { RuleType = "REGEX", PatternOrFormat = "(\\d+)", Replacement = "X" }, "123", "text", "X"),
+
         // Geo jitter (round mode): rounding to Decimals, the (0, 0) null island stays 0.
         new("geo.round", new MaskingRule { RuleType = "GEO_JITTER", Decimals = 2 }, 48.298198d, "real", 48.3d),
         new("geo.zero", new MaskingRule { RuleType = "GEO_JITTER", Decimals = 2 }, 0.0d, "real", 0.0d)

@@ -126,9 +126,11 @@ public sealed partial class DatabricksStatementExecutionClient(
         }
     }
 
-    public async Task CancelAsync(string statementId, CancellationToken ct) => await CancelAsync(statementId, null, ct).ConfigureAwait(false);
+    public Task CancelAsync(string statementId, CancellationToken ct) => CancelAsync(statementId, null, null, ct);
 
-    public async Task CancelAsync(string statementId, string? dataSource, CancellationToken ct)
+    public Task CancelAsync(string statementId, string? dataSource, CancellationToken ct) => CancelAsync(statementId, dataSource, null, ct);
+
+    public async Task CancelAsync(string statementId, string? dataSource, DelegationContext? delegation, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(statementId) || !StatementIdRegex().IsMatch(statementId))
         {
@@ -136,8 +138,8 @@ public sealed partial class DatabricksStatementExecutionClient(
         }
 
         var settings = ResolveSettings(dataSource);
-        var token = await AcquireTokenAsync(settings.Databricks, ct).ConfigureAwait(false);
-        using var _ = await SendAsync(settings.Databricks, token, HttpMethod.Post, $"/api/2.0/sql/statements/{statementId}/cancel", null, null, ct).ConfigureAwait(false);
+        var token = await AcquireTokenAsync(settings.Databricks, delegation, ct).ConfigureAwait(false);
+        using var _ = await SendAsync(settings.Databricks, token, HttpMethod.Post, $"/api/2.0/sql/statements/{statementId}/cancel", null, delegation, ct).ConfigureAwait(false);
     }
 
     private async Task TryCancelAsync(DatabricksDataSourceOptions db, string token, string statementId, DelegationContext? delegation)
@@ -224,8 +226,8 @@ public sealed partial class DatabricksStatementExecutionClient(
 
     // ---- authentication ----
 
-    private Task<string> AcquireTokenAsync(DatabricksDataSourceOptions db, CancellationToken ct) =>
-        _credentialProvider.AcquireTokenAsync(db, null, ct);
+    private Task<string> AcquireTokenAsync(DatabricksDataSourceOptions db, DelegationContext? delegation, CancellationToken ct) =>
+        _credentialProvider.AcquireTokenAsync(db, delegation, ct);
 
     // ---- HTTP ----
 

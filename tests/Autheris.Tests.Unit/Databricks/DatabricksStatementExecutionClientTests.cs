@@ -737,6 +737,44 @@ public sealed class DatabricksStatementExecutionClientTests
         new DatabricksAuthOptions().Mode.ShouldBe(DatabricksAuthMode.OAuthM2M);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CancelAsync_WithDelegationContext_UsesTenantPrincipal_AndNullDelegationFailsClosed()
+    {
+        var opts = Options(DatabricksAuthMode.Pat, extra: conns =>
+        {
+            var c = conns["dbx"];
+            conns["dbx"] = new DataSourceConnectionOptions
+            {
+                Provider = c.Provider,
+                CommandTimeoutSeconds = c.CommandTimeoutSeconds,
+                Databricks = new DatabricksDataSourceOptions
+                {
+                    Host = c.Databricks!.Host,
+                    WarehouseId = c.Databricks.WarehouseId,
+                    Auth = new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://global-pat", Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions> { ["tenant-a"] = new() { PatRef = "kv://pat-a" } }, FallbackToGlobalPrincipal = false }
+                }
+            };
+        });
+        var vault = new TestSecretProvider(new Dictionary<string, byte[]> { ["kv://global-pat"] = "global-pat-val"u8.ToArray(), ["kv://pat-a"] = "tenant-a-pat-val"u8.ToArray() });
+        var handler = new FakeDatabricksHandler(Router(r =>
+            r.Method == HttpMethod.Post && r.Uri.AbsolutePath == $"/api/2.0/sql/statements/{StatementId}/cancel" ? Ok("{}") : null));
+        var client = Client(handler, opts, vault: vault);
+
+        var missingDelegationEx = await CaptureAsync(() => client.CancelAsync(StatementId, "dbx", CancellationToken.None));
+        missingDelegationEx.ShouldBeOfType<DatabricksProviderException>().Code.ShouldBe(DatabricksErrorCodes.Configuration);
+        handler.Requests.ShouldBeEmpty();
+
+        await client.CancelAsync(StatementId, "dbx", new Autheris.Domain.Connectors.DelegationContext(TenantId: new("tenant-a")), CancellationToken.None);
+        handler.Requests.Count.ShouldBe(1);
+        handler.Requests[0].Authorization.ShouldBe("Bearer tenant-a-pat-val");
+    }
+
+    private sealed class TestSecretProvider(IReadOnlyDictionary<string, byte[]> secrets) : IKeyVaultSecretProvider
+    {
+        public byte[] GetSecretBytes(string secretRef) => secrets.TryGetValue(secretRef, out var val) ? val : throw new KeyNotFoundException(secretRef);
+    }
+
     private sealed class PollTrackingTimeProvider : FakeTimeProvider
     {
         public SemaphoreSlim DelayEntered { get; } = new(0);

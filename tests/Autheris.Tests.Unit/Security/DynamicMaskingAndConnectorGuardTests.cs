@@ -55,13 +55,12 @@ public sealed class DynamicMaskingAndConnectorGuardTests
         var provider = new ColumnMaskingProvider();
         var rule = new MaskingRule { RuleType = "REGEX" };
 
-        // "hotel_id" or "intel_score" must NOT match as phone and reveal digits as phone
+        // "hotel_id" or "intel_score" must NOT match as phone and reveal digits; SQL parity constant redaction applies.
         var hotelResult = provider.MaskValue("hotel_id", "12345", rule)?.ToString();
         var intelResult = provider.MaskValue("intel_score", "98765", rule)?.ToString();
 
-        // Length < 8 generic mask -> fully masked with '*'
-        hotelResult.ShouldBe("*****");
-        intelResult.ShouldBe("*****");
+        hotelResult.ShouldBe("***");
+        intelResult.ShouldBe("***");
     }
 
     [Fact]
@@ -70,13 +69,12 @@ public sealed class DynamicMaskingAndConnectorGuardTests
         var provider = new ColumnMaskingProvider();
         var rule = new MaskingRule { RuleType = "REGEX" };
 
-        // Short strings (e.g. 5-digit German ZIP code or PIN) must NOT retain first & last char
+        // Constant redaction reveals neither characters nor length (parity with SQL BuildUnkeyedMaskSpec).
         var zipResult = provider.MaskValue("postal_code", "89073", rule)?.ToString();
-        zipResult.ShouldBe("*****");
+        zipResult.ShouldBe("***");
 
-        // 8-character string retains at most 25% (1 char per side)
         var codeResult = provider.MaskValue("auth_code", "12345678", rule)?.ToString();
-        codeResult.ShouldBe("1******8");
+        codeResult.ShouldBe("***");
     }
 
     [Fact]

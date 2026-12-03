@@ -201,13 +201,13 @@ public sealed class Phase1AndPhase2SecurityExpertTests
     // =========================================================================
 
     [Theory]
-    [InlineData("12345", "*****")]           // < 8 chars: completely masked with '*' (RR-L6-01: prevents leaking 40-80% of PIN/PLZ)
-    [InlineData("123456", "******")]         // < 8 chars: completely masked
-    [InlineData("1234567", "*******")]       // < 8 chars: completely masked
-    [InlineData("1234", "****")]             // < 8 chars: completely masked
-    [InlineData("12", "**")]                 // < 8 chars: completely masked
-    [InlineData("12345678", "1******8")]     // 8 chars: retains 1 at start, 1 at end (<= 25% exposed)
-    [InlineData("1234567890123456", "12************56")] // >= 16 chars: retains 2 at start, 2 at end
+    [InlineData("12345", "***")]
+    [InlineData("123456", "***")]
+    [InlineData("1234567", "***")]
+    [InlineData("1234", "***")]
+    [InlineData("12", "***")]
+    [InlineData("12345678", "***")]
+    [InlineData("1234567890123456", "***")]
     public void SEC_EXP_MASKING_01_ShortString_LeakageDefense(string raw, string expected)
     {
         var provider = new ColumnMaskingProvider();

@@ -251,17 +251,12 @@ public class AdvancedMaskingRuleTests
         var value = "user-12345";
         var tenant = "tenant-a";
 
+        // Unkeyed in-memory masking shares SQL BuildUnkeyedMaskSpec and never reveals more than the SQL path.
         var token1 = ColumnMaskingProvider.MaskValue(value, rule, tenant)?.ToString();
-        var token2 = ColumnMaskingProvider.MaskValue(value, rule, tenant)?.ToString();
+        var token2 = ColumnMaskingProvider.MaskValue("user-99999", rule, tenant)?.ToString();
 
-        token1.ShouldNotBeNull();
-        token1.ShouldStartWith("TOK_CUST_");
-        token1.Length.ShouldBe("TOK_CUST_".Length + 8);
-        token1.ShouldBe(token2);
-
-        // Different value produces different token
-        var tokenOther = ColumnMaskingProvider.MaskValue("user-99999", rule, tenant)?.ToString();
-        tokenOther.ShouldNotBe(token1);
+        token1.ShouldBe("***");
+        token2.ShouldBe("***");
     }
 
     #endregion
