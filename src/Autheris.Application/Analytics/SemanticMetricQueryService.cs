@@ -484,9 +484,16 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         enrichedGroups = StripInternalSlots(enrichedGroups);
         enrichedTotals = enrichedTotals is not null ? StripInternalSlotsFromRow(enrichedTotals) : null;
 
+        var resultMetadata = backendResult.Metadata;
         if (filterGroupPlans.Count > 1 || deferLimitToPostEval || request.OrderBy is { Count: > 0 } || request.Limit is > 0)
         {
-            enrichedGroups = ApplyPostMergeOrderAndLimit(enrichedGroups, request.OrderBy, request.Limit);
+            int effectiveMaxGroups = GovernedAggregationService.ResolveMaxGroupsCap(_analyticsOptions);
+            int? effectiveLimit = request.Limit.HasValue ? Math.Min(request.Limit.Value, effectiveMaxGroups) : null;
+            (enrichedGroups, bool postLimitTruncated) = ApplyPostMergeOrderAndLimit(enrichedGroups, request.OrderBy, effectiveLimit);
+            if (postLimitTruncated)
+            {
+                resultMetadata = resultMetadata with { Truncated = true };
+            }
         }
 
         string manifestVersion = resolvedMetrics.Values
@@ -541,7 +548,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ManifestVersion: manifestVersion,
             Groups: enrichedGroups,
             Totals: enrichedTotals,
-            Metadata: backendResult.Metadata,
+            Metadata: resultMetadata,
             MetricDefinitions: resolvedMetrics.ToDictionary(kv => kv.Key, kv => MetricDefinitionSummary.From(kv.Value), StringComparer.OrdinalIgnoreCase))
         {
             MetricValueKinds = ComputeMetricValueKinds(resolvedMetrics.Values, aggregateSelections, tableMetadata),
