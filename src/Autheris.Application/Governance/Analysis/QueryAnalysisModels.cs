@@ -159,7 +159,8 @@ public sealed record QueryValidationReport(
     bool HasMandatoryVirtualFilters,
     QueryCostEstimate CostEstimate,
     IReadOnlyList<DeprecatedFieldReference> DeprecatedFields,
-    IReadOnlyDictionary<string, IReadOnlyList<string>>? PopulatedReferencedTables = null)
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? PopulatedReferencedTables = null,
+    IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>? IndexHints = null)
 {
     public int EstimatedCost => CostEstimate.EstimatedCost;
     public int MaxAllowedCost => CostEstimate.MaxAllowedCost;

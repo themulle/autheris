@@ -270,4 +270,20 @@ public interface IGovernedSqlExecutionService
         dataSourceName is null
             ? ValidateAsync(rawSql, user, tenantId, ct)
             : throw new NotSupportedException("This SQL execution service cannot validate a statement for a named data source.");
+
+    /// <summary>
+    /// Dry run of the WebSQL pipeline for one data source (query analysis): returns execution index hints when valid and enforces
+    /// read-only semantics when requested, without a connection, cost admission, quota charge or deny audit.
+    /// </summary>
+    async Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        string? dataSourceName,
+        bool readOnlyRequired = false,
+        CancellationToken ct = default)
+    {
+        await ValidateAsync(rawSql, user, tenantId, dataSourceName, ct).ConfigureAwait(false);
+        return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
+    }
 }

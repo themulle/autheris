@@ -46,6 +46,11 @@ public static partial class McpQueryGuideBuilder
             sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes the same fields as the HTTP body (`sql`, `parameters`, `dataSource`, `page.size`, `next`; no `resultCache`) and returns the same body. While a `next` is returned, call it again with that `next` and the same statement and parameters.");
         }
 
+        if (Tool(switches, McpDatasetTools.AnalyzeQuery))
+        {
+            sb.AppendLine($"- **Static Check (`{McpDatasetTools.AnalyzeQuery}`):** Validates a read-only SQL statement without executing it (`sql`, optional `dataSource`, optional allowlisted `targetScope`), returning the execution verdict, cost estimate, and index hints (no data values).");
+        }
+
         if (Tool(switches, McpDatasetTools.ListDatasets))
         {
             sb.AppendLine($"- **Table Names:** `{McpDatasetTools.ListDatasets}` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).");

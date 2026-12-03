@@ -200,6 +200,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         var effectiveSid = ResolvePrincipalSid(effectivePrincipal) ?? callerSid.Value;
         ClaimsPrincipal compilePrincipal = effectivePrincipal;
         IReadOnlySet<Sid>? resolvedSimulatedGroups = null;
+        var evaluatingTargetScopeAccess = targetPrincipal == null && normalizedTargetScope != null;
         if (targetPrincipal != null)
         {
             var simulatedResolution = await ResolveSimulatedTargetForDryRunAsync(
@@ -210,6 +211,12 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             effectivePrincipal = simulatedResolution.EffectivePrincipal;
             compilePrincipal = simulatedResolution.DryRunCompilePrincipal;
             resolvedSimulatedGroups = simulatedResolution.ResolvedGroupSids;
+        }
+        else if (evaluatingTargetScopeAccess)
+        {
+            var scopedPrincipal = CreateScopeAnalysisPrincipal(callerPrincipal, normalizedTargetScope!);
+            effectivePrincipal = scopedPrincipal;
+            compilePrincipal = scopedPrincipal;
         }
 
         var allTables = await CatalogTablePageReader.ReadAllAsync(
@@ -224,7 +231,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         // A simulated target never gets administrator semantics (hidden datasets, Clear columns, no mandatory filters), whatever roles
         // it carries: its roles are asserted by the simulating caller, not by an identity provider. Read-only tokens also drop
         // elevated administrator and owner overrides so analysis matches the caller's read-only data/catalog visibility.
-        var isReadOnly = callerPrincipal.IsReadOnly() || effectivePrincipal.IsReadOnly();
+        var isReadOnly = evaluatingTargetScopeAccess || callerPrincipal.IsReadOnly() || effectivePrincipal.IsReadOnly();
         var isAdmin = targetPrincipal == null && !isReadOnly && IsAdminPrincipal(callerPrincipal);
 
         // Issue #127: the caller's own token scopes (claims overload, as the data path) are only known for the caller itself;
@@ -232,7 +239,11 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         var targetImpersonated = targetPrincipal != null &&
             !string.Equals(callerSid.Value.Value, effectiveSid.Value, StringComparison.OrdinalIgnoreCase);
         var scopeContext = new AnalysisScopeContext(
-            targetImpersonated ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : TokenAccessScope.GetScopeSet(callerPrincipal.Claims),
+            evaluatingTargetScopeAccess
+                ? new HashSet<string>([normalizedTargetScope!], StringComparer.OrdinalIgnoreCase)
+                : targetImpersonated
+                    ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                    : TokenAccessScope.GetScopeSet(callerPrincipal.Claims),
             targetImpersonated,
             isReadOnly);
 
@@ -248,6 +259,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         var keySetPushdowns = new List<AnalyzedKeySetPushdown>();
         var plannedSubtrees = new List<AnalyzedSubtree>();
         var coLocatedGroups = new List<CoLocatedGroupPlan>();
+        var indexHints = new List<Autheris.Domain.Model.WebSqlIndexHint>();
 
         var hasRowFilters = false;
         var hasMandatoryVirtualFilters = false;
@@ -350,7 +362,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     federatedTables,
                     keySetPushdowns,
                     plannedSubtrees,
-                    coLocatedGroups);
+                    coLocatedGroups,
+                    indexHints);
             }
             else if (item.StoredProcedure != null)
             {
@@ -398,7 +411,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                         federatedTables,
                     keySetPushdowns,
                     plannedSubtrees,
-                    coLocatedGroups);
+                    coLocatedGroups,
+                    indexHints);
                 }
                 else
                 {
@@ -472,7 +486,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     federatedTables,
                     keySetPushdowns,
                     plannedSubtrees,
-                    coLocatedGroups);
+                    coLocatedGroups,
+                    indexHints);
             }
             else
             {
@@ -576,16 +591,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             !string.Equals(d.Code, QueryDiagnosticCodes.QueryTooComplex, StringComparison.OrdinalIgnoreCase) &&
             !d.BlocksExecution);
 
-        var validationReport = new QueryValidationReport(
-            IsValid: isValid,
-            Diagnostics: diagnostics,
-            OutputColumns: outputColumns,
-            HasRowFilters: hasRowFilters,
-            HasMandatoryVirtualFilters: hasMandatoryVirtualFilters,
-            CostEstimate: costEstimate,
-            DeprecatedFields: deprecatedFields,
-            PopulatedReferencedTables: populatedReferencedTables);
-
         var hiddenHint = hiddenMissingDatasetsCount > 0
             ? $"{hiddenMissingDatasetsCount} restricted dataset(s) referenced by this query require administrator or Data Owner discovery approval."
             : null;
@@ -596,6 +601,17 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             HiddenMissingDatasetsCount: hiddenMissingDatasetsCount,
             HiddenDatasetsHint: hiddenHint);
 
+        var validationReport = new QueryValidationReport(
+            IsValid: isValid,
+            Diagnostics: diagnostics,
+            OutputColumns: outputColumns,
+            HasRowFilters: hasRowFilters,
+            HasMandatoryVirtualFilters: hasMandatoryVirtualFilters,
+            CostEstimate: costEstimate,
+            DeprecatedFields: deprecatedFields,
+            PopulatedReferencedTables: populatedReferencedTables,
+            IndexHints: isValid && accessRequirements.IsFullyAuthorized && indexHints.Count > 0 ? indexHints : null);
+
         if (_auditLogRepository != null)
         {
             await _auditLogRepository.RecordAuditEventAsync(new AuditLogEntry
@@ -605,12 +621,15 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                 EventType = AuditEventTypes.QueryAnalysisEvaluated,
                 ActorSid = callerSid.Value,
                 TargetTable = string.Join(",", queries.Select((q, idx) => q.Name ?? $"query_{idx + 1}")),
-                Query = $"analyze_queries(count={queries.Count}, target={effectiveSid.Value})",
+                Query = normalizedTargetScope is null
+                    ? $"analyze_queries(count={queries.Count}, target={effectiveSid.Value})"
+                    : $"analyze_queries(count={queries.Count}, target={effectiveSid.Value}, scope={normalizedTargetScope})",
                 Decision = accessRequirements.IsFullyAuthorized && isValid ? "ALLOW" : "DENY",
                 DetailsJson = JsonSerializer.Serialize(new
                 {
                     queryCount = queries.Count,
                     targetPrincipal = effectiveSid.Value,
+                    targetScope = normalizedTargetScope,
                     isValid,
                     isFullyAuthorized = accessRequirements.IsFullyAuthorized,
                     missingConsentsCount = missingConsents.Count,

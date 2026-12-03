@@ -143,15 +143,31 @@ public static class QueryAnalysisAndProfilingEndpoints
                     request.TargetScope,
                     ct).ConfigureAwait(false);
 
+            if (!string.IsNullOrWhiteSpace(request.TargetScope))
+            {
+                httpContext.Features.Get<AuditContext>()?.AdditionalDetails["target_scope"] =
+                    Autheris.Domain.Security.ScopeNames.ToBareName(request.TargetScope.Trim());
+            }
+
             return Results.Ok(result);
         }
         catch (ArgumentException ex)
         {
+            if (request.TargetScope is not null)
+            {
+                httpContext.Features.Get<AuditContext>()?.AdditionalDetails["target_scope"] = "INVALID";
+            }
+
             SafeErrorResults.LogFailure(httpContext, ex, "INVALID_TARGET_SCOPE");
             return SafeErrorResults.BadRequest("INVALID_TARGET_SCOPE", "The requested targetScope is invalid or not in the configured allowlist.", httpContext);
         }
         catch (UnauthorizedAccessException ex)
         {
+            if (request.TargetScope is not null)
+            {
+                httpContext.Features.Get<AuditContext>()?.AdditionalDetails["target_scope"] = "DENIED";
+            }
+
             SafeErrorResults.LogFailure(httpContext, ex, "FORBIDDEN");
             return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, "FORBIDDEN", "Access denied by governance policy.", httpContext);
         }
