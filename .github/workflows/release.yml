@@ -219,6 +219,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: build
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     # MISC-02: publishing runs in a protected environment (required reviewers configured in the repository settings).
     environment: release
@@ -258,7 +259,7 @@ jobs:
   module-package:
     name: Pack & Sign Release Modules
     needs: release
-    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    if: ${{ always() && !cancelled() && needs.release.result == 'success' && github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     environment: module-release
     permissions:
