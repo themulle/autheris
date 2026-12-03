@@ -9,6 +9,7 @@ using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Buffer;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
+using TrinoSqlEngine.Ast.Security;
 
 /// <summary>
 /// Databricks SQL (Spark SQL) generator (plan section 6.1): backtick identifiers, named <c>:pN</c> markers, Unity Catalog
@@ -193,6 +194,8 @@ public sealed class DatabricksDialectGenerator : SqlDialectGeneratorBase
 
     protected override void GenerateFunctionCall(FunctionCallExpression fn, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
+        DatabricksRegexPatternValidator.ValidateIfRegexpReplace(fn);
+
         if (fn.Name.Parts.Count == 1 && !fn.Name.Parts[0].IsQuoted && fn.Window == null)
         {
             string? mapped = fn.Name.Parts[0].Value.ToLowerInvariant() switch

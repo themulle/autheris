@@ -48,6 +48,9 @@ public static class DialectCapabilityValidator
                 case LikeExpression lk when capabilities.LikeIsCaseInsensitive && LikePatternEscaper.ContainsPolicyParameter(lk.Pattern):
                     // the dialect LIKE is looser than the policy author expects.
                     throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "policy LIKE on a case-insensitive LIKE dialect");
+                case FunctionCallExpression fn when capabilities.Dialect == TargetSqlDialect.Databricks:
+                    DatabricksRegexPatternValidator.ValidateIfRegexpReplace(fn);
+                    break;
                 case InListExpression inList when capabilities.MaxInListItems is { } max && inList.Items.Count > max
                                                     && !CompilerHooks.IsDisabled(SecurityControl.InListLimit)
                                                     :
