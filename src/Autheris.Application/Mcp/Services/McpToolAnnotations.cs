@@ -72,7 +72,7 @@ public static class McpToolAnnotations
             McpDatasetTools.ListDatasets, McpDatasetTools.DescribeDataset, McpDatasetTools.SearchCatalog,
             McpDatasetTools.FindRelevantTables, McpDatasetTools.GetTableSchema, McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers,
             McpDatasetTools.GetDataLineage, McpDatasetTools.DescribeApi, McpDatasetTools.GetMyPermissions,
-            McpDatasetTools.DescribeMyAccess, McpDatasetTools.QueryGraphQl, McpDatasetTools.QueryDataset,
+            McpDatasetTools.DescribeMyAccess, McpDatasetTools.AnalyzeQuery, McpDatasetTools.QueryGraphQl, McpDatasetTools.QueryDataset,
             McpDatasetTools.SampleRows, McpSemanticTools.ListMetrics, McpSemanticTools.DescribeMetric,
             McpSemanticTools.QueryMetrics, "query_data_catalog", "get_golden_queries", "simulate_query",
             "query_customers", "query_invoices", McpAdminTools.ResolvePrincipal,

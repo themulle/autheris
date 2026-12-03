@@ -17,12 +17,29 @@ public sealed class GovernedSqlCompileParityCheck(IGovernedSqlExecutionService e
 {
     public async Task<SqlCompileParityFailure?> CheckAsync(string sql, ClaimsPrincipal principal, string? dataSourceName, CancellationToken ct)
     {
+        var outcome = await CheckWithHintsAsync(sql, principal, dataSourceName, readOnlyRequired: false, ct).ConfigureAwait(false);
+        return outcome.Failure;
+    }
+
+    public async Task<SqlCompileParityOutcome> CheckWithHintsAsync(
+        string sql,
+        ClaimsPrincipal principal,
+        string? dataSourceName,
+        bool readOnlyRequired,
+        CancellationToken ct)
+    {
         ArgumentNullException.ThrowIfNull(principal);
 
         try
         {
-            await execution.ValidateAsync(sql, principal, principal.GetTenantId(), dataSourceName, ct).ConfigureAwait(false);
-            return null;
+            var hints = await execution.ValidateWithHintsAsync(
+                sql,
+                principal,
+                principal.GetTenantId(),
+                dataSourceName,
+                readOnlyRequired,
+                ct).ConfigureAwait(false);
+            return new SqlCompileParityOutcome(null, hints);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -30,7 +47,7 @@ public sealed class GovernedSqlCompileParityCheck(IGovernedSqlExecutionService e
         }
         catch (Exception ex) when (TryDescribe(ex, out var failure))
         {
-            return failure;
+            return new SqlCompileParityOutcome(failure, Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>());
         }
     }
 

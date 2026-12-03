@@ -83,6 +83,9 @@ public static class McpErrorCodes
     /// <summary>A deposited document exceeds the size limit.</summary>
     public const string DocTooLarge = "DOC_TOO_LARGE";
 
+    /// <summary>The requested targetScope is missing, empty, or not allowlisted for static query analysis.</summary>
+    public const string InvalidTargetScope = "INVALID_TARGET_SCOPE";
+
     /// <summary>The caller is not authenticated.</summary>
     public const string Unauthorized = "UNAUTHORIZED";
 
@@ -130,6 +133,7 @@ public static class McpErrorCodes
         ResourceNotFound => "Procedure endpoint not found.",
         ProcedureRejected => "The procedure rejected the request.",
         InvalidParams => "The request arguments are invalid.",
+        InvalidTargetScope => "The requested targetScope is invalid or not in the configured allowlist.",
         NotAvailable => "The requested service is not available.",
         NotFound => "The requested item was not found.",
         Forbidden => "Access denied by data governance policy.",

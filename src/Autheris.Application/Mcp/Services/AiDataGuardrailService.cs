@@ -380,6 +380,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         }
 
         bool isSelfAccessTool = string.Equals(tool.Name, McpDatasetTools.DescribeMyAccess, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(tool.Name, McpDatasetTools.GetMyPermissions, StringComparison.OrdinalIgnoreCase);
 
         if (resolvedTables == null && !isSelfAccessTool && !unresolvedDescribeGraphQlField &&

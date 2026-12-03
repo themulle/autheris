@@ -66,6 +66,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? _catalogVisibility;
     private readonly IReadPathSwitches? _switches;
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint? _accessDecisionPoint;
+    private readonly Autheris.Application.Governance.Analysis.IQueryAnalysisService? _queryAnalysisService;
 
     public McpToolExecutionHandler(
         IGovernedSqlExecutionService sqlExecutionService,
@@ -87,11 +88,13 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
         Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? catalogVisibility = null,
         IReadPathSwitches? switches = null,
-        Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null)
+        Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
+        Autheris.Application.Governance.Analysis.IQueryAnalysisService? queryAnalysisService = null)
     {
         _catalogVisibility = catalogVisibility;
         _switches = switches;
         _accessDecisionPoint = accessDecisionPoint;
+        _queryAnalysisService = queryAnalysisService;
         _containerCatalog = containerCatalog;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _catalogOwner = TenantResolver.EffectiveDefaultOf(gatewayOptions?.Value.Tenancy);
@@ -125,6 +128,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         string.Equals(toolName, McpDatasetTools.DescribeApi, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.InvokeApi, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(toolName, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase) ||
         McpSemanticTools.IsSemanticTool(toolName);
 
     private const string QueryNextStep =
@@ -712,6 +716,11 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         if (string.Equals(tool.Name, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase))
         {
             return await ExecuteCallProcedureAsync(root, userPrincipal, sessionContext, tenantId, ct).ConfigureAwait(false);
+        }
+
+        if (string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase))
+        {
+            return await ExecuteAnalyzeQueryAsync(tool, root, sessionContext, userPrincipal, ct).ConfigureAwait(false);
         }
 
         throw new NotSupportedException($"Tool '{tool.Name}' is not supported by McpToolExecutionHandler.");

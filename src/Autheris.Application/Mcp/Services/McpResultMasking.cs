@@ -30,7 +30,7 @@ public static class McpResultMasking
 
     private static readonly FrozenSet<string> MetadataTools = new[]
     {
-        McpDatasetTools.ListDatasets, McpDatasetTools.DescribeDataset, McpDatasetTools.DescribeMyAccess, McpDatasetTools.RequestAccess,
+        McpDatasetTools.ListDatasets, McpDatasetTools.DescribeDataset, McpDatasetTools.DescribeMyAccess, McpDatasetTools.AnalyzeQuery, McpDatasetTools.RequestAccess,
         McpDatasetTools.SearchCatalog, McpDatasetTools.FindRelevantTables, McpDatasetTools.GetTableSchema, McpDatasetTools.GetMyPermissions,
         McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers, McpDatasetTools.GetDataLineage, McpDatasetTools.DescribeApi,
         McpSemanticTools.ListMetrics, McpSemanticTools.DescribeMetric, "simulate_query", "get_golden_queries",
