@@ -142,6 +142,28 @@ public static class GatewayStartupValidator
         }
     }
 
+    /// <summary>
+    /// Validates <see cref="HostingLimitsOptions"/> bounds before Kestrel configures server limits, and warns
+    /// outside Development when <see cref="HostingLimitsOptions.MaxConcurrentConnections"/> is unlimited (0).
+    /// </summary>
+    public static void ValidateHostingLimits(
+        HostingLimitsOptions hostingLimits,
+        IHostEnvironment? environment = null,
+        ILogger? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(hostingLimits);
+
+        Validator.ValidateObject(hostingLimits, new ValidationContext(hostingLimits), validateAllProperties: true);
+
+        if (environment?.IsDevelopment() != true && hostingLimits.MaxConcurrentConnections == 0)
+        {
+            Report(
+                logger,
+                LogLevel.Warning,
+                "Gateway:Hosting:MaxConcurrentConnections is 0 (unlimited). Configure a positive connection cap or ensure an edge proxy enforces connection limits outside Development.");
+        }
+    }
+
     public static void ValidateSqlRewriterEngine(Microsoft.Extensions.Configuration.IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);

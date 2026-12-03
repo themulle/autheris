@@ -31,6 +31,8 @@ var builder = WebApplication.CreateBuilder(args);
 var hostingLimits = builder.Configuration.GetSection($"{GatewayOptions.SectionName}:Hosting").Get<HostingLimitsOptions>()
     ?? new HostingLimitsOptions();
 
+GatewayStartupValidator.ValidateHostingLimits(hostingLimits, builder.Environment);
+
 // Configure Kestrel limits & high-throughput concurrency settings (F-PERF / graphql-bench)
 builder.WebHost.ConfigureKestrel(options =>
 {
@@ -40,7 +42,7 @@ builder.WebHost.ConfigureKestrel(options =>
         ? hostingLimits.MaxConcurrentConnections
         : null;
     options.Limits.MaxConcurrentUpgradedConnections = hostingLimits.MaxConcurrentUpgradedConnections;
-    options.Limits.Http2.MaxStreamsPerConnection = 1024;
+    options.Limits.Http2.MaxStreamsPerConnection = hostingLimits.MaxHttp2StreamsPerConnection;
     options.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(2);
     options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
     options.AllowSynchronousIO = false;

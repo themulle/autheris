@@ -67,10 +67,18 @@ public sealed class ReverseProxyOptions
 /// </summary>
 public sealed class HostingLimitsOptions
 {
+    /// <summary>Global maximum request body size in bytes (default 2 MB; individual endpoints may raise it explicitly).</summary>
     [Range(1024, 1073741824)] public long MaxRequestBodySizeBytes { get; init; } = 2 * 1024 * 1024;
+
+    /// <summary>Maximum number of concurrent upgraded connections (WebSockets / SSE) permitted by Kestrel.</summary>
     [Range(1, 1000000)] public long MaxConcurrentUpgradedConnections { get; init; } = 1000;
+
     /// <summary>0 = unlimited (Kestrel default).</summary>
     [Range(0, 10000000)] public long MaxConcurrentConnections { get; init; } = 0;
+
+    /// <summary>Maximum concurrent HTTP/2 streams permitted per connection (Kestrel default 100).</summary>
+    [Range(1, 10000)]
+    public int MaxHttp2StreamsPerConnection { get; init; } = 100;
 
     /// <summary>
     /// SR-L-02: accepted <c>Host</c> values (exact host, <c>host:port</c>, <c>*.suffix</c>). Required outside Development
