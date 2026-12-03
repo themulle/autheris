@@ -578,12 +578,28 @@ public sealed partial class TableAccessPolicy
             {
                 foreach (var (col, lvl) in sig.ColumnAccess)
                 {
-                    if (!flattened.TryGetValue(col, out var cur) || cur == ColumnAccessLevel.RowDependent)
+                    if (!flattened.TryGetValue(col, out var cur) || cur == ColumnAccessLevel.RowDependent ||
+                        (restrictedToMask.Contains(col) && cur == ColumnAccessLevel.Clear))
                     {
                         flattened[col] = restrictedToMask.Contains(col) && lvl == ColumnAccessLevel.Clear
                             ? ColumnAccessLevel.Mask
                             : lvl;
                     }
+                }
+            }
+
+            foreach (var col in restrictedToMask)
+            {
+                if (flattened.TryGetValue(col, out var cur))
+                {
+                    if (cur == ColumnAccessLevel.Clear)
+                    {
+                        flattened[col] = ColumnAccessLevel.Mask;
+                    }
+                }
+                else if (decision.GetColumnAccess(col) == ColumnAccessLevel.Clear)
+                {
+                    flattened[col] = ColumnAccessLevel.Mask;
                 }
             }
 
@@ -602,6 +618,18 @@ public sealed partial class TableAccessPolicy
             if (updatedCols[col] == ColumnAccessLevel.RowDependent && !narrowed.RowDependentColumns.Contains(col))
             {
                 updatedCols[col] = narrowed.Signatures[0].ColumnAccess.GetValueOrDefault(col, ColumnAccessLevel.Deny);
+            }
+            else if (restrictedToMask.Contains(col) && updatedCols[col] == ColumnAccessLevel.Clear)
+            {
+                updatedCols[col] = ColumnAccessLevel.Mask;
+            }
+        }
+
+        foreach (var col in restrictedToMask)
+        {
+            if (!updatedCols.ContainsKey(col) && decision.GetColumnAccess(col) == ColumnAccessLevel.Clear)
+            {
+                updatedCols[col] = ColumnAccessLevel.Mask;
             }
         }
 
