@@ -2,6 +2,7 @@ namespace TrinoSqlEngine.Ast.Visitors;
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Security;
 using TrinoSqlEngine.Ast.Nodes;
 
@@ -159,6 +160,33 @@ public sealed partial class AstSecurityVisitor
         {
             result.Add(name ?? throw new SecurityException("A masked column in a recursive CTE could not be tracked."));
         }
+    }
+
+    private OutputMaskShape BuildRecursiveCteOutputShape(CommonTableExpression cte, HashSet<string> maskedCols)
+    {
+        var members = new List<QueryBody>(4);
+        FlattenSetOperationMembers(cte.Query.Body, members);
+        string?[]? outputNames = RecursiveOutputNames(cte, members[0]);
+        if (outputNames is null)
+        {
+            var fallback = ComputeOutputMaskShape(cte.Query, cte.ColumnAliases, isCte: true);
+            if (!fallback.HasUnknownWidth)
+            {
+                return fallback;
+            }
+
+            return new OutputMaskShape(ImmutableArray<OutputMaskColumn>.Empty, hasUnknownWidth: true, hasUnknownWidthMasked: maskedCols.Count > 0 || fallback.AnyMasked);
+        }
+
+        var builder = ImmutableArray.CreateBuilder<OutputMaskColumn>(outputNames.Length);
+        for (int i = 0; i < outputNames.Length; i++)
+        {
+            string? name = outputNames[i];
+            bool masked = name is not null && maskedCols.Contains(name);
+            builder.Add(new OutputMaskColumn(name, masked));
+        }
+
+        return new OutputMaskShape(builder.MoveToImmutable(), hasUnknownWidth: false, hasUnknownWidthMasked: false);
     }
 
     private SelectStatement VisitSqlServerRecursiveCteQuery(SelectStatement query, string cteKey) =>
