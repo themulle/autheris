@@ -9,14 +9,18 @@ using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Thread-safe in-memory session store for active MCP connections.
-/// MCP-2: cluster state (Redis) is never awaited synchronously and never inside a lock. Writes run in the background
-/// (they were already best effort); the only remote read is <see cref="GetSessionAsync"/>.
-/// MCP-3: the cross-node SSE subscription of a session is disposed when the session ends.
+/// Thread-safe in-memory session store retained for potential future stateful MCP session support.
+/// NOTE: <see cref="McpSessionStore"/> is NOT registered in DI and is NOT used at runtime because the MCP HTTP
+/// transport (<c>GatewayMcpServer</c>) is stateless and authenticates each request independently.
+/// Remote cluster-state operations (<see cref="Autheris.Application.State.IDistributedClusterStateProvider"/>)
+/// are never awaited synchronously or inside locks: writes and removals are serialized per session in the
+/// background with removal tombstones/sequence numbers so a delayed write cannot resurrect a removed session.
+/// Cross-node SSE subscriptions are disposed when a session ends.
 /// </summary>
 public sealed class McpSessionStore : IMcpSessionStore
 {
     private readonly ConcurrentDictionary<string, McpSessionContext> _sessions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SessionRemoteState> _remoteStates = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Func<string, string, Task>> _sseSenders = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, IAsyncDisposable> _sseSubscriptions = new(StringComparer.Ordinal);
     private readonly ILogger<McpSessionStore> _logger;
@@ -40,10 +44,13 @@ public sealed class McpSessionStore : IMcpSessionStore
 
     internal const int MaxAllowedSessions = 10000;
 
-    // SEC M-09: A single principal can no longer exhaust the global session pool.
+    // Design limit per principal when stateful MCP sessions are enabled (not enforced at runtime while stateless).
     internal const int MaxSessionsPerPrincipal = 20;
     private static readonly TimeSpan DefaultSessionTtl = TimeSpan.FromHours(1);
     private readonly object _createLock = new();
+
+    private SessionRemoteState GetOrAddRemoteState(string sessionId) =>
+        _remoteStates.GetOrAdd(sessionId, static _ => new SessionRemoteState());
 
     public McpSessionContext CreateSession(
         string servicePrincipalId,
@@ -68,6 +75,8 @@ public sealed class McpSessionStore : IMcpSessionStore
         var ownerKey = GetOwnerKey(servicePrincipalId, userSid);
         McpSessionContext session;
         string sessionId;
+        SessionRemoteState? remoteState = null;
+        long persistSequence = 0;
 
         lock (_createLock)
         {
@@ -83,7 +92,7 @@ public sealed class McpSessionStore : IMcpSessionStore
                 }
             }
 
-            // SEC M-09: Per-principal limit (expired sessions of this principal are purged first).
+            // Per-principal session limit when stateful MCP sessions are enabled (expired sessions are purged first).
             if (CountActiveSessionsForOwner(ownerKey, now) >= MaxSessionsPerPrincipal)
             {
                 var safeOwnerKeyForLog = ownerKey.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
@@ -108,9 +117,24 @@ public sealed class McpSessionStore : IMcpSessionStore
                 groupsDegraded,
                 IsAppOnly: string.IsNullOrWhiteSpace(userSid));
             _sessions[sessionId] = session;
+
+            if (_clusterState != null)
+            {
+                remoteState = GetOrAddRemoteState(sessionId);
+                lock (remoteState.SyncRoot)
+                {
+                    if (!remoteState.IsRemovedLocked)
+                    {
+                        persistSequence = remoteState.AdvanceSequenceLocked();
+                    }
+                }
+            }
         }
 
-        PersistInBackground(sessionId, session);
+        if (remoteState != null && persistSequence > 0)
+        {
+            PersistInBackground(sessionId, session, remoteState, persistSequence);
+        }
 
         var safeCreatedSessionId = sessionId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
         var safeCreatedSpn = servicePrincipalId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
@@ -142,6 +166,11 @@ public sealed class McpSessionStore : IMcpSessionStore
                 return null;
             }
 
+            if (_remoteStates.TryGetValue(sessionId, out var existingState) && existingState.IsRemoved)
+            {
+                return null;
+            }
+
             McpSessionContext? remoteSession = null;
             try
             {
@@ -158,13 +187,22 @@ public sealed class McpSessionStore : IMcpSessionStore
                 return null;
             }
 
-            _sessions.TryAdd(sessionId, remoteSession);
+            var remoteState = GetOrAddRemoteState(sessionId);
+            lock (remoteState.SyncRoot)
+            {
+                if (remoteState.IsRemovedLocked)
+                {
+                    return null;
+                }
+
+                _sessions.TryAdd(sessionId, remoteSession);
+            }
         }
 
         return Touch(sessionId);
     }
 
-    internal McpSessionContext? Touch(string sessionId, Action? beforeTryUpdate = null)
+    internal McpSessionContext? Touch(string sessionId, Action? beforeTryUpdate = null, Action? beforePersist = null)
     {
         var now = _timeProvider.GetUtcNow();
         while (_sessions.TryGetValue(sessionId, out var current))
@@ -179,37 +217,85 @@ public sealed class McpSessionStore : IMcpSessionStore
 
             var updated = current with { LastActiveAt = now };
             beforeTryUpdate?.Invoke();
-            if (_sessions.TryUpdate(sessionId, updated, current))
+
+            var state = GetOrAddRemoteState(sessionId);
+            McpSessionContext? result = null;
+            long persistSequence = 0;
+            lock (state.SyncRoot)
             {
-                PersistInBackground(sessionId, updated);
-                return updated;
+                if (state.IsRemovedLocked)
+                {
+                    return null;
+                }
+
+                if (_sessions.TryUpdate(sessionId, updated, current))
+                {
+                    result = updated;
+                    if (_clusterState != null)
+                    {
+                        persistSequence = state.AdvanceSequenceLocked();
+                    }
+                }
+            }
+
+            if (result != null)
+            {
+                beforePersist?.Invoke();
+                if (_clusterState != null && persistSequence > 0)
+                {
+                    PersistInBackground(sessionId, result, state, persistSequence);
+                }
+
+                return result;
             }
         }
 
         return null;
     }
 
-    /// <summary>MCP-2: best-effort write to the cluster state without blocking the caller (and never inside a lock).</summary>
-    private void PersistInBackground(string sessionId, McpSessionContext session)
+    /// <summary>
+    /// Best-effort write to the cluster state without blocking the caller (and never inside a lock).
+    /// Serialized per session and gated by sequence/tombstone state so an earlier create/touch cannot
+    /// resurrect a session after <see cref="RemoveSession"/> has started or completed.
+    /// </summary>
+    private void PersistInBackground(string sessionId, McpSessionContext session, SessionRemoteState state, long sequence)
     {
-        if (_clusterState == null)
+        if (_clusterState == null || !state.ShouldPersist(sequence))
         {
             return;
         }
 
-        _ = PersistAsync(sessionId, session);
+        state.BeginRemoteOperation();
+        _ = PersistAsync(sessionId, session, state, sequence);
     }
 
-    private async Task PersistAsync(string sessionId, McpSessionContext session)
+    private async Task PersistAsync(string sessionId, McpSessionContext session, SessionRemoteState state, long sequence)
     {
         try
         {
-            await _clusterState!.SetAsync($"mcp:session:{sessionId}", session, DefaultSessionTtl).ConfigureAwait(false);
+            await state.RemoteGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (!state.ShouldPersist(sequence))
+                {
+                    return;
+                }
+
+                await _clusterState!.SetAsync($"mcp:session:{sessionId}", session, DefaultSessionTtl).ConfigureAwait(false);
+            }
+            finally
+            {
+                state.RemoteGate.Release();
+            }
         }
         catch (Exception ex)
         {
             var safePersistSessionId = sessionId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
             _logger.LogWarning(ex, "Failed to persist MCP session {SessionId} in cluster state.", safePersistSessionId);
+        }
+        finally
+        {
+            state.EndRemoteOperation();
         }
     }
 
@@ -238,10 +324,35 @@ public sealed class McpSessionStore : IMcpSessionStore
                 GroupsExpireAt = boundedGroupsExpireAt ?? current.GroupsExpireAt,
                 GroupsDegraded = groupsDegraded ?? current.GroupsDegraded
             };
-            if (_sessions.TryUpdate(sessionId, updated, current))
+
+            var state = GetOrAddRemoteState(sessionId);
+            McpSessionContext? result = null;
+            long persistSequence = 0;
+            lock (state.SyncRoot)
             {
-                PersistInBackground(sessionId, updated);
-                return updated;
+                if (state.IsRemovedLocked)
+                {
+                    return null;
+                }
+
+                if (_sessions.TryUpdate(sessionId, updated, current))
+                {
+                    result = updated;
+                    if (_clusterState != null)
+                    {
+                        persistSequence = state.AdvanceSequenceLocked();
+                    }
+                }
+            }
+
+            if (result != null)
+            {
+                if (_clusterState != null && persistSequence > 0)
+                {
+                    PersistInBackground(sessionId, result, state, persistSequence);
+                }
+
+                return result;
             }
         }
 
@@ -296,20 +407,47 @@ public sealed class McpSessionStore : IMcpSessionStore
                 RemoveSession(kvp.Key);
             }
         }
+
+        PruneRemoteStates(now, forceIdleRemoved: _clusterState == null);
+    }
+
+    private void PruneRemoteStates(DateTimeOffset now, bool forceIdleRemoved)
+    {
+        foreach (var kvp in _remoteStates)
+        {
+            if (kvp.Value.CanEvict(now, DefaultSessionTtl, forceIdleRemoved))
+            {
+                _remoteStates.TryRemove(new KeyValuePair<string, SessionRemoteState>(kvp.Key, kvp.Value));
+            }
+        }
     }
 
     public bool RemoveSession(string sessionId)
     {
         if (string.IsNullOrWhiteSpace(sessionId)) return false;
-        _sseSenders.TryRemove(sessionId, out _);
-        var removed = _sessions.TryRemove(sessionId, out _);
 
-        // MCP-2 / MCP-3: remote cleanup (cluster entry, cross-node SSE subscription) runs in the background, so this
-        // method never blocks - it is also called while _createLock is held.
+        var now = _timeProvider.GetUtcNow();
+        var state = GetOrAddRemoteState(sessionId);
+        bool removed;
+        lock (state.SyncRoot)
+        {
+            state.MarkRemovedLocked(now);
+            _sseSenders.TryRemove(sessionId, out _);
+            removed = _sessions.TryRemove(sessionId, out _);
+        }
+
+        // Non-blocking remote cleanup (cross-node SSE subscription + serialized cluster-state removal),
+        // safe to invoke even while _createLock is held.
         _sseSubscriptions.TryRemove(sessionId, out var subscription);
         if (_clusterState != null || subscription != null)
         {
-            _ = CleanupRemoteAsync(sessionId, subscription);
+            state.BeginRemoteOperation();
+            _ = CleanupRemoteAsync(sessionId, subscription, state);
+        }
+
+        if (_remoteStates.Count > MaxAllowedSessions * 2)
+        {
+            PruneRemoteStates(now, forceIdleRemoved: _clusterState == null);
         }
 
         if (removed)
@@ -320,7 +458,7 @@ public sealed class McpSessionStore : IMcpSessionStore
         return removed;
     }
 
-    private async Task CleanupRemoteAsync(string sessionId, IAsyncDisposable? subscription)
+    private async Task CleanupRemoteAsync(string sessionId, IAsyncDisposable? subscription, SessionRemoteState state)
     {
         try
         {
@@ -331,13 +469,85 @@ public sealed class McpSessionStore : IMcpSessionStore
 
             if (_clusterState != null)
             {
-                await _clusterState.RemoveAsync($"mcp:session:{sessionId}").ConfigureAwait(false);
+                await state.RemoteGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    await _clusterState.RemoveAsync($"mcp:session:{sessionId}").ConfigureAwait(false);
+                }
+                finally
+                {
+                    state.RemoteGate.Release();
+                }
             }
         }
         catch (Exception ex)
         {
             var safeCleanupSessionId = sessionId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
             _logger.LogDebug(ex, "Failed to clean up cluster state of MCP session {SessionId}.", safeCleanupSessionId);
+        }
+        finally
+        {
+            state.EndRemoteOperation();
+        }
+    }
+
+    private sealed class SessionRemoteState
+    {
+        private SemaphoreSlim? _remoteGate;
+        private long _sequence;
+        private bool _removed;
+        private DateTimeOffset? _removedAt;
+        private int _activeOperations;
+
+        public object SyncRoot { get; } = new();
+
+        public bool IsRemovedLocked => _removed;
+
+        public bool IsRemoved
+        {
+            get
+            {
+                lock (SyncRoot)
+                {
+                    return _removed;
+                }
+            }
+        }
+
+        public SemaphoreSlim RemoteGate => LazyInitializer.EnsureInitialized(ref _remoteGate, static () => new SemaphoreSlim(1, 1));
+
+        public long AdvanceSequenceLocked() => ++_sequence;
+
+        public void MarkRemovedLocked(DateTimeOffset removedAt)
+        {
+            _removed = true;
+            _removedAt = removedAt;
+            _sequence++;
+        }
+
+        public bool ShouldPersist(long sequence)
+        {
+            lock (SyncRoot)
+            {
+                return !_removed && _sequence == sequence;
+            }
+        }
+
+        public void BeginRemoteOperation() => Interlocked.Increment(ref _activeOperations);
+
+        public void EndRemoteOperation() => Interlocked.Decrement(ref _activeOperations);
+
+        public bool CanEvict(DateTimeOffset now, TimeSpan ttl, bool forceIdleRemoved)
+        {
+            lock (SyncRoot)
+            {
+                if (!_removed || Volatile.Read(ref _activeOperations) != 0)
+                {
+                    return false;
+                }
+
+                return forceIdleRemoved || (_removedAt is { } removedAt && now - removedAt > ttl);
+            }
         }
     }
 

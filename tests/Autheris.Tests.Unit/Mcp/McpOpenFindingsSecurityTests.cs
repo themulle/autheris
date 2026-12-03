@@ -581,6 +581,40 @@ public sealed class McpOpenFindingsSecurityTests
         audit.Entries.Count(e => e.EventType == "MCP_TOOL_EXECUTION" && e.Decision == "ALLOW" && e.TargetTable == McpAdminTools.SetDatasetState).ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(McpAdminTools.PlanAccess)]
+    [InlineData(McpAdminTools.ApplyAccess)]
+    [InlineData(McpAdminTools.RegisterDatasource)]
+    [InlineData(McpAdminTools.SetDatasetState)]
+    [InlineData(McpAdminTools.SetDatasetCatalog)]
+    [InlineData(McpAdminTools.ResolvePrincipal)]
+    public async Task AdminTool_WithoutPlanningService_ReturnsToolNotAvailable_WithoutFallingThrough(string toolName)
+    {
+        McpAdminTools.Definitions().Select(d => d.Name).ShouldBe(
+            [
+                McpAdminTools.PlanAccess,
+                McpAdminTools.ApplyAccess,
+                McpAdminTools.RegisterDatasource,
+                McpAdminTools.SetDatasetState,
+                McpAdminTools.SetDatasetCatalog,
+                McpAdminTools.ResolvePrincipal
+            ],
+            ignoreOrder: true);
+
+        var audit = new InMemoryAuditLogRepository();
+        var executor = Substitute.For<IMcpQueryExecutor>();
+        var decisionPoint = Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
+        var guardrail = Guardrail(policy: decisionPoint, executor: executor, audit: audit, planning: null);
+
+        var result = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(toolName, "{}"), AdminSession);
+
+        result.IsSuccess.ShouldBeFalse();
+        McpErrorEnvelopeAssert.Code(result).ShouldBe(McpErrorCodes.ToolNotAvailable);
+        executor.ReceivedCalls().ShouldBeEmpty();
+        decisionPoint.ReceivedCalls().ShouldBeEmpty();
+        audit.Entries.Count(e => e.EventType == "MCP_TOOL_EXECUTION" && e.Decision == "DENY" && e.TargetTable == toolName).ShouldBe(1);
+    }
+
     // ---- 5. Structured tool errors and the catalog search limit ----------------------------------------------------------------
 
     [Theory]

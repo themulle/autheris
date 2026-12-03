@@ -3,7 +3,10 @@ namespace Autheris.Application.Mcp.Interfaces;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Thread-safe singleton store managing active MCP sessions across scoped HTTP requests.
+/// Thread-safe session store abstraction for stateful MCP sessions.
+/// NOTE: Not registered in DI or used at runtime because the MCP HTTP transport (<c>GatewayMcpServer</c>)
+/// operates in stateless mode and authenticates every request independently. Retained only if stateful
+/// MCP sessions are re-enabled in the future.
 /// </summary>
 public interface IMcpSessionStore
 {
@@ -48,9 +51,9 @@ public interface IMcpSessionStore
     System.Threading.Tasks.Task<bool> SendEventAsync(string sessionId, string eventType, string eventData);
 
     /// <summary>
-    /// SEC H-16: Replaces the authorization attributes (roles, group SIDs) of a session with those of the
-    /// current request principal, so that tool calls never run with stale or foreign privileges.
-    /// Returns the updated session or null if the session does not exist (any more).
+    /// Replaces the authorization attributes (roles, group SIDs) of a session with those of the
+    /// supplied principal context (intended for stateful sessions if re-enabled).
+    /// Returns the updated session or null if the session does not exist.
     /// </summary>
     McpSessionContext? RefreshPrincipalContext(
         string sessionId,
@@ -62,7 +65,8 @@ public interface IMcpSessionStore
 }
 
 /// <summary>
-/// SEC M-09: Raised when the global or per-principal MCP session limit is reached. Endpoints map it to HTTP 429.
+/// Raised by <see cref="IMcpSessionStore"/> when the global or per-principal session limit is reached
+/// (not triggered at runtime while the MCP transport remains stateless).
 /// </summary>
 public sealed class McpSessionLimitExceededException : System.InvalidOperationException
 {

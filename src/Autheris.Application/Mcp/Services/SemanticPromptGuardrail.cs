@@ -152,8 +152,21 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
         string? firstAttack = null;
         var withheld = 0;
         var inspected = 0;
+        Dictionary<string, string>? redactedKeys = null;
 
-        string Inspect(string value)
+        string GetRedactedKey(string originalKey)
+        {
+            redactedKeys ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!redactedKeys.TryGetValue(originalKey, out var placeholder))
+            {
+                placeholder = $"[REDACTED_KEY_{redactedKeys.Count + 1}]";
+                redactedKeys[originalKey] = placeholder;
+            }
+
+            return placeholder;
+        }
+
+        string Inspect(string value, bool isPropertyName)
         {
             if (string.IsNullOrEmpty(value))
             {
@@ -164,7 +177,7 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
             if (inspected > MaxInspectedChars)
             {
                 withheld++;
-                return OversizeMarker;
+                return isPropertyName ? GetRedactedKey(value) : OversizeMarker;
             }
 
             var evaluation = EvaluateText(toolName, NormalizeForInspection(value), forOutput: true);
@@ -175,7 +188,7 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
 
             withheld++;
             firstAttack ??= evaluation.AttackType;
-            return WithheldMarker;
+            return isPropertyName ? GetRedactedKey(value) : WithheldMarker;
         }
 
         string result;
@@ -190,7 +203,8 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
             withheld = 0;
             inspected = 0;
             firstAttack = null;
-            result = RewriteLines(resultJson, Inspect);
+            redactedKeys = null;
+            result = RewriteLines(resultJson, line => Inspect(line, false));
         }
 
         withheldCount = withheld;
@@ -198,7 +212,7 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
         return withheld == 0 ? resultJson : result;
     }
 
-    private static string RewriteJsonStrings(string json, Func<string, string> inspect)
+    private static string RewriteJsonStrings(string json, Func<string, bool, string> inspect)
     {
         var bytes = Encoding.UTF8.GetBytes(json);
         var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Disallow, MaxDepth = 64 });
@@ -222,10 +236,10 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
                         writer.WriteEndArray();
                         break;
                     case JsonTokenType.PropertyName:
-                        writer.WritePropertyName(reader.GetString()!);
+                        writer.WritePropertyName(inspect(reader.GetString() ?? string.Empty, true));
                         break;
                     case JsonTokenType.String:
-                        writer.WriteStringValue(inspect(reader.GetString() ?? string.Empty));
+                        writer.WriteStringValue(inspect(reader.GetString() ?? string.Empty, false));
                         break;
                     case JsonTokenType.Number:
                         writer.WriteRawValue(reader.ValueSpan, skipInputValidation: true);
