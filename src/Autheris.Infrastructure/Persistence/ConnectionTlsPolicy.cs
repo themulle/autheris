@@ -24,7 +24,15 @@ public static class ConnectionTlsPolicy
         "SQL Server connections must not use 'TrustServerCertificate=true' outside Development.";
 
     /// <summary>Returns null when the connection string satisfies the policy, otherwise the reason.</summary>
-    public static string? Validate(string? provider, string? connectionString)
+    public static string? Validate(string? provider, string? connectionString) =>
+        Validate(provider, connectionString, allowOracleTcp: false);
+
+    /// <summary>
+    /// Returns null when the connection string satisfies the policy, otherwise the reason.
+    /// When <paramref name="allowOracleTcp"/> is true, Oracle connections may use plain TCP in addition to TCPS;
+    /// PostgreSQL and SQL Server always require certificate-verified TLS.
+    /// </summary>
+    public static string? Validate(string? provider, string? connectionString, bool allowOracleTcp)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -37,14 +45,16 @@ public static class ConnectionTlsPolicy
             return $"Unknown database provider '{provider}'.";
         }
 
-        return ValidateDialect(dialect, connectionString);
+        return ValidateDialect(dialect, connectionString, allowOracleTcp);
     }
 
-    internal static string? ValidateDialect(DatabaseDialect dialect, string connectionString) => dialect switch
+    internal static string? ValidateDialect(DatabaseDialect dialect, string connectionString, bool allowOracleTcp = false) => dialect switch
     {
         DatabaseDialect.PostgreSql => ValidatePostgreSql(connectionString),
         DatabaseDialect.SqlServer => ValidateSqlServer(connectionString),
-        DatabaseDialect.Oracle => OracleConnectionStringPolicy.ValidateTcps(connectionString),
+        DatabaseDialect.Oracle => allowOracleTcp
+            ? OracleConnectionStringPolicy.ValidateTcpAllowed(connectionString)
+            : OracleConnectionStringPolicy.ValidateTcps(connectionString),
         // Databricks has no ADO.NET driver or connection string; every statement goes through the hardened HTTPS REST client.
         DatabaseDialect.Databricks => null,
         _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, $"Unsupported database dialect '{dialect}'.")

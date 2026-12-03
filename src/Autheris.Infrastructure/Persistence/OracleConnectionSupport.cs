@@ -52,9 +52,14 @@ public static class OracleConnectionStringPolicy
             throw new SecurityException("Oracle proxy authentication is not permitted.");
         }
 
+        if (ContainsLocalProtocol(builder.DataSource))
+        {
+            throw new SecurityException("Local Oracle IPC and BEQ protocols are not permitted.");
+        }
+
         if (requireTcps && !UsesTcps(builder.DataSource))
         {
-            throw new SecurityException("Oracle connections outside Development must use TCPS.");
+            throw new SecurityException("Oracle connections outside Development must use TCPS unless AllowTcp is enabled.");
         }
     }
 
@@ -76,9 +81,45 @@ public static class OracleConnectionStringPolicy
             return "Oracle connections outside Development must use TCPS.";
         }
 
+        if (ContainsLocalProtocol(builder.DataSource))
+        {
+            return "Local Oracle IPC and BEQ protocols are not permitted.";
+        }
+
         return UsesTcps(builder.DataSource)
             ? null
             : "Oracle connections outside Development must use TCPS.";
+    }
+
+    /// <summary>
+    /// Returns null when the Oracle connection string has a valid non-local Data Source (TCP or TCPS permitted),
+    /// otherwise a credential-free error message.
+    /// </summary>
+    public static string? ValidateTcpAllowed(string connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return "Oracle connections must specify a Data Source.";
+        }
+
+        OracleConnectionStringBuilder builder;
+        try
+        {
+            builder = new OracleConnectionStringBuilder(connectionString);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException)
+        {
+            return "The Oracle connection string is not valid.";
+        }
+
+        if (string.IsNullOrWhiteSpace(builder.DataSource))
+        {
+            return "Oracle connections must specify a Data Source.";
+        }
+
+        return ContainsLocalProtocol(builder.DataSource)
+            ? "Local Oracle IPC and BEQ protocols are not permitted."
+            : null;
     }
 
     /// <summary>True when the connection string carries a literal (non-empty) <c>Password</c>.</summary>
@@ -87,6 +128,18 @@ public static class OracleConnectionStringPolicy
 
     private static bool HasValue(OracleConnectionStringBuilder builder, string key) =>
         builder.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value?.ToString());
+
+    private static bool ContainsLocalProtocol(string? dataSource)
+    {
+        if (string.IsNullOrWhiteSpace(dataSource))
+        {
+            return false;
+        }
+
+        string compact = new string(dataSource.Where(c => !char.IsWhiteSpace(c)).ToArray());
+        return compact.Contains("(PROTOCOL=IPC)", StringComparison.OrdinalIgnoreCase) ||
+               compact.Contains("(PROTOCOL=BEQ)", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool UsesTcps(string? dataSource)
     {
