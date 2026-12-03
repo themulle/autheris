@@ -38,6 +38,15 @@ public interface ICrossSourceQueryRouter
         TenantId tenantId,
         bool isDml,
         CancellationToken ct = default);
+
+    Task<QueryRoutingDecision> RouteAsync(
+        SqlQueryMetadata metadata,
+        string? requestedDataSource,
+        TenantId tenantId,
+        bool isDml,
+        bool deferUnsupportedSourceTypes,
+        CancellationToken ct = default) =>
+        RouteAsync(metadata, requestedDataSource, tenantId, isDml, ct);
 }
 
 public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
@@ -66,11 +75,20 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
         _webSqlOptions = webSqlOptions ?? throw new ArgumentNullException(nameof(webSqlOptions));
     }
 
+    public Task<QueryRoutingDecision> RouteAsync(
+        SqlQueryMetadata metadata,
+        string? requestedDataSource,
+        TenantId tenantId,
+        bool isDml,
+        CancellationToken ct = default) =>
+        RouteAsync(metadata, requestedDataSource, tenantId, isDml, deferUnsupportedSourceTypes: false, ct);
+
     public async Task<QueryRoutingDecision> RouteAsync(
         SqlQueryMetadata metadata,
         string? requestedDataSource,
         TenantId tenantId,
         bool isDml,
+        bool deferUnsupportedSourceTypes,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -95,6 +113,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
 
         var resolvedTables = new List<ResolvedSourceTable>(metadata.ReferencedTables.Count);
         bool hasNonSqlSource = false;
+        DataSourceType? unsupportedSourceType = null;
         var distinctDataSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var target in metadata.ReferencedTables)
@@ -161,10 +180,20 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
             }
 
-            // Check unsupported types (Phase 0 / 2)
+            // Check unsupported types (Phase 0 / 2): without authorization context fail with TableDenied to prevent existence/type oracles;
+            // when the caller defers rejection until after AuthorizeAllTablesAsync, classify as Unsupported with the resolved tables.
             if (meta.Table.DataSourceType is DataSourceType.HttpPlugin or DataSourceType.LakehouseIceberg or DataSourceType.LakehouseDelta)
             {
-                throw new WebSqlPolicyException($"Data source type '{meta.Table.DataSourceType}' is not supported in WebSQL.");
+                if (!deferUnsupportedSourceTypes)
+                {
+                    throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
+                }
+
+                unsupportedSourceType ??= meta.Table.DataSourceType;
+                var unsupportedSource = meta.Table.SourceName ?? meta.Identifier.Domain;
+                distinctDataSources.Add(unsupportedSource);
+                resolvedTables.Add(new ResolvedSourceTable(target, tableId, meta, unsupportedSource));
+                continue;
             }
 
             if (meta.Table.DataSourceType == DataSourceType.HttpDeclarative)
@@ -180,6 +209,14 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 distinctDataSources.Add(source);
                 resolvedTables.Add(new ResolvedSourceTable(target, tableId, meta, source));
             }
+        }
+
+        if (unsupportedSourceType is { } rejectedType)
+        {
+            return new QueryRoutingDecision(
+                QuerySourceClass.Unsupported,
+                resolvedTables,
+                RejectionReason: $"Data source type '{rejectedType}' is not supported in WebSQL.");
         }
 
         bool isCrossSource = hasNonSqlSource || distinctDataSources.Count > 1;

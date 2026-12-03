@@ -14,7 +14,9 @@ using TrinoSqlEngine;
 /// </summary>
 public static partial class SqlSecurityValidator
 {
-    private static readonly FastSqlEngine Engine = new() { MaxQueryLength = 4096 };
+    // Allow headroom above MaxPredicateLengthWithVirtualFilters so normalized @param -> __param_param tokens
+    // do not trip FastSqlEngine.MaxQueryLength when the raw predicate itself is within the 8000-character budget.
+    private static readonly FastSqlEngine Engine = new() { MaxQueryLength = MaxPredicateLengthWithVirtualFilters * 2 };
 
     // RR-L5-03: Fragments are validated with hardened token options instead of the permissive engine defaults.
     // Backslashes and non-ASCII identifiers stay allowed (Databricks literal escaping, localized column names).

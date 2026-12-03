@@ -1,18 +1,22 @@
 namespace Autheris.Application.Sql.Services;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Policy;
+using Autheris.Application.Sql.Federation.Parameters;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.ListParameters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Analysis;
+using TrinoSqlEngine.Ast.Emit;
 
 public sealed partial class FederatedDuckDbExecutionService
 {
@@ -52,10 +56,21 @@ public sealed partial class FederatedDuckDbExecutionService
         return !foundMatch;
     }
 
+    public Task ValidateAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        CancellationToken ct = default) =>
+        ValidateAsync(rawSql, user, tenantId, dataSourceName: null, parameters: null, transport: SqlTransports.WebSql, readOnlyRequired: false, ct);
+
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
         TenantId tenantId,
+        string? dataSourceName,
+        IReadOnlyDictionary<string, object?>? parameters,
+        string? transport = SqlTransports.WebSql,
+        bool readOnlyRequired = false,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(rawSql);
@@ -67,8 +82,23 @@ public sealed partial class FederatedDuckDbExecutionService
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
 
-        var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(rawSql, null, out _);
+        // Enforce the same ingress transport gate as execution (Section 3.5); product definer runs are execution-only.
+        var allowedTransports = crossSourceOptions.GetEffectiveAllowedTransports();
+        if (string.IsNullOrWhiteSpace(transport) ||
+            string.Equals(transport, SqlTransports.ProductLoad, StringComparison.Ordinal) ||
+            !allowedTransports.Any(t => string.Equals(t, transport, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
+        }
+
+        GovernedSqlExecutionService.EnsureClientParameterNames(parameters);
+        var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(rawSql, parameters, out _);
         var metadata = await _sqlEngine.AnalyzeAsync(sqlForAnalysis.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
+
+        if (readOnlyRequired && metadata.StatementType != SqlStatementType.Select)
+        {
+            throw new WebSqlPolicyException("This SQL endpoint cannot be executed via HTTP GET.", GovernedSqlErrorCodes.MethodNotAllowed);
+        }
 
         if (metadata.StatementType is SqlStatementType.Insert or SqlStatementType.Update or SqlStatementType.Delete)
         {
@@ -87,17 +117,32 @@ public sealed partial class FederatedDuckDbExecutionService
             }
         }
 
-        var routing = await _router.RouteAsync(metadata, requestedDataSource: null, tenantId, isDml: false, ct).ConfigureAwait(false);
+        var routing = await _router.RouteAsync(metadata, requestedDataSource: dataSourceName, tenantId, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
+        if (routing.SourceClass != QuerySourceClass.CrossSource && routing.SourceClass != QuerySourceClass.Unsupported)
+        {
+            throw new WebSqlPolicyException("Query is not a cross-source query.");
+        }
+
+        int maxTables = crossSourceOptions.MaxTableCount > 0 ? crossSourceOptions.MaxTableCount : 5;
+        if (routing.Tables.Count > maxTables)
+        {
+            throw new WebSqlPolicyException($"Query references {routing.Tables.Count} tables, which exceeds the cross-source maximum of {maxTables}.");
+        }
+
+        var (decisions, _) = await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, ct).ConfigureAwait(false);
+
         if (routing.SourceClass == QuerySourceClass.Unsupported)
         {
             throw new WebSqlPolicyException(routing.RejectionReason ?? "Unsupported data source type.");
         }
 
-        var (decisions, _) = await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, ct).ConfigureAwait(false);
-
         // Every routed source must allow the ingress transport; nothing is planned or staged otherwise.
         await _transportGate.EnsureCatalogSourcesAsync(routing.Tables.Select(t => t.EffectiveDataSource), ct).ConfigureAwait(false);
 
-        _planner.Plan(sqlForAnalysis, metadata, routing.Tables, decisions, crossSourceOptions, user, tenantId);
+        var parameterLimits = ListParameterLimits.From(_options.Value.WebSql ?? new WebSqlOptions());
+        var parameterContract = FederatedParameterContract.Create(parameters, parameterLimits);
+        var statement = await ParseStatementAsync(sqlForAnalysis, ct).ConfigureAwait(false);
+
+        _planner.Plan(sqlForAnalysis, metadata, routing.Tables, decisions, crossSourceOptions, user, tenantId, virtualFilterPlans: null, statement: statement, parameters: parameterContract);
     }
 }

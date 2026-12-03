@@ -70,9 +70,9 @@ public sealed class SqlEndpointExecutionService : ISqlEndpointExecutionService
         {
             object? val = null;
 
-            // A JSON null of a list parameter is "not supplied" (default or required rule); scalars keep their behaviour.
+            // A JSON null or undefined value is treated as "not supplied" for both scalars and lists (default or required rule).
             if (inputs.TryGetValue(paramDef.Name, out var providedVal) && providedVal != null
-                && !(paramDef.IsList && providedVal is JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }))
+                && providedVal is not JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
             {
                 val = paramDef.IsList
                     ? CoerceList(providedVal, paramDef, listLimits)
@@ -127,7 +127,7 @@ public sealed class SqlEndpointExecutionService : ISqlEndpointExecutionService
 
     private static object? CoerceValue(object val, Type targetType, string paramName)
     {
-        if (val == null) return null;
+        if (val is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }) return null;
         if (targetType.IsInstanceOfType(val)) return val;
 
         string s = val.ToString() ?? string.Empty;

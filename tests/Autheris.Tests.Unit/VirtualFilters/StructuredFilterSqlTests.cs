@@ -129,6 +129,36 @@ public sealed class StructuredFilterSqlTests
     }
 
     [Fact]
+    public void ValidateRowFilter_VirtualFilterPredicate_6000CharsPasses_8001CharsRejectedWithLengthError()
+    {
+        var decision = TableAccessDecision.Allowed(
+            Air1(DatabaseDialect.SqlServer).Identifier,
+            new Dictionary<string, ColumnAccessLevel>(),
+            hasUnconstrainedColumnAllow: true);
+
+        const string atom = "[crane].[status] = @__vf_0";
+        var count6000 = (6000 / (atom.Length + 5)) + 1;
+        var predicate6000 = string.Join(" AND ", Enumerable.Repeat(atom, count6000));
+        predicate6000.Length.ShouldBeInRange(6000, SqlSecurityValidator.MaxPredicateLengthWithVirtualFilters);
+
+        Should.NotThrow(() => SqlSecurityValidator.ValidateRowFilter(decision.WithMandatoryPredicate(predicate6000, ["vf_6000"])));
+
+        var padding = new string('a', 8001 - ("[crane].[status] = '".Length + 1));
+        var predicate8001 = $"[crane].[status] = '{padding}'";
+        predicate8001.Length.ShouldBe(8001);
+
+        var ex = Should.Throw<ArgumentException>(() =>
+            SqlSecurityValidator.ValidateRowFilter(decision.WithMandatoryPredicate(predicate8001, ["vf_8001"])));
+        ex.Message.ShouldContain("8000");
+
+        var plain2001 = $"[crane].[status] = '{new string('b', 2001 - ("[crane].[status] = '".Length + 1))}'";
+        plain2001.Length.ShouldBe(2001);
+        var plainEx = Should.Throw<ArgumentException>(() =>
+            SqlSecurityValidator.ValidateRowFilter(decision with { CombinedRowFilterSql = plain2001 }));
+        plainEx.Message.ShouldContain("2000");
+    }
+
+    [Fact]
     public void StructuredFilter_StringWithLeadingZero_IsQuotedAsStringLiteral()
     {
         var filter = new VirtualFilter

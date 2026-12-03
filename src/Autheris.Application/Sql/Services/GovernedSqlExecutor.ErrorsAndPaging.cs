@@ -119,6 +119,7 @@ public sealed partial class GovernedSqlExecutor
     /// <summary>The audit reason of a rejected statement: the gateway's own policy message, or the stable code of an engine rejection.</summary>
     private static string DeniedReason(Exception error) => error switch
     {
+        WebSqlPolicyException { Code: GovernedSqlErrorCodes.CompilerInvariant } => GovernedSqlErrorCodes.CompilerInvariant,
         WebSqlPolicyException => error.Message,
         SecurityException => ErrorCodeOf(error),
         _ => SqlCompilerErrorMapper.TryMap(error, out var mapping) ? mapping.Code : BadRequestCode

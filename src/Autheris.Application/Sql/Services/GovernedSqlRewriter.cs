@@ -559,37 +559,6 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 throw SqlDataSourceResolver.TableDenied(target);
             }
 
-            if (tableMeta.Table.DataSourceType != DataSourceType.Sql)
-            {
-                if (_options.Value.WebSql?.CrossSource?.Enabled == true)
-                {
-                    throw new CrossSourceRoutingException();
-                }
-
-                _logger?.LogWarning("WebSQL pushdown rejected table {Table}: data source type {Type} is not supported in pushdown.", target.FullName, tableMeta.Table.DataSourceType);
-                throw new WebSqlPolicyException($"WebSQL pushdown does not support table '{target.FullName}' with data source type '{tableMeta.Table.DataSourceType}'.");
-            }
-
-            if (!SqlDialectMapper.IsExecutable(tableMeta.Dialect))
-            {
-                _logger?.LogWarning("WebSQL rejected table {Table}: SQL dialect {Dialect} is not supported by WebSQL.", target.FullName, tableMeta.Dialect);
-                throw new WebSqlPolicyException(SqlDialectMapper.UnsupportedDialectMessage);
-            }
-
-            if (targetDatabaseDialect == null)
-            {
-                targetDatabaseDialect = tableMeta.Dialect;
-            }
-            else if (targetDatabaseDialect.Value != tableMeta.Dialect)
-            {
-                _logger?.LogWarning(
-                    "WebSQL rejected table {Table}: catalog dialect {TableDialect} does not match the data source dialect {DataSourceDialect}.",
-                    target.FullName,
-                    tableMeta.Dialect,
-                    targetDatabaseDialect.Value);
-                throw SqlDataSourceResolver.TableDenied(target);
-            }
-
             if (string.Equals(resolvedId.Domain, "default", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(tableId.Domain, "default", StringComparison.OrdinalIgnoreCase))
             {
@@ -629,18 +598,11 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 }
             }
 
-            if (targetDatabaseDialect == DatabaseDialect.PostgreSql && !SqlDataSourceResolver.MatchesPostgreSqlCatalogName(target, tableMeta.Identifier))
-            {
-                _logger?.LogWarning("WebSQL rejected table {Table}: PostgreSQL identifier case does not match the catalog entry.", target.FullName);
-                throw SqlDataSourceResolver.TableDenied(target);
-            }
-
             var colList = tableMeta.Columns.Select(c => c.ColumnName).ToList();
-
-            if (accessedTableSet.Add(resolvedId.ToQualifiedName()))
-            {
-                accessedTables.Add(resolvedId);
-            }
+            bool hasTableDialect = DatabaseDialectExtensions.TryParseDialect(tableMeta.Table.SourceType, out var tableDialect);
+            bool executableSqlTable = tableMeta.Table.DataSourceType == DataSourceType.Sql &&
+                                      hasTableDialect &&
+                                      SqlDialectMapper.IsExecutable(tableDialect);
 
             TableAccessDecision decision = null!;
             if (!isDmlTarget)
@@ -665,15 +627,15 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 }
             }
 
-            // Check order of the DML block: tenant column (every referenced table), dependency set, write decision.
-            bool dmlWithoutTenantColumn = isDml && tableMeta.TenantColumnName is null;
+            // Check order of the DML block: tenant column (every referenced executable SQL table), dependency set, write decision.
+            bool dmlWithoutTenantColumn = isDml && executableSqlTable && tableMeta.TenantColumnName is null;
             if (dmlWithoutTenantColumn && !IsDmlTenantExempt(resolvedId, _options.Value.DataSources?.TenantColumnExemptTables))
             {
                 _logger?.LogWarning("WebSQL DML on table {Table} without a tenant column is refused.", target.FullName);
                 throw new WebSqlPolicyException("WebSQL DML on a table without a tenant column is not permitted.", GovernedSqlErrorCodes.PolicyViolation);
             }
 
-            string? tenantColumn = dmlWithoutTenantColumn
+            string? tenantColumn = !executableSqlTable || dmlWithoutTenantColumn
                 ? null
                 : TableMetadata.RequireTenantColumnOrThrow(
                     tableMeta,
@@ -689,127 +651,130 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
             if (isDmlTarget)
             {
-                dependencyScan ??= new DmlDependencyScan(_tableRepository!, DecideTableAsync, effectiveDataSourceName);
-                bool isReadByPolicy;
-                try
+                if (executableSqlTable)
                 {
-                    isReadByPolicy = await dependencyScan.IsReadAsync(resolvedId, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not WebSqlPolicyException && !ct.IsCancellationRequested)
-                {
-                    _logger?.LogError("WebSQL DML dependency scan failed for table {Table} ({FailureType}); failing closed.", target.FullName, ex.GetType().Name);
-                    throw SqlDataSourceResolver.TableDenied(target);
-                }
+                    dependencyScan ??= new DmlDependencyScan(_tableRepository!, DecideTableAsync, effectiveDataSourceName);
+                    bool isReadByPolicy;
+                    try
+                    {
+                        isReadByPolicy = await dependencyScan.IsReadAsync(resolvedId, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not WebSqlPolicyException && !ct.IsCancellationRequested)
+                    {
+                        _logger?.LogError("WebSQL DML dependency scan failed for table {Table} ({FailureType}); failing closed.", target.FullName, ex.GetType().Name);
+                        throw SqlDataSourceResolver.TableDenied(target);
+                    }
 
-                if (isReadByPolicy)
-                {
-                    _logger?.LogWarning("WebSQL DML target {Table} is read by a row policy and is refused.", target.FullName);
-                    throw new WebSqlPolicyException("WebSQL DML on a table that a row policy reads is not permitted.", GovernedSqlErrorCodes.PolicyViolation);
+                    if (isReadByPolicy)
+                    {
+                        _logger?.LogWarning("WebSQL DML target {Table} is read by a row policy and is refused.", target.FullName);
+                        throw new WebSqlPolicyException("WebSQL DML on a table that a row policy reads is not permitted.", GovernedSqlErrorCodes.PolicyViolation);
+                    }
                 }
 
                 (decision, writePermit, dmlMaxRowsCap) = await AuthorizeDmlTargetAsync(user, tenantId, tableMeta, target, metadata, clientIp, transport, ct).ConfigureAwait(false);
             }
 
-            if (!isDml)
+            // Source type and executable-dialect checks run only after access is permitted so unauthorized callers never learn table existence or type.
+            if (tableMeta.Table.DataSourceType != DataSourceType.Sql)
             {
-                datasetFacts.Add(Autheris.Application.Sql.Tree.DatasetAccessFacts.From(resolvedId, [], decision));
+                if (_options.Value.WebSql?.CrossSource?.Enabled == true)
+                {
+                    throw new CrossSourceRoutingException();
+                }
+
+                _logger?.LogWarning("WebSQL pushdown rejected table {Table}: data source type {Type} is not supported in pushdown.", target.FullName, tableMeta.Table.DataSourceType);
+                throw new WebSqlPolicyException($"WebSQL pushdown does not support table '{target.FullName}' with data source type '{tableMeta.Table.DataSourceType}'.");
             }
 
-            if (decision.AppliedVirtualFilters is { Count: > 0 } applied)
+            if (!hasTableDialect || !SqlDialectMapper.IsExecutable(tableDialect))
+            {
+                _logger?.LogWarning("WebSQL rejected table {Table}: SQL dialect {Dialect} is not supported by WebSQL.", target.FullName, tableMeta.Table.SourceType);
+                throw new WebSqlPolicyException(SqlDialectMapper.UnsupportedDialectMessage);
+            }
+
+            if (targetDatabaseDialect == null)
+            {
+                targetDatabaseDialect = tableDialect;
+            }
+            else if (targetDatabaseDialect.Value != tableDialect)
+            {
+                _logger?.LogWarning(
+                    "WebSQL rejected table {Table}: catalog dialect {TableDialect} does not match the data source dialect {DataSourceDialect}.",
+                    target.FullName,
+                    tableDialect,
+                    targetDatabaseDialect.Value);
+                throw SqlDataSourceResolver.TableDenied(target);
+            }
+
+            if (targetDatabaseDialect.Value == DatabaseDialect.PostgreSql &&
+                !SqlDataSourceResolver.MatchesPostgreSqlCatalogName(target, tableMeta.Identifier))
+            {
+                _logger?.LogWarning("WebSQL rejected table {Table}: PostgreSQL identifier case does not match the catalog entry.", target.FullName);
+                throw SqlDataSourceResolver.TableDenied(target);
+            }
+
+            if (accessedTableSet.Add(resolvedId.ToQualifiedName()))
+            {
+                accessedTables.Add(resolvedId);
+            }
+
+            var identity = new TableIdentity(tableMeta.Table.SchemaName, tableMeta.Table.TableName);
+            TableAccessDecision effectiveDecision;
+            if (decisions.TryGetValue(identity, out var existingDecision))
+            {
+                // Keep the DML target write decision and safely AND-combine any later read reference to the same table identity.
+                effectiveDecision = MergeDuplicateTableDecision(existingDecision, decision, tableMeta, target.FullName);
+                decisions[identity] = effectiveDecision;
+                decidedTableMetadata.TryAdd(identity, tableMeta);
+                decidedTargets.TryAdd(identity, target);
+                if (!string.IsNullOrWhiteSpace(effectiveDecision.CombinedRowFilterSql))
+                {
+                    tablesWithoutRls.Remove(identity);
+                }
+                else
+                {
+                    tablesWithoutRls.Add(identity);
+                }
+            }
+            else
+            {
+                effectiveDecision = decision;
+                decisions[identity] = decision;
+                decidedTableMetadata[identity] = tableMeta;
+                decidedTargets.TryAdd(identity, target);
+                if (!string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
+                {
+                    ValidateRowFilterOrThrowPolicyError(decision, target.FullName);
+                }
+                else
+                {
+                    tablesWithoutRls.Add(identity);
+                }
+            }
+
+            if (!isDml)
+            {
+                datasetFacts.Add(Autheris.Application.Sql.Tree.DatasetAccessFacts.From(resolvedId, [], effectiveDecision));
+            }
+
+            if (effectiveDecision.AppliedVirtualFilters is { Count: > 0 } applied)
             {
                 // One audit key per table: the resolved qualified name (the other spellings of the same table would only multiply the record).
                 virtualFilters[resolvedId.ToQualifiedName()] = applied;
             }
 
-            if (decision.CallerAttributes is { Count: > 0 } resolvedAttributes)
+            if (effectiveDecision.CallerAttributes is { Count: > 0 } resolvedAttributes)
             {
                 callerAttributes[resolvedId.ToQualifiedName()] = resolvedAttributes;
             }
 
-            var identity = new TableIdentity(tableMeta.Table.SchemaName, tableMeta.Table.TableName);
-            decisions[identity] = decision;
-            decidedTableMetadata[identity] = tableMeta;
-            decidedTargets.TryAdd(identity, target);
-            if (!string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
+            EnforceTableColumnReferences(target, tableMeta, effectiveDecision, metadata);
+            if (!ReferenceEquals(effectiveDecision, decision) &&
+                decidedTargets.TryGetValue(identity, out var primaryTarget) &&
+                !primaryTarget.Equals(target))
             {
-                _sqlSecurityValidator.ValidateRowFilter(decision);
-            }
-            else
-            {
-                tablesWithoutRls.Add(identity);
-            }
-
-            foreach (var col in tableMeta.Columns)
-            {
-                var lvl = decision.GetEffectiveColumnAccess(col.ColumnName, tableMeta);
-                // A masked column is joinable only when its typed mask is the keyed HMAC pseudonym (deterministic, so joins stay meaningful).
-                bool isEffectiveHmac = lvl == ColumnAccessLevel.Mask &&
-                    decision.GetColumnAccess(col.ColumnName) != ColumnAccessLevel.RowDependent &&
-                    decision.ColumnMasks is ColumnMaskPolicy typedMasks &&
-                    typedMasks.TryGetSpec(col.ColumnName, out var maskSpec) &&
-                    maskSpec.Kind == MaskKind.Hmac;
-
-                if (lvl != ColumnAccessLevel.Clear && !isEffectiveHmac)
-                {
-                    bool isUsedInJoin = false;
-                    if (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Count > 0)
-                    {
-                        isUsedInJoin = metadata.JoinColumnReferences.Any(jc => SqlDataSourceResolver.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target));
-                    }
-
-                    if (isUsedInJoin)
-                    {
-                        string ruleDesc = tableMeta.ColumnMaskingRules.TryGetValue(col.ColumnName, out var mRule)
-                            ? mRule.RuleType ?? "REDACT"
-                            : (lvl == ColumnAccessLevel.Deny ? "DENY" : "ABAC_MASK");
-
-                        var joinMessage = $"Security Policy Violation: Column '{col.ColumnName}' in table '{target.FullName}' is protected by static redaction ('{ruleDesc}') and cannot be used in a relational JOIN predicate. Joining on static constants produces false Cartesian cross-products and enables side-channel join inference attacks. Configure deterministic HMAC pseudonymization (RuleType = 'HMAC') or join on surrogate foreign keys (e.g. ID).";
-                        throw lvl == ColumnAccessLevel.Deny
-                            ? new WebSqlTableDeniedException(joinMessage)
-                            : new WebSqlPolicyException(joinMessage, GovernedSqlErrorCodes.FilterOnMaskedColumn);
-                    }
-
-                    // #322: same window decision as the executor guard (masked: window code; denied: filter-style denial).
-                    bool isUsedInWindow = metadata.WindowColumnReferences is { Count: > 0 } windowRefs &&
-                        windowRefs.Any(wc => SqlDataSourceResolver.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target));
-                    if (isUsedInWindow && lvl == ColumnAccessLevel.Mask)
-                    {
-                        throw new MaskedAggregationException();
-                    }
-
-                    bool isUsedInFilter = false;
-                    if (metadata.FilterColumnReferences != null && metadata.FilterColumnReferences.Count > 0)
-                    {
-                        isUsedInFilter = metadata.FilterColumnReferences.Any(fc => SqlDataSourceResolver.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target));
-                    }
-
-                    isUsedInFilter |= isUsedInWindow;
-                    if (isUsedInFilter)
-                    {
-                        string ruleDesc = tableMeta.ColumnMaskingRules.TryGetValue(col.ColumnName, out var mRule)
-                            ? mRule.RuleType ?? "REDACT"
-                            : (lvl == ColumnAccessLevel.Deny ? "DENY" : "ABAC_MASK");
-
-                        var filterMessage = $"Security Policy Violation: Column '{col.ColumnName}' in table '{target.FullName}' is protected by static redaction or access policy ('{ruleDesc}') and cannot be used in a filter predicate (WHERE/HAVING/ORDER BY). Filtering or sorting on masked or denied columns would run against the redacted value and is forbidden to prevent oracle inference attacks.";
-                        throw lvl == ColumnAccessLevel.Deny
-                            ? new WebSqlTableDeniedException(filterMessage)
-                            : new WebSqlPolicyException(filterMessage, GovernedSqlErrorCodes.FilterOnMaskedColumn);
-                    }
-
-                    // Issue #1278: an explicitly projected or grouped Deny column is refused with 403 SQL_POLICY_DENIED instead of returning 200/NULL.
-                    if (lvl == ColumnAccessLevel.Deny)
-                    {
-                        bool isExplicitlyProjected = metadata.ProjectionColumnReferences is { Count: > 0 } projRefs &&
-                            projRefs.Any(pc => SqlDataSourceResolver.ReferencesColumn(pc.TableOrAlias, pc.ColumnName, col.ColumnName, target));
-                        bool isUsedInGroupBy = metadata.GroupByColumnReferences is { Count: > 0 } groupRefs &&
-                            groupRefs.Any(gc => SqlDataSourceResolver.ReferencesColumn(gc.TableOrAlias, gc.ColumnName, col.ColumnName, target));
-                        if (isExplicitlyProjected || isUsedInGroupBy)
-                        {
-                            throw new WebSqlTableDeniedException(
-                                $"Security Policy Violation: Access to column '{col.ColumnName}' in table '{target.FullName}' is denied by access policy.");
-                        }
-                    }
-                }
+                EnforceTableColumnReferences(primaryTarget, tableMeta, effectiveDecision, metadata);
             }
         }
 

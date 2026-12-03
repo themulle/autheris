@@ -138,7 +138,15 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         catch (CrossSourceRoutingException)
         {
             var federatedService = ResolveFederatedService();
-            await federatedService.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            await federatedService.ValidateAsync(
+                rawSql,
+                user,
+                tenantId,
+                dataSourceName: null,
+                parameters: null,
+                transport: SqlTransports.WebSql,
+                readOnlyRequired: false,
+                ct).ConfigureAwait(false);
         }
     }
 
@@ -163,7 +171,58 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         catch (CrossSourceRoutingException)
         {
             var federatedService = ResolveFederatedService();
-            await federatedService.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            await federatedService.ValidateAsync(
+                rawSql,
+                user,
+                tenantId,
+                dataSourceName,
+                parameters: null,
+                transport: SqlTransports.WebSql,
+                readOnlyRequired: false,
+                ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task ValidateAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        string? dataSourceName,
+        IReadOnlyDictionary<string, object?>? parameters,
+        string? transport = SqlTransports.WebSql,
+        bool readOnlyRequired = false,
+        CancellationToken ct = default)
+    {
+        if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
+            _semanticWebSql?.Value is { } semantic)
+        {
+            await semantic.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var request = new GovernedSqlQueryRequest(
+            rawSql,
+            Parameters: parameters,
+            DataSourceName: dataSourceName,
+            Transport: transport,
+            ReadOnlyRequired: readOnlyRequired);
+
+        try
+        {
+            await _executor.ValidateAsync(request, user, tenantId, ct).ConfigureAwait(false);
+        }
+        catch (CrossSourceRoutingException)
+        {
+            var federatedService = ResolveFederatedService();
+            await federatedService.ValidateAsync(
+                rawSql,
+                user,
+                tenantId,
+                dataSourceName,
+                parameters,
+                transport,
+                readOnlyRequired,
+                ct).ConfigureAwait(false);
         }
     }
 
@@ -196,7 +255,15 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         catch (CrossSourceRoutingException)
         {
             var federatedService = ResolveFederatedService();
-            await federatedService.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            await federatedService.ValidateAsync(
+                rawSql,
+                user,
+                tenantId,
+                dataSourceName,
+                parameters: null,
+                transport: SqlTransports.WebSql,
+                readOnlyRequired: readOnlyRequired,
+                ct).ConfigureAwait(false);
             return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
         }
     }

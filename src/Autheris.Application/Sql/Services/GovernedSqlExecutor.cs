@@ -435,6 +435,7 @@ public sealed partial class GovernedSqlExecutor
                     .WithField("dataSource", auditDs)
                     .WithField("reasonCode", policyEx switch
                     {
+                        WebSqlPolicyException { Code: GovernedSqlErrorCodes.CompilerInvariant } => GovernedSqlErrorCodes.CompilerInvariant,
                         WebSqlPolicyException => "POLICY_VIOLATION",
                         SecurityException => "SECURITY_VIOLATION",
                         _ => reason
@@ -472,6 +473,50 @@ public sealed partial class GovernedSqlExecutor
         var cachePlan = await PlanResultCacheAsync(request, user, tenantId, rewrite, dmlContext, clientValues, sqlForRewrite, requestedDs, shapes, ct, nullShapes).ConfigureAwait(false);
         var result = await ExecuteRewrittenAsync(request, user, tenantId, rewrite, dmlContext, clientValues, rowWriter, ct, cachePlan).ConfigureAwait(false);
         return (result, null, null);
+    }
+
+    internal async Task ValidateAsync(
+        GovernedSqlQueryRequest request,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(user);
+
+        string? requestedDs = !string.IsNullOrWhiteSpace(request.DataSourceName)
+            ? _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName, tenantId)
+            : null;
+
+        GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
+
+        var bindNames = GovernedSqlExecutionService.MergeGatewayParameters(request);
+        string sqlForRewrite = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, bindNames, request.GatewayParameters, out var referencedNames);
+
+        var referenced = referencedNames as IReadOnlySet<string> ?? new HashSet<string>(referencedNames, StringComparer.OrdinalIgnoreCase);
+        var clientValues = BuildClientValues(request, referenced);
+        var shapes = ClientListParameters.Shapes(clientValues, referenced);
+        var nullShapes = ClientListParameters.NullShapes(clientValues, referenced);
+
+        await _rewriter.RewriteCoreAsync(
+            sqlForRewrite,
+            user,
+            tenantId,
+            requestedDs,
+            dmlContext: null,
+            ct,
+            request.RowLimit,
+            probeExtraRow: false,
+            plannedTableRead: request.PlannedTableRead,
+            gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(request.GatewayParameters),
+            clientLists: shapes,
+            clientNulls: nullShapes,
+            page: request.Page,
+            readOnlyRequired: request.ReadOnlyRequired,
+            transport: request.Transport,
+            plannedTableDecisions: request.PlannedTableDecisions,
+            plannedMinGroupSize: request.PlannedMinGroupSize,
+            plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent).ConfigureAwait(false);
     }
 
     internal Task<string> ExecuteRewrittenAsync(

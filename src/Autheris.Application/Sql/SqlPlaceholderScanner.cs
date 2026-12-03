@@ -7,7 +7,8 @@ using System.Text;
 /// The one scanner for <c>@name</c> placeholders in client SQL text, shared by the executor (which turns a supplied placeholder into a
 /// bind slot) and the MCP guardrail (which only needs the statement shape for table resolution). A placeholder starts at an
 /// <c>@</c> followed by an ASCII letter or underscore, is not preceded by an ASCII letter, digit, underscore or <c>@</c>, and lies
-/// outside a single, double or backtick quoted section (a doubled quote character stays inside the section).
+/// outside single, double or backtick quoted sections (a doubled quote character stays inside the section) and outside SQL comments
+/// (<c>--</c> line comments and <c>/* ... */</c> block comments).
 /// </summary>
 internal static class SqlPlaceholderScanner
 {
@@ -37,6 +38,34 @@ internal static class SqlPlaceholderScanner
                     else
                     {
                         quote = '\0';
+                    }
+                }
+
+                continue;
+            }
+
+            if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
+            {
+                sb.Append(c).Append(sql[++i]);
+                while (i + 1 < sql.Length && sql[i + 1] != '\n' && sql[i + 1] != '\r')
+                {
+                    sb.Append(sql[++i]);
+                }
+
+                continue;
+            }
+
+            if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*')
+            {
+                sb.Append(c).Append(sql[++i]);
+                while (i + 1 < sql.Length)
+                {
+                    char next = sql[++i];
+                    sb.Append(next);
+                    if (next == '*' && i + 1 < sql.Length && sql[i + 1] == '/')
+                    {
+                        sb.Append(sql[++i]);
+                        break;
                     }
                 }
 

@@ -53,5 +53,8 @@ public sealed class PolicyPredicateRowPolicy : IRowPolicy
         return typed.IsDenyAll ? typed : new PolicyPredicateRowPolicy(Predicate.And(typed.Predicate), Dialect, _renderer);
     }
 
+    internal PolicyPredicateRowPolicy WithPredicate(PolicyPredicate predicate) =>
+        new(predicate, Dialect, _renderer);
+
     public RowPolicyText Project() => _text.Value;
 }
