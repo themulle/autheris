@@ -181,7 +181,7 @@ public sealed class CrossTransportAuthorizationParityTests
         var resolution = new ConsentResolutionService(new RowFilterSqlBuilder());
 
         var pdp = new AccessDecisionPoint(options, resolution, consentRepo, NullConsentCacheService.Instance);
-        var olap = new DefaultCrossDomainAccessResolver(consentRepo, resolution, options: options, consentCache: NullConsentCacheService.Instance);
+        var olap = new DefaultCrossDomainAccessResolver(pdp, options);
 
         var degradedSubject = new SecurityPrincipalContext
         {

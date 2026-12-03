@@ -724,7 +724,8 @@ private sealed class StubDeltaMetadataReader(DeltaSnapshot snapshot) : IDeltaMet
             maskingProvider: new RedactingMaskingProvider(),
             options: Options.Create(new GatewayOptions()),
             dataSourceExecutors: [deltaExecutor],
-            transportGate: new AllowingTransportGate());
+            transportGate: new AllowingTransportGate(),
+            accessDecisionPoint: new FixedAccessDecisionPoint(decisions));
 
     private static DeltaSnapshot CreateDeltaSnapshot(
         string id,

@@ -13,11 +13,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.DataSources;
+using Autheris.Application.Governance.Caching;
 using Autheris.Application.Governance.Paging;
+using Autheris.Application.Governance.Protection;
 using Autheris.Application.Identity.Attributes;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Olap;
 using Autheris.Application.Plugins.Auth;
+using Autheris.Application.Policy.Classification;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.Services;
 using Autheris.Application.Services;
@@ -70,6 +73,8 @@ internal sealed partial class CrossTransportParityHarness
             new(ParityScenarioId.S20_InvalidTenantClaimDenied, InvalidTenantUser(AliceSid), TenantA, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
             new(ParityScenarioId.S21_MissingUserSidDenied, MissingSidUser(), TenantA, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
             new(ParityScenarioId.S22_ForeignTenantObject, user, TenantA, DefaultOrdersTable(), [AllowUser(AliceSid, now, tenant: TenantB)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S23_SecretTablePiiSnapshotMasked, user, TenantA, OrdersTableWithoutClassifications(), [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true), Protection: new(ProtectionClass.Secret, ClassificationScopes.PiiCode)),
+            new(ParityScenarioId.S24_SecretTableUngrantedDenied, CompleteUser(BobSid), TenantA, OrdersTableWithoutClassifications(), [], [], VirtualFilterSnapshot.Empty, false, false, new(false), Protection: new(ProtectionClass.Secret, ClassificationScopes.PiiCode)),
             ..BuildGrantModelScenarios(now)
         ];
     }
@@ -83,6 +88,118 @@ internal sealed partial class CrossTransportParityHarness
 
     internal static SecurityPrincipalContext SubjectWithClientIp(ParityScenario s, IPAddress clientIp) =>
         SecurityPrincipalContext.FromPrincipal(s.Principal, s.EffectiveTenant, clientIp: clientIp);
+
+    private static TableMetadata OrdersTableWithoutClassifications() => new()
+    {
+        Identifier = OrdersId,
+        Table = new Table { Id = Guid.NewGuid(), SourceName = "default", SchemaName = "main", TableName = "orders", SourceType = "PostgreSql", IsActive = true },
+        TenantColumnName = "tenant_id",
+        Columns =
+        [
+            new TableColumn { ColumnName = "id", DataType = "int" },
+            new TableColumn { ColumnName = "region", DataType = "varchar" },
+            new TableColumn { ColumnName = "ssn", DataType = "varchar" },
+            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+        ]
+    };
+
+    private static ProtectionScope? CreateProtectionScope(
+        ParityProtectionSetup? setup, ITableMetadataRepository metaRepo, TenantId tenant, params TableMetadata[] tables)
+    {
+        if (setup is null)
+        {
+            return null;
+        }
+
+        var domainRepo = new InMemoryParityDomainRepo();
+        var domainId = Guid.Parse("99999999-1111-2222-3333-444444444444");
+        var now = DateTimeOffset.UtcNow;
+        domainRepo.Seed(new GovernanceDomain(
+            domainId, tenant, "ParitySecret", null, null, null,
+            setup.TableClass, CatalogVisibilityMode.OnRequest, false, 1, now, now));
+        foreach (var table in tables)
+        {
+            domainRepo.Assign(tenant, domainId, table.Table.Id);
+            if (!string.IsNullOrWhiteSpace(setup.SsnMaskCategory))
+            {
+                domainRepo.SetColumnProtection(tenant, table.Table.Id, "ssn", new ObjectProtection(setup.TableClass, setup.SsnMaskCategory));
+            }
+        }
+
+        var epoch = new GovernanceEpochProvider(domainRepo);
+        var provider = new ProtectionSnapshotProvider(metaRepo, domainRepo, epoch, new Autheris.Tests.Common.Fakes.StaticCatalogVersionProvider());
+        return new ProtectionScope(provider, epoch);
+    }
+
+    private sealed class ProtectionScope(ProtectionSnapshotProvider provider, GovernanceEpochProvider epoch) : IDisposable
+    {
+        public IProtectionSnapshotProvider Provider => provider;
+        public void Dispose()
+        {
+            provider.Dispose();
+            epoch.Dispose();
+        }
+    }
+
+    private sealed class InMemoryParityDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
+    {
+        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
+        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
+        private readonly Dictionary<(TenantId, Guid), Dictionary<string, ObjectProtection>> _columnProtections = [];
+
+        public void Seed(GovernanceDomain domain) => _domains[(domain.Tenant, domain.Id)] = domain;
+        public void Assign(TenantId tenant, Guid domainId, Guid tableId) => _tableToDomain[(tenant, tableId)] = domainId;
+        public void SetColumnProtection(TenantId tenant, Guid tableId, string col, ObjectProtection prot)
+        {
+            if (!_columnProtections.TryGetValue((tenant, tableId), out var map))
+            {
+                map = new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
+                _columnProtections[(tenant, tableId)] = map;
+            }
+            map[col] = prot;
+        }
+
+        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+        public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
+            TenantId tenant, Guid tableId, CancellationToken ct = default)
+        {
+            IReadOnlyDictionary<string, ObjectProtection> cols = _columnProtections.TryGetValue((tenant, tableId), out var map)
+                ? map
+                : new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
+            return Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, cols));
+        }
+        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
+            Task.CompletedTask;
+        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+            Task.CompletedTask;
+        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        {
+            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
+                _domains.TryGetValue((tenant, domainId), out var dom))
+            {
+                return Task.FromResult(new ContainerDefaults(
+                    new ContainerRef(ContainerKind.Domain, dom.Id),
+                    dom.OwnerGroupSid,
+                    dom.DefaultClass,
+                    dom.Visibility,
+                    IsValid: !dom.IsSystemUnassigned));
+            }
+            return Task.FromResult(ContainerDefaults.Unassigned);
+        }
+    }
 
     private static TableMetadata DefaultOrdersTable() => new()
     { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("ssn"),

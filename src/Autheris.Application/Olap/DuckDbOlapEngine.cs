@@ -334,9 +334,11 @@ public sealed class DuckDbOlapEngine : IDuckDbOlapEngine
         }
 
         var colDefs = new List<string>(columns.Count);
+        var duckTypes = new string[columns.Count];
         var seenCleanColNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var c in columns)
+        for (int cIndex = 0; cIndex < columns.Count; cIndex++)
         {
+            var c = columns[cIndex];
             var cleanColName = SanitizeIdentifier(c.ColumnName);
             if (!seenCleanColNames.Add(cleanColName))
             {
@@ -344,6 +346,7 @@ public sealed class DuckDbOlapEngine : IDuckDbOlapEngine
             }
             bool isMasked = source.MaskedColumns != null && source.MaskedColumns.Contains(c.ColumnName);
             var duckType = isMasked ? "VARCHAR" : MapDuckDbType(c);
+            duckTypes[cIndex] = duckType;
             colDefs.Add($"{DatabaseDialect.PostgreSql.QuoteIdentifier(cleanColName)} {duckType}");
         }
         var createTableSql = $"CREATE TABLE {DatabaseDialect.PostgreSql.QuoteIdentifier(cleanTableName)} ({string.Join(", ", colDefs)});";
@@ -400,7 +403,7 @@ public sealed class DuckDbOlapEngine : IDuckDbOlapEngine
 
                     var p = insertCmd.CreateParameter();
                     p.ParameterName = $"p{paramIndex}";
-                    p.Value = val ?? DBNull.Value;
+                    p.Value = ConvertStagingValue(val, duckTypes[c]);
                     insertCmd.Parameters.Add(p);
 
                     paramIndex++;
@@ -435,16 +438,86 @@ public sealed class DuckDbOlapEngine : IDuckDbOlapEngine
         return match.Success ? match.Value.ToUpperInvariant() : "1GB";
     }
 
-    private static string MapDuckDbType(TableColumn column)
+    internal static string MapDuckDbType(TableColumn column)
     {
-        var type = column.DataType?.ToLowerInvariant() ?? "";
-        if (type.Contains("int", StringComparison.Ordinal) || type.Contains("short", StringComparison.Ordinal) || type.Contains("byte", StringComparison.Ordinal)) return "BIGINT";
-        if (type.Contains("float", StringComparison.Ordinal) || type.Contains("double", StringComparison.Ordinal) || type.Contains("real", StringComparison.Ordinal)) return "DOUBLE";
-        if (type.Contains("decimal", StringComparison.Ordinal) || type.Contains("numeric", StringComparison.Ordinal) || type.Contains("money", StringComparison.Ordinal)) return "DECIMAL(38,18)";
-        if (type.Contains("bool", StringComparison.Ordinal)) return "BOOLEAN";
-        if (type.Contains("date", StringComparison.Ordinal) || type.Contains("time", StringComparison.Ordinal)) return "TIMESTAMP";
-        if (type.Contains("binary", StringComparison.Ordinal) || type.Contains("byte[]", StringComparison.Ordinal)) return "BLOB";
-        return "VARCHAR";
+        var raw = column.DataType?.Trim();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "VARCHAR";
+        }
+
+        var lower = raw.ToLowerInvariant();
+        if (string.Equals(lower, "byte[]", StringComparison.Ordinal))
+        {
+            return "BLOB";
+        }
+
+        if (lower.EndsWith("[]", StringComparison.Ordinal))
+        {
+            return "VARCHAR";
+        }
+
+        if (string.Equals(lower, "double precision", StringComparison.Ordinal))
+        {
+            return "DOUBLE";
+        }
+
+        var baseEnd = lower.IndexOfAny(['(', '[', ' ']);
+        var baseType = baseEnd >= 0 ? lower[..baseEnd] : lower;
+
+        if (lower.Contains("with time zone", StringComparison.Ordinal))
+        {
+            return baseType is "timestamp" ? "TIMESTAMPTZ" : "VARCHAR";
+        }
+
+        return baseType switch
+        {
+            "tinyint" or "smallint" or "mediumint" or "int" or "integer" or "bigint"
+                or "int2" or "int4" or "int8" or "int16" or "int32" or "int64"
+                or "short" or "long" or "byte" or "sbyte"
+                or "serial" or "smallserial" or "bigserial"
+                or "utinyint" or "usmallint" or "uinteger" or "uint" or "uint16" or "uint32" => "BIGINT",
+            "ubigint" or "uint64" => "UBIGINT",
+            "hugeint" => "HUGEINT",
+            "float" or "float4" or "float8" or "double" or "real" or "single"
+                or "binary_float" or "binary_double" => "DOUBLE",
+            "decimal" or "numeric" or "dec" or "money" or "smallmoney" => "DECIMAL(38,18)",
+            "bool" or "boolean" or "bit" => "BOOLEAN",
+            "datetimeoffset" or "timestamptz" => "TIMESTAMPTZ",
+            "date" or "datetime" or "datetime2" or "smalldatetime" or "timestamp" => "TIMESTAMP",
+            "binary" or "varbinary" or "blob" or "bytea" or "image" or "raw" => "BLOB",
+            _ => "VARCHAR"
+        };
+    }
+
+    private static object ConvertStagingValue(object? val, string duckType)
+    {
+        if (val is null || val is DBNull)
+        {
+            return DBNull.Value;
+        }
+
+        return duckType switch
+        {
+            "VARCHAR" => val switch
+            {
+                string s => s,
+                DateTimeOffset dto => dto.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                DateTime dt => dt.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                IFormattable formattable => formattable.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+                byte[] bytes => Convert.ToBase64String(bytes),
+                _ => val.ToString() ?? string.Empty
+            },
+            "BOOLEAN" => val switch
+            {
+                bool b => b,
+                byte or sbyte or short or ushort or int or uint or long or ulong => Convert.ToInt64(val, System.Globalization.CultureInfo.InvariantCulture) != 0,
+                string s when bool.TryParse(s, out bool parsed) => parsed,
+                string s when s is "0" or "1" => s == "1",
+                _ => val
+            },
+            _ => val
+        };
     }
 
     /// <summary>

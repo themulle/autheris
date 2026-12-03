@@ -797,19 +797,25 @@ public static class ODataFilterParser
                     throw new InvalidOperationException("ChainNode requires at least one operand.");
                 }
 
+                if (Operands.Count == 1)
+                {
+                    return Operands[0].ToSql(ctx);
+                }
+
                 var sqlOp = Op.ToUpperInvariant();
                 var sb = new StringBuilder();
-                for (int i = 0; i < Operands.Count - 1; i++)
+                sb.Append('(');
+                for (int i = 0; i < Operands.Count; i++)
                 {
-                    sb.Append('(');
+                    if (i > 0)
+                    {
+                        sb.Append(' ').Append(sqlOp).Append(' ');
+                    }
+
+                    sb.Append(Operands[i].ToSql(ctx));
                 }
 
-                sb.Append(Operands[0].ToSql(ctx));
-                for (int i = 1; i < Operands.Count; i++)
-                {
-                    sb.Append(' ').Append(sqlOp).Append(' ').Append(Operands[i].ToSql(ctx)).Append(')');
-                }
-
+                sb.Append(')');
                 return sb.ToString();
             }
             finally

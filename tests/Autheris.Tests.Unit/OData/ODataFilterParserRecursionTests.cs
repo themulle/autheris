@@ -171,15 +171,46 @@ public sealed class ODataFilterParserRecursionTests
     }
 
     [Fact]
-    public void Or_Chain_Sql_And_Parameters_Match_Left_Associative_Nesting()
+    public void Or_Chain_Sql_And_Parameters_Use_Flat_Associativity()
     {
         var clause = ODataFilterParser.Parse("a eq 1 or b eq 2 or c eq 3 or d eq 4", DatabaseDialect.PostgreSql, "@p");
 
-        clause.SqlPredicate.ShouldBe("((((\"a\" = @p0) OR (\"b\" = @p1)) OR (\"c\" = @p2)) OR (\"d\" = @p3))");
+        clause.SqlPredicate.ShouldBe("((\"a\" = @p0) OR (\"b\" = @p1) OR (\"c\" = @p2) OR (\"d\" = @p3))");
         clause.Parameters.Count.ShouldBe(4);
         clause.Parameters["@p0"].ShouldBe(1m);
         clause.Parameters["@p1"].ShouldBe(2m);
         clause.Parameters["@p2"].ShouldBe(3m);
         clause.Parameters["@p3"].ShouldBe(4m);
+    }
+
+    [Fact]
+    public void Or_Chain_Of_150_Operands_Parses_And_Compiles_Without_NestingDepth_Limit()
+    {
+        var filter = string.Join(" or ", Enumerable.Range(0, 150).Select(i => $"id eq {i}"));
+        filter.Length.ShouldBeLessThanOrEqualTo(ODataFilterParser.MaxFilterLength);
+
+        // Render with SQL identifier placeholders (matching GovernedSqlExecutionService's __param_ rewrite before FastSqlEngine).
+        var clause = ODataFilterParser.Parse(filter, DatabaseDialect.PostgreSql, "__param_p_");
+        var trinoPredicate = clause.GetTrinoPredicate(col => col);
+        var sql = $"SELECT \"id\" FROM \"default\".\"main\".\"orders\" WHERE {trinoPredicate}";
+
+        var (tree, _) = TrinoSqlEngine.FastSqlEngine.Default.Parse(sql.AsMemory());
+        tree.ShouldNotBeNull();
+        clause.Parameters.Count.ShouldBe(150);
+    }
+
+    [Fact]
+    public void And_Chain_Of_150_Operands_Parses_And_Compiles_Without_NestingDepth_Limit()
+    {
+        var filter = string.Join(" and ", Enumerable.Range(0, 150).Select(i => $"id eq {i}"));
+        filter.Length.ShouldBeLessThanOrEqualTo(ODataFilterParser.MaxFilterLength);
+
+        var clause = ODataFilterParser.Parse(filter, DatabaseDialect.PostgreSql, "__param_p_");
+        var trinoPredicate = clause.GetTrinoPredicate(col => col);
+        var sql = $"SELECT \"id\" FROM \"default\".\"main\".\"orders\" WHERE {trinoPredicate}";
+
+        var (tree, _) = TrinoSqlEngine.FastSqlEngine.Default.Parse(sql.AsMemory());
+        tree.ShouldNotBeNull();
+        clause.Parameters.Count.ShouldBe(150);
     }
 }

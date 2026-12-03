@@ -90,21 +90,25 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
         Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
-        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
+        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
+        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null)
     {
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
-        _accessDecisionPoint = accessDecisionPoint ?? new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
-            options,
-            consentResolution,
-            consentRepository,
-            consentCache,
-            clientIpResolver,
-            mandatoryFilters,
-            contractManager,
-            accessProfileRepository,
-            memoryCache,
-            accessProfileCache: null,
-            typedPolicies);
+        _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
+            servicePresence,
+            nameof(FederatedDuckDbExecutionService),
+            () => new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+                options,
+                consentResolution,
+                consentRepository,
+                consentCache,
+                clientIpResolver,
+                mandatoryFilters,
+                contractManager,
+                accessProfileRepository,
+                memoryCache,
+                accessProfileCache: null,
+                typedPolicies));
         _costQuota = costQuota;
         // Issue #447 no gate means deny, never pass-through.
         _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;

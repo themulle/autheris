@@ -130,22 +130,27 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         Autheris.Application.Sql.TimeZones.ITimeZoneConversionState? timeZoneState = null,
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
         IOptions<AnalyticsOptions>? analyticsOptions = null,
-        IProtectionSnapshotProvider? protectionProvider = null)
+        IProtectionSnapshotProvider? protectionProvider = null,
+        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null)
     {
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
         _protectionProvider = protectionProvider;
-        _accessDecisionPoint = accessDecisionPoint ?? new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
-            options,
-            consentResolution,
-            consentRepository,
-            consentCache,
-            clientIpResolver,
-            mandatoryFilters,
-            contractManager,
-            accessProfileRepository,
-            memoryCache,
-            accessProfileCache: null,
-            typedPolicies);
+        _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
+            servicePresence,
+            nameof(GovernedSqlRewriter),
+            () => new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+                options,
+                consentResolution,
+                consentRepository,
+                consentCache,
+                clientIpResolver,
+                mandatoryFilters,
+                contractManager,
+                accessProfileRepository,
+                memoryCache,
+                accessProfileCache: null,
+                typedPolicies,
+                protectionProvider: protectionProvider));
         _timeZoneState = timeZoneState;
         _typedPolicies = typedPolicies;
         _options = options ?? throw new ArgumentNullException(nameof(options));

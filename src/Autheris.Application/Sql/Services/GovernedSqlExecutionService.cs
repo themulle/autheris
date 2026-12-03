@@ -89,7 +89,8 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
             timeZoneState: rewrite.TimeZoneState,
             accessDecisionPoint: rewrite.AccessDecisionPoint,
             analyticsOptions: rewrite.AnalyticsOptions,
-            protectionProvider: rewrite.ProtectionProvider);
+            protectionProvider: rewrite.ProtectionProvider,
+            servicePresence: rewrite.ServicePresence);
 
         _executor = new GovernedSqlExecutor(
             _rewriter,
