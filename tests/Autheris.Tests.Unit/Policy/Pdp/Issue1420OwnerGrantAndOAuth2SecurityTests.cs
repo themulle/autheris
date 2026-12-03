@@ -54,6 +54,7 @@ using Xunit;
 /// bounded backoff tracking (Finding 5), deterministic includeGroups truncation (Finding 7), and SQL Server
 /// upsert/insert concurrency hardening (Finding 8).
 /// </summary>
+[Trait("Category", "Security")]
 public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 {
     private static readonly TenantId TenantA = new("tenant-a");
