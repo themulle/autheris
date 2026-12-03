@@ -10,12 +10,23 @@ on:
         description: 'Release Tag (e.g. v1.0.0)'
         required: true
         default: 'v1.0.0'
+      skip_nightly_gate:
+        description: 'Skip Nightly gate on manual release dispatch (default false)'
+        type: boolean
+        required: false
+        default: false
+      skip_footprint_gate:
+        description: 'Skip Footprint gate on manual release dispatch (default false)'
+        type: boolean
+        required: false
+        default: false
 
 permissions: {}
 
 jobs:
   footprint:
     name: Footprint & CI Duration Budget Gate
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_footprint_gate) }}
     permissions:
       contents: read
       actions: read
@@ -24,6 +35,7 @@ jobs:
   build:
     name: Build, Attest & Sign Release Binaries
     needs: footprint
+    if: ${{ always() && !cancelled() && (needs.footprint.result == 'success' || (needs.footprint.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.skip_footprint_gate)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -59,6 +71,7 @@ jobs:
           ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
 
       - name: Nightly gate
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_nightly_gate) }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
