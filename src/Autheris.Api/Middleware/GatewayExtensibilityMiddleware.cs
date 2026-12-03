@@ -169,19 +169,19 @@ public sealed class GatewayExtensibilityMiddleware
         ReadOnlyMemory<byte> responseMemory = boundedStream.WrittenMemory;
 
         // 3. Egress phase
-        var auditContext = context.Features.Get<AuditContext>();
+        var requestAuditContext = context.Features.Get<AuditContext>();
         var egressContext = new EgressContext
         {
             IngressContext = ingressContext,
             StatusCode = context.Response.StatusCode,
             ResponseBytes = responseMemory,
             Elapsed = sw.Elapsed,
-            GovernanceStatus = ResolveGovernanceStatus(context, auditContext)
+            GovernanceStatus = ResolveGovernanceStatus(context, requestAuditContext)
         };
 
         var egressResult = await _pipeline.ProcessEgressAsync(egressContext, context.RequestAborted);
 
-        if (auditContext is not null)
+        if (requestAuditContext is not null)
         {
             var lineageHash = egressContext.AuditLineageHash;
             if (string.IsNullOrEmpty(lineageHash) &&
@@ -192,7 +192,7 @@ public sealed class GatewayExtensibilityMiddleware
 
             if (!string.IsNullOrEmpty(lineageHash))
             {
-                auditContext.AdditionalDetails["audit_lineage_hash"] = lineageHash;
+                requestAuditContext.AdditionalDetails["audit_lineage_hash"] = lineageHash;
             }
 
             var govStatus = egressContext.GovernanceStatus;
@@ -204,7 +204,7 @@ public sealed class GatewayExtensibilityMiddleware
 
             if (!string.IsNullOrEmpty(govStatus))
             {
-                auditContext.AdditionalDetails["governance_status"] = govStatus;
+                requestAuditContext.AdditionalDetails["governance_status"] = govStatus;
             }
         }
 
