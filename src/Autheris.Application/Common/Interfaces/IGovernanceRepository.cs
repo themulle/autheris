@@ -575,6 +575,16 @@ public interface IConsentApprovalRepository
 {
     Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default);
     Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Tenant-bound request lookup (<c>WHERE r.id = @id AND r.tenant_id = @tenant</c>).
+    /// Default implementation delegates to <see cref="GetConsentRequestAsync(Guid, CancellationToken)"/> and filters by <paramref name="tenantId"/>.
+    /// </summary>
+    async Task<ConsentRequest?> GetConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default)
+    {
+        var req = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false);
+        return req is not null && req.TenantId == tenantId ? req : null;
+    }
     Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<ConsentRequest>>(Array.Empty<ConsentRequest>());
 
@@ -596,6 +606,12 @@ public interface IConsentApprovalRepository
 
     Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default);
     Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes a consent request and its approval steps within <paramref name="tenantId"/>.
+    /// </summary>
+    Task DeleteConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default)
+        => DeleteConsentRequestAsync(requestId, ct);
 
     /// <summary>
     /// Tenant-bound external reference lookup (<c>WHERE external_system_id = @sysId AND external_reference = @ref AND tenant_id = @tenant</c>).
@@ -651,6 +667,22 @@ public interface IConsentApprovalRepository
     /// </summary>
     Task<bool> WithdrawConsentRequestAsync(Guid requestId, Sid requesterSid, CancellationToken ct = default)
         => Task.FromResult(false);
+
+    /// <summary>
+    /// Atomically withdraws a pending consent request within <paramref name="tenantId"/> owned by <paramref name="requesterSid"/>.
+    /// Default implementation verifies <paramref name="tenantId"/> via <see cref="GetConsentRequestAsync(TenantId, Guid, CancellationToken)"/>
+    /// before delegating to <see cref="WithdrawConsentRequestAsync(Guid, Sid, CancellationToken)"/>.
+    /// </summary>
+    async Task<bool> WithdrawConsentRequestAsync(TenantId tenantId, Guid requestId, Sid requesterSid, CancellationToken ct = default)
+    {
+        var existing = await GetConsentRequestAsync(tenantId, requestId, ct).ConfigureAwait(false);
+        if (existing is null)
+        {
+            return false;
+        }
+
+        return await WithdrawConsentRequestAsync(requestId, requesterSid, ct).ConfigureAwait(false);
+    }
 
     Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(
         ConsentRequestPageQuery query,

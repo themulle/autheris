@@ -47,7 +47,7 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, ct).ConfigureAwait(false);
+            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, req.TenantId, ct).ConfigureAwait(false);
             if (!ConsentApprovalPolicy.IsRejectableStatus(currentStatus))
             {
                 throw new Autheris.Application.Governance.ConsentRequests.ConsentRequestStatusConflictException(requestId);
@@ -93,7 +93,7 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         var id = await ConsentSqlCore.FindRequestIdByExternalReferenceAsync(conn, externalSystemId, externalReference, tenantId, ct).ConfigureAwait(false);
         if (id == null) return null;
-        var request = await GetConsentRequestAsync(id.Value, ct).ConfigureAwait(false);
+        var request = await GetConsentRequestAsync(tenantId, id.Value, ct).ConfigureAwait(false);
         return request != null && request.TenantId == tenantId ? request : null;
     }
 

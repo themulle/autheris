@@ -70,7 +70,7 @@ public sealed class ProfileAssignmentMaintenanceService(
         }
 
         // The assignment id is the id of the original profile assignment request; the request carries the real profile id.
-        var assignment = await _approvalRepository.GetConsentRequestAsync(assignmentId, ct).ConfigureAwait(false);
+        var assignment = await _approvalRepository.GetConsentRequestAsync(patternConsent.TenantId, assignmentId, ct).ConfigureAwait(false);
         if (assignment is null ||
             assignment.TenantId != patternConsent.TenantId ||
             assignment.RequestKind != ConsentRequestKind.ProfileAssignment ||

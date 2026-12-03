@@ -24,7 +24,7 @@ public partial class GovernanceRepository : ICallerAttributeRepository
 
     public Task<CallerAttributeChangeResult> SaveDefinitionAsync(
         CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default) =>
-        WriteWithAuditAsync((c, tx) => CallerAttributeStore.SaveDefinitionAsync(c, tx, definition, actor, at, ct), r => r == CallerAttributeChangeResult.Applied, audit is null ? [] : [audit], ct);
+        WriteWithAuditAsync((c, tx) => CallerAttributeStore.SaveDefinitionAsync(c, tx, Dialect, definition, actor, at, ct), r => r == CallerAttributeChangeResult.Applied, audit is null ? [] : [audit], ct);
 
     public Task<CallerAttributeChangeResult> DeleteDefinitionAsync(TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default) =>
         WriteWithAuditAsync((c, tx) => CallerAttributeStore.DeleteDefinitionAsync(c, tx, tenant, name, ct), r => r == CallerAttributeChangeResult.Applied, audit is null ? [] : [audit], ct);
@@ -32,5 +32,5 @@ public partial class GovernanceRepository : ICallerAttributeRepository
     public Task<CallerAttributeChangeResult> SaveServiceSetAsync(
         TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at,
         AuditLogEntry? audit = null, CancellationToken ct = default) =>
-        WriteWithAuditAsync((c, tx) => CallerAttributeStore.SaveServiceSetAsync(c, tx, tenant, applicationId, attributeName, values, actor, at, ct), r => r == CallerAttributeChangeResult.Applied, audit is null ? [] : [audit], ct);
+        WriteWithAuditAsync((c, tx) => CallerAttributeStore.SaveServiceSetAsync(c, tx, Dialect, tenant, applicationId, attributeName, values, actor, at, ct), r => r == CallerAttributeChangeResult.Applied, audit is null ? [] : [audit], ct);
 }

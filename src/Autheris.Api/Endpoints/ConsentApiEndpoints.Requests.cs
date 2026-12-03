@@ -152,7 +152,9 @@ public static partial class ConsentApiEndpoints
         }
 
         var (tenantId, userSid, clientId, isServicePrincipal, isClusterAdmin, isPrivReader) = ResolveCaller(context);
-        var req = await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false);
+        var req = isClusterAdmin
+            ? await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false)
+            : await approvalRepo.GetConsentRequestAsync(tenantId, id, ct).ConfigureAwait(false);
         if (req is null)
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.RequestNotFound, $"Consent request '{id}' was not found.", context);
@@ -367,7 +369,7 @@ public static partial class ConsentApiEndpoints
             return replayResult!;
         }
 
-        var existing = await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false);
+        var existing = await approvalRepo.GetConsentRequestAsync(tenantId, id, ct).ConfigureAwait(false);
         if (isServicePrincipal && (existing is null || existing.TenantId != tenantId || existing.ExternalSystemId != callerSystem!.Id))
         {
             if (denialRecorder is not null)
@@ -486,7 +488,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var (tenantId, userSid, _, _, _, _) = ResolveCaller(context);
-        var existing = await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false);
+        var existing = await approvalRepo.GetConsentRequestAsync(tenantId, id, ct).ConfigureAwait(false);
         if (existing is null || existing.TenantId != tenantId || !userSid.HasValue || existing.RequesterSid != userSid.Value)
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.RequestNotFound, $"Consent request '{id}' was not found.", context);

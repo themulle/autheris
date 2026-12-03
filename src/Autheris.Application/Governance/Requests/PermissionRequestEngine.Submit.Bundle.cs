@@ -141,7 +141,7 @@ public sealed partial class PermissionRequestEngine
         {
             try
             {
-                await _approvalRepository.DeleteConsentRequestAsync(created[i].Id, CancellationToken.None).ConfigureAwait(false);
+                await _approvalRepository.DeleteConsentRequestAsync(created[i].TenantId, created[i].Id, CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {

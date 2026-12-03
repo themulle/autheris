@@ -134,7 +134,7 @@ internal sealed class SelfGrantHarness
                     Created.Add((ConsentRequest)args![0]!);
                     return Task.FromResult((ConsentRequest)args[0]!);
                 case nameof(IConsentApprovalRepository.DeleteConsentRequestAsync):
-                    Deleted.Add((Guid)args![0]!);
+                    Deleted.Add(args![0] is Guid g ? g : (Guid)args[1]!);
                     return Task.CompletedTask;
                 case nameof(IConsentApprovalRepository.TryDecideAsync):
                     var id = (Guid)args![0]!;

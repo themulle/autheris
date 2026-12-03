@@ -105,7 +105,7 @@ public sealed partial class PermissionRequestEngine
 
         var requestKind = consent.GrantKind == PermissionGrantKind.Unmask ? ConsentRequestKind.Unmask : ConsentRequestKind.Data;
         ConsentRequest? original = consent.ConsentRequestId is { } rid
-            ? await _approvalRepository.GetConsentRequestAsync(rid, ct).ConfigureAwait(false)
+            ? await _approvalRepository.GetConsentRequestAsync(tenant, rid, ct).ConfigureAwait(false)
             : null;
 
         var probe = new ConsentRequest
