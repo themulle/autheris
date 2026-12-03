@@ -179,6 +179,7 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     [InlineData("/api/webhooks/dbt-cloud", 2 * Mb)]
     [InlineData("/modules/events/v1/cdc/events", 10 * Mb)]
     [InlineData("/api/governance/catalog/ingest-openapi", 20 * Mb)]
+    [InlineData("/api/v1/docs/apps/{appId}/bundle", 50 * Mb)]
     public void GAP02_LargeBodyRoutes_DeclareRequestSizeLimitAboveGlobalKestrelLimit(string rawPattern, long expectedBytes)
     {
         var endpoint = FindEndpoint(GetRouteEndpoints(), "POST", rawPattern);

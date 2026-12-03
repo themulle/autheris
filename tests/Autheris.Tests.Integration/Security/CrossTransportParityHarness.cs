@@ -106,6 +106,8 @@ public enum ParityScenarioId
     S20_InvalidTenantClaimDenied,
     S21_MissingUserSidDenied,
     S22_ForeignTenantObject,
+    S23_SecretTablePiiSnapshotMasked,
+    S24_SecretTableUngrantedDenied,
     S30_FilteredAndUnfilteredGrantUnion,
     S31_OverlappingGrantsPerCellMasking,
     S32_HardPolicyWithUnfilteredGrant,
@@ -167,6 +169,8 @@ public sealed record ParityOutcome(
     public static ParityOutcome DeniedBy(Exception ex) => new(false, Diagnostic: $"{ex.GetType().Name}: {ex.Message}");
 }
 
+public sealed record ParityProtectionSetup(ProtectionClass TableClass, string? SsnMaskCategory);
+
 public sealed record ParityScenario(
     ParityScenarioId Id,
     ClaimsPrincipal Principal,
@@ -179,7 +183,8 @@ public sealed record ParityScenario(
     bool SimulateIpMismatch,
     ParityExpectation Expected,
     // Set for the grant-model rows (S30..S37): they are evaluated against the decision point and explain, not against every surface.
-    ParityGrantModelSetup? GrantModel = null);
+    ParityGrantModelSetup? GrantModel = null,
+    ParityProtectionSetup? Protection = null);
 
 internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
 {
@@ -315,6 +320,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(options)),
             callerAttributes);
         var ipResolver = scenario.SimulateIpMismatch ? new FixedIpResolver(IPAddress.Parse("198.51.100.77")) : null;
+        using var protectionSetup = CreateProtectionScope(scenario.Protection, metadataRepo, scenario.EffectiveTenant, scenario.Table);
 
         var pdp = new AccessDecisionPoint(
             options,
@@ -324,7 +330,8 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             ipResolver,
             mandatoryResolver,
             accessProfileRepository: profileRepo,
-            typedPolicies: typedPolicies);
+            typedPolicies: typedPolicies,
+            protectionProvider: protectionSetup?.Provider);
 
         return surface switch
         {
@@ -337,7 +344,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             ParitySurface.Mcp => await EvaluateMcpAsync(pdp, metadataRepo, auditRepo, options, scenario, ct),
             ParitySurface.Procedure => await EvaluateProcedureAsync(pdp, metadataRepo, consentRepo, auditRepo, resolution, options, mandatoryResolver, profileRepo, typedPolicies, ipResolver, scenario, ct),
             ParitySurface.Analytics => await EvaluateAnalyticsAsync(pdp, metadataRepo, consentRepo, auditRepo, resolution, options, mandatoryResolver, profileRepo, typedPolicies, ipResolver, scenario, ct),
-            ParitySurface.Olap => Normalize(await EvaluateOlapAsync(consentRepo, resolution, options, mandatoryResolver, profileRepo, typedPolicies, ipResolver, scenario), scenario.Table),
+            ParitySurface.Olap => Normalize(await EvaluateOlapAsync(pdp, options, scenario), scenario.Table),
             ParitySurface.Federation => await EvaluateFederationAsync(pdp, metadataRepo, consentRepo, auditRepo, resolution, options, mandatoryResolver, profileRepo, typedPolicies, ipResolver, scenario, ct),
             ParitySurface.ArrowExport => await EvaluateArrowExportAsync(pdp, metadataRepo, scenario, ct),
             ParitySurface.Streaming => await EvaluateStreamingAsync(pdp, metadataRepo, consentRepo, resolution, options, mandatoryResolver, ipResolver, scenario, ct),
@@ -491,11 +498,9 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
     }
 
     private static ValueTask<TableAccessDecision> EvaluateOlapAsync(
-        IConsentRepository consentRepo, IConsentResolutionService resolution, IOptions<GatewayOptions> options,
-        IMandatoryRowFilterResolver mandatory, IAccessProfileRepository profiles, TypedPolicySources typed, IClientIpResolver? ipResolver, ParityScenario s)
+        IAccessDecisionPoint pdp, IOptions<GatewayOptions> options, ParityScenario s)
     {
-        var olap = new DefaultCrossDomainAccessResolver(consentRepo, resolution, ipResolver, options,
-            NullConsentCacheService.Instance, mandatory, typed, accessProfileRepository: profiles);
+        var olap = new DefaultCrossDomainAccessResolver(pdp, options);
         return SafeDecisionAsync(s.Table.Identifier, () => olap.ResolveAccessAsync(s.Principal, s.Table.Identifier, s.Table, s.Principal.GetTenantId()));
     }
 
@@ -519,9 +524,10 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
                 CrossSource = new CrossSourceOptions { Enabled = true }
             }
         });
+        using var fedProtectionScope = CreateProtectionScope(s.Protection, federatedMeta, s.EffectiveTenant, s.Table, secondTable);
         var federatedPdp = new AccessDecisionPoint(
             federatedOptions, resolution, federatedConsents, NullConsentCacheService.Instance, ipResolver, mandatory,
-            accessProfileRepository: profiles, typedPolicies: typed);
+            accessProfileRepository: profiles, typedPolicies: typed, protectionProvider: fedProtectionScope?.Provider);
         var router = new CrossSourceQueryRouter(federatedMeta, federatedOptions);
         var planner = new CrossSourcePlanner(FastSqlEngine.Default);
         var fed = new FederatedDuckDbExecutionService(federatedOptions, auditRepo, router, planner,

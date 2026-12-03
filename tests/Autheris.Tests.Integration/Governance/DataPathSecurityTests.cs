@@ -50,6 +50,11 @@ public class DataPathSecurityTests : IDisposable
         _maskingProvider = new ColumnMaskingProvider(gatewayOptions);
         Microsoft.Extensions.Hosting.IHostEnvironment devEnv = new TestHostEnvironment("Development");
         var sqlExecutor = new Autheris.Tests.Unit.TestDoubles.SyntheticSqlDataSourceExecutor();
+        var pdp = new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+            gatewayOptions,
+            _resolutionService,
+            _repository,
+            _cacheService);
         _executionService = new GatewayExecutionService(
             _repository,
             _repository,
@@ -59,7 +64,8 @@ public class DataPathSecurityTests : IDisposable
             _maskingProvider,
             gatewayOptions,
             dataSourceExecutors: [sqlExecutor],
-            transportGate: AllowTransportGate.Instance);
+            transportGate: AllowTransportGate.Instance,
+            accessDecisionPoint: pdp);
         _query = new Query();
         _visibility = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(
             _repository, _repository,

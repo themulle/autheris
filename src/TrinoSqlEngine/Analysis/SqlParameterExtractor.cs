@@ -55,7 +55,9 @@ public sealed class SqlParameterExtractor : SqlBaseBaseListener
                 if (tok.Type == Antlr4.Runtime.TokenConstants.EOF) break;
                 if (tok.Type == SqlBaseLexer.STRING ||
                     tok.Type == SqlBaseLexer.UNICODE_STRING ||
-                    tok.Type == SqlBaseLexer.DOLLAR_STRING)
+                    tok.Type == SqlBaseLexer.DOLLAR_STRING ||
+                    tok.Type == SqlBaseLexer.QUOTED_IDENTIFIER ||
+                    tok.Type == SqlBaseLexer.BACKQUOTED_IDENTIFIER)
                 {
                     ranges.Add((tok.StartIndex, tok.StopIndex, false));
                 }
@@ -128,7 +130,7 @@ public sealed class SqlParameterExtractor : SqlBaseBaseListener
     }
 
     /// <summary>
-    /// Fast extraction of parameter tokens (@param and {{param}}) from raw SQL text, ignoring comments and string literals (SQ-16).
+    /// Fast extraction of parameter tokens (@param and {{param}}) from raw SQL text, ignoring comments, string literals, and quoted identifiers (SQ-16).
     /// </summary>
     public static IReadOnlyList<ExtractedParameter> ExtractTokens(string rawSql)
     {
@@ -168,7 +170,7 @@ public sealed class SqlParameterExtractor : SqlBaseBaseListener
 
     /// <summary>
     /// Normalizes raw SQL containing @param or {{param}} into AST-compliant identifiers __param_{name},
-    /// preserving string literals and stripping comments (SQ-16).
+    /// preserving string literals and quoted identifiers and stripping comments (SQ-16).
     /// </summary>
     public static string NormalizeForAst(string rawSql)
     {

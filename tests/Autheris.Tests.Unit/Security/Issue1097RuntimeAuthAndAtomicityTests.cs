@@ -446,7 +446,8 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
                 new ColumnClassificationProposal("email", "varchar", "Confidential", 1, "PII_EMAIL", "MaskEmail", 0.99, false, ProposedProtectionClass: ProtectionClass.Confidential, ProposedMaskCategory: "PII_EMAIL"),
                 new ColumnClassificationProposal("ssn", "varchar", "Secret", 1, "PII_SSN", "MaskHash", 0.99, false, ProposedProtectionClass: ProtectionClass.Secret, ProposedMaskCategory: "PII_SSN")
             ],
-            CreatedAtUtc: T0);
+            CreatedAtUtc: T0,
+            TenantId: TenantA);
         var proposalStore = new InMemoryClassificationProposalStore();
         await proposalStore.SaveProposalAsync(proposal);
 

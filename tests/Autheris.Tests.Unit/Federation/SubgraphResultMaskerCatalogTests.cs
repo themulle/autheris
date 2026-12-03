@@ -131,7 +131,13 @@ public sealed class SubgraphResultMaskerCatalogTests
         var catalog = Substitute.For<IFederatedMaskingCatalog>();
         catalog.GetClassificationsAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<IReadOnlyDictionary<string, MaskingRule>>>(_ => throw new InvalidOperationException("catalog down"));
-        var masker = CreateMasker(catalog);
+        var federation = new FederationOptions
+        {
+            Enabled = true,
+            EnableResultMasking = true,
+            DefaultMaskUnknownSensitiveScalars = false
+        };
+        var masker = CreateMasker(catalog, federation);
 
         var result = await masker.MaskResultDataAsync(Row(("userEmail", "a@b.c"), ("name", "Acme")), Reader, null) as IReadOnlyDictionary<string, object?>;
 

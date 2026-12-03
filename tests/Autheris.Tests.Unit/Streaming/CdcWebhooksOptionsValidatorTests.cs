@@ -2,6 +2,8 @@ namespace Autheris.Tests.Unit.Streaming;
 
 using Autheris.Application.Events.Services;
 using Autheris.Domain.Options;
+using Autheris.Tests.Common;
+using Microsoft.Extensions.Hosting;
 using Shouldly;
 using Xunit;
 
@@ -17,6 +19,7 @@ public sealed class CdcWebhooksOptionsValidatorTests
         o.Enabled.ShouldBeTrue(); // G-2: enabled by default
         o.MaxSubscriptionsPerTenant.ShouldBe(100);
         o.CreatorSnapshotMaxAgeDays.ShouldBe(90);
+        o.CreatorGroupCacheSeconds.ShouldBe(60);
         o.MaxSnapshotGroups.ShouldBe(256);
     }
 
@@ -30,4 +33,23 @@ public sealed class CdcWebhooksOptionsValidatorTests
         {
             MaxSubscriptionsPerTenant = max, CreatorSnapshotMaxAgeDays = age, MaxSnapshotGroups = groups, AuditBatchSeconds = audit
         }).Failed.ShouldBeTrue();
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void CreatorSnapshotMaxAgeDays_Zero_IsRejectedOutsideDevelopment()
+    {
+        var options = new CdcWebhooksOptions { CreatorSnapshotMaxAgeDays = 0 };
+
+        new CdcWebhooksOptionsValidator(environment: null).Validate(null, options).Failed.ShouldBeTrue();
+        new CdcWebhooksOptionsValidator(new TestHostEnvironment(Environments.Production)).Validate(null, options).Failed.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void CreatorSnapshotMaxAgeDays_Zero_IsAllowedInDevelopment()
+    {
+        var options = new CdcWebhooksOptions { CreatorSnapshotMaxAgeDays = 0 };
+
+        new CdcWebhooksOptionsValidator(new TestHostEnvironment(Environments.Development)).Validate(null, options).Succeeded.ShouldBeTrue();
+    }
 }

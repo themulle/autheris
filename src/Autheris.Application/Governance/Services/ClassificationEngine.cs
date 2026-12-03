@@ -125,7 +125,8 @@ public sealed class ClassificationEngine : IClassificationEngine
             initialStatus,
             finalProposals,
             DateTimeOffset.UtcNow,
-            IsAiAssisted: isAiAssisted);
+            IsAiAssisted: isAiAssisted,
+            TenantId: context.TenantId);
 
         if (_proposalStore != null)
         {

@@ -18,6 +18,8 @@ using Xunit;
 
 public sealed class ClassificationWorkflowTests
 {
+    private static readonly TenantId TenantA = new("tenant-a");
+
     [Fact]
     public async Task ProposalStore_SavesAndFiltersPendingProposalsCorrectly()
     {
@@ -36,7 +38,8 @@ public sealed class ClassificationWorkflowTests
             {
                 new("amount", "decimal", "L2_INTERNAL", 2, null, "NONE", 1.0, false)
             },
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            TenantId: TenantA);
 
         var p2 = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -47,7 +50,8 @@ public sealed class ClassificationWorkflowTests
             {
                 new("iban", "varchar", "L3_CONFIDENTIAL", 3, "IBAN", "MASK_IBAN", 0.95, false)
             },
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            TenantId: TenantA);
 
         var p3 = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -58,7 +62,8 @@ public sealed class ClassificationWorkflowTests
             {
                 new("rate", "decimal", "L1_PUBLIC", 1, null, "NONE", 1.0, false)
             },
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            TenantId: TenantA);
 
         await store.SaveProposalAsync(p1);
         await store.SaveProposalAsync(p2);
@@ -66,24 +71,24 @@ public sealed class ClassificationWorkflowTests
 
         // 1. Query pending for DATA_OWNER
         // Single approval: every open proposal (a legacy one waiting for the retired second stage included) is pending for either decider.
-        var ownerPending = await store.GetPendingProposalsAsync(reviewerRole: "DATA_OWNER");
+        var ownerPending = await store.GetPendingProposalsAsync(TenantA, reviewerRole: "DATA_OWNER");
         ownerPending.Select(p => p.ProposalId).ShouldBe([p1.ProposalId, p2.ProposalId], ignoreOrder: true);
 
         // 2. Query pending for DATA_GOVERNANCE_REVIEWER
-        var govPending = await store.GetPendingProposalsAsync(reviewerRole: "DATA_GOVERNANCE_REVIEWER");
+        var govPending = await store.GetPendingProposalsAsync(TenantA, reviewerRole: "DATA_GOVERNANCE_REVIEWER");
         govPending.Select(p => p.ProposalId).ShouldBe([p1.ProposalId, p2.ProposalId], ignoreOrder: true);
 
         // 3. Query pending filtered by OwnerSid
-        var financeOnly = await store.GetPendingProposalsAsync(ownerSid: new Sid("finance_lead"));
+        var financeOnly = await store.GetPendingProposalsAsync(TenantA, ownerSid: new Sid("finance_lead"));
         financeOnly.Count.ShouldBe(1);
         financeOnly[0].TableIdentifier.ShouldBe(table1);
 
         // 4. Query all pending (excluding CLASSIFIED)
-        var allPending = await store.GetPendingProposalsAsync();
+        var allPending = await store.GetPendingProposalsAsync(TenantA);
         allPending.Count.ShouldBe(2);
 
         // 5. Query by TableIdentifier
-        var byTable = await store.GetProposalByTableAsync(table2);
+        var byTable = await store.GetProposalByTableAsync(table2, TenantA);
         byTable.ShouldNotBeNull();
         byTable.ProposalId.ShouldBe(p2.ProposalId);
     }
@@ -108,7 +113,8 @@ public sealed class ClassificationWorkflowTests
             {
                 new("email", "varchar", "L3_CONFIDENTIAL", 3, "EMAIL", "MASK_EMAIL", 0.95, false)
             },
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            TenantId: TenantA);
 
         await store.SaveProposalAsync(proposal);
 
@@ -123,14 +129,15 @@ public sealed class ClassificationWorkflowTests
             {
                 new("email", "ACCEPT_PROPOSAL", "L3_CONFIDENTIAL", 3, "MASK_EMAIL")
             },
-            OverallComment: "Confirmed customer email column.");
+            OverallComment: "Confirmed customer email column.",
+            TenantId: TenantA);
 
         var result = await stateMachine.TransitionAsync(proposal, ownerRequest);
 
         result.Success.ShouldBeTrue();
         result.NewStatus.ShouldBe("CLASSIFIED");
 
-        var finalizedProposal = await store.GetProposalByIdAsync(proposal.ProposalId);
+        var finalizedProposal = await store.GetProposalByIdAsync(proposal.ProposalId, TenantA);
         finalizedProposal.ShouldNotBeNull();
         finalizedProposal.Status.ShouldBe("CLASSIFIED");
         finalizedProposal.ApprovedBySid.ShouldBe("crm_owner_sid");
@@ -156,7 +163,8 @@ public sealed class ClassificationWorkflowTests
             {
                 new("col1", "varchar", "L2_INTERNAL", 2, null, "NONE", 0.5, false)
             },
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            TenantId: TenantA);
 
         await store.SaveProposalAsync(proposal);
 
@@ -167,14 +175,15 @@ public sealed class ClassificationWorkflowTests
             ReviewerRole: "DATA_OWNER",
             Action: "REJECT",
             ColumnDecisions: new List<ColumnClassificationDecision>(),
-            OverallComment: "Schema is obsolete, dropping table.");
+            OverallComment: "Schema is obsolete, dropping table.",
+            TenantId: TenantA);
 
         var result = await stateMachine.TransitionAsync(proposal, rejectRequest);
 
         result.Success.ShouldBeTrue();
         result.NewStatus.ShouldBe("REJECTED");
 
-        var updated = await store.GetProposalByIdAsync(proposal.ProposalId);
+        var updated = await store.GetProposalByIdAsync(proposal.ProposalId, TenantA);
         updated.ShouldNotBeNull();
         updated.Status.ShouldBe("REJECTED");
     }

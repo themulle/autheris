@@ -64,6 +64,12 @@ public sealed class ProductLoadService(
     /// <summary>The global caps of a load: fixed limits of the gateway, not configuration (tests set them per instance).</summary>
     internal ProductLoadCaps Caps { get; init; } = ProductLoadCaps.Default;
 
+    /// <summary>Maximum time a read flight waits when another cluster node holds the load lease.</summary>
+    internal TimeSpan LeaseWaitTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Delay between lease/catalog checks while waiting on another node's load.</summary>
+    internal TimeSpan LeasePollInterval { get; init; } = TimeSpan.FromMilliseconds(25);
+
     private static long Cap(long requested, long cap) => cap <= 0 ? requested : requested <= 0 ? cap : Math.Min(requested, cap);
 
     /// <summary>
@@ -148,7 +154,7 @@ public sealed class ProductLoadService(
         var expires = product.Load.Mode switch
         {
             LoadMode.OnDemand => started.AddMinutes(product.Load.TtlMinutes),
-            LoadMode.Live => started,
+            LoadMode.Live => started.Add(ProductFreshness.LiveMinFreshnessWindow),
             _ => (DateTimeOffset?)null
         };
         var meta = await store.SwapActiveGenerationAsync(key, epoch, shadow, counter.Rows, counter.Bytes, expires, ct).ConfigureAwait(false);
@@ -179,9 +185,9 @@ public sealed class ProductLoadService(
     }
 
     /// <summary>
-    /// The result a read of <paramref name="product"/> is served from. <c>live</c> loads per query; <c>onDemand</c> loads on the first
-    /// access and after ttl expiry, one load at a time (concurrent callers share it); <c>schedule</c> serves the last scheduled load.
-    /// A result older than <c>MaxStaleness</c> is never served (<c>PRODUCT_STALE</c>).
+    /// The result a read of <paramref name="product"/> is served from. <c>live</c> refreshes after <see cref="ProductFreshness.LiveMinFreshnessWindow"/>,
+    /// one load at a time (concurrent callers share it); <c>onDemand</c> loads on the first access and after ttl expiry, one load at a time
+    /// (concurrent callers share it); <c>schedule</c> serves the last scheduled load. A result older than <c>MaxStaleness</c> is never served (<c>PRODUCT_STALE</c>).
     /// </summary>
     public async Task<ProductResult> GetResultAsync(DataProduct product, CancellationToken ct = default)
     {
@@ -191,11 +197,6 @@ public sealed class ProductLoadService(
         if (product.Load.Mode == LoadMode.OnDemand)
         {
             _tracked[key] = (product.Tenant, product.Schema, product.Name);
-        }
-
-        if (product.Load.Mode == LoadMode.Live)
-        {
-            return await LoadAsync(product, ct).ConfigureAwait(false);
         }
 
         var state = StateOf(product, key, out var loadedAt);
@@ -245,8 +246,10 @@ public sealed class ProductLoadService(
         {
             return await flight.Value.WaitAsync(ct).ConfigureAwait(false);
         }
-        catch (ProductLoadException) when (before == ProductFreshnessState.Stale && loadedAt is { } at &&
-                                           ProductFreshness.Evaluate(product, at, _time.GetUtcNow()) != ProductFreshnessState.TooStale)
+        catch (ProductLoadException ex) when (before == ProductFreshnessState.Stale &&
+                                              ex.Code is not (ProductErrorCodes.Unavailable or ProductErrorCodes.DefinitionChanged or ProductErrorCodes.BaseObjectInactive) &&
+                                              loadedAt is { } at &&
+                                              ProductFreshness.Evaluate(product, at, _time.GetUtcNow()) != ProductFreshnessState.TooStale)
         {
             // a failed reload serves the last result, marked stale, while MaxStaleness allows it
             return new ProductResult(key, at, true);
@@ -257,12 +260,73 @@ public sealed class ProductLoadService(
     {
         try
         {
-            return await LoadAsync(product, CancellationToken.None).ConfigureAwait(false);
+            var clockStart = _time.GetUtcNow();
+            var wallStart = Environment.TickCount64;
+            var retrying = false;
+            while (true)
+            {
+                if (retrying && await TryReadFreshResultAsync(product, key).ConfigureAwait(false) is { } alreadyShared)
+                {
+                    return alreadyShared;
+                }
+
+                try
+                {
+                    return await LoadAsync(product, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (ProductLoadException ex) when (ex.Code == ProductErrorCodes.LoadInProgress)
+                {
+                    if (await TryReadFreshResultAsync(product, key).ConfigureAwait(false) is { } shared)
+                    {
+                        return shared;
+                    }
+
+                    var clockElapsed = _time.GetUtcNow() - clockStart;
+                    var wallElapsed = TimeSpan.FromMilliseconds(Environment.TickCount64 - wallStart);
+                    if (clockElapsed >= LeaseWaitTimeout || wallElapsed >= LeaseWaitTimeout)
+                    {
+                        throw;
+                    }
+
+                    retrying = true;
+                    await Task.Delay(LeasePollInterval).ConfigureAwait(false);
+                }
+            }
         }
         finally
         {
             _inFlight.TryRemove(key, out Lazy<Task<ProductResult>>? _);
         }
+    }
+
+    private async Task<ProductResult?> TryReadFreshResultAsync(DataProduct product, TableIdentifier key)
+    {
+        if (!catalog.TryGet(key, out var meta) || meta is null)
+        {
+            return null;
+        }
+
+        var at = meta.LastRefreshedAt;
+
+        var current = await products.GetProductAsync(product.Tenant, product.Schema, product.Name, CancellationToken.None).ConfigureAwait(false);
+        if (current is null || current.Status == DataProductStatus.Retired || current.Kind != DataProductKind.View)
+        {
+            throw new ProductLoadException(ProductErrorCodes.Unavailable);
+        }
+
+        if (!string.Equals(current.DefinitionHash, product.DefinitionHash, StringComparison.Ordinal) ||
+            !string.Equals(ProductDefinitions.Hash(current.Definition), current.DefinitionHash, StringComparison.Ordinal))
+        {
+            throw new ProductLoadException(ProductErrorCodes.DefinitionChanged);
+        }
+
+        if (ProductFreshness.Evaluate(current, at, _time.GetUtcNow()) != ProductFreshnessState.Fresh)
+        {
+            return null;
+        }
+
+        await EnsureBaseObjectsActiveAsync(current, CancellationToken.None).ConfigureAwait(false);
+        return new ProductResult(key, at, false);
     }
 
     private ProductFreshnessState StateOf(DataProduct product, TableIdentifier key, out DateTimeOffset? loadedAt)

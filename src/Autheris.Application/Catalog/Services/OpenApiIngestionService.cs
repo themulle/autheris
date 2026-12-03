@@ -369,8 +369,6 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                         {
                             flaggedColumns.Add(column);
                         }
-
-                        totalColumns++;
                     }
                 }
 
@@ -455,6 +453,13 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                 // (DataSourceType / HttpEndpoint of existing tables are preserved).
                 if (existing != null)
                 {
+                    if (existing.Table.DataSourceType != tableMetadata.Table.DataSourceType)
+                    {
+                        warnings.Add($"Schema '{schemaName}': skipped due to data source drift; existing table '{tableId}' has data source type '{existing.Table.DataSourceType}' and cannot be overwritten by OpenAPI ingestion.");
+                        skippedTableNames.Add(tableName);
+                        continue;
+                    }
+
                     tableMetadata = CatalogGovernanceRatchet.Merge(tableMetadata, existing);
                     if (existing.Table.HttpEndpoint != null &&
                         !string.Equals(existing.Table.HttpEndpoint.BaseUrl, serverUrl, StringComparison.OrdinalIgnoreCase))
@@ -469,6 +474,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                 }
 
                 ingestedTableNames.Add(tableName);
+                totalColumns += effectiveColumns.Count;
             }
 
             if (!dryRun && pendingUpserts.Count > 0)

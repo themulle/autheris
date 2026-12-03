@@ -21,9 +21,13 @@ public sealed class CdcWebhooksOptions
 
     /// <summary>
     /// Maximum age of the creator principal snapshot in days; an older snapshot denies delivery (the snapshot freezes
-    /// roles and groups, so this bounds the effect of a creator losing a group). <c>0</c> disables the expiry.
+    /// roles and groups, so this bounds the effect of a creator losing a group). <c>0</c> disables the expiry in Development only
+    /// and is rejected outside Development.
     /// </summary>
     public int CreatorSnapshotMaxAgeDays { get; init; } = 90;
+
+    /// <summary>How long the delivery service caches re-resolved creator group memberships when an identity store is configured.</summary>
+    public int CreatorGroupCacheSeconds { get; init; } = 60;
 
     /// <summary>Maximum number of group SIDs captured in a creator snapshot; more is rejected, never truncated.</summary>
     public int MaxSnapshotGroups { get; init; } = 256;

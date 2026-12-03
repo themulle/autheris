@@ -286,4 +286,18 @@ public interface IGovernedSqlExecutionService
         await ValidateAsync(rawSql, user, tenantId, dataSourceName, ct).ConfigureAwait(false);
         return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
     }
+
+    /// <summary>
+    /// Dry run of the governed SQL pipeline with optional data source, client parameters, and transport parity.
+    /// </summary>
+    Task ValidateAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        string? dataSourceName,
+        IReadOnlyDictionary<string, object?>? parameters,
+        string? transport = SqlTransports.WebSql,
+        bool readOnlyRequired = false,
+        CancellationToken ct = default) =>
+        ValidateAsync(rawSql, user, tenantId, dataSourceName, ct);
 }

@@ -28,7 +28,7 @@ ON CONFLICT (tenant_id, realm_id, user_key) DO UPDATE SET
         }
         else
         {
-            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_LOCKS AS target
+            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_LOCKS WITH (HOLDLOCK) AS target
 USING (VALUES (@tenantId, @realmId, @userKey, @reason, @source, @lockedAt))
   AS source (tenant_id, realm_id, user_key, reason, source, locked_at)
 ON target.tenant_id = source.tenant_id AND target.realm_id = source.realm_id AND target.user_key = source.user_key

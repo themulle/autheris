@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Security;
@@ -37,12 +38,15 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     /// </summary>
     private void EnsureNoMaskedColumnsInAggregatesAndGrouping(QuerySpecification node)
     {
-        if (!_options.RejectMaskedColumnsInAggregates || node.From == null)
+        if (!_options.RejectMaskedColumnsInAggregates ||
+            (node.From == null && _enclosingScopes.Count == 0 && !HasSubqueryInProjectionsOrGroupBy(node)))
+        {
             return;
+        }
 
         var tables = _specTables;
         var derived = _specDerived;
-        if (tables.Count == 0 && derived.Count == 0)
+        if (tables.Count == 0 && derived.Count == 0 && _enclosingScopes.Count == 0 && !HasSubqueryInProjectionsOrGroupBy(node))
             return;
 
         if (node.GroupBy != null)
@@ -80,7 +84,9 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 CheckNoMaskedColumnReferences(tbl, alias, scope, "an aggregate or GROUP BY");
             }
 
-            CheckNoDerivedMaskedColumnReferences(derived, scope, "an aggregate or GROUP BY");
+            CheckNoDerivedMaskedColumnReferencesCore(derived, scope, "an aggregate or GROUP BY", tables);
+            CheckNoEnclosingMaskedColumnReferences(tables, derived, scope, "an aggregate or GROUP BY");
+            CheckNoMaskedSubqueryOutputReferences(scope, tables, derived, "an aggregate or GROUP BY");
         }
         catch (SecurityException ex) when (ex is not MaskedAggregationException)
         {
@@ -199,6 +205,29 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     private void CollectDerivedMaskedSources(TableSource? from, List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived)
     {
         if (from == null) return;
+        List<(string TableName, string? Alias)>? tables = null;
+        if (ContainsLateral(from))
+        {
+            tables = new List<(string TableName, string? Alias)>();
+            CollectTableSources(from, tables);
+        }
+
+        CollectDerivedMaskedSourcesWithTables(from, derived, tables);
+    }
+
+    private static bool ContainsLateral(TableSource? from) => from switch
+    {
+        LateralTableSource => true,
+        JoinedTableSource j => ContainsLateral(j.Left) || ContainsLateral(j.Right),
+        _ => false
+    };
+
+    private void CollectDerivedMaskedSourcesWithTables(
+        TableSource? from,
+        List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived,
+        IReadOnlyList<(string TableName, string? Alias)>? tables)
+    {
+        if (from == null) return;
         switch (from)
         {
             case NamedTableSource named when IsCte(named.Name):
@@ -211,12 +240,12 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 break;
             }
             case JoinedTableSource joined:
-                CollectDerivedMaskedSources(joined.Left, derived);
-                CollectDerivedMaskedSources(joined.Right, derived);
+                CollectDerivedMaskedSourcesWithTables(joined.Left, derived, tables);
+                CollectDerivedMaskedSourcesWithTables(joined.Right, derived, tables);
                 break;
             case SubqueryTableSource subquery:
             {
-                var cols = CollectMaskedOutputColumns(subquery.Subquery, subquery.ColumnAliases);
+                var cols = ToMaskedColumnSet(ComputeOutputMaskShape(subquery.Subquery, subquery.ColumnAliases, isCte: false));
                 if (cols.Count > 0)
                 {
                     string alias = subquery.Alias?.Value ?? "<subquery>";
@@ -226,7 +255,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             }
             case LateralTableSource lateral:
             {
-                var cols = CollectMaskedOutputColumns(lateral.Subquery, lateral.ColumnAliases);
+                var cols = ToMaskedColumnSet(ComputeLateralOutputMaskShape(lateral, tables, derived));
                 if (cols.Count > 0)
                 {
                     string alias = lateral.Alias?.Value ?? "<lateral>";
@@ -237,219 +266,16 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
     }
 
-    private HashSet<string> CollectMaskedOutputColumns(SelectStatement query, IReadOnlyList<SqlIdentifier>? columnAliases = null)
-    {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool pushedWith = false;
-        if (query.With != null)
-        {
-            _cteMaskedColumns.Push(new Dictionary<string, HashSet<string>>(_cteMaskedColumns.Peek(), CteScopeComparer));
-            _cteScopeStack.Push(new HashSet<string>(_cteScopeStack.Peek(), CteScopeComparer));
-            pushedWith = true;
-            foreach (var cte in query.With.Ctes)
-            {
-                string cteKey = SqlIdentifierHelper.FoldIdentifierForScope(cte.Name);
-                HashSet<string> cteMasked;
-                if (query.With.IsRecursive)
-                {
-                    _cteScopeStack.Peek().Add(cteKey);
-                    cteMasked = CollectRecursiveCteMaskedColumns(cte, cteKey);
-                }
-                else
-                {
-                    cteMasked = CollectMaskedOutputColumns(cte.Query, cte.ColumnAliases);
-                    _cteScopeStack.Peek().Add(cteKey);
-                }
-
-                if (cteMasked.Count > 0)
-                {
-                    _cteMaskedColumns.Peek()[cteKey] = cteMasked;
-                }
-            }
-        }
-
-        try
-        {
-            CollectMaskedOutputColumnsFromBody(query.Body, columnAliases, result);
-        }
-        finally
-        {
-            if (pushedWith)
-            {
-                _cteScopeStack.Pop();
-                _cteMaskedColumns.Pop();
-            }
-        }
-
-        return result;
-    }
-
-    private void CollectMaskedOutputColumnsFromBody(
-        QueryBody? body,
-        IReadOnlyList<SqlIdentifier>? columnAliases,
-        HashSet<string> result)
-    {
-        if (body == null) return;
-        switch (body)
-        {
-            case TableQueryBody tq:
-            {
-                if (IsCte(tq.TableName))
-                {
-                    string cteKey = SqlIdentifierHelper.FoldIdentifierForScope(tq.TableName.Parts[0]);
-                    if (_cteMaskedColumns.Peek().TryGetValue(cteKey, out var cols))
-                    {
-                        foreach (var c in cols) result.Add(c);
-                    }
-                }
-                else
-                {
-                    AddTableMaskedColumns(tq.TableName.NormalizedName, columnAliases, result);
-                }
-                break;
-            }
-            case SetOperationQuery so:
-            {
-                CollectMaskedOutputColumnsFromBody(so.Left, columnAliases, result);
-                CollectMaskedOutputColumnsFromBody(so.Right, columnAliases, result);
-                break;
-            }
-            case QuerySpecification qs:
-            {
-                if (qs.From == null) break;
-                var tables = new List<(string TableName, string? Alias)>();
-                CollectTableSources(qs.From, tables);
-                var derived = new List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)>();
-                CollectDerivedMaskedSources(qs.From, derived);
-                if (tables.Count == 0 && derived.Count == 0) break;
-
-                for (int i = 0; i < qs.Projections.Count; i++)
-                {
-                    var proj = qs.Projections[i];
-                    if (proj is WildcardSelectItem wc)
-                    {
-                        foreach (var (tbl, alias) in tables)
-                        {
-                            if (MatchesWildcardQualifier(wc.Qualifier, tbl, alias))
-                            {
-                                AddTableMaskedColumns(tbl, null, result);
-                            }
-                        }
-                        foreach (var (src, alias, maskedCols) in derived)
-                        {
-                            if (MatchesWildcardQualifier(wc.Qualifier, src, alias))
-                            {
-                                foreach (var c in maskedCols) result.Add(c);
-                            }
-                        }
-                    }
-                    else if (proj is ColumnSelectItem csi && ExpressionReferencesMaskedColumn(csi.Expression, tables, derived))
-                    {
-                        string? outName = csi.Alias?.Value ?? (csi.Expression is ColumnReference cr ? cr.Name.SimpleName : null);
-                        if (!string.IsNullOrEmpty(outName))
-                        {
-                            result.Add(outName);
-                        }
-                        if (columnAliases != null && i < columnAliases.Count)
-                        {
-                            result.Add(columnAliases[i].Value);
-                        }
-                    }
-                }
-                break;
-            }
-        }
-    }
-
-    private void AddTableMaskedColumns(string normalizedTableName, IReadOnlyList<SqlIdentifier>? columnAliases, HashSet<string> result)
-    {
-        var cols = CachedColumns(normalizedTableName);
-        if (cols == null) return;
-        for (int i = 0; i < cols.Count; i++)
-        {
-            if (_options.MaskedColumns.HasMask(normalizedTableName, cols[i]))
-            {
-                result.Add(cols[i]);
-                if (columnAliases != null && i < columnAliases.Count)
-                {
-                    result.Add(columnAliases[i].Value);
-                }
-            }
-        }
-    }
-
-    private static bool MatchesWildcardQualifier(SqlQualifiedName? qualifier, string sourceName, string? alias)
-    {
-        if (qualifier == null) return true;
-        string qualSimple = qualifier.SimpleName;
-        string qualNorm = qualifier.NormalizedName;
-        string simpleSource = SqlIdentifierHelper.GetSimpleName(sourceName);
-        return qualSimple.Equals(simpleSource, StringComparison.OrdinalIgnoreCase) ||
-               qualNorm.Equals(sourceName, StringComparison.OrdinalIgnoreCase) ||
-               (!string.IsNullOrEmpty(alias) &&
-                (qualSimple.Equals(alias, StringComparison.OrdinalIgnoreCase) ||
-                 qualNorm.Equals(alias, StringComparison.OrdinalIgnoreCase)));
-    }
-
-    private bool ExpressionReferencesMaskedColumn(
-        SqlNode expr,
-        List<(string TableName, string? Alias)> tables,
-        List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived)
-    {
-        var stack = new Stack<SqlNode>(16);
-        stack.Push(expr);
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            if (current is MaskExpression)
-                return true;
-
-            if (current is ColumnReference colRef)
-            {
-                string colName = colRef.Name.SimpleName;
-                foreach (var (tbl, alias) in tables)
-                {
-                    if (_options.MaskedColumns.HasMask(tbl, colName))
-                        return true;
-                    if (colRef.Name.Parts.Count > 1 && _options.MaskedColumns.HasMask(colRef.Name.Parts[^2].Value, colName))
-                        return true;
-                    if (_options.TablesWithMaskedColumns != null && !IsKnownUnmaskedColumnOfTarget(tbl, alias, colRef))
-                    {
-                        foreach (var maskedTbl in _options.TablesWithMaskedColumns)
-                        {
-                            if (_options.MaskedColumns.HasMask(maskedTbl, colName))
-                                return true;
-                        }
-                    }
-                }
-
-                foreach (var (src, alias, maskedCols) in derived)
-                {
-                    if (!maskedCols.Contains(colName))
-                        continue;
-                    if (colRef.Name.Parts.Count > 1)
-                    {
-                        string qualifier = colRef.Name.Parts[^2].Value;
-                        if (!qualifier.Equals(src, StringComparison.OrdinalIgnoreCase) &&
-                            (string.IsNullOrEmpty(alias) || !qualifier.Equals(alias, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            continue;
-                        }
-                    }
-                    return true;
-                }
-            }
-
-            PushChildren(current, stack);
-        }
-
-        return false;
-    }
-
     private void CheckJoinConditions(TableSource? from, List<(string TableName, string? Alias)> tables)
     {
         if (from is JoinedTableSource j)
         {
+            if (j.Type == JoinType.Natural &&
+                (SourceExposesMaskedOrUnknownColumns(j.Left, tables) || SourceExposesMaskedOrUnknownColumns(j.Right, tables)))
+            {
+                throw new MaskedColumnPredicateException("NATURAL JOIN is not permitted when a joined source exposes masked or unresolved columns.");
+            }
+
             if (j.Condition is OnJoinCondition on)
             {
                 foreach (var (tbl, alias) in tables)
@@ -469,23 +295,86 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
     }
 
+    private bool SourceExposesMaskedOrUnknownColumns(TableSource? source, IReadOnlyList<(string TableName, string? Alias)> tables)
+    {
+        if (source == null) return true;
+        switch (source)
+        {
+            case NamedTableSource named:
+                if (IsCte(named.Name))
+                {
+                    string cteKey = SqlIdentifierHelper.FoldIdentifierForScope(named.Name.Parts[0]);
+                    if (_cteOutputShapes.Peek().TryGetValue(cteKey, out var cteShape))
+                        return cteShape.HasUnknownWidth || cteShape.AnyMasked;
+                    return true;
+                }
+
+                string normalized = named.Name.NormalizedName;
+                if (HasMaskingForTable(normalized)) return true;
+                var cols = ColumnsOf(normalized);
+                if (cols == null || cols.Count == 0) return true;
+                for (int i = 0; i < cols.Count; i++)
+                {
+                    if (_options.MaskedColumns.HasMask(normalized, cols[i])) return true;
+                }
+                return false;
+
+            case SubqueryTableSource subquery:
+            {
+                var shape = ComputeOutputMaskShape(subquery.Subquery, subquery.ColumnAliases, isCte: false);
+                return shape.HasUnknownWidth || shape.AnyMasked;
+            }
+
+            case LateralTableSource lateral:
+            {
+                var shape = ComputeLateralOutputMaskShape(lateral, tables, _specDerived);
+                return shape.HasUnknownWidth || shape.AnyMasked;
+            }
+
+            case JoinedTableSource joined:
+                return SourceExposesMaskedOrUnknownColumns(joined.Left, tables) ||
+                       SourceExposesMaskedOrUnknownColumns(joined.Right, tables);
+
+            default:
+                return true;
+        }
+    }
+
     private void CheckDerivedJoinConditions(
         TableSource? from,
-        List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived)
+        List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived,
+        IReadOnlyList<(string TableName, string? Alias)>? localTables = null)
     {
         if (derived.Count == 0) return;
         if (from is JoinedTableSource j)
         {
             if (j.Condition is OnJoinCondition on)
             {
-                EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, on.Predicate, "JOIN condition");
+                EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, on.Predicate, "JOIN condition", localTables);
             }
             else if (j.Condition is UsingJoinCondition usingCond)
             {
-                EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, usingCond, "JOIN condition");
+                EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, usingCond, "JOIN condition", localTables);
             }
-            CheckDerivedJoinConditions(j.Left, derived);
-            CheckDerivedJoinConditions(j.Right, derived);
+            CheckDerivedJoinConditions(j.Left, derived, localTables);
+            CheckDerivedJoinConditions(j.Right, derived, localTables);
+        }
+    }
+
+    private void CheckEnclosingAndSubqueryJoinConditions(
+        TableSource? from,
+        IReadOnlyList<(string TableName, string? Alias)> localTables,
+        IReadOnlyList<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> localDerived)
+    {
+        if (from is JoinedTableSource j)
+        {
+            if (j.Condition is OnJoinCondition on)
+            {
+                CheckNoEnclosingMaskedColumnReferences(localTables, localDerived, on.Predicate, "JOIN condition");
+                CheckNoMaskedSubqueryOutputReferences(on.Predicate, localTables, localDerived, "JOIN condition");
+            }
+            CheckEnclosingAndSubqueryJoinConditions(j.Left, localTables, localDerived);
+            CheckEnclosingAndSubqueryJoinConditions(j.Right, localTables, localDerived);
         }
     }
 }

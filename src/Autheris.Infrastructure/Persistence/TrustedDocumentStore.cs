@@ -3,6 +3,7 @@ namespace Autheris.Infrastructure.Persistence;
 using System.Data.Common;
 using System.Globalization;
 using Autheris.Domain.Model;
+using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
 /// Runtime-managed, app-scoped trusted GraphQL documents (Issue #281): portable SQL (named parameters) shared by the three governance
@@ -89,9 +90,11 @@ internal static class TrustedDocumentStore
     }
 
     public static async Task<TrustedDocumentSetDelta> ReplaceVersionAsync(
-        DbConnection connection, string appId, string version, IReadOnlyList<string> origins, IReadOnlyList<string> hashes,
+        DbConnection connection, IGovernanceSqlDialect dialect, string appId, string version, IReadOnlyList<string> origins, IReadOnlyList<string> hashes,
         int maxActiveVersions, DateTimeOffset at, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(dialect);
         var stamp = Time(at);
         await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
@@ -103,7 +106,7 @@ internal static class TrustedDocumentStore
             {
                 await ExecuteAsync(connection, tx, "INSERT INTO TRUSTED_DOCUMENT_APPS (app_id, created_at, updated_at) VALUES (@app, @at, @at);", [("@app", appId), ("@at", stamp)], ct).ConfigureAwait(false);
             }
-            catch (DbException)
+            catch (DbException ex) when (dialect.IsUniqueViolation(ex))
             {
                 throw new TrustedDocumentConcurrentChangeException();
             }
@@ -153,7 +156,7 @@ internal static class TrustedDocumentStore
                     "INSERT INTO TRUSTED_DOCUMENT_APP_VERSIONS (app_id, version, status, created_at, updated_at) VALUES (@app, @ver, @status, @at, @at);",
                     [("@app", appId), ("@ver", version), ("@status", TrustedDocumentVersionStatus.Active), ("@at", stamp)], ct).ConfigureAwait(false);
             }
-            catch (DbException)
+            catch (DbException ex) when (dialect.IsUniqueViolation(ex))
             {
                 throw new TrustedDocumentConcurrentChangeException();
             }

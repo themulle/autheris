@@ -112,23 +112,38 @@ public static class CdcSubscriptionPrincipal
             return CdcSnapshotDenial.Expired;
         }
 
+        principal = BuildPrincipal(subscription, subscription.CreatedByGroupSids, time, options);
+        return CdcSnapshotDenial.None;
+    }
+
+    /// <summary>Builds the delivery-time <see cref="ClaimsPrincipal"/> using the supplied (live or snapshot) group SIDs.</summary>
+    public static ClaimsPrincipal BuildPrincipal(
+        CloudEventWebhookSubscription subscription,
+        IReadOnlyCollection<string> groupSids,
+        TimeProvider time,
+        CdcWebhooksOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        ArgumentNullException.ThrowIfNull(groupSids);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(options);
+
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, subscription.CreatedBySid),
+            new(ClaimTypes.PrimarySid, subscription.CreatedBySid!),
             new(TenantClaimType, subscription.TenantId)
         };
-        claims.AddRange(subscription.CreatedByGroupSids.Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(g)));
-        claims.AddRange(subscription.CreatedByRoles.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => new Claim(ClaimTypes.Role, r)));
+        claims.AddRange(groupSids.Where(g => !string.IsNullOrWhiteSpace(g)).Select(Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim));
+        claims.AddRange((subscription.CreatedByRoles ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => new Claim(ClaimTypes.Role, r)));
 
         // The snapshot is a stored pipeline result: marked as such, valid until the snapshot age limit.
         claims.Add(Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker());
         claims.Add(Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete));
         // Without an age limit the principal is still rebuilt per delivery, so its groups are valid for that delivery window only.
-        claims.Add(Autheris.Domain.Identity.GroupResolutionClaims.CreateExpiresAt(options.CreatorSnapshotMaxAgeDays > 0
+        claims.Add(Autheris.Domain.Identity.GroupResolutionClaims.CreateExpiresAt(options.CreatorSnapshotMaxAgeDays > 0 && subscription.CreatedAt.HasValue
             ? subscription.CreatedAt.Value.AddDays(options.CreatorSnapshotMaxAgeDays)
             : time.GetUtcNow().AddMinutes(5)));
 
-        principal = new ClaimsPrincipal(new ClaimsIdentity(claims, AuthenticationType));
-        return CdcSnapshotDenial.None;
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, AuthenticationType));
     }
 }

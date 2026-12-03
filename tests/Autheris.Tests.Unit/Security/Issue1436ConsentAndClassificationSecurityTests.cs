@@ -346,7 +346,8 @@ public sealed class Issue1436ConsentAndClassificationSecurityTests
                 new ColumnClassificationProposal("ssn", "varchar", "L2_INTERNAL", 2, null, "NONE", 0.9, false, ProposedProtectionClass: ProtectionClass.Internal)
             ],
             Now,
-            ProposedBySid: "user:requester");
+            ProposedBySid: "user:requester",
+            TenantId: TenantA);
         await proposalStore.SaveProposalAsync(proposal);
 
         var gov1Principal = AdminPrincipal("user:gov1", TenantA, "GovernanceAdmin");
@@ -374,7 +375,7 @@ public sealed class Issue1436ConsentAndClassificationSecurityTests
         protAfterStep1!.Class.ShouldBe(ProtectionClass.Secret);
 
         // 3. Same approver cannot give second approval (fresh TOTP passes Step-Up and hits four-eyes check).
-        var savedStep1 = (await proposalStore.GetProposalByIdAsync(proposal.ProposalId))!;
+        var savedStep1 = (await proposalStore.GetProposalByIdAsync(proposal.ProposalId, TenantA))!;
         var sameApprover = await sm.TransitionAsync(savedStep1, new TableClassificationApprovalRequest(
             proposal.ProposalId, OrdersId, new Sid("user:gov1"), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
             [],
@@ -447,7 +448,8 @@ public sealed class Issue1436ConsentAndClassificationSecurityTests
                 new ColumnClassificationProposal("ssn", "varchar", "L1_PUBLIC", 1, null, "NONE", 1.0, false, ProposedProtectionClass: ProtectionClass.Internal)
             ],
             Now,
-            ProposedBySid: "user:requester");
+            ProposedBySid: "user:requester",
+            TenantId: TenantA);
         await proposalStore.SaveProposalAsync(proposal);
 
         // Even when ExistingTableClass is omitted by caller, server-side SoD blocks requester from deciding own downgrade.

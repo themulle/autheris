@@ -138,13 +138,23 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 return Fail(proposal, request, "PROPOSAL_ID_MISMATCH", "Request proposal ID does not match the proposal.");
             }
 
-            var stored = await _proposalStore.GetProposalByIdAsync(proposal.ProposalId, ct).ConfigureAwait(false);
+            if (request.TenantId is not { } requestTenant || string.IsNullOrWhiteSpace(requestTenant.Value))
+            {
+                return Fail(proposal, request, "PROPOSAL_TENANT_MISMATCH", "Classification proposal does not belong to the request tenant.");
+            }
+
+            var stored = await _proposalStore.GetProposalByIdAsync(proposal.ProposalId, requestTenant, ct).ConfigureAwait(false);
             if (stored == null)
             {
                 return Fail(proposal, request, "PROPOSAL_NOT_FOUND", "Classification proposal was not found.");
             }
 
             proposal = stored;
+        }
+
+        if (!AreTenantsCompatible(proposal.TenantId, request.TenantId))
+        {
+            return Fail(proposal, request, "PROPOSAL_TENANT_MISMATCH", "Classification proposal does not belong to the request tenant.");
         }
 
         TableClassificationApprovalResult result;
@@ -398,6 +408,23 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
 
     private static bool IsStatus(TableClassificationProposal proposal, string status) =>
         string.Equals(proposal.Status, status, StringComparison.OrdinalIgnoreCase);
+
+    private static bool AreTenantsCompatible(TenantId? proposalTenant, TenantId? requestTenant)
+    {
+        if (proposalTenant is null && requestTenant is null)
+        {
+            return true;
+        }
+
+        if (proposalTenant is not { } pt || requestTenant is not { } rt)
+        {
+            return false;
+        }
+
+        return !string.IsNullOrWhiteSpace(pt.Value) &&
+               !string.IsNullOrWhiteSpace(rt.Value) &&
+               string.Equals(pt.Value, rt.Value, StringComparison.OrdinalIgnoreCase);
+    }
 
     private TableClassificationApprovalResult Fail(
         TableClassificationProposal proposal,

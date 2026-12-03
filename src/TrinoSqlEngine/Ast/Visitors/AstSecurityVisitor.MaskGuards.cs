@@ -176,10 +176,29 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         CheckNoDerivedMaskedColumnReferences(derived, scope, clause);
     }
 
+    private void EnsureNoDerivedMaskedColumnReferencesInPredicate(
+        List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived,
+        SqlNode scope,
+        string clause,
+        IReadOnlyList<(string TableName, string? Alias)>? localTables)
+    {
+        if (!_options.RejectMaskedColumnsInPredicates || derived.Count == 0)
+            return;
+
+        CheckNoDerivedMaskedColumnReferencesCore(derived, scope, clause, localTables);
+    }
+
     private void CheckNoDerivedMaskedColumnReferences(
         List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived,
         SqlNode scope,
-        string clause)
+        string clause) =>
+        CheckNoDerivedMaskedColumnReferencesCore(derived, scope, clause, localTables: null);
+
+    private void CheckNoDerivedMaskedColumnReferencesCore(
+        List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived,
+        SqlNode scope,
+        string clause,
+        IReadOnlyList<(string TableName, string? Alias)>? localTables)
     {
         if (derived.Count == 0)
             return;
@@ -196,17 +215,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 string colName = colRef.Name.SimpleName;
                 foreach (var (sourceName, alias, maskedCols) in derived)
                 {
-                    if (!maskedCols.Contains(colName))
+                    if (!IsDerivedColumnMatch(colRef, sourceName, alias, maskedCols, localTables, derived))
                         continue;
-
-                    if (colRef.Name.Parts.Count > 1)
-                    {
-                        string qualifier = colRef.Name.Parts[^2].Value;
-                        bool matchesQualifier = qualifier.Equals(sourceName, StringComparison.OrdinalIgnoreCase) ||
-                                                (!string.IsNullOrEmpty(alias) && qualifier.Equals(alias, StringComparison.OrdinalIgnoreCase));
-                        if (!matchesQualifier)
-                            continue;
-                    }
 
                     throw new MaskedColumnPredicateException($"Masked column '{colName}' of '{sourceName}' must not be referenced in {clause}.");
                 }
@@ -217,13 +227,295 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 {
                     foreach (var (sourceName, _, maskedCols) in derived)
                     {
-                        if (maskedCols.Contains(col.Value))
+                        if (maskedCols.Contains(col.Value) ||
+                            maskedCols.Contains(AllMaskedSentinel) ||
+                            maskedCols.Contains(UnnamedMaskedSentinel))
                         {
                             throw new MaskedColumnPredicateException($"Masked column '{col.Value}' of '{sourceName}' must not be referenced in {clause}.");
                         }
                     }
                 }
             }
+
+            PushChildren(node, stack);
+        }
+    }
+
+    private bool IsDerivedColumnMatch(
+        ColumnReference colRef,
+        string sourceName,
+        string? alias,
+        HashSet<string> maskedCols,
+        IReadOnlyList<(string TableName, string? Alias)>? localTables,
+        IReadOnlyList<(string SourceName, string? Alias, HashSet<string> MaskedColumns)>? localDerived)
+    {
+        bool qualified = colRef.Name.Parts.Count > 1;
+        if (qualified)
+        {
+            string qualifier = colRef.Name.Parts[^2].Value;
+            bool matchesQualifier = qualifier.Equals(sourceName, StringComparison.OrdinalIgnoreCase) ||
+                                    (!string.IsNullOrEmpty(alias) && qualifier.Equals(alias, StringComparison.OrdinalIgnoreCase));
+            if (!matchesQualifier)
+                return false;
+        }
+
+        string colName = colRef.Name.SimpleName;
+        if (maskedCols.Contains(colName) || maskedCols.Contains(AllMaskedSentinel))
+            return true;
+
+        if (!maskedCols.Contains(UnnamedMaskedSentinel))
+            return false;
+
+        if (qualified)
+        {
+            return !_derivedKnownUnmasked.TryGetValue(maskedCols, out var unmasked) || !unmasked.Contains(colName);
+        }
+
+        return !IsKnownUnmaskedColumnInScope(colName, localTables, localDerived);
+    }
+
+    private bool IsKnownUnmaskedColumnInScope(
+        string colName,
+        IReadOnlyList<(string TableName, string? Alias)>? tables,
+        IReadOnlyList<(string SourceName, string? Alias, HashSet<string> MaskedColumns)>? derived)
+    {
+        if (tables != null)
+        {
+            for (int i = 0; i < tables.Count; i++)
+            {
+                if (IsKnownUnmaskedColumnOfTarget(tables[i].TableName, colName))
+                    return true;
+            }
+        }
+
+        if (derived != null)
+        {
+            for (int i = 0; i < derived.Count; i++)
+            {
+                if (_derivedKnownUnmasked.TryGetValue(derived[i].MaskedColumns, out var unmasked) && unmasked.Contains(colName))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CheckNoEnclosingMaskedColumnReferences(
+        IReadOnlyList<(string TableName, string? Alias)> localTables,
+        IReadOnlyList<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> localDerived,
+        SqlNode scope,
+        string clause)
+    {
+        if (_enclosingScopes.Count == 0)
+            return;
+
+        var stack = _maskGuardStack ??= new Stack<SqlNode>(64);
+        stack.Clear();
+        stack.Push(scope);
+
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            if (node is ColumnReference colRef)
+            {
+                CheckColumnReferenceAgainstEnclosing(colRef, localTables, localDerived, clause);
+            }
+            else if (node is WildcardSelectItem { Qualifier: not null } wildcard)
+            {
+                CheckWildcardAgainstEnclosing(wildcard, localTables, clause);
+            }
+
+            PushChildren(node, stack);
+        }
+    }
+
+    private void CheckColumnReferenceAgainstEnclosing(
+        ColumnReference colRef,
+        IReadOnlyList<(string TableName, string? Alias)> localTables,
+        IReadOnlyList<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> localDerived,
+        string clause)
+    {
+        string colName = colRef.Name.SimpleName;
+        if (colRef.Name.Parts.Count > 1)
+        {
+            string qualifier = colRef.Name.Parts[^2].Value;
+            if (MatchesAnyLocalSource(qualifier, localTables, localDerived))
+                return;
+
+            foreach (var (tables, derived) in _enclosingScopes)
+            {
+                bool matchedFrame = false;
+                for (int i = 0; i < tables.Count; i++)
+                {
+                    var (tbl, alias) = tables[i];
+                    if (!MatchesEnclosingTableQualifier(colRef, tbl, alias))
+                        continue;
+
+                    matchedFrame = true;
+                    if (_options.MaskedColumns.HasMask(tbl, colName))
+                        throw new MaskedColumnPredicateException($"Masked column '{colName}' of table '{tbl}' must not be referenced in {clause}.");
+                }
+
+                for (int i = 0; i < derived.Count; i++)
+                {
+                    var (src, alias, maskedCols) = derived[i];
+                    if (!qualifier.Equals(src, StringComparison.OrdinalIgnoreCase) &&
+                        (string.IsNullOrEmpty(alias) || !qualifier.Equals(alias, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
+                    matchedFrame = true;
+                    if (IsDerivedColumnMatch(colRef, src, alias, maskedCols, tables, derived))
+                        throw new MaskedColumnPredicateException($"Masked column '{colName}' of '{src}' must not be referenced in {clause}.");
+                }
+
+                if (matchedFrame)
+                    return;
+            }
+
+            return;
+        }
+
+        if (IsKnownUnmaskedColumnInScope(colName, localTables, localDerived))
+            return;
+
+        foreach (var (tables, derived) in _enclosingScopes)
+        {
+            for (int i = 0; i < tables.Count; i++)
+            {
+                var (tbl, alias) = tables[i];
+                if (_options.MaskedColumns.HasMask(tbl, colName))
+                    throw new MaskedColumnPredicateException($"Masked column '{colName}' of table '{tbl}' must not be referenced in {clause}.");
+
+                if (_options.RejectWholeRowReferencesInDml &&
+                    IsWholeRowName(colName, tbl, alias) &&
+                    HasMaskingForTable(tbl))
+                {
+                    var cols = CachedColumns(tbl);
+                    if (cols == null || !cols.Any(c => c.Equals(colName, StringComparison.OrdinalIgnoreCase)))
+                        throw new WholeRowReferenceException($"Whole-row reference to '{colName}' in {clause} is forbidden because table '{tbl}' contains masked columns.");
+                }
+            }
+
+            for (int i = 0; i < derived.Count; i++)
+            {
+                var (src, alias, maskedCols) = derived[i];
+                if (IsDerivedColumnMatch(colRef, src, alias, maskedCols, tables, derived))
+                    throw new MaskedColumnPredicateException($"Masked column '{colName}' of '{src}' must not be referenced in {clause}.");
+            }
+
+            if (IsKnownUnmaskedColumnInScope(colName, tables, derived))
+                return;
+        }
+    }
+
+    private void CheckWildcardAgainstEnclosing(
+        WildcardSelectItem wildcard,
+        IReadOnlyList<(string TableName, string? Alias)> localTables,
+        string clause)
+    {
+        if (wildcard.Qualifier == null) return;
+        string qualSimple = wildcard.Qualifier.SimpleName;
+        string qualNorm = wildcard.Qualifier.NormalizedName;
+        for (int i = 0; i < localTables.Count; i++)
+        {
+            if (MatchesWildcardQualifier(wildcard.Qualifier, localTables[i].TableName, localTables[i].Alias))
+                return;
+        }
+
+        foreach (var (tables, _) in _enclosingScopes)
+        {
+            for (int i = 0; i < tables.Count; i++)
+            {
+                var (tbl, alias) = tables[i];
+                if (MatchesWildcardQualifier(wildcard.Qualifier, tbl, alias) && HasMaskingForTable(tbl))
+                {
+                    throw new WholeRowReferenceException($"Whole-row reference to '{wildcard.Qualifier}.*' in {clause} is forbidden because table '{tbl}' contains masked columns.");
+                }
+            }
+        }
+    }
+
+    private static bool MatchesEnclosingTableQualifier(ColumnReference colRef, string normalizedTableName, string? alias)
+    {
+        string qualifier = colRef.Name.Parts[^2].Value;
+        string simpleTable = SqlIdentifierHelper.GetSimpleName(normalizedTableName);
+        if (colRef.Name.Parts.Count >= 3)
+        {
+            string twoPart = $"{colRef.Name.Parts[^3].Value}.{qualifier}";
+            if (twoPart.Equals(normalizedTableName, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return qualifier.Equals(normalizedTableName, StringComparison.OrdinalIgnoreCase) ||
+               qualifier.Equals(simpleTable, StringComparison.OrdinalIgnoreCase) ||
+               (!string.IsNullOrEmpty(alias) && qualifier.Equals(alias, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool MatchesAnyLocalSource(
+        string qualifier,
+        IReadOnlyList<(string TableName, string? Alias)> localTables,
+        IReadOnlyList<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> localDerived)
+    {
+        for (int i = 0; i < localTables.Count; i++)
+        {
+            var (tbl, alias) = localTables[i];
+            if (IsWholeRowName(qualifier, tbl, alias)) return true;
+        }
+
+        for (int i = 0; i < localDerived.Count; i++)
+        {
+            var (src, alias, _) = localDerived[i];
+            if (qualifier.Equals(src, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(alias) && qualifier.Equals(alias, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CheckNoMaskedSubqueryOutputReferences(
+        SqlNode scope,
+        IReadOnlyList<(string TableName, string? Alias)> localTables,
+        IReadOnlyList<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> localDerived,
+        string clause)
+    {
+        var stack = _maskGuardStack ??= new Stack<SqlNode>(64);
+        stack.Clear();
+        stack.Push(scope);
+
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            SelectStatement? sub = node switch
+            {
+                ScalarSubqueryExpression sc => sc.Subquery,
+                InSubqueryExpression inSq => inSq.Subquery,
+                QuantifiedComparisonExpression qc => qc.Subquery,
+                _ => null
+            };
+            if (sub != null)
+            {
+                var shape = ComputeOutputMaskShape(sub, columnAliases: null, isCte: false, availableTables: localTables, availableDerived: localDerived);
+                if (shape.HasUnknownWidthMasked || (shape.Columns.Length > 0 && shape.Columns[0].IsMasked))
+                {
+                    throw new MaskedColumnPredicateException($"A masked column returned by a subquery must not be referenced in {clause}.");
+                }
+            }
+
+            if (node is InSubqueryExpression inS)
+            {
+                stack.Push(inS.Operand);
+                continue;
+            }
+            if (node is QuantifiedComparisonExpression q)
+            {
+                stack.Push(q.Left);
+                continue;
+            }
+            if (node is ScalarSubqueryExpression)
+                continue;
 
             PushChildren(node, stack);
         }
@@ -253,7 +545,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
 
         CollectTableSources(node.From, _specTables);
-        CollectDerivedMaskedSources(node.From, _specDerived);
+        CollectDerivedMaskedSourcesWithTables(node.From, _specDerived, _specTables);
     }
 
     /// <summary>
@@ -262,7 +554,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     /// </summary>
     private bool EnsureProjectionMaskGuards(QuerySpecification node)
     {
-        if (node.From == null ||
+        bool hasScope = node.From != null || _enclosingScopes.Count > 0 || HasSubqueryInProjectionsOrGroupBy(node);
+        if (!hasScope ||
             !(_options.RejectMaskedColumnsInAggregates || _options.RejectWholeRowReferencesInSelect) ||
             CanSkipProjectionGuards(node))
         {
@@ -284,6 +577,20 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         if (_maskedScopeDepth > 0 || _options.TablesWithMaskedColumns.Count > 0 || _specDerived.Count > 0)
             return false;
 
+        foreach (var (tables, derived) in _enclosingScopes)
+        {
+            if (derived.Count > 0) return false;
+            foreach (var (table, alias) in tables)
+            {
+                if (MayHaveMask(table) ||
+                    MayHaveMask(SqlIdentifierHelper.GetSimpleName(table)) ||
+                    (!string.IsNullOrEmpty(alias) && MayHaveMask(alias)))
+                {
+                    return false;
+                }
+            }
+        }
+
         foreach (var (table, alias) in _specTables)
         {
             if (MayHaveMask(table) ||
@@ -301,7 +608,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     /// The guards ask the provider per referenced column and qualifier, so skipping is only sound when every column reference in the
     /// guarded clauses (projections and GROUP BY, not subqueries) is a known column of a FROM table, reached through a qualifier that
     /// names a FROM table or alias. Anything else (an unbound or outer qualifier, a column the catalog list does not cover, a table
-    /// without a column list, an alias, a wildcard of another source) runs the guard. Uses _projectionGuardStack: the probe finishes
+    /// without a column list, an alias, a wildcard of another source, a subquery) runs the guard. Uses _projectionGuardStack: the probe finishes
     /// before the guards start, and nothing it calls clears or fills a stack.
     /// </summary>
     private bool ReferencesStayWithinFromTables(QuerySpecification node)
@@ -313,7 +620,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         while (stack.Count > 0)
         {
             var current = stack.Pop();
-            if (current is SelectStatement) continue;
+            if (current is SelectStatement) return false;
             if (current is ColumnReference reference)
             {
                 if (!IsKnownFromColumn(reference)) return false;
@@ -336,6 +643,39 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
 
         return true;
+    }
+
+    private static bool HasSubqueryInProjectionsOrGroupBy(QuerySpecification node)
+    {
+        if (node.GroupBy != null && ContainsSubquery(node.GroupBy))
+            return true;
+
+        for (int i = 0; i < node.Projections.Count; i++)
+        {
+            if (ContainsSubquery(node.Projections[i]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool ContainsSubquery(SqlNode? root)
+    {
+        if (root == null || root is ColumnReference or LiteralExpression or ParameterReference)
+            return false;
+
+        var stack = new Stack<SqlNode>(8);
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current is SelectStatement or ScalarSubqueryExpression or ExistsExpression or InSubqueryExpression or QuantifiedComparisonExpression)
+                return true;
+
+            PushChildren(current, stack);
+        }
+
+        return false;
     }
 
     private bool IsKnownFromColumn(ColumnReference reference)

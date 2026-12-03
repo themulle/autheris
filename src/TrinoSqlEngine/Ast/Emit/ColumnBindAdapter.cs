@@ -2,6 +2,7 @@ namespace TrinoSqlEngine.Ast.Emit;
 
 using System;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 /// <summary>Coarse class of a cataloged column type (provider-neutral).</summary>
@@ -93,7 +94,9 @@ public static class ColumnBindAdapter
         switch (style)
         {
             case ColumnBindStyle.SqlServer:
-                return type == SqlParameterType.String && cls == ColumnTypeClass.AnsiText
+                // Only pure ASCII values may bind as AnsiString (varchar): non-ASCII strings stay nvarchar so providers never
+                // substitute '?' or best-fit characters (for example 'Ł' -> 'L') before comparison.
+                return type == SqlParameterType.String && cls == ColumnTypeClass.AnsiText && IsAsciiText(value)
                     ? new AdaptedBind(type, value, AnsiString: true, length)
                     : unchanged;
 
@@ -122,6 +125,10 @@ public static class ColumnBindAdapter
                 return unchanged;
         }
     }
+
+    private static bool IsAsciiText(object? value) =>
+        (value is string text ? text : Convert.ToString(value, CultureInfo.InvariantCulture)) is { } str &&
+        Ascii.IsValid(str);
 
     private static readonly TrinoSqlEngine.Ast.BoundedMemo<(ColumnTypeClass Class, int Length)> ParseMemo = new();
 

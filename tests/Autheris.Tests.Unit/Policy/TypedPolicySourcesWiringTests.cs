@@ -112,7 +112,9 @@ public sealed class TypedPolicySourcesWiringTests
     [Fact]
     public async Task CrossDomainResolver_ProducesATypedDecision()
     {
-        var resolver = new DefaultCrossDomainAccessResolver(Consents(), new ConsentResolutionService(), typedPolicies: Sources());
+        var pdp = new AccessDecisionPoint(Options.Create(new GatewayOptions()), new ConsentResolutionService(), Consents(),
+            Autheris.Application.Policy.Services.NullConsentCacheService.Instance, typedPolicies: Sources());
+        var resolver = new DefaultCrossDomainAccessResolver(pdp);
 
         AssertTyped(await resolver.ResolveAccessAsync(User(), Orders, Meta(), Tenant));
     }
@@ -222,8 +224,10 @@ public sealed class TypedPolicySourcesWiringTests
     [Fact]
     public async Task CrossDomainResolver_AppliesTheAccessProfile()
     {
-        var resolver = new DefaultCrossDomainAccessResolver(Consents(), new ConsentResolutionService(),
-            typedPolicies: Sources(), accessProfileRepository: await StrictProfileAsync());
+        var pdp = new AccessDecisionPoint(Options.Create(new GatewayOptions()), new ConsentResolutionService(), Consents(),
+            Autheris.Application.Policy.Services.NullConsentCacheService.Instance, typedPolicies: Sources(),
+            accessProfileRepository: await StrictProfileAsync());
+        var resolver = new DefaultCrossDomainAccessResolver(pdp);
         var meta = MetaWithSensitiveColumn();
 
         var decision = await resolver.ResolveAccessAsync(User(), Orders, meta, Tenant);

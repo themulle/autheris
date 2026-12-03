@@ -56,21 +56,25 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         Autheris.Application.Audit.IAuditWriter? auditWriter = null,
         Autheris.Application.Usage.IUsageRecorder? usageRecorder = null,
         Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
-        Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null)
+        Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
+        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null)
     {
-        _accessDecisionPoint = accessDecisionPoint ?? new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
-            options ?? Microsoft.Extensions.Options.Options.Create(new GatewayOptions()),
-            resolutionService,
-            consentRepository,
-            cacheService,
-            clientIpResolver,
-            mandatoryFilters,
-            contractManager,
-            accessProfileRepository,
-            memoryCache,
-            accessProfileCache: null,
-            typedPolicies,
-            auditWriter: auditWriter);
+        _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
+            servicePresence,
+            nameof(GatewayExecutionService),
+            () => new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+                options ?? Microsoft.Extensions.Options.Options.Create(new GatewayOptions()),
+                resolutionService,
+                consentRepository,
+                cacheService,
+                clientIpResolver,
+                mandatoryFilters,
+                contractManager,
+                accessProfileRepository,
+                memoryCache,
+                accessProfileCache: null,
+                typedPolicies,
+                auditWriter: auditWriter));
         // Issue #447 no gate means deny, never pass-through.
         _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
         _usageRecorder = usageRecorder;

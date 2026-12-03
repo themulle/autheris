@@ -102,6 +102,9 @@ public static class McpErrorCodes
     /// <summary>The data source does not admit the MCP transport (same code and text as the HTTP surfaces).</summary>
     public const string TransportNotAllowed = Autheris.Domain.Exceptions.TransportNotAllowedException.Code;
 
+    /// <summary>Human-in-the-loop step-up approval is required before executing an operation on restricted data.</summary>
+    public const string StepUpRequired = "STEP_UP_REQUIRED";
+
     internal const string DefaultMessage = "Tool execution failed.";
 
     /// <summary>The fixed message of a query_graphql failure whose code is the GraphQL error code (not a catalogue code).</summary>
@@ -148,6 +151,7 @@ public static class McpErrorCodes
         ExecutionFailed => DefaultMessage,
         AggregationColumnUnavailable => "An aggregation column is not available.",
         AggregationRowCapExceeded => "The aggregation exceeds the row cap.",
+        StepUpRequired => "Human-in-the-loop step-up approval is required before executing this operation.",
         not null when IsAggregationCode(code) => "The aggregation request was rejected.",
         not null when IsGovernedSqlCode(code) => GovernedSqlErrorCodes.FixedMessage(code),
         _ => DefaultMessage
@@ -186,6 +190,7 @@ public static class McpErrorCodes
         (QueryTimeout, "Narrow the request or retry later."),
         (RateLimitExceeded, "Retry after retryAfterSeconds."),
         (ScopeConcurrencyExceeded, "Retry after retryAfterSeconds."),
+        (StepUpRequired, "Have a different authorized approver approve the returned ticketId (or challengeId), then retry the exact same call passing approvalTicketId."),
         (RequestBlocked, "Rephrase the request without instructions aimed at the assistant."),
         (InternalError, "Retry later; report the problem to an operator if it persists.")
     ];

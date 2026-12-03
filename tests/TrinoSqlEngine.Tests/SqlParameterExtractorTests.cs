@@ -101,4 +101,29 @@ public sealed class SqlParameterExtractorTests
         var p = Analyze(sql).Single(x => x.Name == "ids");
         Assert.Null(p.TargetColumn);
     }
+
+    [Theory]
+    [InlineData("SELECT \"a@b\" FROM t")]
+    [InlineData("SELECT `a@b` FROM t")]
+    [InlineData("SELECT \"price{{x}}\" FROM t")]
+    [InlineData("SELECT `price{{x}}` FROM t")]
+    [InlineData("SELECT \"a\"\"@b\" FROM t")]
+    [InlineData("SELECT `a``@b` FROM t")]
+    public void NormalizeForAst_LeavesParameterTokensInsideQuotedIdentifiersUntouched(string sql)
+    {
+        Assert.Equal(sql, SqlParameterExtractor.NormalizeForAst(sql));
+        Assert.Empty(SqlParameterExtractor.ExtractTokens(sql));
+    }
+
+    [Fact]
+    public void NormalizeForAst_PreservesQuotedIdentifiersWhileNormalizingRealParameters()
+    {
+        const string sql = "SELECT \"a@b\", `price{{x}}` FROM \"tbl@1\" WHERE \"price{{x}}\" = @price AND id = {{id}}";
+        string normalized = SqlParameterExtractor.NormalizeForAst(sql);
+
+        Assert.Equal("SELECT \"a@b\", `price{{x}}` FROM \"tbl@1\" WHERE \"price{{x}}\" = __param_price AND id = __param_id", normalized);
+
+        var extracted = SqlParameterExtractor.ExtractTokens(sql);
+        Assert.Equal(["price", "id"], extracted.Select(p => p.Name).ToArray());
+    }
 }

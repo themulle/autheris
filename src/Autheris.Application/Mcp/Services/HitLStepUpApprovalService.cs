@@ -15,7 +15,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
+public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalService
 {
     private readonly ConcurrentDictionary<string, TicketEntry> _tickets = new(StringComparer.OrdinalIgnoreCase);
     private readonly IOptions<GatewayOptions> _options;
@@ -142,6 +142,7 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
         public HitLApprovalTicket Ticket { get; set; }
         public TaskCompletionSource<HitLApprovalResult> Tcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public DateTimeOffset? CompletedAt { get; set; }
+        public bool Consumed { get; set; }
 
         public TicketEntry(HitLApprovalTicket ticket) => Ticket = ticket;
     }
@@ -178,11 +179,11 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
         string? justification = null,
         CancellationToken ct = default)
     {
-        PurgeStaleTickets(DateTimeOffset.UtcNow);
+        PurgeStaleTickets(_timeProvider.GetUtcNow());
 
         var approvalId = $"hitl-{Guid.NewGuid():N}";
         var timeoutSeconds = Math.Max(1, _options.Value.HitLStepUp.ApprovalTimeoutSeconds);
-        var createdAt = DateTimeOffset.UtcNow;
+        var createdAt = _timeProvider.GetUtcNow();
         var expiresAt = createdAt.AddSeconds(timeoutSeconds);
 
         var ticket = new HitLApprovalTicket(
@@ -233,12 +234,13 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
                     {
                         if (entry.Ticket.Status == HitLApprovalStatus.Pending)
                         {
-                            entry.Ticket = entry.Ticket with
+                            var updated = entry.Ticket with
                             {
                                 Status = broadcast.IsApproved ? HitLApprovalStatus.Approved : HitLApprovalStatus.Rejected,
                                 ApproverSid = broadcast.ApproverSid,
                                 RejectionReason = broadcast.IsApproved ? null : (broadcast.Reason ?? "Rejected by cluster decision.")
                             };
+                            entry.Ticket = updated with { Signature = ComputeTicketSignature(_hmacKey, updated) };
                             entry.CompletedAt = _timeProvider.GetUtcNow();
                             var result = new HitLApprovalResult(broadcast.IsApproved, entry.Ticket, broadcast.IsApproved ? "Approval granted." : (broadcast.Reason ?? "Approval rejected."));
                             entry.Tcs.TrySetResult(result);
@@ -281,7 +283,8 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
                 {
                     if (entry.Ticket.Status == HitLApprovalStatus.Pending)
                     {
-                        entry.Ticket = entry.Ticket with { Status = HitLApprovalStatus.Expired };
+                        var expired = entry.Ticket with { Status = HitLApprovalStatus.Expired };
+                        entry.Ticket = expired with { Signature = ComputeTicketSignature(_hmacKey, expired) };
                     }
                 }
 
@@ -298,7 +301,8 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
             {
                 if (entry.Ticket.Status == HitLApprovalStatus.Pending)
                 {
-                    entry.Ticket = entry.Ticket with { Status = HitLApprovalStatus.Expired };
+                    var expired = entry.Ticket with { Status = HitLApprovalStatus.Expired };
+                    entry.Ticket = expired with { Signature = ComputeTicketSignature(_hmacKey, expired) };
                 }
             }
 
@@ -315,7 +319,7 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
             // SEC M-09: Mark the ticket as finished so it is purged after the retention window (no unbounded growth).
             lock (entry.Lock)
             {
-                entry.CompletedAt ??= DateTimeOffset.UtcNow;
+                entry.CompletedAt ??= _timeProvider.GetUtcNow();
             }
         }
     }
@@ -383,13 +387,19 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
         try
         {
             // VULN-05: Replay & Race condition prevention - fast-fail before consuming 2FA code
-            if (entry.Ticket.Status != HitLApprovalStatus.Pending)
+            var now = _timeProvider.GetUtcNow();
+            lock (entry.Lock)
             {
-                return new HitLApprovalResult(
-                    false,
-                    entry.Ticket,
-                    $"Ticket is already in status '{entry.Ticket.Status}'. Cannot approve."
-                );
+                ExpireIfPastDue(entry, now);
+
+                if (entry.Ticket.Status != HitLApprovalStatus.Pending)
+                {
+                    return new HitLApprovalResult(
+                        false,
+                        entry.Ticket,
+                        $"Ticket is already in status '{entry.Ticket.Status}'. Cannot approve."
+                    );
+                }
             }
 
             // VULN-04 / SEC C-05: Self-Approval Bypass prevention (Four-Eyes invariant)
@@ -464,6 +474,9 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
             HitLApprovalResult approvedResult;
             lock (entry.Lock)
             {
+                var decisionNow = _timeProvider.GetUtcNow();
+                ExpireIfPastDue(entry, decisionNow);
+
                 // VULN-05: Replay & Race condition prevention under lock
                 if (entry.Ticket.Status != HitLApprovalStatus.Pending)
                 {
@@ -489,11 +502,12 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
                     );
                 }
 
-                entry.Ticket = entry.Ticket with
+                var approved = entry.Ticket with
                 {
                     Status = HitLApprovalStatus.Approved,
                     ApproverSid = approver.ApproverSid
                 };
+                entry.Ticket = approved with { Signature = ComputeTicketSignature(_hmacKey, approved) };
                 entry.CompletedAt = _timeProvider.GetUtcNow();
 
                 approvedResult = new HitLApprovalResult(true, entry.Ticket, "Approval granted.");
@@ -549,12 +563,13 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
                     );
                 }
 
-                entry.Ticket = entry.Ticket with
+                var rejected = entry.Ticket with
                 {
                     Status = HitLApprovalStatus.Rejected,
                     ApproverSid = approver.ApproverSid,
                     RejectionReason = reason ?? "Rejected by data steward."
                 };
+                entry.Ticket = rejected with { Signature = ComputeTicketSignature(_hmacKey, rejected) };
                 entry.CompletedAt = _timeProvider.GetUtcNow();
 
                 rejectedResult = new HitLApprovalResult(false, entry.Ticket, entry.Ticket.RejectionReason);
@@ -645,7 +660,7 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
     /// </summary>
     private async Task<TicketEntry?> GetEntryForApproverAsync(string approvalId, HitLApproverContext approver, CancellationToken ct)
     {
-        PurgeStaleTickets(DateTimeOffset.UtcNow);
+        PurgeStaleTickets(_timeProvider.GetUtcNow());
 
         if (!_tickets.TryGetValue(approvalId, out var entry))
         {
@@ -731,9 +746,14 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
 
     public async Task<HitLApprovalTicket?> GetTicketAsync(string approvalId, CancellationToken ct = default)
     {
+        var now = _timeProvider.GetUtcNow();
         if (_tickets.TryGetValue(approvalId, out var entry))
         {
-            return entry.Ticket;
+            lock (entry.Lock)
+            {
+                ExpireIfPastDue(entry, now);
+                return entry.Ticket;
+            }
         }
 
         if (_clusterState != null)
@@ -775,14 +795,26 @@ public sealed class HitLStepUpApprovalService : IHitLStepUpApprovalService
 
     public IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null)
     {
-        PurgeStaleTickets(DateTimeOffset.UtcNow);
+        var now = _timeProvider.GetUtcNow();
+        PurgeStaleTickets(now);
 
-        var query = _tickets.Values.Select(e => e.Ticket).Where(t => t.Status == HitLApprovalStatus.Pending);
-        if (!string.IsNullOrWhiteSpace(tenantId))
+        var result = new List<HitLApprovalTicket>();
+        foreach (var entry in _tickets.Values)
         {
-            query = query.Where(t => string.Equals(t.TenantId, tenantId, StringComparison.OrdinalIgnoreCase));
+            HitLApprovalTicket ticket;
+            lock (entry.Lock)
+            {
+                ExpireIfPastDue(entry, now);
+                ticket = entry.Ticket;
+            }
+
+            if (ticket.Status == HitLApprovalStatus.Pending &&
+                (string.IsNullOrWhiteSpace(tenantId) || string.Equals(ticket.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)))
+            {
+                result.Add(ticket);
+            }
         }
 
-        return query.ToList();
+        return result;
     }
 }

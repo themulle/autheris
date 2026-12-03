@@ -34,7 +34,7 @@ public sealed class AuthPluginRoleEscalationTests
     [InlineData("tenantadmin")]
     public void Sanitize_WhenProhibitedRolesSupplied_StripsThemAndEmitsAlert(string prohibitedRole)
     {
-        var options = new AuthPluginOptions();
+        var options = new AuthPluginOptions { AllowedRoles = ["LegitimateRole"] };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
@@ -79,7 +79,9 @@ public sealed class AuthPluginRoleEscalationTests
     [InlineData("a:b:ClusterAdmin")]
     public void Sanitize_PrivilegedApproverAndSodRoles_AreStripped(string privilegedRole)
     {
-        var guard = new AuthPluginRoleEscalationGuard(new AuthPluginOptions(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(
+            new AuthPluginOptions { AllowedRoles = ["LegitimateRole"] },
+            NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var sanitized = guard.Sanitize(
             "test-plugin",
@@ -109,7 +111,8 @@ public sealed class AuthPluginRoleEscalationTests
     {
         var options = new AuthPluginOptions
         {
-            ProhibitedRoles = ["CustomSuperuser", "RootOperator"]
+            ProhibitedRoles = ["CustomSuperuser", "RootOperator"],
+            AllowedRoles = ["RegularUser"]
         };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
@@ -134,7 +137,7 @@ public sealed class AuthPluginRoleEscalationTests
     [InlineData("role\r\nwithnewline")]
     public void Sanitize_WhenRoleContainsInvalidCharacters_StripsRole(string invalidRole)
     {
-        var options = new AuthPluginOptions();
+        var options = new AuthPluginOptions { AllowedRoles = ["Valid-Role.1_A"] };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
@@ -150,11 +153,10 @@ public sealed class AuthPluginRoleEscalationTests
     [Fact]
     public void Sanitize_WhenRoleExceeds128Chars_StripsRole()
     {
-        var options = new AuthPluginOptions();
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
-
         string longRole = new('a', 129);
         string okRole = new('b', 128);
+        var options = new AuthPluginOptions { AllowedRoles = [okRole] };
+        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(addedRoles: [longRole, okRole]);
         var sanitized = guard.Sanitize("test-plugin", rawResult, CreateTestContext());
@@ -174,7 +176,11 @@ public sealed class AuthPluginRoleEscalationTests
     [InlineData("S-1-5-32-545")]
     public void Sanitize_WhenReservedSystemSidsSupplied_StripsThemAndEmitsAlert(string systemSid)
     {
-        var options = new AuthPluginOptions();
+        var options = new AuthPluginOptions
+        {
+            AllowedRoles = ["Reader"],
+            AllowedGroupSidPrefixes = ["S-1-5-21-12345-67890-12345-"]
+        };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var validSid = new Sid("S-1-5-21-12345-67890-12345-1001");
@@ -196,7 +202,11 @@ public sealed class AuthPluginRoleEscalationTests
     [InlineData("not a sid or guid!")]
     public void Sanitize_WhenInvalidSidStructure_StripsSid(string malformedSid)
     {
-        var options = new AuthPluginOptions();
+        var options = new AuthPluginOptions
+        {
+            AllowedRoles = ["Reader"],
+            AllowedGroupSidPrefixes = ["S-1-5-21-100-200-300-"]
+        };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var validSid = new Sid("S-1-5-21-100-200-300-400");
@@ -214,10 +224,10 @@ public sealed class AuthPluginRoleEscalationTests
     [Fact]
     public void Sanitize_WhenRolesExceedMaxQuota_TruncatesToMaxRoles()
     {
-        var options = new AuthPluginOptions { MaxEnrichedRolesPerCaller = 5 };
+        var roles = Enumerable.Range(1, 10).Select(i => $"Role_{i}").ToList();
+        var options = new AuthPluginOptions { MaxEnrichedRolesPerCaller = 5, AllowedRoles = roles };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
-        var roles = Enumerable.Range(1, 10).Select(i => $"Role_{i}").ToList();
         var rawResult = new PluginRoleEnrichmentResult(addedRoles: roles);
 
         var sanitized = guard.Sanitize("test-plugin", rawResult, CreateTestContext());
@@ -229,7 +239,11 @@ public sealed class AuthPluginRoleEscalationTests
     [Fact]
     public void Sanitize_WhenGroupSidsExceedMaxQuota_TruncatesToMaxSids()
     {
-        var options = new AuthPluginOptions { MaxEnrichedGroupSidsPerCaller = 4 };
+        var options = new AuthPluginOptions
+        {
+            MaxEnrichedGroupSidsPerCaller = 4,
+            AllowedGroupSidPrefixes = ["S-1-5-21-1-2-3-"]
+        };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var sids = Enumerable.Range(1, 10).Select(i => new Sid($"S-1-5-21-1-2-3-{i}")).ToList();
@@ -244,11 +258,14 @@ public sealed class AuthPluginRoleEscalationTests
     [Fact]
     public void Sanitize_WhenValidRolesAndSids_PreservesThem()
     {
-        var options = new AuthPluginOptions();
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
-
         var roles = new[] { "BillingViewer", "DataScientist", "support.tier-1" };
         var sids = new[] { new Sid("S-1-5-21-100-200-300-400"), new Sid("b3f68481-9b6d-4952-ba64-07d06eec4e1f") };
+        var options = new AuthPluginOptions
+        {
+            AllowedRoles = [.. roles],
+            AllowedGroupSidPrefixes = ["S-1-5-21-100-200-300-", "b3f68481-9b6d-4952-ba64-07d06eec4e1f"]
+        };
+        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(roles, sids);
         var sanitized = guard.Sanitize("test-plugin", rawResult, CreateTestContext());

@@ -45,6 +45,9 @@ public sealed partial class TransportGateCoverageTests
     [GeneratedRegex(@"TransportGateFallback\s*\.\s*Current\s*(\?\?)?=(?!=)")]
     private static partial Regex FallbackAssignment();
 
+    [GeneratedRegex(@"AccessDecisionPointFallback\s*\.\s*AllowInlineCreation\s*(\?\?)?=(?!=)")]
+    private static partial Regex PdpFallbackAssignment();
+
     // The profile method is the gate's own input; every other reference is a bypass of the gate.
     private static readonly string[] ProfileAllowlist =
     [
@@ -114,6 +117,22 @@ public sealed partial class TransportGateCoverageTests
 
         offenders.ShouldBeEmpty(
             "TransportGateFallback stays deny-all in src, Benchmarks and SqlCompilerGate; only Autheris.Tests.Unit installs the allow-all seam.");
+    }
+
+    [Fact]
+    public void SEC_ADP_01_AccessDecisionPointFallback_IsNeverSetOutsideUnitTests()
+    {
+        const string unitTests = "tests/Autheris.Tests.Unit/";
+        var offenders = AllRepositoryCs()
+            .Where(f => !f.RelativePath.StartsWith(unitTests, StringComparison.Ordinal))
+            .Where(f => f.RelativePath != "tests/Autheris.Tests.Architecture/TransportGateCoverageTests.cs")
+            .Where(f => RepositoryScan.CodeLines(f.Text).Any(l => PdpFallbackAssignment().IsMatch(l)))
+            .Select(f => f.RelativePath)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        offenders.ShouldBeEmpty(
+            "AccessDecisionPointFallback.AllowInlineCreation stays false in src, Integration, Modules, Benchmarks and SqlCompilerGate; only Autheris.Tests.Unit installs the seam.");
     }
 
     [Fact]

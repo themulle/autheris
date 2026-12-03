@@ -79,7 +79,11 @@ public sealed class AuthPluginRoleProviderTests
     [Fact]
     public async Task EnrichRolesAsync_WhenSingleRoleProviderSucceeds_EnrichesRolesAndGroupSids()
     {
-        var (host, _, _) = CreateHost();
+        var (host, _, _) = CreateHost(auth =>
+        {
+            auth.AllowedRoles.AddRange(["FinanceViewer", "RiskViewer"]);
+            auth.AllowedGroupSidPrefixes.Add("S-1-5-21-100-200-300-");
+        });
         var provider = new StubRoleProvider("ad-provider", new PluginRoleEnrichmentResult(
             addedRoles: ["FinanceViewer", "RiskViewer"],
             addedGroupSids: [new Sid("S-1-5-21-100-200-300-1001")]));
@@ -97,7 +101,11 @@ public sealed class AuthPluginRoleProviderTests
     [Fact]
     public async Task EnrichRolesAsync_WhenMultipleRoleProviders_MergesAllRolesAndGroupSids()
     {
-        var (host, _, _) = CreateHost();
+        var (host, _, _) = CreateHost(auth =>
+        {
+            auth.AllowedRoles.AddRange(["RoleA", "RoleB"]);
+            auth.AllowedGroupSidPrefixes.Add("S-1-5-21-1-");
+        });
         host.RegisterRoleProvider(new StubRoleProvider("p1", new PluginRoleEnrichmentResult(["RoleA"], [new Sid("S-1-5-21-1-1")])));
         host.RegisterRoleProvider(new StubRoleProvider("p2", new PluginRoleEnrichmentResult(["RoleB"], [new Sid("S-1-5-21-1-2")])));
 
@@ -201,15 +209,17 @@ public sealed class AuthPluginRoleProviderTests
     [Fact]
     public async Task SecurityContextResolutionMiddleware_WhenRoleEnrichmentSucceeds_UpdatesSecurityPrincipalContext()
     {
-        var (host, gatewayOptions, _) = CreateHost();
+        var (host, gatewayOptions, _) = CreateHost(auth =>
+        {
+            auth.AllowedRoles.Add("CustomEnrichedRole");
+            auth.AllowedGroupSidPrefixes.Add("S-1-5-21-999-999-999-");
+        });
         host.RegisterRoleProvider(new StubRoleProvider("ad", new PluginRoleEnrichmentResult(["CustomEnrichedRole"], [new Sid("S-1-5-21-999-999-999-1")])));
 
         var services = new ServiceCollection();
         services.AddSingleton<IAuthPluginHost>(host);
         services.AddSingleton(Options.Create(gatewayOptions));
-        var monitor = NSubstitute.Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(gatewayOptions);
-        services.AddSingleton(monitor);
+        services.AddSingleton<IOptionsMonitor<GatewayOptions>>(new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(gatewayOptions));
         var sp = services.BuildServiceProvider();
 
         var httpContext = new DefaultHttpContext { RequestServices = sp };
@@ -253,9 +263,7 @@ public sealed class AuthPluginRoleProviderTests
         var services = new ServiceCollection();
         services.AddSingleton<IAuthPluginHost>(host);
         services.AddSingleton(Options.Create(gatewayOptions));
-        var monitor = NSubstitute.Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(gatewayOptions);
-        services.AddSingleton(monitor);
+        services.AddSingleton<IOptionsMonitor<GatewayOptions>>(new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(gatewayOptions));
         var sp = services.BuildServiceProvider();
 
         var httpContext = new DefaultHttpContext { RequestServices = sp };

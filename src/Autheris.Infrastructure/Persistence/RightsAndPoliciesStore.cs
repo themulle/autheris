@@ -122,7 +122,7 @@ ON CONFLICT (tenant_id, realm_id, group_or_role, functional_right) DO UPDATE SET
         }
         else
         {
-            cmd.CommandText = @"MERGE INTO dbo.FUNCTIONAL_RIGHT_MAPPINGS AS target
+            cmd.CommandText = @"MERGE INTO dbo.FUNCTIONAL_RIGHT_MAPPINGS WITH (HOLDLOCK) AS target
 USING (VALUES (@tenantId, @realmId, @groupOrRole, @right, @approvedBy, @approvedAt, @recertClass, @createdBy, @createdAt))
   AS source (tenant_id, realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
 ON target.tenant_id = source.tenant_id AND target.realm_id = source.realm_id AND target.group_or_role = source.group_or_role AND target.functional_right = source.functional_right

@@ -36,9 +36,9 @@ public sealed class DocsOptionsValidator : IValidateOptions<DocsOptions>
             failures.Add("Docs:MaxTagLength must be greater than 0.");
         }
 
-        if (options.MaxBundleBytes <= 0)
+        if (options.MaxBundleBytes <= 0 || options.MaxBundleBytes > DocsOptions.MaxAllowedBundleBytes)
         {
-            failures.Add("Docs:MaxBundleBytes must be greater than 0.");
+            failures.Add($"Docs:MaxBundleBytes must be between 1 and {DocsOptions.MaxAllowedBundleBytes} bytes.");
         }
 
         if (options.MaxBundleEntries <= 0)

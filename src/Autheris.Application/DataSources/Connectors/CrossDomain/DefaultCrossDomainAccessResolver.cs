@@ -1,58 +1,36 @@
 namespace Autheris.Application.DataSources.Connectors.CrossDomain;
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Policy;
+using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// DuckDB OLAP access decision. Validates the caller and delegates to the access decision point (Architecture 1):
-/// consents with the decision cache.
+/// DuckDB OLAP access decision. Validates the caller and delegates to the DI-configured
+/// <see cref="IAccessDecisionPoint"/> using <see cref="AccessTransport.Olap"/>.
 /// </summary>
 public sealed class DefaultCrossDomainAccessResolver : ICrossDomainAccessResolver
 {
-    private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _pdp;
-    private readonly GatewayOptions? _options;
-    private readonly TypedPolicySources? _typedPolicies;
+    private readonly IAccessDecisionPoint _pdp;
+    private readonly GatewayOptions _options;
 
+    [ActivatorUtilitiesConstructor]
     public DefaultCrossDomainAccessResolver(
-        IConsentRepository consentRepository,
-        IConsentResolutionService resolutionService,
-        IClientIpResolver? clientIpResolver = null,
-        IOptions<GatewayOptions>? options = null,
-        IConsentCacheService? consentCache = null,
-        Autheris.Application.VirtualFilters.IMandatoryRowFilterResolver? mandatoryFilters = null,
-        TypedPolicySources? typedPolicies = null,
-        Autheris.Domain.Security.IRestrictedScopePolicy? restrictedScopes = null,
-        IAccessProfileRepository? accessProfileRepository = null,
-        Autheris.Application.Policy.Interfaces.IAccessProfileCache? accessProfileCache = null)
+        IAccessDecisionPoint accessDecisionPoint,
+        IOptions<GatewayOptions>? options = null)
     {
-        // SR-M-07: access profiles (Strict/Default masking, profile row filters) apply on the OLAP path as on the main data path.
-        _typedPolicies = typedPolicies;
+        _pdp = accessDecisionPoint ?? throw new ArgumentNullException(nameof(accessDecisionPoint));
         _options = options?.Value ?? new GatewayOptions();
-        _pdp = new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
-            Microsoft.Extensions.Options.Options.Create(_options),
-            resolutionService ?? throw new ArgumentNullException(nameof(resolutionService)),
-            consentRepository ?? throw new ArgumentNullException(nameof(consentRepository)),
-            consentCache ?? Autheris.Application.Policy.Services.NullConsentCacheService.Instance,
-            clientIpResolver,
-            mandatoryFilters ?? Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance,
-            accessProfileRepository: accessProfileRepository,
-            accessProfileCache: accessProfileCache,
-            typedPolicies: typedPolicies,
-            restrictedScopes: restrictedScopes);
     }
 
     public Task<TableAccessDecision> ResolveAccessAsync(
@@ -72,20 +50,18 @@ public sealed class DefaultCrossDomainAccessResolver : ICrossDomainAccessResolve
                 throw new GatewayUnauthorizedException("No valid user SID in the authentication token.");
             }
         }
-        else if (_options?.IsConsentBypassed != true)
+        else if (!_options.IsConsentBypassed)
         {
             throw new GatewayUnauthorizedException("Authentication is required to query tables.");
         }
 
-        var userSid = principal.GetUserSid() ?? new Sid("anonymous");
         var tenantId = tenant ?? principal.GetTenantId();
-
         var secContext = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
-        var request = new Autheris.Application.Policy.Pdp.AccessRequest(
+        var request = new AccessRequest(
             secContext,
             metadata,
-            Autheris.Application.Policy.Pdp.AccessOperation.Read,
-            Autheris.Application.Policy.Pdp.AccessTransport.Olap);
+            AccessOperation.Read,
+            AccessTransport.Olap);
         return _pdp.DecideAsync(request, ct).AsTask();
     }
 }

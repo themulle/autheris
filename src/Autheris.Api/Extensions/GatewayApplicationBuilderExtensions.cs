@@ -92,6 +92,10 @@ public static class GatewayApplicationBuilderExtensions
             app.UseMiddleware<DisabledReadPathObserverMiddleware>();
         }
 
+        // Enforce per-SID rate limits as soon as authentication has resolved the principal, before
+        // ReadOnlyTokenMiddleware and UseAuthorization can generate unbounded 403 loops.
+        app.UseMiddleware<PostAuthSidRateLimitingMiddleware>();
+
         // Finding 3.3 / R13: read-only agent and app tokens may only reach the query endpoints
         app.UseMiddleware<ReadOnlyTokenMiddleware>(
             new PathString(ResolveGraphQlPath(gatewayOptions)),
@@ -114,7 +118,6 @@ public static class GatewayApplicationBuilderExtensions
         // WebSQL OpenAPI document: while WebSQL is disabled the answer is the bare 404 of an unmatched route.
         app.Use(Autheris.Api.Endpoints.WebSqlEndpoints.DisabledOpenApiGuardAsync);
         app.Use(Autheris.Api.Endpoints.ScimEndpointGuard.MiddlewareAsync);
-        app.UseMiddleware<PostAuthSidRateLimitingMiddleware>();
         app.UseMiddleware<SecurityContextResolutionMiddleware>();
         app.UseMiddleware<SubjectLockoutMiddleware>();
         app.UseMiddleware<ResourceGroupMiddleware>();

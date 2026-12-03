@@ -297,4 +297,118 @@ public sealed class TrinoQueryResultsWriterTests
         stats.GetProperty("peakMemoryBytes").GetInt64().ShouldBe(0);
         stats.GetProperty("spilledBytes").GetInt64().ShouldBe(0);
     }
+
+    [Fact]
+    public async Task MultiNode_PollWithTokenGreaterThanOne_WithoutPriorLocalWrites_SucceedsStatelessly()
+    {
+        var rows = Enumerable.Range(0, 10000)
+            .Select(i => (IReadOnlyList<object?>)new object?[] { i, $"val-{i}" })
+            .ToList();
+
+        var statusPage1 = new StatementExecutionStatus(
+            "stmt-multinode-" + Guid.NewGuid().ToString("N"),
+            "FINISHED",
+            ["id", "val"],
+            rows,
+            50);
+
+        var ctx1 = new DefaultHttpContext();
+        ctx1.Request.Scheme = "https";
+        ctx1.Request.Host = new HostString("node2.example.com");
+        ctx1.Response.Body = new MemoryStream();
+
+        await TrinoQueryResultsWriter.WriteAsync(ctx1, statusPage1, token: 1);
+
+        ctx1.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        ctx1.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var doc1 = await JsonDocument.ParseAsync(ctx1.Response.Body);
+        doc1.RootElement.GetProperty("stats").GetProperty("state").GetString().ShouldBe("RUNNING");
+        doc1.RootElement.GetProperty("nextUri").GetString().ShouldBe($"https://node2.example.com/v1/statement/executing/{statusPage1.StatementId}/2");
+        doc1.RootElement.GetProperty("data").GetArrayLength().ShouldBe(4096);
+        doc1.RootElement.GetProperty("data")[0][0].GetInt32().ShouldBe(4096);
+
+        var statusPage2 = new StatementExecutionStatus(
+            "stmt-multinode-" + Guid.NewGuid().ToString("N"),
+            "FINISHED",
+            ["id", "val"],
+            rows,
+            50);
+
+        var ctx2 = new DefaultHttpContext();
+        ctx2.Request.Scheme = "https";
+        ctx2.Request.Host = new HostString("node3.example.com");
+        ctx2.Response.Body = new MemoryStream();
+
+        await TrinoQueryResultsWriter.WriteAsync(ctx2, statusPage2, token: 2);
+
+        ctx2.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        ctx2.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var doc2 = await JsonDocument.ParseAsync(ctx2.Response.Body);
+        doc2.RootElement.GetProperty("stats").GetProperty("state").GetString().ShouldBe("FINISHED");
+        doc2.RootElement.TryGetProperty("nextUri", out _).ShouldBeFalse();
+        doc2.RootElement.GetProperty("data").GetArrayLength().ShouldBe(1808);
+        doc2.RootElement.GetProperty("data")[0][0].GetInt32().ShouldBe(8192);
+    }
+
+    [Fact]
+    public async Task Writer_RetainsNoStaticPerStatementDictionaryOrCollectionState()
+    {
+        var rows = Enumerable.Range(0, 5000)
+            .Select(i => (IReadOnlyList<object?>)new object?[] { i })
+            .ToList();
+        var status = new StatementExecutionStatus("stmt-stateless-" + Guid.NewGuid().ToString("N"), "FINISHED", ["id"], rows, 10);
+
+        for (long token = 0; token < 2; token++)
+        {
+            var ctx = new DefaultHttpContext();
+            ctx.Response.Body = new MemoryStream();
+            await TrinoQueryResultsWriter.WriteAsync(ctx, status, token);
+            ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        }
+
+        var staticFields = typeof(TrinoQueryResultsWriter)
+            .GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+        staticFields.Where(f =>
+                typeof(System.Collections.IEnumerable).IsAssignableFrom(f.FieldType) &&
+                f.FieldType != typeof(string))
+            .ShouldBeEmpty("TrinoQueryResultsWriter must not hold static per-statement dictionaries or collections.");
+    }
+
+    [Theory]
+    [InlineData("QUEUED", -1, StatusCodes.Status404NotFound)]
+    [InlineData("QUEUED", 0, StatusCodes.Status200OK)]
+    [InlineData("QUEUED", 1, StatusCodes.Status404NotFound)]
+    [InlineData("RUNNING", -1, StatusCodes.Status404NotFound)]
+    [InlineData("RUNNING", 0, StatusCodes.Status200OK)]
+    [InlineData("RUNNING", 2, StatusCodes.Status404NotFound)]
+    public async Task QueuedOrRunning_ValidatesTokenBoundsStatelessly(string state, long token, int expectedStatus)
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Scheme = "https";
+        ctx.Request.Host = new HostString("gateway.example.com");
+        ctx.Response.Body = new MemoryStream();
+        var status = new StatementExecutionStatus("stmt-pending-" + Guid.NewGuid().ToString("N"), state, null, null, 5);
+
+        await TrinoQueryResultsWriter.WriteAsync(ctx, status, token);
+
+        ctx.Response.StatusCode.ShouldBe(expectedStatus);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public async Task Finished_OutOfRangeToken_Returns404(long token)
+    {
+        var rows = Enumerable.Range(0, 5000)
+            .Select(i => (IReadOnlyList<object?>)new object?[] { i })
+            .ToList();
+        var status = new StatementExecutionStatus("stmt-oob-" + Guid.NewGuid().ToString("N"), "FINISHED", ["id"], rows, 10);
+
+        var ctx = new DefaultHttpContext();
+        ctx.Response.Body = new MemoryStream();
+
+        await TrinoQueryResultsWriter.WriteAsync(ctx, status, token);
+
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+    }
 }

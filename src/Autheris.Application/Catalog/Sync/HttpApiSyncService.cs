@@ -37,6 +37,9 @@ public sealed partial class HttpApiSyncService(
     public const string ManagedByMetaValue = "git_http_api_sync";
     public const string ApiSourceMetaKey = "api_source";
     public const string GitCommitMetaKey = "git_commit";
+    public const string DeactivatedByMetaKey = "deactivated_by";
+    public const string DeactivatedBySyncValue = "sync";
+    public const string DeactivatedByAdminDriftReason = "DEACTIVATED_BY_ADMIN";
 
     internal const int MaxDeactivationsPerSync = 50;
     private const int DefaultPageSize = 500;
@@ -231,6 +234,14 @@ public sealed partial class HttpApiSyncService(
                 continue;
             }
 
+            if (!existing.Table.IsActive && !IsDeactivatedBySync(existing))
+            {
+                work.Add(new PlannedWork(
+                    new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, DeactivatedByAdminDriftReason),
+                    null));
+                continue;
+            }
+
             var merged = MergeGitManagedTable(incoming, existing);
             var action = AreEquivalent(existing, merged) ? HttpApiSyncAction.Unchanged : HttpApiSyncAction.Update;
             work.Add(new PlannedWork(
@@ -255,6 +266,7 @@ public sealed partial class HttpApiSyncService(
                 : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             updatedMeta[ManagedByMetaKey] = ManagedByMetaValue;
             updatedMeta[GitCommitMetaKey] = request.Commit;
+            updatedMeta[DeactivatedByMetaKey] = DeactivatedBySyncValue;
 
             var deactivated = existing with
             {
@@ -521,6 +533,11 @@ public sealed partial class HttpApiSyncService(
         return results;
     }
 
+    internal static bool IsDeactivatedBySync(TableMetadata table) =>
+        table.Table.SourceMeta is not null &&
+        table.Table.SourceMeta.TryGetValue(DeactivatedByMetaKey, out var value) &&
+        string.Equals(value, DeactivatedBySyncValue, StringComparison.OrdinalIgnoreCase);
+
     internal static bool IsGitManaged(TableMetadata table)
     {
         if (table.Table.DataSourceType != DataSourceType.HttpDeclarative)
@@ -575,7 +592,7 @@ public sealed partial class HttpApiSyncService(
         {
             Table = ratcheted.Table with
             {
-                IsActive = true,
+                IsActive = existing.Table.IsActive || IsDeactivatedBySync(existing),
                 DocumentationSource = ManagedDocumentationSource,
                 Tags = incoming.Table.Tags,
                 SourceMeta = incoming.Table.SourceMeta,
@@ -590,6 +607,7 @@ public sealed partial class HttpApiSyncService(
         var b = candidate.Table;
 
         if (a.IsActive != b.IsActive ||
+            (a.IsActive && IsDeactivatedBySync(existing)) ||
             !string.Equals(a.DisplayName, b.DisplayName, StringComparison.Ordinal) ||
             !string.Equals(a.Description, b.Description, StringComparison.Ordinal) ||
             !string.Equals(a.LongDescription, b.LongDescription, StringComparison.Ordinal))

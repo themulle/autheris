@@ -33,6 +33,9 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     private readonly Stack<HashSet<string>> _cteScopeStack = new();
     private readonly Stack<Dictionary<string, HashSet<string>>> _cteMaskedColumns = new();
     private readonly Stack<Dictionary<string, ImmutableArray<bool>>> _cteMasksStack = new();
+    private readonly Stack<Dictionary<string, OutputMaskShape>> _cteOutputShapes = new();
+    private readonly Dictionary<HashSet<string>, HashSet<string>> _derivedKnownUnmasked = new(ReferenceEqualityComparer.Instance);
+    private readonly Stack<(List<(string TableName, string? Alias)> Tables, List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> Derived)> _enclosingScopes = new();
 
     /// <summary>
     /// Output column mask flags for each root output column of a SELECT query.
@@ -85,6 +88,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         _cteScopeStack.Push(new HashSet<string>(CteScopeComparer));
         _cteMaskedColumns.Push(new Dictionary<string, HashSet<string>>(CteScopeComparer));
         _cteMasksStack.Push(new Dictionary<string, ImmutableArray<bool>>(CteScopeComparer));
+        _cteOutputShapes.Push(new Dictionary<string, OutputMaskShape>(CteScopeComparer));
     }
 
     private SecurityScope CurrentScope =>

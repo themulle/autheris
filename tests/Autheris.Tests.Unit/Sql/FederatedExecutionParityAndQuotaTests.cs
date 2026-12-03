@@ -1,0 +1,364 @@
+namespace Autheris.Tests.Unit.Sql;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Common.Quota;
+using Autheris.Application.DataSources.Connectors.CrossDomain;
+using Autheris.Application.Olap;
+using Autheris.Application.Policy.Pdp;
+using Autheris.Application.Sql;
+using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.Services;
+using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
+using Autheris.Domain.Model;
+using Autheris.Domain.Options;
+using Autheris.Domain.Security;
+using Autheris.Infrastructure.Connectors;
+using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.TestDoubles;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TrinoSqlEngine;
+using Xunit;
+
+public sealed class FederatedExecutionParityAndQuotaTests
+{
+    private static readonly TenantId Tenant = new("tenant_test");
+
+    private static ClaimsPrincipal Caller() =>
+        Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1"),
+            new Claim("tenant_id", Tenant.Value)
+        ], "TestAuth")));
+
+    private static (GovernedSqlExecutionService Governed, FederatedDuckDbExecutionService Federated, CountingQueryCostQuota Quota) CreateHarness()
+    {
+        var ordersMeta = new TableMetadata
+        {
+            Identifier = new TableIdentifier("crm", "public", "orders"),
+            Table = new Table
+            {
+                TableName = "orders",
+                SchemaName = "public",
+                SourceType = "PostgreSql",
+                DataSourceType = DataSourceType.Sql,
+                SourceName = "crm",
+                IsActive = true
+            },
+            Columns =
+            [
+                new TableColumn { ColumnName = "id", DataType = "int" },
+                new TableColumn { ColumnName = "tracking_id", DataType = "varchar" },
+                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+            ]
+        };
+
+        var shipmentsMeta = new TableMetadata
+        {
+            Identifier = new TableIdentifier("logistics", "v1", "shipments"),
+            Table = new Table
+            {
+                TableName = "shipments",
+                SchemaName = "v1",
+                SourceType = "Http",
+                DataSourceType = DataSourceType.HttpDeclarative,
+                SourceName = "logistics",
+                IsActive = true,
+                HttpEndpoint = new HttpEndpointDescriptor
+                {
+                    BaseUrl = "https://api.logistics.internal",
+                    PathTemplate = "/shipments",
+                    CompleteResponse = true
+                }
+            },
+            Columns =
+            [
+                new TableColumn { ColumnName = "id", DataType = "varchar" },
+                new TableColumn { ColumnName = "status", DataType = "varchar" },
+                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+            ]
+        };
+
+        var tables = new InMemoryTableMetadataRepository([ordersMeta, shipmentsMeta]);
+        var connectors = new InMemoryConnectorRegistry();
+        connectors.RegisterConnector("crm", new StubAutherisConnector("crm",
+        [
+            new Dictionary<string, object?> { ["id"] = 101, ["tracking_id"] = "TRK-1", ["tenant_id"] = Tenant.Value }
+        ]));
+        connectors.RegisterConnector("logistics", new StubAutherisConnector("logistics",
+        [
+            new Dictionary<string, object?> { ["id"] = "TRK-1", ["status"] = "IN_TRANSIT", ["tenant_id"] = Tenant.Value }
+        ]));
+
+        var gatewayOptions = new GatewayOptions
+        {
+            WebSql = new WebSqlOptions
+            {
+                Enabled = true,
+                DefaultDataSourceName = "other_default",
+                AllowedDataSources = ["other_default", "crm", "logistics"],
+                CrossSource = new CrossSourceOptions
+                {
+                    Enabled = true,
+                    AllowedTransports = ["WebSql", "Trino"]
+                }
+            },
+            DuckDbOlap = new DuckDbOlapOptions
+            {
+                Enabled = true,
+                MaxMemory = "128MB",
+                MaxTempDirectorySize = "0B"
+            }
+        };
+        var options = Options.Create(gatewayOptions);
+        var auditRepo = new InMemoryAuditLogRepository();
+        var quota = new CountingQueryCostQuota();
+        var pdp = new AllowAllAccessDecisionPoint();
+        var staging = new FederatedStagingService(
+            connectors,
+            StubColumnMaskingProvider.Null,
+            auditRepo,
+            options,
+            NullLogger<FederatedStagingService>.Instance);
+        var duckDb = new DuckDbOlapEngine(gatewayOptions.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance);
+        var router = new CrossSourceQueryRouter(tables, gatewayOptions.WebSql.CrossSource, gatewayOptions.WebSql);
+        var planner = new CrossSourcePlanner(FastSqlEngine.Default);
+
+        var federated = new FederatedDuckDbExecutionService(
+            options,
+            auditRepo,
+            router,
+            planner,
+            staging,
+            duckDb,
+            sqlEngine: FastSqlEngine.Default,
+            consentResolution: StubConsentResolutionService.AllowUnconstrained(),
+            consentRepository: new InMemoryConsentRepository(),
+            logger: NullLogger<FederatedDuckDbExecutionService>.Instance,
+            costQuota: quota,
+            accessDecisionPoint: pdp);
+
+        var governed = GovernedSqlExecutionServiceFactory.Create(
+            options: options,
+            auditLogRepository: auditRepo,
+            executionGuard: GovernedTestSupport.Guard,
+            tableRepository: tables,
+            connectionFactory: new SpySqlConnectionFactory(),
+            sqlEngine: FastSqlEngine.Default,
+            policyFactory: GovernedTestSupport.PolicyFactory(tables, options),
+            typedPolicies: GovernedTestSupport.TypedPolicies(options),
+            federatedExecutionService: federated,
+            accessDecisionPoint: pdp,
+            costQuota: quota);
+
+        return (governed, federated, quota);
+    }
+
+    [Fact]
+    public async Task ExecuteQueryBufferedAsync_WithPreAdmittedRequest_MakesZeroExtraAdmitCalls()
+    {
+        var (_, federated, quota) = CreateHarness();
+        var preAdmitted = new QueryCostAdmission(
+            QueryCostOutcome.Admitted,
+            "S-1-5-21-FED-1",
+            ClientQuotaPolicy.ForTier(ClientTier.Standard),
+            ReservedCost: 50,
+            MaxAllowedCost: 2000,
+            RemainingTokens: 9950,
+            RetryAfterSeconds: 0,
+            Scope: "tenant_test");
+
+        var request = new GovernedSqlQueryRequest(
+            "SELECT o.id, s.status FROM crm.public.orders o JOIN logistics.v1.shipments s ON o.tracking_id = s.id",
+            Transport: SqlTransports.Trino)
+        {
+            Admission = preAdmitted
+        };
+
+        var result = await federated.ExecuteQueryBufferedAsync(request, Caller(), Tenant);
+
+        result.RowCount.ShouldBe(1);
+        quota.AdmitCalls.ShouldBe(0);
+        quota.SettledAdmissions.ShouldHaveSingleItem().ShouldBeSameAs(preAdmitted);
+    }
+
+    [Fact]
+    public async Task CrossSource_ValidateAndExecute_ExplicitDataSourceAndClientParameter_MatchVerdict()
+    {
+        var (governed, _, quota) = CreateHarness();
+        var user = Caller();
+        const string crossSourceSql = "SELECT o.id, s.status FROM crm.public.orders o JOIN logistics.v1.shipments s ON o.tracking_id = s.id WHERE o.id = @orderId";
+        var orderParams = new Dictionary<string, object?> { ["orderId"] = 101 };
+
+        // Cross-source join with client parameter succeeds identically in ValidateAsync and ExecuteQueryBufferedAsync.
+        await governed.ValidateAsync(crossSourceSql, user, Tenant, dataSourceName: null, parameters: orderParams, transport: SqlTransports.WebSql);
+        quota.AdmitCalls.ShouldBe(0);
+
+        var crossSourceResult = await governed.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(crossSourceSql, Parameters: orderParams, DataSourceName: null, Transport: SqlTransports.WebSql),
+            user,
+            Tenant);
+        crossSourceResult.RowCount.ShouldBe(1);
+
+        // Unqualified table on an explicit HTTP data source resolves identically in ValidateAsync and ExecuteQueryBufferedAsync when forwarded.
+        const string httpSql = "SELECT id, status FROM v1.shipments WHERE id = @shipmentId";
+        var shipmentParams = new Dictionary<string, object?> { ["shipmentId"] = "TRK-1" };
+        await governed.ValidateAsync(httpSql, user, Tenant, dataSourceName: "logistics", parameters: shipmentParams, transport: SqlTransports.WebSql);
+        var httpResult = await governed.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(httpSql, Parameters: shipmentParams, DataSourceName: "logistics", Transport: SqlTransports.WebSql),
+            user,
+            Tenant);
+        httpResult.RowCount.ShouldBe(1);
+
+        // Wrong default data source fails identically in validate and execute.
+        var valWrongDs = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            governed.ValidateAsync(httpSql, user, Tenant, dataSourceName: "other_default", parameters: shipmentParams, transport: SqlTransports.WebSql));
+        var execWrongDs = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            governed.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest(httpSql, Parameters: shipmentParams, DataSourceName: "other_default", Transport: SqlTransports.WebSql),
+                user,
+                Tenant));
+        valWrongDs.GetType().ShouldBe(execWrongDs.GetType());
+
+        // Disallowed transport is rejected identically in validate and execute.
+        var valBadTransport = await Should.ThrowAsync<WebSqlPolicyException>(() =>
+            governed.ValidateAsync(crossSourceSql, user, Tenant, dataSourceName: null, parameters: orderParams, transport: SqlTransports.Olap));
+        var execBadTransport = await Should.ThrowAsync<WebSqlPolicyException>(() =>
+            governed.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest(crossSourceSql, Parameters: orderParams, DataSourceName: null, Transport: SqlTransports.Olap),
+                user,
+                Tenant));
+        valBadTransport.Message.ShouldBe(execBadTransport.Message);
+    }
+
+    [Fact]
+    public async Task GovernedSqlExecutionService_ValidateAsync_ForwardsDataSourceNameToFederatedService()
+    {
+        var tables = new InMemoryTableMetadataRepository(
+        [
+            new TableMetadata
+            {
+                Identifier = new TableIdentifier("logistics", "v1", "shipments"),
+                Table = new Table
+                {
+                    TableName = "shipments",
+                    SchemaName = "v1",
+                    SourceType = "Http",
+                    DataSourceType = DataSourceType.HttpDeclarative,
+                    SourceName = "logistics",
+                    IsActive = true
+                },
+                Columns = [new TableColumn { ColumnName = "id", DataType = "varchar" }]
+            }
+        ]);
+
+        var options = Options.Create(new GatewayOptions
+        {
+            WebSql = new WebSqlOptions
+            {
+                Enabled = true,
+                DefaultDataSourceName = "logistics",
+                AllowedDataSources = ["logistics"],
+                CrossSource = new CrossSourceOptions { Enabled = true }
+            }
+        });
+
+        var spyFederated = new SpyFederatedService();
+        var governed = GovernedSqlExecutionServiceFactory.Create(
+            options: options,
+            auditLogRepository: new InMemoryAuditLogRepository(),
+            executionGuard: GovernedTestSupport.Guard,
+            tableRepository: tables,
+            connectionFactory: new SpySqlConnectionFactory(),
+            sqlEngine: FastSqlEngine.Default,
+            policyFactory: GovernedTestSupport.PolicyFactory(tables, options),
+            typedPolicies: GovernedTestSupport.TypedPolicies(options),
+            federatedExecutionService: spyFederated,
+            accessDecisionPoint: new AllowAllAccessDecisionPoint());
+
+        await governed.ValidateAsync("SELECT id FROM v1.shipments", Caller(), Tenant, dataSourceName: "logistics");
+
+        spyFederated.CapturedDataSourceName.ShouldBe("logistics");
+    }
+
+    private sealed class SpyFederatedService : IFederatedQueryExecutionService
+    {
+        public string? CapturedDataSourceName { get; private set; }
+
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+            Task.CompletedTask;
+
+        public Task ValidateAsync(
+            string rawSql,
+            ClaimsPrincipal user,
+            TenantId tenantId,
+            string? dataSourceName,
+            IReadOnlyDictionary<string, object?>? parameters,
+            string? transport = SqlTransports.WebSql,
+            bool readOnlyRequired = false,
+            CancellationToken ct = default)
+        {
+            CapturedDataSourceName = dataSourceName;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CountingQueryCostQuota : IQueryCostQuota
+    {
+        public int AdmitCalls { get; private set; }
+        public List<QueryCostAdmission> SettledAdmissions { get; } = [];
+
+        public Task<QueryCostAdmission> AdmitAsync(QueryCostRequest request, CancellationToken ct)
+        {
+            AdmitCalls++;
+            return Task.FromResult(new QueryCostAdmission(
+                QueryCostOutcome.Admitted,
+                "S-1-5-21-FED-1",
+                ClientQuotaPolicy.ForTier(ClientTier.Standard),
+                ReservedCost: request.EstimatedCost,
+                MaxAllowedCost: 2000,
+                RemainingTokens: 9000,
+                RetryAfterSeconds: 0,
+                Scope: "tenant_test"));
+        }
+
+        public Task<CostQuotaResult?> SettleAsync(QueryCostAdmission admission, int actualCost, CancellationToken ct)
+        {
+            if (admission.TryMarkSettled())
+            {
+                SettledAdmissions.Add(admission);
+            }
+            return Task.FromResult<CostQuotaResult?>(null);
+        }
+
+        public Task ChargeFailureFeeAsync(ClaimsPrincipal principal, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class AllowAllAccessDecisionPoint : IAccessDecisionPoint
+    {
+        public ValueTask<TableAccessDecision> DecideAsync(AccessRequest request, CancellationToken ct = default) =>
+            ValueTask.FromResult(TableAccessDecision.Allowed(request.Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+
+        public ValueTask<IReadOnlyList<TableAccessDecision>> DecideManyAsync(
+            SecurityPrincipalContext subject,
+            IReadOnlyList<TableMetadata> objects,
+            AccessOperation operation,
+            AccessTransport transport,
+            CancellationToken ct = default) =>
+            ValueTask.FromResult<IReadOnlyList<TableAccessDecision>>(
+                objects.Select(o => TableAccessDecision.Allowed(o.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)).ToList());
+
+        public ValueTask<AccessExplanation> ExplainAsync(AccessRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+}

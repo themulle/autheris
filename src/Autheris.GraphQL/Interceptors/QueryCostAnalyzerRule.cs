@@ -162,8 +162,8 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
     public void Validate(DocumentValidatorContext context, DocumentNode document)
     {
         // M-13: Hard cap on root fields/aliases per operation (alias amplification defense).
-        int maxRootFieldCount = CountMaxRootFields(document, _maxRootFields);
-        if (maxRootFieldCount > _maxRootFields)
+        int maxRootFieldCount = CountMaxRootFields(document, _maxRootFields, out bool rootSpreadLimitExceeded);
+        if (rootSpreadLimitExceeded || maxRootFieldCount > _maxRootFields)
         {
             _onQueryTooComplex?.Invoke();
             context.ReportError(
@@ -176,7 +176,8 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         }
 
         // #112 every aliased aggregate or metric field counts; decided before any resolver runs, text without schema details.
-        if (CountAggregateRootFields(document, context.Schema, _maxAggregateFieldsPerOperation) > _maxAggregateFieldsPerOperation)
+        int maxAggregateFieldCount = CountAggregateRootFields(document, context.Schema, _maxAggregateFieldsPerOperation, out bool aggregateSpreadLimitExceeded);
+        if (aggregateSpreadLimitExceeded || maxAggregateFieldCount > _maxAggregateFieldsPerOperation)
         {
             _onQueryTooComplex?.Invoke();
             context.ReportError(
@@ -200,69 +201,6 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                     .SetExtension("maxAllowedCost", _maxAllowedCost)
                     .SetExtension("hint", "Add 'first: <n>' to nested list selections to bound query cost within budget.")
                     .Build());
-        }
-    }
-
-    /// <summary>
-    /// M-13: Returns the largest count of root fields (including aliases, resolved across inline fragments and
-    /// fragment spreads) over all operations in the document. Stops once <paramref name="stopAfter"/> is exceeded.
-    /// </summary>
-    public static int CountMaxRootFields(DocumentNode document, int stopAfter = int.MaxValue)
-    {
-        var fragments = new Dictionary<string, FragmentDefinitionNode>(StringComparer.Ordinal);
-        foreach (var fragment in document.Definitions.OfType<FragmentDefinitionNode>())
-        {
-            fragments.TryAdd(fragment.Name.Value, fragment);
-        }
-
-        int max = 0;
-        foreach (var operation in document.Definitions.OfType<OperationDefinitionNode>())
-        {
-            int count = 0;
-            CountRootFields(operation.SelectionSet, fragments, new HashSet<string>(StringComparer.Ordinal), ref count, stopAfter);
-            max = Math.Max(max, count);
-            if (max > stopAfter)
-            {
-                break;
-            }
-        }
-
-        return max;
-    }
-
-    private static void CountRootFields(
-        SelectionSetNode selectionSet,
-        IReadOnlyDictionary<string, FragmentDefinitionNode> fragments,
-        HashSet<string> activeFragments,
-        ref int count,
-        int stopAfter)
-    {
-        foreach (var selection in selectionSet.Selections)
-        {
-            if (count > stopAfter)
-            {
-                return;
-            }
-
-            switch (selection)
-            {
-                case FieldNode field:
-                    if (!field.Name.Value.StartsWith("__", StringComparison.Ordinal))
-                    {
-                        count++;
-                    }
-                    break;
-                case InlineFragmentNode inline:
-                    CountRootFields(inline.SelectionSet, fragments, activeFragments, ref count, stopAfter);
-                    break;
-                case FragmentSpreadNode spread:
-                    if (fragments.TryGetValue(spread.Name.Value, out var fragDef) && activeFragments.Add(fragDef.Name.Value))
-                    {
-                        CountRootFields(fragDef.SelectionSet, fragments, activeFragments, ref count, stopAfter);
-                        activeFragments.Remove(fragDef.Name.Value);
-                    }
-                    break;
-            }
         }
     }
 
@@ -307,7 +245,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         var fragmentCostCache = new Dictionary<FragmentCostKey, int>();
         var maskingCostCache = new Dictionary<FragmentCostKey, int>();
         int spreadCounter = 0;
-        const int maxSpreadExpansions = 250;
+        const int maxSpreadExpansions = MaxSpreadExpansions;
         int totalCost = 0;
         var rootFieldCosts = new Dictionary<string, int>(StringComparer.Ordinal);
 

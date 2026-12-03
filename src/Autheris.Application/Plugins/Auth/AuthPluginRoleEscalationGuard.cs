@@ -59,6 +59,9 @@ public sealed partial class AuthPluginRoleEscalationGuard
 
     private readonly AuthPluginOptions _options;
     private readonly HashSet<string> _prohibitedRoles;
+    private readonly HashSet<string> _allowedRoles;
+    private readonly List<string> _allowedSidPrefixes;
+    private readonly HashSet<string> _allowedExactGuids;
     private readonly ILogger<AuthPluginRoleEscalationGuard>? _logger;
     private readonly IAuditWriter? _auditWriter;
 
@@ -79,6 +82,44 @@ public sealed partial class AuthPluginRoleEscalationGuard
                 if (!string.IsNullOrWhiteSpace(role))
                 {
                     _prohibitedRoles.Add(NormalizeRoleName(role));
+                }
+            }
+        }
+
+        _allowedRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (_options.AllowedRoles != null)
+        {
+            foreach (var role in _options.AllowedRoles)
+            {
+                if (!string.IsNullOrWhiteSpace(role))
+                {
+                    _allowedRoles.Add(role.Trim());
+                }
+            }
+        }
+
+        _allowedSidPrefixes = [];
+        _allowedExactGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (_options.AllowedGroupSidPrefixes != null)
+        {
+            foreach (var entry in _options.AllowedGroupSidPrefixes)
+            {
+                if (string.IsNullOrWhiteSpace(entry))
+                {
+                    continue;
+                }
+
+                var trimmed = entry.Trim();
+                if (GuidRegex().IsMatch(trimmed))
+                {
+                    _allowedExactGuids.Add(trimmed);
+                    continue;
+                }
+
+                var normalizedPrefix = trimmed.TrimEnd('-');
+                if (IsValidAllowedSidPrefix(normalizedPrefix))
+                {
+                    _allowedSidPrefixes.Add(normalizedPrefix);
                 }
             }
         }
@@ -170,6 +211,16 @@ public sealed partial class AuthPluginRoleEscalationGuard
                 continue;
             }
 
+            // Explicit business role allowlist (empty defaults to stripping all roles, fail closed)
+            if (!_allowedRoles.Contains(trimmedRole))
+            {
+                _logger?.LogWarning("Auth plugin '{PluginName}' attempted to assign unlisted role '{Role}'. Stripping role.",
+                    pluginName, trimmedRole);
+                AuthPluginDiagnostics.RecordSecurityAlert(AuthPluginAuditEventTypes.RoleEscalationAttempt, pluginName);
+                RecordAlertAudit(AuthPluginAuditEventTypes.RoleEscalationAttempt, pluginName, context, new { attemptedRole = trimmedRole, reason = "UnlistedRole" });
+                continue;
+            }
+
             sanitizedRoles.Add(trimmedRole);
         }
 
@@ -202,6 +253,16 @@ public sealed partial class AuthPluginRoleEscalationGuard
                 continue;
             }
 
+            // Explicit group SID allowlist (empty defaults to stripping all group SIDs, fail closed)
+            if (!IsAllowedGroupSid(sidStr))
+            {
+                _logger?.LogWarning("Auth plugin '{PluginName}' attempted to assign unlisted group SID '{Sid}'. Stripping SID.",
+                    pluginName, sidStr);
+                AuthPluginDiagnostics.RecordSecurityAlert(AuthPluginAuditEventTypes.SystemSidAttempt, pluginName);
+                RecordAlertAudit(AuthPluginAuditEventTypes.SystemSidAttempt, pluginName, context, new { attemptedSid = sidStr, reason = "UnlistedGroupSid" });
+                continue;
+            }
+
             sanitizedSids.Add(new Sid(sidStr));
         }
 
@@ -223,6 +284,51 @@ public sealed partial class AuthPluginRoleEscalationGuard
         }
 
         return new PluginRoleEnrichmentResult(sanitizedRoles, sanitizedSids);
+    }
+
+    private static bool IsValidAllowedSidPrefix(string normalizedPrefix)
+    {
+        if (!normalizedPrefix.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase) ||
+            !StandardSidRegex().IsMatch(normalizedPrefix))
+        {
+            return false;
+        }
+
+        // Require at least 3 sub-authority hyphens (e.g. S-1-5-21-... or S-1-5-32-... but not built-in S-1-5-32).
+        int dashCount = 0;
+        foreach (var ch in normalizedPrefix)
+        {
+            if (ch == '-') dashCount++;
+        }
+
+        if (dashCount < 4)
+        {
+            return false;
+        }
+
+        return !normalizedPrefix.Equals("S-1-5-18", StringComparison.OrdinalIgnoreCase) &&
+               !normalizedPrefix.Equals("S-1-5-19", StringComparison.OrdinalIgnoreCase) &&
+               !normalizedPrefix.Equals("S-1-5-20", StringComparison.OrdinalIgnoreCase) &&
+               !normalizedPrefix.StartsWith("S-1-5-32-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsAllowedGroupSid(string sidStr)
+    {
+        if (_allowedExactGuids.Contains(sidStr))
+        {
+            return true;
+        }
+
+        foreach (var prefix in _allowedSidPrefixes)
+        {
+            if (sidStr.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
+                sidStr.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsValidSidStructure(string sidStr)

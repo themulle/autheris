@@ -101,8 +101,12 @@ public sealed class TableAccessPolicyArch1Tests
     [Fact]
     public async Task CrossDomainResolver_UsesTheConsentDecisionCache()
     {
-        var resolver = new DefaultCrossDomainAccessResolver(
-            NoConsents(), ResolvesTo(allowed: false), consentCache: CacheWith(AllowAll()));
+        var pdp = new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+            Options.Create(new GatewayOptions()),
+            ResolvesTo(allowed: false),
+            NoConsents(),
+            CacheWith(AllowAll()));
+        var resolver = new DefaultCrossDomainAccessResolver(pdp);
 
         var decision = await resolver.ResolveAccessAsync(User(), Table, Meta(), new TenantId(Tenant));
 
