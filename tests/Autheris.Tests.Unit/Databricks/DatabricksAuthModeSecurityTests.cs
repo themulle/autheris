@@ -13,7 +13,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Connectors;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Databricks;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 using static Autheris.Tests.Unit.Databricks.DatabricksTestSupport;
@@ -302,10 +301,12 @@ public sealed class DatabricksAuthModeSecurityTests
             }
         };
 
-        var vault = NSubstitute.Substitute.For<IKeyVaultSecretProvider>();
-        vault.GetSecretBytes("kv://global-pat").Returns(System.Text.Encoding.UTF8.GetBytes("global-token-val"));
-        vault.GetSecretBytes("kv://pat-a").Returns(System.Text.Encoding.UTF8.GetBytes("pat-a-val"));
-        vault.GetSecretBytes("kv://pat-b").Returns(System.Text.Encoding.UTF8.GetBytes("pat-b-val"));
+        var vault = new FakeSecretProvider(new Dictionary<string, byte[]>
+        {
+            ["kv://global-pat"] = System.Text.Encoding.UTF8.GetBytes("global-token-val"),
+            ["kv://pat-a"] = System.Text.Encoding.UTF8.GetBytes("pat-a-val"),
+            ["kv://pat-b"] = System.Text.Encoding.UTF8.GetBytes("pat-b-val")
+        });
 
         var cache = new DatabricksTokenCache();
         var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)));
@@ -348,6 +349,91 @@ public sealed class DatabricksAuthModeSecurityTests
         cache.TryGet(db.Host, "tenant-c", DatabricksAuthMode.Pat, "kv://global-pat", string.Empty, DateTimeOffset.UtcNow, out _).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [Trait("SecurityCondition", "SEC-SIMPL-98")]
+    public async Task Blank_tenant_fails_closed_when_per_tenant_principals_are_mandatory(string? blankTenant)
+    {
+        var patDb = new DatabricksDataSourceOptions
+        {
+            Host = "adb-123.azuredatabricks.net",
+            WarehouseId = "wh-1",
+            Auth = new DatabricksAuthOptions
+            {
+                Mode = DatabricksAuthMode.Pat,
+                PatRef = "kv://global-pat",
+                Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>
+                {
+                    ["tenant-a"] = new() { PatRef = "kv://pat-a" }
+                },
+                FallbackToGlobalPrincipal = false
+            }
+        };
+
+        var m2mDb = new DatabricksDataSourceOptions
+        {
+            Host = "adb-123.azuredatabricks.net",
+            WarehouseId = "wh-1",
+            Auth = new DatabricksAuthOptions
+            {
+                Mode = DatabricksAuthMode.OAuthM2M,
+                ClientId = "global-sp",
+                ClientSecretRef = "kv://global-sp-secret",
+                Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>
+                {
+                    ["tenant-a"] = new() { ClientId = "sp-a", ClientSecretRef = "kv://sp-a-secret" }
+                },
+                FallbackToGlobalPrincipal = false
+            }
+        };
+
+        var vault = new FakeSecretProvider(new Dictionary<string, byte[]>
+        {
+            ["kv://global-pat"] = System.Text.Encoding.UTF8.GetBytes("global-token-val"),
+            ["kv://global-sp-secret"] = System.Text.Encoding.UTF8.GetBytes("global-sp-secret")
+        });
+
+        var requests = 0;
+        var handler = new FakeHttpMessageHandler((_, _) =>
+        {
+            requests++;
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        });
+        using var http = new System.Net.Http.HttpClient(handler);
+        var provider = new DatabricksOboTokenProvider(http, null, vault, Env("Production"), new DatabricksTokenCache());
+
+        var patResolveEx = Should.Throw<DatabricksProviderException>(() => DatabricksOboTokenProvider.ResolvePrincipal(patDb, blankTenant));
+        patResolveEx.Code.ShouldBe(DatabricksErrorCodes.Configuration);
+
+        var m2mResolveEx = Should.Throw<DatabricksProviderException>(() => DatabricksOboTokenProvider.ResolvePrincipal(m2mDb, blankTenant));
+        m2mResolveEx.Code.ShouldBe(DatabricksErrorCodes.Configuration);
+
+        // AcquireTokenAsync with null DelegationContext must also fail closed without falling back to the global principal.
+        var patAcquireEx = await Should.ThrowAsync<DatabricksProviderException>(() => provider.AcquireTokenAsync(patDb, null, CancellationToken.None));
+        patAcquireEx.Code.ShouldBe(DatabricksErrorCodes.Configuration);
+
+        var m2mAcquireEx = await Should.ThrowAsync<DatabricksProviderException>(() => provider.AcquireTokenAsync(m2mDb, null, CancellationToken.None));
+        m2mAcquireEx.Code.ShouldBe(DatabricksErrorCodes.Configuration);
+        requests.ShouldBe(0);
+
+        // Explicit FallbackToGlobalPrincipal = true permits global fallback when tenant is blank.
+        var patWithFallback = new DatabricksDataSourceOptions
+        {
+            Host = patDb.Host,
+            WarehouseId = patDb.WarehouseId,
+            Auth = new DatabricksAuthOptions
+            {
+                Mode = DatabricksAuthMode.Pat,
+                PatRef = "kv://global-pat",
+                Tenants = patDb.Auth.Tenants,
+                FallbackToGlobalPrincipal = true
+            }
+        };
+        (await provider.AcquireTokenAsync(patWithFallback, null, CancellationToken.None)).ShouldBe("global-token-val");
+    }
+
     [Fact]
     [Trait("SecurityCondition", "SEC-SIMPL-95")]
     public void Audit_Logs_Fingerprint_For_Pat_Not_Token()
@@ -363,8 +449,10 @@ public sealed class DatabricksAuthModeSecurityTests
             }
         };
 
-        var vault = NSubstitute.Substitute.For<IKeyVaultSecretProvider>();
-        vault.GetSecretBytes("kv://pat-secret").Returns(System.Text.Encoding.UTF8.GetBytes(rawPat));
+        var vault = new FakeSecretProvider(new Dictionary<string, byte[]>
+        {
+            ["kv://pat-secret"] = System.Text.Encoding.UTF8.GetBytes(rawPat)
+        });
 
         var fields = new Dictionary<string, object?>();
         Autheris.Application.Sql.Services.GovernedSqlExecutor.AddDatabricksAuditFields(
@@ -408,5 +496,11 @@ public sealed class DatabricksAuthModeSecurityTests
         fields.ShouldNotContainKey("auth.tokenFingerprint");
 
         fields.Values.OfType<string>().ShouldNotContain("kv://sp-secret");
+    }
+
+    private sealed class FakeSecretProvider(IReadOnlyDictionary<string, byte[]> secrets) : IKeyVaultSecretProvider
+    {
+        public byte[] GetSecretBytes(string secretRef) =>
+            secrets.TryGetValue(secretRef, out var val) ? val : throw new KeyNotFoundException(secretRef);
     }
 }

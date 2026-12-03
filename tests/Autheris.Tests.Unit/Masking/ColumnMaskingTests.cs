@@ -1,7 +1,12 @@
 using Autheris.Application.Services;
+using Autheris.Application.Sql;
+using Autheris.Application.Sql.Masking;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using NSubstitute;
+using Microsoft.Extensions.Configuration;
 using Shouldly;
+using TrinoSqlEngine;
+using TrinoSqlEngine.Governance;
 using Xunit;
 
 namespace Autheris.Tests.Unit.Masking;
@@ -54,9 +59,9 @@ public class ColumnMaskingTests
         var rule = new MaskingRule { RuleType = "REGEX" };
         var result = _provider.MaskValue("email_address", "john.doe@company.org", rule)?.ToString();
 
+        // SQL parity: REGEX uses the shared constant redaction and reveals nothing.
         result.ShouldNotBeNull();
-        result.ShouldStartWith("j***@");
-        result.ShouldEndWith(".org");
+        result.ShouldBe("***");
         result.ShouldNotContain("john.doe");
     }
 
@@ -67,14 +72,15 @@ public class ColumnMaskingTests
         var result = _provider.MaskValue("iban", "DE89370400440532013000", rule)?.ToString();
 
         result.ShouldNotBeNull();
-        result.ShouldStartWith("DE**");
-        result.ShouldEndWith("3000");
+        result.ShouldBe("***");
+        result.ShouldNotContain("DE89");
+        result.ShouldNotContain("3000");
     }
 
     [Theory]
-    [InlineData("123456", "1****6")]
-    [InlineData("12345678", "1******8")]
-    [InlineData("+491701234567", "+49*******567")]
+    [InlineData("123456", "***")]
+    [InlineData("12345678", "***")]
+    [InlineData("+491701234567", "***")]
     [InlineData("123", "***")]
     public void MaskValue_PhoneFormat_MasksProperlyWithoutExposingAllDigits(string rawPhone, string expectedMasked)
     {
@@ -88,9 +94,8 @@ public class ColumnMaskingTests
     public void ColumnMaskingProvider_ResolvesKeyFromKeyVaultSecretProvider()
     {
         // Finding A: Hmac key must be resolved from IKeyVaultSecretProvider, not used as raw UTF8
-        var secretProvider = NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>();
         var expectedBytes = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10 };
-        secretProvider.GetSecretBytes("https://my-vault.vault.azure.net/secrets/hmac-key").Returns(expectedBytes);
+        var secretProvider = new TrackingSecretProvider("https://my-vault.vault.azure.net/secrets/hmac-key", expectedBytes);
 
         var options = Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions
         {
@@ -107,15 +112,14 @@ public class ColumnMaskingTests
 
         masked.ShouldNotBeNull();
         masked.Length.ShouldBe(64);
-        secretProvider.Received(1).GetSecretBytes("https://my-vault.vault.azure.net/secrets/hmac-key");
+        secretProvider.CallCount.ShouldBe(1);
     }
 
     [Fact]
     public void ColumnMaskingProvider_NonDevelopmentWithDefaultFallback_ThrowsInvalidOperationException()
     {
         // Finding A / 23: When not in Development and key cannot be resolved or is fallback, must fail-fast
-        var env = NSubstitute.Substitute.For<Microsoft.Extensions.Hosting.IHostEnvironment>();
-        env.EnvironmentName.Returns("Staging"); // Non-Development!
+        var env = new StubHostEnvironment("Staging"); // Non-Development!
 
         var options = Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions
         {
@@ -142,17 +146,23 @@ public class ColumnMaskingTests
         };
 
         var result = _provider.MaskValue("custom_code", "abc123xyz", rule);
-        result.ShouldBe("REDACTED");
+        result.ShouldBe("X");
+
+        var defaultRule = new MaskingRule { RuleType = "REGEX", PatternOrFormat = "[a-z" };
+        _provider.MaskValue("custom_code", "abc123xyz", defaultRule).ShouldBe("***");
     }
 
     [Fact]
     public void DefaultEnvironmentSecretProvider_WhenSecretRefIsKeyVaultUri_ResolvesSecretFromSecretName()
     {
-        var config = NSubstitute.Substitute.For<Microsoft.Extensions.Configuration.IConfiguration>();
-        config["hmac-key"].Returns("SuperSecretHmacKeyValue123!AtLeast32Bytes");
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["hmac-key"] = "SuperSecretHmacKeyValue123!AtLeast32Bytes"
+            })
+            .Build();
 
-        var env = NSubstitute.Substitute.For<Microsoft.Extensions.Hosting.IHostEnvironment>();
-        env.EnvironmentName.Returns("Production");
+        var env = new StubHostEnvironment("Production");
 
         var secretProvider = new Autheris.Infrastructure.Security.DefaultEnvironmentSecretProvider(config, env);
 
@@ -238,6 +248,126 @@ public class ColumnMaskingTests
         hashUtc.Length.ShouldBe(64);
         hashUtc.ShouldBe(hashUnspec);
         hashUtc.ShouldBe(hashDto);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void MaskValue_AllRuleTypes_NeverRevealMoreThanSqlPath()
+    {
+        var unkeyedRules = new MaskingRule[]
+        {
+            new() { RuleType = "NULLIFY" },
+            new() { RuleType = "REDACT" },
+            new() { RuleType = "REDACT", Replacement = "[HIDDEN]" },
+            new() { RuleType = "PARTIAL_MASK", KeepPrefix = 2, KeepSuffix = 2, MaskChar = '#' },
+            new() { RuleType = "PARTIAL_MASK", KeepPrefix = 2, KeepSuffix = 2, FixedLength = true },
+            new() { RuleType = "MASK_EMAIL" },
+            new() { RuleType = "MASK_IBAN" },
+            new() { RuleType = "MASK_PHONE" },
+            new() { RuleType = "TOKENIZE", TokenDomain = "CUST" },
+            new() { RuleType = "TOKENIZATION", TokenDomain = "CUST" },
+            new() { RuleType = "REGEX" },
+            new() { RuleType = "REGEX", PatternOrFormat = @"^\d{3}-(\d{4})$", Replacement = "***-$1" },
+            new() { RuleType = "UNKNOWN_CUSTOM" }
+        };
+
+        object?[] sampleValues =
+        [
+            "john.doe@company.org",
+            "+491701234567",
+            "DE89370400440532013000",
+            "123-4567",
+            "ab",
+            string.Empty,
+            42,
+            new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+            true
+        ];
+
+        var renderer = new MaskSpecRenderer();
+
+        foreach (var rule in unkeyedRules)
+        {
+            foreach (var rawValue in sampleValues)
+            {
+                var canonical = MaskingInputCanonicalizer.ToCanonicalString(rawValue);
+                var inMemory = _provider.MaskValue("phone_number", rawValue, rule);
+
+                foreach (var dialect in new[] { DatabaseDialect.PostgreSql, DatabaseDialect.SqlServer, DatabaseDialect.Oracle, DatabaseDialect.Databricks })
+                {
+                    var spec = SqlDataMaskingProvider.BuildUnkeyedMaskSpec(rule, "phone_number", dialect);
+                    var sqlExpected = MaskSpecEvaluator.Evaluate(spec, rawValue, canonical);
+                    inMemory.ShouldBe(sqlExpected, $"Rule {rule.RuleType} on '{rawValue}' diverged from SQL spec on {dialect}.");
+
+                    var dataType = rawValue switch
+                    {
+                        int => dialect == DatabaseDialect.SqlServer ? "int" : "integer",
+                        DateTime => dialect == DatabaseDialect.SqlServer ? "datetime2" : "timestamp",
+                        bool => dialect switch
+                        {
+                            DatabaseDialect.SqlServer => "bit",
+                            DatabaseDialect.Oracle => "number(1)",
+                            _ => "boolean"
+                        },
+                        _ => dialect == DatabaseDialect.Oracle ? "varchar2(50)" : "varchar(50)"
+                    };
+
+                    if (spec.Kind != MaskKind.GeoJitter)
+                    {
+                        var rendered = renderer.Render(spec, "phone_number", dataType, SqlDialectMapper.ToTargetDialect(dialect));
+                        rendered.Sql.ShouldNotBeNullOrWhiteSpace();
+                    }
+                }
+            }
+
+            // Raw byte[] must fail closed identically to SQL spec evaluation
+            var bytes = new byte[] { 0x10, 0x20, 0x30 };
+            var byteSpec = SqlDataMaskingProvider.BuildUnkeyedMaskSpec(rule, "bin_col", DatabaseDialect.PostgreSql);
+            _provider.MaskValue("bin_col", bytes, rule).ShouldBe(MaskSpecEvaluator.Evaluate(byteSpec, bytes, string.Empty));
+        }
+
+        // GEO_JITTER round mode matches SQL Decimals precision and fails closed on non-numeric strings
+        var geoRule = new MaskingRule { RuleType = "GEO_JITTER", Mode = "round", Decimals = 2 };
+        var geoSpec = SqlDataMaskingProvider.BuildUnkeyedMaskSpec(geoRule, "lat", DatabaseDialect.PostgreSql);
+        Convert.ToDouble(_provider.MaskValue("lat", 48.298197d, geoRule)!).ShouldBe(48.30d);
+        geoSpec.Kind.ShouldBe(MaskKind.GeoJitter);
+        geoSpec.Arguments.Decimals.ShouldBe(2);
+        _provider.MaskValue("lat", "not-a-coord", geoRule).ShouldBeNull();
+
+        // HMAC / HMAC_SHA256 produce opaque 64-char hex digests that never expose clear text
+        foreach (var hmacRuleType in new[] { "HMAC", "HMAC_SHA256" })
+        {
+            var masked = _provider.MaskValue("ssn", "123-45-6789", new MaskingRule { RuleType = hmacRuleType })?.ToString();
+            masked.ShouldNotBeNull();
+            masked.Length.ShouldBe(64);
+            masked.ShouldNotContain("123-45-6789");
+        }
+    }
+
+    private sealed class TrackingSecretProvider(string expectedRef, byte[] secret)
+        : Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider
+    {
+        public int CallCount { get; private set; }
+
+        public byte[] GetSecretBytes(string secretRef)
+        {
+            if (!string.Equals(secretRef, expectedRef, StringComparison.Ordinal))
+            {
+                throw new KeyNotFoundException(secretRef);
+            }
+
+            CallCount++;
+            return secret;
+        }
+    }
+
+    private sealed class StubHostEnvironment(string environmentName) : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "Autheris.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
 }
 

@@ -18,6 +18,7 @@ public sealed class TotpEnrollmentService : ITotpEnrollmentService
     private readonly ITotpVerificationService _totpService;
     private readonly ITotpSecretStore _secretStore;
     private readonly IDistributedClusterStateProvider? _clusterState;
+    private readonly ITotpSecretProtector? _protector;
     private readonly TimeSpan _pendingTtl;
     private readonly ConcurrentDictionary<string, (string Secret, DateTimeOffset Expiry)> _localPending = new(StringComparer.OrdinalIgnoreCase);
 
@@ -25,11 +26,13 @@ public sealed class TotpEnrollmentService : ITotpEnrollmentService
         ITotpVerificationService totpService,
         ITotpSecretStore secretStore,
         IDistributedClusterStateProvider? clusterState = null,
-        TotpOptions? options = null)
+        TotpOptions? options = null,
+        ITotpSecretProtector? protector = null)
     {
         _totpService = totpService ?? throw new ArgumentNullException(nameof(totpService));
         _secretStore = secretStore ?? throw new ArgumentNullException(nameof(secretStore));
         _clusterState = clusterState;
+        _protector = protector;
         _pendingTtl = TimeSpan.FromMinutes(Math.Max(1, (options ?? new TotpOptions()).PendingEnrollmentMinutes));
     }
 
@@ -43,7 +46,10 @@ public sealed class TotpEnrollmentService : ITotpEnrollmentService
         {
             try
             {
-                await _clusterState.SetAsync(key, enrollment.SecretBase32, _pendingTtl, ct).ConfigureAwait(false);
+                var stored = _protector != null
+                    ? ClusterTotpSecretStore.ProtectedPrefix + _protector.Protect(enrollment.SecretBase32)
+                    : enrollment.SecretBase32;
+                await _clusterState.SetAsync(key, stored, _pendingTtl, ct).ConfigureAwait(false);
             }
             catch
             {
@@ -134,7 +140,30 @@ public sealed class TotpEnrollmentService : ITotpEnrollmentService
         var key = PendingKey(userSid);
         if (_clusterState != null)
         {
-            return await _clusterState.GetAsync<string>(key, ct).ConfigureAwait(false);
+            var remote = await _clusterState.GetAsync<string>(key, ct).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(remote))
+            {
+                return null;
+            }
+
+            if (remote.StartsWith(ClusterTotpSecretStore.ProtectedPrefix, StringComparison.Ordinal))
+            {
+                if (_protector == null)
+                {
+                    throw new InvalidOperationException(
+                        "A pending TOTP secret is stored encrypted but no ITotpSecretProtector is configured (Totp.EncryptSecretsAtRest).");
+                }
+
+                return _protector.Unprotect(remote[ClusterTotpSecretStore.ProtectedPrefix.Length..]);
+            }
+
+            if (_protector != null)
+            {
+                throw new InvalidOperationException(
+                    "A pending TOTP secret is stored unprotected while ITotpSecretProtector is configured.");
+            }
+
+            return remote;
         }
 
         if (_localPending.TryGetValue(key, out var entry))

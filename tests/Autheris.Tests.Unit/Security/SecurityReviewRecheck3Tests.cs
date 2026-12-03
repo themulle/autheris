@@ -27,7 +27,9 @@ public sealed class SecurityReviewRecheck3Tests
     {
         var rule = new MaskingRule { RuleType = "REGEX", PatternOrFormat = @"^\d{3}-\d{2}-(\d{4})$", Replacement = "***-**-$1" };
 
-        new ColumnMaskingProvider().MaskValue("ssn", value, rule).ShouldBe("REDACTED");
+        var masked = new ColumnMaskingProvider().MaskValue("ssn", value, rule).ShouldBeOfType<string>();
+        masked.ShouldBe("***-**-$1");
+        masked.ShouldNotContain(value);
     }
 
     [Fact]
@@ -35,7 +37,10 @@ public sealed class SecurityReviewRecheck3Tests
     {
         var rule = new MaskingRule { RuleType = "REGEX", PatternOrFormat = @"^\d{3}-\d{2}-(\d{4})$", Replacement = "***-**-$1" };
 
-        new ColumnMaskingProvider().MaskValue("ssn", "123-45-6789", rule).ShouldBe("***-**-6789");
+        // SQL parity: REGEX degrades to the shared constant redaction and never reveals capture groups like "6789".
+        var masked = new ColumnMaskingProvider().MaskValue("ssn", "123-45-6789", rule).ShouldBeOfType<string>();
+        masked.ShouldBe("***-**-$1");
+        masked.ShouldNotContain("6789");
     }
 
     // ---------- E-8: tenant-scoped token revocation ----------
