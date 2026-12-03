@@ -73,7 +73,11 @@ public sealed partial class SecretFourEyesApprovalTests
         var systemId = Guid.NewGuid();
         var h = new Harness(ProtectionClass.Confidential, externalSystemId: systemId);
 
-        await h.Engine.DecideAsync(h.Approve(Dg("user:dg-1")));
+        await h.Engine.DecideAsync(
+            h.Approve(Dg("user:dg-1")) with
+            {
+                External = new ExternalDecisionEvidence(systemId, "EXT-REQ-1")
+            });
 
         var entry = h.Events.Entries.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(ConsentEventTypes.RequestDecided);

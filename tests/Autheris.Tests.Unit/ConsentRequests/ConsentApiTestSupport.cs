@@ -150,6 +150,9 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
     public ConsentRequest SeedExternalRequest(string tenantId, Guid externalSystemId, string externalRef) =>
         Store.SeedExternalRequest(tenantId, externalSystemId, externalRef);
 
+    public ConsentRequest SeedInternalRequest(string tenantId) =>
+        Store.SeedInternalRequest(tenantId);
+
     public static ClaimsPrincipal BuildAppPrincipal(string tenantId, string clientId, params string[] roles) =>
         BuildPrincipal("app", tenantId, clientId, roles);
 

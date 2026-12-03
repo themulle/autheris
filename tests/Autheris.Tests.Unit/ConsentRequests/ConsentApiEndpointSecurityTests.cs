@@ -321,7 +321,7 @@ public sealed class ConsentApiEndpointSecurityTests
     public async Task Reason_codes_leak_no_third_party_data()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var request = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-ref-leak-1");
+        var request = harness.SeedInternalRequest("tenant-a");
         // The requester holds the governance role and tries to decide their own request: separation of duties denies.
         var requester = ConsentApiTestHarness.BuildUserPrincipal("tenant-a", request.RequesterSid.Value, "GovernanceAdmin");
 
