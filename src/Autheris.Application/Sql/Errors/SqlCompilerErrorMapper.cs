@@ -207,7 +207,10 @@ public static class SqlCompilerErrorMapper
         e => e is PolicyParseException or PolicyConflictException or WebSqlTableDeniedException ? Of(403, GovernedSqlErrorCodes.PolicyDenied) : null,
         e => e is GatewaySecurityException { ErrorCode: GovernedSqlErrorCodes.TenantIdCollision } ? Of(403, GovernedSqlErrorCodes.TenantIdCollision) : null,
         // Gateway defects fail closed. They precede the generic SecurityException row because they derive from it.
-        e => e is SecurityCoverageException or EmittedSqlInvariantViolationException or SqlCompileConfigurationException ? Of(500, GovernedSqlErrorCodes.CompilerInvariant) : null,
+        e => e is SecurityCoverageException or EmittedSqlInvariantViolationException or SqlCompileConfigurationException
+            or Autheris.Application.Sql.WebSqlPolicyException { Code: GovernedSqlErrorCodes.CompilerInvariant }
+            ? Of(500, GovernedSqlErrorCodes.CompilerInvariant)
+            : null,
         // #321: the AST-level degree check of a set operation (fixed message, no column text); a caller mistake like a syntax error.
         e => e is SetOperationDegreeMismatchException ? Of(400, GovernedSqlErrorCodes.SyntaxError) : null,
         e => e is MaskedAggregationException ? Of(403, GovernedSqlErrorCodes.AggregationOnMaskedColumn) : null,

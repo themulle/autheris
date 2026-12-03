@@ -719,7 +719,17 @@ public static partial class TreeSqlCompiler
             }
 
             var rowFilter = plan.Access.Decision.CombinedRowFilterSql!;
-            SqlSecurityValidator.ValidateRowFilter(plan.Access.Decision);
+            try
+            {
+                SqlSecurityValidator.ValidateRowFilter(plan.Access.Decision);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new WebSqlPolicyException(
+                    "The row-level security predicate for the requested table could not be validated.",
+                    TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.CompilerInvariant,
+                    ex);
+            }
             where.Add($"({context.BindRowFilter(rowFilter, plan.Access.Decision.RowFilterParameters)})");
         }
 

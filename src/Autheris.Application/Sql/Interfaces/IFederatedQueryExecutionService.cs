@@ -38,4 +38,20 @@ public interface IFederatedQueryExecutionService
         ClaimsPrincipal user,
         TenantId tenantId,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Dry run of the federated pipeline scoped to a data source, client parameters, and ingress transport.
+    /// </summary>
+    Task ValidateAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        string? dataSourceName,
+        System.Collections.Generic.IReadOnlyDictionary<string, object?>? parameters,
+        string? transport = SqlTransports.WebSql,
+        bool readOnlyRequired = false,
+        CancellationToken ct = default) =>
+        dataSourceName is null && (parameters is null || parameters.Count == 0)
+            ? ValidateAsync(rawSql, user, tenantId, ct)
+            : throw new NotSupportedException("This federated SQL execution service cannot validate a statement for a named data source or parameters.");
 }

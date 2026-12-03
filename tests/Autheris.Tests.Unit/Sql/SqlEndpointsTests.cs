@@ -205,6 +205,59 @@ public sealed class SqlEndpointsTests
         });
     }
 
+    [Fact]
+    public async Task SqlEndpointExecutionService_JsonNullAndUndefinedForScalar_TreatedAsNotSupplied()
+    {
+        var registry = new InMemorySqlEndpointRegistry();
+        registry.Register(new SqlEndpointDefinition(
+            Name: "scalar_nulls",
+            Summary: "Test",
+            RawSql: "SELECT 1 WHERE owner = @owner AND lim = @lim AND opt = @opt",
+            Parameters:
+            [
+                new SqlEndpointParameter("owner", "@owner", typeof(string), IsRequired: false, DefaultValue: "default_owner"),
+                new SqlEndpointParameter("lim", "@lim", typeof(int), IsRequired: false, DefaultValue: 25),
+                new SqlEndpointParameter("opt", "@opt", typeof(string), IsRequired: false, DefaultValue: null)
+            ]));
+        registry.Register(new SqlEndpointDefinition(
+            Name: "scalar_required_str",
+            Summary: "Test",
+            RawSql: "SELECT 1 WHERE owner = @owner",
+            Parameters: [new SqlEndpointParameter("owner", "@owner", typeof(string), IsRequired: true)]));
+        registry.Register(new SqlEndpointDefinition(
+            Name: "scalar_required_int",
+            Summary: "Test",
+            RawSql: "SELECT 1 WHERE id = @id",
+            Parameters: [new SqlEndpointParameter("id", "@id", typeof(int), IsRequired: true)]));
+
+        GovernedSqlQueryRequest? captured = null;
+        var fakeSqlService = new FakeGovernedSqlExecutionService(req => captured = req);
+        var executionService = new SqlEndpointExecutionService(registry, fakeSqlService, Options.Create(new GatewayOptions()));
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "test-user")]));
+        var tenantId = new TenantId("tenant_123");
+
+        var jsonNull = System.Text.Json.JsonDocument.Parse("null").RootElement.Clone();
+        var jsonUndefined = default(System.Text.Json.JsonElement);
+
+        await executionService.ExecuteEndpointAsync(
+            "scalar_nulls",
+            new Dictionary<string, object?> { ["owner"] = jsonNull, ["lim"] = jsonUndefined, ["opt"] = jsonNull },
+            user,
+            tenantId,
+            SqlEndpointInvocation.Post);
+
+        captured.ShouldNotBeNull();
+        captured.Parameters!["owner"].ShouldBe("default_owner");
+        captured.Parameters["lim"].ShouldBe(25);
+        captured.Parameters["opt"].ShouldBeNull();
+
+        await Should.ThrowAsync<ArgumentException>(() =>
+            executionService.ExecuteEndpointAsync("scalar_required_str", new Dictionary<string, object?> { ["owner"] = jsonNull }, user, tenantId, SqlEndpointInvocation.Post));
+        var intEx = await Should.ThrowAsync<ArgumentException>(() =>
+            executionService.ExecuteEndpointAsync("scalar_required_int", new Dictionary<string, object?> { ["id"] = jsonNull }, user, tenantId, SqlEndpointInvocation.Post));
+        intEx.Message.ShouldContain("Missing required parameter 'id'");
+    }
+
     private sealed class FakeGovernedSqlExecutionService(Action<GovernedSqlQueryRequest> onRequest) : IGovernedSqlExecutionService
     {
         public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)

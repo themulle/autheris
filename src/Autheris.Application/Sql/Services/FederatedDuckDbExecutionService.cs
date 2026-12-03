@@ -298,9 +298,9 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, request.Parameters, out _);
         var metadata = await _sqlEngine.AnalyzeAsync(sqlForAnalysis.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
 
-        Autheris.Application.Common.Quota.QueryCostAdmission? admission = null;
+        Autheris.Application.Common.Quota.QueryCostAdmission? admission = request.Admission;
         bool isMeteredTransport = SqlTransports.IsCostMetered(request.Transport);
-        if (_costQuota != null && !request.PlannedTableRead && isMeteredTransport)
+        if (admission == null && _costQuota != null && !request.PlannedTableRead && isMeteredTransport)
         {
             var rowLimit = request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql ?? new WebSqlOptions());
             var costOpts = _options.Value.QueryCost ?? new QueryCostOptions();
@@ -365,14 +365,12 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             }
         }
 
-        // Classification via router
-        var routing = await _router.RouteAsync(metadata, request.DataSourceName, tenantId, isDml: false, ct).ConfigureAwait(false);
-        if (routing.SourceClass == QuerySourceClass.Unsupported)
-        {
-            throw new WebSqlPolicyException(routing.RejectionReason ?? "Unsupported data source type.");
-        }
+        // Classification via router (defer unsupported source-type rejection until after table authorization)
+        var routing = await _router.RouteAsync(metadata, request.DataSourceName, tenantId, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
         // a definition over one source is staged through the same governed path as a cross-source one
-        if (routing.SourceClass != QuerySourceClass.CrossSource && !(definer is not null && routing.SourceClass == QuerySourceClass.HomogeneousSql))
+        if (routing.SourceClass != QuerySourceClass.CrossSource &&
+            routing.SourceClass != QuerySourceClass.Unsupported &&
+            !(definer is not null && routing.SourceClass == QuerySourceClass.HomogeneousSql))
         {
             throw new WebSqlPolicyException("Query is not a cross-source query.");
         }
@@ -408,6 +406,11 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             var (decisions, userSid) = definer is null
                 ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, timeoutCts.Token).ConfigureAwait(false)
                 : AuthorizeDefinerTables(definer, routing.Tables, metadata, tenantId);
+
+            if (routing.SourceClass == QuerySourceClass.Unsupported)
+            {
+                throw new WebSqlPolicyException(routing.RejectionReason ?? "Unsupported data source type.");
+            }
 
             // Issue #447 C2: all-or-nothing before key loading, planning, the start audit record and any staging.
             await _transportGate.EnsureCatalogSourcesAsync(routing.Tables.Select(t => t.EffectiveDataSource), timeoutCts.Token).ConfigureAwait(false);
