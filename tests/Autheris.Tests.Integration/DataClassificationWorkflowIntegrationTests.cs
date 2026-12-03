@@ -157,7 +157,9 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         proposal.Status.ShouldBe("CLASSIFIED");
     }
 
-    private async Task<TableClassificationProposal> SeedProposalAsync(string? ownerSid, int rank, string status = "PENDING_OWNER_REVIEW")
+    private static readonly TenantId DefaultTestTenant = new("default");
+
+    private async Task<TableClassificationProposal> SeedProposalAsync(string? ownerSid, int rank, string status = "PENDING_OWNER_REVIEW", TenantId? tenantId = null)
     {
         var proposal = new TableClassificationProposal(
             ProposalId: Guid.NewGuid(),
@@ -165,7 +167,8 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             DataOwnerSid: ownerSid,
             Status: status,
             Columns: [new ColumnClassificationProposal("salary_amount", "BIGINT", "CONFIDENTIAL", rank, null, "REDACT_FULL", 0.99, false)],
-            CreatedAtUtc: DateTimeOffset.UtcNow);
+            CreatedAtUtc: DateTimeOffset.UtcNow,
+            TenantId: tenantId ?? DefaultTestTenant);
         await _factory.Services.GetRequiredService<IClassificationProposalStore>().SaveProposalAsync(proposal);
         return proposal;
     }
@@ -184,7 +187,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var resp = await client.PostAsJsonAsync("/api/governance/classification/transition", payload);
 
         resp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId);
+        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
         stored!.Status.ShouldBe("PENDING_OWNER_REVIEW");
     }
 
@@ -220,7 +223,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             new ClassificationRejectionPayload("no"));
         rej.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId);
+        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
         stored!.Status.ShouldBe("UNCLASSIFIED");
     }
 
@@ -236,7 +239,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
             new ClassificationApprovalPayload(null));
         resp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId);
+        var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
         stored!.Status.ShouldBe("CLASSIFIED");
         stored.ApprovedBySid.ShouldBe("S-1-5-21-DG-MEMBER");
     }

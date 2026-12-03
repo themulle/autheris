@@ -7,6 +7,8 @@ namespace Autheris.Domain.Options;
 public sealed class DocsOptions
 {
     public const string SectionName = "Docs";
+    public const long DefaultMaxBundleBytes = 52_428_800;
+    public const long MaxAllowedBundleBytes = 1_073_741_824;
 
     /// <summary>Maximum size in bytes of a single ingested documentation file.</summary>
     public int MaxDocumentBytes { get; set; } = 1_048_576;
@@ -21,7 +23,21 @@ public sealed class DocsOptions
     public int MaxTagLength { get; set; } = 64;
 
     /// <summary>Maximum compressed size in bytes of an uploaded documentation bundle.</summary>
-    public long MaxBundleBytes { get; set; } = 52_428_800;
+    public long MaxBundleBytes { get; set; } = DefaultMaxBundleBytes;
+
+    /// <summary>Validates <see cref="MaxBundleBytes"/> against the allowed safe upper bound.</summary>
+    public static long ValidateMaxBundleBytes(long maxBundleBytes)
+    {
+        if (maxBundleBytes <= 0 || maxBundleBytes > MaxAllowedBundleBytes)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxBundleBytes),
+                maxBundleBytes,
+                $"{SectionName}:{nameof(MaxBundleBytes)} must be between 1 and {MaxAllowedBundleBytes} bytes.");
+        }
+
+        return maxBundleBytes;
+    }
 
     /// <summary>Maximum number of files permitted inside a documentation bundle.</summary>
     public int MaxBundleEntries { get; set; } = 1_000;

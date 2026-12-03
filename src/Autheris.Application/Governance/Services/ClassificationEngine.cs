@@ -123,7 +123,8 @@ public sealed class ClassificationEngine : IClassificationEngine
             resolvedOwner,
             initialStatus,
             finalProposals,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            TenantId: context.TenantId);
 
         if (_proposalStore != null)
         {

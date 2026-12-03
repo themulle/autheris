@@ -109,7 +109,8 @@ public sealed class ClassificationLevelMappingTests
                 new("email", "varchar", "L3_CONFIDENTIAL", 3, "EMAIL", "MASK", 0.95, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Confidential, ProposedMaskCategory: ClassificationScopes.PiiCode)
             ],
             T0,
-            ProposedBySid: ProposerSid.Value);
+            ProposedBySid: ProposerSid.Value,
+            TenantId: TenantA);
 
         var request = new TableClassificationApprovalRequest(
             proposal.ProposalId,
@@ -184,7 +185,8 @@ public sealed class ClassificationLevelMappingTests
                 new("notes", "varchar", "L2_INTERNAL", 2, null, "NONE", 1.0, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Internal, ProposedMaskCategory: null)
             ],
             T0,
-            ProposedBySid: ProposerSid.Value);
+            ProposedBySid: ProposerSid.Value,
+            TenantId: TenantA);
 
         // IT admin must be refused classification approval.
         var byIt = await sm.TransitionAsync(

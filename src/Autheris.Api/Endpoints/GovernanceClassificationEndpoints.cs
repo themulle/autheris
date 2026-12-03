@@ -37,6 +37,9 @@ public static class GovernanceClassificationEndpoints
             HttpContext httpContext,
             CancellationToken ct) =>
         {
+            var requestTenant = EndpointSecurity.GetRequestTenant(httpContext);
+            context = context with { TenantId = requestTenant };
+
             var proposal = await engine.ClassifyTableAsync(context, ct).ConfigureAwait(false);
 
             // Record the proposer so a requester can never decide an own downgrade.
@@ -62,7 +65,6 @@ public static class GovernanceClassificationEndpoints
                         "Zero-Touch Auto-Approved"));
                 }
 
-                var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
                 var autoRequest = new TableClassificationApprovalRequest(
                     proposal.ProposalId,
                     proposal.TableIdentifier,
@@ -71,14 +73,14 @@ public static class GovernanceClassificationEndpoints
                     "APPROVE",
                     autoApproveDecisions,
                     OverallComment: "Zero-Touch Low-Risk Auto-Approved by Policy",
-                    TenantId: transitionTenant,
+                    TenantId: requestTenant,
                     Caller: httpContext.User);
 
                 var transitionResult = await stateMachine.TransitionAsync(proposal, autoRequest, ct).ConfigureAwait(false);
 
                 if (transitionResult.Success)
                 {
-                    proposal = await store.GetProposalByIdAsync(proposal.ProposalId, ct).ConfigureAwait(false)
+                    proposal = await store.GetProposalByIdAsync(proposal.ProposalId, requestTenant, ct).ConfigureAwait(false)
                                ?? proposal with { Status = transitionResult.NewStatus };
                 }
             }
@@ -103,7 +105,8 @@ public static class GovernanceClassificationEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The proposal must not be supplied; it is loaded by ID server-side.", httpContext);
             }
 
-            var proposal = await store.GetProposalByIdAsync(payload.Request.ProposalId, ct).ConfigureAwait(false);
+            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
+            var proposal = await store.GetProposalByIdAsync(payload.Request.ProposalId, transitionTenant, ct).ConfigureAwait(false);
             if (proposal == null)
             {
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
@@ -128,7 +131,6 @@ public static class GovernanceClassificationEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "ReviewerRole must not be supplied or must match the role derived from the authenticated principal.", httpContext);
             }
 
-            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
             var request = payload.Request with
             {
                 ProposalId = proposal.ProposalId,
@@ -143,27 +145,45 @@ public static class GovernanceClassificationEndpoints
             return result.Success ? Results.Ok(result) : Results.BadRequest(result);
         }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
 
-        // 3. List Pending Proposals for Review Inbox (Filtered by role or owner)
+        // 3. List Pending Proposals for Review Inbox (Filtered by tenant, role, or owner)
         app.MapGet("/api/governance/classification/proposals/pending", async (
             string? role,
             string? owner,
+            HttpContext httpContext,
             IClassificationProposalStore store,
             CancellationToken ct) =>
         {
+            var tenant = EndpointSecurity.GetRequestTenant(httpContext);
             Sid? ownerSid = !string.IsNullOrWhiteSpace(owner) ? (Sid?)new Sid(owner) : null;
-            var proposals = await store.GetPendingProposalsAsync(role, ownerSid, ct).ConfigureAwait(false);
+            var proposals = await store.GetPendingProposalsAsync(tenant, role, ownerSid, ct).ConfigureAwait(false);
             return Results.Ok(proposals);
         }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Summarized, AuditEventTypes.ClassificationProposed);
 
         // 4. Get Proposal Details by Proposal ID
         app.MapGet("/api/governance/classification/proposals/{proposalId:guid}", async (
             Guid proposalId,
+            HttpContext httpContext,
             IClassificationProposalStore store,
-            CancellationToken ct) =>
+            IGovernanceCapabilities? capabilities = null,
+            IGovernanceDomainRepository? domainRepository = null,
+            ITableMetadataRepository? tableMetadataRepository = null,
+            CancellationToken ct = default) =>
         {
-            var proposal = await store.GetProposalByIdAsync(proposalId, ct).ConfigureAwait(false);
-            return proposal != null ? Results.Ok(proposal) : ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.");
-        }).RequireAuthorization().WithAudit(AuditLevel.Summarized, AuditEventTypes.ClassificationProposed);
+            var tenant = EndpointSecurity.GetRequestTenant(httpContext);
+            var proposal = await store.GetProposalByIdAsync(proposalId, tenant, ct).ConfigureAwait(false);
+            if (proposal == null)
+            {
+                return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
+            }
+
+            var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, domainRepository, tableMetadataRepository, ct).ConfigureAwait(false);
+            if (identity.Error != null)
+            {
+                return identity.Error;
+            }
+
+            return Results.Ok(proposal);
+        }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Summarized, AuditEventTypes.ClassificationProposed);
 
         // 5. Submit Human Approval (single decision by a Data Governance member or the data owner)
         app.MapPost("/api/governance/classification/proposals/{proposalId:guid}/approve", async (
@@ -177,7 +197,8 @@ public static class GovernanceClassificationEndpoints
             ITableMetadataRepository? tableMetadataRepository = null,
             CancellationToken ct = default) =>
         {
-            var proposal = await store.GetProposalByIdAsync(proposalId, ct).ConfigureAwait(false);
+            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
+            var proposal = await store.GetProposalByIdAsync(proposalId, transitionTenant, ct).ConfigureAwait(false);
             if (proposal == null)
             {
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
@@ -196,7 +217,6 @@ public static class GovernanceClassificationEndpoints
 
             var reviewerSid = identity.Sid;
             var reviewerRole = identity.Role!;
-            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
 
             var request = new TableClassificationApprovalRequest(
                 proposal.ProposalId,
@@ -213,7 +233,7 @@ public static class GovernanceClassificationEndpoints
 
             var result = await stateMachine.TransitionAsync(proposal, request, ct).ConfigureAwait(false);
             return result.Success ? Results.Ok(result) : Results.BadRequest(result);
-        }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
+        }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
 
         // 6. Submit Rejection
         app.MapPost("/api/governance/classification/proposals/{proposalId:guid}/reject", async (
@@ -227,7 +247,8 @@ public static class GovernanceClassificationEndpoints
             ITableMetadataRepository? tableMetadataRepository = null,
             CancellationToken ct = default) =>
         {
-            var proposal = await store.GetProposalByIdAsync(proposalId, ct).ConfigureAwait(false);
+            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
+            var proposal = await store.GetProposalByIdAsync(proposalId, transitionTenant, ct).ConfigureAwait(false);
             if (proposal == null)
             {
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
@@ -246,7 +267,6 @@ public static class GovernanceClassificationEndpoints
 
             var reviewerSid = identity.Sid;
             var reviewerRole = identity.Role!;
-            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
 
             var request = new TableClassificationApprovalRequest(
                 proposal.ProposalId,
@@ -261,7 +281,7 @@ public static class GovernanceClassificationEndpoints
 
             var result = await stateMachine.TransitionAsync(proposal, request, ct).ConfigureAwait(false);
             return result.Success ? Results.Ok(result) : Results.BadRequest(result);
-        }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
+        }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
 
         // 7. Inspect Current Active Governance WORM Configuration Hash
         app.MapGet("/api/governance/classification/config-hash", (
@@ -304,6 +324,12 @@ public static class GovernanceClassificationEndpoints
         }
 
         var tenant = EndpointSecurity.GetRequestTenant(httpContext);
+        if (proposal.TenantId is { } proposalTenant &&
+            !string.Equals(proposalTenant.Value, tenant.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            return new ReviewerIdentity(default, null, Results.StatusCode(StatusCodes.Status403Forbidden));
+        }
+
         var isGovernance = GatewayPolicies.HasRequestRole(httpContext, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) || EndpointSecurity.IsGlobalGovernanceAdmin(user);
         var isOwnerCapable = isGovernance;
         if (!isOwnerCapable && capabilities is not null)

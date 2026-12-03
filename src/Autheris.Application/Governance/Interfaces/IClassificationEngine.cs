@@ -22,7 +22,8 @@ public sealed record TableClassificationContext(
     TableIdentifier TableIdentifier,
     IReadOnlyList<ColumnMetadataContext> Columns,
     string? ExistingDataOwnerSid = null,
-    IReadOnlyDictionary<string, string>? MetadataTags = null);
+    IReadOnlyDictionary<string, string>? MetadataTags = null,
+    TenantId? TenantId = null);
 
 /// <summary>
 /// Optional AI provider abstraction for LLM-based pre-classification (e.g. OpenJEV / Ollama / vLLM).

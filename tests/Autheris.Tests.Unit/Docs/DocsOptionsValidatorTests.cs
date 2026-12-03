@@ -102,4 +102,31 @@ public sealed class DocsOptionsValidatorTests
         result.Failed.ShouldBeTrue();
         result.Failures.ShouldContain(f => f.Contains("Docs:Quota must not be null"));
     }
+
+    [Fact]
+    public void Rejects_bundle_limit_above_safe_upper_bound()
+    {
+        var options = new DocsOptions
+        {
+            MaxBundleBytes = DocsOptions.MaxAllowedBundleBytes + 1
+        };
+
+        var result = _validator.Validate(null, options);
+
+        result.Failed.ShouldBeTrue();
+        result.Failures.ShouldContain(f => f.Contains("MaxBundleBytes"));
+    }
+
+    [Fact]
+    public void Accepts_bundle_limit_at_safe_upper_bound()
+    {
+        var options = new DocsOptions
+        {
+            MaxBundleBytes = DocsOptions.MaxAllowedBundleBytes
+        };
+
+        var result = _validator.Validate(null, options);
+
+        result.Succeeded.ShouldBeTrue();
+    }
 }

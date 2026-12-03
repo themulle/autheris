@@ -2,6 +2,7 @@ namespace Autheris.Domain.Common;
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 /// <summary>
@@ -14,6 +15,7 @@ public readonly record struct TenantId
 
     public string Value { get; }
 
+    [JsonConstructor]
     public TenantId(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
