@@ -138,12 +138,8 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
                 {
                     var tableId = resolved.Identifier;
                     var existing = dryRun ? null : await _metadataRepo.GetTableMetadataAsync(tableId, ct);
-                    if (existing != null && !string.IsNullOrEmpty(existing.OwnerTenantId) &&
-                        !string.Equals(existing.OwnerTenantId, resolved.TenantId, StringComparison.OrdinalIgnoreCase))
+                    if (IsCrossTenantOverwrite(existing, omTable, resolved, warnings))
                     {
-                        var warning = $"Skipped OpenMetadata table {omTable.FullyQualifiedName}: existing table '{tableId}' is owned by tenant '{existing.OwnerTenantId}', but sync resolved tenant '{resolved.TenantId}'. Cross-tenant overwrite prevented.";
-                        _logger.LogWarning("{Warning}", warning);
-                        warnings.Add(warning);
                         continue;
                     }
 
@@ -775,6 +771,11 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
                     return false;
                 }
 
+                if (IsCrossTenantOverwrite(existing, omTable, resolved))
+                {
+                    return false;
+                }
+
                 var (tableMeta, _) = MapToTableMetadata(omTable, tableId, omOptions, isNewTable: existing == null, existingSourceType: existing?.Table.SourceType, existingSourceName: existing?.Table.SourceName);
                 var merged = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(tableMeta, existing);
                 await _metadataRepo.UpsertTableMetadataAsync(merged, ct);
@@ -793,6 +794,25 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         }
 
         return true;
+    }
+
+    private bool IsCrossTenantOverwrite(
+        TableMetadata? existing,
+        OpenMetadataTable omTable,
+        OpenMetadataTableIdentity.ResolvedTable resolved,
+        ICollection<string>? warnings = null)
+    {
+        if (existing != null &&
+            !string.IsNullOrEmpty(existing.OwnerTenantId) &&
+            !string.Equals(existing.OwnerTenantId, resolved.TenantId.Value, StringComparison.Ordinal))
+        {
+            var warning = $"Skipped OpenMetadata table {omTable.FullyQualifiedName}: existing table '{resolved.Identifier}' is owned by tenant '{existing.OwnerTenantId}', but sync resolved tenant '{resolved.TenantId}'. Cross-tenant overwrite prevented.";
+            _logger.LogWarning("{Warning}", warning);
+            warnings?.Add(warning);
+            return true;
+        }
+
+        return false;
     }
 
     private static List<OpenMetadataPolicy> ResolvePolicies(

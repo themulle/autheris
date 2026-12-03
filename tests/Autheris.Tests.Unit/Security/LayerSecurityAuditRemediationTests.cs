@@ -162,7 +162,7 @@ public sealed class LayerSecurityAuditRemediationTests
 
         var options = Options.Create(new GatewayOptions
         {
-            Federation = new FederationOptions { Enabled = true, EnableResultMasking = true }
+            Federation = new FederationOptions { Enabled = true, EnableResultMasking = true, DefaultMaskUnknownSensitiveScalars = false }
         });
 
         var masker = new SubgraphResultMasker(maskingProviderMock, options, NullLogger<SubgraphResultMasker>.Instance);

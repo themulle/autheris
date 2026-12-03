@@ -84,7 +84,8 @@ public sealed class SubgraphFieldMaskingExecutorTests
             Federation = new FederationOptions
             {
                 Enabled = true,
-                EnableResultMasking = true
+                EnableResultMasking = true,
+                DefaultMaskUnknownSensitiveScalars = false
             }
         };
 
@@ -122,7 +123,8 @@ public sealed class SubgraphFieldMaskingExecutorTests
             Federation = new FederationOptions
             {
                 Enabled = true,
-                EnableResultMasking = true
+                EnableResultMasking = true,
+                DefaultMaskUnknownSensitiveScalars = false
             }
         };
 
@@ -204,7 +206,8 @@ public sealed class SubgraphFieldMaskingExecutorTests
             Federation = new FederationOptions
             {
                 Enabled = true,
-                EnableResultMasking = true
+                EnableResultMasking = true,
+                DefaultMaskUnknownSensitiveScalars = false
             }
         };
 
@@ -241,7 +244,8 @@ public sealed class SubgraphFieldMaskingExecutorTests
             Federation = new FederationOptions
             {
                 Enabled = true,
-                EnableResultMasking = true
+                EnableResultMasking = true,
+                DefaultMaskUnknownSensitiveScalars = false
             }
         };
 

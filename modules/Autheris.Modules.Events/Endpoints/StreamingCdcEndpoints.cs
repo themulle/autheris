@@ -252,7 +252,9 @@ public static class StreamingCdcEndpoints
 
         try
         {
-            await Autheris.Application.Security.EgressUrlPolicy.ValidateResolvedAsync(targetUri, isDev: isDev, ct: context.RequestAborted);
+            var egress = services.GetService<IOptions<GatewayOptions>>()?.Value.Egress;
+            var allowlist = Autheris.Application.Security.EgressAllowlist.Create(egress, Autheris.Application.Security.EgressIntegrations.Webhooks);
+            await Autheris.Application.Security.EgressUrlPolicy.ValidateResolvedAsync(targetUri, isDev: isDev, allowlist: allowlist, ct: context.RequestAborted);
         }
         catch (Exception ex)
         {

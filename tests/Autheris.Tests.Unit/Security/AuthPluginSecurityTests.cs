@@ -394,7 +394,7 @@ public sealed class AuthPluginSecurityTests
     [Fact]
     public void T_SEC_BL08_11_ProhibitedRole_ClusterAdmin_IsStrippedAndAlertLogged()
     {
-        var options = new AuthPluginOptions();
+        var options = new AuthPluginOptions { AllowedRoles = ["Consumer"] };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
@@ -423,7 +423,7 @@ public sealed class AuthPluginSecurityTests
     [Fact]
     public void T_SEC_BL08_12_RoleName_ContainingColonOrControlChars_IsStripped()
     {
-        var options = new AuthPluginOptions();
+        var options = new AuthPluginOptions { AllowedRoles = ["ValidRole"] };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
@@ -453,7 +453,7 @@ public sealed class AuthPluginSecurityTests
     [Fact]
     public void T_SEC_BL08_13_ReservedSystemSids_AreStrippedAndAlertLogged()
     {
-        var options = new AuthPluginOptions();
+        var options = new AuthPluginOptions { AllowedGroupSidPrefixes = ["S-1-5-21-100-200-300-"] };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
@@ -490,7 +490,9 @@ public sealed class AuthPluginSecurityTests
         var options = new AuthPluginOptions
         {
             MaxEnrichedRolesPerCaller = 2,
-            MaxEnrichedGroupSidsPerCaller = 3
+            MaxEnrichedGroupSidsPerCaller = 3,
+            AllowedRoles = ["R1", "R2", "R3", "R4"],
+            AllowedGroupSidPrefixes = ["S-1-5-21-1-"]
         };
         var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 

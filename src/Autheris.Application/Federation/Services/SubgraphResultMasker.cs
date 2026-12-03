@@ -116,8 +116,8 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
         }
         catch (Exception ex)
         {
-            // Fail closed: fall back to config + heuristic and, when enabled, mask all non-identifier scalars.
-            _logger.LogWarning(ex, "Catalog-driven federated masking classification unavailable; falling back to heuristic masking.");
+            // Catalog lookup failed: fall back to config/heuristic rules and mask unknown non-identifier scalars by default.
+            _logger.LogWarning(ex, "Catalog-driven federated masking classification unavailable; applying fail-closed scalar masking (DefaultMaskUnknownSensitiveScalars={FailClosed}).", failClosedScalars);
             return new MaskContext(new Dictionary<string, MaskingRule?>(), config, failClosedScalars);
         }
     }

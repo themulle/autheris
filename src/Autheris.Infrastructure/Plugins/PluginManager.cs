@@ -32,6 +32,9 @@ public sealed class PluginManager : IPluginManager, IDisposable
     private readonly List<PluginListenerEntry> _listeners = [];
     private readonly List<IDisposable> _busSubscriptions = [];
     private readonly object _lock = new();
+    private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan _actionTimeout;
+    private readonly PluginExecutionBulkhead _actionBulkhead;
     private int _inFlightActions;
     private volatile bool _disposed;
 
@@ -69,10 +72,32 @@ public sealed class PluginManager : IPluginManager, IDisposable
         ILogger<PluginManager> logger,
         IServiceProvider? serviceProvider = null,
         IOptions<GatewayOptions>? options = null)
+        : this(
+            logger,
+            serviceProvider,
+            options,
+            TimeProvider.System,
+            ActionTimeout,
+            PluginExecutionBulkhead.DefaultMaxConcurrencyPerPlugin,
+            PluginExecutionBulkhead.DefaultMaxAbandonedCallsPerPlugin)
+    {
+    }
+
+    internal PluginManager(
+        ILogger<PluginManager> logger,
+        IServiceProvider? serviceProvider,
+        IOptions<GatewayOptions>? options,
+        TimeProvider timeProvider,
+        TimeSpan actionTimeout,
+        int maxConcurrencyPerPlugin,
+        int maxAbandonedCallsPerPlugin)
     {
         _logger = logger;
         _serviceProvider = serviceProvider;
         _options = options;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _actionTimeout = actionTimeout;
+        _actionBulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, maxAbandonedCallsPerPlugin);
     }
 
     public IReadOnlyCollection<IHttpDataSourcePlugin> GetAllPlugins() =>
@@ -135,36 +160,50 @@ public sealed class PluginManager : IPluginManager, IDisposable
             return PluginActionResult.Failed($"Action handler '{actionName}' not found.");
         }
 
+        ct.ThrowIfCancellationRequested();
+
+        if (_disposed)
+        {
+            return PluginActionResult.Failed("Plugin manager is shutting down.");
+        }
+
+        if (!_actionBulkhead.TryEnter(actionName, out var slot, out var circuitOpen))
+        {
+            if (circuitOpen)
+            {
+                _logger.LogError("Plugin action '{ActionName}' circuit is open due to abandoned executions.", actionName);
+                return PluginActionResult.Failed($"Action '{actionName}' circuit is open due to abandoned executions.");
+            }
+
+            _logger.LogError("Plugin action '{ActionName}' exceeded concurrency bulkhead.", actionName);
+            return PluginActionResult.Failed($"Action '{actionName}' exceeded concurrency limit.");
+        }
+
         Interlocked.Increment(ref _inFlightActions);
         try
         {
-            if (_disposed)
-            {
-                return PluginActionResult.Failed("Plugin manager is shutting down.");
-            }
-
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(ActionTimeout);
-            return await entry.Handler.ExecuteActionAsync(context, cts.Token).WaitAsync(ActionTimeout, ct).ConfigureAwait(false);
+            return await _actionBulkhead.ExecuteOffloadedAsync(
+                slot,
+                _actionTimeout,
+                _timeProvider,
+                token => new ValueTask<PluginActionResult>(entry.Handler.ExecuteActionAsync(context, token)),
+                ct,
+                onFinally: () => Interlocked.Decrement(ref _inFlightActions)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            _logger.LogError("Plugin action '{ActionName}' exceeded the timeout of {Timeout}", actionName, ActionTimeout);
+            _logger.LogError("Plugin action '{ActionName}' exceeded the timeout of {Timeout}", actionName, _actionTimeout);
             return PluginActionResult.Failed($"Action '{actionName}' timed out.");
         }
         catch (TimeoutException)
         {
-            _logger.LogError("Plugin action '{ActionName}' exceeded the timeout of {Timeout}", actionName, ActionTimeout);
+            _logger.LogError("Plugin action '{ActionName}' exceeded the timeout of {Timeout}", actionName, _actionTimeout);
             return PluginActionResult.Failed($"Action '{actionName}' timed out.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Unhandled exception executing plugin action '{ActionName}'", actionName);
             return PluginActionResult.Failed($"Action execution failed: {ex.Message}");
-        }
-        finally
-        {
-            Interlocked.Decrement(ref _inFlightActions);
         }
     }
 
@@ -629,6 +668,7 @@ public sealed class PluginManager : IPluginManager, IDisposable
             entry.Context?.Unload();
         }
         _actionHandlers.Clear();
+        _actionBulkhead.Dispose();
     }
 
     /// <summary>Shared by <c>AuthPluginHost</c> (EXT-18): flat object, <c>{"plugins": {..}}</c> and <c>{"plugins":[{file,sha256}]}</c>. Parse errors throw (fail closed).</summary>
