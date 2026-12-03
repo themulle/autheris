@@ -17,6 +17,17 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         return LikePatternEscaper.NormalizeUserLike(visited, _options.TargetDialect, _options.MaxQueryLength, _options.GatewayLikePatternParameters);
     }
 
+    public override SqlNode VisitFunctionCallExpression(FunctionCallExpression node)
+    {
+        var effectiveDialect = _options.TargetDialect ?? _typed.Capabilities.Dialect;
+        if (effectiveDialect == TargetSqlDialect.Databricks)
+        {
+            DatabricksRegexPatternValidator.ValidateIfRegexpReplace(node);
+        }
+
+        return base.VisitFunctionCallExpression(node);
+    }
+
     public override SqlNode VisitExistsExpression(ExistsExpression node) =>
         WithScope(SecurityScope.ExistsSubquery, () => base.VisitExistsExpression(node));
 

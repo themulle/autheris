@@ -65,6 +65,7 @@ public static class SqlFunctionAllowlists
         "now", "date_trunc", "date_add", "date_sub", "datediff", "dateadd", "date_format", "to_date", "to_timestamp", "trunc",
         "year", "month", "day", "dayofmonth", "dayofweek", "dayofyear", "hour", "minute", "second", "quarter", "weekofyear",
         "last_day", "add_months", "months_between", "make_date", "ifnull", "nvl", "nvl2", "instr", "locate", "concat_ws",
+        // Note: Databricks regexp_replace is guarded by DatabricksRegexPatternValidator (literal pattern, bounded length, no ReDoS/lookarounds/backrefs).
         "initcap", "translate", "regexp_replace", "startswith", "endswith", "contains", "approx_count_distinct", "any_value",
         "bool_and", "bool_or", "every", "string_agg", "percentile_cont", "percentile_disc", "median", "try_cast", "pi",
         "localtimestamp", "current_timestamp", "current_date",
