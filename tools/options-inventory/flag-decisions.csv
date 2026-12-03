@@ -65,6 +65,7 @@ ReverseProxyOptions,Enabled,true,False,keep opt-in,SEC-SIMPL-32 reverse proxy se
 RestrictedScopeOptions,Enabled,true,False,keep opt-in,SEC-SIMPL-32 restricted scope security control,PR 3,src/Autheris.Domain/Options/Security/RestrictedScopeOptions.cs
 CallerAttributeOptions,Enabled,,False,keep opt-in,SEC-SIMPL-32 / R13 RLS caller attribute control,PR 3,src/Autheris.Domain/Options/Security/RlsOptions.cs
 DataSourceConnectionOptions,AllowKeySetImport,false,False,keep opt-in,SEC-SIMPL-32 default-off keyset import guard,PR 5,src/Autheris.Domain/Options/Storage/DatabaseOptions.cs
+DataSourceConnectionOptions,AllowTcp,false,False,keep opt-in,Per-data-source Oracle TCP opt-in outside Development (default TCPS),PR 5,src/Autheris.Domain/Options/Storage/DatabaseOptions.cs
 DuckDbOlapOptions,Enabled,,False,keep opt-in,R13 / test-pinned OLAP engine toggle,PR 5,src/Autheris.Domain/Options/Storage/DistributedCacheOptions.cs
 LakehouseOptions,Enabled,false,False,module,Lakehouse module option; module presence replaces flag in PR 6,PR 6,src/Autheris.Domain/Options/Storage/DistributedCacheOptions.cs
 GovernanceMigrationOptions,AllowNewerSchema,,False,keep opt-in,SEC-SIMPL-32 governance DB schema version guard,PR 5,src/Autheris.Domain/Options/Storage/GovernancePersistenceOptions.cs
