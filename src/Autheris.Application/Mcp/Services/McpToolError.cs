@@ -23,6 +23,8 @@ public sealed record McpToolErrorBody(string Code, string Message)
     public int? EstimatedCost { get; init; }
     public int? MaxAllowedCost { get; init; }
     public int? RetryAfterSeconds { get; init; }
+    public string? TicketId { get; init; }
+    public string? ChallengeId { get; init; }
 
     /// <summary>The GraphQL execution result of a GraphQL tool failure; only its filtered errors (message, path, code) are written.</summary>
     public JsonElement? GraphQL { get; init; }
@@ -48,6 +50,9 @@ public static partial class McpToolError
     [GeneratedRegex("^[A-Z][A-Z0-9_]{1,63}$")]
     private static partial Regex CodePattern();
 
+    [GeneratedRegex("^[A-Za-z0-9_-]{4,64}$")]
+    private static partial Regex TicketIdPattern();
+
     private static readonly JsonWriterOptions WriterOptions = new()
     {
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -68,6 +73,12 @@ public static partial class McpToolError
 
     private static bool AllowsGraphQl(string code) =>
         code is McpErrorCodes.ExecutionFailed or McpErrorCodes.QueryTimeout or McpErrorCodes.InvalidQuery;
+
+    private static bool AllowsStepUpTicket(string code) =>
+        code == McpErrorCodes.StepUpRequired;
+
+    private static string? ValidateTicketId(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && TicketIdPattern().IsMatch(value) ? value : null;
 
     private static string? Register(string? text, int maxLength)
     {
@@ -104,12 +115,14 @@ public static partial class McpToolError
 
         string? hint = AllowsHint(code) ? Register(body.Hint, MaxHintLength) : null;
         var limit = body.Limit is { } l && LimitKinds.Contains(l) ? l : null;
+        string? ticketId = AllowsStepUpTicket(code) ? ValidateTicketId(body.TicketId ?? body.ChallengeId) : null;
+        string? challengeId = AllowsStepUpTicket(code) ? ValidateTicketId(body.ChallengeId ?? ticketId) : null;
         return Write(code, fixedMessage, detail, hint, body.Line, body.Column, limit, body.EstimatedCost, body.MaxAllowedCost, body.RetryAfterSeconds,
-            AllowsGraphQl(code) ? body.GraphQL : null);
+            AllowsGraphQl(code) ? body.GraphQL : null, ticketId, challengeId);
     }
 
     private static string Write(string code, string message, string? detail, string? hint, int? line, int? column, string? limit,
-        int? estimatedCost, int? maxAllowedCost, int? retryAfterSeconds, JsonElement? graphQl)
+        int? estimatedCost, int? maxAllowedCost, int? retryAfterSeconds, JsonElement? graphQl, string? ticketId = null, string? challengeId = null)
     {
         var buffer = new ArrayBufferWriter<byte>(256);
         using (var w = new Utf8JsonWriter(buffer, WriterOptions))
@@ -126,6 +139,8 @@ public static partial class McpToolError
             if (estimatedCost is { } est) w.WriteNumber("estimatedCost", est);
             if (maxAllowedCost is { } max) w.WriteNumber("maxAllowedCost", max);
             if (retryAfterSeconds is { } retry) w.WriteNumber("retryAfterSeconds", retry);
+            if (ticketId is not null) w.WriteString("ticketId", ticketId);
+            if (challengeId is not null) w.WriteString("challengeId", challengeId);
             if (graphQl is { ValueKind: JsonValueKind.Object } gql)
             {
                 WriteGraphQlErrors(w, gql);
@@ -358,6 +373,14 @@ public static partial class McpToolError
     /// <summary>A failed admin tool result: the message is the fixed message of the code; the admin layer's own text stays in the audit row.</summary>
     public static McpToolCallResult FailAdmin(string? adminErrorText) => Fail(McpErrorCodes.AdminOperationRejected);
 
+    /// <summary>A blocked tool result indicating Human-in-the-Loop step-up approval is required before execution.</summary>
+    public static McpToolCallResult FailStepUpRequired(string ticketId) =>
+        FailWith(Serialize(new McpToolErrorBody(McpErrorCodes.StepUpRequired, McpErrorCodes.FixedMessage(McpErrorCodes.StepUpRequired))
+        {
+            TicketId = ticketId,
+            ChallengeId = ticketId
+        }));
+
     /// <summary>
     /// The one place that turns any failure content into the envelope. Any body (own, relayed problem details, JSON-RPC or OData errors,
     /// free text) is re-parsed and rebuilt from its catalogue code and the allowlisted typed members; the message is always the fixed
@@ -428,9 +451,11 @@ public static partial class McpToolError
             var detail = AllowsDetail(code) && StringMember(source, "detail") is { } d && IsServerText(d) ? d : null;
             var hint = AllowsHint(code) && StringMember(source, "hint") is { } h && IsServerText(h) ? h : null;
             var limit = StringMember(source, "limit") is { } l && LimitKinds.Contains(l) ? l : null;
+            var ticketId = AllowsStepUpTicket(code) ? ValidateTicketId(StringMember(source, "ticketId") ?? StringMember(source, "challengeId")) : null;
+            var challengeId = AllowsStepUpTicket(code) ? ValidateTicketId(StringMember(source, "challengeId") ?? ticketId) : null;
             JsonElement? graphQl = AllowsGraphQl(code) && source.TryGetProperty("graphQL", out var gql) && gql.ValueKind == JsonValueKind.Object ? gql : null;
             return Write(code, McpErrorCodes.FixedMessage(code), detail, hint, IntMember(source, "line"), IntMember(source, "column"), limit,
-                IntMember(source, "estimatedCost"), IntMember(source, "maxAllowedCost"), IntMember(source, "retryAfterSeconds"), graphQl);
+                IntMember(source, "estimatedCost"), IntMember(source, "maxAllowedCost"), IntMember(source, "retryAfterSeconds"), graphQl, ticketId, challengeId);
         }
         catch (JsonException)
         {

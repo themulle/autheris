@@ -32,6 +32,43 @@ public interface IHitLStepUpApprovalService
     Task<HitLApprovalTicket?> GetTicketAsync(string approvalId, CancellationToken ct = default);
 
     IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null);
+
+    Task<HitLApprovalTicket> CreateChallengeAsync(
+        string toolName,
+        string tenantId,
+        string requesterSid,
+        TableIdentifier targetTable,
+        string? justification = null,
+        CancellationToken ct = default)
+        => throw new NotSupportedException("Challenge issuance requires a step-up approval service that supports non-blocking challenges.");
+
+    Task<HitLApprovalTicket?> FindApprovedTicketAsync(
+        string toolName,
+        string tenantId,
+        string requesterSid,
+        TableIdentifier targetTable,
+        string? justification = null,
+        CancellationToken ct = default)
+        => Task.FromResult<HitLApprovalTicket?>(null);
+
+    Task<HitLApprovalTicket?> FindPendingTicketAsync(
+        string toolName,
+        string tenantId,
+        string requesterSid,
+        TableIdentifier targetTable,
+        string? justification = null,
+        CancellationToken ct = default)
+        => Task.FromResult<HitLApprovalTicket?>(null);
+
+    Task<bool> TryConsumeApprovedTicketAsync(
+        string approvalId,
+        string toolName,
+        string tenantId,
+        string requesterSid,
+        TableIdentifier targetTable,
+        string? justification = null,
+        CancellationToken ct = default)
+        => Task.FromResult(false);
 }
 
 /// <summary>

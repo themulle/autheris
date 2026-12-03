@@ -146,7 +146,28 @@ public static partial class GatewayMcpServer
     {
         var request = context.Params ?? throw new McpProtocolException("Missing tool call parameters.", McpErrorCode.InvalidParams);
         var argumentsJson = request.Arguments == null ? "{}" : JsonSerializer.Serialize(request.Arguments);
-        return await CallGuardedToolAsync(context.Services!, request.Name, argumentsJson, ct).ConfigureAwait(false);
+        string? approvalTicketId = null;
+        if (request.Meta is not null &&
+            (TryGetMetaString(request.Meta, "approvalTicketId", out var metaTicketId) ||
+             TryGetMetaString(request.Meta, "approvalId", out metaTicketId)))
+        {
+            approvalTicketId = metaTicketId;
+        }
+        return await CallGuardedToolAsync(context.Services!, request.Name, argumentsJson, ct, approvalTicketId).ConfigureAwait(false);
+    }
+
+    private static bool TryGetMetaString(System.Text.Json.Nodes.JsonObject meta, string key, out string? value)
+    {
+        value = null;
+        if (meta.TryGetPropertyValue(key, out var node) &&
+            node is System.Text.Json.Nodes.JsonValue val &&
+            val.TryGetValue<string>(out var raw) &&
+            !string.IsNullOrWhiteSpace(raw))
+        {
+            value = raw.Trim();
+            return true;
+        }
+        return false;
     }
 
     internal static async ValueTask<ListResourcesResult> ListResourcesAsync(RequestContext<ListResourcesRequestParams> context, CancellationToken ct)
@@ -528,7 +549,7 @@ public static partial class GatewayMcpServer
         return $"{id.Domain}.{id.Schema}.{id.TableName}";
     }
 
-    internal static async ValueTask<CallToolResult> CallGuardedToolAsync(IServiceProvider services, string toolName, string argumentsJson, CancellationToken ct)
+    internal static async ValueTask<CallToolResult> CallGuardedToolAsync(IServiceProvider services, string toolName, string argumentsJson, CancellationToken ct, string? approvalTicketId = null)
     {
         var session = Caller(services);
         var guardrail = services.GetRequiredService<IAiDataGuardrailService>();
@@ -540,12 +561,18 @@ public static partial class GatewayMcpServer
         if (transport is not null)
         {
             transport.Items[Autheris.Application.Mcp.McpTransportItems.ToolCallKey] = true;
+            if (string.IsNullOrWhiteSpace(approvalTicketId) &&
+                transport.Request.Headers.TryGetValue("X-Autheris-HitL-Ticket", out var ticketHeader) &&
+                !string.IsNullOrWhiteSpace(ticketHeader.ToString()))
+            {
+                approvalTicketId = ticketHeader.ToString().Trim();
+            }
         }
 
         try
         {
             result = await guardrail.ExecuteToolWithGuardrailAsync(
-                new McpToolCallRequest(toolName, argumentsJson, session.SessionId), session, ct).ConfigureAwait(false);
+                new McpToolCallRequest(toolName, argumentsJson, session.SessionId, ApprovalTicketId: approvalTicketId), session, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

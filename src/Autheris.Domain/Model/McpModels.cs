@@ -23,7 +23,8 @@ public sealed record McpToolCallRequest(
     string ToolName,
     string ArgumentsJson,
     string? SessionId = null,
-    string? RequestId = null
+    string? RequestId = null,
+    string? ApprovalTicketId = null
 );
 
 /// <summary>

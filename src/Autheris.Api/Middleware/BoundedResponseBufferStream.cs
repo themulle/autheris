@@ -161,6 +161,48 @@ internal sealed class BoundedResponseBufferStream : Stream
         IsPassThrough = true;
     }
 
+    public void DiscardBufferedBytes()
+    {
+        if (!IsPassThrough)
+        {
+            _buffer.SetLength(0);
+            _buffer.Position = 0;
+        }
+    }
+
+    public void SwitchToPassThrough(string reason)
+    {
+        if (IsPassThrough)
+        {
+            return;
+        }
+
+        PassThroughReason = reason;
+        EnterPassThrough();
+        if (_buffer.Length > 0)
+        {
+            _buffer.Position = 0;
+            _buffer.CopyTo(_inner);
+            _buffer.SetLength(0);
+        }
+    }
+
+    public async ValueTask SwitchToPassThroughAsync(string reason, CancellationToken cancellationToken = default)
+    {
+        if (IsPassThrough)
+        {
+            return;
+        }
+
+        PassThroughReason = reason;
+        EnterPassThrough();
+        if (_buffer.Length > 0)
+        {
+            await _inner.WriteAsync(WrittenMemory, cancellationToken).ConfigureAwait(false);
+            _buffer.SetLength(0);
+        }
+    }
+
     internal static bool IsStreamingContentType(string? contentType)
     {
         if (string.IsNullOrEmpty(contentType))

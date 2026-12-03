@@ -56,6 +56,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly Autheris.Application.Docs.Interfaces.IDocIndexReadiness? _docIndexReadiness;
     private readonly Autheris.Application.Docs.Services.IDocLinkCallerView? _docLinkReader;
     private readonly Autheris.Application.Audit.IAuditWriter? _auditWriter;
+    private readonly IHitLStepUpApprovalService? _stepUpApprovalService;
+    private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly TimeProvider _timeProvider;
 
     private static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromMilliseconds(250);
@@ -90,7 +92,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         Autheris.Application.Docs.Interfaces.IDocIndexReadiness? docIndexReadiness = null,
         Autheris.Application.Audit.IAuditWriter? auditWriter = null,
         Autheris.Application.Docs.Services.IDocLinkCallerView? docLinkReader = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IProtectionSnapshotProvider? protectionProvider = null)
     {
         _docLinkReader = docLinkReader;
         _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
@@ -102,7 +105,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         _tableMetadataRepository = tableMetadataRepository;
         _promptGuardrail = promptGuardrail ?? new SemanticPromptGuardrail();
         _goldenQueryService = goldenQueryService;
-        _ = stepUpApprovalService;
+        _stepUpApprovalService = stepUpApprovalService;
         _graphQlCatalogMap = graphQlCatalogMap;
         _consentRepository = consentRepository;
         _accessPlanningService = accessPlanningService;
@@ -118,6 +121,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         _docIndexReadiness = docIndexReadiness;
         _auditWriter = auditWriter;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _protectionProvider = protectionProvider;
     }
 
     /// <summary>Closed tag set for <c>autheris_disabled_path_requests_total</c> (no tool names, no ids).</summary>
@@ -393,6 +397,9 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return McpToolError.Fail(McpErrorCodes.TargetDeniedCode(tool.Name));
         }
 
+        var decisionsByTable = new Dictionary<TableIdentifier, TableAccessDecision>();
+        var metadataByTable = new Dictionary<TableIdentifier, TableMetadata>();
+
         IReadOnlyList<TableIdentifier> abacTables = resolvedTables ?? [new TableIdentifier("mcp", "tool", tool.Name.ToLowerInvariant())];
         foreach (var effectiveTable in abacTables)
         {
@@ -407,11 +414,12 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             if (resolvedTables != null && !_options.Value.IsMcpAuthBypassed && !isSchemaTool && !ReadsThroughUnderlyingTables(tool) && !IsCatalogToolTarget(tool, effectiveTable) &&
                 !await IsValueFreeDescribeAsync(tool, request.ArgumentsJson, sessionContext, effectiveTable, cancellationToken).ConfigureAwait(false))
             {
-                var denied = await DenyByDecisionAsync(activity, tool, sessionContext, effectiveTable, cancellationToken).ConfigureAwait(false);
+                var (denied, policyDecision) = await EvaluateDecisionAsync(activity, tool, sessionContext, effectiveTable, cancellationToken).ConfigureAwait(false);
                 if (denied != null)
                 {
                     return denied;
                 }
+                decisionsByTable[effectiveTable] = policyDecision;
             }
         }
 
@@ -438,11 +446,12 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             {
                 foreach (var underlying in gatedTables)
                 {
-                    var denied = await DenyByDecisionAsync(activity, tool, sessionContext, underlying, cancellationToken).ConfigureAwait(false);
+                    var (denied, policyDecision) = await EvaluateDecisionAsync(activity, tool, sessionContext, underlying, cancellationToken).ConfigureAwait(false);
                     if (denied != null)
                     {
                         return denied;
                     }
+                    decisionsByTable[underlying] = policyDecision;
                 }
             }
         }
@@ -468,6 +477,11 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 unavailable = true;
             }
 
+            if (meta != null)
+            {
+                metadataByTable[resolvedTable.Value] = meta;
+            }
+
             // A table behind a procedure or metric without catalog metadata cannot be classified: same answer as an inactive one.
             if (unavailable || (meta == null && gatesUnderlyingTables) || (meta != null && !meta.Table.IsActive))
             {
@@ -484,11 +498,27 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return await DenyByPromptGuardAsync(activity, request, sessionContext, promptEvaluation, cancellationToken).ConfigureAwait(false);
         }
 
+        var stepUpOutcome = await EnforceHitLStepUpAsync(
+            activity,
+            tool,
+            request,
+            sessionContext,
+            resolvedTables,
+            gatedTables,
+            checksUnderlyingTables,
+            decisionsByTable,
+            metadataByTable,
+            cancellationToken).ConfigureAwait(false);
+        if (stepUpOutcome.BlockedResult != null)
+        {
+            return stepUpOutcome.BlockedResult;
+        }
+
         string rawDataJson;
         bool? policyOutcome = null;
         Func<int, string?>? resumeAfter = null;
         var pageSizeCapped = false;
-        var argsJson = request.ArgumentsJson ?? "{}";
+        var argsJson = stepUpOutcome.StrippedArgumentsJson;
         if (tool.Name.Equals("get_golden_queries", StringComparison.OrdinalIgnoreCase) && _goldenQueryService != null)
         {
             string? domain = null, tableName = null;
@@ -684,13 +714,13 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     internal static string ResourceAuditName(string resourceUri) => "resources/read " + resourceUri;
 
     /// <summary>The decision point check of one table: null when allowed, otherwise the audited deny result.</summary>
-    private async ValueTask<McpToolCallResult?> DenyByDecisionAsync(
+    private async ValueTask<(McpToolCallResult? DeniedResult, TableAccessDecision Decision)> EvaluateDecisionAsync(
         Activity? activity, McpToolDefinition tool, McpSessionContext sessionContext, TableIdentifier table, CancellationToken cancellationToken)
     {
         var policyDecision = await DecideReadAsync(sessionContext, table, cancellationToken).ConfigureAwait(false);
         if (policyDecision.IsAllowed)
         {
-            return null;
+            return (null, policyDecision);
         }
 
         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
@@ -709,7 +739,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 ReasonCode: PolicyDeniedEvent.DefaultReasonCode), cancellationToken).ConfigureAwait(false);
         }
 
-        return McpToolError.Fail(McpErrorCodes.TargetDeniedCode(tool.Name));
+        return (McpToolError.Fail(McpErrorCodes.TargetDeniedCode(tool.Name)), policyDecision);
     }
 
     public async ValueTask<McpToolCallResult> ReadResourceWithGuardrailAsync(

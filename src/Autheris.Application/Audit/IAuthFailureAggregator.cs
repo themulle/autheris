@@ -18,5 +18,10 @@ public interface IAuthFailureAggregator
         string? tenantId = null,
         CancellationToken ct = default);
 
+    Task RecordForbiddenAsync(
+        AuditLogEntry entry,
+        string path,
+        CancellationToken ct = default);
+
     Task FlushAsync(CancellationToken ct = default);
 }

@@ -466,7 +466,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Method = "GET";
         httpContext.Request.Path = "/graphql";
-        httpContext.Request.Headers.Accept = "text/event-stream";
+        httpContext.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new PersistentConnectionMetadata(HttpMethods.Get)), "sse"));
         httpContext.User = User("S-1-5-21-SSE");
         httpContext.Response.Body = new MemoryStream();
 
@@ -502,8 +502,8 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
             limiter);
 
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Method = "GET";
-        httpContext.Request.Path = "/mcp/sse";
+        httpContext.Request.Method = "GET"; httpContext.Request.Path = "/mcp/sse";
+        httpContext.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new Autheris.Api.Endpoints.IngressTransportMetadata(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Mcp)), "mcp-sse"));
         httpContext.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
         httpContext.User = User("S-1-5-21-SSE");
         httpContext.Response.Body = new MemoryStream();
@@ -527,7 +527,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
     public void H07_IsPersistentConnectionRequest_ClassifiesRequests()
     {
         var ws = new DefaultHttpContext();
-        ws.Request.Headers.Upgrade = "websocket";
+        ws.Features.Set<IHttpUpgradeFeature>(new UpgradableHttpFeature());
         ResourceGroupMiddleware.IsPersistentConnectionRequest(ws).ShouldBeTrue();
 
         var mcpToolCall = new DefaultHttpContext();
@@ -802,4 +802,5 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         fresh.Allowed.ShouldBeTrue();
         limiter.TrackedIpCount.ShouldBeLessThanOrEqualTo(InMemoryRateLimiterService.MaxEntries);
     }
+    private sealed class UpgradableHttpFeature : IHttpUpgradeFeature { public bool IsUpgradableRequest => true; public Task<Stream> UpgradeAsync() => throw new NotSupportedException(); }
 }

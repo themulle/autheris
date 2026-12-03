@@ -81,6 +81,10 @@ public sealed class ConfiguredRoutesMiddlewareTests
         var sseCtx = new DefaultHttpContext();
         sseCtx.Request.Method = HttpMethods.Get;
         sseCtx.Request.Path = "/custom-mcp/sse";
+        sseCtx.SetEndpoint(new Endpoint(
+            _ => Task.CompletedTask,
+            new EndpointMetadataCollection(new IngressTransportMetadata(DataSourceTransportFlags.Mcp)),
+            "custom-mcp-sse"));
         ResourceGroupMiddleware.IsPersistentConnectionRequest(sseCtx, options).ShouldBeTrue();
 
         var oldMcpCtx = new DefaultHttpContext();

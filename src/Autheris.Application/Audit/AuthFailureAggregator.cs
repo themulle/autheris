@@ -28,21 +28,51 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
     private readonly IAuditLogRepository _auditRepository;
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger<AuthFailureAggregator> _logger;
+    private readonly TimeProvider _timeProvider;
     private readonly int _bruteForceThreshold;
     private readonly ConcurrentDictionary<string, FailureBucket> _buckets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<ForbiddenBucketKey, ForbiddenBucket> _forbiddenBuckets = new(ForbiddenBucketKeyComparer.Instance);
 
     private const int MaxBuckets = 5000;
+
+    private readonly record struct ForbiddenBucketKey(long MinuteBucket, string Actor, string Path);
+
+    private sealed class ForbiddenBucketKeyComparer : IEqualityComparer<ForbiddenBucketKey>
+    {
+        public static readonly ForbiddenBucketKeyComparer Instance = new();
+
+        public bool Equals(ForbiddenBucketKey x, ForbiddenBucketKey y) =>
+            x.MinuteBucket == y.MinuteBucket &&
+            string.Equals(x.Actor, y.Actor, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(x.Path, y.Path, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode(ForbiddenBucketKey obj) =>
+            HashCode.Combine(
+                obj.MinuteBucket,
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Actor),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Path));
+    }
+
+    private sealed class ForbiddenBucket
+    {
+        public int Count;
+        public DateTimeOffset FirstSeen;
+        public required AuditLogEntry FirstEntry;
+        public required string Path;
+    }
 
     public AuthFailureAggregator(
         IAuditLogRepository auditRepository,
         IOptions<GatewayOptions> options,
         ILogger<AuthFailureAggregator> logger,
-        int bruteForceThreshold = 20)
+        int bruteForceThreshold = 20,
+        TimeProvider? timeProvider = null)
     {
         _auditRepository = auditRepository ?? throw new ArgumentNullException(nameof(auditRepository));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _bruteForceThreshold = bruteForceThreshold;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task RecordFailureAsync(
@@ -169,6 +199,62 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         }
     }
 
+    public async Task RecordForbiddenAsync(
+        AuditLogEntry entry,
+        string path,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        var now = _timeProvider.GetUtcNow();
+        var minuteBucket = now.ToUnixTimeSeconds() / 60;
+        var actor = string.IsNullOrWhiteSpace(entry.ActorSid.Value) ? "S-1-0-0" : entry.ActorSid.Value;
+        var normalizedPath = string.IsNullOrWhiteSpace(path) ? "/" : path;
+
+        if (_forbiddenBuckets.Count >= MaxBuckets)
+        {
+            foreach (var existing in _forbiddenBuckets)
+            {
+                if (existing.Key.MinuteBucket < minuteBucket && Volatile.Read(ref existing.Value.Count) <= 1)
+                {
+                    _forbiddenBuckets.TryRemove(existing.Key, out _);
+                }
+            }
+
+            if (_forbiddenBuckets.Count >= MaxBuckets)
+            {
+                normalizedPath = "*";
+            }
+        }
+
+        var key = new ForbiddenBucketKey(minuteBucket, actor, normalizedPath);
+        bool isFirst = false;
+
+        _forbiddenBuckets.AddOrUpdate(
+            key,
+            _ =>
+            {
+                isFirst = true;
+                return new ForbiddenBucket
+                {
+                    Count = 1,
+                    FirstSeen = now,
+                    FirstEntry = entry,
+                    Path = normalizedPath
+                };
+            },
+            (_, existing) =>
+            {
+                Interlocked.Increment(ref existing.Count);
+                return existing;
+            });
+
+        if (isFirst)
+        {
+            await SafeRecordAuditAsync(entry, ct).ConfigureAwait(false);
+        }
+    }
+
     // DT-A-6: tenant-less (or unusable) failures are platform records; an unparsable tenant claim never becomes a tenant.
     private static TenantId AuditTenant(string? tenantId) => TenantId.TryParse(tenantId, out var tenant) ? tenant : TenantId.Platform;
 
@@ -203,6 +289,35 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         }
 
         _buckets.Clear();
+
+        foreach (var (key, bucket) in _forbiddenBuckets)
+        {
+            if (bucket.Count > 1)
+            {
+                var first = bucket.FirstEntry;
+                var details = new AuditDetailsBuilder()
+                    .WithField("actorSid", first.ActorSid.Value)
+                    .WithField("path", bucket.Path)
+                    .WithField("minuteBucket", key.MinuteBucket)
+                    .WithField("totalDenialsInWindow", bucket.Count)
+                    .WithField("suppressedDenialsInWindow", bucket.Count - 1)
+                    .WithField("firstSeen", bucket.FirstSeen.ToString("O"))
+                    .Build();
+
+                await SafeRecordAuditAsync(new AuditLogEntry
+                {
+                    TenantId = first.TenantId,
+                    EventType = string.IsNullOrWhiteSpace(first.EventType) ? AuditEventTypes.AuthzEndpointDenied : first.EventType,
+                    ActorSid = first.ActorSid,
+                    Decision = "DENY",
+                    TargetTable = first.TargetTable,
+                    TraceId = Guid.NewGuid().ToString("N"),
+                    DetailsJson = details
+                }, ct).ConfigureAwait(false);
+            }
+        }
+
+        _forbiddenBuckets.Clear();
     }
 
     private string BuildKey(string ip, string reasonCode)
