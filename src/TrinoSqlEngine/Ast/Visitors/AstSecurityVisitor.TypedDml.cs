@@ -61,8 +61,11 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 entry,
                 _options.WritePermit.PrimaryKeyColumns,
                 _options.WritePermit.BoundedMaxRows ?? 100);
-            IsPreBoundedDml = true;
-            PreBoundedMaxRows = bound;
+            if (_typed.Capabilities.EnforcesPrimaryKey)
+            {
+                IsPreBoundedDml = true;
+                PreBoundedMaxRows = bound;
+            }
         }
         var where = node.Where != null ? (Expression)WithScope(SecurityScope.DmlSource, () => Visit(node.Where)) : null;
         var combined = AndInjected(where, BuildTargetPredicates(entry, SecurityScope.DmlTarget, null));
@@ -98,8 +101,11 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 entry,
                 _options.WritePermit.PrimaryKeyColumns,
                 _options.WritePermit.BoundedMaxRows ?? 100);
-            IsPreBoundedDml = true;
-            PreBoundedMaxRows = bound;
+            if (_typed.Capabilities.EnforcesPrimaryKey)
+            {
+                IsPreBoundedDml = true;
+                PreBoundedMaxRows = bound;
+            }
         }
         var where = node.Where != null ? (Expression)WithScope(SecurityScope.DmlSource, () => Visit(node.Where)) : null;
         var combined = AndInjected(where, BuildTargetPredicates(entry, SecurityScope.DmlTarget, null));

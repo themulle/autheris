@@ -190,7 +190,8 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         DmlStatements: AllDml,
         SupportsSubqueryInDmlCondition: false,
         ReportsInsertRowCount: false,
-        IntersectBindsTighter: true);                               // Delta INSERT returns an empty result: no check-option row count (CR-ADG-35)                    // Delta: DELTA_UNSUPPORTED_SUBQUERY at analysis (CR-ADG-39)
+        IntersectBindsTighter: true,                               // Delta INSERT returns an empty result: no check-option row count (CR-ADG-35)                    // Delta: DELTA_UNSUPPORTED_SUBQUERY at analysis (CR-ADG-39)
+        EnforcesPrimaryKey: false);                                // Delta primary key constraints are informational only (NOT ENFORCED)
 
     // Declared after the static capability entries: static initializers run in textual order.
     public static DialectCapabilityTable Default { get; } = new();

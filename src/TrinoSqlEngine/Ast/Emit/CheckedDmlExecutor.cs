@@ -204,8 +204,11 @@ public sealed class CheckedDmlExecutor : ICheckedDmlExecutor
 
 /// <summary>
 /// The executor of Databricks (X0k, S-2). Delta has no transaction, so a governed DML statement cannot be rolled back and
-/// <see cref="CheckedDmlLimits.MaxAffectedRows"/> cannot be enforced atomically: DML is rejected, before any command is created or
-/// request is sent, while a limit is configured. A row-count check is never supported (the compiler does not emit one for Delta).
+/// <see cref="CheckedDmlLimits.MaxAffectedRows"/> cannot be enforced atomically for <c>UPDATE</c>/<c>DELETE</c> (nor are Delta primary keys
+/// enforced unique). While a limit is configured, only statically bounded <c>INSERT VALUES</c> within the limit (with pre-execution
+/// SELECT-RLS validation) is permitted; all other DML is rejected before any command is created or request is sent. An unreported
+/// (<c>-1</c>) or over-limit affected count fails closed with <see cref="DmlAffectedRowsLimitException"/>. A row-count check is never
+/// supported (the compiler does not emit one for Delta).
 /// </summary>
 internal sealed class DatabricksCheckedDmlExecutor : ICheckedDmlExecutor
 {
@@ -259,7 +262,9 @@ internal sealed class DatabricksCheckedDmlExecutor : ICheckedDmlExecutor
 
         if (limits.MaxAffectedRows > 0)
         {
+            // Only INSERT VALUES has a dialect-independent static row bound; Delta primary keys are informational and never prove UPDATE/DELETE bounds.
             bool preBoundedWithinLimit = compiled.IsPreBoundedDml
+                && compiled.StatementClass == SqlStatementClass.Insert
                 && compiled.PreBoundedMaxRows is > 0
                 && compiled.PreBoundedMaxRows.Value <= limits.MaxAffectedRows;
             if (!preBoundedWithinLimit)
@@ -278,14 +283,14 @@ internal sealed class DatabricksCheckedDmlExecutor : ICheckedDmlExecutor
         if (limits.CommandTimeoutSeconds > 0) command.CommandTimeout = limits.CommandTimeoutSeconds;
         _binder.Bind(command, compiled, clientParameterValues);
         int affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        int accountedRows = affected >= 0
-            ? affected
-            : (compiled.IsPreBoundedDml && compiled.PreBoundedMaxRows is > 0
-                ? (int)Math.Min(int.MaxValue, compiled.PreBoundedMaxRows.Value)
-                : affected);
+        if (limits.MaxAffectedRows > 0 && (affected < 0 || affected > limits.MaxAffectedRows))
+        {
+            throw new DmlAffectedRowsLimitException(compiled.Dialect);
+        }
+
         if (beforeCommit is not null)
         {
-            await beforeCommit(accountedRows, cancellationToken).ConfigureAwait(false);
+            await beforeCommit(affected, cancellationToken).ConfigureAwait(false);
         }
 
         return affected;

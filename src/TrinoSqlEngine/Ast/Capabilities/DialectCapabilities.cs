@@ -130,10 +130,11 @@ public sealed record DialectCapabilities(
     bool LikeIsCaseInsensitive = false,
     bool SupportsTimeZoneConversion = false,
     bool IntersectBindsTighter = false,
-    bool HasEvaluationFence = false)
+    bool HasEvaluationFence = false,
+    bool EnforcesPrimaryKey = true)
 {
     /// <summary>Version of the capability data. Part of the compile cache key.</summary>
-    public const string TableVersion = "cap-8";
+    public const string TableVersion = "cap-9";
 }
 
 /// <summary>

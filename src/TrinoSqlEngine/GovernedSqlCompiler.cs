@@ -434,7 +434,7 @@ internal sealed class GovernedSqlCompiler
                 throw new KeysetSeekRejectedException();
             }
 
-            if (type is SqlParameterType.Null or SqlParameterType.Binary or SqlParameterType.Boolean or SqlParameterType.Double or SqlParameterType.Time)
+            if (!KeysetTypePolicy.IsSupportedParameterType(type))
             {
                 throw new KeysetSeekRejectedException();
             }
@@ -542,6 +542,11 @@ internal sealed class GovernedSqlCompiler
                     return (KeysetUnavailableReasons.NotPrimaryKey, default, default);
                 }
 
+                if (!KeysetTypePolicy.IsSupportedCatalogType(dataType))
+                {
+                    return (KeysetUnavailableReasons.Shape, default, default);
+                }
+
                 // Oracle's NLS_SORT and NLS_COMP can make ORDER BY and the comparison operators disagree for text.
                 if (request.TargetDialect == TargetSqlDialect.Oracle
                     && ColumnBindAdapter.Classify(dataType) is ColumnTypeClass.AnsiText or ColumnTypeClass.UnicodeText)
@@ -597,6 +602,12 @@ internal sealed class GovernedSqlCompiler
         if (dataType is null)
         {
             failReason = KeysetUnavailableReasons.NotPrimaryKey;
+            return false;
+        }
+
+        if (!KeysetTypePolicy.IsSupportedCatalogType(dataType))
+        {
+            failReason = KeysetUnavailableReasons.Shape;
             return false;
         }
 
