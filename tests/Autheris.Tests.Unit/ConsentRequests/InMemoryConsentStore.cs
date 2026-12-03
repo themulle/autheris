@@ -109,6 +109,30 @@ internal sealed class InMemoryConsentStore(
         return req;
     }
 
+    public ConsentRequest SeedInternalRequest(string tenantId)
+    {
+        var req = new ConsentRequest
+        {
+            Id = Guid.NewGuid(),
+            TableId = _ordersTable.Table.Id,
+            TableIdentifier = _ordersTable.Identifier,
+            RequesterSid = new Sid("S-1-5-21-REQUESTER-1"),
+            RequestedGranteeType = GranteeType.User,
+            RequestedGranteeRef = "S-1-5-21-REQUESTER-1",
+            BusinessJustification = "Internal access request",
+            Status = "PENDING",
+            RequestedAt = clock.GetUtcNow().AddHours(-1),
+            RequestedValidFrom = clock.GetUtcNow().AddHours(-1),
+            RequestedValidTo = clock.GetUtcNow().AddDays(30),
+            UpdatedAt = clock.GetUtcNow().AddHours(-1),
+            TenantId = new TenantId(tenantId),
+            WorkflowMode = ConsentWorkflowMode.Internal,
+            Version = 1
+        };
+        Requests.Add(req);
+        return req;
+    }
+
     public void AddEvent(string tenantId, long seq, string type, string subjectId, string payloadJson, DateTimeOffset createdAt, Guid? externalSystemId = null) =>
         Events.Add(new ConsentEventRecord(tenantId, seq, Guid.NewGuid(), type, subjectId, payloadJson, createdAt));
 
