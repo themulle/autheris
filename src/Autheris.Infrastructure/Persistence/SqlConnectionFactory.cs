@@ -102,7 +102,7 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
         if (dialect == DatabaseDialect.Oracle)
         {
             // validated before any network traffic.
-            OracleConnectionStringPolicy.Validate(connectionString, _requireOracleTcps);
+            OracleConnectionStringPolicy.Validate(connectionString, requireTcps: _requireOracleTcps && !options.AllowTcp);
             connectionString = ResolvePassword(dialect, options, connectionString);
         }
         else if (dialect == DatabaseDialect.SqlServer)
@@ -119,7 +119,7 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
             connectionString = ResolvePassword(dialect, options, connectionString);
         }
 
-        if (_requireOracleTcps && ConnectionTlsPolicy.ValidateDialect(dialect, connectionString) is { } tlsError)
+        if (_requireOracleTcps && ConnectionTlsPolicy.ValidateDialect(dialect, connectionString, allowOracleTcp: options.AllowTcp) is { } tlsError)
         {
             throw new InvalidOperationException(tlsError);
         }
