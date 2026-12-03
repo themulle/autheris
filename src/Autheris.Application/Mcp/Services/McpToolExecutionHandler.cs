@@ -65,6 +65,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
     private readonly Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? _catalogVisibility;
     private readonly IReadPathSwitches? _switches;
+    private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint? _accessDecisionPoint;
 
     public McpToolExecutionHandler(
         IGovernedSqlExecutionService sqlExecutionService,
@@ -85,10 +86,12 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         Autheris.Application.Catalog.Visibility.IContainerCatalogService? containerCatalog = null,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
         Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? catalogVisibility = null,
-        IReadPathSwitches? switches = null)
+        IReadPathSwitches? switches = null,
+        Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null)
     {
         _catalogVisibility = catalogVisibility;
         _switches = switches;
+        _accessDecisionPoint = accessDecisionPoint;
         _containerCatalog = containerCatalog;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _catalogOwner = TenantResolver.EffectiveDefaultOf(gatewayOptions?.Value.Tenancy);

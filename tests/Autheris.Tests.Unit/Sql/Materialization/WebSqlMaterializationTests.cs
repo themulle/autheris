@@ -380,6 +380,41 @@ public sealed class WebSqlMaterializationTests
 
     private sealed class StubGovernedSqlExecutionService(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) : IGovernedSqlExecutionService
     {
+        public async Task ExecuteGovernedQueryAsync(
+            GovernedSqlQueryRequest request,
+            ClaimsPrincipal user,
+            TenantId tenantId,
+            Func<System.Data.Common.DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
+            CancellationToken ct = default)
+        {
+            request.OnDatasetFacts?.Invoke([new DatasetAccessFacts(OrdersTable, [], [])]);
+            var colDescs = new[]
+            {
+                new SqlResultColumn("id", typeof(int), DataTypeName: "integer"),
+                new SqlResultColumn("region", typeof(string), DataTypeName: "varchar"),
+                new SqlResultColumn("amount", typeof(int), DataTypeName: "integer")
+            };
+            using var table = new System.Data.DataTable();
+            table.Columns.Add("id", typeof(int));
+            table.Columns.Add("region", typeof(string));
+            table.Columns.Add("amount", typeof(int));
+            foreach (var r in rows)
+            {
+                table.Rows.Add(r["id"], r["region"], r["amount"]);
+            }
+
+            using var reader = table.CreateDataReader();
+            await rowWriter(reader, new GovernedResultInfo(colDescs, System.Collections.Immutable.ImmutableArray.Create(false, false, false)), ct).ConfigureAwait(false);
+        }
+
+        public Task ExecuteGovernedQueryAsync(
+            GovernedSqlQueryRequest request,
+            ClaimsPrincipal user,
+            TenantId tenantId,
+            Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter,
+            CancellationToken ct = default) =>
+            ExecuteGovernedQueryAsync(request, user, tenantId, (reader, _, token) => rowWriter(reader, token), ct);
+
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
         {
             request.OnDatasetFacts?.Invoke([new DatasetAccessFacts(OrdersTable, [], [])]);

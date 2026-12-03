@@ -122,9 +122,25 @@ public sealed partial class McpToolExecutionHandler
                 viewPlan = await Autheris.Application.Sql.View.WebSqlViewComposer.PlanAsync(
                     sql,
                     viewProp,
-                    (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(_metadataRepo, effectiveViewDataSource, parts, token),
+                    (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(
+                        _metadataRepo,
+                        _accessDecisionPoint,
+                        userPrincipal,
+                        tenantId,
+                        Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
+                        effectiveViewDataSource,
+                        parts,
+                        ct: token),
                     viewPagingRequested
-                        ? (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(_metadataRepo, effectiveViewDataSource, parts, token)
+                        ? (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(
+                            _metadataRepo,
+                            _accessDecisionPoint,
+                            userPrincipal,
+                            tenantId,
+                            Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
+                            effectiveViewDataSource,
+                            parts,
+                            ct: token)
                         : null,
                     ct).ConfigureAwait(false);
             }
