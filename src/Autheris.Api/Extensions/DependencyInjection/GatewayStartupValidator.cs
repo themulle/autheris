@@ -809,6 +809,13 @@ public static class GatewayStartupValidator
                     database, database);
             }
         }
+
+        if (options.WebSql.TenantDataSourceAllowlist.Count > 0)
+        {
+            logger?.LogWarning(
+                "Gateway:WebSql:TenantDataSourceAllowlist configures {TenantCount} tenant entry/entries; unlisted or empty tenants retain access to globally allowed WebSQL data sources.",
+                options.WebSql.TenantDataSourceAllowlist.Count);
+        }
     }
 
     private static HashSet<string> WebSqlReachableDataSources(GatewayOptions options)

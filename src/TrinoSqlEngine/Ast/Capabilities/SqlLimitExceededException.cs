@@ -17,7 +17,8 @@ public enum SqlLimitKind
     PolicyExpansionFactor,
     CompileTime,
     CompoundSelectTerms,
-    ExpressionDepth
+    ExpressionDepth,
+    ResultBytes
 }
 
 /// <summary>

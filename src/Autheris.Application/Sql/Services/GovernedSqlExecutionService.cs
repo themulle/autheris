@@ -327,97 +327,43 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         }
     }
 
-    public async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
+    public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
         TenantId tenantId,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-
-        var channel = System.Threading.Channels.Channel.CreateBounded<IReadOnlyDictionary<string, object?>>(
-            new System.Threading.Channels.BoundedChannelOptions(1)
-            {
-                FullMode = System.Threading.Channels.BoundedChannelFullMode.Wait,
-                SingleReader = true,
-                SingleWriter = true,
-                AllowSynchronousContinuations = false
-            });
-
-        using var producerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var producerToken = producerCts.Token;
-
-        var executionTask = Task.Run(async () =>
-        {
-            try
-            {
-                await ExecuteGovernedQueryAsync(
-                    request,
-                    user,
-                    tenantId,
-                    async (reader, token) =>
-                    {
-                        var columnDescriptions = SqlResultColumns.Describe(reader);
-                        var columns = new string[columnDescriptions.Count];
-                        for (int i = 0; i < columnDescriptions.Count; i++)
-                        {
-                            columns[i] = columnDescriptions[i].Name;
-                        }
-
-                        while (await reader.ReadAsync(token).ConfigureAwait(false))
-                        {
-                            var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
-                            for (int i = 0; i < reader.FieldCount; i++)
-                            {
-                                row[columns[i]] = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                            }
-
-                            await channel.Writer.WriteAsync(row, token).ConfigureAwait(false);
-                        }
-                    },
-                    producerToken).ConfigureAwait(false);
-
-                channel.Writer.TryComplete();
-            }
-            catch (Exception ex)
-            {
-                channel.Writer.TryComplete(ex);
-                throw;
-            }
-        }, CancellationToken.None);
-
-        bool completedEnumerating = false;
-        try
-        {
-            await foreach (var row in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
-            {
-                yield return row;
-            }
-            completedEnumerating = true;
-        }
-        finally
-        {
-            if (!completedEnumerating)
-            {
-                await producerCts.CancelAsync().ConfigureAwait(false);
-            }
-        }
-
-        await executionTask.ConfigureAwait(false);
+        return GovernedSqlExecutor.StreamRowsWithExecutorAsync(
+            (writer, token) => ExecuteGovernedQueryAsync(request, user, tenantId, writer, token),
+            ct);
     }
 
     // -------------------------------------------------------------
     // Backward-Compatible Static Helper Methods
     // -------------------------------------------------------------
 
-    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, TenantId tenantId, string dataSourceName)
+    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, TenantId tenantId, string dataSourceName) =>
+        IsDataSourceAllowedForTenant(webSqlOptions, tenantId, dataSourceName, logger: null);
+
+    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, TenantId tenantId, string dataSourceName, ILogger? logger)
     {
         var tenantAllowlist = webSqlOptions.TenantDataSourceAllowlist;
-        if (tenantAllowlist == null || tenantAllowlist.Count == 0 || string.IsNullOrEmpty(tenantId.Value))
+        if (tenantAllowlist == null || tenantAllowlist.Count == 0)
         {
             return true;
         }
 
+        if (string.IsNullOrEmpty(tenantId.Value))
+        {
+            logger?.LogWarning(
+                "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries), but the request tenant id is empty; allowing globally permitted data source {DataSource}.",
+                tenantAllowlist.Count,
+                dataSourceName);
+            return true;
+        }
+
+        bool matchedTenant = false;
         foreach (var entry in tenantAllowlist)
         {
             if (!string.Equals(entry.Key, tenantId.Value, StringComparison.OrdinalIgnoreCase))
@@ -425,6 +371,7 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
                 continue;
             }
 
+            matchedTenant = true;
             bool listed = false;
             if (entry.Value != null)
             {
@@ -442,6 +389,15 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
             {
                 return false;
             }
+        }
+
+        if (!matchedTenant)
+        {
+            logger?.LogWarning(
+                "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries), but tenant {TenantId} is unlisted; allowing globally permitted data source {DataSource}.",
+                tenantAllowlist.Count,
+                tenantId.Value,
+                dataSourceName);
         }
 
         return true;

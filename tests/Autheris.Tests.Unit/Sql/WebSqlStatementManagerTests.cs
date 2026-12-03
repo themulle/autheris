@@ -662,6 +662,59 @@ public sealed class WebSqlStatementManagerTests : IDisposable
         ok.State.ShouldBe("FINISHED");
     }
 
+    [Fact]
+    public async Task SubmitOrWaitAsync_BufferedResultExceedingDefaultByteBudget_FailsWithSqlLimitExceeded_AndRetainsNoData()
+    {
+        // Reuse a single 8 MiB UTF-16 string across 10 rows so heap allocation stays small while total accounted bytes exceed 64 MiB.
+        var sharedWideCell = new string('w', 4 * 1024 * 1024);
+        var rows = Enumerable.Range(0, 10)
+            .Select(_ => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?> { ["wide"] = sharedWideCell })
+            .ToList();
+        var oversizedResult = new GovernedSqlResult("SELECT wide FROM t", ["wide"], rows, rows.Count, 10);
+
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), TestUser, TestTenant, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(oversizedResult));
+
+        var request = new GovernedSqlQueryRequest("SELECT wide FROM t");
+        var status = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+
+        status.State.ShouldBe("FAILED");
+        status.Data.ShouldBeNull();
+        status.Columns.ShouldBeNull();
+        status.ErrorCode.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded);
+        status.ErrorMessage.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded));
+
+        var polled = await _manager.GetStatusOrWaitAsync(status.StatementId, TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1));
+        polled.State.ShouldBe("FAILED");
+        polled.Data.ShouldBeNull();
+        polled.ErrorCode.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded);
+    }
+
+    [Fact]
+    public async Task WriteWebSqlStatementResponseAsync_WhenFailedWithLimitExceeded_ReportsSqlLimitExceeded()
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new System.IO.MemoryStream();
+        var status = new StatementExecutionStatus(
+            "stmt-limit",
+            "FAILED",
+            null,
+            null,
+            5,
+            Failure: new SqlFailure(
+                SqlFailureKind.InvalidQuery,
+                TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded),
+                TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded));
+
+        await Autheris.Api.Endpoints.WebSqlEndpoints.WriteWebSqlStatementResponseAsync(context, status, CancellationToken.None);
+
+        context.Response.Body.Seek(0, System.IO.SeekOrigin.Begin);
+        using var doc = await System.Text.Json.JsonDocument.ParseAsync(context.Response.Body);
+        var error = doc.RootElement.GetProperty("error");
+        error.GetProperty("errorName").GetString().ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded);
+        error.GetProperty("message").GetString().ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded));
+    }
+
     private sealed class StubQueryCostQuota(
         Func<Autheris.Application.Common.Quota.QueryCostRequest, CancellationToken, Task<Autheris.Application.Common.Quota.QueryCostAdmission>> admit)
         : Autheris.Application.Common.Quota.IQueryCostQuota

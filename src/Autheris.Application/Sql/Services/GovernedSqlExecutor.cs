@@ -178,16 +178,15 @@ public sealed partial class GovernedSqlExecutor
                     columns.Add(column.Name);
                 }
 
-                var budget = request.ResultByteBudget;
+                var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
                 long totalBytes = 0;
                 while (await reader.ReadAsync(token).ConfigureAwait(false))
                 {
+                    budget.ChargeRowOverhead(reader.FieldCount, ref totalBytes);
                     var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
                     for (int i = 0; i < reader.FieldCount; i++)
                     {
-                        row[columns[i]] = budget is not null
-                            ? budget.ReadValue(reader, i, ref totalBytes)
-                            : reader.IsDBNull(i) ? null : reader.GetValue(i);
+                        row[columns[i]] = budget.ReadValue(reader, i, ref totalBytes);
                     }
                     rows.Add(row);
                 }
@@ -218,13 +217,23 @@ public sealed partial class GovernedSqlExecutor
         };
     }
 
-    public async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
+    public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
         TenantId tenantId,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        return StreamRowsWithExecutorAsync(
+            (writer, token) => ExecuteCoreAsync(request, user, tenantId, writer, token),
+            ct);
+    }
+
+    internal static async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsWithExecutorAsync(
+        Func<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>, CancellationToken, Task> executeAsync,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(executeAsync);
 
         var channel = System.Threading.Channels.Channel.CreateBounded<IReadOnlyDictionary<string, object?>>(
             new System.Threading.Channels.BoundedChannelOptions(1)
@@ -242,10 +251,7 @@ public sealed partial class GovernedSqlExecutor
         {
             try
             {
-                await ExecuteCoreAsync(
-                    request,
-                    user,
-                    tenantId,
+                await executeAsync(
                     async (reader, _, token) =>
                     {
                         var columnDescriptions = SqlResultColumns.Describe(reader);
@@ -292,9 +298,16 @@ public sealed partial class GovernedSqlExecutor
             {
                 await producerCts.CancelAsync().ConfigureAwait(false);
             }
-        }
 
-        await executionTask.ConfigureAwait(false);
+            try
+            {
+                await executionTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!completedEnumerating)
+            {
+                // Expected when enumeration stops early (consumer break, consumer exception, or caller cancellation).
+            }
+        }
     }
 
     private async Task<string> ExecuteCoreAsync(
@@ -340,63 +353,65 @@ public sealed partial class GovernedSqlExecutor
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(rowWriter);
 
-        string? requestedDs = !string.IsNullOrWhiteSpace(request.DataSourceName)
-            ? _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName, tenantId)
-            : null;
-
-        GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
-
-        var bindNames = GovernedSqlExecutionService.MergeGatewayParameters(request);
-        string sqlForRewrite = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, bindNames, request.GatewayParameters, out var referencedNames);
-
-        if (request.NextToken != null || request.Page != null)
-        {
-            var meta = await FastSqlEngine.Default.AnalyzeAsync(sqlForRewrite.AsMemory(), null, ct).ConfigureAwait(false);
-            if (meta.StatementType != SqlStatementType.Select)
-            {
-                throw new SqlPagingUnsupportedException();
-            }
-        }
-
-        if (request.NextToken != null)
-        {
-            if (user.GetUserSid() == null)
-            {
-                throw new SqlPagingTokenInvalidException();
-            }
-
-            string sourceId = PageTokenSourceBinding(request, tenantId);
-            string transport = request.Transport ?? "WebSql";
-            long maxOffset = _options.Value.WebSql.Paging?.MaxOffset ?? 10_000;
-            var decoded = _pageTokenCodec.DecodeToken(
-                request.NextToken,
-                request.Sql,
-                request.TokenBoundParameters,
-                user,
-                tenantId,
-                sourceId,
-                transport,
-                maxOffset);
-
-            if (request.Page != null && request.Page.Size != decoded.Size)
-            {
-                throw new SqlPagingTokenInvalidException();
-            }
-
-            request = request with
-            {
-                Page = new SqlPageWindow(decoded.Offset, decoded.Size, decoded.PageNumber),
-                Keyset = decoded.Keyset
-            };
-        }
-
         var dmlContext = new DmlAuditContext();
+        string? requestedDs = null;
+        string sqlForRewrite;
         GovernedRewrite rewrite;
         IReadOnlyDictionary<string, object?> clientValues;
         ClientListShapes shapes;
         ClientNullShapes nullShapes;
         try
         {
+            requestedDs = !string.IsNullOrWhiteSpace(request.DataSourceName)
+                ? _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName, tenantId)
+                : null;
+
+            GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
+
+            var bindNames = GovernedSqlExecutionService.MergeGatewayParameters(request);
+            sqlForRewrite = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, bindNames, request.GatewayParameters, out var referencedNames);
+
+            if (request.NextToken != null || request.Page != null)
+            {
+                var meta = await FastSqlEngine.Default.AnalyzeAsync(sqlForRewrite.AsMemory(), null, ct).ConfigureAwait(false);
+                if (meta.StatementType != SqlStatementType.Select)
+                {
+                    throw new SqlPagingUnsupportedException();
+                }
+            }
+
+            if (request.NextToken != null)
+            {
+                if (user.GetUserSid() == null)
+                {
+                    throw new SqlPagingTokenInvalidException();
+                }
+
+                string sourceId = requestedDs ?? _options.Value.WebSql.DefaultDataSourceName;
+                string transport = request.Transport ?? "WebSql";
+                long maxOffset = _options.Value.WebSql.Paging?.MaxOffset ?? 10_000;
+                var decoded = _pageTokenCodec.DecodeToken(
+                    request.NextToken,
+                    request.Sql,
+                    request.TokenBoundParameters,
+                    user,
+                    tenantId,
+                    sourceId,
+                    transport,
+                    maxOffset);
+
+                if (request.Page != null && request.Page.Size != decoded.Size)
+                {
+                    throw new SqlPagingTokenInvalidException();
+                }
+
+                request = request with
+                {
+                    Page = new SqlPageWindow(decoded.Offset, decoded.Size, decoded.PageNumber),
+                    Keyset = decoded.Keyset
+                };
+            }
+
             // Scalars, and lists on the transports that may carry them; an object is a 400. The binder reads a client
             // value only by the name the statement uses. A list the statement does not reference is dropped here.
             var referenced = referencedNames as IReadOnlySet<string> ?? new HashSet<string>(referencedNames, StringComparer.OrdinalIgnoreCase);

@@ -4,6 +4,7 @@ using System;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// SR-H-06 / the single enforcement point for<c>WebSql.AllowedDataSources</c> and
@@ -13,9 +14,12 @@ using Autheris.Domain.Options;
 /// </summary>
 public static class DataSourceAllowlistGuard
 {
-    public static string EnsureAllowed(WebSqlOptions webSqlOptions, TenantId tenantId, string? dataSourceName)
+    public static string EnsureAllowed(WebSqlOptions webSqlOptions, TenantId tenantId, string? dataSourceName) =>
+        EnsureAllowed(webSqlOptions, tenantId, dataSourceName, logger: null);
+
+    public static string EnsureAllowed(WebSqlOptions webSqlOptions, TenantId tenantId, string? dataSourceName, ILogger? logger)
     {
-        string? denial = Evaluate(webSqlOptions, tenantId, dataSourceName, out string resolved);
+        string? denial = Evaluate(webSqlOptions, tenantId, dataSourceName, logger, out string resolved);
         if (denial != null)
         {
             throw new WebSqlPolicyException(denial);
@@ -25,20 +29,23 @@ public static class DataSourceAllowlistGuard
     }
 
     /// <summary>
-    /// non-throwing form of<see cref="EnsureAllowed"/> with the identical decision (shared core). In-memory only, never
+    /// non-throwing form of<see cref="EnsureAllowed(WebSqlOptions, TenantId, string?)"/> with the identical decision (shared core). In-memory only, never
     /// touches a repository, so callers can answer a denied source uniformly before any metadata lookup.
     /// </summary>
     public static bool IsAllowed(WebSqlOptions webSqlOptions, TenantId tenantId, string? dataSourceName) =>
-        Evaluate(webSqlOptions, tenantId, dataSourceName, out _) == null;
+        IsAllowed(webSqlOptions, tenantId, dataSourceName, logger: null);
 
-    private static string? Evaluate(WebSqlOptions webSqlOptions, TenantId tenantId, string? dataSourceName, out string resolved)
+    public static bool IsAllowed(WebSqlOptions webSqlOptions, TenantId tenantId, string? dataSourceName, ILogger? logger) =>
+        Evaluate(webSqlOptions, tenantId, dataSourceName, logger, out _) == null;
+
+    private static string? Evaluate(WebSqlOptions webSqlOptions, TenantId tenantId, string? dataSourceName, ILogger? logger, out string resolved)
     {
         ArgumentNullException.ThrowIfNull(webSqlOptions);
         resolved = string.Empty;
 
         if (string.IsNullOrWhiteSpace(dataSourceName))
         {
-            return "The requested data source is not enabled for WebSQL.";
+            return SqlDataSourceResolver.DataSourceNotEnabledMessage;
         }
 
         // Governance domains of staged/federated tables are not necessarily WebSQL data source names, so the global
@@ -57,12 +64,12 @@ public static class DataSourceAllowlistGuard
         if (globalRestricted &&
             !SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(webSqlOptions, dataSourceName, out resolved))
         {
-            return "The requested data source is not enabled for WebSQL.";
+            return SqlDataSourceResolver.DataSourceNotEnabledMessage;
         }
 
-        if (!GovernedSqlExecutionService.IsDataSourceAllowedForTenant(webSqlOptions, tenantId, resolved))
+        if (!GovernedSqlExecutionService.IsDataSourceAllowedForTenant(webSqlOptions, tenantId, resolved, logger))
         {
-            return "The requested data source is not enabled for this tenant.";
+            return SqlDataSourceResolver.DataSourceNotEnabledMessage;
         }
 
         return null;

@@ -256,6 +256,17 @@ public static partial class WebSqlEndpoints
             };
         }
 
+        if (string.Equals(status.Failure?.Code, TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded, StringComparison.Ordinal))
+        {
+            return new
+            {
+                message = status.Failure!.FixedMessage,
+                errorCode = 1,
+                errorName = TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded,
+                errorType = "USER_ERROR"
+            };
+        }
+
         bool isInternalError = status.Failure == null || status.Failure.Kind == SqlFailureKind.Internal;
         return new
         {

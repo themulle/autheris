@@ -217,13 +217,18 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                         };
                     }
 
-                    return metadataResult;
+                    var metadataBudget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
+                    metadataBudget.EnsureWithinBudget(metadataResult);
+                    return PrepareStatementResult(metadataResult);
                 }
 
                 var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
                 try
                 {
-                    return await sqlService.ExecuteQueryBufferedAsync(request, user, tenantId, sessionToken).ConfigureAwait(false);
+                    var result = await sqlService.ExecuteQueryBufferedAsync(request, user, tenantId, sessionToken).ConfigureAwait(false);
+                    var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
+                    budget.EnsureWithinBudget(result);
+                    return PrepareStatementResult(result);
                 }
                 finally
                 {
@@ -436,18 +441,23 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
         if (session.ExecutionTask.IsCompletedSuccessfully)
         {
-            var result = session.ExecutionTask.Result;
-            var columns = result.Columns;
-            var data = ConvertRowsTo2DArray(result.Columns, result.Rows);
-            var columnTypes = EncodeTrinoTypes(result.ColumnDescriptions, columns, data);
+            var prepared = session.ExecutionTask.Result;
             return new StatementExecutionStatus(
-                session.StatementId, "FINISHED", columns, data, elapsedMillis,
+                session.StatementId, "FINISHED", prepared.Columns, prepared.Data, elapsedMillis,
                 Failure: null,
-                Truncated: result.Truncated,
-                ColumnTypes: columnTypes);
+                Truncated: prepared.Truncated,
+                ColumnTypes: prepared.ColumnTypes);
         }
 
         return new StatementExecutionStatus(session.StatementId, "RUNNING", null, null, elapsedMillis);
+    }
+
+    private static PreparedStatementResult PrepareStatementResult(GovernedSqlResult result)
+    {
+        var columns = result.Columns;
+        var data = ConvertRowsTo2DArray(columns, result.Rows);
+        var columnTypes = EncodeTrinoTypes(result.ColumnDescriptions, columns, data);
+        return new PreparedStatementResult(columns, data, columnTypes, result.Truncated);
     }
 
     private static IReadOnlyList<TrinoColumnType> EncodeTrinoTypes(
@@ -666,6 +676,12 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         public volatile IReadOnlyList<string> Names = [];
     }
 
+    private sealed record PreparedStatementResult(
+        IReadOnlyList<string> Columns,
+        IReadOnlyList<IReadOnlyList<object?>> Data,
+        IReadOnlyList<TrinoColumnType> ColumnTypes,
+        bool Truncated);
+
     private sealed class StatementSession(
         string statementId,
         TenantId tenantId,
@@ -673,7 +689,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         DateTimeOffset createdAt,
         Stopwatch stopwatch,
         CancellationTokenSource cts,
-        Task<GovernedSqlResult> executionTask,
+        Task<PreparedStatementResult> executionTask,
         DataSourceTransportFlags ingress,
         SourceHolder sources)
     {
@@ -684,7 +700,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         public DateTimeOffset CreatedAt { get; } = createdAt;
         public Stopwatch Stopwatch { get; } = stopwatch;
         public CancellationTokenSource Cts { get; } = cts;
-        public Task<GovernedSqlResult> ExecutionTask { get; } = executionTask;
+        public Task<PreparedStatementResult> ExecutionTask { get; } = executionTask;
 
         /// <summary>The ingress transport that submitted the statement (05 binding input).</summary>
         public DataSourceTransportFlags Ingress { get; } = ingress;
