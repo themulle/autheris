@@ -48,36 +48,62 @@ public sealed class PerCellColumnPolicy : IPerCellColumnPolicy
         ArgumentNullException.ThrowIfNull(effectiveColumnAccess);
 
         var nextSignatures = new List<GrantSignatureScope>(Signatures.Count);
-        foreach (var sig in Signatures)
+        var nextImplicitPerSig = new List<IReadOnlySet<string>>(Signatures.Count);
+        for (int i = 0; i < Signatures.Count; i++)
         {
+            var sig = Signatures[i];
             var nextMap = new Dictionary<string, ColumnAccessLevel>(sig.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+            HashSet<string>? nextImplicit = i < _implicitClearMaskedPerSignature.Count && _implicitClearMaskedPerSignature[i].Count > 0
+                ? new HashSet<string>(_implicitClearMaskedPerSignature[i], StringComparer.OrdinalIgnoreCase)
+                : null;
             foreach (var col in nextMap.Keys.ToList())
             {
                 var lvl = nextMap[col];
+                bool wasNarrowed = false;
                 if (effectiveColumnAccess.TryGetValue(col, out var cap))
                 {
                     if (cap == ColumnAccessLevel.Deny)
                     {
                         lvl = ColumnAccessLevel.Deny;
+                        wasNarrowed = true;
                     }
-                    else if (cap == ColumnAccessLevel.Mask && lvl == ColumnAccessLevel.Clear)
+                    else if (cap == ColumnAccessLevel.Mask)
                     {
-                        lvl = ColumnAccessLevel.Mask;
+                        if (lvl == ColumnAccessLevel.Clear)
+                        {
+                            lvl = ColumnAccessLevel.Mask;
+                        }
+
+                        wasNarrowed = true;
                     }
                 }
 
-                if (explicitMaskColumns is not null && explicitMaskColumns.Contains(col) && lvl == ColumnAccessLevel.Clear)
+                if (explicitMaskColumns is not null && explicitMaskColumns.Contains(col))
                 {
-                    lvl = ColumnAccessLevel.Mask;
+                    if (lvl == ColumnAccessLevel.Clear)
+                    {
+                        lvl = ColumnAccessLevel.Mask;
+                    }
+
+                    if (lvl is ColumnAccessLevel.Mask or ColumnAccessLevel.Deny)
+                    {
+                        wasNarrowed = true;
+                    }
+                }
+
+                if (wasNarrowed)
+                {
+                    nextImplicit?.Remove(col);
                 }
 
                 nextMap[col] = lvl;
             }
 
             nextSignatures.Add(sig with { ColumnAccess = nextMap });
+            nextImplicitPerSig.Add(nextImplicit ?? (IReadOnlySet<string>)ImmutableHashSet<string>.Empty);
         }
 
-        return RebuildFromSignatures(nextSignatures, _implicitClearMaskedPerSignature, TypedPolicy.NarrowingPredicate, _dialect);
+        return RebuildFromSignatures(nextSignatures, nextImplicitPerSig, TypedPolicy.NarrowingPredicate, _dialect);
     }
 
     public IPerCellColumnPolicy WithNarrowing(IRowPolicy narrowingPolicy)

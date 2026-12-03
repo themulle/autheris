@@ -59,8 +59,8 @@ public sealed partial class TableAccessPolicy
                 continue;
             }
 
-            var currentLevel = decision.GetEffectiveColumnAccess(col.ColumnName, metadata);
-            if (currentLevel is ColumnAccessLevel.Deny or ColumnAccessLevel.RowDependent or ColumnAccessLevel.Mask)
+            var currentLevel = decision.GetColumnAccess(col.ColumnName);
+            if (currentLevel is ColumnAccessLevel.Deny or ColumnAccessLevel.Mask)
             {
                 continue;
             }
@@ -98,12 +98,26 @@ public sealed partial class TableAccessPolicy
         }
 
         var updatedAccess = new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+        HashSet<string>? toMaskColumns = null;
         foreach (var (column, _, _) in toMask)
         {
-            updatedAccess[column] = ColumnAccessLevel.Mask;
+            if (decision.PerCellColumns is not null)
+            {
+                (toMaskColumns ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(column);
+            }
+
+            if (decision.PerCellColumns is null || decision.GetColumnAccess(column) != ColumnAccessLevel.RowDependent)
+            {
+                updatedAccess[column] = ColumnAccessLevel.Mask;
+            }
         }
 
         var withAccess = decision with { ColumnAccess = updatedAccess };
+        if (toMaskColumns is not null)
+        {
+            withAccess = NarrowPerCellDecision(withAccess, toMaskColumns);
+        }
+
         return await WithCategoryMaskSpecsCoreAsync(withAccess, query, toMask, classificationResolver, ct).ConfigureAwait(false);
     }
 

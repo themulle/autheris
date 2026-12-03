@@ -434,9 +434,22 @@ public static class SemanticPostProcessor
                 var val = EvaluateExpression(like.Operand, row, rowIndex, parameters, windowValues);
                 var pat = EvaluateExpression(like.Pattern, row, rowIndex, parameters, windowValues);
                 if (val is null || pat is null) return false;
+                char escapeChar = '\\';
+                if (like.Escape is not null)
+                {
+                    var esc = Convert.ToString(
+                        EvaluateExpression(like.Escape, row, rowIndex, parameters, windowValues),
+                        CultureInfo.InvariantCulture);
+                    if (esc is { Length: 1 })
+                    {
+                        escapeChar = esc[0];
+                    }
+                }
+
                 bool matched = MatchSqlLike(
                     Convert.ToString(val, CultureInfo.InvariantCulture) ?? string.Empty,
-                    Convert.ToString(pat, CultureInfo.InvariantCulture) ?? string.Empty);
+                    Convert.ToString(pat, CultureInfo.InvariantCulture) ?? string.Empty,
+                    escapeChar);
                 return like.IsNotLike ? !matched : matched;
             }
 
@@ -685,17 +698,82 @@ public static class SemanticPostProcessor
         return false;
     }
 
-    private static bool MatchSqlLike(string input, string pattern)
+    internal static bool MatchSqlLike(string input, string pattern, char escapeChar = '\\')
     {
-        var regexPattern = "^" + System.Text.RegularExpressions.Regex.Escape(pattern)
-            .Replace("%", ".*", StringComparison.Ordinal)
-            .Replace("_", ".", StringComparison.Ordinal) + "$";
-        return System.Text.RegularExpressions.Regex.IsMatch(
-            input,
-            regexPattern,
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase,
-            TimeSpan.FromMilliseconds(100));
+        int t = 0;
+        int p = 0;
+        int starP = -1;
+        int starT = 0;
+
+        while (t < input.Length)
+        {
+            if (p < pattern.Length)
+            {
+                char pc = pattern[p];
+                if (pc == '%')
+                {
+                    while (p + 1 < pattern.Length && pattern[p + 1] == '%')
+                    {
+                        p++;
+                    }
+
+                    starP = p;
+                    starT = t;
+                    p++;
+                    continue;
+                }
+
+                if (pc == '_')
+                {
+                    p++;
+                    t++;
+                    continue;
+                }
+
+                if (pc == escapeChar && p + 1 < pattern.Length)
+                {
+                    if (CharsEqualOrdinalIgnoreCase(input, t, pattern, p + 1, pattern[p + 1]))
+                    {
+                        p += 2;
+                        t++;
+                        continue;
+                    }
+                }
+                else if (CharsEqualOrdinalIgnoreCase(input, t, pattern, p, pc))
+                {
+                    p++;
+                    t++;
+                    continue;
+                }
+            }
+
+            if (starP != -1)
+            {
+                p = starP + 1;
+                starT++;
+                t = starT;
+                continue;
+            }
+
+            return false;
+        }
+
+        while (p < pattern.Length && pattern[p] == '%')
+        {
+            p++;
+        }
+
+        return p == pattern.Length;
     }
+
+    private static bool CharsEqualOrdinalIgnoreCase(
+        string input,
+        int inputIndex,
+        string pattern,
+        int patternIndex,
+        char patternChar) =>
+        input[inputIndex] == patternChar ||
+        input.AsSpan(inputIndex, 1).Equals(pattern.AsSpan(patternIndex, 1), StringComparison.OrdinalIgnoreCase);
 
     internal static bool TryMapOrderByToMeasureStage(
         SemanticQueryPlan plan,
