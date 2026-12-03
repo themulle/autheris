@@ -150,10 +150,10 @@ internal static class ProductionStartupChecks
             throw new ValidationException("Security violation: danger_allow_untrusted_certificates may be true ONLY in the Development environment.");
         }
 
-        // DEP-7 / INF-6: data source connections must encrypt and verify the server certificate outside Development.
+        // Enforce encrypted, certificate-verified transport for data source connections (unless Oracle TCP opt-in is enabled).
         foreach (var (name, connection) in options.DataSources.Connections)
         {
-            if (ConnectionTlsPolicy.Validate(connection.Provider, connection.ConnectionString) is { } tlsError)
+            if (ConnectionTlsPolicy.Validate(connection.Provider, connection.ConnectionString, allowOracleTcp: connection.AllowTcp) is { } tlsError)
             {
                 throw new ValidationException($"Sicherheitsverletzung: DataSources:Connections:{name}: {tlsError}");
             }

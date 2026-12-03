@@ -118,10 +118,17 @@ public sealed class DataSourceConnectionOptions
     public bool CallerAttributeDedicatedLogin { get; init; }
 
     /// <summary>
-    /// Oracle only (CR-ADG-08): Key Vault reference of the database password. Outside Development the connection string
+    /// Oracle only: Key Vault reference of the database password. Outside Development the connection string
     /// must not contain a plaintext <c>Password</c>; the factory injects the resolved secret when it opens the connection.
     /// </summary>
     public string? PasswordKeyVaultRef { get; init; }
+
+    /// <summary>
+    /// Oracle only: permits non-TLS TCP connections (<c>tcp://</c>, <c>(PROTOCOL=TCP)</c>, or EZConnect) outside
+    /// Development when set to <c>true</c>. Default <c>false</c> requires TCPS outside Development. Non-privileged account
+    /// rules, plaintext password prohibition, and Key Vault secret requirements still apply. Ignored by other providers.
+    /// </summary>
+    public bool AllowTcp { get; init; }
 
     /// <summary>
     /// WP-X0b: default schema pinned on every connection rental. PostgreSQL: <c>search_path = pg_catalog, &lt;schema&gt;, pg_temp</c>;
@@ -172,6 +179,7 @@ public sealed class DataSourceConnectionOptions
             CallerAttributeSharedLoginAcknowledged = CallerAttributeSharedLoginAcknowledged,
             CallerAttributeDedicatedLogin = CallerAttributeDedicatedLogin,
             PasswordKeyVaultRef = PasswordKeyVaultRef,
+            AllowTcp = AllowTcp,
             DefaultSchema = DefaultSchema,
             RequireDefaultSchema = RequireDefaultSchema,
             Databricks = Databricks,

@@ -446,7 +446,13 @@ public static class GatewayStartupValidator
 
             if (dialect == DatabaseDialect.Oracle)
             {
-                OracleConnectionStringPolicy.Validate(connection.ConnectionString, requireTcps: true);
+                OracleConnectionStringPolicy.Validate(connection.ConnectionString, requireTcps: !connection.AllowTcp);
+                if (connection.AllowTcp)
+                {
+                    logger?.LogWarning(
+                        "Oracle data source '{DataSource}' has AllowTcp enabled outside Development; non-TLS TCP transport is permitted.",
+                        name);
+                }
             }
 
             bool hasPlaintext;
