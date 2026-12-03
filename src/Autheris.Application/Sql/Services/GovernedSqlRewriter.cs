@@ -190,6 +190,27 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName, dmlContext: null, ct, transport: transport).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        string? dataSourceName,
+        string transport,
+        bool readOnlyRequired = false,
+        CancellationToken ct = default)
+    {
+        var rewrite = await RewriteCoreAsync(
+            rawSql,
+            user,
+            tenantId,
+            dataSourceName,
+            dmlContext: null,
+            ct,
+            readOnlyRequired: readOnlyRequired,
+            transport: transport).ConfigureAwait(false);
+        return rewrite.IndexHints ?? Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
+    }
+
     /// <summary>The compiled statement of the governed pipeline (internal; the tests assert on the compiled text and its binds).</summary>
     internal async Task<CompiledSql> CompileAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
         (await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName: null, dmlContext: null, ct, transport: SqlTransports.WebSql).ConfigureAwait(false)).Compiled;

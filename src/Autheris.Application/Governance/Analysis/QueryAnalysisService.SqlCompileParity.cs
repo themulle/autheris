@@ -54,13 +54,18 @@ public sealed partial class QueryAnalysisService
         bool runCompileParity,
         CancellationToken ct)
     {
-        SqlCompileParityFailure? compileFailure = null;
+        SqlCompileParityOutcome? compileOutcome = null;
         if (runCompileParity && _compileCheck is not null)
         {
             // The verdict of execution first: one dry run of the governed compile for the effective principal (or the resolved
             // dry-run principal when simulating a target). Anything it cannot classify is thrown (the analysis fails), never reported as valid.
-            compileFailure = await _compileCheck.CheckAsync(sql, compilePrincipal, compileDataSource, ct).ConfigureAwait(false);
-            if (compileFailure is not null && !TableLevelCompileCodes.Contains(compileFailure.Code))
+            compileOutcome = await _compileCheck.CheckWithHintsAsync(
+                sql,
+                compilePrincipal,
+                compileDataSource,
+                readOnlyRequired: scopeContext.IsReadOnly,
+                ct).ConfigureAwait(false);
+            if (compileOutcome.Failure is { } compileFailure && !TableLevelCompileCodes.Contains(compileFailure.Code))
             {
                 var rejected = new SingleQueryAnalysisOutcome();
                 rejected.Diagnostics.Add(ToDiagnostic(compileFailure, queryName));
@@ -81,13 +86,16 @@ public sealed partial class QueryAnalysisService
             adHocStatement: runCompileParity,
             ct).ConfigureAwait(false);
 
-        if (compileFailure is not null)
+        if (compileOutcome?.Failure is { } failure)
         {
-            var failure = compileFailure;
             if (!outcome.Diagnostics.Exists(d => string.Equals(d.Code, failure.Code, StringComparison.Ordinal)))
             {
                 outcome.Diagnostics.Add(ToDiagnostic(failure, queryName));
             }
+        }
+        else if (compileOutcome is { IndexHints.Count: > 0 })
+        {
+            outcome.IndexHints.AddRange(compileOutcome.IndexHints);
         }
 
         return outcome;
@@ -255,6 +263,17 @@ public sealed partial class QueryAnalysisService
 
         var filtered = principal.Claims.Where(static c => !(IsRoleClaimType(c.Type) && IsAdminOrSimulationRole(c.Value)));
         return CreatePrincipalFromClaims(filtered, principal.Identity?.AuthenticationType ?? SimulatedTargetAuthenticationType);
+    }
+
+    private static ClaimsPrincipal CreateScopeAnalysisPrincipal(ClaimsPrincipal source, string targetScope)
+    {
+        var claims = source.Claims
+            .Where(c =>
+                !Autheris.Domain.Security.TokenAccessScope.IsScopeClaimType(c.Type) &&
+                !(IsRoleClaimType(c.Type) && IsAdminOrSimulationRole(c.Value)))
+            .Append(new Claim("scp", targetScope));
+
+        return CreatePrincipalFromClaims(claims, source.Identity?.AuthenticationType ?? "TargetScopeAnalysis");
     }
 
     private static bool IsPipelineControlledClaim(string claimType) =>

@@ -191,7 +191,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
         if (hasQuerySurface)
         {
-            AppendMaskedColumnRules(sb, Tool(switches, McpDatasetTools.DescribeMyAccess));
+            AppendMaskedColumnRules(sb, Tool(switches, McpDatasetTools.DescribeMyAccess), Tool(switches, McpDatasetTools.AnalyzeQuery));
         }
         else
         {
@@ -200,6 +200,11 @@ public static partial class McpQueryGuideBuilder
             if (Tool(switches, McpDatasetTools.DescribeMyAccess))
             {
                 sb.AppendLine($"- **Restricted Scopes:** `{McpDatasetTools.DescribeMyAccess}` returns `restrictedScope: true` when this token carries a restricted scope (for example an agent scope). A column in `scopeClearRequiredColumns` is masked only for the restricted scope of this token; the same person reads it as the base rule says (for example in an app that runs with the person's own scope), so no access request is needed for it. Do not ask the person to request access for these columns.");
+            }
+
+            if (Tool(switches, McpDatasetTools.AnalyzeQuery))
+            {
+                sb.AppendLine($"- **Cross-Scope Read Check (`{McpDatasetTools.AnalyzeQuery}`):** Use `{McpDatasetTools.AnalyzeQuery}` with `sql` and an allowlisted `targetScope` to verify statically (zero database execution, zero values returned) whether the same person's query is authorized under that scope, its estimated cost against the scope's limit, and query index hints.");
             }
         }
 

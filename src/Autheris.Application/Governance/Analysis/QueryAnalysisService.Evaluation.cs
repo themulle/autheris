@@ -550,9 +550,21 @@ public sealed partial class QueryAnalysisService
         List<AnalyzedFederatedTable>? federatedTables = null,
         List<AnalyzedKeySetPushdown>? keySetPushdowns = null,
         List<AnalyzedSubtree>? plannedSubtrees = null,
-        List<CoLocatedGroupPlan>? coLocatedGroups = null)
+        List<CoLocatedGroupPlan>? coLocatedGroups = null,
+        List<Autheris.Domain.Model.WebSqlIndexHint>? indexHints = null)
     {
         diagnostics.AddRange(source.Diagnostics);
+
+        if (indexHints != null && source.IndexHints.Count > 0)
+        {
+            foreach (var hint in source.IndexHints)
+            {
+                if (!indexHints.Contains(hint))
+                {
+                    indexHints.Add(hint);
+                }
+            }
+        }
 
         if (federatedTables != null && source.FederatedTables.Count > 0)
         {
@@ -631,6 +643,7 @@ public sealed partial class QueryAnalysisService
         public List<AnalyzedKeySetPushdown> KeySetPushdowns { get; } = new();
         public List<AnalyzedSubtree> Subtrees { get; } = new();
         public List<CoLocatedGroupPlan> CoLocatedGroups { get; } = new();
+        public List<Autheris.Domain.Model.WebSqlIndexHint> IndexHints { get; } = new();
         public bool HasRowFilters { get; set; }
         public bool HasMandatoryVirtualFilters { get; set; }
         public bool IsBlockedByMandatoryFilter { get; set; }

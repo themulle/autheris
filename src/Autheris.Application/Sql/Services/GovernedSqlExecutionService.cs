@@ -166,6 +166,40 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         }
     }
 
+    public async Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        string? dataSourceName,
+        bool readOnlyRequired = false,
+        CancellationToken ct = default)
+    {
+        if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
+            _semanticWebSql?.Value is { } semantic)
+        {
+            await semantic.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
+        }
+
+        try
+        {
+            return await _rewriter.ValidateWithHintsAsync(
+                rawSql,
+                user,
+                tenantId,
+                dataSourceName,
+                SqlTransports.WebSql,
+                readOnlyRequired,
+                ct).ConfigureAwait(false);
+        }
+        catch (CrossSourceRoutingException)
+        {
+            var federatedService = ResolveFederatedService();
+            await federatedService.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
+        }
+    }
+
     internal Task<TrinoSqlEngine.Ast.Emit.CompiledSql> CompileAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
         _rewriter.CompileAsync(rawSql, user, tenantId, ct);
 

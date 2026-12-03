@@ -368,6 +368,11 @@ public sealed partial class QueryAnalysisService
         }
 
         var trimmed = rawColumnRef.Trim();
+        if (trimmed.StartsWith("__param_", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         var dotIdx = trimmed.LastIndexOf('.', StringComparison.Ordinal);
         if (dotIdx > 0 && dotIdx < trimmed.Length - 1)
         {

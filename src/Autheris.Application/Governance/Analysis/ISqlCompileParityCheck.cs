@@ -12,7 +12,24 @@ public interface ISqlCompileParityCheck
 {
     /// <summary>Null when execution would accept the statement; the fixed failure it would answer otherwise. Anything execution answers as a server error (or that cannot be classified) is rethrown, never reported as valid.</summary>
     Task<SqlCompileParityFailure?> CheckAsync(string sql, ClaimsPrincipal principal, string? dataSourceName, CancellationToken ct);
+
+    /// <summary>Runs the governed dry-run check, optionally enforcing read-only SQL, and returns execution index hints when valid.</summary>
+    async Task<SqlCompileParityOutcome> CheckWithHintsAsync(
+        string sql,
+        ClaimsPrincipal principal,
+        string? dataSourceName,
+        bool readOnlyRequired,
+        CancellationToken ct)
+    {
+        var failure = await CheckAsync(sql, principal, dataSourceName, ct).ConfigureAwait(false);
+        return new SqlCompileParityOutcome(failure, Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>());
+    }
 }
+
+/// <summary>Result of a governed dry-run compile check: either a parity refusal or the execution index hints when valid.</summary>
+public sealed record SqlCompileParityOutcome(
+    SqlCompileParityFailure? Failure,
+    IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint> IndexHints);
 
 /// <summary>The refusal of the compile: the stable code and fixed message of execution, plus its position, named subject (function, construct or column) and hint.</summary>
 public sealed record SqlCompileParityFailure(
