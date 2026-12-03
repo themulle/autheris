@@ -109,7 +109,8 @@ public sealed record TableClassificationProposal(
     IReadOnlyList<ColumnClassificationProposal> Columns,
     DateTimeOffset CreatedAtUtc,
     string? ProposedBySid = null,
-    string? ApprovedBySid = null);
+    string? ApprovedBySid = null,
+    TenantId? TenantId = null);
 
 /// <summary>
 /// Column-level human approval or override decision.

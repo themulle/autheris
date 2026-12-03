@@ -183,6 +183,7 @@ public sealed class TotpReplayTests
 
         // 4. Classification step-up approval denies when seed is missing.
         var proposalStore = new InMemoryClassificationProposalStore();
+        var tenantA = new TenantId("tenant-a");
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
             new TableIdentifier("sales", "dbo", "orders"),
@@ -190,7 +191,8 @@ public sealed class TotpReplayTests
             "PENDING_OWNER_REVIEW",
             [new ColumnClassificationProposal("ssn", "varchar", "PII", 4, null, "MASK", 0.9, false)],
             DateTimeOffset.UtcNow,
-            ProposedBySid: "S-1-5-21-PROPOSER");
+            ProposedBySid: "S-1-5-21-PROPOSER",
+            TenantId: tenantA);
         await proposalStore.SaveProposalAsync(proposal);
         var workflow = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Classification = new ClassificationOptions() }),
@@ -207,7 +209,8 @@ public sealed class TotpReplayTests
                 "DATA_OWNER",
                 "APPROVE",
                 [],
-                StepUpAuthToken: "123456"));
+                StepUpAuthToken: "123456",
+                TenantId: tenantA));
         classResult.Success.ShouldBeFalse();
         classResult.ErrorCode.ShouldBe("INVALID_STEP_UP_AUTH_TOKEN");
 

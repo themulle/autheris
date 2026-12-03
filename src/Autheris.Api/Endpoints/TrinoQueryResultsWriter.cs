@@ -1,7 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -16,8 +15,6 @@ using Microsoft.AspNetCore.Http;
 public static class TrinoQueryResultsWriter
 {
     public const int PageRows = 4096;
-
-    private static readonly ConcurrentDictionary<string, long> StatementTokens = new(StringComparer.Ordinal);
 
     internal static TimeSpan ParseDuration(string text)
     {
@@ -85,47 +82,39 @@ public static class TrinoQueryResultsWriter
         {
             reportedState = "FAILED";
         }
-        else
+        else if (status.State is "QUEUED" or "RUNNING")
         {
-            var currentToken = StatementTokens.GetOrAdd(status.StatementId, 0);
-            if (token != currentToken && token != currentToken + 1)
+            if (token != 0)
             {
                 httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
             }
-            if (token == currentToken + 1)
+
+            reportedState = status.State;
+            nextUri = $"{baseUri}/v1/statement/executing/{status.StatementId}/{token}";
+        }
+        else // FINISHED
+        {
+            int totalRows = status.Data?.Count ?? 0;
+            int totalPages = totalRows == 0 ? 1 : (totalRows + PageRows - 1) / PageRows;
+
+            if (token < 0 || token >= totalPages)
             {
-                StatementTokens[status.StatementId] = token;
+                httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
             }
 
-            if (status.State is "QUEUED" or "RUNNING")
+            isLastPage = token >= totalPages - 1;
+            reportedState = isLastPage ? "FINISHED" : "RUNNING";
+
+            if (!isLastPage)
             {
-                reportedState = status.State;
-                nextUri = $"{baseUri}/v1/statement/executing/{status.StatementId}/{token}";
+                nextUri = $"{baseUri}/v1/statement/executing/{status.StatementId}/{token + 1}";
             }
-            else // FINISHED
-            {
-                int totalRows = status.Data?.Count ?? 0;
-                int totalPages = totalRows == 0 ? 1 : (totalRows + PageRows - 1) / PageRows;
 
-                if (token < 0 || token >= totalPages)
-                {
-                    httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-                    return;
-                }
-
-                isLastPage = token >= totalPages - 1;
-                reportedState = isLastPage ? "FINISHED" : "RUNNING";
-
-                if (!isLastPage)
-                {
-                    nextUri = $"{baseUri}/v1/statement/executing/{status.StatementId}/{token + 1}";
-                }
-
-                int startIndex = (int)(token * PageRows);
-                int count = Math.Min(PageRows, Math.Max(0, totalRows - startIndex));
-                pageData = status.Data != null ? status.Data.Skip(startIndex).Take(count).ToList() : [];
-            }
+            int startIndex = (int)(token * PageRows);
+            int count = Math.Min(PageRows, Math.Max(0, totalRows - startIndex));
+            pageData = status.Data != null ? status.Data.Skip(startIndex).Take(count).ToList() : [];
         }
 
         httpContext.Response.StatusCode = StatusCodes.Status200OK;

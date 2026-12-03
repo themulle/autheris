@@ -23,6 +23,7 @@ using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -33,6 +34,10 @@ public static class DocIngestionEndpoints
 {
     public static IEndpointRouteBuilder MapDocIngestionEndpoints(this IEndpointRouteBuilder app)
     {
+        var maxBundleBytes = DocsOptions.ValidateMaxBundleBytes(
+            app.ServiceProvider?.GetService<IOptions<DocsOptions>>()?.Value.MaxBundleBytes
+            ?? DocsOptions.DefaultMaxBundleBytes);
+
         // 1. Upload ZIP documentation bundle (CI/CD Pipelines)
         app.MapPost("/api/v1/docs/apps/{appId}/bundle", async (
             string appId,
@@ -52,26 +57,32 @@ public static class DocIngestionEndpoints
             }
 
             var maxRawSize = docsOptions.Value.MaxBundleBytes;
+            if (request.ContentLength > maxRawSize)
+            {
+                return BundleTooLarge(maxRawSize, request.HttpContext);
+            }
 
             if (!request.HasFormContentType)
             {
-                if (request.ContentLength > maxRawSize)
-                {
-                    return ApiProblems.PayloadTooLarge($"Bundle archive exceeds maximum permitted size of {maxRawSize / (1024 * 1024)} MB.", request.HttpContext, ApiErrorCodes.DocTooLarge);
-                }
-
                 using var ms = new MemoryStream();
                 var buffer = new byte[81920];
                 int bytesRead;
                 long totalBytes = 0;
-                while ((bytesRead = await request.Body.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) > 0)
+                try
                 {
-                    totalBytes += bytesRead;
-                    if (totalBytes > maxRawSize)
+                    while ((bytesRead = await request.Body.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) > 0)
                     {
-                        return ApiProblems.PayloadTooLarge($"Bundle archive exceeds maximum permitted size of {maxRawSize / (1024 * 1024)} MB.", request.HttpContext, ApiErrorCodes.DocTooLarge);
+                        totalBytes += bytesRead;
+                        if (totalBytes > maxRawSize)
+                        {
+                            return BundleTooLarge(maxRawSize, request.HttpContext);
+                        }
+                        await ms.WriteAsync(buffer.AsMemory(0, bytesRead), ct).ConfigureAwait(false);
                     }
-                    await ms.WriteAsync(buffer.AsMemory(0, bytesRead), ct).ConfigureAwait(false);
+                }
+                catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+                {
+                    return BundleTooLarge(maxRawSize, request.HttpContext);
                 }
 
                 if (ms.Length == 0)
@@ -84,7 +95,16 @@ public static class DocIngestionEndpoints
                 return WriteResult(result, request.HttpContext);
             }
 
-            var form = await request.ReadFormAsync(ct).ConfigureAwait(false);
+            IFormCollection form;
+            try
+            {
+                form = await request.ReadFormAsync(ct).ConfigureAwait(false);
+            }
+            catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+            {
+                return BundleTooLarge(maxRawSize, request.HttpContext);
+            }
+
             var file = form.Files.GetFile("bundle") ?? (form.Files.Count > 0 ? form.Files[0] : null);
             if (file == null || file.Length == 0)
             {
@@ -93,13 +113,15 @@ public static class DocIngestionEndpoints
 
             if (file.Length > maxRawSize)
             {
-                return ApiProblems.PayloadTooLarge($"Bundle archive exceeds maximum permitted size of {maxRawSize / (1024 * 1024)} MB.", request.HttpContext, ApiErrorCodes.DocTooLarge);
+                return BundleTooLarge(maxRawSize, request.HttpContext);
             }
 
             await using var stream = file.OpenReadStream();
             var extractResult = await docStore.ImportBundleAsync(writer!, appId, stream, ct).ConfigureAwait(false);
             return WriteResult(extractResult, request.HttpContext);
-        }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIngestionBundleApplied);
+        }).RequireAuthorization(GatewayPolicies.GovernanceAdmin)
+          .WithRequestBodyLimit(maxBundleBytes)
+          .WithAudit(AuditLevel.Full, AuditEventTypes.DocIngestionBundleApplied);
 
         // 2. Deposit or replace individual document (If-Match creates optimistic replacement)
         app.MapPut("/api/v1/docs/apps/{appId}/documents/{category}/{docId}", async (
@@ -363,6 +385,14 @@ public static class DocIngestionEndpoints
         }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
 
         return app;
+    }
+
+    private static IResult BundleTooLarge(long maxRawSize, HttpContext httpContext)
+    {
+        var detail = maxRawSize >= 1024 * 1024
+            ? $"Bundle archive exceeds maximum permitted size of {maxRawSize / (1024 * 1024)} MB."
+            : $"Bundle archive exceeds maximum permitted size of {maxRawSize} bytes.";
+        return ApiProblems.PayloadTooLarge(detail, httpContext, ApiErrorCodes.DocTooLarge);
     }
 
     private static IResult WriteResult(DepositDocResult result, HttpContext httpContext)
