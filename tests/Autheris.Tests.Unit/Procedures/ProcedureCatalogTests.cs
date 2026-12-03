@@ -90,6 +90,139 @@ public sealed class ProcedureCatalogTests
         pending.GovernedTableKeys().ShouldBe(["sales.orders"]);
     }
 
+    [Fact]
+    public async Task ListVisible_PreFiltersTenantDomainNameAndMode_BeforeEvaluation()
+    {
+        var registry = new InMemoryProcedureRegistry();
+        registry.Register(Tenant, Definition("sales_read") with { DataSource = "sales", Mode = ProcedureMode.Read });
+        registry.MarkActive("sales_read", Validation());
+        registry.Register(Tenant, Definition("sales_write") with { DataSource = "sales", Mode = ProcedureMode.Write });
+        registry.MarkActive("sales_write", Validation());
+        registry.Register(Tenant, Definition("hr_read") with { DataSource = "hr", Mode = ProcedureMode.Read });
+        registry.MarkActive("hr_read", Validation());
+        registry.Register(new TenantId("tenant-b"), Definition("foreign_read") with { DataSource = "sales", Mode = ProcedureMode.Read });
+
+        var evaluated = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var execution = new VisibilityStub(p =>
+        {
+            evaluated.Add($"{p.Definition.TenantId}:{p.Definition.Name}");
+            return Task.FromResult(true);
+        });
+        var catalog = new ProcedureCatalog(registry, execution);
+
+        var filtered = await catalog.ListVisibleAsync(
+            User,
+            Tenant,
+            new ProcedureVisibilityQuery(Domain: "sales", Mode: ProcedureMode.Read),
+            CancellationToken.None);
+
+        filtered.Select(p => p.Definition.Name).ShouldBe(["sales_read"]);
+        evaluated.ToArray().ShouldBe([$"{Tenant.Value}:sales_read"]);
+
+        evaluated.Clear();
+        var byName = await catalog.ListVisibleAsync(
+            User,
+            Tenant,
+            new ProcedureVisibilityQuery(Name: "sales_read"),
+            CancellationToken.None);
+        byName.Select(p => p.Definition.Name).ShouldBe(["sales_read"]);
+        evaluated.ToArray().ShouldBe([$"{Tenant.Value}:sales_read"]);
+    }
+
+    [Fact]
+    public async Task ListVisible_EvaluatesMultipleEligibleProcedures_WithBoundedParallelism()
+    {
+        var registry = new InMemoryProcedureRegistry();
+        const int count = 20;
+        for (var i = 0; i < count; i++)
+        {
+            var name = $"proc_{i:D2}";
+            registry.Register(Tenant, Definition(name) with { DataSource = "sales" });
+            registry.MarkActive(name, Validation());
+        }
+
+        var inFlight = 0;
+        var maxObserved = 0;
+        var enteredSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var execution = new VisibilityStub(async _ =>
+        {
+            var current = Interlocked.Increment(ref inFlight);
+            while (true)
+            {
+                var snapshot = Volatile.Read(ref maxObserved);
+                if (current <= snapshot || Interlocked.CompareExchange(ref maxObserved, current, snapshot) == snapshot)
+                {
+                    break;
+                }
+            }
+
+            if (current >= 2)
+            {
+                enteredSecond.TrySetResult();
+            }
+
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Interlocked.Decrement(ref inFlight);
+            return true;
+        });
+
+        var catalog = new ProcedureCatalog(registry, execution);
+        var listTask = catalog.ListVisibleAsync(User, Tenant, new ProcedureVisibilityQuery(Domain: "sales"), CancellationToken.None);
+
+        await enteredSecond.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        release.SetResult();
+
+        var visible = await listTask;
+        visible.Count.ShouldBe(count);
+        maxObserved.ShouldBeGreaterThan(1);
+        maxObserved.ShouldBeLessThanOrEqualTo(ProcedureCatalog.MaxParallelVisibilityChecks);
+    }
+
+    [Fact]
+    public async Task FindVisible_EvaluatesOnlyMatchingProcedureAmongMany()
+    {
+        var registry = new InMemoryProcedureRegistry();
+        const int total = 40;
+        for (var i = 0; i < total; i++)
+        {
+            var name = $"proc_{i:D2}";
+            registry.Register(Tenant, Definition(name) with { DataSource = "sales" });
+            registry.MarkActive(name, Validation());
+        }
+
+        var evaluated = new List<string>();
+        var execution = new VisibilityStub(p =>
+        {
+            evaluated.Add(p.Definition.Name);
+            return Task.FromResult(true);
+        });
+        var catalog = new ProcedureCatalog(registry, execution);
+
+        var found = await catalog.FindVisibleAsync(
+            "proc_17",
+            User,
+            Tenant,
+            new ProcedureVisibilityQuery(Domain: "sales", Mode: ProcedureMode.Read),
+            CancellationToken.None);
+
+        found.ShouldNotBeNull();
+        found!.Definition.Name.ShouldBe("proc_17");
+        evaluated.ShouldBe(["proc_17"]);
+
+        evaluated.Clear();
+        var wrongDomain = await catalog.FindVisibleAsync(
+            "proc_17",
+            User,
+            Tenant,
+            new ProcedureVisibilityQuery(Domain: "hr", Mode: ProcedureMode.Read),
+            CancellationToken.None);
+
+        wrongDomain.ShouldBeNull();
+        evaluated.ShouldBeEmpty();
+    }
+
     internal sealed class VisibilityStub(Func<RegisteredProcedure, Task<bool>> visible) : IProcedureExecutionService
     {
         public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => visible(procedure);

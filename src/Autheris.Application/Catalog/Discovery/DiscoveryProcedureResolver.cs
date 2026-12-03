@@ -22,6 +22,20 @@ internal sealed record EligibleDiscoveryProcedure(
 /// </summary>
 internal static class DiscoveryProcedureResolver
 {
+    internal static Dictionary<TableIdentifier, TableMetadata> IndexNonHidden(IReadOnlyList<TableMetadata> visibleTables)
+    {
+        var nonHiddenById = new Dictionary<TableIdentifier, TableMetadata>(visibleTables.Count);
+        foreach (var table in visibleTables)
+        {
+            if (!table.Table.DiscoveryHidden)
+            {
+                nonHiddenById.TryAdd(table.Identifier, table);
+            }
+        }
+
+        return nonHiddenById;
+    }
+
     public static List<EligibleDiscoveryProcedure> FilterEligible(
         IReadOnlyList<RegisteredProcedure> visibleProcedures,
         IReadOnlyList<TableMetadata> visibleTables,
@@ -32,16 +46,16 @@ internal static class DiscoveryProcedureResolver
             return [];
         }
 
-        var nonHiddenById = new Dictionary<TableIdentifier, TableMetadata>();
-        foreach (var table in visibleTables)
-        {
-            if (!table.Table.DiscoveryHidden)
-            {
-                nonHiddenById.TryAdd(table.Identifier, table);
-            }
-        }
+        var nonHiddenById = IndexNonHidden(visibleTables);
+        return FilterEligible(visibleProcedures, nonHiddenById, tenant);
+    }
 
-        if (nonHiddenById.Count == 0)
+    internal static List<EligibleDiscoveryProcedure> FilterEligible(
+        IReadOnlyList<RegisteredProcedure> visibleProcedures,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata> nonHiddenById,
+        TenantId? tenant = null)
+    {
+        if (visibleProcedures.Count == 0 || nonHiddenById.Count == 0)
         {
             return [];
         }

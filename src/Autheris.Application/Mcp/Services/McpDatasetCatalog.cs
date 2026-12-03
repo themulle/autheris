@@ -324,9 +324,12 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
         var candidateProcedures = new List<(string Id, RegisteredProcedure Proc)>();
         // Procedures are listed as GRANTED; any other access filter (or a GraphQL root field filter) leaves them out.
-        if (_procedureCatalog != null && graphQlField is null && accessFilter is null or DiscoveryAccessState.Granted)
+        if (_procedureCatalog != null && graphQlField is null && accessFilter is null or DiscoveryAccessState.Granted && string.IsNullOrWhiteSpace(tag))
         {
-            var visibleProcedures = await _procedureCatalog.ListVisibleAsync(principal, principal.GetTenantId(), ct).ConfigureAwait(false);
+            var procQuery = new Autheris.Application.Procedures.Interfaces.ProcedureVisibilityQuery(
+                Domain: domain,
+                Mode: ProcedureMode.Read);
+            var visibleProcedures = await _procedureCatalog.ListVisibleAsync(principal, principal.GetTenantId(), procQuery, ct).ConfigureAwait(false);
             foreach (var proc in visibleProcedures.Where(p => p.Definition.Mode == ProcedureMode.Read && !string.IsNullOrWhiteSpace(p.Definition.ResultTable)))
             {
                 var def = proc.Definition;

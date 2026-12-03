@@ -37,6 +37,20 @@ public interface IProcedureExecutionService
 }
 
 /// <summary>
+/// Optional extension for <see cref="IProcedureExecutionService"/> implementations that can resolve governed table
+/// metadata from an already-loaded caller-visible snapshot without redundant repository round trips.
+/// </summary>
+internal interface ISnapshotAwareProcedureExecutionService
+{
+    Task<bool> IsVisibleAsync(
+        RegisteredProcedure procedure,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
+        CancellationToken ct = default);
+}
+
+/// <summary>
 /// The procedure raised a business error (THROW 50000-59999 or SQLSTATE P0001). Carries the error number or SQLSTATE only; the
 /// database message text never leaves the invoker (it may contain data values), the message is fixed.
 /// </summary>

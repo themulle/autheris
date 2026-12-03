@@ -12,6 +12,10 @@ public interface IProcedureRegistry
     bool TryGet(string name, out RegisteredProcedure? procedure);
     bool TryGet(TenantId tenant, string name, out RegisteredProcedure? procedure) => TryGet(name, out procedure);
     IReadOnlyList<RegisteredProcedure> GetAll();
+
+    /// <summary>Returns global procedures and procedures scoped to <paramref name="tenant"/>.</summary>
+    IReadOnlyList<RegisteredProcedure> GetForTenant(TenantId tenant) => GetAll();
+
     bool Unregister(string name);
     bool Unregister(TenantId tenant, string name) => Unregister(name);
     void MarkActive(string name, ProcedureValidationResult validation);
