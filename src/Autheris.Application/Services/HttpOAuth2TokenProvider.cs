@@ -35,10 +35,12 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
     private const int MaxCacheEntries = 1_000;
     private const int MaxTokenResponseBytes = 64 * 1024;
     private const int DefaultExpiresInSeconds = 300;
+    private const int MaxExpiresInSeconds = 86_400;
     private const int MinExpirySkewSeconds = 5;
     private const int MaxExpirySkewSeconds = 300;
     private const int MaxBackoffSeconds = 30;
     private static readonly TimeSpan TokenRequestTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan MinForceRefreshInterval = TimeSpan.FromSeconds(5);
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<HttpOAuth2TokenProvider> _logger;
@@ -49,10 +51,22 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
     private readonly Func<Uri, EgressAllowlist, CancellationToken, Task> _resolvedUrlValidator;
 
     private readonly ConcurrentDictionary<string, CachedTokenEntry> _cache = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
+    private readonly object _stateGate = new();
+    private readonly Dictionary<string, KeyLock> _locks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RetryCooldownEntry> _backoffs = new(StringComparer.Ordinal);
+    private bool _disposed;
 
-    private sealed record CachedTokenEntry(string AccessToken, DateTimeOffset RefreshAfterUtc, DateTimeOffset AcquiredAtUtc);
+    private sealed class KeyLock
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+        public int RefCount;
+    }
+
+    private sealed record CachedTokenEntry(
+        string AccessToken,
+        DateTimeOffset RefreshAfterUtc,
+        DateTimeOffset AcquiredAtUtc,
+        DateTimeOffset? LastForcedRefreshUtc = null);
     private sealed record RetryCooldownEntry(int ConsecutiveFailures, DateTimeOffset NextRetryAllowedUtc);
 
     [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$", RegexOptions.CultureInvariant)]
@@ -94,10 +108,18 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         _resolvedUrlValidator = resolvedUrlValidator;
     }
 
-    public async Task<string> GetAccessTokenAsync(
+    public Task<string> GetAccessTokenAsync(
         HttpEndpointDescriptor descriptor,
         string? tenantId = null,
         bool forceRefresh = false,
+        CancellationToken ct = default) =>
+        GetAccessTokenAsync(descriptor, tenantId, forceRefresh, requiredDomain: null, ct);
+
+    public async Task<string> GetAccessTokenAsync(
+        HttpEndpointDescriptor descriptor,
+        string? tenantId,
+        bool forceRefresh,
+        string? requiredDomain,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
@@ -117,7 +139,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
 
         var egressOptions = _gatewayOptions?.Value.Egress;
         var tokenUri = HttpOAuth2TokenUrlPolicy.ValidateStatic(oauth2.TokenUrl, descriptor.BaseUrl, egressOptions);
-        var cacheKey = BuildCacheKey(descriptor, oauth2, tenantId);
+        var cacheKey = BuildCacheKey(descriptor, oauth2, tenantId, requiredDomain);
         var requestStartedAt = _timeProvider.GetUtcNow();
 
         if (!forceRefresh &&
@@ -127,10 +149,13 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             return cached.AccessToken;
         }
 
-        var gate = GetOrCreateLock(cacheKey);
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        var keyLock = AcquireKeyLock(cacheKey);
+        var acquiredLock = false;
         try
         {
+            await keyLock.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+            acquiredLock = true;
+
             var now = _timeProvider.GetUtcNow();
             if (_cache.TryGetValue(cacheKey, out var current))
             {
@@ -139,58 +164,71 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
                     return current.AccessToken;
                 }
 
-                // Another concurrent caller already forced a refresh after this call began.
-                if (forceRefresh && current.AcquiredAtUtc > requestStartedAt && now < current.RefreshAfterUtc)
+                // Another concurrent caller already forced a refresh after this call began, or cooldown is still active.
+                if (forceRefresh &&
+                    ((current.AcquiredAtUtc > requestStartedAt && now < current.RefreshAfterUtc) ||
+                     (current.LastForcedRefreshUtc is { } lastForced && now < lastForced.Add(MinForceRefreshInterval))))
                 {
                     return current.AccessToken;
                 }
             }
 
-            if (!forceRefresh &&
-                _backoffs.TryGetValue(cacheKey, out var backoff) &&
+            if (_backoffs.TryGetValue(cacheKey, out var backoff) &&
                 now < backoff.NextRetryAllowedUtc)
             {
                 throw new HttpOAuth2TokenException(
                     "OAuth2 token endpoint is temporarily in failure backoff; retry later.");
             }
 
-            var allowlist = EgressAllowlist.Create(egressOptions, EgressIntegrations.OAuth2TokenEndpoints);
-            await _resolvedUrlValidator(tokenUri, allowlist, ct).ConfigureAwait(false);
+            try
+            {
+                var allowlist = EgressAllowlist.Create(egressOptions, EgressIntegrations.OAuth2TokenEndpoints);
+                await _resolvedUrlValidator(tokenUri, allowlist, ct).ConfigureAwait(false);
 
-            var clientSecret = ResolveClientSecret(descriptor.ApiKeySecretName);
-            var acquired = await RequestTokenAsync(tokenUri, oauth2, clientSecret, ct).ConfigureAwait(false);
+                var clientSecret = ResolveClientSecret(descriptor.ApiKeySecretName, requiredDomain);
+                var acquired = await RequestTokenAsync(tokenUri, oauth2, clientSecret, ct).ConfigureAwait(false);
+                if (forceRefresh)
+                {
+                    acquired = acquired with { LastForcedRefreshUtc = _timeProvider.GetUtcNow() };
+                }
 
-            _backoffs.TryRemove(cacheKey, out _);
-            StoreCacheEntry(cacheKey, acquired);
-            return acquired.AccessToken;
-        }
-        catch (HttpOAuth2TokenException)
-        {
-            RecordFailureBackoff(cacheKey);
-            throw;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (SecurityException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            RecordFailureBackoff(cacheKey);
-            _logger.LogWarning(
-                "Declarative HTTP OAuth2 token acquisition failed for endpoint {EndpointName} ({ExceptionType}).",
-                LogSanitizer.Sanitize(descriptor.Name),
-                ex.GetType().Name);
-            throw new HttpOAuth2TokenException(
-                SecretScrubber.Redact($"OAuth2 token request failed ({ex.GetType().Name})."),
-                innerException: null);
+                _backoffs.TryRemove(cacheKey, out _);
+                StoreCacheEntry(cacheKey, acquired);
+                return acquired.AccessToken;
+            }
+            catch (HttpOAuth2TokenException)
+            {
+                RecordFailureBackoff(cacheKey);
+                throw;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (SecurityException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                RecordFailureBackoff(cacheKey);
+                _logger.LogWarning(
+                    "Declarative HTTP OAuth2 token acquisition failed for endpoint {EndpointName} ({ExceptionType}).",
+                    LogSanitizer.Sanitize(descriptor.Name),
+                    ex.GetType().Name);
+                throw new HttpOAuth2TokenException(
+                    SecretScrubber.Redact($"OAuth2 token request failed ({ex.GetType().Name})."),
+                    innerException: null);
+            }
         }
         finally
         {
-            gate.Release();
+            if (acquiredLock)
+            {
+                keyLock.Semaphore.Release();
+            }
+
+            ReleaseKeyLock(cacheKey, keyLock);
         }
     }
 
@@ -310,6 +348,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             }
         }
 
+        expiresInSeconds = Math.Clamp(expiresInSeconds, 1, MaxExpiresInSeconds);
         var skew = Math.Clamp(configuredSkewSeconds, MinExpirySkewSeconds, MaxExpirySkewSeconds);
         var effectiveSkew = Math.Min(skew, expiresInSeconds / 2);
         var effectiveLifetimeSeconds = Math.Max(1, expiresInSeconds - effectiveSkew);
@@ -317,9 +356,20 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         return new CachedTokenEntry(accessToken, now.AddSeconds(effectiveLifetimeSeconds), now);
     }
 
-    private string ResolveClientSecret(string secretRef)
+    private string ResolveClientSecret(string secretRef, string? requiredDomain)
     {
-        if (!DatasourceSecretRefPolicy.IsInDatasourceNamespace(secretRef))
+        if (!string.IsNullOrWhiteSpace(requiredDomain))
+        {
+            try
+            {
+                DatasourceSecretRefPolicy.ValidateClientRef(secretRef, DatasourceSecretRefPolicy.DomainPrefix(requiredDomain.Trim()));
+            }
+            catch (ArgumentException ex)
+            {
+                throw new SecurityException("The declarative HTTP OAuth2 credential reference is outside the datasource's own domain secret namespace (fail-closed).", ex);
+            }
+        }
+        else if (!DatasourceSecretRefPolicy.IsInDatasourceNamespace(secretRef))
         {
             throw new SecurityException("The declarative HTTP OAuth2 credential reference is outside the datasource secret namespace (fail-closed).");
         }
@@ -334,21 +384,36 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
                ?? throw new SecurityException("The declarative HTTP OAuth2 client secret could not be resolved (fail-closed).");
     }
 
-    private SemaphoreSlim GetOrCreateLock(string cacheKey)
+    private KeyLock AcquireKeyLock(string cacheKey)
     {
-        if (_locks.Count >= MaxCacheEntries * 2)
+        lock (_stateGate)
         {
-            // Keep lock table bounded by pruning unlocked entries without active cache items.
-            foreach (var key in _locks.Keys.Take(256))
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_locks.TryGetValue(cacheKey, out var entry))
             {
-                if (!_cache.ContainsKey(key) && _locks.TryGetValue(key, out var sem) && sem.CurrentCount > 0)
-                {
-                    _locks.TryRemove(key, out _);
-                }
+                entry = new KeyLock();
+                _locks[cacheKey] = entry;
+            }
+
+            entry.RefCount++;
+            return entry;
+        }
+    }
+
+    private void ReleaseKeyLock(string cacheKey, KeyLock entry)
+    {
+        SemaphoreSlim? toDispose = null;
+        lock (_stateGate)
+        {
+            entry.RefCount--;
+            if (entry.RefCount <= 0 && _locks.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, entry))
+            {
+                _locks.Remove(cacheKey);
+                toDispose = entry.Semaphore;
             }
         }
 
-        return _locks.GetOrAdd(cacheKey, static _ => new SemaphoreSlim(1, 1));
+        toDispose?.Dispose();
     }
 
     private void StoreCacheEntry(string cacheKey, CachedTokenEntry entry)
@@ -379,6 +444,25 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
     private void RecordFailureBackoff(string cacheKey)
     {
         var now = _timeProvider.GetUtcNow();
+        if (_backoffs.Count >= MaxCacheEntries)
+        {
+            foreach (var kv in _backoffs)
+            {
+                if (now >= kv.Value.NextRetryAllowedUtc)
+                {
+                    _backoffs.TryRemove(kv.Key, out _);
+                }
+            }
+
+            if (_backoffs.Count >= MaxCacheEntries)
+            {
+                foreach (var oldest in _backoffs.OrderBy(kv => kv.Value.NextRetryAllowedUtc).Take(Math.Max(1, MaxCacheEntries / 10)))
+                {
+                    _backoffs.TryRemove(oldest.Key, out _);
+                }
+            }
+        }
+
         _backoffs.AddOrUpdate(
             cacheKey,
             _ => new RetryCooldownEntry(1, now.AddSeconds(1)),
@@ -390,12 +474,14 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             });
     }
 
-    private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? tenantId)
+    private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? tenantId, string? requiredDomain)
     {
         var normalizedTenant = string.IsNullOrWhiteSpace(tenantId) ? string.Empty : tenantId.Trim().ToLowerInvariant();
+        var normalizedDomain = string.IsNullOrWhiteSpace(requiredDomain) ? string.Empty : requiredDomain.Trim().ToLowerInvariant();
         return string.Join(
             '\0',
             normalizedTenant,
+            normalizedDomain,
             descriptor.Id.ToString("N"),
             oauth2.TokenUrl.Trim(),
             oauth2.ClientId.Trim(),
@@ -460,10 +546,20 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
 
     public void Dispose()
     {
-        foreach (var sem in _locks.Values)
+        List<KeyLock> locks;
+        lock (_stateGate)
         {
-            sem.Dispose();
+            _disposed = true;
+            locks = _locks.Values.ToList();
+            _locks.Clear();
         }
-        _locks.Clear();
+
+        foreach (var entry in locks)
+        {
+            if (entry.RefCount == 0)
+            {
+                entry.Semaphore.Dispose();
+            }
+        }
     }
 }

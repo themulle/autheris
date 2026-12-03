@@ -21,6 +21,17 @@ public interface IHttpOAuth2TokenProvider
         string? tenantId = null,
         bool forceRefresh = false,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Resolves a valid OAuth2 access token for the given endpoint descriptor, binding secret resolution to <paramref name="requiredDomain"/> when provided.
+    /// </summary>
+    Task<string> GetAccessTokenAsync(
+        HttpEndpointDescriptor descriptor,
+        string? tenantId,
+        bool forceRefresh,
+        string? requiredDomain,
+        CancellationToken ct = default) =>
+        GetAccessTokenAsync(descriptor, tenantId, forceRefresh, ct);
 }
 
 /// <summary>

@@ -198,8 +198,9 @@ public sealed partial class TableAccessPolicy
             return activeConsents;
         }
 
-        // Issue #1121: a grant on secret data needs two distinct approvals of an explicitly named table, so a pattern (wildcard) Allow never
-        // covers a table whose maximum effective class is Secret, whoever approved the pattern and whenever the table appeared or was raised.
+        // Issue #1121: for non-owners, a grant on secret data needs two distinct approvals of an explicitly named table, so a pattern (wildcard) Allow never
+        // covers a table whose maximum effective class is Secret, whoever approved the pattern and whenever the table appeared or was raised
+        // (an active owner grant gives the owner group clear access except for CREDENTIALS and explicit denies).
         var secretTable = protection is not null &&
                           Autheris.Application.Governance.Requests.SecretFourEyesRule.MaxEffectiveClass(protection) == Autheris.Domain.Security.ProtectionClass.Secret;
         var filtered = new List<Consent>(activeConsents.Count);
@@ -542,7 +543,7 @@ public sealed partial class TableAccessPolicy
 
     /// <param name="protection">
     /// Issue #1121: on a table whose maximum effective class is Secret an <see cref="MaskingPolicyMode.Unmasked"/> profile is enforced as
-    /// <see cref="MaskingPolicyMode.Default"/>: clear text of secret data needs an unmask grant with two distinct approvals.
+    /// <see cref="MaskingPolicyMode.Default"/>: for non-owners, clear text of secret data needs an unmask grant with two distinct approvals (an active owner grant still provides clear access to owned Secret-class tables except for CREDENTIALS and explicit denies).
     /// </param>
     internal static TableAccessDecision ApplyAccessProfilesCore(
         TableAccessDecision decision,

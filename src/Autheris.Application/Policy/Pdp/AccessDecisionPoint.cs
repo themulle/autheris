@@ -343,7 +343,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
     }
 
     /// <summary>
-    /// A <c>PiiMasked</c> product column is always masked, a <c>PiiClearEligible</c> column is clear only with a clear rule on the product
+    /// A <c>PiiMasked</c> product column is always masked (except under an active owner grant); a <c>PiiClearEligible</c> column is clear only with a clear rule on the product
     /// grant (the policy decision). Without a readable product the decision is denied (fail closed).
     /// </summary>
     private async ValueTask<TableAccessDecision> ApplyProductColumnClassesAsync(TableAccessDecision decision, TenantId tenant, CancellationToken ct)

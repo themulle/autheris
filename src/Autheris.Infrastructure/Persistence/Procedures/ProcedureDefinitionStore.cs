@@ -47,18 +47,18 @@ public sealed class ProcedureDefinitionStore(
         "origin = EXCLUDED.origin, state = EXCLUDED.state, commit_sha = EXCLUDED.commit_sha, " +
         "updated_at = EXCLUDED.updated_at";
 
-    private const string SsUpdateSql =
-        "UPDATE " + SsTable + " SET " +
+    private const string SsUpsertSql =
+        "MERGE " + SsTable + " WITH (HOLDLOCK) AS target " +
+        "USING (VALUES (@tenantId, @name)) AS source (tenant_id, name) " +
+        "ON target.tenant_id = source.tenant_id AND target.name = source.name " +
+        "WHEN MATCHED THEN UPDATE SET " +
         "yaml_content = @yamlContent, yaml_hash = @yamlHash, ddl_hash = @ddlHash, " +
         "product_schema = @productSchema, product_name = @productName, " +
         "procedure_name = @procedureName, data_source = @dataSource, " +
         "origin = @origin, state = @state, commit_sha = @commitSha, updated_at = @updatedAt " +
-        "WHERE tenant_id = @tenantId AND name = @name";
-
-    private const string SsInsertSql =
-        "INSERT INTO " + SsTable + " (" + Columns + ") " +
+        "WHEN NOT MATCHED THEN INSERT (" + Columns + ") " +
         "VALUES (@tenantId, @name, @yamlContent, @yamlHash, @ddlHash, @productSchema, @productName, " +
-        "@procedureName, @dataSource, @origin, @state, @commitSha, @createdAt, @updatedAt)";
+        "@procedureName, @dataSource, @origin, @state, @commitSha, @createdAt, @updatedAt);";
 
     private const string PgDeactivateSql =
         "UPDATE " + PgTable + " SET state = @state, commit_sha = @commitSha, updated_at = @updatedAt " +
@@ -111,28 +111,9 @@ public sealed class ProcedureDefinitionStore(
         ArgumentNullException.ThrowIfNull(definition);
         var tenant = RequireTenant(definition.TenantId);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        if (!IsSqlServer)
-        {
-            await using var cmd = _repo.CreateProductCommand(conn, null, PgUpsertSql);
-            BindUpsert(cmd, tenant, definition);
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            return;
-        }
-
-        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await using (var update = _repo.CreateProductCommand(conn, tx, SsUpdateSql))
-        {
-            BindUpsert(update, tenant, definition);
-            var affected = await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            if (affected == 0)
-            {
-                await using var insert = _repo.CreateProductCommand(conn, tx, SsInsertSql);
-                BindUpsert(insert, tenant, definition);
-                await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-        }
-
-        await tx.CommitAsync(ct).ConfigureAwait(false);
+        await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsUpsertSql : PgUpsertSql);
+        BindUpsert(cmd, tenant, definition);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task DeactivateByProductAsync(

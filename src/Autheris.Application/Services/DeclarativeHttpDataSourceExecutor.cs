@@ -784,6 +784,7 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
 
         // 4. Authentication Mode
         request.Headers.Remove("Authorization");
+        var requiredDomain = context.Metadata.Identifier.Domain;
         switch (descriptor.AuthMode)
         {
             case HttpAuthMode.ForwardBearerToken:
@@ -816,7 +817,7 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
                 if (!string.IsNullOrWhiteSpace(descriptor.ApiKeyHeaderName) &&
                     !string.IsNullOrWhiteSpace(descriptor.ApiKeySecretName))
                 {
-                    var resolvedKey = ResolveSecretValue(descriptor.ApiKeySecretName);
+                    var resolvedKey = ResolveSecretValue(descriptor.ApiKeySecretName, requiredDomain);
                     request.Headers.TryAddWithoutValidation(descriptor.ApiKeyHeaderName, resolvedKey);
                 }
                 break;
@@ -824,7 +825,7 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
             case HttpAuthMode.ClientCredentials:
                 if (!string.IsNullOrWhiteSpace(descriptor.ApiKeySecretName))
                 {
-                    var resolvedToken = ResolveSecretValue(descriptor.ApiKeySecretName);
+                    var resolvedToken = ResolveSecretValue(descriptor.ApiKeySecretName, requiredDomain);
                     request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", resolvedToken);
                 }
                 break;
@@ -836,7 +837,7 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
                 }
 
                 var tenantForCache = ResolveContextTenant(context, descriptor);
-                var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(descriptor, tenantForCache, forceRefresh, ct);
+                var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(descriptor, tenantForCache, forceRefresh, requiredDomain, ct);
                 request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
                 break;
 
@@ -846,10 +847,23 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
         }
     }
 
-    private string ResolveSecretValue(string secretRefOrValue)
+    private string ResolveSecretValue(string secretRefOrValue, string? requiredDomain = null)
     {
-        // SR-H-03: descriptors are API-created; a persisted reference outside the datasource namespace is refused (fail-closed).
-        if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(secretRefOrValue))
+        // SR-H-03: descriptors are API-created; a persisted reference outside the datasource's own domain namespace is refused (fail-closed).
+        if (!string.IsNullOrWhiteSpace(requiredDomain))
+        {
+            try
+            {
+                Autheris.Application.Security.DatasourceSecretRefPolicy.ValidateClientRef(
+                    secretRefOrValue,
+                    Autheris.Application.Security.DatasourceSecretRefPolicy.DomainPrefix(requiredDomain.Trim()));
+            }
+            catch (ArgumentException ex)
+            {
+                throw new System.Security.SecurityException("The declarative HTTP API credential reference is outside the datasource's own domain secret namespace (fail-closed).", ex);
+            }
+        }
+        else if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(secretRefOrValue))
         {
             throw new System.Security.SecurityException("The declarative HTTP API credential reference is outside the datasource secret namespace (fail-closed).");
         }
