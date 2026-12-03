@@ -76,11 +76,21 @@ public sealed class FlatAggregateGateSecurityTests
     [Fact]
     public void Shield_CountMergedOtherTypename_Allowed_AddNoColumns()
     {
-        var (ok, required, clear) = Shield($"{{ {FlatAggregateTestSupport.Root} {{ count _isMergedOther __typename amount_sum n: qty_count_distinct }} }}");
+        var (ok, required, clear) = Shield($"{{ {FlatAggregateTestSupport.Root} {{ count _isMergedOther __typename }} }}");
 
         ok.ShouldBeTrue();
         required.ShouldBeEmpty();
         clear.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Shield_AggregateFields_RequireReadAndClearColumns()
+    {
+        var (ok, required, clear) = Shield($"{{ {FlatAggregateTestSupport.Root} {{ amount_sum amount_avg amount_min amount_max n: qty_count_distinct }} }}");
+
+        ok.ShouldBeTrue();
+        required.ShouldBe(["amount", "qty"], ignoreOrder: true);
+        clear.ShouldBe(["amount", "qty"], ignoreOrder: true);
     }
 
     [Fact]

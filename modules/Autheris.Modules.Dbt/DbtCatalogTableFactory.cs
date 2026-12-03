@@ -89,7 +89,10 @@ internal static class DbtCatalogTableFactory
             DbtUniqueId = effectiveModel.UniqueId,
             Description = effectiveModel.Description,
             SourceDescription = isSource ? DbtSourceMetaMerger.SanitizeSourceDescription(effectiveModel.SourceDescription) : null,
-            SourceMeta = isSource ? DbtSourceMetaMerger.BuildDisplaySourceMeta(effectiveModel.SourceMeta) : null,
+            SourceMeta = DbtObjectKindResolver.MergeMetricViewSemanticSourceMeta(
+                objectKind,
+                effectiveModel.Meta,
+                isSource ? DbtSourceMetaMerger.BuildDisplaySourceMeta(effectiveModel.SourceMeta) : null),
             IsActive = options.Dbt.ActivateNewTables,
             DataSourceType = DataSourceType.Sql,
             ObjectKind = objectKind,

@@ -185,7 +185,7 @@ public sealed partial class SqlEngineSemanticBackend
         }
     }
 
-    private static bool HasCumulativeOrOffsetMetrics(SemanticQueryPlan plan)
+    internal static bool HasCumulativeOrOffsetMetrics(SemanticQueryPlan plan)
     {
         foreach (var metric in plan.RequestedMetrics.Concat(plan.AllMetrics.Values))
         {

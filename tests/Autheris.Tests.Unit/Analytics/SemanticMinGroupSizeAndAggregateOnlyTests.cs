@@ -359,7 +359,8 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
                 plannedTableRead: request.PlannedTableRead,
                 transport: request.Transport,
                 plannedTableDecisions: request.PlannedTableDecisions,
-                plannedMinGroupSize: request.PlannedMinGroupSize).ConfigureAwait(false);
+                plannedMinGroupSize: request.PlannedMinGroupSize,
+                plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent).ConfigureAwait(false);
             Rewrites.Add(rewrite);
             return responder(rewrite.Compiled.Sql);
         }

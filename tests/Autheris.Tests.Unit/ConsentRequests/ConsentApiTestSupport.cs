@@ -599,6 +599,18 @@ internal sealed class InMemoryTestIdempotencyStore : IIdempotencyStore
         var json = JsonSerializer.Serialize(value, Opts);
         return Task.FromResult(_entries.TryAdd(key, json));
     }
+
+    public Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class
+    {
+        _entries[key] = JsonSerializer.Serialize(value, Opts);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveAsync(string key, CancellationToken ct = default)
+    {
+        _entries.TryRemove(key, out _);
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>External decision double: the evidence/engine path is covered by ExternalDecisionEngineTests; this only applies the CAS and one grant.</summary>

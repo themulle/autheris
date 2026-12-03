@@ -53,9 +53,10 @@ public sealed partial class DbtMetadataIngestionService
         TimeProvider? timeProvider = null,
         IGoldenQueryRepository? goldenQueryRepository = null,
         Autheris.Application.Governance.Notifications.IGovernanceNotificationDispatcher? notificationDispatcher = null,
+        Microsoft.Extensions.Options.IOptions<DbtModuleOptions>? dbtOptions = null,
+        ISemanticCatalogService? semanticCatalog = null,
         IGovernanceDomainRepository? governanceDomainRepository = null,
-        Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator? governanceCacheInvalidator = null,
-        Microsoft.Extensions.Options.IOptions<DbtModuleOptions>? dbtOptions = null)
+        Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator? governanceCacheInvalidator = null)
         : this(proposalRepository, metadataRepository, lineageGraphStore, epochRepository, gatewayOptions, sqlEndpointLoader, relationRepository,
             virtualFilterAdmin, tagImport, artifactStore, testTargetMap, auditWriter, logger)
     {
@@ -68,6 +69,7 @@ public sealed partial class DbtMetadataIngestionService
         _governanceCacheInvalidator = governanceCacheInvalidator;
         _discoveryOptions = discoveryOptions;
         _notifications = notificationDispatcher;
+        _semanticCatalog = semanticCatalog;
         if (timeProvider is not null)
         {
             _timeProvider = timeProvider;

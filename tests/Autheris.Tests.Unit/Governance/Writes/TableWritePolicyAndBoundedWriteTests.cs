@@ -684,6 +684,16 @@ public sealed class TableWritePolicyAndBoundedWriteTests
             Task.FromResult(_entries.TryGetValue(key, out var v) ? v as T : null);
         public Task<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class =>
             Task.FromResult(_entries.TryAdd(key, value));
+        public Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class
+        {
+            _entries[key] = value;
+            return Task.CompletedTask;
+        }
+        public Task RemoveAsync(string key, CancellationToken ct = default)
+        {
+            _entries.TryRemove(key, out _);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed record ExecutedCommandRecord(string Sql, IReadOnlyList<object?> Parameters);

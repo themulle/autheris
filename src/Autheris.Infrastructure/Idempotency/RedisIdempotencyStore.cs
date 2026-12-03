@@ -74,4 +74,35 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
             return false;
         }
     }
+
+    public async Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class
+    {
+        try
+        {
+            var db = _multiplexer.GetDatabase();
+            var redisKey = (RedisKey)$"{_prefix}idempotency:{key}";
+            var json = JsonSerializer.Serialize(value, _jsonOptions);
+            await db.StringSetAsync(redisKey, json, ttl).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            RecordRedisFailure("set");
+            _logger.LogError(ex, "Failed to update idempotency key {Key} in Redis", key);
+        }
+    }
+
+    public async Task RemoveAsync(string key, CancellationToken ct = default)
+    {
+        try
+        {
+            var db = _multiplexer.GetDatabase();
+            var redisKey = (RedisKey)$"{_prefix}idempotency:{key}";
+            await db.KeyDeleteAsync(redisKey).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            RecordRedisFailure("delete");
+            _logger.LogError(ex, "Failed to remove idempotency key {Key} from Redis", key);
+        }
+    }
 }

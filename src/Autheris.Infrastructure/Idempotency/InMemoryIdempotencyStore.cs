@@ -27,10 +27,29 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
 
     public Task<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class
     {
+        var entry = CreateEntry(value, ttl);
+        var added = _store.TryAdd(key, entry);
+        return Task.FromResult(added);
+    }
+
+    public Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class
+    {
+        _store[key] = CreateEntry(value, ttl);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveAsync(string key, CancellationToken ct = default)
+    {
+        _store.TryRemove(key, out _);
+        return Task.CompletedTask;
+    }
+
+    private Entry CreateEntry<T>(T value, TimeSpan ttl)
+    {
+        var now = DateTimeOffset.UtcNow;
         // Cleanup if size gets large
         if (_store.Count > 10000)
         {
-            var now = DateTimeOffset.UtcNow;
             foreach (var kvp in _store)
             {
                 if (kvp.Value.ExpiresAt <= now)
@@ -41,8 +60,6 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
         }
 
         var json = JsonSerializer.Serialize(value, _jsonOptions);
-        var entry = new Entry(json, DateTimeOffset.UtcNow.Add(ttl));
-        var added = _store.TryAdd(key, entry);
-        return Task.FromResult(added);
+        return new Entry(json, now.Add(ttl));
     }
 }

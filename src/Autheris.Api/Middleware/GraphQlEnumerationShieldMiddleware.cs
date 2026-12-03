@@ -1,10 +1,13 @@
 using System.Collections.Immutable;
 using System.Security.Claims;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Procedures.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
+using Autheris.Domain.Tenancy;
 using Autheris.GraphQL.Catalog;
 using HotChocolate;
 using HotChocolate.Execution;
@@ -158,7 +161,8 @@ public sealed class GraphQlEnumerationShieldMiddleware
 
         bool mustShield = validationFailed
             || coercionMustShield
-            || (!isDevelopment && errors.Any(e => e.Code is not null && CatalogAccessCodes.Contains(e.Code)));
+            || (!isDevelopment && (errors.Any(e => e.Code is not null && CatalogAccessCodes.Contains(e.Code))
+                || IsProcedureNotFoundResult(context, errors)));
 
         if (!mustShield)
         {
@@ -202,6 +206,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
         var requestedColumns = new Dictionary<TableIdentifier, HashSet<string>>();
         var clearRequiredColumns = new Dictionary<TableIdentifier, HashSet<string>>();
         var legacyTables = new HashSet<TableIdentifier>();
+        var procedureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var op in operations.Where(o => o.Operation == OperationType.Query))
         {
@@ -225,6 +230,14 @@ public sealed class GraphQlEnumerationShieldMiddleware
                     continue;
                 }
 
+                if (rootFieldDef.Features.Get<ProcedureRootFieldFeature>() is { } procFeature)
+                {
+                    if (!errors.All(IsCostError))
+                        return CatalogCostEvaluation.Denied;
+                    procedureNames.Add(procFeature.ProcedureName);
+                    continue;
+                }
+
                 if (string.Equals(fieldName, "table", StringComparison.Ordinal))
                 {
                     hasLegacyTableField = true;
@@ -233,6 +246,12 @@ public sealed class GraphQlEnumerationShieldMiddleware
                     legacyTables.Add(legacyTableId);
                 }
             }
+        }
+
+        if (procedureNames.Count > 0)
+        {
+            if (!errors.All(IsCostError) || !await AreProceduresVisibleAsync(context, procedureNames).ConfigureAwait(false))
+                return CatalogCostEvaluation.Denied;
         }
 
         if (!hasCatalogRootField && !hasLegacyTableField) return CatalogCostEvaluation.NotApplicable;
@@ -326,6 +345,10 @@ public sealed class GraphQlEnumerationShieldMiddleware
             if (!TryCollectWhereAndOrderColumns(rootField, table, reqCols, clearCols)) return false;
             var groupByArg = rootField.Arguments.FirstOrDefault(a => string.Equals(a.Name.Value, "groupBy", StringComparison.Ordinal));
             if (groupByArg is not null && !TryCollectGroupByArgument(groupByArg.Value, table, reqCols, clearCols)) return false;
+            var aggregatesArg = rootField.Arguments.FirstOrDefault(a => string.Equals(a.Name.Value, "aggregates", StringComparison.Ordinal));
+            if (aggregatesArg is not null && !TryCollectColumnInputList(aggregatesArg.Value, table, reqCols, clearCols)) return false;
+            var timeBucketsArg = rootField.Arguments.FirstOrDefault(a => string.Equals(a.Name.Value, "timeBuckets", StringComparison.Ordinal));
+            if (timeBucketsArg is not null && !TryCollectColumnInputList(timeBucketsArg.Value, table, reqCols, clearCols)) return false;
             if (rootField.SelectionSet is not null)
             {
                 foreach (var af in SelectFields(rootField.SelectionSet, fragments).Where(f => f.Name.Value is "groupBy" or "sum" or "avg" or "min" or "max" && f.SelectionSet is not null))
@@ -346,7 +369,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
         return TryCollectTableField(rootField, table, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, 0);
     }
 
-    /// <summary>The flat <c>_groups</c> field: group columns count as read columns; count, merged marker, aggregates and typename add none.</summary>
+    /// <summary>The flat <c>_groups</c> field: group columns and column aggregates count as read and clear columns; row count, merged marker and typename add none.</summary>
     private static bool TryCollectFlatGroupsField(
         FieldNode rootField, CatalogTableType table, Dictionary<string, FragmentDefinitionNode> fragments,
         Dictionary<TableIdentifier, CatalogTableType> catalogTables,
@@ -358,7 +381,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
         {
             if (string.Equals(rowField.Name.Value, "__typename", StringComparison.Ordinal)) continue;
             if (FlatAggregateRowFields.Find(table, rowField.Name.Value) is not { } classified) return false;
-            if (classified.Role != FlatAggregateRowFieldRole.Column) continue;
+            if (classified.Role is not (FlatAggregateRowFieldRole.Column or FlatAggregateRowFieldRole.Aggregate)) continue;
             reqCols.Add(classified.Column!.ColumnName);
             clearCols.Add(classified.Column.ColumnName);
         }
@@ -480,6 +503,21 @@ public sealed class GraphQlEnumerationShieldMiddleware
     {
         if (valueNode is NullValueNode or VariableNode) return true;
         if (valueNode is ListValueNode list) return list.Items.All(i => TryCollectGroupByArgument(i, table, reqCols, clearCols));
+        return TryAddNamedColumn(valueNode, table, reqCols, clearCols);
+    }
+
+    private static bool TryCollectColumnInputList(IValueNode valueNode, CatalogTableType table, HashSet<string> reqCols, HashSet<string> clearCols)
+    {
+        if (valueNode is NullValueNode or VariableNode) return true;
+        if (valueNode is ListValueNode list) return list.Items.All(i => TryCollectColumnInputList(i, table, reqCols, clearCols));
+        if (valueNode is not ObjectValueNode obj) return false;
+        var colField = obj.Fields.FirstOrDefault(f => string.Equals(f.Name.Value, "column", StringComparison.Ordinal));
+        if (colField is null || colField.Value is NullValueNode or VariableNode) return true;
+        return TryAddNamedColumn(colField.Value, table, reqCols, clearCols);
+    }
+
+    private static bool TryAddNamedColumn(IValueNode valueNode, CatalogTableType table, HashSet<string> reqCols, HashSet<string> clearCols)
+    {
         var token = valueNode switch { EnumValueNode evn => evn.Value, StringValueNode svn => svn.Value, _ => null };
         if (token is null) return false;
         var col = table.Columns.FirstOrDefault(c =>
@@ -488,6 +526,167 @@ public sealed class GraphQlEnumerationShieldMiddleware
         reqCols.Add(col.ColumnName);
         clearCols.Add(col.ColumnName);
         return true;
+    }
+
+    private static bool IsProcedureNotFoundResult(RequestContext context, IReadOnlyList<IError> errors)
+    {
+        if (!errors.Any(e => string.Equals(e.Code, "NOT_FOUND", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        HashSet<string>? procedureRootKeys = null;
+        if (ExtractDocument(context) is { } document && context.Schema?.QueryType is { } queryType)
+        {
+            var fragments = document.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal);
+            var opName = context.Request.OperationName;
+            var operations = document.Definitions.OfType<OperationDefinitionNode>()
+                .Where(op => op.Operation == OperationType.Query
+                    && (string.IsNullOrEmpty(opName) || string.Equals(op.Name?.Value, opName, StringComparison.Ordinal)));
+            foreach (var op in operations)
+            {
+                foreach (var rootField in SelectFields(op.SelectionSet, fragments))
+                {
+                    var fieldName = rootField.Name.Value;
+                    bool isProc = (queryType.Fields.TryGetField(fieldName, out var fieldDef)
+                            && fieldDef.Features.Get<ProcedureRootFieldFeature>() is not null)
+                        || fieldName.StartsWith("procedure_", StringComparison.Ordinal);
+                    if (isProc)
+                    {
+                        procedureRootKeys ??= new HashSet<string>(StringComparer.Ordinal);
+                        procedureRootKeys.Add(rootField.Alias?.Value ?? fieldName);
+                    }
+                }
+            }
+        }
+
+        foreach (var error in errors)
+        {
+            if (!string.Equals(error.Code, "NOT_FOUND", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var rootKey = RootSegmentName(error.Path);
+            if (rootKey is null)
+            {
+                continue;
+            }
+
+            if ((procedureRootKeys is not null && procedureRootKeys.Contains(rootKey))
+                || rootKey.StartsWith("procedure_", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? RootSegmentName(HotChocolate.Path? path)
+    {
+        string? root = null;
+        for (var current = path; current is not null && !current.IsRoot; current = current.Parent)
+        {
+            if (current is HotChocolate.NamePathSegment named)
+            {
+                root = named.Name;
+            }
+        }
+
+        return root;
+    }
+
+    internal static async ValueTask<bool> AreProceduresVisibleAsync(RequestContext context, IReadOnlyCollection<string> procedureNames)
+    {
+        var (principal, _) = ExtractCaller(context);
+        if (principal is not { } caller)
+        {
+            return false;
+        }
+
+        TenantId tenantId;
+        if (context.ContextData.TryGetValue(nameof(CallerSecurityContext), out var secObj) && secObj is CallerSecurityContext secCtx)
+        {
+            tenantId = secCtx.TenantId;
+        }
+        else
+        {
+            var hc = (context.ContextData.TryGetValue("HttpContext", out var hcObj) && hcObj is HttpContext h)
+                ? h
+                : context.RequestServices.GetService<IHttpContextAccessor>()?.HttpContext;
+            if (!context.ContextData.ContainsKey(nameof(ClaimsPrincipal))
+                && hc?.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var spObj) == true
+                && spObj is SecurityPrincipalContext spCtx
+                && spCtx.ResolvedTenant is { } resolvedTenant)
+            {
+                tenantId = resolvedTenant;
+            }
+            else if (!context.ContextData.ContainsKey(nameof(ClaimsPrincipal))
+                && hc?.Items.TryGetValue("TenantId", out var tidObj) == true
+                && tidObj is TenantId ctxTid)
+            {
+                tenantId = ctxTid;
+            }
+            else
+            {
+                var claimTenant = TenantClaimReader.Read(caller);
+                if (claimTenant.Kind == ClaimTenantKind.Invalid)
+                {
+                    return false;
+                }
+
+                tenantId = claimTenant.Kind == ClaimTenantKind.Valid ? claimTenant.Tenant : default;
+            }
+        }
+
+        if (context.RequestServices.GetService<IProcedureRegistry>() is { } registry
+            && context.RequestServices.GetService<IProcedureExecutionService>() is { } execService)
+        {
+            foreach (var name in procedureNames)
+            {
+                if (!registry.TryGet(name, out var registered) || registered is null)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    if (!await execService.IsVisibleAsync(registered, caller, tenantId, context.RequestAborted).ConfigureAwait(false))
+                    {
+                        return false;
+                    }
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if (context.RequestServices.GetService<IProcedureCatalog>() is { } catalog)
+        {
+            foreach (var name in procedureNames)
+            {
+                try
+                {
+                    if (await catalog.FindVisibleAsync(name, caller, tenantId, context.RequestAborted).ConfigureAwait(false) is null)
+                    {
+                        return false;
+                    }
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private static void CollectFieldNodes(

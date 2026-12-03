@@ -264,5 +264,8 @@ public static class AuditEventTypes
     public const string ManifestProposalRejected = "MANIFEST_PROPOSAL_REJECTED";
     public const string ManifestProposalExpired = "MANIFEST_PROPOSAL_EXPIRED";
     public const string ManifestProposalStale = "MANIFEST_PROPOSAL_STALE";
+
+    // dbt catalog identity rebinding (Issue #1405)
+    public const string DbtUniqueIdRebound = "DBT_UNIQUE_ID_REBOUND";
 }
 

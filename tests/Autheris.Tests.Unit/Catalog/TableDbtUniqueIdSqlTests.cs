@@ -1,7 +1,11 @@
 namespace Autheris.Tests.Unit.Catalog;
 
+using System;
 using System.Linq;
 using System.Reflection;
+using Autheris.Application.Catalog;
+using Autheris.Domain.Common;
+using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Migrations;
 using Shouldly;
@@ -49,5 +53,37 @@ public sealed class TableDbtUniqueIdSqlTests
         step.Sql.ShouldContain("NULL");
         step.Sql.ShouldNotContain("UPDATE ");
         step.Sql.ShouldNotContain("NOT NULL");
+    }
+
+    [Fact]
+    public void PersistedProjection_DetectsReboundUniqueId_AsRestrictiveChange()
+    {
+        var tableId = Guid.NewGuid();
+        var identifier = new TableIdentifier("warehouse", "erp", "tcpvmi001108");
+        var before = new TableMetadata
+        {
+            Identifier = identifier,
+            Table = new Table
+            {
+                Id = tableId,
+                SourceType = "PostgreSql",
+                SourceName = "warehouse",
+                SchemaName = "erp",
+                TableName = "tcpvmi001108",
+                DisplayName = "cpvmi001",
+                DbtUniqueId = "source.pkg.erp.cpvmi001"
+            }
+        };
+        var after = before with
+        {
+            Table = before.Table with { DbtUniqueId = "source.pkg.erp.tcpvmi001108" }
+        };
+
+        var diff = CatalogTablePersistedProjection.Compare(
+            CatalogTablePersistedProjection.From(before),
+            CatalogTablePersistedProjection.From(after));
+
+        diff.Classification.ShouldBe(CatalogWriteClassification.Restrictive);
+        diff.ChangedPathCount.ShouldBe(1);
     }
 }

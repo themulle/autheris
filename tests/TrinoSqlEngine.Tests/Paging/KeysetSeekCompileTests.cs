@@ -606,4 +606,68 @@ public class KeysetSeekCompileTests
         var seek = env.Compile(sql, codeWithAltId, KeysetTestEnv.Seek(second.KeysetKey.ShapeHash, "alpha", 12));
         Assert.Equal(2, seek.Parameters.Count(p => p.Origin == ParameterOrigin.KeysetSeek));
     }
+
+    [Theory]
+    [InlineData("bit")]
+    [InlineData("boolean")]
+    [InlineData("bool")]
+    [InlineData("float")]
+    [InlineData("float(53)")]
+    [InlineData("real")]
+    [InlineData("double")]
+    [InlineData("double precision")]
+    [InlineData("binary_float")]
+    [InlineData("binary_double")]
+    [InlineData("time")]
+    [InlineData("time(3)")]
+    [InlineData("time with time zone")]
+    [InlineData("binary(16)")]
+    [InlineData("varbinary(max)")]
+    [InlineData("bytea")]
+    [InlineData("blob")]
+    [InlineData("raw(16)")]
+    public void UnsupportedKeysetColumnTypes_ReportShapeUnavailableOnPage1(string columnType)
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", $"bad:{columnType}", "ok:varchar");
+
+        // Unsupported type as the key column itself
+        var keyCompiled = env.Compile("SELECT bad FROM crm.items ORDER BY bad", KeysetTestEnv.Key("bad"));
+        Assert.Null(keyCompiled.KeysetKey);
+        Assert.Equal(KeysetUnavailableReasons.Shape, keyCompiled.KeysetUnavailable);
+
+        // Unsupported type as a leading ORDER BY column before a supported PK
+        var leadingCompiled = env.Compile("SELECT id, bad FROM crm.items ORDER BY bad, id", KeysetTestEnv.Key("id"));
+        Assert.Null(leadingCompiled.KeysetKey);
+        Assert.Equal(KeysetUnavailableReasons.Shape, leadingCompiled.KeysetUnavailable);
+
+        // Unsupported type inside a leading CASE branch
+        var caseCompiled = env.Compile(
+            "SELECT id, bad, ok FROM crm.items ORDER BY CASE __param_sort WHEN 'b' THEN bad END, id",
+            KeysetTestEnv.Key("id"));
+        Assert.Null(caseCompiled.KeysetKey);
+        Assert.Equal(KeysetUnavailableReasons.Shape, caseCompiled.KeysetUnavailable);
+    }
+
+    [Theory]
+    [InlineData("int")]
+    [InlineData("bigint")]
+    [InlineData("decimal(18,2)")]
+    [InlineData("varchar(64)")]
+    [InlineData("date")]
+    [InlineData("timestamp")]
+    [InlineData("timestamptz")]
+    [InlineData("datetime2(7)")]
+    [InlineData("datetimeoffset")]
+    [InlineData("uuid")]
+    [InlineData("uniqueidentifier")]
+    public void SupportedKeysetColumnTypes_AreEligibleOnPage1(string columnType)
+    {
+        var env = new KeysetTestEnv(TargetSqlDialect.PostgreSql)
+            .Table("items", [], "id:int", $"lead:{columnType}");
+
+        var compiled = env.Compile("SELECT id, lead FROM crm.items ORDER BY lead, id", KeysetTestEnv.Key("id"));
+        Assert.Null(compiled.KeysetUnavailable);
+        Assert.NotNull(compiled.KeysetKey);
+    }
 }

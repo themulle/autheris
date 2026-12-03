@@ -129,6 +129,12 @@ public sealed record GovernedSqlQueryRequest(
     internal int? PlannedMinGroupSize { get; init; }
 
     /// <summary>
+    /// True only when a gateway-planned semantic query already verified caller row-level read access across all
+    /// underlying non-personal tables and the target metric view carries no personal data or stricter catalog threshold.
+    /// </summary>
+    internal bool PlannedMetricViewRowReadEquivalent { get; init; }
+
+    /// <summary>
     /// The parameters a page token binds: the client parameters plus the gateway-owned view values, so a token never continues a page
     /// under a different filter value.
     /// </summary>

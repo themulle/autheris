@@ -218,4 +218,38 @@ internal static class DbtObjectKindResolver
 
     internal static bool HasExplicitColumnRole(DbtColumnDefinition column) =>
         ReadMeta(column.Meta, ColumnRoleMetaKey, "column_role") is not null;
+
+    internal static IReadOnlyDictionary<string, string>? MergeMetricViewSemanticSourceMeta(
+        DiscoveryObjectKind objectKind,
+        IReadOnlyDictionary<string, string> modelMeta,
+        IReadOnlyDictionary<string, string>? baseSourceMeta)
+    {
+        if (objectKind != DiscoveryObjectKind.MetricView || modelMeta.Count == 0)
+        {
+            return baseSourceMeta;
+        }
+
+        Dictionary<string, string>? merged = baseSourceMeta is { Count: > 0 }
+            ? new Dictionary<string, string>(baseSourceMeta, StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        void TryAddNormalized(string normalizedKey, params string[] keys)
+        {
+            var value = Autheris.Application.Analytics.Semantic.MetricViewConsistencyChecker.ReadMetaValue(modelMeta, keys);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                merged ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                merged[normalizedKey] = value;
+            }
+        }
+
+        TryAddNormalized("semantic_model", "autheris.semantic_model", "semantic_model");
+        TryAddNormalized("semantic_models", "autheris.semantic_models", "semantic_models");
+        TryAddNormalized("metrics", "autheris.metrics", "metrics");
+        TryAddNormalized("grain", "autheris.grain", "grain", "autheris.time_granularity", "time_granularity");
+        TryAddNormalized("entities", "autheris.entities", "entities");
+        TryAddNormalized("filter", "autheris.filter", "filter");
+
+        return merged;
+    }
 }

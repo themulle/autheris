@@ -60,6 +60,9 @@ public sealed record DbtModelDefinition(
     /// <summary>dbt source-level metadata declared on a source node (<c>sources[*].source_meta</c>, with <c>config.meta</c> fallback); null when absent.</summary>
     public IReadOnlyDictionary<string, string>? SourceMeta { get; init; }
 
+    /// <summary>Optional previous dbt unique ids declared via <c>meta.autheris.previous_unique_ids</c> (or <c>config.meta.autheris.previous_unique_ids</c>) for explicit identity rebinding.</summary>
+    public IReadOnlyList<string> PreviousUniqueIds { get; init; } = Array.Empty<string>();
+
     private readonly string? _physicalName;
 
     /// <summary>Issue #666: the physical table name (dbt alias for models, identifier for sources); defaults to <see cref="Name"/>.</summary>
@@ -172,6 +175,15 @@ public sealed record DbtSyncResult(
     /// <summary>INGESTION-sourced column classification codes removed because the mapped manifest meta no longer yields them (in dry run: would remove).</summary>
     public IReadOnlyList<DbtRemovedColumnClassification> RemovedColumnClassifications { get; init; } = Array.Empty<DbtRemovedColumnClassification>();
 
+    /// <summary>Total number of existing catalog entries whose <c>dbt_unique_id</c> was rebound (in dry run: would be rebound).</summary>
+    public int ReboundCount { get; init; }
+
+    /// <summary>Catalog entries whose <c>dbt_unique_id</c> was rebound (in dry run: would be rebound), capped.</summary>
+    public IReadOnlyList<DbtSyncReboundItem> Rebound { get; init; } = Array.Empty<DbtSyncReboundItem>();
+
+    /// <summary>True when more entries were rebound than <see cref="Rebound"/> lists.</summary>
+    public bool ReboundTruncated { get; init; }
+
     /// <summary>Decompressed manifest size in bytes observed during a dry-run sync.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? ManifestBytes { get; init; }
@@ -204,6 +216,16 @@ public sealed record DbtSyncResult(
 
 /// <summary>Issue #282: a manifest item that was not registered; <paramref name="Reason"/> is one of <see cref="DbtSyncSkipReasons"/>.</summary>
 public sealed record DbtSyncSkippedItem(string Name, string Kind, string Reason);
+
+/// <summary>Catalog entry whose recorded <c>dbt_unique_id</c> was rebound to a renamed dbt model or source (in dry run: would be rebound).</summary>
+public sealed record DbtSyncReboundItem(string Table, string PreviousUniqueId, string NewUniqueId, string Mode);
+
+/// <summary>Fixed mode codes for <see cref="DbtSyncReboundItem.Mode"/>.</summary>
+public static class DbtSyncRebindModes
+{
+    public const string Explicit = "EXPLICIT";
+    public const string Orphaned = "ORPHANED";
+}
 
 /// <summary>Issue #282: fixed reason codes (no manifest free text).</summary>
 public static class DbtSyncSkipReasons

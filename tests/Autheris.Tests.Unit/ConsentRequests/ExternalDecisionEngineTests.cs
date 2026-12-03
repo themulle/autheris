@@ -375,6 +375,16 @@ public sealed class ExternalDecisionEngineTests
             Task.FromResult(_items.TryGetValue(key, out var v) ? v as T : null);
         public Task<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class =>
             Task.FromResult(_items.TryAdd(key, value));
+        public Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class
+        {
+            _items[key] = value;
+            return Task.CompletedTask;
+        }
+        public Task RemoveAsync(string key, CancellationToken ct = default)
+        {
+            _items.TryRemove(key, out _);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubRouter(ConsentWorkflowRouteResolution resolution) : IConsentWorkflowRouter

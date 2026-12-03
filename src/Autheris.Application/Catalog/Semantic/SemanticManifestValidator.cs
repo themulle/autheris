@@ -175,6 +175,19 @@ public sealed partial class SemanticManifestValidator
                 CheckGranularities(dimension.AllowedTimeGranularities, Fail);
                 dimensionNames.Add(dimension.Name ?? string.Empty);
             }
+
+            if (model.Meta is not null)
+            {
+                foreach (var (key, value) in model.Meta)
+                {
+                    CheckText(key, Fail, required: true);
+                    CheckText(value, Fail, required: false);
+                    if (!AllowedPrivacyKeys.Contains(key) && PrivacyKeyFragments.Any(f => key.Contains(f, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        Fail("PRIVACY_KEY");
+                    }
+                }
+            }
         }
 
         // Pre-index all valid metric names so forward references (ratio/derived metrics declared before inputs) resolve cleanly.

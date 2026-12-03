@@ -19,12 +19,22 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 internal static class SemanticGroupSizePolicy
 {
+    public static Task<EffectiveMinGroupSize> ResolveAsync(
+        SemanticQueryPlan plan,
+        TenantId tenantId,
+        AnalyticsOptions analyticsOptions,
+        IProtectionSnapshotProvider? protectionProvider,
+        ILogger? logger,
+        CancellationToken ct) =>
+        ResolveAsync(plan, tenantId, analyticsOptions, protectionProvider, logger, additionalMetricView: null, ct);
+
     public static async Task<EffectiveMinGroupSize> ResolveAsync(
         SemanticQueryPlan plan,
         TenantId tenantId,
         AnalyticsOptions analyticsOptions,
         IProtectionSnapshotProvider? protectionProvider,
         ILogger? logger,
+        TableMetadata? additionalMetricView,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -35,16 +45,22 @@ internal static class SemanticGroupSizePolicy
             return preResolved;
         }
 
-        if (plan.ResolvedTables.Count == 0)
+        if (plan.ResolvedTables.Count == 0 && additionalMetricView is null)
         {
             return new EffectiveMinGroupSize(Math.Max(1, analyticsOptions.Privacy.DefaultMinGroupSize), MinGroupSizeSource.Default);
+        }
+
+        var tables = plan.ResolvedTables.Values.ToList();
+        if (additionalMetricView is not null && tables.All(t => t.Identifier != additionalMetricView.Identifier))
+        {
+            tables.Add(additionalMetricView);
         }
 
         Dictionary<TableIdentifier, EffectiveProtection>? protections = null;
         if (protectionProvider is not null)
         {
             protections = new Dictionary<TableIdentifier, EffectiveProtection>();
-            foreach (var table in plan.ResolvedTables.Values)
+            foreach (var table in tables)
             {
                 protections[table.Identifier] = await GovernedAggregationService
                     .LoadProtectionFailClosedAsync(protectionProvider, tenantId, table.Identifier, ct)
@@ -54,14 +70,18 @@ internal static class SemanticGroupSizePolicy
 
         // Minimum group size protects aggregate-only callers and personal data.
         // When a caller holds PDP-verified row-level read access on every involved backing table (excluding inherently
-        // aggregate-only metric views) and none of the involved tables/columns carry personal data, groups are not
-        // suppressed so semantic results match WebSQL row-level queries over the same tables.
-        if (CallerHasRowReadOnAllTables(plan) && !InvolvesPersonalData(plan.ResolvedTables.Values, protections))
+        // aggregate-only metric views) and neither the tables nor an acceleration metric view carry personal data
+        // or a stricter catalog threshold, groups are not suppressed so semantic results match table/WebSQL queries.
+        bool viewAllowsRowReadEquivalence = additionalMetricView is null ||
+            (additionalMetricView.EffectiveNonPersonal &&
+             !ClassificationMetadata.IsTableSensitive(additionalMetricView) &&
+             (additionalMetricView.EffectiveMinGroupSize is null or <= 1));
+
+        if (viewAllowsRowReadEquivalence && CallerHasRowReadOnAllTables(plan) && !InvolvesPersonalData(tables, protections))
         {
             return new EffectiveMinGroupSize(1, MinGroupSizeSource.Default);
         }
 
-        var tables = plan.ResolvedTables.Values.ToList();
         var floor = GovernedAggregationService.BuildOperatorFloor(analyticsOptions, hasExplicitOptions: true, tables);
         var query = new AggregationQuery(tables[0].Identifier, MinGroupSizeOverride: plan.MinGroupSizeOverride);
         return GovernedAggregationService.Resolve(tables, query, floor, analyticsOptions.Privacy, logger, protections);
@@ -73,13 +93,11 @@ internal static class SemanticGroupSizePolicy
             plan.SmallGroupStrategyOverride,
             plan.ResolvedTables.Values.ToList());
 
-    public static IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? BuildPlannedTableDecisions(SemanticQueryPlan plan)
+    public static IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? BuildPlannedTableDecisions(
+        SemanticQueryPlan plan,
+        TableMetadata? additionalTable = null,
+        TableAccessDecision? additionalDecision = null)
     {
-        if (plan.TableDecisions.Count == 0)
-        {
-            return null;
-        }
-
         var decisions = new Dictionary<TableIdentifier, TableAccessDecision>();
         foreach (var model in plan.InvolvedModels)
         {
@@ -90,6 +108,13 @@ internal static class SemanticGroupSizePolicy
             {
                 decisions[table.Identifier] = decision;
             }
+        }
+
+        if (additionalTable is not null &&
+            additionalDecision is { EvaluatedByPdp: true, EvaluatedAsProductDefiner: false } &&
+            additionalDecision.Table == additionalTable.Identifier)
+        {
+            decisions[additionalTable.Identifier] = additionalDecision;
         }
 
         return decisions.Count > 0 ? decisions : null;
