@@ -20,19 +20,31 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Applies the MCP output guardrails (prompt-injection sanitizing, PII scrubbing) to GraphQL, WebSQL, Trino and named SQL endpoint responses for agent tokens,
-/// so the protection depends on the token scope and not on the transport. Fail closed: a response that cannot be inspected
-/// (streaming, non-JSON, above the buffer cap) is withheld and never passed through. The Arrow export is refused for agent tokens. App tokens are not touched.
+/// Applies the MCP output guardrails (prompt-injection sanitizing, PII scrubbing) to all data-bearing endpoint responses
+/// for agent tokens (GraphQL, WebSQL, Trino, REST data, change detection, procedures, analytics, OLAP, OData, async jobs,
+/// and sample rows) so protection depends on the token scope and not on the transport.
+/// Fail closed: every non-allowlisted route is guarded for agent callers, responses that cannot be inspected (streaming,
+/// bulk/stream routes, non-JSON, above the buffer cap) are withheld (406/413), and Arrow export is refused (403).
+/// App tokens are not touched.
 /// </summary>
 public sealed class AgentOutputGuardMiddleware
 {
     internal const int MaxGuardedBytes = 16 * 1024 * 1024;
+
+    internal enum AgentRouteDisposition
+    {
+        AllowListPassThrough,
+        GuardJson,
+        RejectStreaming,
+        RefuseBinaryExport
+    }
 
     private readonly RequestDelegate _next;
     private readonly AgentOutputGuard _guard;
     private readonly GatewayOptions _options;
     private readonly ILogger<AgentOutputGuardMiddleware> _logger;
     private readonly string _graphQlPath;
+    private readonly string _mcpBasePath;
 
     public AgentOutputGuardMiddleware(
         RequestDelegate next,
@@ -47,34 +59,37 @@ public sealed class AgentOutputGuardMiddleware
         _graphQlPath = _options.GraphQL.EndpointPath.StartsWith('/', StringComparison.Ordinal)
             ? _options.GraphQL.EndpointPath
             : "/" + _options.GraphQL.EndpointPath;
+        _mcpBasePath = McpPathResolver.Resolve(_options);
     }
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var refused = IsRefusedRoute(context);
-        if ((!refused && !IsGuardedRoute(context)) || !IsAgentCaller(context.User, _options))
+        if (!IsAgentCaller(context.User, _options))
         {
             await _next(context);
             return;
         }
 
-        if (refused)
+        switch (ClassifyRoute(context))
         {
-            // The binary export format cannot be inspected or scrubbed, so agent tokens never receive it.
-            await ApiProblems.WriteAsync(
-                context, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied,
-                "Binary exports are not available to agent tokens because they cannot be inspected; use a JSON endpoint.",
-                context.RequestAborted);
-            return;
-        }
+            case AgentRouteDisposition.AllowListPassThrough:
+                await _next(context);
+                return;
 
-        if (GatewayExtensibilityMiddleware.IsStreamingRequest(context))
-        {
-            await ApiProblems.WriteAsync(
-                context, StatusCodes.Status406NotAcceptable, ApiErrorCodes.NotAcceptable,
-                "Streaming responses are not available to agent tokens because they cannot be inspected; request a plain JSON response.",
-                context.RequestAborted);
-            return;
+            case AgentRouteDisposition.RefuseBinaryExport:
+                // The binary export format cannot be inspected or scrubbed, so agent tokens never receive it.
+                await ApiProblems.WriteAsync(
+                    context, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied,
+                    "Binary exports are not available to agent tokens because they cannot be inspected; use a JSON endpoint.",
+                    context.RequestAborted);
+                return;
+
+            case AgentRouteDisposition.RejectStreaming:
+                await ApiProblems.WriteAsync(
+                    context, StatusCodes.Status406NotAcceptable, ApiErrorCodes.NotAcceptable,
+                    "Streaming responses are not available to agent tokens because they cannot be inspected; request a plain JSON response.",
+                    context.RequestAborted);
+                return;
         }
 
         var original = context.Response.Body;
@@ -191,24 +206,172 @@ public sealed class AgentOutputGuardMiddleware
         return false;
     }
 
+    internal AgentRouteDisposition ClassifyRoute(HttpContext context)
+    {
+        if (IsRefusedRoute(context))
+        {
+            return AgentRouteDisposition.RefuseBinaryExport;
+        }
+
+        if (IsStreamingDataRoute(context))
+        {
+            return AgentRouteDisposition.RejectStreaming;
+        }
+
+        if (IsAllowListedNonDataRoute(context))
+        {
+            return AgentRouteDisposition.AllowListPassThrough;
+        }
+
+        if (GatewayExtensibilityMiddleware.IsStreamingRequest(context))
+        {
+            return AgentRouteDisposition.RejectStreaming;
+        }
+
+        return AgentRouteDisposition.GuardJson;
+    }
+
     private static bool IsRefusedRoute(HttpContext context) =>
         context.Request.Path.StartsWithSegments("/api/v1/export/arrow", StringComparison.OrdinalIgnoreCase);
 
-    private bool IsGuardedRoute(HttpContext context)
+    private static bool IsStreamingDataRoute(HttpContext context)
     {
-        if (GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.GraphQL) ||
-            GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.WebSql) ||
-            GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.Trino))
+        if (!HttpMethods.IsPost(context.Request.Method))
+        {
+            return false;
+        }
+
+        if (!context.Request.Path.StartsWithSegments("/api/v1/data", StringComparison.OrdinalIgnoreCase, out var remaining) ||
+            !remaining.HasValue)
+        {
+            return false;
+        }
+
+        var segments = remaining.Value.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length == 4 &&
+               (string.Equals(segments[3], "stream", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(segments[3], "bulk", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool IsAllowListedNonDataRoute(HttpContext context)
+    {
+        var path = context.Request.Path;
+        if (GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.Mcp) ||
+            path.StartsWithSegments(_mcpBasePath, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        var path = context.Request.Path;
-        return path.StartsWithSegments(_graphQlPath, StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/v1/sql", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/sql", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/v1/queries", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/v1/statement", StringComparison.OrdinalIgnoreCase);
+        if (GatewayEndpointMetadata.IsHealthProbe(context) ||
+            GatewayEndpointMetadata.IsMetricsEndpoint(context) ||
+            GatewayEndpointMetadata.IsPublicDocument(context))
+        {
+            return true;
+        }
+
+        var isSafeRead = HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method);
+        if (isSafeRead && IsSafeReadOpenApiOrListingRoute(path))
+        {
+            return true;
+        }
+
+        if (GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.GraphQL) ||
+            GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.WebSql) ||
+            GatewayEndpointMetadata.HasTransport(context, DataSourceTransportFlags.Trino) ||
+            path.StartsWithSegments(_graphQlPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return path.StartsWithSegments("/.well-known", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/ui", StringComparison.OrdinalIgnoreCase) ||
+               path.Equals("/swagger", StringComparison.OrdinalIgnoreCase) ||
+               path.Equals("/docs", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/auth", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/dev", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/consent", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/consent", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/governance", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/governance", StringComparison.OrdinalIgnoreCase) ||
+               ((path.StartsWithSegments("/api/v1/catalog", StringComparison.OrdinalIgnoreCase) ||
+                 path.StartsWithSegments("/api/catalog", StringComparison.OrdinalIgnoreCase)) &&
+                !IsCatalogSamplePath(path)) ||
+               path.StartsWithSegments("/api/v1/me/limits", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/usage", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/profiles", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/products", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/authz", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/tenants", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/admin", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/admin", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/webhooks", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/webhooks", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/envoy", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/scim", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/modules", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSafeReadOpenApiOrListingRoute(PathString path)
+    {
+        if (path.StartsWithSegments("/api/v1/openapi", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/v1/sql/openapi.json", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/v1/queries/openapi.json", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/v1/procedures/openapi.json", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/v1/queries", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/v1/queries/", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/v1/procedures", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/v1/procedures/", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/v1/analytics/metrics", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (path.Equals("/odata", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/odata/", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/odata/v4", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/odata/v4/", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/odata/$metadata", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/odata/v4/$metadata", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/odata/$batch", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/odata/v4/$batch", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWithSegments("/odata/v4/$openapi", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (path.StartsWithSegments("/odata/v4", StringComparison.OrdinalIgnoreCase, out var remaining) && remaining.HasValue)
+        {
+            var segments = remaining.Value.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length == 2 &&
+                (string.Equals(segments[1], "openapi.json", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(segments[1], "openapi.yaml", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsCatalogSamplePath(PathString path)
+    {
+        var value = path.Value;
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        var segments = value.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var seg in segments)
+        {
+            if (string.Equals(seg, "samples", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(seg, "sample-rows", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsJson(string? contentType)
