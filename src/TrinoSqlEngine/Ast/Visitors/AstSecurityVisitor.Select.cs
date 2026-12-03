@@ -43,12 +43,14 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             _cteScopeStack.Push(new HashSet<string>(_cteScopeStack.Peek(), CteScopeComparer));
             _cteMaskedColumns.Push(new Dictionary<string, HashSet<string>>(_cteMaskedColumns.Peek(), CteScopeComparer));
             _cteMasksStack.Push(new Dictionary<string, ImmutableArray<bool>>(_cteMasksStack.Peek(), CteScopeComparer));
+            _cteOutputShapes.Push(new Dictionary<string, OutputMaskShape>(_cteOutputShapes.Peek(), CteScopeComparer));
             var ctes = new List<CommonTableExpression>();
             foreach (var cte in node.With.Ctes)
             {
                 string cteKey = SqlIdentifierHelper.FoldIdentifierForScope(cte.Name);
                 EnsureCteNameIsUnambiguous(cteKey);
                 HashSet<string> cteMaskedCols;
+                OutputMaskShape cteShape;
                 if (node.With.IsRecursive)
                 {
                     // CR-ADG-29: a recursive CTE sees its own name in its body (self-reference); the base tables of the anchor
@@ -57,12 +59,15 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     _cteScopeStack.Peek().Add(cteKey);
                     // computed with the name in scope, over every member, by output position.
                     cteMaskedCols = CollectRecursiveCteMaskedColumns(cte, cteKey);
+                    cteShape = BuildRecursiveCteOutputShape(cte, cteMaskedCols);
                     if (cteMaskedCols.Count > 0)
                         _cteMaskedColumns.Peek()[cteKey] = cteMaskedCols;
+                    _cteOutputShapes.Peek()[cteKey] = cteShape;
                 }
                 else
                 {
-                    cteMaskedCols = CollectMaskedOutputColumns(cte.Query, cte.ColumnAliases);
+                    cteShape = ComputeOutputMaskShape(cte.Query, cte.ColumnAliases, isCte: true);
+                    cteMaskedCols = ToMaskedColumnSet(cteShape);
                 }
 
                 // Non-recursive: visit the CTE body BEFORE adding the name to the scope (Exit-timing, & SEC C-02)
@@ -81,6 +86,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 _cteScopeStack.Peek().Add(cteKey);
                 if (cteMaskedCols.Count > 0)
                     _cteMaskedColumns.Peek()[cteKey] = cteMaskedCols;
+                _cteOutputShapes.Peek()[cteKey] = cteShape;
                 _cteMasksStack.Peek()[cteKey] = ComputeRootOutputColumnMasks(cteQuery.Body);
 
                 // CR-ADG-01 / INV-11: on the typed path the definition is emitted as the delimited scope key, so the gateway's
@@ -104,7 +110,10 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 }
                 var derived = new List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)>();
                 CollectDerivedMaskedSources(node.Body, derived);
-                EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, node.OrderBy, "ORDER BY");
+                EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, node.OrderBy, "ORDER BY", tables);
+                CheckNoEnclosingMaskedColumnReferences(tables, derived, node.OrderBy, "ORDER BY");
+                CheckNoMaskedSubqueryOutputReferences(node.OrderBy, tables, derived, "ORDER BY");
+                CheckOrderByAgainstBodyOutputAliases(node.Body, node.OrderBy);
             }
             catch (MaskedColumnPredicateException ex)
             {
@@ -173,6 +182,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             _cteScopeStack.Pop();
             _cteMaskedColumns.Pop();
             _cteMasksStack.Pop();
+            _cteOutputShapes.Pop();
         }
 
         _subqueryDepth--;
@@ -194,7 +204,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         EnsureRequiredFilterColumnsSatisfied(node);
 
         // Fail-Closed Predicate Guard: Check WHERE, HAVING, and JOIN conditions for masked columns
-        if (_options.RejectMaskedColumnsInPredicates && node.From != null)
+        if (_options.RejectMaskedColumnsInPredicates &&
+            (node.From != null || _enclosingScopes.Count > 0 || ContainsSubquery(node.Where) || ContainsSubquery(node.Having)))
         {
             try
             {
@@ -207,7 +218,9 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     {
                         EnsureNoMaskedColumnReferencesInPredicate(tbl, alias, node.Where, "WHERE");
                     }
-                    EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, node.Where, "WHERE");
+                    EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, node.Where, "WHERE", tables);
+                    CheckNoEnclosingMaskedColumnReferences(tables, derived, node.Where, "WHERE");
+                    CheckNoMaskedSubqueryOutputReferences(node.Where, tables, derived, "WHERE");
                 }
 
                 if (node.Having != null)
@@ -216,11 +229,17 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     {
                         EnsureNoMaskedColumnReferencesInPredicate(tbl, alias, node.Having, "HAVING");
                     }
-                    EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, node.Having, "HAVING");
+                    EnsureNoDerivedMaskedColumnReferencesInPredicate(derived, node.Having, "HAVING", tables);
+                    CheckNoEnclosingMaskedColumnReferences(tables, derived, node.Having, "HAVING");
+                    CheckNoMaskedSubqueryOutputReferences(node.Having, tables, derived, "HAVING");
                 }
 
-                CheckJoinConditions(node.From, tables);
-                CheckDerivedJoinConditions(node.From, derived);
+                if (node.From != null)
+                {
+                    CheckJoinConditions(node.From, tables);
+                    CheckDerivedJoinConditions(node.From, derived, tables);
+                    CheckEnclosingAndSubqueryJoinConditions(node.From, tables, derived);
+                }
             }
             catch (MaskedColumnPredicateException ex)
             {
@@ -235,25 +254,43 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         // after the mask guards, so a masked or unknown column keeps its own answer and no type is disclosed.
         EnsureAggregateTypesValid(node);
 
-        if (allowMetricView &&
-            node.From is NamedTableSource mvSource &&
-            !IsCte(mvSource.Name) &&
-            _typed.Catalog.Resolve(mvSource.Name) is { IsMetricView: true } mvEntry)
+        bool pushedEnclosing = _specTables.Count > 0 || _specDerived.Count > 0;
+        if (pushedEnclosing)
         {
-            return RewriteDirectMetricView(node, mvSource, mvEntry, maskedScope);
+            _enclosingScopes.Push((
+                new List<(string TableName, string? Alias)>(_specTables),
+                new List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)>(_specDerived)));
         }
 
-        if (!maskedScope)
-            return base.VisitQuerySpecification(node);
-
-        _maskedScopeDepth++;
         try
         {
-            return base.VisitQuerySpecification(node);
+            if (allowMetricView &&
+                node.From is NamedTableSource mvSource &&
+                !IsCte(mvSource.Name) &&
+                _typed.Catalog.Resolve(mvSource.Name) is { IsMetricView: true } mvEntry)
+            {
+                return RewriteDirectMetricView(node, mvSource, mvEntry, maskedScope);
+            }
+
+            if (!maskedScope)
+                return base.VisitQuerySpecification(node);
+
+            _maskedScopeDepth++;
+            try
+            {
+                return base.VisitQuerySpecification(node);
+            }
+            finally
+            {
+                _maskedScopeDepth--;
+            }
         }
         finally
         {
-            _maskedScopeDepth--;
+            if (pushedEnclosing)
+            {
+                _enclosingScopes.Pop();
+            }
         }
     }
 
@@ -448,7 +485,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 string alias = subquery.Alias?.Value ?? "<subquery>";
                 if (MatchesWildcardQualifier(qualifier, alias, subquery.Alias?.Value))
                 {
-                    var subMasks = ComputeRootOutputColumnMasks(subquery.Subquery.Body);
+                    var subMasks = ComputeSelectRootOutputColumnMasks(subquery.Subquery);
                     builder.AddRange(subMasks);
                 }
                 break;
@@ -456,10 +493,69 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 string latAlias = lateral.Alias?.Value ?? "<lateral>";
                 if (MatchesWildcardQualifier(qualifier, latAlias, lateral.Alias?.Value))
                 {
-                    var latMasks = ComputeRootOutputColumnMasks(lateral.Subquery.Body);
+                    var latMasks = ComputeSelectRootOutputColumnMasks(lateral.Subquery);
                     builder.AddRange(latMasks);
                 }
                 break;
+        }
+    }
+
+    private ImmutableArray<bool> ComputeSelectRootOutputColumnMasks(SelectStatement select)
+    {
+        if (select.With is null)
+        {
+            return ComputeRootOutputColumnMasks(select.Body);
+        }
+
+        _cteScopeStack.Push(new HashSet<string>(_cteScopeStack.Peek(), CteScopeComparer));
+        _cteMasksStack.Push(new Dictionary<string, ImmutableArray<bool>>(_cteMasksStack.Peek(), CteScopeComparer));
+        try
+        {
+            foreach (var cte in select.With.Ctes)
+            {
+                string cteKey = SqlIdentifierHelper.FoldIdentifierForScope(cte.Name);
+                _cteScopeStack.Peek().Add(cteKey);
+                _cteMasksStack.Peek()[cteKey] = ComputeSelectRootOutputColumnMasks(cte.Query);
+            }
+
+            return ComputeRootOutputColumnMasks(select.Body);
+        }
+        finally
+        {
+            _cteMasksStack.Pop();
+            _cteScopeStack.Pop();
+        }
+    }
+
+    private void CheckOrderByAgainstBodyOutputAliases(QueryBody? body, OrderByClause orderBy)
+    {
+        var shape = ComputeBodyOutputMaskShape(body);
+        if (!shape.AnyMasked) return;
+
+        var maskedAliases = ToMaskedColumnSet(shape);
+        if (maskedAliases.Count == 0) return;
+
+        var stack = _maskGuardStack ??= new Stack<SqlNode>(32);
+        stack.Clear();
+        for (int i = 0; i < orderBy.Elements.Count; i++)
+        {
+            stack.Push(orderBy.Elements[i].Expression);
+        }
+
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current is SelectStatement) continue;
+            if (current is ColumnReference { Name.Parts.Count: 1 } colRef)
+            {
+                string colName = colRef.Name.SimpleName;
+                if (maskedAliases.Contains(colName))
+                {
+                    throw new MaskedColumnPredicateException($"Masked column '{colName}' must not be referenced in ORDER BY.");
+                }
+            }
+
+            PushChildren(current, stack);
         }
     }
 }

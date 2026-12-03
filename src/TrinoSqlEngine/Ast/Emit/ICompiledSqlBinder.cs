@@ -97,13 +97,21 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
     protected virtual ColumnBindStyle ColumnStyle => ColumnBindStyle.None;
 
     /// <summary>
-    /// A string bound as a non-Unicode type (<c>varchar</c>). The declared size is never smaller than the value: a provider
-    /// truncates a longer string to the parameter size, which could turn a long tenant value into a prefix match.
+    /// A string bound as a non-Unicode type (<c>varchar</c>). Only pure ASCII values may be sent as <c>DbType.AnsiString</c>
+    /// (any non-ASCII value fails closed here so providers never replace unrepresentable characters with <c>?</c> or best-fit mappings).
+    /// The declared size is never smaller than the value: a provider truncates a longer string to the parameter size, which could
+    /// turn a long tenant value into a prefix match.
     /// </summary>
     private void ConfigureAnsiString(DbParameter parameter, AdaptedBind adapted)
     {
+        string text = Convert.ToString(adapted.Value, CultureInfo.InvariantCulture) ?? string.Empty;
+        if (!System.Text.Ascii.IsValid(text))
+        {
+            throw new SecurityException("An AnsiString parameter value contains non-ASCII characters.");
+        }
+
         parameter.DbType = DbType.AnsiString;
-        int length = (Convert.ToString(adapted.Value, CultureInfo.InvariantCulture) ?? string.Empty).Length;
+        int length = text.Length;
         int declared = adapted.DeclaredLength > 0 ? adapted.DeclaredLength : 8000;
         if (SetsSizesAndPrecision) parameter.Size = length <= declared ? declared : length <= 8000 ? 8000 : -1;
     }
