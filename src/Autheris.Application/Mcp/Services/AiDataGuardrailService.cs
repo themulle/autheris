@@ -238,6 +238,21 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                     cancellationToken).ConfigureAwait(false);
                 return adminResult.IsSuccess ? adminResult : McpToolError.FailAdmin(adminResult.ErrorMessage);
             }
+            else
+            {
+                activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
+                McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
+                await RecordAuditEventAsync(
+                    tool.Name,
+                    sessionContext,
+                    "DENY",
+                    $"Admin tool '{tool.Name}' is unavailable because no access planning service is configured.",
+                    false,
+                    false,
+                    0,
+                    cancellationToken).ConfigureAwait(false);
+                return McpToolError.Fail(McpErrorCodes.ToolNotAvailable);
+            }
         }
 
         if (McpDocTools.IsDocTool(tool.Name))
