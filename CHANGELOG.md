@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-03
+
+Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts.
+
+### Added
+- Support for dbt 1.12 semantic manifests, metric views as an equivalent semantic layer backend, time grains, offsets, time-axis alignment, and cumulative windows (#1388, #1389, #1395, #1400, #1412).
+- Orthogonal 4-class house protection synchronization from dbt data categories, explicit and orphaned `dbt_unique_id` rebinding, streaming gzip decompression with configurable `MaxManifestBytes`, configurable dbt relation limits, deterministic cutoff, and skipped relation reporting (#1383, #1403, #1405, #1406, #1409, #1410).
+- Product sync visibility and governance domain support (#1407).
+- Static cross-scope query validation (`check_query_scope`) without evaluating sensitive row values (#1335, #1430).
+- Per-data-source Oracle `AllowTcp` opt-in outside Development (`DataSources:Connections:<name>:AllowTcp`, default `false` keeping TCPS required by default), emitting a startup warning while retaining key-vault secret, non-privileged account, local IPC/BEQ rejection, and TLS requirements for other providers (#1455).
+- Wired MCP Human-in-the-Loop (HitL) step-up approval enforcement in `AiDataGuardrailService` (`Gateway:HitLStepUp:Enabled`) issuing `STEP_UP_REQUIRED` challenges and verifying bound approval tickets (#1440, #1448).
+
+### Changed
+- `FederationOptions.DefaultMaskUnknownSensitiveScalars` now defaults to `true` (fail-closed masking when catalog classifications cannot be loaded) (#1437, #1452).
+- Authentication plugin role and group-SID enrichment now requires explicit allow-lists (`AllowedRoles`, `AllowedGroupSidPrefixes`) alongside deny-list defense in depth (#1437, #1452).
+- `ProductLoadService` `Live` load mode coordinates concurrent readers through `SingleFlightAsync` with a 5-second minimum freshness window and lease-wait coordination instead of immediately rejecting concurrent readers (#1434, #1450).
+- `TrinoQueryResultsWriter` now validates page tokens statelessly without node-local token state (#1432, #1449).
+
+### Fixed
+- WebSQL and Trino SQL engine correctness and parity: raised `SqlSecurityValidator` engine limit to 8,000 characters for virtual-filter predicates, reused existing cross-source quota admissions on Trino REST paths, aligned cross-source dry-run validation with execution transport/parameter rules, handled scalar JSON `null` endpoint parameters properly, made `SqlPlaceholderScanner` comment-aware, preserved quoted identifiers in `SqlParameterExtractor.NormalizeForAst`, flattened homogeneous OData `$filter` chains, mapped DuckDB OLAP column types explicitly, and aligned WebSQL `CALL` paging and metadata (#1398, #1416, #1422, #1433, #1438, #1439, #1443, #1447, #1451, #1453).
+- Persistence and governance lifecycle: added `WITH (HOLDLOCK)` to remaining SQL Server `MERGE` upserts, restricted `TrustedDocumentStore` concurrency conflict mapping strictly to unique violations, made `SubmitBundleAsync` atomic with compensation, preserved distinct `quarantined` and `deprecated` dataset lifecycle states, wired route-level `Docs:MaxBundleBytes` request body limits on doc bundle uploads, preserved administrative endpoint takedowns across HTTP API Git sync, isolated per-subscription failures in CDC webhook fan-out, honored webhook egress allowlists at CDC subscription creation, and replaced backtracking regex LIKE matching in `SemanticPostProcessor` with a linear matcher (#1420, #1431, #1432, #1434, #1435, #1436, #1437, #1442, #1445, #1446, #1449, #1450, #1452, #1454).
+
+### Security
+- Enforced tenant isolation across classification proposals and endpoints, server-side protection snapshot loading with step-up 2FA and four-eyes downgrade protection, and validated AI classification merges with deterministic floors and zero-touch exclusion (#1432, #1436, #1449, #1454).
+- Prevented DML self-references from overwriting write decisions and evaluated access decisions prior to reporting unsupported source types or dialects (#1433, #1453).
+- Enforced protection mask categories for `RowDependent` per-cell columns, delegated OLAP authorization to the DI `IAccessDecisionPoint`, added memoized spread budgets against diamond fragment expansion in GraphQL query cost analysis, and upgraded `TrinoSqlEngine` masked-output tracking to positional vectors covering wildcards with alias lists, unaliased expressions, set operations, `LATERAL`/FROM-less subqueries, `NATURAL JOIN`, and SQL Server `varchar` ASCII representability (#1413, #1414, #1415, #1417, #1418, #1419, #1421, #1424, #1425, #1426, #1427, #1429, #1435, #1438, #1439, #1443, #1446, #1447, #1451).
+- Hardened gateway middleware and background services: ordered per-SID rate limiting before authorization with 403 audit aggregation, classified persistent connections strictly by endpoint metadata and verified upgrade features, added pre-flush response buffering for required-audit routes, hardened `SecretScrubber`, added thread-pool offload and concurrency bulkheads for plugins, added cross-tenant webhook guards in OpenMetadata sync, enforced CDC creator liveness and live group re-resolution, restricted Iceberg REST `LoadTable` metadata exposure, scoped `QueryAnalysisService` lookups to the caller tenant, blocked internal decisions on externally routed consent requests, and applied owner-grant masking protections (#1420, #1436, #1437, #1440, #1441, #1442, #1444, #1448, #1452, #1454).
+
 ## [2.3.0] - 2026-12-02
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt module), and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts.
