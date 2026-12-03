@@ -252,6 +252,32 @@ public class PipelineAndInfrastructureSecurityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void ComputeSubjectContextHash_DifferentiatesAllUserSids_AndCanonicalizesOrder()
+    {
+        var baseDefault = IConsentCacheService.ComputeSubjectContextHash(null, null, null, null);
+        baseDefault.ShouldBe("default");
+        IConsentCacheService.ComputeSubjectContextHash(null, null, null, new HashSet<Sid>()).ShouldBe("default");
+
+        var altA1 = new HashSet<Sid> { new("S-1-5-21-100-200-1"), new("S-1-5-21-100-200-2") };
+        var altA2 = new HashSet<Sid> { new("s-1-5-21-100-200-2"), new("S-1-5-21-100-200-1") };
+        var altB = new HashSet<Sid> { new("S-1-5-21-100-200-1") };
+
+        var hashA1 = IConsentCacheService.ComputeSubjectContextHash(null, null, null, altA1);
+        var hashA2 = IConsentCacheService.ComputeSubjectContextHash(null, null, null, altA2);
+        var hashB = IConsentCacheService.ComputeSubjectContextHash(null, null, null, altB);
+
+        hashA1.ShouldNotBe(baseDefault);
+        hashA1.ShouldBe(hashA2);
+        hashB.ShouldNotBe(hashA1);
+
+        // Non-canonical OIDC SIDs preserve case sensitivity per Sid.Equals semantics.
+        var oidcUpper = IConsentCacheService.ComputeSubjectContextHash(null, null, null, new HashSet<Sid> { new("oidc-a|Alice") });
+        var oidcLower = IConsentCacheService.ComputeSubjectContextHash(null, null, null, new HashSet<Sid> { new("oidc-a|alice") });
+        oidcUpper.ShouldNotBe(oidcLower);
+    }
+
+    [Fact]
     public void RowFilterSqlBuilder_UserAttribute_FailsClosedWith1Equals0()
     {
         var builder = new RowFilterSqlBuilder();

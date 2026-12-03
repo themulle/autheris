@@ -482,7 +482,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
             MandatoryFilterOutcome? uncoveredDeny = null;
             foreach (var profile in profiles)
             {
-                if (!Pattern(profile.Scope).MatchesObject(table))
+                if (!VirtualFilterBindingApplicability.MatchesProfileScope(profile.Scope, table, Pattern))
                 {
                     trace?.Add(new ProfileExplanation(profile.Name, profile.Scope, InScope: false, profile.Uncovered, []));
                     continue;
@@ -645,12 +645,6 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
                 CallerAttributesTextConstant = effective.Any(a => CallerPlaceholders.Contains(a.Filter.Sql))
             };
         }
-        catch (TargetPatternEvaluationException ex)
-        {
-            //  (F-GOV-14): a pattern that cannot be evaluated never means "binding does not apply".
-            return MandatoryFilterOutcome.Deny(
-                $"{VirtualFilterErrorCodes.PatternEvaluationFailed}: the target pattern of the filter '{currentFilter}' could not be evaluated for '{table.ToString()}' ({ex.InnerException?.GetType().Name}).");
-        }
         catch (VirtualFilterBindingException ex)
         {
             return MandatoryFilterOutcome.Deny($"{ex.Code}: {ex.Message}");
@@ -664,79 +658,16 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     /// <summary>Whether the binding applies; otherwise the reason and the missing columns.</summary>
     private (bool Applies, string? Reason, IReadOnlyList<string> Missing) Check(VirtualFilter filter, FilterBinding binding, VirtualFilterAccessProfile profile, MandatoryFilterQuery query)
     {
-        if (filter.Status != FilterApprovalStatus.Active)
-        {
-            return (false, $"filter '{filter.Name}' is not active (status: {filter.Status})", []);
-        }
-
-        var table = query.Metadata.Identifier;
-        if ((binding.ObjectKinds & query.ObjectKind) == 0)
-        {
-            return (false, $"object kind {query.ObjectKind} not bound", []);
-        }
-
-        bool isCrossSource = !string.Equals(table.Domain, filter.Source, StringComparison.OrdinalIgnoreCase);
-        if (isCrossSource)
-        {
-            if (filter.EvaluationMode == RowPolicyEvaluationMode.Live &&
-                query.Metadata.Table?.DataSourceType != DataSourceType.HttpDeclarative &&
-                binding.TargetPattern is { } explicitPattern &&
-                !TargetPatternMatcher.IsRegex(explicitPattern) &&
-                !explicitPattern.Contains('*', StringComparison.Ordinal) &&
-                !explicitPattern.Contains('?', StringComparison.Ordinal) &&
-                MatchesTarget(binding, table))
-            {
-                RowPolicyParameterBinder.EnsureCrossSourceAllowed(filter, table.Domain);
-            }
-
-            if (query.Metadata.Table?.DataSourceType != DataSourceType.HttpDeclarative ||
-                binding.TargetPattern == null ||
-                !MatchesTarget(binding, table))
-            {
-                return (false, $"object is not in the filter's data source '{filter.Source}'", []);
-            }
-        }
-        else if (TargetPatternMatcher.IsRegex(binding.TargetPattern))
-        {
-            // A regex pattern means the same in both branches: full match on domain.schema.table.
-            if (!MatchesTarget(binding, table))
-            {
-                return (false, "pattern does not match the object", []);
-            }
-        }
-        else
-        {
-            var pattern = Pattern(binding.TargetPattern ?? profile.Scope);
-            if (!pattern.MatchesObject(table))
-            {
-                return (false, "pattern does not match the object", []);
-            }
-
-            if (pattern.HasColumnSegment && !query.Metadata.Columns.Any(c => pattern.MatchesColumn(c.ColumnName)))
-            {
-                return (false, "pattern matches no column of the object", []);
-            }
-        }
-
-        var missing = VirtualFilterColumns.RequiredTargetColumns(filter, binding).Where(c => !query.Metadata.HasColumn(c)).ToList();
-        return missing.Count == 0 ? (true, null, []) : (false, "object lacks columns the filter needs", missing);
+        var result = VirtualFilterBindingApplicability.Check(
+            filter,
+            binding,
+            profile,
+            query.Metadata,
+            query.ObjectKind,
+            allowCrossSourceKeySet: false,
+            Pattern);
+        return (result.Applies, result.Reason, result.MissingColumns);
     }
 
     private ObjectPattern Pattern(string text) => _patterns.GetOrAdd(text, ObjectPattern.Parse);
-
-    private static bool MatchesTarget(FilterBinding binding, TableIdentifier table)
-    {
-        try
-        {
-            return binding.MatchesTarget(table);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or RegexMatchTimeoutException)
-        {
-            throw new TargetPatternEvaluationException(ex);
-        }
-    }
-
-    /// <summary>Carries a target pattern failure to the resolver boundary, where it becomes a deny with its code.</summary>
-    private sealed class TargetPatternEvaluationException(Exception inner)
-        : Exception("The target pattern could not be evaluated.", inner);
 }

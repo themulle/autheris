@@ -25,13 +25,15 @@ public sealed partial class TableAccessPolicy
             catalogVersionAtLoad = await _catalogVersionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
         }
 
+        var alternateUserSids = ExtractAlternateUserSids(query.UserSid, query.AllUserSids);
+
         // MISC-06: a query with supplemental (metric) consents is never answered from, nor written to, the per-user decision cache.
         // Issue #1044: neither is an allow-only batch decision with a consent prefetch: it is decided from the prefetch (never cached,
         // see below), so a cache read and an epoch snapshot would only add one or two cache round trips per table.
         var useCache = _cacheService != null && query.SupplementalConsents is not { Count: > 0 } && !(query.AllowOnly && query.ConsentPrefetch is not null);
         if (useCache)
         {
-            contextHash = IConsentCacheService.ComputeSubjectContextHash(query.GroupSids, query.Roles, scopes);
+            contextHash = IConsentCacheService.ComputeSubjectContextHash(query.GroupSids, query.Roles, scopes, alternateUserSids);
             if (catalogVersionAtLoad is { } ver)
             {
                 contextHash = $"{contextHash}:cat.{ver.StructureVersion}.{ver.ContentVersion}";
@@ -73,7 +75,7 @@ public sealed partial class TableAccessPolicy
 
         activeConsents = await FilterApplicablePatternConsentsAsync(activeConsents, query.Metadata, query.Protection, now, query.ConsentPrefetch, ct).ConfigureAwait(false);
 
-        var allSids = query.AllUserSids != null && query.AllUserSids.Any(s => s != query.UserSid)
+        var allSids = alternateUserSids is not null
             ? query.AllUserSids
             : null;
         var resolvedScopes = scopes is { Count: > 0 } ? scopes : null;
@@ -677,5 +679,25 @@ public sealed partial class TableAccessPolicy
         var table = query.Metadata.Identifier;
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         return AccessProfileAssignmentRules.Order(profiles.Where(p => p.IsActive(now) && p.MatchesTable(table)));
+    }
+
+    internal static IReadOnlySet<Sid>? ExtractAlternateUserSids(Sid userSid, IReadOnlySet<Sid>? allUserSids)
+    {
+        if (allUserSids is null || allUserSids.Count == 0)
+        {
+            return null;
+        }
+
+        HashSet<Sid>? alternates = null;
+        foreach (var sid in allUserSids)
+        {
+            if (!string.IsNullOrWhiteSpace(sid.Value) && sid != userSid)
+            {
+                alternates ??= new HashSet<Sid>();
+                alternates.Add(sid);
+            }
+        }
+
+        return alternates;
     }
 }

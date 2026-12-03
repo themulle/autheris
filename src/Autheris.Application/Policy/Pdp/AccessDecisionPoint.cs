@@ -620,6 +620,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         Autheris.Application.Policy.ProtectionBatchPrefetch? protectionPrefetch = null;
         var consentPrefetchEnabled = _policy != null && objects.Count > 1;
         var gatePrefetchEnabled = _policy != null && objects.Count > 1 && !string.IsNullOrWhiteSpace(subject.TenantId.Value);
+        var protectionPrefetchEnabled = gatePrefetchEnabled && _protectionProvider is not null;
         var sinceLoad = 0;
         var maxHalfAge = Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge / 2;
         foreach (var obj in objects)
@@ -643,9 +644,13 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 }
             }
 
-            if (gatePrefetchEnabled && (protectionPrefetch is null || (sinceLoad >= PrefetchBlockSize && now - protectionPrefetch.ReadAt >= maxHalfAge)))
+            if (protectionPrefetchEnabled && (protectionPrefetch is null || (sinceLoad >= PrefetchBlockSize && now - protectionPrefetch.ReadAt >= maxHalfAge)))
             {
                 protectionPrefetch = await PrefetchProtectionAsync(subject.TenantId, objects.Skip(allowed.Count).ToList(), ct).ConfigureAwait(false);
+                if (protectionPrefetch is null)
+                {
+                    protectionPrefetchEnabled = false;
+                }
             }
 
             sinceLoad++;

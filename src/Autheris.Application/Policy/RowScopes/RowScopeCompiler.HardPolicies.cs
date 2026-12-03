@@ -53,7 +53,7 @@ public sealed partial class RowScopeCompiler
         {
             try
             {
-                if (!MatchesScope(profile.Scope, table))
+                if (!VirtualFilterBindingApplicability.MatchesProfileScope(profile.Scope, table))
                 {
                     continue;
                 }
@@ -181,82 +181,18 @@ public sealed partial class RowScopeCompiler
         VirtualFilterAccessProfile profile,
         RowScopeCompileRequest request)
     {
-        if (filter.Status != FilterApprovalStatus.Active || (binding.ObjectKinds & request.ObjectKind) == 0)
-        {
-            return (false, Array.Empty<string>());
-        }
-
-        var table = request.Metadata.Identifier;
-        bool isCrossSource = !string.Equals(table.Domain, filter.Source, StringComparison.OrdinalIgnoreCase);
-        if (isCrossSource)
-        {
-            if (filter.EvaluationMode == RowPolicyEvaluationMode.Live &&
-                request.Metadata.Table?.DataSourceType != DataSourceType.HttpDeclarative &&
-                binding.TargetPattern is { } explicitPattern &&
-                !TargetPatternMatcher.IsRegex(explicitPattern) &&
-                !explicitPattern.Contains('*', StringComparison.Ordinal) &&
-                !explicitPattern.Contains('?', StringComparison.Ordinal) &&
-                MatchesTarget(binding, table))
-            {
-                RowPolicyParameterBinder.EnsureCrossSourceAllowed(filter, table.Domain);
-            }
-
-            if (request.Metadata.Table?.DataSourceType != DataSourceType.HttpDeclarative &&
-                filter.EvaluationMode != RowPolicyEvaluationMode.KeySet)
-            {
-                return (false, Array.Empty<string>());
-            }
-
-            if (binding.TargetPattern != null && !MatchesTarget(binding, table))
-            {
-                return (false, Array.Empty<string>());
-            }
-        }
-        else if (TargetPatternMatcher.IsRegex(binding.TargetPattern))
-        {
-            if (!MatchesTarget(binding, table))
-            {
-                return (false, Array.Empty<string>());
-            }
-        }
-        else
-        {
-            var effectivePattern = binding.TargetPattern ?? profile.Scope;
-            if (!MatchesScope(effectivePattern, table))
-            {
-                return (false, Array.Empty<string>());
-            }
-        }
-
-        var required = VirtualFilterColumns.RequiredTargetColumns(filter, binding);
-        var missing = required.Where(c => !request.Metadata.HasColumn(c)).ToList();
-        return missing.Count == 0 ? (true, Array.Empty<string>()) : (false, missing);
+        var result = VirtualFilterBindingApplicability.Check(
+            filter,
+            binding,
+            profile,
+            request.Metadata,
+            request.ObjectKind,
+            allowCrossSourceKeySet: true);
+        return (result.Applies, result.MissingColumns);
     }
 
     internal static bool MatchesScope(string pattern, TableIdentifier table) =>
-        TargetPatternMatcher.IsRegex(pattern)
-            ? TargetPatternMatcher.IsMatch(pattern, table)
-            : ObjectPattern.Parse(pattern).MatchesObject(table);
-
-    private static bool MatchesTarget(FilterBinding binding, TableIdentifier table)
-    {
-        if (binding.TargetPattern == null)
-        {
-            return true;
-        }
-
-        try
-        {
-            return binding.MatchesTarget(table);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or RegexMatchTimeoutException)
-        {
-            // A pattern that cannot be evaluated never means "binding does not apply": deny with the stable code (same as the mandatory filter resolver).
-            throw new VirtualFilterBindingException(
-                VirtualFilterErrorCodes.PatternEvaluationFailed,
-                $"The target pattern of the filter '{binding.FilterName}' could not be evaluated for '{table}' ({ex.GetType().Name}).");
-        }
-    }
+        VirtualFilterBindingApplicability.MatchesProfileScope(pattern, table);
 
     internal static List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)> ApplySupersedes(
         List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)> applying)
