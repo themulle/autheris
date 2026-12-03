@@ -28,7 +28,7 @@ using Xunit;
 
 namespace Autheris.Tests.Unit.Connectors;
 
-public sealed class HttpOAuth2ClientCredentialsTests
+public sealed partial class HttpOAuth2ClientCredentialsTests
 {
     private const string SecretRef = "datasource:ext:tenant-a:orders:oauth2";
     private const string ClientSecretValue = "super-secret-oauth-client-value-9988";

@@ -38,6 +38,8 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
     private const int MinExpirySkewSeconds = 5;
     private const int MaxExpirySkewSeconds = 300;
     private const int MaxBackoffSeconds = 30;
+    private const int MinForceRefreshIntervalSeconds = 5;
+    internal static readonly TimeSpan MinForceRefreshInterval = TimeSpan.FromSeconds(MinForceRefreshIntervalSeconds);
     private static readonly TimeSpan TokenRequestTimeout = TimeSpan.FromSeconds(10);
 
     private readonly IHttpClientFactory _httpClientFactory;
@@ -52,7 +54,11 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RetryCooldownEntry> _backoffs = new(StringComparer.Ordinal);
 
-    private sealed record CachedTokenEntry(string AccessToken, DateTimeOffset RefreshAfterUtc, DateTimeOffset AcquiredAtUtc);
+    private sealed record CachedTokenEntry(
+        string AccessToken,
+        DateTimeOffset RefreshAfterUtc,
+        DateTimeOffset AcquiredAtUtc,
+        DateTimeOffset? LastForcedRefreshUtc = null);
     private sealed record RetryCooldownEntry(int ConsecutiveFailures, DateTimeOffset NextRetryAllowedUtc);
 
     [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$", RegexOptions.CultureInvariant)]
@@ -139,54 +145,63 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
                     return current.AccessToken;
                 }
 
-                // Another concurrent caller already forced a refresh after this call began.
-                if (forceRefresh && current.AcquiredAtUtc > requestStartedAt && now < current.RefreshAfterUtc)
+                // Another concurrent caller already forced a refresh after this call began,
+                // or a forced refresh already ran within the minimum cooldown interval.
+                if (forceRefresh && now < current.RefreshAfterUtc &&
+                    (current.AcquiredAtUtc > requestStartedAt ||
+                     (current.LastForcedRefreshUtc is { } lastForced && now - lastForced < MinForceRefreshInterval)))
                 {
                     return current.AccessToken;
                 }
             }
 
-            if (!forceRefresh &&
-                _backoffs.TryGetValue(cacheKey, out var backoff) &&
+            if (_backoffs.TryGetValue(cacheKey, out var backoff) &&
                 now < backoff.NextRetryAllowedUtc)
             {
                 throw new HttpOAuth2TokenException(
                     "OAuth2 token endpoint is temporarily in failure backoff; retry later.");
             }
 
-            var allowlist = EgressAllowlist.Create(egressOptions, EgressIntegrations.OAuth2TokenEndpoints);
-            await _resolvedUrlValidator(tokenUri, allowlist, ct).ConfigureAwait(false);
+            try
+            {
+                var allowlist = EgressAllowlist.Create(egressOptions, EgressIntegrations.OAuth2TokenEndpoints);
+                await _resolvedUrlValidator(tokenUri, allowlist, ct).ConfigureAwait(false);
 
-            var clientSecret = ResolveClientSecret(descriptor.ApiKeySecretName);
-            var acquired = await RequestTokenAsync(tokenUri, oauth2, clientSecret, ct).ConfigureAwait(false);
+                var clientSecret = ResolveClientSecret(descriptor.ApiKeySecretName);
+                var acquired = await RequestTokenAsync(tokenUri, oauth2, clientSecret, ct).ConfigureAwait(false);
+                if (forceRefresh)
+                {
+                    acquired = acquired with { LastForcedRefreshUtc = acquired.AcquiredAtUtc };
+                }
 
-            _backoffs.TryRemove(cacheKey, out _);
-            StoreCacheEntry(cacheKey, acquired);
-            return acquired.AccessToken;
-        }
-        catch (HttpOAuth2TokenException)
-        {
-            RecordFailureBackoff(cacheKey);
-            throw;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (SecurityException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            RecordFailureBackoff(cacheKey);
-            _logger.LogWarning(
-                "Declarative HTTP OAuth2 token acquisition failed for endpoint {EndpointName} ({ExceptionType}).",
-                LogSanitizer.Sanitize(descriptor.Name),
-                ex.GetType().Name);
-            throw new HttpOAuth2TokenException(
-                SecretScrubber.Redact($"OAuth2 token request failed ({ex.GetType().Name})."),
-                innerException: null);
+                _backoffs.TryRemove(cacheKey, out _);
+                StoreCacheEntry(cacheKey, acquired);
+                return acquired.AccessToken;
+            }
+            catch (HttpOAuth2TokenException)
+            {
+                RecordFailureBackoff(cacheKey);
+                throw;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (SecurityException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                RecordFailureBackoff(cacheKey);
+                _logger.LogWarning(
+                    "Declarative HTTP OAuth2 token acquisition failed for endpoint {EndpointName} ({ExceptionType}).",
+                    LogSanitizer.Sanitize(descriptor.Name),
+                    ex.GetType().Name);
+                throw new HttpOAuth2TokenException(
+                    SecretScrubber.Redact($"OAuth2 token request failed ({ex.GetType().Name})."),
+                    innerException: null);
+            }
         }
         finally
         {

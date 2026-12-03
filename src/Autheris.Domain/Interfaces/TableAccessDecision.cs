@@ -587,8 +587,7 @@ public sealed record TableAccessDecision(
         }
 
         // a restricted-scope caller also needs the scope-specific clearance, not only the base Clear.
-        var explicitClear = HasExplicitClear(columnName)
-            || (access == ColumnAccessLevel.Clear && Grants.Any(static g => g.Source == GrantSourceKind.Owner));
+        var explicitClear = HasExplicitClear(columnName);
         if (IsCatalogSensitive(columnName, metadata)
             && (!explicitClear || (ScopeClearance is { } clearance && !clearance.Permits(columnName))))
         {

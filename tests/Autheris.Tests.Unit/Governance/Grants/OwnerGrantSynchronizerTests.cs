@@ -243,12 +243,13 @@ public sealed class OwnerGrantSynchronizerTests
         var productMeta = await tables.GetTableMetadataAsync(productObj);
         productMeta.ShouldNotBeNull();
 
-        // Product owner reads PiiMasked column clear via owner grant.
+        // Product owner reads NonPii column clear, while PiiMasked remains masked until Data Governance classifies it PiiClearEligible.
         var ownerCtx = MakeSecurityContext(OwnerUserSid, [GroupA]);
         var ownerDecision = await pdp.DecideAsync(new AccessRequest(ownerCtx, productMeta!, AccessOperation.Read, AccessTransport.Rest));
         ownerDecision.IsAllowed.ShouldBeTrue();
         ownerDecision.Grants.ShouldContain(g => g.Source == GrantSourceKind.Owner);
-        ownerDecision.GetEffectiveColumnAccess("email", productMeta!).ShouldBe(ColumnAccessLevel.Clear);
+        ownerDecision.GetEffectiveColumnAccess("id", productMeta!).ShouldBe(ColumnAccessLevel.Clear);
+        ownerDecision.GetEffectiveColumnAccess("email", productMeta!).ShouldBe(ColumnAccessLevel.Mask);
 
         // Non-owner with a regular consent gets PiiMasked column masked.
         await consents.CreateConsentAsync(new Consent
@@ -276,6 +277,13 @@ public sealed class OwnerGrantSynchronizerTests
         nonOwnerDecision.IsAllowed.ShouldBeTrue();
         nonOwnerDecision.GetEffectiveColumnAccess("email", productMeta!).ShouldBe(ColumnAccessLevel.Mask);
 
+        // Once Data Governance classifies email as PiiClearEligible, the product owner reads it clear via the owner grant.
+        await productSvc.ClassifyColumnAsync(admin, "sales", "customer_view", "email", ProductColumnClass.PiiClearEligible, "pseudonymised");
+        var clearMeta = await tables.GetTableMetadataAsync(productObj);
+        var clearOwnerDecision = await pdp.DecideAsync(new AccessRequest(ownerCtx, clearMeta!, AccessOperation.Read, AccessTransport.Rest));
+        clearOwnerDecision.IsAllowed.ShouldBeTrue();
+        clearOwnerDecision.GetEffectiveColumnAccess("email", clearMeta!).ShouldBe(ColumnAccessLevel.Clear);
+
         // Revoking the owner grant and updating the product definition must NOT recreate the owner grant.
         await consents.RevokeSystemConsentByIdAsync(TenantA, ownerGrant.Id, GovAdminSid, "PURPOSE_LIMITATION");
         await productSvc.PutAsync(new ProductPutRequest(
@@ -296,7 +304,7 @@ public sealed class OwnerGrantSynchronizerTests
     }
 
     [Fact]
-    public async Task DataProduct_Procedure_OwnerGrant_ReturnsAllDeclaredOutputsClearIncludingNonClearedColumns()
+    public async Task DataProduct_Procedure_OwnerGrant_MasksNonClearedOutputs_AndAllowsClearedOutputs()
     {
         var (productSvc, products, tables, consents, _) = BuildProductHarness();
         var admin = new ProductCaller(GovAdminSid, TenantA, IsDataProductAdmin: true);
@@ -349,13 +357,13 @@ public sealed class OwnerGrantSynchronizerTests
             concurrencyGate: GrantAllReadConcurrencyGate.Instance,
             productRepository: products);
 
-        // Product owner executes procedure: all declared outputs (including non-cleared email & order_id) are clear; undeclared is omitted.
+        // Product owner executes procedure: cleared_columns ("note") is clear; non-cleared declared outputs ("order_id", "email") remain masked; undeclared is omitted.
         var ownerPrincipal = MakePrincipal(OwnerUserSid, [GroupA]);
         var ownerResult = await exec.ExecuteAsync("get_orders", new Dictionary<string, object?> { ["customer_id"] = 1 }, ownerPrincipal, TenantA);
         ownerResult.Columns.ShouldBe(["order_id", "email", "note"]);
         ownerResult.Rows.Count.ShouldBe(1);
-        ownerResult.Rows[0]["order_id"].ShouldBe(101);
-        ownerResult.Rows[0]["email"].ShouldBe("owner@example.com");
+        ownerResult.Rows[0]["order_id"].ShouldBe("***");
+        ownerResult.Rows[0]["email"].ShouldBe("***");
         ownerResult.Rows[0]["note"].ShouldBe("n1");
         ownerResult.Rows[0].ContainsKey("undeclared_secret").ShouldBeFalse();
 

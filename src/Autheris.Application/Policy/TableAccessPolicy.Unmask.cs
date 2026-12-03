@@ -8,6 +8,7 @@ using Autheris.Application.Policy.Protection;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using TrinoSqlEngine.Governance;
 
 namespace Autheris.Application.Policy;
@@ -43,7 +44,9 @@ public sealed partial class TableAccessPolicy
         }
 
         var metadata = query.Metadata;
+        var isSecretTable = RollupEffectiveTableClass(protection) == ProtectionClass.Secret;
         List<(string Column, string? DataType, string Category)>? candidates = null;
+        List<string>? sensitiveColumnsWithoutCategory = null;
         foreach (var col in metadata.Columns)
         {
             if (string.IsNullOrWhiteSpace(col.ColumnName))
@@ -51,24 +54,35 @@ public sealed partial class TableAccessPolicy
                 continue;
             }
 
+            var rawLevel = decision.GetColumnAccess(col.ColumnName);
+            if (rawLevel is ColumnAccessLevel.Deny or ColumnAccessLevel.RowDependent or ColumnAccessLevel.Mask)
+            {
+                continue;
+            }
+
+            if (decision.ScopeClearance is { } clearance &&
+                TableAccessDecision.IsCatalogSensitive(col.ColumnName, metadata) &&
+                !clearance.Permits(col.ColumnName))
+            {
+                continue;
+            }
+
             var effectiveCategory = protection.Columns.TryGetValue(col.ColumnName, out var colProt)
                 ? colProt.EffectiveMaskCategory
                 : protection.TableMaskCategory;
-            if (string.IsNullOrWhiteSpace(effectiveCategory))
+            if (!string.IsNullOrWhiteSpace(effectiveCategory))
             {
+                (candidates ??= []).Add((col.ColumnName, col.DataType, effectiveCategory));
                 continue;
             }
 
-            var currentLevel = decision.GetEffectiveColumnAccess(col.ColumnName, metadata);
-            if (currentLevel is ColumnAccessLevel.Deny or ColumnAccessLevel.RowDependent or ColumnAccessLevel.Mask)
+            if (TableAccessDecision.IsCatalogSensitive(col.ColumnName, metadata))
             {
-                continue;
+                (sensitiveColumnsWithoutCategory ??= []).Add(col.ColumnName);
             }
-
-            (candidates ??= []).Add((col.ColumnName, col.DataType, effectiveCategory));
         }
 
-        if (candidates is null)
+        if (candidates is null && sensitiveColumnsWithoutCategory is null)
         {
             return decision;
         }
@@ -76,36 +90,74 @@ public sealed partial class TableAccessPolicy
         var coverage = query.Unmask is { } unmask
             ? await unmask.GetAsync(ct).ConfigureAwait(false)
             : await ResolveUnmaskCoverageCoreAsync(query, groupsComplete, unmaskResolver, ct).ConfigureAwait(false);
-        if (!coverage.IsEmpty)
+
+        Dictionary<string, ColumnAccessLevel>? updatedAccess = null;
+
+        if (sensitiveColumnsWithoutCategory is not null)
         {
-            // In-place compaction: keep only the columns the unmask grants do not cover. CREDENTIALS is never lifted (#1009 A-3).
-            var kept = 0;
-            for (var i = 0; i < candidates.Count; i++)
+            foreach (var colName in sensitiveColumnsWithoutCategory)
             {
-                if (!coverage.Covers(candidates[i].Column) || IsNeverUnmaskedCategory(candidates[i].Category))
+                var isCredentials = HasCredentialsClassification(metadata, colName);
+                if (!coverage.IsEmpty && coverage.Covers(colName) && !isCredentials)
                 {
-                    candidates[kept++] = candidates[i];
+                    if (!decision.HasExplicitClear(colName))
+                    {
+                        updatedAccess ??= new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+                        updatedAccess[colName] = ColumnAccessLevel.Clear;
+                    }
+                }
+                else if (isSecretTable || isCredentials)
+                {
+                    updatedAccess ??= new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+                    updatedAccess[colName] = ColumnAccessLevel.Mask;
                 }
             }
-
-            candidates.RemoveRange(kept, candidates.Count - kept);
         }
 
-        var toMask = candidates;
-        if (toMask.Count == 0)
+        if (candidates is not null)
         {
-            return decision;
+            if (!coverage.IsEmpty)
+            {
+                // In-place compaction: keep only the columns the unmask grants do not cover. CREDENTIALS is never lifted (#1009 A-3).
+                var kept = 0;
+                for (var i = 0; i < candidates.Count; i++)
+                {
+                    var isNeverUnmasked = IsNeverUnmaskedCategory(candidates[i].Category)
+                        || HasCredentialsClassification(metadata, candidates[i].Column);
+                    if (!coverage.Covers(candidates[i].Column) || isNeverUnmasked)
+                    {
+                        candidates[kept++] = candidates[i];
+                    }
+                    else if (TableAccessDecision.IsCatalogSensitive(candidates[i].Column, metadata) &&
+                             !decision.HasExplicitClear(candidates[i].Column))
+                    {
+                        updatedAccess ??= new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+                        updatedAccess[candidates[i].Column] = ColumnAccessLevel.Clear;
+                    }
+                }
+
+                candidates.RemoveRange(kept, candidates.Count - kept);
+            }
+
+            if (candidates.Count > 0)
+            {
+                updatedAccess ??= new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+                foreach (var (column, _, _) in candidates)
+                {
+                    updatedAccess[column] = ColumnAccessLevel.Mask;
+                }
+
+                var withAccess = decision with { ColumnAccess = updatedAccess };
+                return await WithCategoryMaskSpecsCoreAsync(withAccess, query, candidates, classificationResolver, ct).ConfigureAwait(false);
+            }
         }
 
-        var updatedAccess = new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
-        foreach (var (column, _, _) in toMask)
-        {
-            updatedAccess[column] = ColumnAccessLevel.Mask;
-        }
-
-        var withAccess = decision with { ColumnAccess = updatedAccess };
-        return await WithCategoryMaskSpecsCoreAsync(withAccess, query, toMask, classificationResolver, ct).ConfigureAwait(false);
+        return updatedAccess is null ? decision : decision with { ColumnAccess = updatedAccess };
     }
+
+    private static bool HasCredentialsClassification(TableMetadata metadata, string columnName) =>
+        ClassificationMetadata.TryGetEffectiveColumnClassifications(metadata, columnName, null, out var classifications) &&
+        classifications.Any(static c => string.Equals(c.Code, ClassificationScopes.CredentialsCode, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsNeverUnmaskedCategory(string category) =>
         string.Equals(category, ClassificationScopes.CredentialsCode, StringComparison.OrdinalIgnoreCase);

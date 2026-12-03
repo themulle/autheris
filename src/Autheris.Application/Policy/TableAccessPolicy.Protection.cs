@@ -96,7 +96,10 @@ public sealed partial class TableAccessPolicy
             return consentDecision;
         }
 
-        var hasActiveOwnerGrant = groupsComplete
+        // Secret-class tables require an explicit two-approver unmask grant; owner grants do not bypass unmask resolution.
+        var isSecretTable = effectiveTableClass == ProtectionClass.Secret;
+        var hasActiveOwnerGrant = !isSecretTable
+            && groupsComplete
             && consentDecision.IsAllowed
             && consentDecision.Grants.Any(static g => g.Source == GrantSourceKind.Owner);
 
