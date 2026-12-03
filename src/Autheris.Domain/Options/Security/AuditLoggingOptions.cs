@@ -2,7 +2,14 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Autheris.Domain.Options;
 
-/// <summary>Audit log retention and purge worker settings (<c>Gateway:Audit:Retention</c>).</summary>
+/// <summary>
+/// Audit log retention and purge worker settings (<c>Gateway:Audit:Retention</c>).
+/// Because the audit log forms a single contiguous cryptographic linear hash chain, prefix purging operates at a single
+/// chain threshold equal to the maximum of all configured floor horizons (<see cref="RetentionDays"/>,
+/// <see cref="SecurityDays"/>, <see cref="DataAccessDays"/>, <see cref="AggregatedDays"/>, <see cref="OperationsDays"/>,
+/// and <see cref="AuditOptions.AuditLogRetentionDays"/>). Each property therefore enforces a minimum retention floor
+/// rather than purging its category independently before longer-lived categories.
+/// </summary>
 public sealed class AuditRetentionOptions
 {
     public const string SectionName = GatewaySections.AuditRetention;
@@ -10,19 +17,19 @@ public sealed class AuditRetentionOptions
     /// <summary>Enables periodic audit log retention enforcement and purging.</summary>
     public bool Enabled { get; init; } = true;
 
-    /// <summary>Default retention period in days for audit entries without a category-specific override.</summary>
+    /// <summary>Minimum floor horizon in days for audit entries; contributes to the maximum linear-chain purge threshold.</summary>
     public int RetentionDays { get; init; } = 3650;
 
-    /// <summary>Retention period in days for security and administrative (Tier-A) audit events.</summary>
+    /// <summary>Minimum floor horizon in days for security and administrative (Tier-A) audit events; contributes to the maximum linear-chain purge threshold.</summary>
     public int SecurityDays { get; init; } = 3650;
 
-    /// <summary>Retention period in days for data-access (Tier-B) audit events.</summary>
+    /// <summary>Minimum floor horizon in days for data-access (Tier-B) audit events; acts as a minimum floor on the contiguous linear hash chain (cannot purge earlier than higher configured floors).</summary>
     public int DataAccessDays { get; init; } = 400;
 
-    /// <summary>Retention period in days for aggregated audit summary records.</summary>
+    /// <summary>Minimum floor horizon in days for aggregated audit summary records; acts as a minimum floor on the contiguous linear hash chain (cannot purge earlier than higher configured floors).</summary>
     public int AggregatedDays { get; init; } = 90;
 
-    /// <summary>Retention period in days for operational and diagnostic audit events.</summary>
+    /// <summary>Minimum floor horizon in days for operational and diagnostic audit events; acts as a minimum floor on the contiguous linear hash chain (cannot purge earlier than higher configured floors).</summary>
     public int OperationsDays { get; init; } = 30;
 
     /// <summary>Maximum number of expired audit rows deleted per purge batch.</summary>
@@ -62,6 +69,7 @@ public sealed class AuditOptions
     /// </summary>
     public AuditChainViolationPolicy? OnChainViolation { get; init; }
 
+    /// <summary>Minimum floor horizon in days for audit log retention; contributes to the maximum linear-chain purge threshold.</summary>
     [Range(365, 7300)] public int AuditLogRetentionDays { get; init; } = 3650;
 
     /// <summary>Audit log retention and purge worker settings (<c>Gateway:Audit:Retention</c>).</summary>

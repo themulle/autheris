@@ -121,7 +121,7 @@ public sealed class WebhookSubscription
         // a subscription without a tenant must be explicitly marked cluster-wide to receive anything.
         if (!string.IsNullOrWhiteSpace(TenantId))
         {
-            if (!string.Equals(TenantId, eventTenantId, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(TenantId, eventTenantId, StringComparison.Ordinal))
             {
                 return false;
             }

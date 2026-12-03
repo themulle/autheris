@@ -39,7 +39,7 @@ public sealed class WebhookSubscriptionResolver(IOptions<GatewayOptions> options
                 // The subscription may have been re-bound since the row was queued: retries must never leave the tenant or filter
                 // the row was matched under (fail closed, same as a missing subscription).
                 var owner = string.IsNullOrWhiteSpace(configured.TenantId) ? null : configured.TenantId;
-                return string.Equals(owner, message.OwnerTenantId, StringComparison.OrdinalIgnoreCase)
+                return string.Equals(owner, message.OwnerTenantId, StringComparison.Ordinal)
                        && configured.MatchesEvent(message.EventType, message.EventTenantId)
                     ? new ResolvedWebhookTarget(configured.TargetUrl, configured.Secret, null, true)
                     : null;

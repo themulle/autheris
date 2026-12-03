@@ -412,4 +412,36 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var result = AsyncQueryJobBackgroundWorker.EscapeCsv(input);
         result.ShouldBe(expected);
     }
+
+    [Fact]
+    public async Task OpaqueOwnerIdsDifferingOnlyByCase_CannotReadOrCancelEachOthersJobs()
+    {
+        var cluster = new Autheris.Application.State.InMemoryClusterStateProvider();
+        var topology = new Autheris.Application.State.ClusterStateTopology(Autheris.Application.State.ClusterStateMode.External);
+        var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment, clusterState: cluster, topology: topology);
+        var owner = CreateUser("opaque-Sub-AbC", "tenant-a");
+
+        var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), owner, new TenantId("tenant-a"));
+
+        // Different case on an opaque subject ID must be rejected on local lookup, cancellation, and broadcast cancel signals.
+        (await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-sub-abc")).ShouldBeNull();
+        (await manager.CancelJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-sub-abc")).ShouldBeFalse();
+
+        await manager.ApplyCancelSignalAsync(
+            new AsyncJobCancelSignal("tenant-a", descriptor.JobId, "opaque-sub-abc"),
+            CancellationToken.None);
+        var stillQueued = await manager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-Sub-AbC");
+        stillQueued.ShouldNotBeNull();
+        stillQueued.State.ShouldBe(AsyncJobState.Queued);
+
+        // Cluster-backed record lookup from another replica also enforces Sid.Equals case-sensitivity on opaque IDs.
+        var remoteManager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment, clusterState: cluster, topology: topology);
+        (await remoteManager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-sub-abc")).ShouldBeNull();
+        (await remoteManager.GetJobAsync(descriptor.JobId, new TenantId("tenant-a"), "opaque-Sub-AbC")).ShouldNotBeNull();
+
+        // Canonical Windows SIDs still compare case-insensitively per Sid.Equals semantics.
+        var windowsOwner = CreateUserWithSidClaims("S-1-5-21-1000-2000-3000-4000", "win-sub");
+        var windowsJob = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), windowsOwner, new TenantId("tenant-a"));
+        (await manager.GetJobAsync(windowsJob.JobId, new TenantId("tenant-a"), "s-1-5-21-1000-2000-3000-4000")).ShouldNotBeNull();
+    }
 }

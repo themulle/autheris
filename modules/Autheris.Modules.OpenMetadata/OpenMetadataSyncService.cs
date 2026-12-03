@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Autheris.Application.Common.Interfaces;
@@ -6,6 +7,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Autheris.Application.State;
@@ -24,6 +26,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     private readonly Autheris.Application.Catalog.ICatalogWriteScopeFactory? _catalogWriteScopes;
     private readonly IClassificationRepository? _classificationRepo;
     private readonly TimeProvider _timeProvider;
+    private readonly IMemoryCache? _memoryCache;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -39,6 +42,24 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     private static readonly HashSet<string> DenyDataOperations = new(StringComparer.OrdinalIgnoreCase) { "All", "ViewAll", "ViewSampleData" };
 
     private static readonly SemaphoreSlim SyncLock = new(1, 1);
+    private static readonly TimeSpan SiblingIndexCacheTtl = TimeSpan.FromSeconds(60);
+
+    private readonly SiblingIndexState _instanceSiblingIndexState = new();
+
+    private sealed class SiblingIndexState
+    {
+        public object Gate { get; } = new();
+        public SiblingDatabaseIndexCache? Cache { get; set; }
+        public Task<ConcurrentDictionary<TableIdentifier, HashSet<string>>>? InFlightRefresh { get; set; }
+    }
+
+    private sealed record SiblingDatabaseIndexCache(
+        string ServiceFilter,
+        string DefaultTenantKey,
+        string OmDefaultTenantId,
+        int TenantMapCount,
+        DateTimeOffset ExpiresAtUtc,
+        ConcurrentDictionary<TableIdentifier, HashSet<string>> DatabasesByTable);
 
     public OpenMetadataSyncService(
         IOpenMetadataClient client, ITableMetadataRepository metadataRepo,
@@ -47,7 +68,8 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         IDistributedClusterStateProvider? clusterState = null,
         Autheris.Application.Catalog.ICatalogWriteScopeFactory? catalogWriteScopeFactory = null,
         IClassificationRepository? classificationRepo = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IMemoryCache? memoryCache = null)
     {
         _catalogWriteScopes = catalogWriteScopeFactory;
         _client = client;
@@ -59,6 +81,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         _clusterState = clusterState;
         _classificationRepo = classificationRepo;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _memoryCache = memoryCache;
     }
 
     private TenantId? DefaultTenant => Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(_options.Value.Tenancy);
@@ -119,6 +142,24 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
 
             if (omOptions.ServiceDatabaseToDomainMap.Count == 0)
             {
+                if (!restrictToTenant.HasValue)
+                {
+                    var serviceFilter = string.IsNullOrWhiteSpace(omOptions.ServiceFilter) ? null : omOptions.ServiceFilter;
+                    var now = _timeProvider.GetUtcNow();
+                    var state = GetSiblingIndexState(omOptions);
+                    var warmed = new SiblingDatabaseIndexCache(
+                        serviceFilter ?? string.Empty,
+                        DefaultTenant?.Value ?? string.Empty,
+                        omOptions.DefaultTenantId ?? string.Empty,
+                        omOptions.ServiceDatabaseToTenantMap.Count,
+                        now + SiblingIndexCacheTtl,
+                        BuildSiblingDatabaseIndex(candidates.Select(c => c.Resolved)));
+                    lock (state.Gate)
+                    {
+                        state.Cache = warmed;
+                    }
+                }
+
                 candidates = OpenMetadataTableIdentity.RejectDatabaseCollisions(candidates, id =>
                 {
                     var warning = $"Rejected OpenMetadata tables mapping to {id}: same service.schema.table in different databases (configure OpenMetadata.ServiceDatabaseToDomainMap).";
@@ -703,27 +744,147 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         OpenMetadataOptions omOptions,
         CancellationToken ct)
     {
-        var serviceFilter = string.IsNullOrWhiteSpace(omOptions.ServiceFilter) ? null : omOptions.ServiceFilter;
-        var siblings = await _client.GetTablesAsync(serviceFilter, ct).ConfigureAwait(false);
+        var index = await GetOrBuildSiblingIndexAsync(omOptions, ct).ConfigureAwait(false);
+        var eventDb = resolved.Database ?? string.Empty;
+        var databases = index.GetOrAdd(resolved.Identifier, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-        var candidates = new List<(OpenMetadataTable Item, OpenMetadataTableIdentity.ResolvedTable Resolved)> { (eventTable, resolved) };
-        foreach (var sibling in siblings)
+        lock (databases)
         {
-            if (string.Equals(sibling.FullyQualifiedName, eventTable.FullyQualifiedName, StringComparison.OrdinalIgnoreCase))
+            if (databases.Count > 1)
             {
-                continue;
+                return true;
             }
 
-            if (OpenMetadataTableIdentity.TryResolve(sibling, omOptions, out var siblingResolved, out _, DefaultTenant) &&
-                siblingResolved.Identifier == resolved.Identifier)
+            if (databases.Count == 1 && !databases.Contains(eventDb))
             {
-                candidates.Add((sibling, siblingResolved));
+                databases.Add(eventDb);
+                return true;
+            }
+
+            databases.Add(eventDb);
+            return false;
+        }
+    }
+
+    private SiblingIndexState GetSiblingIndexState(OpenMetadataOptions omOptions)
+    {
+        if (_memoryCache is null)
+        {
+            return _instanceSiblingIndexState;
+        }
+
+        var key = ("om:sibling-index", omOptions.ServerUrl ?? string.Empty, omOptions.ServiceFilter ?? string.Empty);
+        return _memoryCache.GetOrCreate(key, static entry =>
+        {
+            entry.SlidingExpiration = TimeSpan.FromMinutes(10);
+            return new SiblingIndexState();
+        })!;
+    }
+
+    private async Task<ConcurrentDictionary<TableIdentifier, HashSet<string>>> GetOrBuildSiblingIndexAsync(
+        OpenMetadataOptions omOptions,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var serviceFilter = string.IsNullOrWhiteSpace(omOptions.ServiceFilter) ? null : omOptions.ServiceFilter;
+        var filterKey = serviceFilter ?? string.Empty;
+        var defaultTenantKey = DefaultTenant?.Value ?? string.Empty;
+        var state = GetSiblingIndexState(omOptions);
+
+        Task<ConcurrentDictionary<TableIdentifier, HashSet<string>>> refreshTask;
+        lock (state.Gate)
+        {
+            var now = _timeProvider.GetUtcNow();
+            if (IsSiblingCacheValid(state.Cache, filterKey, defaultTenantKey, omOptions, now))
+            {
+                return state.Cache!.DatabasesByTable;
+            }
+
+            if (state.InFlightRefresh is { IsCompleted: false } existing)
+            {
+                refreshTask = existing;
+            }
+            else
+            {
+                refreshTask = RefreshSiblingIndexAsync(state, serviceFilter, filterKey, defaultTenantKey, omOptions, ct);
+                state.InFlightRefresh = refreshTask;
             }
         }
 
-        var collided = false;
-        OpenMetadataTableIdentity.RejectDatabaseCollisions(candidates, _ => collided = true);
-        return collided;
+        return await refreshTask.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<ConcurrentDictionary<TableIdentifier, HashSet<string>>> RefreshSiblingIndexAsync(
+        SiblingIndexState state,
+        string? serviceFilter,
+        string filterKey,
+        string defaultTenantKey,
+        OpenMetadataOptions omOptions,
+        CancellationToken ct)
+    {
+        try
+        {
+            var siblings = await _client.GetTablesAsync(serviceFilter, ct).ConfigureAwait(false);
+            var resolved = new List<OpenMetadataTableIdentity.ResolvedTable>();
+            foreach (var sibling in siblings)
+            {
+                if (OpenMetadataTableIdentity.TryResolve(sibling, omOptions, out var siblingResolved, out _, DefaultTenant))
+                {
+                    resolved.Add(siblingResolved);
+                }
+            }
+
+            var index = BuildSiblingDatabaseIndex(resolved);
+            var now = _timeProvider.GetUtcNow();
+            var entry = new SiblingDatabaseIndexCache(
+                filterKey,
+                defaultTenantKey,
+                omOptions.DefaultTenantId ?? string.Empty,
+                omOptions.ServiceDatabaseToTenantMap.Count,
+                now + SiblingIndexCacheTtl,
+                index);
+
+            lock (state.Gate)
+            {
+                state.Cache = entry;
+            }
+
+            return index;
+        }
+        finally
+        {
+            lock (state.Gate)
+            {
+                state.InFlightRefresh = null;
+            }
+        }
+    }
+
+    private static bool IsSiblingCacheValid(
+        SiblingDatabaseIndexCache? cached,
+        string filterKey,
+        string defaultTenantKey,
+        OpenMetadataOptions omOptions,
+        DateTimeOffset now) =>
+        cached is not null
+        && now < cached.ExpiresAtUtc
+        && cached.TenantMapCount == omOptions.ServiceDatabaseToTenantMap.Count
+        && string.Equals(cached.ServiceFilter, filterKey, StringComparison.Ordinal)
+        && string.Equals(cached.DefaultTenantKey, defaultTenantKey, StringComparison.Ordinal)
+        && string.Equals(cached.OmDefaultTenantId, omOptions.DefaultTenantId ?? string.Empty, StringComparison.Ordinal);
+
+    private static ConcurrentDictionary<TableIdentifier, HashSet<string>> BuildSiblingDatabaseIndex(
+        IEnumerable<OpenMetadataTableIdentity.ResolvedTable> tables)
+    {
+        var index = new ConcurrentDictionary<TableIdentifier, HashSet<string>>();
+        foreach (var resolved in tables)
+        {
+            var set = index.GetOrAdd(resolved.Identifier, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            set.Add(resolved.Database ?? string.Empty);
+        }
+
+        return index;
     }
 
     private async Task<bool> ProcessWebhookEventCoreAsync(OpenMetadataWebhookEvent webhookEvent, OpenMetadataOptions omOptions, CancellationToken ct)
@@ -874,12 +1035,11 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         return true;
     }
 
-    internal readonly record struct SyncConsentKey(TenantId TenantId, TableIdentifier Table, GranteeType GranteeType, string Grantee, ConsentEffect Effect)
+    internal readonly record struct SyncConsentKey(TenantId TenantId, TableIdentifier Table, GranteeType GranteeType, Sid Grantee, ConsentEffect Effect)
     {
         public static SyncConsentKey From(Consent consent)
         {
-            var grantee = (consent.GranteeSid?.Value ?? string.Empty).ToUpperInvariant();
-            return new SyncConsentKey(consent.TenantId, consent.TableIdentifier, consent.GranteeType, grantee, consent.Effect);
+            return new SyncConsentKey(consent.TenantId, consent.TableIdentifier, consent.GranteeType, consent.GranteeSid ?? default, consent.Effect);
         }
     }
 

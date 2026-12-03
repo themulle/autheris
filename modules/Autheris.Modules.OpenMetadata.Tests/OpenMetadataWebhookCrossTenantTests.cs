@@ -154,4 +154,96 @@ public sealed class OpenMetadataWebhookCrossTenantTests
         metadataRepo.UpsertCalls.ShouldBe(1);
         epochRepo.IncrementCalls.ShouldBe(1);
     }
+
+    [Fact]
+    public async Task Webhook_TableOwnedByTenantDifferingOnlyByCase_IsRejectedAndDoesNotUpsert()
+    {
+        var table = OmTable();
+        var client = new StubOpenMetadataClient { Tables = [table] };
+
+        var existingId = new TableIdentifier("shared_domain", "public", "customers");
+        var existingMeta = new TableMetadata
+        {
+            Identifier = existingId,
+            OwnerTenantId = "acme",
+            Table = new Table
+            {
+                SourceName = "shared_domain",
+                SchemaName = "public",
+                TableName = "customers",
+                IsActive = true
+            },
+            Columns = [new TableColumn { ColumnName = "id", DataType = "INT" }]
+        };
+
+        var metadataRepo = new InMemoryTableMetadataRepository(existingMeta);
+        var epochRepo = new InMemoryPolicyEpochRepository();
+
+        var options = new GatewayOptions
+        {
+            DataMasking = new DataMaskingOptions { HmacKeyId = "test-hmac-key" },
+            OpenMetadata = new OpenMetadataOptions
+            {
+                Enabled = true,
+                WebhookSecret = Secret,
+                DefaultTenantId = "Acme",
+                ServiceDatabaseToDomainMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["svc_a.db_a"] = "shared_domain"
+                },
+                ServiceDatabaseToTenantMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["svc_a.db_a"] = "Acme"
+                }
+            }
+        };
+
+        var service = new OpenMetadataSyncService(
+            client,
+            metadataRepo,
+            new RecordingConsentRepository(),
+            epochRepo,
+            Options.Create(options),
+            NullLogger<OpenMetadataSyncService>.Instance,
+            clusterState: new InMemoryClusterStateProvider());
+
+        var outcome = await service.HandleVerifiedAsync(BuildPayload(table.FullyQualifiedName));
+
+        outcome.ShouldBe(OpenMetadataWebhookOutcome.Rejected);
+        metadataRepo.UpsertCalls.ShouldBe(0);
+        epochRepo.IncrementCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public void SyncConsentKey_PreservesCaseDistinctionForOpaqueGranteeSids()
+    {
+        var table = new TableIdentifier("sales", "public", "orders");
+        var tenant = new TenantId("Acme");
+
+        var upperOpaque = OpenMetadataSyncService.SyncConsentKey.From(new Consent
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant,
+            TableIdentifier = table,
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid("opaque-User-AbC"),
+            Effect = ConsentEffect.Allow,
+            ValidFrom = DateTimeOffset.UtcNow,
+            ValidTo = DateTimeOffset.UtcNow.AddDays(1)
+        });
+
+        var lowerOpaque = OpenMetadataSyncService.SyncConsentKey.From(new Consent
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant,
+            TableIdentifier = table,
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid("opaque-user-abc"),
+            Effect = ConsentEffect.Allow,
+            ValidFrom = DateTimeOffset.UtcNow,
+            ValidTo = DateTimeOffset.UtcNow.AddDays(1)
+        });
+
+        upperOpaque.ShouldNotBe(lowerOpaque);
+    }
 }

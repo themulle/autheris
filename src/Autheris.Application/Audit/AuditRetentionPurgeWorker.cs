@@ -148,12 +148,16 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
 
         var now = _timeProvider.GetUtcNow();
         int auditLogRetentionDays = _gatewayOptions?.CurrentValue?.Audit?.AuditLogRetentionDays ?? 0;
-        var effectiveRetentionDays = Math.Max(
-            options.RetentionDays,
-            Math.Max(options.SecurityDays,
-            Math.Max(options.DataAccessDays,
-            Math.Max(options.OperationsDays,
-            Math.Max(options.AggregatedDays, auditLogRetentionDays)))));
+        var (effectiveRetentionDays, shorterHorizons) = AnalyzeRetentionFloors(options, auditLogRetentionDays);
+        if (shorterHorizons.Count > 0)
+        {
+            _logger.LogWarning(
+                "Audit retention category horizons ({ShorterHorizons}) are lower than the effective linear hash-chain threshold of {EffectiveRetentionDays} days. " +
+                "Because the audit log is a single contiguous linear hash chain, prefix purging occurs only at that maximum floor and entries from shorter categories are retained until then.",
+                string.Join(", ", shorterHorizons),
+                effectiveRetentionDays);
+        }
+
         var thresholdUtc = now - TimeSpan.FromDays(effectiveRetentionDays);
 
         var plan = await repo.PlanPurgePrefixAsync(thresholdUtc, ct).ConfigureAwait(false);
@@ -248,5 +252,29 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
         _logger.LogInformation(
             "Audit retention purge completed: {PurgedCount} rows purged in {DurationMs}ms (first surviving seq {FirstSeq}).",
             totalPurged, stopwatch.ElapsedMilliseconds, firstSurvivingSeq);
+    }
+
+    internal static (int EffectiveDays, IReadOnlyList<string> ShorterHorizons) AnalyzeRetentionFloors(
+        AuditRetentionOptions options,
+        int auditLogRetentionDays = 0)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        var effectiveDays = Math.Max(
+            options.RetentionDays,
+            Math.Max(options.SecurityDays,
+            Math.Max(options.DataAccessDays,
+            Math.Max(options.OperationsDays,
+            Math.Max(options.AggregatedDays, auditLogRetentionDays)))));
+
+        var shorter = new List<string>();
+        if (options.RetentionDays < effectiveDays) shorter.Add($"RetentionDays={options.RetentionDays}d");
+        if (options.SecurityDays < effectiveDays) shorter.Add($"SecurityDays={options.SecurityDays}d");
+        if (options.DataAccessDays < effectiveDays) shorter.Add($"DataAccessDays={options.DataAccessDays}d");
+        if (options.OperationsDays < effectiveDays) shorter.Add($"OperationsDays={options.OperationsDays}d");
+        if (options.AggregatedDays < effectiveDays) shorter.Add($"AggregatedDays={options.AggregatedDays}d");
+        if (auditLogRetentionDays > 0 && auditLogRetentionDays < effectiveDays) shorter.Add($"AuditLogRetentionDays={auditLogRetentionDays}d");
+
+        return (effectiveDays, shorter);
     }
 }

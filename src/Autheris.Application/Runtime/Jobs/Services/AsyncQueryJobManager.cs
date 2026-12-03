@@ -364,7 +364,9 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
                     {
                         active++;
                     }
-                    if (!string.IsNullOrWhiteSpace(userSid) && string.Equals(existing.SubmittedByUserId, userSid, StringComparison.Ordinal))
+                    if (!string.IsNullOrWhiteSpace(userSid) &&
+                        !string.IsNullOrWhiteSpace(existing.SubmittedByUserId) &&
+                        new Sid(existing.SubmittedByUserId).Equals(new Sid(userSid)))
                     {
                         userActive++;
                     }
@@ -471,7 +473,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         {
             // Zero-IDOR isolation: return 404 (null) if tenant or user do not match
             if (!string.Equals(job.TenantId, tenantId.Value, StringComparison.Ordinal) ||
-                !string.Equals(job.SubmittedByUserId, userSid, StringComparison.OrdinalIgnoreCase))
+                !IsSameOwnerSid(job.SubmittedByUserId, userSid))
             {
                 _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. Tenant mismatch or user mismatch.", LogSanitizer.Sanitize(job.JobId));
                 await RecordAccessDeniedAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
@@ -494,7 +496,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
 
         if (!string.Equals(record.TenantId, tenantId.Value, StringComparison.Ordinal) ||
-            !string.Equals(record.OwnerSid, userSid, StringComparison.OrdinalIgnoreCase))
+            !IsSameOwnerSid(record.OwnerSid, userSid))
         {
             _logger.LogWarning("Zero-IDOR access violation blocked for job {JobId}. Tenant mismatch or user mismatch.", LogSanitizer.Sanitize(record.JobId));
             await RecordAccessDeniedAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
@@ -516,6 +518,11 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         return new ResolvedJob(ToDescriptor(record), record);
     }
+
+    private static bool IsSameOwnerSid(string? expectedSid, string? actualSid) =>
+        !string.IsNullOrWhiteSpace(expectedSid) &&
+        !string.IsNullOrWhiteSpace(actualSid) &&
+        new Sid(expectedSid).Equals(new Sid(actualSid));
 
     private AsyncJobDescriptor ToDescriptor(AsyncJobClusterRecord record)
     {
@@ -849,7 +856,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
 
         if (!string.Equals(job.TenantId, signal.TenantId, StringComparison.Ordinal) ||
-            !string.Equals(job.SubmittedByUserId, signal.RequesterSid, StringComparison.OrdinalIgnoreCase))
+            !IsSameOwnerSid(job.SubmittedByUserId, signal.RequesterSid))
         {
             // Not requested by the job's owner: a forged or misrouted signal changes nothing.
             _logger.LogWarning("Ignored async job cancel signal for job {JobId}: requester is not the owner.", LogSanitizer.Sanitize(signal.JobId));
@@ -860,7 +867,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         try
         {
             var tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(signal.TenantId, signal.JobId), ct).ConfigureAwait(false);
-            if (tombstone is null || !string.Equals(tombstone.RequesterSid, signal.RequesterSid, StringComparison.OrdinalIgnoreCase))
+            if (tombstone is null || !IsSameOwnerSid(tombstone.RequesterSid, signal.RequesterSid))
             {
                 _logger.LogWarning("Ignored async job cancel signal for job {JobId}: no matching cancel tombstone.", LogSanitizer.Sanitize(signal.JobId));
                 return;

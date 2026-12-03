@@ -194,4 +194,27 @@ public sealed class UsageAttributionTests
         var sid = new Sid("S-1-5-21-12345");
         Should.Throw<InvalidOperationException>(() => UsageAttribution.ComputeUserKey(sid, pseudonymizeUsers: true, null));
     }
+
+    [Fact]
+    public void FilterAndComputeGroupSet_preserves_prioritized_groups_under_truncation()
+    {
+        var sids = new List<Sid>();
+        for (int i = 0; i < 300; i++)
+        {
+            sids.Add(new Sid($"S-1-5-21-999999999-888888888-777777777-{1000 + i:D4}"));
+        }
+
+        var group290 = new Sid("S-1-5-21-999999999-888888888-777777777-1290");
+        var normalized = UsageAttribution.NormalizeAndFilterGroups(sids);
+        normalized.Count.ShouldBe(300);
+
+        var (groupSetId, filtered) = UsageAttribution.FilterAndComputeGroupSet(
+            sids,
+            maxGroupsPerUser: 256,
+            prioritizedGroups: new HashSet<Sid> { group290 });
+
+        filtered.Count.ShouldBe(256);
+        filtered.ShouldContain(group290);
+        groupSetId.Length.ShouldBe(32);
+    }
 }

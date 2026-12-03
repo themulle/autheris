@@ -421,6 +421,139 @@ public sealed class UsageQuotaSecurityTests
         ctx.Response.Headers["X-Usage-Quota-Warning"].ToString().ShouldBe("BillingGroup;CostUnits");
     }
 
+    [Fact]
+    public async Task OpaqueSidsAndTenantsDifferingOnlyByCase_DoNotCrossMatchQuotas()
+    {
+        var tenantUpper = new TenantId("Acme");
+        var tenantLower = new TenantId("acme");
+        var opaqueUserUpper = new Sid("opaque-User-AbC");
+        var opaqueUserLower = new Sid("opaque-user-abc");
+        var opaqueGroupUpper = new Sid("opaque-Group-XyZ");
+        var opaqueGroupLower = new Sid("opaque-group-xyz");
+
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        var options = Options.Create(new UsageAccountingOptions
+        {
+            Quotas =
+            [
+                new UsageQuota
+                {
+                    Scope = UsageQuotaScope.User,
+                    Subject = opaqueUserUpper.Value,
+                    Tenant = tenantUpper.Value,
+                    Period = UsageQuotaPeriod.Day,
+                    Metric = UsageQuotaMetric.Requests,
+                    Limit = 1m
+                },
+                new UsageQuota
+                {
+                    Scope = UsageQuotaScope.Group,
+                    Subject = opaqueGroupUpper.Value,
+                    Tenant = tenantUpper.Value,
+                    Period = UsageQuotaPeriod.Day,
+                    Metric = UsageQuotaMetric.Requests,
+                    Limit = 1m
+                }
+            ]
+        });
+
+        var aggregator = new UsageAggregator(options, timeProvider: clock);
+        var repo = new InMemoryQuotaUsageRepo
+        {
+            Snapshots =
+            {
+                [tenantUpper] = UsageQuotaTenantSnapshot.Empty,
+                [tenantLower] = UsageQuotaTenantSnapshot.Empty
+            }
+        };
+        var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
+        await quotaService.RefreshAsync();
+
+        // Record usage against the exact-case principal and tenant; the quota limit (1) is now reached for exact match.
+        aggregator.Record(
+            new UsageIdentity(tenantUpper, opaqueUserUpper, new HashSet<Sid> { opaqueGroupUpper }),
+            DataSourceTransportFlags.Rest,
+            caller: null,
+            durationMs: 1,
+            bytes: 10,
+            statusCode: 200,
+            facts: []);
+
+        quotaService.Evaluate(new UsageIdentity(tenantUpper, opaqueUserUpper, new HashSet<Sid>())).Kind
+            .ShouldBe(UsageQuotaDecisionKind.Exceeded);
+        quotaService.Evaluate(new UsageIdentity(tenantUpper, new Sid("other-user"), new HashSet<Sid> { opaqueGroupUpper })).Kind
+            .ShouldBe(UsageQuotaDecisionKind.Exceeded);
+
+        // Differing case on opaque user/group SIDs or tenant must NOT match the quota rule.
+        quotaService.Evaluate(new UsageIdentity(tenantUpper, opaqueUserLower, new HashSet<Sid> { opaqueGroupLower })).Kind
+            .ShouldBe(UsageQuotaDecisionKind.Allow);
+        quotaService.Evaluate(new UsageIdentity(tenantLower, opaqueUserUpper, new HashSet<Sid> { opaqueGroupUpper })).Kind
+            .ShouldBe(UsageQuotaDecisionKind.Allow);
+    }
+
+    [Fact]
+    public async Task GroupQuotaOnGroupBeyondTruncationLimit_IsStillEnforced()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        var groups = new HashSet<Sid>();
+        for (int i = 0; i < 300; i++)
+        {
+            groups.Add(new Sid($"S-1-5-21-999999999-888888888-777777777-{1000 + i:D4}"));
+        }
+
+        var group290 = new Sid("S-1-5-21-999999999-888888888-777777777-1290");
+        var options = Options.Create(new UsageAccountingOptions
+        {
+            MaxGroupsPerUser = 256,
+            Quotas =
+            [
+                new UsageQuota
+                {
+                    Scope = UsageQuotaScope.Group,
+                    Subject = group290.Value,
+                    Tenant = TenantA.Value,
+                    Period = UsageQuotaPeriod.Day,
+                    Metric = UsageQuotaMetric.Requests,
+                    Limit = 2m
+                }
+            ]
+        });
+
+        var aggregator = new UsageAggregator(options, timeProvider: clock);
+        var repo = new InMemoryQuotaUsageRepo
+        {
+            Snapshots = { [TenantA] = UsageQuotaTenantSnapshot.Empty }
+        };
+        var quotaService = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
+        await quotaService.RefreshAsync();
+
+        var middleware = new UsageMeteringMiddleware(c =>
+        {
+            c.Response.StatusCode = StatusCodes.Status200OK;
+            return Task.CompletedTask;
+        });
+
+        // First two requests consume the quota for group #290 (beyond the 256-group truncation cut-off).
+        for (int i = 0; i < 2; i++)
+        {
+            var body = new MemoryStream();
+            var ctx = CreateHttpContext("/api/v1/query", TenantA, UserAlice, groups, body);
+            await middleware.InvokeAsync(ctx, aggregator, quotaService: quotaService);
+            ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        }
+
+        // Third request must fail with 429 because group #290 cannot be escaped via 256-group truncation.
+        var deniedBody = new MemoryStream();
+        var deniedCtx = CreateHttpContext("/api/v1/query", TenantA, UserAlice, groups, deniedBody);
+        await middleware.InvokeAsync(deniedCtx, aggregator, quotaService: quotaService);
+
+        deniedCtx.Response.StatusCode.ShouldBe(StatusCodes.Status429TooManyRequests);
+        deniedBody.Position = 0;
+        using var doc = await JsonDocument.ParseAsync(deniedBody);
+        doc.RootElement.GetProperty("code").GetString().ShouldBe(ApiErrorCodes.UsageQuotaExceeded);
+        doc.RootElement.GetProperty("scope").GetString().ShouldBe(UsageQuotaScope.Group.ToString());
+    }
+
     private static DefaultHttpContext CreateHttpContext(
         string path,
         TenantId tenant,

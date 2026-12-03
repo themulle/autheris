@@ -21,6 +21,7 @@ public sealed class UsageAggregator : IUsageAggregator
     private readonly Func<string, string?>? _expectedCostUnitResolver;
     private readonly TimeProvider _timeProvider;
     private readonly int _maxPendingQueries;
+    private readonly HashSet<Sid>? _prioritizedGroupSids;
     private readonly ConcurrentQueue<PendingSourceQuery> _pendingQueue = new();
     private int _pendingCount;
     private UsageGeneration _currentGeneration;
@@ -37,9 +38,50 @@ public sealed class UsageAggregator : IUsageAggregator
         _expectedCostUnitResolver = expectedCostUnitResolver;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _maxPendingQueries = maxPendingQueries > 0 ? maxPendingQueries : MaxPendingSourceQueries;
+        _prioritizedGroupSids = BuildPrioritizedGroupSids(_options);
         int maxSeries = _options.MaxSeries > 0 ? _options.MaxSeries : UsageAccountingOptions.DefaultMaxSeries;
         _currentGeneration = new UsageGeneration(maxSeries);
         UsageRequestScope.DefaultAggregator ??= this;
+    }
+
+    private static HashSet<Sid>? BuildPrioritizedGroupSids(UsageAccountingOptions options)
+    {
+        HashSet<Sid>? result = null;
+        if (options.Quotas is { Count: > 0 })
+        {
+            foreach (var quota in options.Quotas)
+            {
+                if (quota is { Scope: UsageQuotaScope.Group or UsageQuotaScope.BillingGroup }
+                    && !string.IsNullOrWhiteSpace(quota.Subject)
+                    && !string.Equals(quota.Subject, "*", StringComparison.Ordinal))
+                {
+                    result ??= new HashSet<Sid>();
+                    result.Add(new Sid(quota.Subject));
+                }
+            }
+        }
+
+        if (options.BillingGroups is { Count: > 0 })
+        {
+            foreach (var list in options.BillingGroups.Values)
+            {
+                if (list is null)
+                {
+                    continue;
+                }
+
+                foreach (var sid in list)
+                {
+                    if (!string.IsNullOrWhiteSpace(sid))
+                    {
+                        result ??= new HashSet<Sid>();
+                        result.Add(new Sid(sid));
+                    }
+                }
+            }
+        }
+
+        return result;
     }
 
     public int PendingSourceQueryCount => Math.Max(0, Volatile.Read(ref _pendingCount));
@@ -123,12 +165,15 @@ public sealed class UsageAggregator : IUsageAggregator
         ArgumentNullException.ThrowIfNull(identity);
 
         var userKey = UsageAttribution.ComputeUserKey(identity.UserSid, _options.PseudonymizeUsers, _hmacKey);
-        var (groupSetId, filteredGroups) = UsageAttribution.FilterAndComputeGroupSet(
+        var normalizedGroups = UsageAttribution.NormalizeAndFilterGroups(
             identity.GroupSids,
             _options.ExcludedGroupSidPrefixes,
-            _options.IncludedGroupSidPrefixes,
-            _options.MaxGroupsPerUser);
-        var billingGroup = UsageAttribution.ResolveBillingGroup(identity.Tenant, filteredGroups, _options.BillingGroups);
+            _options.IncludedGroupSidPrefixes);
+        var (groupSetId, filteredGroups) = UsageAttribution.ComputeGroupSetFromNormalized(
+            normalizedGroups,
+            _options.MaxGroupsPerUser,
+            _prioritizedGroupSids);
+        var billingGroup = UsageAttribution.ResolveBillingGroup(identity.Tenant, normalizedGroups, _options.BillingGroups);
         var app = caller is { IsClientAsserted: true }
             ? CallerLabelNormalizer.UnknownSentinel
             : CallerLabelNormalizer.NormalizeApplication(caller?.Application);

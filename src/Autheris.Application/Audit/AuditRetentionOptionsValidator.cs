@@ -91,6 +91,19 @@ public sealed class AuditRetentionOptionsValidator : IValidateOptions<AuditReten
             }
         }
 
+        if (failures.Count == 0)
+        {
+            var (effectiveFloorDays, shorterHorizons) = AuditRetentionPurgeWorker.AnalyzeRetentionFloors(options);
+            if (shorterHorizons.Count > 0)
+            {
+                _logger?.LogWarning(
+                    "Audit retention category horizons ({ShorterHorizons}) are lower than the effective linear hash-chain floor of {EffectiveFloorDays} days. " +
+                    "All category retention settings act strictly as minimum floor horizons on a single contiguous linear hash chain; prefix purging advances only at that maximum floor.",
+                    string.Join(", ", shorterHorizons),
+                    effectiveFloorDays);
+            }
+        }
+
         return failures.Count > 0 ? ValidateOptionsResult.Fail(failures) : ValidateOptionsResult.Success;
     }
 }

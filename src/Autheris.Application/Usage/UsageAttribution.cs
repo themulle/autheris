@@ -46,15 +46,14 @@ public static class UsageAttribution
         return "h:" + hex[..32];
     }
 
-    public static (string GroupSetId, IReadOnlyList<Sid> FilteredGroups) FilterAndComputeGroupSet(
+    public static IReadOnlyList<Sid> NormalizeAndFilterGroups(
         IEnumerable<Sid>? groupSids,
         IReadOnlyCollection<string>? excludedPrefixes = null,
-        IReadOnlyCollection<string>? includedPrefixes = null,
-        int maxGroupsPerUser = DefaultMaxGroupsPerUser)
+        IReadOnlyCollection<string>? includedPrefixes = null)
     {
         if (groupSids == null)
         {
-            return (NoneGroupSetId, Array.Empty<Sid>());
+            return Array.Empty<Sid>();
         }
 
         var effectiveExcluded = excludedPrefixes ?? DefaultExcludedGroupSidPrefixes;
@@ -105,23 +104,82 @@ public static class UsageAttribution
 
         if (candidates.Count == 0)
         {
+            return Array.Empty<Sid>();
+        }
+
+        return candidates.OrderBy(s => s.Value, StringComparer.Ordinal).ToList();
+    }
+
+    public static (string GroupSetId, IReadOnlyList<Sid> FilteredGroups) FilterAndComputeGroupSet(
+        IEnumerable<Sid>? groupSids,
+        IReadOnlyCollection<string>? excludedPrefixes = null,
+        IReadOnlyCollection<string>? includedPrefixes = null,
+        int maxGroupsPerUser = DefaultMaxGroupsPerUser,
+        IReadOnlyCollection<Sid>? prioritizedGroups = null)
+    {
+        var sorted = NormalizeAndFilterGroups(groupSids, excludedPrefixes, includedPrefixes);
+        return ComputeGroupSetFromNormalized(sorted, maxGroupsPerUser, prioritizedGroups);
+    }
+
+    internal static (string GroupSetId, IReadOnlyList<Sid> FilteredGroups) ComputeGroupSetFromNormalized(
+        IReadOnlyList<Sid> sorted,
+        int maxGroupsPerUser = DefaultMaxGroupsPerUser,
+        IReadOnlyCollection<Sid>? prioritizedGroups = null)
+    {
+        if (sorted.Count == 0)
+        {
             return (NoneGroupSetId, Array.Empty<Sid>());
         }
 
-        var sorted = candidates.OrderBy(s => s.Value, StringComparer.Ordinal).ToList();
-
+        IReadOnlyList<Sid> retained = sorted;
         if (sorted.Count > maxGroupsPerUser)
         {
             UsageDiagnostics.GroupsTruncatedCounter.Add(1);
-            sorted = sorted.Take(maxGroupsPerUser).ToList();
+            if (prioritizedGroups is { Count: > 0 })
+            {
+                var prioritized = new List<Sid>(Math.Min(maxGroupsPerUser, prioritizedGroups.Count));
+                var others = new List<Sid>(maxGroupsPerUser);
+                foreach (var sid in sorted)
+                {
+                    if (prioritizedGroups.Contains(sid))
+                    {
+                        if (prioritized.Count < maxGroupsPerUser)
+                        {
+                            prioritized.Add(sid);
+                        }
+                    }
+                    else if (prioritized.Count + others.Count < maxGroupsPerUser)
+                    {
+                        others.Add(sid);
+                    }
+                }
+
+                var remaining = maxGroupsPerUser - prioritized.Count;
+                if (remaining > 0 && others.Count > remaining)
+                {
+                    others.RemoveRange(remaining, others.Count - remaining);
+                }
+
+                if (remaining > 0)
+                {
+                    prioritized.AddRange(others);
+                }
+
+                prioritized.Sort(static (a, b) => string.Compare(a.Value, b.Value, StringComparison.Ordinal));
+                retained = prioritized;
+            }
+            else
+            {
+                retained = sorted.Take(maxGroupsPerUser).ToList();
+            }
         }
 
-        string payload = string.Join('\n', sorted.Select(s => s.Value));
+        string payload = string.Join('\n', retained.Select(s => s.Value));
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
         string hex = Convert.ToHexString(hash).ToLowerInvariant();
         string groupSetId = hex[..32];
 
-        return (groupSetId, sorted);
+        return (groupSetId, retained);
     }
 
     public static string ResolveBillingGroup(
@@ -149,11 +207,11 @@ public static class UsageAttribution
             return UnassignedBillingGroup;
         }
 
-        var userSidSet = new HashSet<string>(userGroupSids.Select(s => s.Value), StringComparer.OrdinalIgnoreCase);
+        var userSidSet = new HashSet<Sid>(userGroupSids);
 
         foreach (var sid in configured)
         {
-            if (userSidSet.Contains(sid))
+            if (!string.IsNullOrEmpty(sid) && userSidSet.Contains(new Sid(sid)))
             {
                 return sid;
             }
