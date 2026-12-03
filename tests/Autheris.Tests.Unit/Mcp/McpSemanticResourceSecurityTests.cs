@@ -134,7 +134,10 @@ public sealed class McpSemanticResourceSecurityTests
     {
         // 60 tables with one documented column each: 120 descriptors (glossary + column docs).
         var tables = Enumerable.Range(0, 60).Select(i => Table(new TableIdentifier("d", "s", $"t{i:D3}"))).ToList();
-        var compiler = Compiler(tables, VisibleOnly(tables.Select(t => t.Identifier).ToArray()));
+        var compiler = Compiler(
+            tables,
+            VisibleOnly(tables.Select(t => t.Identifier).ToArray()),
+            decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
         var first = await compiler.ListSemanticResourceUrisAsync(User());
         first.Items.Count.ShouldBe(100);
