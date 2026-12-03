@@ -37,9 +37,10 @@ public sealed partial class GovernedProcedureExecutionService
         Sid userSid,
         TenantId tenantId,
         bool consentBypassed,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
     {
-        if (_products == null || _tableRepository == null || definition.DeclaredOutputs.Count == 0 || string.IsNullOrWhiteSpace(tenantId.Value))
+        if (_products == null || (_tableRepository == null && knownTables == null) || definition.DeclaredOutputs.Count == 0 || string.IsNullOrWhiteSpace(tenantId.Value))
         {
             return ProcedureVisibility.Hidden("product");
         }
@@ -53,7 +54,11 @@ public sealed partial class GovernedProcedureExecutionService
         }
 
         var objectId = ProductSource.ObjectOf(tenantId, schema, name);
-        var stored = await _tableRepository.GetTableMetadataAsync(objectId, ct).ConfigureAwait(false);
+        var stored = knownTables is not null && knownTables.TryGetValue(objectId, out var known)
+            ? known
+            : _tableRepository is not null
+                ? await _tableRepository.GetTableMetadataAsync(objectId, ct).ConfigureAwait(false)
+                : null;
         if (stored is null || !stored.Table.IsActive ||
             (!string.IsNullOrEmpty(stored.OwnerTenantId) && !string.Equals(stored.OwnerTenantId, tenantId.Value, StringComparison.Ordinal)))
         {

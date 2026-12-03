@@ -116,6 +116,27 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
     public IReadOnlyList<RegisteredProcedure> GetAll() =>
         [.. _items.Values, .. _tenantItems.Values];
 
+    public IReadOnlyList<RegisteredProcedure> GetForTenant(TenantId tenant)
+    {
+        if (string.IsNullOrWhiteSpace(tenant.Value))
+        {
+            return [.. _items.Values];
+        }
+
+        var trimmedTenant = tenant.Value.Trim();
+        var result = new List<RegisteredProcedure>(_items.Count);
+        result.AddRange(_items.Values);
+        foreach (var kv in _tenantItems)
+        {
+            if (string.Equals(kv.Key.TenantKey, trimmedTenant, StringComparison.OrdinalIgnoreCase))
+            {
+                result.Add(kv.Value);
+            }
+        }
+
+        return result;
+    }
+
     public bool Unregister(string name) =>
         !string.IsNullOrWhiteSpace(name) && _items.TryRemove(name, out _);
 

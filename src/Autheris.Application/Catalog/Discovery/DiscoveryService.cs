@@ -171,7 +171,12 @@ public sealed partial class DiscoveryService : IDiscoveryService
         try
         {
             var scopeKey = BuildScopeMemoKey(sid, caller);
-            var canFilterAtStore = !query.IncludeProcedures || _procedureCatalog is null;
+            var canMatchProcedures = query.IncludeProcedures &&
+                                     _procedureCatalog is not null &&
+                                     string.IsNullOrWhiteSpace(query.Tag) &&
+                                     (string.IsNullOrWhiteSpace(query.Schema) ||
+                                      string.Equals(query.Schema.Trim(), "procedure", StringComparison.OrdinalIgnoreCase));
+            var canFilterAtStore = !canMatchProcedures;
             var scoped = canFilterAtStore
                 ? await LoadScopedCatalogAsync(caller, sid, scopeKey, query.Domain, query.Schema, ct).ConfigureAwait(false)
                 : await LoadScopedCatalogAsync(caller, sid, scopeKey, ct).ConfigureAwait(false);
@@ -212,8 +217,8 @@ public sealed partial class DiscoveryService : IDiscoveryService
                     caller, sid, scopeKey, matchedTables, searchText, query.Domain, mode: null, query.Language, orderByRelevance: false, ct).ConfigureAwait(false);
             }
 
-            var eligibleProcedures = query.IncludeProcedures
-                ? (await LoadEligibleProceduresAsync(caller, scoped.VisibleTables, ct).ConfigureAwait(false))
+            var eligibleProcedures = canMatchProcedures
+                ? (await LoadEligibleProceduresAsync(caller, scoped.VisibleTables, query.Domain, ct).ConfigureAwait(false))
                     .Where(p => DiscoveryProcedureResolver.MatchesQuery(p.Procedure, query.Domain, query.Schema, query.Tag, query.Search))
                     .ToList()
                 : [];
@@ -291,11 +296,16 @@ public sealed partial class DiscoveryService : IDiscoveryService
 
             if (string.Equals(id.Schema, "procedure", StringComparison.OrdinalIgnoreCase))
             {
+                if (_procedureCatalog is null || caller.Principal is not { } principal)
+                {
+                    await WriteDiscoveryAuditAsync(
+                        caller.Tenant, sid, DiscoverySurfaceOf(caller.Channel), [], queryText: null, ct).ConfigureAwait(false);
+                    return null;
+                }
+
                 var scoped = await LoadScopedCatalogAsync(caller, sid, scopeKey, ct).ConfigureAwait(false);
-                var matchedProc = (await LoadEligibleProceduresAsync(caller, scoped.VisibleTables, ct).ConfigureAwait(false))
-                    .FirstOrDefault(p =>
-                        string.Equals(p.Procedure.Definition.CatalogDomain, id.Domain, StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals(p.Procedure.Definition.Name, id.TableName, StringComparison.OrdinalIgnoreCase));
+                var matchedProc = await FindEligibleProcedureAsync(
+                    caller, principal, scoped.VisibleTables, id.Domain, id.TableName, ct).ConfigureAwait(false);
 
                 if (matchedProc is not null)
                 {
@@ -551,7 +561,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
             List<EligibleDiscoveryProcedure> matchedProcedures = [];
             if (remainingForProcs > 0)
             {
-                matchedProcedures = (await LoadEligibleProceduresAsync(caller, scoped.VisibleTables, ct).ConfigureAwait(false))
+                matchedProcedures = (await LoadEligibleProceduresAsync(caller, scoped.VisibleTables, options.Domain, ct).ConfigureAwait(false))
                     .Where(p => DiscoveryProcedureResolver.MatchesQuery(p.Procedure, options.Domain, schema: null, tag: null, trimmed))
                     .ToList();
                 if (options.Access is { } wantedProcedureAccess)
@@ -606,6 +616,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private async ValueTask<List<EligibleDiscoveryProcedure>> LoadEligibleProceduresAsync(
         CatalogCaller caller,
         IReadOnlyList<TableMetadata> visibleTables,
+        string? domain,
         CancellationToken ct)
     {
         if (_procedureCatalog is null || visibleTables.Count == 0 || caller.Principal is not { } principal)
@@ -613,10 +624,62 @@ public sealed partial class DiscoveryService : IDiscoveryService
             return [];
         }
 
+        var nonHiddenById = DiscoveryProcedureResolver.IndexNonHidden(visibleTables);
+        if (nonHiddenById.Count == 0)
+        {
+            return [];
+        }
+
+        var visibilityQuery = new Autheris.Application.Procedures.Interfaces.ProcedureVisibilityQuery(
+            Domain: string.IsNullOrWhiteSpace(domain) ? null : domain.Trim(),
+            Mode: ProcedureMode.Read,
+            KnownTables: nonHiddenById,
+            RestrictToKnownTables: true,
+            ExcludeProjectedProductProcedures: true);
         var visibleProcedures = await _procedureCatalog
-            .ListVisibleAsync(principal, caller.Tenant, ct)
+            .ListVisibleAsync(principal, caller.Tenant, visibilityQuery, ct)
             .ConfigureAwait(false);
-        return DiscoveryProcedureResolver.FilterEligible(visibleProcedures, visibleTables, caller.Tenant);
+        return DiscoveryProcedureResolver.FilterEligible(visibleProcedures, nonHiddenById, caller.Tenant);
+    }
+
+    private async ValueTask<EligibleDiscoveryProcedure?> FindEligibleProcedureAsync(
+        CatalogCaller caller,
+        ClaimsPrincipal principal,
+        IReadOnlyList<TableMetadata> visibleTables,
+        string domain,
+        string name,
+        CancellationToken ct)
+    {
+        if (_procedureCatalog is null || visibleTables.Count == 0 || string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        var nonHiddenById = DiscoveryProcedureResolver.IndexNonHidden(visibleTables);
+        if (nonHiddenById.Count == 0)
+        {
+            return null;
+        }
+
+        var visibilityQuery = new Autheris.Application.Procedures.Interfaces.ProcedureVisibilityQuery(
+            Domain: string.IsNullOrWhiteSpace(domain) ? null : domain.Trim(),
+            Name: name.Trim(),
+            Mode: ProcedureMode.Read,
+            KnownTables: nonHiddenById,
+            RestrictToKnownTables: true,
+            ExcludeProjectedProductProcedures: true);
+        var visibleProcedure = await _procedureCatalog
+            .FindVisibleAsync(name, principal, caller.Tenant, visibilityQuery, ct)
+            .ConfigureAwait(false);
+        if (visibleProcedure is null)
+        {
+            return null;
+        }
+
+        var eligible = DiscoveryProcedureResolver.FilterEligible([visibleProcedure], nonHiddenById, caller.Tenant);
+        return eligible.FirstOrDefault(p =>
+            string.Equals(p.Procedure.Definition.CatalogDomain, domain, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(p.Procedure.Definition.Name, name, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<IReadOnlyList<DiscoveryObject>> ResolveProceduresBatchAsync(

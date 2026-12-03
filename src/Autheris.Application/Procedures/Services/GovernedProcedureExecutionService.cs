@@ -30,7 +30,7 @@ using TableDecision = (Autheris.Domain.Interfaces.TableAccessDecision Decision, 
 /// consents on all referenced tables, column deny/mask on the result set (unknown columns are removed, fail-closed)
 /// and writes a synchronous audit entry before any data is returned.
 /// </summary>
-public sealed partial class GovernedProcedureExecutionService : IProcedureExecutionService
+public sealed partial class GovernedProcedureExecutionService : IProcedureExecutionService, ISnapshotAwareProcedureExecutionService
 {
     /// <summary>The one message of every pre-visibility failure; never contains the name or the reason.</summary>
     public const string NotFoundMessage = "Procedure endpoint not found.";
@@ -346,7 +346,15 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         }
     }
 
-    public async Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+    public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        IsVisibleAsync(procedure, user, tenantId, knownTables: null, ct);
+
+    public async Task<bool> IsVisibleAsync(
+        RegisteredProcedure procedure,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(procedure);
         ArgumentNullException.ThrowIfNull(user);
@@ -355,7 +363,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             return false;
         }
 
-        var visibility = await EvaluateVisibilityAsync(procedure, user, tenantId, traceId: null, ct).ConfigureAwait(false);
+        var visibility = await EvaluateVisibilityAsync(procedure, user, tenantId, traceId: null, ct, knownTables).ConfigureAwait(false);
         return visibility.Visible;
     }
 
@@ -368,7 +376,8 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         ClaimsPrincipal user,
         TenantId tenantId,
         string? traceId,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
     {
         var definition = registered.Definition;
         try
@@ -388,7 +397,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
 
             if (IsProduct(definition))
             {
-                return await EvaluateProductVisibilityAsync(definition, user, userSid, tenantId, consentBypassed, ct).ConfigureAwait(false);
+                return await EvaluateProductVisibilityAsync(definition, user, userSid, tenantId, consentBypassed, ct, knownTables).ConfigureAwait(false);
             }
 
             // Table set: one definition shared with the AI guardrail. Zero tables is never visible (nothing could be consent-checked).
@@ -404,7 +413,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                 // A consent row filter on the result table is enforced after the call by a key match (RowScopeKey);
                 // on every other table it cannot be enforced and denies the call.
                 bool allowRowFilter = definition.RowScopeKey.Count > 0 && _rowScope != null && IsResultTable(definition, key);
-                var evaluated = await EvaluateTableAsync(definition.CatalogDomain, key, user, userSid, tenantId, consentBypassed, allowRowFilter, ct).ConfigureAwait(false);
+                var evaluated = await EvaluateTableAsync(definition.CatalogDomain, key, user, userSid, tenantId, consentBypassed, allowRowFilter, ct, knownTables).ConfigureAwait(false);
                 if (evaluated == null)
                 {
                     return ProcedureVisibility.Hidden("consent");
@@ -671,7 +680,8 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         TenantId tenantId,
         bool consentBypassed,
         bool allowRowFilter,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
     {
         if (!TableIdentifier.TryParse(catalogDomain + "." + tableKey, out var tableId) &&
             !TableIdentifier.TryParse(tableKey, out tableId))
@@ -679,7 +689,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             return Task.FromResult<TableDecision?>(null);
         }
 
-        return EvaluateTableAsync(tableId, user, userSid, tenantId, consentBypassed, allowRowFilter, ct);
+        return EvaluateTableAsync(tableId, user, userSid, tenantId, consentBypassed, allowRowFilter, ct, knownTables);
     }
 
     internal async Task<TableDecision?> EvaluateTableAsync(
@@ -689,14 +699,23 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         TenantId tenantId,
         bool consentBypassed,
         bool allowRowFilter,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
     {
-        if (_tableRepository == null)
+        TableMetadata? meta;
+        if (knownTables is not null && knownTables.TryGetValue(tableId, out var known))
+        {
+            meta = known;
+        }
+        else if (_tableRepository is not null)
+        {
+            meta = await _tableRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+        }
+        else
         {
             return null;
         }
 
-        var meta = await _tableRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
         if (meta == null || meta.Columns.Count == 0 || !meta.Table.IsActive)
         {
             return null;

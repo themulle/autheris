@@ -182,15 +182,20 @@ internal static partial class ProductSyncFileParser
         try
         {
             model = new DeserializerBuilder().WithNamingConvention(UnderscoredNamingConvention.Instance).WithDuplicateKeyChecking().Build()
-                .Deserialize<ProductYamlModel>(file.Content);
+                .Deserialize<ProductYamlModel>(file.Content ?? string.Empty);
         }
         catch (YamlException)
         {
             throw new ProductSyncRejectedException(ProductSyncReasons.YamlInvalid, index);
         }
 
+        if (model is null)
+        {
+            throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid, index);
+        }
+
         var ownerRaw = string.IsNullOrWhiteSpace(model.OwnerGroupSid) ? model.ProductOwner : model.OwnerGroupSid;
-        if (model is null || string.IsNullOrWhiteSpace(model.Definition) || string.IsNullOrWhiteSpace(ownerRaw))
+        if (string.IsNullOrWhiteSpace(model.Definition) || string.IsNullOrWhiteSpace(ownerRaw))
         {
             throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid, index);
         }

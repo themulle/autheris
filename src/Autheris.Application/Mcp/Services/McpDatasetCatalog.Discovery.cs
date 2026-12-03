@@ -109,7 +109,10 @@ public sealed partial class McpDatasetCatalog
         var matchingProcs = new List<(string Id, RegisteredProcedure Proc)>();
         if (access is null or DiscoveryAccessState.Granted && string.IsNullOrWhiteSpace(tag))
         {
-            var visibleProcs = await _procedureCatalog.ListVisibleAsync(principal, principal.GetTenantId(), ct).ConfigureAwait(false);
+            var procQuery = new Autheris.Application.Procedures.Interfaces.ProcedureVisibilityQuery(
+                Domain: domain,
+                Mode: ProcedureMode.Read);
+            var visibleProcs = await _procedureCatalog.ListVisibleAsync(principal, principal.GetTenantId(), procQuery, ct).ConfigureAwait(false);
             foreach (var proc in visibleProcs.Where(p =>
                 p.Definition.Mode == ProcedureMode.Read &&
                 !string.IsNullOrWhiteSpace(p.Definition.ResultTable) &&
