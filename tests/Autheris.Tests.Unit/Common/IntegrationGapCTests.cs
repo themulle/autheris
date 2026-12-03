@@ -562,7 +562,7 @@ public sealed class IntegrationGapCTests
             new Dictionary<string, List<string>> { [Tenant] = ["analytics"] });
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
-        ex.Message.ShouldContain("tenant");
+        ex.Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
 
         await Should.NotThrowAsync(() => ExecuteAsync(service, "analytics"));
     }

@@ -236,13 +236,16 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     {
         var (duckDbResult, plan, truncated) = await ExecuteFederatedInternalAsync(request, user, tenantId, ct, definer).ConfigureAwait(false);
 
+        var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
+        long totalBytes = 0;
         var rows = new List<IReadOnlyDictionary<string, object?>>(duckDbResult.Rows.Count);
         foreach (var row in duckDbResult.Rows)
         {
+            budget.ChargeRowOverhead(duckDbResult.Columns.Count, ref totalBytes);
             var dict = new Dictionary<string, object?>(duckDbResult.Columns.Count, StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < duckDbResult.Columns.Count; i++)
             {
-                dict[duckDbResult.Columns[i]] = row[i];
+                dict[duckDbResult.Columns[i]] = budget.AccountValue(row[i], ref totalBytes);
             }
             rows.Add(dict);
         }

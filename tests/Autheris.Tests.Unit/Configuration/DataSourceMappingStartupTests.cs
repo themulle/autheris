@@ -108,4 +108,16 @@ public sealed class DataSourceMappingStartupTests
 
         logger.Levels.ShouldBeEmpty();
     }
+
+    [Fact]
+    public void TenantDataSourceAllowlist_WhenNonEmpty_LogsStartupWarning()
+    {
+        var gateway = Gateway(new(), "pgdata");
+        gateway.WebSql.TenantDataSourceAllowlist["tenant_a"] = ["pgdata"];
+        var logger = new CapturingLogger();
+
+        GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger);
+
+        logger.Levels.ShouldContain(LogLevel.Warning);
+    }
 }

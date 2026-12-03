@@ -15,6 +15,8 @@ using TrinoSqlEngine.Analysis;
 /// </summary>
 public sealed class SqlDataSourceResolver
 {
+    public const string DataSourceNotEnabledMessage = "The requested data source is not enabled for WebSQL.";
+
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger? _logger;
 
@@ -48,12 +50,12 @@ public sealed class SqlDataSourceResolver
     {
         if (!TryResolveGloballyAllowedDataSource(_options.Value.WebSql, requested, out resolved))
         {
-            return "The requested data source is not enabled for WebSQL.";
+            return DataSourceNotEnabledMessage;
         }
 
-        return GovernedSqlExecutionService.IsDataSourceAllowedForTenant(_options.Value.WebSql, tenantId, resolved)
+        return GovernedSqlExecutionService.IsDataSourceAllowedForTenant(_options.Value.WebSql, tenantId, resolved, _logger)
             ? null
-            : "The requested data source is not enabled for this tenant.";
+            : DataSourceNotEnabledMessage;
     }
 
     public string ResolveGloballyAllowedDataSource(string? requested)
@@ -63,7 +65,7 @@ public sealed class SqlDataSourceResolver
             return resolved;
         }
 
-        throw new WebSqlPolicyException("The requested data source is not enabled for WebSQL.");
+        throw new WebSqlPolicyException(DataSourceNotEnabledMessage);
     }
 
     public static bool TryResolveGloballyAllowedDataSource(WebSqlOptions webSqlOptions, string? requested, out string resolved)

@@ -159,7 +159,6 @@ scope src/Autheris.Application/Runtime/Hosting/ClusterPartitionedService.cs | ex
 scope src/Autheris.Application/Runtime/Hosting/ClusterScheduledService.cs | exempt: cluster-scheduled lease runner; reaches no governed data
 scope src/Autheris.Application/Runtime/Jobs/Services/AsyncJobScheduler.cs | exempt: infrastructure background work (event bus, cache, rate limiter, audit/CDC loop, health); reaches no governed data
 scope src/Autheris.Application/Runtime/Jobs/Services/AsyncQueryJobBackgroundWorker.cs | copy: re-stamps the ingress transport captured at submission
-scope src/Autheris.Application/Sql/Services/GovernedSqlExecutionService.cs | scoped IngressTransportContext captured through the injected gate; Task.Run creates no new scope
 scope src/Autheris.Application/Sql/Services/GovernedSqlExecutor.cs | scoped IngressTransportContext captured through the injected gate; Task.Run creates no new scope
 scope src/Autheris.Application/Sql/Services/WebSqlStatementManager.cs | copy: copies the ingress transport into the new scope (stamp site)
 scope src/Autheris.Application/State/Caching/BoundedCache.cs | exempt: infrastructure background work (single-flight cache fill); reaches no governed data
