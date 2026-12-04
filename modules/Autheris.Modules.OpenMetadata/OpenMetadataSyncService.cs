@@ -777,6 +777,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         return _memoryCache.GetOrCreate(key, static entry =>
         {
             entry.SlidingExpiration = TimeSpan.FromMinutes(10);
+            entry.Size = 1;
             return new SiblingIndexState();
         })!;
     }

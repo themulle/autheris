@@ -17,6 +17,8 @@ using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Webhooks;
 using Autheris.Domain.Common;
+using Autheris.Domain.Identity;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -37,6 +39,8 @@ using Autheris.Tests.Integration.Governance;
 public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTests.HostFixture>, IDisposable
 {
     private const string Tenant = "tenant_e2e";
+    private const string AdminSid = "S-1-5-E2E-ADMIN";
+    private const string AdminGroupSid = "S-1-5-21-1-2-3-9001";
     private static readonly string Secret = new('k', 40);
     private static readonly string Kek = new('e', 48);
 
@@ -180,9 +184,44 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var c = host.CreateClient();
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         c.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-        c.DefaultRequestHeaders.Add("X-Test-Group-Sids", "S-1-5-21-1-2-3-9001");
+        c.DefaultRequestHeaders.Add("X-Test-Group-Sids", AdminGroupSid);
         c.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         return c;
+    }
+
+    private static async Task SeedCreatorIdentityAsync(WebApplicationFactory<Program> host)
+    {
+        using var scope = host.Services.CreateScope();
+        var identityStore = scope.ServiceProvider.GetRequiredService<IIdentityStoreRepository>();
+        var tenantId = new TenantId(Tenant);
+        var seededAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        // CDC webhook delivery enforces live creator liveness against IIdentityStoreRepository (#1437 #4).
+        await identityStore.UpsertUserAsync(
+            new ScimUser(
+                Id: AdminSid,
+                ExternalId: AdminSid,
+                UserName: "e2e-admin",
+                DisplayName: "E2E Admin",
+                Email: "e2e-admin@example.test",
+                Active: true,
+                DeactivatedAt: null,
+                CreatedAt: seededAt,
+                UpdatedAt: seededAt),
+            tenantId,
+            "default");
+        await identityStore.UpsertGroupAsync(
+            new ScimGroup(
+                Id: AdminGroupSid,
+                ExternalId: AdminGroupSid,
+                DisplayName: "E2E Governance Admins",
+                Members: null,
+                CreatedAt: seededAt,
+                UpdatedAt: seededAt,
+                ObjectSid: AdminGroupSid),
+            tenantId,
+            "default");
+        await identityStore.AddGroupMemberAsync(tenantId, "default", AdminGroupSid, AdminSid);
     }
 
     private static async Task RegisterCatalogAsync(WebApplicationFactory<Program> host)
@@ -242,7 +281,8 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var receiver = NewReceiver();
         var host = NewHost(DbPath(_workDir));
         await RegisterCatalogAsync(host);
-        var admin = Client(host, "GovernanceAdmin", "S-1-5-E2E-ADMIN");
+        await SeedCreatorIdentityAsync(host);
+        var admin = Client(host, "GovernanceAdmin", AdminSid);
         await CreateSubscriptionAsync(admin, receiver.Url);
 
         await IngestAsync(Client(host, "ClusterAdmin", "S-1-5-E2E-INGEST"));
@@ -268,7 +308,8 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var receiver = NewReceiver();
         var host = NewHost(DbPath(_workDir));
         await RegisterCatalogAsync(host);
-        await CreateSubscriptionAsync(Client(host, "GovernanceAdmin", "S-1-5-E2E-ADMIN"), receiver.Url);
+        await SeedCreatorIdentityAsync(host);
+        await CreateSubscriptionAsync(Client(host, "GovernanceAdmin", AdminSid), receiver.Url);
         var ingest = Client(host, "ClusterAdmin", "S-1-5-E2E-INGEST");
 
         await IngestAsync(ingest);
@@ -287,7 +328,8 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var db = DbPath(_workDir);
         var first = NewHost(db);
         await RegisterCatalogAsync(first);
-        await CreateSubscriptionAsync(Client(first, "GovernanceAdmin", "S-1-5-E2E-ADMIN"), receiver.Url);
+        await SeedCreatorIdentityAsync(first);
+        await CreateSubscriptionAsync(Client(first, "GovernanceAdmin", AdminSid), receiver.Url);
         first.Dispose();
         NpgsqlConnection.ClearAllPools();
 
@@ -308,7 +350,8 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var receiver = NewReceiver();
         var host = NewHost(DbPath(_workDir));
         await RegisterCatalogAsync(host);
-        var admin = Client(host, "GovernanceAdmin", "S-1-5-E2E-ADMIN");
+        await SeedCreatorIdentityAsync(host);
+        var admin = Client(host, "GovernanceAdmin", AdminSid);
         var id = await CreateSubscriptionAsync(admin, receiver.Url);
 
         (await admin.DeleteAsync($"/modules/events/v1/cdc/subscriptions/{id}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);

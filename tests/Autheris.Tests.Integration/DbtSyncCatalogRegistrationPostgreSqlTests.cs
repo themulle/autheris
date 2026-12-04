@@ -87,7 +87,7 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
             created.Columns.Select(c => c.ColumnName).ShouldBe(["id", "email"], ignoreOrder: true);
         }
 
-        // 2. A consent manifest (with a column mask rule) applies to the registered table; the response reports one applied policy.
+        // 2. Inactive tables are skipped by declarative consent application until activated (#1436).
         // Every declarative grant carries an explicit expiry (validUntil).
         var validUntil = DateTimeOffset.UtcNow.AddDays(30).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
         var consents = $$"""
@@ -99,11 +99,11 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
           ]
         }
         """;
-        var apply = await client.PostAsync("/api/v1/governance/consents/apply", new StringContent(consents, Encoding.UTF8, "application/json"));
-        apply.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await apply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("applied").GetInt32().ShouldBe(1);
+        var inactiveApply = await client.PostAsync("/api/v1/governance/consents/apply", new StringContent(consents, Encoding.UTF8, "application/json"));
+        inactiveApply.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await inactiveApply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("applied").GetInt32().ShouldBe(0);
 
-        // 3. The administrator activates the table (existing governance path), and a second sync keeps it active.
+        // 3. The administrator activates the table, then the consent manifest applies cleanly, and a second sync keeps it active.
         using (var scope = host.Services.CreateScope())
         {
             var repo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
@@ -116,6 +116,10 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
             };
             await repo.UpsertTableMetadataAsync(new TableMetadata { Identifier = id, Table = activated, Columns = current.Columns });
         }
+
+        var apply = await client.PostAsync("/api/v1/governance/consents/apply", new StringContent(consents, Encoding.UTF8, "application/json"));
+        apply.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await apply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("applied").GetInt32().ShouldBe(1);
 
         var second = await client.PostAsync("/modules/dbt/sync", new StringContent(Manifest, Encoding.UTF8, "application/json"));
         second.StatusCode.ShouldBe(HttpStatusCode.OK);

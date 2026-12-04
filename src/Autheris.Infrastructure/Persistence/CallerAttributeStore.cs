@@ -81,6 +81,8 @@ internal static class CallerAttributeStore
     public static async Task<CallerAttributeChangeResult> SaveDefinitionAsync(
         DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, CallerAttributeDefinition def, string actor, DateTimeOffset at, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(def);
+        GuardTenant(def.Tenant, nameof(def));
         var json = ToJson(def);
         var hash = def.ComputeDefinitionHash();
         var stamp = Time(at);
@@ -132,6 +134,7 @@ internal static class CallerAttributeStore
     /// <summary>Writes inside <paramref name="tx"/>; the caller commits (together with its audit entry) or rolls back.</summary>
     public static async Task<CallerAttributeChangeResult> DeleteDefinitionAsync(DbConnection connection, DbTransaction tx, TenantId tenant, string name, CancellationToken ct)
     {
+        GuardTenant(tenant, nameof(tenant));
         var affected = await ExecuteAsync(connection, tx, "DELETE FROM CALLER_ATTRIBUTES WHERE tenant_id = @tenant AND name = @name;",
             [("@tenant", tenant.Value), ("@name", name)], ct).ConfigureAwait(false);
         if (affected == 0)
@@ -149,6 +152,7 @@ internal static class CallerAttributeStore
     public static async Task<CallerAttributeChangeResult> SaveServiceSetAsync(
         DbConnection connection, DbTransaction tx, IGovernanceSqlDialect dialect, TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, CancellationToken ct)
     {
+        GuardTenant(tenant, nameof(tenant));
         var app = CallerAttributeNameRules.CanonicalApplicationId(applicationId);
         var json = JsonSerializer.Serialize(values);
         var stamp = Time(at);
@@ -194,6 +198,14 @@ internal static class CallerAttributeStore
 
         await BumpAsync(connection, tx, ct).ConfigureAwait(false);
         return CallerAttributeChangeResult.Applied;
+    }
+
+    internal static void GuardTenant(TenantId tenant, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(tenant.Value))
+        {
+            throw new ArgumentException("A tenant is required; default(TenantId) is not a tenant.", paramName);
+        }
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------------------

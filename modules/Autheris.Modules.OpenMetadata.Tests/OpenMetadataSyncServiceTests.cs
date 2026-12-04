@@ -287,6 +287,46 @@ public sealed class OpenMetadataSyncServiceTests
     }
 
     [Fact]
+    public async Task HandleVerifiedAsync_WithSizeLimitedMemoryCache_ProcessesTableUpdate()
+    {
+        var options = CreateOptions("webhook-secret-123");
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var eventId = Guid.NewGuid();
+        var payload = $"{{\"id\":\"{eventId}\",\"timestamp\":{nowMs},\"eventType\":\"entityUpdated\",\"entityType\":\"table\",\"entityFullyQualifiedName\":\"service.db.schema.products\"}}";
+
+        var table = new OpenMetadataTable
+        {
+            Id = Guid.NewGuid(),
+            Name = "products",
+            FullyQualifiedName = "service.db.schema.products",
+            Columns = [new OpenMetadataColumn { Name = "id", DataType = "INT" }]
+        };
+
+        _client.Tables = [table];
+
+        using var memoryCache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions
+        {
+            SizeLimit = 64 * 1024 * 1024
+        });
+
+        var syncService = new OpenMetadataSyncService(
+            _client,
+            _metadataRepo,
+            _consentRepo,
+            _epochRepo,
+            Options.Create(options),
+            NullLogger<OpenMetadataSyncService>.Instance,
+            clusterState: new InMemoryClusterStateProvider(),
+            memoryCache: memoryCache);
+
+        var outcome = await syncService.HandleVerifiedAsync(payload);
+
+        outcome.ShouldBe(OpenMetadataWebhookOutcome.Processed);
+        _metadataRepo.UpsertedTables.ShouldContain(t => t.Identifier.TableName == "products");
+        _epochRepo.IncrementCalls.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task HandleVerifiedAsync_RejectsReplayAttack_WhenTimestampExceedsWindow()
     {
         var options = CreateOptions("webhook-secret-123");

@@ -167,9 +167,19 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
         body.ShouldContain("finance.dbo.finance_table_1");
         body.ShouldContain("totalCount");
         body.ShouldContain("jsonRows");
-        // Verify email column was masked
-        body.ShouldContain("u***@");
+        // Verify email column was masked with SQL-parity constant redaction
+        using (var doc = JsonDocument.Parse(body))
+        {
+            var jsonRows = doc.RootElement.GetProperty("data").GetProperty("table").GetProperty("jsonRows");
+            jsonRows.GetArrayLength().ShouldBeGreaterThan(0);
+            foreach (var rowElement in jsonRows.EnumerateArray())
+            {
+                using var rowDoc = JsonDocument.Parse(rowElement.GetString()!);
+                rowDoc.RootElement.GetProperty("email").GetString().ShouldBe("***");
+            }
+        }
         body.ShouldNotContain("user1@corp.local");
+        body.ShouldNotContain("@corp.local");
     }
 
     [Fact]

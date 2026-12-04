@@ -137,6 +137,41 @@ public sealed class Issue1431LowPersistenceFindingsTests
     }
 
     [Fact]
+    public async Task CallerAttributeStore_DefaultTenant_ThrowsArgumentExceptionWithoutExecutingCommands()
+    {
+        foreach (var (conn, dialect) in new[]
+        {
+            (DialectKit.PostgreSql.NewConnection(), (IGovernanceSqlDialect)new PostgreSqlGovernanceDialect(() => throw new InvalidOperationException("Should not open connection"))),
+            (DialectKit.SqlServer.NewConnection(), (IGovernanceSqlDialect)new SqlServerGovernanceDialect(() => throw new InvalidOperationException("Should not open connection")))
+        })
+        {
+            await using var repo = new GovernanceRepository(dialect);
+            ICallerAttributeRepository attrRepo = repo;
+            var def = new CallerAttributeDefinition(
+                Guid.NewGuid(),
+                default,
+                "cost_center",
+                CallerAttributeType.Text,
+                CallerAttributeCardinality.List,
+                25,
+                300,
+                new CallerAttributeProviderBinding("claims", new Dictionary<string, string> { ["claim"] = "cc" }),
+                null,
+                FilterApprovalStatus.Active);
+
+            await Should.ThrowAsync<ArgumentException>(() => attrRepo.SaveDefinitionAsync(def, "actor-1", T0));
+            await Should.ThrowAsync<ArgumentException>(() => attrRepo.DeleteDefinitionAsync(default, "cost_center"));
+            await Should.ThrowAsync<ArgumentException>(() => attrRepo.SaveServiceSetAsync(default, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0));
+
+            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveDefinitionAsync(conn, null!, dialect, def, "actor-1", T0, CancellationToken.None));
+            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.DeleteDefinitionAsync(conn, null!, default, "cost_center", CancellationToken.None));
+            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveServiceSetAsync(conn, null!, dialect, default, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0, CancellationToken.None));
+            conn.Commands.ShouldBeEmpty();
+            conn.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task CloudEventSubscriptions_PostgreSql_RegisterSubscription_AcquiresPerTenantAdvisoryLockBeforeInsert()
     {
         using var conn = DialectKit.PostgreSql.NewConnection();
