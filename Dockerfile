@@ -64,6 +64,8 @@ RUN mkdir -p /app/data && chown -R $APP_UID:$APP_UID /app/data
 RUN mkdir -p /app/scratch && chown -R $APP_UID:$APP_UID /app/scratch
 RUN apt-get update \
     && apt-get --only-upgrade install -y libpcre2-8-0 apt libapt-pkg7.0 libc6 libc-bin perl-base \
+        openssl libssl3t64 openssl-provider-legacy \
+        util-linux bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 login mount \
     && apt-get install -y --no-install-recommends \
         libgssapi-krb5-2 \
         gss-ntlmssp \
