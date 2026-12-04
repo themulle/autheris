@@ -393,10 +393,10 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
     {
         _logger?.LogInformation(
             "HitL step-up gate blocked read on restricted table '{Table}' over '{Surface}' (Stage={Stage}, TicketId={TicketId}).",
-            table,
-            surface,
-            stage,
-            ticketId ?? "<none>");
+            Autheris.Domain.Diagnostics.LogSanitizer.Sanitize(table.ToString()),
+            Autheris.Domain.Diagnostics.LogSanitizer.Sanitize(surface),
+            Autheris.Domain.Diagnostics.LogSanitizer.Sanitize(stage),
+            ticketId is null ? "<none>" : Autheris.Domain.Diagnostics.LogSanitizer.Sanitize(ticketId));
 
         if (_auditWriter is null)
         {
