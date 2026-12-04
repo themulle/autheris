@@ -86,7 +86,10 @@ public sealed partial class ExternalCatalogReader
                 .Where(t => !t.Table.DiscoveryHidden || CanViewHiddenTable(t, visibility))
                 .ToList();
 
-            return ExternalCatalogResult.Ok(ToFacetsDto(DiscoveryService.BuildFacets(visible)));
+            var originsByTable = await ProductOriginResolver
+                .ResolveBatchAsync(visible, tenantId, _procedureRegistry, _productRepository, ct)
+                .ConfigureAwait(false);
+            return ExternalCatalogResult.Ok(ToFacetsDto(DiscoveryService.BuildFacets(visible, originsByTable)));
         }
 
         try

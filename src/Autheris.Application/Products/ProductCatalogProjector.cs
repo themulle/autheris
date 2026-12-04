@@ -40,7 +40,12 @@ public static class ProductCatalogProjector
             {
                 TableId = product.Id,
                 ColumnName = c.Name,
-                DataType = c.DataType
+                DataType = c.DataType,
+                Description = isProcedure && procedure?.DeclaredOutputDescriptions is { Count: > 0 }
+                    && procedure.DeclaredOutputDescriptions.TryGetValue(c.Name, out var colDesc)
+                    && !string.IsNullOrWhiteSpace(colDesc)
+                    ? colDesc.Trim()
+                    : null
             }, c.Class)).ToList()
             : isProcedure && procedure is { DeclaredOutputs.Count: > 0 }
                 ? ProjectProcedureOutputs(product.Id, procedure)
@@ -67,6 +72,11 @@ public static class ProductCatalogProjector
             var dataType = procedure.DeclaredOutputTypes.TryGetValue(outputName, out var declaredType) && !string.IsNullOrWhiteSpace(declaredType)
                 ? declaredType
                 : "unknown";
+            var description = procedure.DeclaredOutputDescriptions is not null
+                && procedure.DeclaredOutputDescriptions.TryGetValue(outputName, out var declaredDescription)
+                && !string.IsNullOrWhiteSpace(declaredDescription)
+                ? declaredDescription.Trim()
+                : null;
             var colClass = clearEligible.Contains(outputName)
                 ? ProductColumnClass.PiiClearEligible
                 : ProductColumnClass.PiiMasked;
@@ -74,7 +84,8 @@ public static class ProductCatalogProjector
             {
                 TableId = productId,
                 ColumnName = outputName,
-                DataType = dataType
+                DataType = dataType,
+                Description = description
             }, colClass));
         }
 

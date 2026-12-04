@@ -64,6 +64,7 @@ public sealed class OpenApiContractTests
         var dtoTypes = new[]
         {
             typeof(ExternalCatalogOwnerDto),
+            typeof(ExternalCatalogOriginDto),
             typeof(ExternalCatalogCallerStateDto),
             typeof(ExternalCatalogColumnDto),
             typeof(ExternalCatalogObjectDto),

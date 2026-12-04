@@ -10,7 +10,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Resolves declared parameter and output signatures for procedure data products from <see cref="IProcedureRegistry"/>
+/// Resolves declared parameter, output, and origin metadata for procedure and view data products
 /// and projects them onto discovery and external catalog DTOs.
 /// </summary>
 internal static class ProcedureProductMetadataResolver
@@ -59,17 +59,82 @@ internal static class ProcedureProductMetadataResolver
         return result;
     }
 
-    public static IReadOnlyList<DiscoveryProcedureOutput> BuildOutputs(ProcedureDefinition? definition, TableMetadata? table = null)
+    public static IReadOnlyList<DiscoveryProcedureOutput> BuildOutputs(ProcedureDefinition? definition, TableMetadata? table = null) =>
+        BuildOutputs(definition, table, includeHiddenColumns: false, currentObj: null);
+
+    public static IReadOnlyList<DiscoveryProcedureOutput> BuildOutputs(
+        ProcedureDefinition? definition,
+        TableMetadata? table,
+        bool includeHiddenColumns,
+        DiscoveryObject? currentObj)
     {
+        HashSet<string>? hiddenCols = null;
+        Dictionary<string, string?>? tableDescriptions = null;
+        if (table is { Columns.Count: > 0 })
+        {
+            foreach (var col in table.Columns)
+            {
+                if (col.DiscoveryHidden && !includeHiddenColumns)
+                {
+                    (hiddenCols ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(col.ColumnName);
+                }
+                else if (!string.IsNullOrWhiteSpace(col.Description))
+                {
+                    (tableDescriptions ??= new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase))[col.ColumnName] = col.Description;
+                }
+            }
+        }
+
+        HashSet<string>? deniedCols = null;
+        if (currentObj is { Access: DiscoveryAccessState.Granted, Columns.Count: > 0 })
+        {
+            foreach (var col in currentObj.Columns)
+            {
+                if (!DiscoveryColumnVisibility.IsVisible(col.State))
+                {
+                    (deniedCols ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(col.Name);
+                }
+            }
+        }
+
+        var hiddenTextCols = currentObj?.HiddenTextColumns;
+
         if (definition is { DeclaredOutputs.Count: > 0 })
         {
             var result = new List<DiscoveryProcedureOutput>(definition.DeclaredOutputs.Count);
             foreach (var name in definition.DeclaredOutputs)
             {
+                if (hiddenCols?.Contains(name) == true || deniedCols?.Contains(name) == true)
+                {
+                    continue;
+                }
+
                 var type = definition.DeclaredOutputTypes.TryGetValue(name, out var declared) && !string.IsNullOrWhiteSpace(declared)
                     ? declared
                     : DefaultOutputType;
-                result.Add(new DiscoveryProcedureOutput(name, type));
+
+                string? rawDescription = null;
+                if (definition.DeclaredOutputDescriptions is not null
+                    && definition.DeclaredOutputDescriptions.TryGetValue(name, out var declaredDescription)
+                    && !string.IsNullOrWhiteSpace(declaredDescription))
+                {
+                    rawDescription = declaredDescription;
+                }
+                else if (tableDescriptions is not null && tableDescriptions.TryGetValue(name, out var tableDescription))
+                {
+                    rawDescription = tableDescription;
+                }
+
+                var description = hiddenTextCols?.Contains(name) == true
+                    ? null
+                    : DiscoveryTextSanitizer.SanitizeText(rawDescription, DiscoveryTextSanitizer.MaxDescriptionRunes);
+
+                var source = definition.DeclaredOutputSources is not null
+                    && definition.DeclaredOutputSources.TryGetValue(name, out var declaredSource)
+                    ? FormatOutputSource(declaredSource)
+                    : null;
+
+                result.Add(new DiscoveryProcedureOutput(name, type, description, source));
             }
 
             return result;
@@ -77,36 +142,176 @@ internal static class ProcedureProductMetadataResolver
 
         if (table is { Columns.Count: > 0 })
         {
-            return table.Columns
-                .Where(static c => !c.DiscoveryHidden)
-                .Select(static c => new DiscoveryProcedureOutput(c.ColumnName, string.IsNullOrWhiteSpace(c.DataType) ? DefaultOutputType : c.DataType))
-                .ToList();
+            var result = new List<DiscoveryProcedureOutput>(table.Columns.Count);
+            foreach (var c in table.Columns)
+            {
+                if ((c.DiscoveryHidden && !includeHiddenColumns) || deniedCols?.Contains(c.ColumnName) == true)
+                {
+                    continue;
+                }
+
+                var type = string.IsNullOrWhiteSpace(c.DataType) ? DefaultOutputType : c.DataType;
+                var description = hiddenTextCols?.Contains(c.ColumnName) == true
+                    ? null
+                    : DiscoveryTextSanitizer.SanitizeText(c.Description, DiscoveryTextSanitizer.MaxDescriptionRunes);
+                var source = definition?.DeclaredOutputSources is not null
+                    && definition.DeclaredOutputSources.TryGetValue(c.ColumnName, out var declaredSource)
+                    ? FormatOutputSource(declaredSource)
+                    : null;
+
+                result.Add(new DiscoveryProcedureOutput(c.ColumnName, type, description, source));
+            }
+
+            return result;
         }
 
         return [];
     }
 
-    public static DiscoveryObject ApplyTo(DiscoveryObject obj, TableMetadata table, TenantId tenant, IProcedureRegistry? registry)
+    public static DiscoveryObjectOrigin? BuildProcedureOrigin(ProcedureDefinition? definition, DataProduct? product = null)
     {
-        if (obj.Kind != DiscoveryObjectKind.Procedure)
+        if (definition is not null && TrySplitProcedureName(definition.ProcedureName, out var procSchema, out var procName))
         {
-            return obj;
+            var domain = !string.IsNullOrWhiteSpace(definition.DataSource)
+                ? definition.DataSource.Trim()
+                : product?.BaseObjects.FirstOrDefault() is { } first && !string.IsNullOrWhiteSpace(first.Domain)
+                    ? first.Domain
+                    : definition.CatalogDomain;
+            if (!string.IsNullOrWhiteSpace(domain))
+            {
+                return new DiscoveryObjectOrigin(domain, procSchema, procName);
+            }
         }
 
-        var def = TryResolve(registry, table, tenant);
-        var description = obj.Description ?? DiscoveryTextSanitizer.SanitizeText(def?.Description ?? def?.Summary, DiscoveryTextSanitizer.MaxDescriptionRunes);
-        return obj with
+        if (product is { Kind: DataProductKind.Procedure, BaseObjects.Count: > 0 })
         {
-            Description = description,
-            SamplesAvailable = false,
-            Parameters = BuildParameters(def),
-            Outputs = BuildOutputs(def, table)
-        };
+            var b = product.BaseObjects[0];
+            return new DiscoveryObjectOrigin(b.Domain, b.Schema, b.TableName);
+        }
+
+        return null;
+    }
+
+    public static bool TrySplitProcedureName(string? procedureName, out string schema, out string name)
+    {
+        schema = string.Empty;
+        name = string.Empty;
+        if (string.IsNullOrWhiteSpace(procedureName))
+        {
+            return false;
+        }
+
+        var parts = procedureName.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length < 2)
+        {
+            return false;
+        }
+
+        schema = parts[^2];
+        name = parts[^1];
+        return !string.IsNullOrWhiteSpace(schema) && !string.IsNullOrWhiteSpace(name);
+    }
+
+    public static string? FormatOutputSource(ResultColumnSource? source)
+    {
+        if (source is null || string.IsNullOrWhiteSpace(source.Table) || string.IsNullOrWhiteSpace(source.Column))
+        {
+            return null;
+        }
+
+        var table = source.Table.Trim();
+        var column = source.Column.Trim();
+        return string.IsNullOrWhiteSpace(source.Schema)
+            ? $"{table}.{column}"
+            : $"{source.Schema.Trim()}.{table}.{column}";
+    }
+
+    public static IReadOnlyList<string>? BuildReferencedTables(ProcedureDefinition? definition)
+    {
+        if (definition is null)
+        {
+            return null;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+        if (definition.ReferencedTables is { Count: > 0 })
+        {
+            foreach (var rt in definition.ReferencedTables)
+            {
+                var trimmed = rt?.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed) && seen.Add(trimmed))
+                {
+                    result.Add(trimmed);
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(definition.ResultTable))
+        {
+            var trimmedResult = definition.ResultTable.Trim();
+            if (seen.Add(trimmedResult))
+            {
+                result.Add(trimmedResult);
+            }
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    public static DiscoveryObject ApplyTo(DiscoveryObject obj, TableMetadata table, TenantId tenant, IProcedureRegistry? registry) =>
+        ApplyTo(obj, table, tenant, registry, product: null, includeHiddenColumns: false);
+
+    public static DiscoveryObject ApplyTo(
+        DiscoveryObject obj,
+        TableMetadata table,
+        TenantId tenant,
+        IProcedureRegistry? registry,
+        DataProduct? product,
+        bool includeHiddenColumns = false)
+    {
+        if (obj.Kind == DiscoveryObjectKind.Procedure)
+        {
+            var def = TryResolve(registry, table, tenant);
+            var description = obj.Description ?? DiscoveryTextSanitizer.SanitizeText(def?.Description ?? def?.Summary, DiscoveryTextSanitizer.MaxDescriptionRunes);
+            var origin = BuildProcedureOrigin(def, product);
+            var referencedTables = BuildReferencedTables(def);
+            return obj with
+            {
+                Description = description,
+                SamplesAvailable = false,
+                Parameters = BuildParameters(def),
+                Outputs = BuildOutputs(def, table, includeHiddenColumns, obj),
+                Origin = origin,
+                ReferencedTables = referencedTables
+            };
+        }
+
+        if (product is { Kind: DataProductKind.View, BaseObjects.Count: > 0 })
+        {
+            var origins = ProductOriginResolver.BuildViewOrigins(product);
+            if (origins.Count > 0)
+            {
+                return obj with
+                {
+                    Origin = origins.Count == 1 ? origins[0] : null,
+                    Origins = origins
+                };
+            }
+        }
+
+        return obj;
     }
 
     public static IReadOnlyList<ExternalCatalogProcedureParameterDto>? ToExternalParameters(IReadOnlyList<DiscoveryProcedureParameter>? parameters) =>
         parameters?.Select(static p => new ExternalCatalogProcedureParameterDto(p.Name, p.Type, p.Required, p.Description)).ToArray();
 
     public static IReadOnlyList<ExternalCatalogProcedureOutputDto>? ToExternalOutputs(IReadOnlyList<DiscoveryProcedureOutput>? outputs) =>
-        outputs?.Select(static o => new ExternalCatalogProcedureOutputDto(o.Name, o.Type)).ToArray();
+        outputs?.Select(static o => new ExternalCatalogProcedureOutputDto(o.Name, o.Type, o.Description, o.Source)).ToArray();
+
+    public static ExternalCatalogOriginDto? ToExternalOrigin(DiscoveryObjectOrigin? origin) =>
+        origin is null ? null : new ExternalCatalogOriginDto(origin.Domain, origin.Schema, origin.Name);
+
+    public static IReadOnlyList<ExternalCatalogOriginDto>? ToExternalOrigins(IReadOnlyList<DiscoveryObjectOrigin>? origins) =>
+        origins?.Select(static o => new ExternalCatalogOriginDto(o.Domain, o.Schema, o.Name)).ToArray();
 }

@@ -134,6 +134,11 @@ public sealed record ProcedureDefinition(
     public IReadOnlyDictionary<string, string> DeclaredOutputTypes { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Optional human-readable descriptions of the declared outputs (column name -> sanitized description).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> DeclaredOutputDescriptions { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Contract-First / Pure-YAML: Result column source mappings (output column -> ResultColumnSource) declared in YAML.
     /// Enables table- and column-level consent and masking governance without requiring database catalog inspect permissions.
     /// </summary>

@@ -69,6 +69,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly CatalogAccessViewCache? _accessViewCache;
     private readonly ICatalogVisibilityEvaluator _visibilityEvaluator;
     private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog;
+    private readonly Autheris.Application.Products.IDataProductRepository? _productRepository;
 
     // Issue #1044: set for the rest of this (scoped) service once the page guard found a stale cached view.
     private bool _viewCacheBypassed;
@@ -115,10 +116,12 @@ public sealed partial class DiscoveryService : IDiscoveryService
         Autheris.Application.Policy.Protection.IUnmaskGrantResolver? unmaskResolver = null,
         ICatalogVisibilityEvaluator? visibilityEvaluator = null,
         Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
-        Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null)
+        Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
+        Autheris.Application.Products.IDataProductRepository? productRepository = null)
     {
         _procedureRegistry = procedureRegistry;
         _semanticCatalog = semanticCatalog;
+        _productRepository = productRepository;
         _containerVisibility = containerVisibility;
         _accessViewCache = accessViewCache;
         _unmaskResolver = unmaskResolver;
@@ -181,17 +184,20 @@ public sealed partial class DiscoveryService : IDiscoveryService
                 ? await LoadScopedCatalogAsync(caller, sid, scopeKey, query.Domain, query.Schema, ct).ConfigureAwait(false)
                 : await LoadScopedCatalogAsync(caller, sid, scopeKey, ct).ConfigureAwait(false);
 
-            IEnumerable<TableMetadata> filtered = scoped.VisibleTables;
-            if (!string.IsNullOrWhiteSpace(query.Domain))
+            var d = string.IsNullOrWhiteSpace(query.Domain) ? null : query.Domain.Trim();
+            var s = string.IsNullOrWhiteSpace(query.Schema) ? null : query.Schema.Trim();
+            IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable = null;
+            if (d is not null || s is not null)
             {
-                var d = query.Domain.Trim();
-                filtered = filtered.Where(t => string.Equals(t.Identifier.Domain, d, StringComparison.OrdinalIgnoreCase));
+                originsByTable = await ProductOriginResolver
+                    .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                    .ConfigureAwait(false);
             }
 
-            if (!string.IsNullOrWhiteSpace(query.Schema))
+            IEnumerable<TableMetadata> filtered = scoped.VisibleTables;
+            if (d is not null || s is not null)
             {
-                var s = query.Schema.Trim();
-                filtered = filtered.Where(t => string.Equals(t.Identifier.Schema, s, StringComparison.OrdinalIgnoreCase));
+                filtered = filtered.Where(t => ProductOriginResolver.MatchesDomainAndSchema(t, d, s, originsByTable));
             }
 
             if (!string.IsNullOrWhiteSpace(query.Tag))
@@ -390,14 +396,21 @@ public sealed partial class DiscoveryService : IDiscoveryService
             // Issue #804: the access filter narrows the searchable set before ranking and the limit.
             // The domain filter runs first, so only the tables of that domain are decided.
             var searchable = scoped.VisibleTables;
+            var accessDomain = string.IsNullOrWhiteSpace(options.Domain) ? null : options.Domain.Trim();
+            if (accessDomain is not null)
+            {
+                var searchOrigins = await ProductOriginResolver
+                    .ResolveBatchAsync(searchable, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                    .ConfigureAwait(false);
+                searchable = searchable
+                    .Where(t => ProductOriginResolver.MatchesDomainAndSchema(t, accessDomain, schemaFilter: null, searchOrigins))
+                    .ToList();
+            }
+
             if (options.Access is { } wantedAccess)
             {
-                var accessDomain = options.Domain?.Trim();
-                var inDomain = string.IsNullOrEmpty(accessDomain)
-                    ? scoped.VisibleTables
-                    : scoped.VisibleTables.Where(t => string.Equals(t.Identifier.Domain, accessDomain, StringComparison.OrdinalIgnoreCase)).ToList();
-                var view = await LoadAccessViewAsync(caller, sid, scopeKey, inDomain, wantedAccess, ct).ConfigureAwait(false);
-                searchable = inDomain.Where(t => view.StateOf(t.Identifier) == wantedAccess).ToList();
+                var view = await LoadAccessViewAsync(caller, sid, scopeKey, searchable, wantedAccess, ct).ConfigureAwait(false);
+                searchable = searchable.Where(t => view.StateOf(t.Identifier) == wantedAccess).ToList();
             }
 
             var visibleById = searchable.ToDictionary(static t => t.Identifier);
@@ -413,19 +426,21 @@ public sealed partial class DiscoveryService : IDiscoveryService
                 // A caller-visible table registered after the last index build or delta is not in the index yet. As in the listing search
                 // (FilterAndRankBySearchAsync) it is matched on its non-hidden text and follows the index hits, so search never drops a table
                 // that list_datasets returns while the index catches up. The caller-visible verification below applies to it as well.
-                var searchDomain = options.Domain?.Trim();
                 var unindexed = searchable
                     .Where(t => !_searchEngine.ContainsTable(t.Identifier) &&
-                                (string.IsNullOrEmpty(searchDomain) || string.Equals(t.Identifier.Domain, searchDomain, StringComparison.OrdinalIgnoreCase)) &&
                                 DiscoveryVisibleTextMatcher.MatchesNonHiddenTextTerms(t, trimmed))
                     .ToList();
+                var indexDomainFilter = accessDomain is not null
+                    && searchable.Any(t => !string.Equals(t.Identifier.Domain, accessDomain, StringComparison.OrdinalIgnoreCase))
+                    ? null
+                    : options.Domain;
                 matchedTables = [];
                 for (var attempt = 0; attempt < MaxSearchWindows; attempt++)
                 {
                     var hits = await _searchEngine.SearchAsync(
                         new CatalogSearchQuery(
                             QueryText: trimmed,
-                            DomainFilter: options.Domain,
+                            DomainFilter: indexDomainFilter,
                             Limit: window,
                             Mode: mode,
                             Language: options.Language),
@@ -513,11 +528,6 @@ public sealed partial class DiscoveryService : IDiscoveryService
             else
             {
                 IEnumerable<TableMetadata> q = searchable;
-                if (!string.IsNullOrWhiteSpace(options.Domain))
-                {
-                    var d = options.Domain.Trim();
-                    q = q.Where(t => string.Equals(t.Identifier.Domain, d, StringComparison.OrdinalIgnoreCase));
-                }
 
                 if (string.IsNullOrWhiteSpace(trimmed))
                 {

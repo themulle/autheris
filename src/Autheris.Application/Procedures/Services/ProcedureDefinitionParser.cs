@@ -247,7 +247,7 @@ public static partial class ProcedureDefinitionParser
             throw new FormatException("'roles' is present but contains no role; remove the key or list at least one role.");
         }
 
-        var outputs = ParseYamlOutputs(model.Outputs, out var outputTypes, out var outputSources);
+        var outputs = ParseYamlOutputs(model.Outputs, out var outputTypes, out var outputDescriptions, out var outputSources);
         var cleared = (model.ClearedColumns ?? []).Select(c => RequireIdentifier(c?.Trim(), "cleared column")).ToList();
 
         string? resultTable = string.IsNullOrWhiteSpace(model.ResultTable) ? null : model.ResultTable.Trim();
@@ -336,6 +336,7 @@ public static partial class ProcedureDefinitionParser
         {
             ArgumentOrder = argumentOrder,
             DeclaredOutputTypes = outputTypes,
+            DeclaredOutputDescriptions = outputDescriptions,
             DeclaredOutputSources = outputSources,
             ReferencedTables = referencedTables,
             DdlHash = model.Integrity?.DdlHash?.Trim(),
@@ -524,15 +525,18 @@ public static partial class ProcedureDefinitionParser
     private static List<string> ParseYamlOutputs(
         List<object>? raw,
         out Dictionary<string, string> types,
+        out Dictionary<string, string> descriptions,
         out Dictionary<string, ResultColumnSource> sources)
     {
         types = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        descriptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         sources = new Dictionary<string, ResultColumnSource>(StringComparer.OrdinalIgnoreCase);
         var names = new List<string>();
         foreach (var item in raw ?? [])
         {
             string? name;
             string? type = null;
+            string? description = null;
             string? sourceTable = null;
             string? sourceColumn = null;
             switch (item)
@@ -543,6 +547,19 @@ public static partial class ProcedureDefinitionParser
                 case IDictionary<object, object> map when map.TryGetValue("name", out var n):
                     name = n?.ToString();
                     type = map.TryGetValue("type", out var t) ? t?.ToString() : null;
+                    if (map.TryGetValue("description", out var descVal) && descVal != null)
+                    {
+                        if (descVal is System.Collections.IEnumerable and not string)
+                        {
+                            throw new FormatException("Output 'description' must be a scalar string.");
+                        }
+
+                        var sanitizedDesc = Sanitize(descVal.ToString() ?? string.Empty);
+                        if (!string.IsNullOrEmpty(sanitizedDesc))
+                        {
+                            description = sanitizedDesc;
+                        }
+                    }
                     if (map.TryGetValue("source", out var srcVal) && srcVal != null)
                     {
                         var parts = srcVal.ToString()!.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -571,9 +588,9 @@ public static partial class ProcedureDefinitionParser
                     }
                     foreach (var key in map.Keys)
                     {
-                        if (key?.ToString() is not ("name" or "type" or "source" or "source_table" or "source_column"))
+                        if (key?.ToString() is not ("name" or "type" or "description" or "source" or "source_table" or "source_column"))
                         {
-                            throw new FormatException($"Unknown key '{key}' in output declaration (allowed: name, type, source, source_table, source_column).");
+                            throw new FormatException($"Unknown key '{key}' in output declaration (allowed: name, type, description, source, source_table, source_column).");
                         }
                     }
 
@@ -592,6 +609,10 @@ public static partial class ProcedureDefinitionParser
             if (type != null)
             {
                 types[column] = NormalizeOutputSqlType(type);
+            }
+            if (description != null)
+            {
+                descriptions[column] = description;
             }
             if (!string.IsNullOrWhiteSpace(sourceTable) && !string.IsNullOrWhiteSpace(sourceColumn))
             {

@@ -789,10 +789,32 @@
               "required": ["name", "type"],
               "properties": {
                 "name": { "type": "string" },
-                "type": { "type": "string" }
+                "type": { "type": "string" },
+                "description": { "type": "string", "nullable": true },
+                "source": { "type": "string", "nullable": true }
               }
             }
+          },
+          "origin": { "$ref": "#/components/schemas/ExternalCatalogOriginDto", "nullable": true },
+          "origins": {
+            "type": "array",
+            "nullable": true,
+            "items": { "$ref": "#/components/schemas/ExternalCatalogOriginDto" }
+          },
+          "referencedTables": {
+            "type": "array",
+            "nullable": true,
+            "items": { "type": "string" }
           }
+        }
+      },
+      "ExternalCatalogOriginDto": {
+        "type": "object",
+        "required": ["domain", "schema", "name"],
+        "properties": {
+          "domain": { "type": "string" },
+          "schema": { "type": "string" },
+          "name": { "type": "string" }
         }
       },
       "ExternalCatalogPageDto": {

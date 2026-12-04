@@ -33,9 +33,16 @@ public sealed record DiscoveryProcedureParameter(
     bool Required,
     string? Description = null);
 
+public sealed record DiscoveryObjectOrigin(
+    string Domain,
+    string Schema,
+    string Name);
+
 public sealed record DiscoveryProcedureOutput(
     string Name,
-    string Type);
+    string Type,
+    string? Description = null,
+    string? Source = null);
 
 public sealed record DiscoveryWriteState(
     bool CanInsert,
@@ -134,6 +141,18 @@ public sealed record DiscoveryObject(
 
     /// <summary>Declared output columns of a procedure catalog object; null for non-procedures.</summary>
     public IReadOnlyList<DiscoveryProcedureOutput>? Outputs { get; init; }
+
+    /// <summary>Physical origin (domain, schema, object name) for a procedure or single-origin view product; null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DiscoveryObjectOrigin? Origin { get; init; }
+
+    /// <summary>Distinct physical origins for a view product; null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DiscoveryObjectOrigin>? Origins { get; init; }
+
+    /// <summary>Physical table references declared by a procedure product; null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ReferencedTables { get; init; }
 
     /// <summary>Semantic layer backend, row-rule enforcement, metrics, and dimensions for semantic objects and metric views.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

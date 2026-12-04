@@ -59,7 +59,10 @@ public sealed partial class DiscoveryService
                 metadataPredicate: null,
                 ct: ct).ConfigureAwait(false);
 
-            var facets = BuildFacets(candidates);
+            var originsByTable = await ProductOriginResolver
+                .ResolveBatchAsync(candidates, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                .ConfigureAwait(false);
+            var facets = BuildFacets(candidates, originsByTable);
             await WriteFacetsAuditAsync(caller.Tenant, sid, access, facets, ct).ConfigureAwait(false);
             return facets;
         }
@@ -78,7 +81,12 @@ public sealed partial class DiscoveryService
         }
     }
 
-    internal static DiscoveryFacets BuildFacets(IReadOnlyList<TableMetadata> tables)
+    internal static DiscoveryFacets BuildFacets(IReadOnlyList<TableMetadata> tables) =>
+        BuildFacets(tables, originsByTable: null);
+
+    internal static DiscoveryFacets BuildFacets(
+        IReadOnlyList<TableMetadata> tables,
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable)
     {
         if (tables.Count == 0)
         {
@@ -88,8 +96,9 @@ public sealed partial class DiscoveryService
         var domainBuckets = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
         foreach (var table in tables)
         {
-            var domain = table.Identifier.Domain;
-            var schema = table.Identifier.Schema;
+            var (domain, schema) = originsByTable is not null && originsByTable.TryGetValue(table.Identifier, out var resolved)
+                ? resolved.FacetBucket
+                : (table.Identifier.Domain, table.Identifier.Schema);
             if (!domainBuckets.TryGetValue(domain, out var schemas))
             {
                 schemas = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
