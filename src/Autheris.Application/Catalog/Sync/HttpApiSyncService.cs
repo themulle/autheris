@@ -355,136 +355,29 @@ public sealed partial class HttpApiSyncService(
         using var doc = JsonDocument.Parse(entry.OpenApiJson);
         var root = doc.RootElement;
 
-        var pathMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (root.TryGetProperty("paths", out var paths) && paths.ValueKind == JsonValueKind.Object)
+        var resolution = OpenApiOperationSchemaResolver.Resolve(root, ManagedDocumentationSource, entry.SourceName);
+        foreach (var op in resolution.SkippedOperations)
         {
-            foreach (var p in paths.EnumerateObject())
-            {
-                var pathStr = p.Name;
-                var segments = pathStr.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-                if (segments.Length > 0)
-                {
-                    pathMap[segments[^1]] = pathStr;
-                }
-
-                if (p.Value.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var op in p.Value.EnumerateObject())
-                    {
-                        var method = op.Name.ToUpperInvariant();
-                        if (method is "POST" or "PUT" or "DELETE" or "PATCH")
-                        {
-                            warnings.Add($"Skipped non-GET operation '{method} {pathStr}' in source '{entry.SourceName}'.");
-                        }
-                    }
-                }
-            }
+            warnings.Add($"Skipped non-GET operation '{op.Method} {op.PathTemplate}' in source '{entry.SourceName}'.");
         }
 
-        JsonElement schemasObj = default;
-        var schemasFound = false;
-        if (root.TryGetProperty("components", out var components) &&
-            components.TryGetProperty("schemas", out var schemas) &&
-            schemas.ValueKind == JsonValueKind.Object)
-        {
-            schemasObj = schemas;
-            schemasFound = true;
-        }
-        else if (root.TryGetProperty("definitions", out var defs) && defs.ValueKind == JsonValueKind.Object)
-        {
-            schemasObj = defs;
-            schemasFound = true;
-        }
+        warnings.AddRange(resolution.Warnings);
 
-        if (!schemasFound)
+        if (!resolution.SchemasFound)
         {
-            warnings.Add($"OpenAPI specification for '{entry.SourceName}' has no 'components.schemas' or 'definitions'.");
             return [];
         }
 
         var results = new List<TableMetadata>();
-        foreach (var schemaProp in schemasObj.EnumerateObject())
+        foreach (var resolved in resolution.ResolvedSchemas)
         {
-            var schemaName = schemaProp.Name;
-            var schemaObj = schemaProp.Value;
-            if (schemaObj.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            var schemaDesc = schemaObj.TryGetProperty("description", out var descProp) && descProp.ValueKind == JsonValueKind.String
-                ? descProp.GetString()
-                : null;
-            var schemaLongDesc = schemaObj.TryGetProperty("x-long-description", out var longDescProp) && longDescProp.ValueKind == JsonValueKind.String
-                ? longDescProp.GetString()
-                : null;
-
-            var columns = new List<TableColumn>();
-            var flaggedColumns = new List<TableColumn>();
-
-            if (schemaObj.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var prop in props.EnumerateObject())
-                {
-                    var colVal = prop.Value;
-                    if (colVal.ValueKind != JsonValueKind.Object)
-                    {
-                        continue;
-                    }
-
-                    var typeStr = colVal.TryGetProperty("type", out var tp) && tp.ValueKind == JsonValueKind.String
-                        ? tp.GetString() ?? "string"
-                        : "string";
-                    var formatStr = colVal.TryGetProperty("format", out var fp) && fp.ValueKind == JsonValueKind.String
-                        ? fp.GetString()
-                        : null;
-                    var colDesc = colVal.TryGetProperty("description", out var cdp) && cdp.ValueKind == JsonValueKind.String
-                        ? cdp.GetString()
-                        : null;
-                    var colLongDesc = colVal.TryGetProperty("x-long-description", out var cldp) && cldp.ValueKind == JsonValueKind.String
-                        ? cldp.GetString()
-                        : null;
-                    var flagged = colVal.TryGetProperty("x-sensitive", out var xSens) && xSens.ValueKind == JsonValueKind.True;
-                    var effectiveType = !string.IsNullOrWhiteSpace(formatStr) ? formatStr : typeStr;
-
-                    var metaDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    if (colVal.TryGetProperty("x-dbt-meta", out var xMeta) && xMeta.ValueKind == JsonValueKind.Object)
-                    {
-                        foreach (var xm in xMeta.EnumerateObject())
-                        {
-                            metaDict[xm.Name] = JsonValueText.From(xm.Value);
-                        }
-                    }
-
-                    var column = new TableColumn
-                    {
-                        ColumnName = prop.Name,
-                        DataType = effectiveType,
-                        Description = colDesc,
-                        LongDescription = colLongDesc,
-                        DocumentationSource = ManagedDocumentationSource,
-                        Meta = metaDict
-                    };
-                    columns.Add(column);
-                    if (flagged)
-                    {
-                        flaggedColumns.Add(column);
-                    }
-                }
-            }
-
-            if (columns.Count == 0)
-            {
-                warnings.Add($"Schema '{schemaName}' in source '{entry.SourceName}' has no object properties. Skipped.");
-                continue;
-            }
-
-            var resolvedPath = pathMap.TryGetValue(schemaName, out var pMatch)
-                ? pMatch
-                : (pathMap.TryGetValue(schemaName + "s", out var plMatch) ? plMatch : $"/{schemaName.ToLowerInvariant()}");
-
+            var schemaName = resolved.SchemaName;
             var tableName = schemaName.ToLowerInvariant();
-            var tableId = new TableIdentifier(domain, schema, tableName);
+            if (!TableIdentifier.TryCreate(domain, schema, tableName, out var tableId))
+            {
+                warnings.Add($"Schema '{schemaName}' in source '{entry.SourceName}' produced an invalid table identifier '{domain}.{schema}.{tableName}'. Skipped.");
+                continue;
+            }
 
             var sourceMeta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -503,8 +396,8 @@ public sealed partial class HttpApiSyncService(
                     SchemaName = schema,
                     TableName = tableName,
                     DisplayName = schemaName,
-                    Description = schemaDesc,
-                    LongDescription = schemaLongDesc,
+                    Description = resolved.Description,
+                    LongDescription = resolved.LongDescription,
                     DocumentationSource = ManagedDocumentationSource,
                     DataSourceType = DataSourceType.HttpDeclarative,
                     IsActive = true,
@@ -514,7 +407,7 @@ public sealed partial class HttpApiSyncService(
                     {
                         Name = schemaName,
                         BaseUrl = entry.BaseUrl,
-                        PathTemplate = resolvedPath,
+                        PathTemplate = resolved.PathTemplate,
                         Method = "GET",
                         AuthMode = entry.Auth.AuthMode,
                         ApiKeyHeaderName = entry.Auth.ApiKeyHeaderName,
@@ -523,8 +416,8 @@ public sealed partial class HttpApiSyncService(
                         Pagination = entry.DefaultPagination
                     }
                 },
-                Columns = columns,
-                ColumnClassifications = ClassificationMetadata.AssignPii(flaggedColumns, "OPENAPI")
+                Columns = resolved.Columns,
+                ColumnClassifications = ClassificationMetadata.AssignPii(resolved.FlaggedColumns, "OPENAPI")
             };
 
             results.Add(metadata);

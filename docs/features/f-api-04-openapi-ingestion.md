@@ -1,6 +1,6 @@
 # F-API-04: Upstream Web API & Microservice Ingestion via OpenAPI
 
-**Components:** [`GovernanceEndpoints.cs`](../../src/Autheris.Api/Endpoints/GovernanceEndpoints.cs), [`IOpenApiIngestionUseCase.cs`](../../src/Autheris.Application/Governance/IOpenApiIngestionUseCase.cs), [`OpenApiIngestionUseCase.cs`](../../src/Autheris.Application/Governance/OpenApiIngestionUseCase.cs), [`IOpenApiIngestionService.cs`](../../src/Autheris.Application/Catalog/Interfaces/IOpenApiIngestionService.cs), [`OpenApiIngestionService.cs`](../../src/Autheris.Application/Catalog/Services/OpenApiIngestionService.cs)
+**Components:** [`GovernanceEndpoints.cs`](../../src/Autheris.Api/Endpoints/GovernanceEndpoints.cs), [`CatalogApiEndpoints.cs`](../../src/Autheris.Api/Endpoints/CatalogApiEndpoints.cs), [`IOpenApiIngestionUseCase.cs`](../../src/Autheris.Application/Governance/IOpenApiIngestionUseCase.cs), [`OpenApiIngestionUseCase.cs`](../../src/Autheris.Application/Governance/OpenApiIngestionUseCase.cs), [`IOpenApiIngestionService.cs`](../../src/Autheris.Application/Catalog/Interfaces/IOpenApiIngestionService.cs), [`OpenApiIngestionService.cs`](../../src/Autheris.Application/Catalog/Services/OpenApiIngestionService.cs), [`OpenApiOperationSchemaResolver.cs`](../../src/Autheris.Application/Catalog/Services/OpenApiOperationSchemaResolver.cs), [`HttpApiSyncService.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncService.cs)
 
 ---
 
@@ -35,6 +35,25 @@ Enterprises possess hundreds of internal REST microservices described by OpenAPI
 5. **Audit:** a successful ingestion is recorded as `OPENAPI_CATALOG_INGESTED` through `IAuditWriter.RecordRequiredAsync`; an unavailable audit store fails the request with `503`.
 
 **Keys.** Primary keys and indexes are taken only from the vendor extensions `x-autheris-primary-key` (string array) and `x-autheris-indexes` (array of `{ "name", "columns", "unique" }`) on the schema object, optionally with per-column sort directions (`x-autheris-primary-key-directions` next to the key and `directions` on an index item: arrays of `ASC` / `DESC` with one entry per column, any other shape drops the whole definition); nothing is guessed from `required`, `id`, `*_id` or the first property. A malformed or invalid declaration is dropped as a whole (the table is still ingested and its stored definition kept), and a table whose stored definition is unavailable is skipped. See [F-GOV-21](f-gov-21-declared-table-keys-and-read-ordering.md#42-ingestion-entry-points).
+
+### 3.2 Operation-Driven Table & Endpoint Path Resolution
+
+All three HTTP API catalog entry points—`POST /api/governance/catalog/ingest-openapi`, `POST /api/v1/catalog/datasources`, and declarative Git sync (`*.api.yaml` paired with `*.openapi.json` / `*.openapi.yaml`)—share `OpenApiOperationSchemaResolver` so table selection and `HttpEndpointDescriptor.PathTemplate` resolution behave identically:
+
+1. **Operation-Driven Mode (default when `GET` `200` response schemas exist):**
+   - All `paths.<path>.get` operations are inspected for a `200` response referencing a schema in `components.schemas` (OpenAPI 3.x `responses.200.content` media types `application/json`, `application/*+json`, or `*/*`) or `definitions` (Swagger 2.0 `responses.200.schema`).
+   - Direct `$ref` references (`#/components/schemas/...`, `#/definitions/...`), array wrappers (`type: "array"` with `items.$ref`), non-object schema aliases, and unambiguous single-reference `allOf` / nullable `oneOf` / `anyOf` wrappers are resolved to the target schema.
+   - Only schemas returned by a matching `GET` `200` operation (or declaring a valid `x-autheris-path` override) become virtual tables, bound to that operation's path template.
+   - **Nested, enum, and unreferenced schemas:** Schemas in `components.schemas` / `definitions` that no `GET` `200` operation returns (such as nested property DTOs, enum types, write-only request DTOs, and schemas without object properties) do **not** become tables and never receive a synthetic `/<name>` fallback path. They remain column types and are listed as skipped with a reason in `warnings` (and `skippedTableNames` / `skippedDatasets`).
+   - **Disambiguation across multiple `GET` operations:** When multiple `GET` `200` operations return the same schema, the resolver prefers the unique parameterless path (containing no `{...}` placeholder) and emits a warning. If zero or multiple parameterless paths match, the schema is skipped with an explicit warning rather than overwriting silently.
+2. **Schema Path Override (`x-autheris-path`):**
+   - A schema object may declare `"x-autheris-path": "/custom/path"` to explicitly assign its `PathTemplate`, overriding operation matching when valid.
+   - Both document operation paths and `x-autheris-path` values are strictly validated: they must be non-empty strings starting with `/`, free of schemes (`://`), protocol-relative prefixes (`//`), backslashes (`\`), traversal sequences (`..` or `.` segments, including percent-encoded variants), fragments (`#`), userinfo delimiters (`@`), whitespace, and control characters, and must pass `OutboundPathPolicy`.
+   - An invalid or unsafe `x-autheris-path` override fails closed: a warning is emitted, the override is rejected, and the schema is skipped.
+3. **Legacy Fallback Mode & Re-Ingestion Preservation:**
+   - Only when an OpenAPI specification contains **no** usable `GET` `200` response schema mappings at all does the resolver fall back to last-path-segment matching (`<schema>`, then `<schema>s`, then `/<schema>`).
+   - Colliding last segments (such as `/devices/tags` and `/devices/{id}/tags`) never overwrite each other silently: a unique parameterless `GET` path is selected deterministically with a warning, and ambiguous collisions skip table creation with a warning.
+   - Re-ingesting an existing table via `OpenApiIngestionService` preserves its stored `HttpEndpoint` (`BaseUrl` and `PathTemplate`) and governance state (`CatalogGovernanceRatchet`).
 
 ---
 

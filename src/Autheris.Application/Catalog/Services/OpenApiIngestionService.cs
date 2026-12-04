@@ -162,35 +162,6 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
         var skippedTableNames = new List<string>();
         var totalColumns = 0;
 
-        // Path mapping cache and skipping write operations (R-56)
-        var pathMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (root.TryGetProperty("paths", out var paths) && paths.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var p in paths.EnumerateObject())
-            {
-                var pathStr = p.Name;
-                var segments = pathStr.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-                if (segments.Length > 0)
-                {
-                    var lastSegment = segments[^1];
-                    pathMap[lastSegment] = pathStr;
-                }
-
-                // R-56: Non-GET methods are skipped
-                if (p.Value.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var op in p.Value.EnumerateObject())
-                    {
-                        var method = op.Name.ToUpperInvariant();
-                        if (method is "POST" or "PUT" or "DELETE" or "PATCH")
-                        {
-                            skippedTableNames.Add($"{method} {pathStr}");
-                        }
-                    }
-                }
-            }
-        }
-
         // Handle Auth and Secret Storage in IKeyVaultSecretProvider
         var effectiveAuthMode = HttpAuthMode.None;
         string? apiKeyHeaderName = null;
@@ -298,95 +269,40 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
             }
         }
 
-        // Schemas resolution: OpenAPI 3 (components.schemas) or Swagger 2.0 (definitions)
-        JsonElement schemasObj = default;
-        bool schemasFound = false;
-
-        if (root.TryGetProperty("components", out var components) &&
-            components.TryGetProperty("schemas", out var schemas) &&
-            schemas.ValueKind == JsonValueKind.Object)
+        var resolution = OpenApiOperationSchemaResolver.Resolve(root, "OpenApi");
+        warnings.AddRange(resolution.Warnings);
+        foreach (var skippedOp in resolution.SkippedOperations)
         {
-            schemasObj = schemas;
-            schemasFound = true;
-        }
-        else if (root.TryGetProperty("definitions", out var defs) && defs.ValueKind == JsonValueKind.Object)
-        {
-            schemasObj = defs;
-            schemasFound = true;
+            skippedTableNames.Add($"{skippedOp.Method} {skippedOp.PathTemplate}");
         }
 
-        if (schemasFound)
+        foreach (var skippedSchema in resolution.SkippedSchemas)
+        {
+            skippedTableNames.Add(skippedSchema.TableName);
+        }
+
+        if (resolution.SchemasFound)
         {
             var pendingUpserts = new List<TableMetadata>();
-            foreach (var schemaProp in schemasObj.EnumerateObject())
+            foreach (var resolved in resolution.ResolvedSchemas)
             {
                 ct.ThrowIfCancellationRequested();
 
-                var schemaName = schemaProp.Name;
-                var schemaObj = schemaProp.Value;
+                var schemaName = resolved.SchemaName;
+                var schemaObj = resolved.SchemaElement;
+                var resolvedPath = resolved.PathTemplate;
+                var columns = resolved.Columns;
+                var flaggedColumns = resolved.FlaggedColumns;
 
-                var schemaDesc = schemaObj.TryGetProperty("description", out var descProp) ? descProp.GetString() : null;
-                var schemaLongDesc = schemaObj.TryGetProperty("x-long-description", out var longDescProp) ? longDescProp.GetString() : null;
-
-                var columns = new List<TableColumn>();
-                var flaggedColumns = new List<TableColumn>();
-
-                if (schemaObj.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object)
+                var tableName = schemaName.ToLowerInvariant();
+                if (!TableIdentifier.TryCreate(domain, "api", tableName, out var tableId))
                 {
-                    foreach (var prop in props.EnumerateObject())
-                    {
-                        var colName = prop.Name;
-                        var colVal = prop.Value;
-
-                        var typeStr = colVal.TryGetProperty("type", out var tp) ? tp.GetString() ?? "string" : "string";
-                        var formatStr = colVal.TryGetProperty("format", out var fp) ? fp.GetString() : null;
-                        var colDesc = colVal.TryGetProperty("description", out var cdp) ? cdp.GetString() : null;
-                        var colLongDesc = colVal.TryGetProperty("x-long-description", out var cldp) ? cldp.GetString() : null;
-                        var flagged = colVal.TryGetProperty("x-sensitive", out var xSens) && xSens.GetBoolean();
-
-                        var effectiveType = !string.IsNullOrWhiteSpace(formatStr) ? formatStr : typeStr;
-
-                        var metaDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (colVal.TryGetProperty("x-dbt-meta", out var xMeta) && xMeta.ValueKind == JsonValueKind.Object)
-                        {
-                            foreach (var xm in xMeta.EnumerateObject())
-                            {
-                                metaDict[xm.Name] = JsonValueText.From(xm.Value);
-                            }
-                        }
-
-                        var column = new TableColumn
-                        {
-                            ColumnName = colName,
-                            DataType = effectiveType,
-                            Description = colDesc,
-                            LongDescription = colLongDesc,
-                            DocumentationSource = "OpenApi",
-                            Meta = metaDict
-                        };
-                        columns.Add(column);
-                        if (flagged)
-                        {
-                            flaggedColumns.Add(column);
-                        }
-                    }
-                }
-
-                if (columns.Count == 0)
-                {
-                    warnings.Add($"Schema '{schemaName}' has no object properties. Skipped.");
+                    warnings.Add($"Schema '{schemaName}': skipped due to invalid table identifier '{domain}.api.{tableName}'.");
+                    skippedTableNames.Add(tableName);
                     continue;
                 }
 
-                // Path resolution
-                var resolvedPath = pathMap.TryGetValue(schemaName, out var pMatch)
-                    ? pMatch
-                    : (pathMap.TryGetValue(schemaName + "s", out var plMatch) ? plMatch : $"/{schemaName.ToLowerInvariant()}");
-
-                var tableName = schemaName.ToLowerInvariant();
-                var tableId = new TableIdentifier(domain, "api", tableName);
-
-                // SEC M-30 / SG-11: New tables are created with IsActive = false so they must be reviewed/activated.
+                // New tables are created with IsActive = false so they must be reviewed/activated.
                 TableMetadata? existing;
                 try
                 {
@@ -396,6 +312,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                 {
                     // an unavailable table is never ingested as a new one (its stored masking rules would be lost).
                     warnings.Add($"Schema '{schemaName}': skipped, the stored metadata of table '{tableId}' is unavailable (invalid key or index definition).");
+                    skippedTableNames.Add(tableName);
                     continue;
                 }
 
@@ -404,7 +321,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
 
                 if (existing != null)
                 {
-                    // SG-11: Do not allow new columns on existing tables (phantom-column protection)
+                    // Do not allow new columns on existing tables (phantom-column protection)
                     var existingColNames = new HashSet<string>(existing.Columns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
                     effectiveColumns = columns.Where(c => existingColNames.Contains(c.ColumnName)).ToList();
                     var ignoredColsCount = columns.Count - effectiveColumns.Count;
@@ -415,6 +332,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                     isActive = existing.Table.IsActive;
                 }
 
+                var effectiveColSet = new HashSet<TableColumn>(effectiveColumns);
                 var tableMetadata = new TableMetadata
                 {
                     Identifier = tableId,
@@ -423,8 +341,8 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                         SchemaName = "api",
                         TableName = tableName,
                         DisplayName = schemaName,
-                        Description = schemaDesc,
-                        LongDescription = schemaLongDesc,
+                        Description = resolved.Description,
+                        LongDescription = resolved.LongDescription,
                         DocumentationSource = "OpenApi",
                         DataSourceType = DataSourceType.HttpDeclarative,
                         IsActive = isActive,
@@ -441,14 +359,14 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                     },
                     Columns = effectiveColumns,
                     ColumnClassifications = ClassificationMetadata.AssignPii(
-                        flaggedColumns.Where(f => effectiveColumns.Contains(f)), "OPENAPI")
+                        flaggedColumns.Where(effectiveColSet.Contains), "OPENAPI")
                 };
 
                 // Issue #94 (D-8): keys come only from x-autheris-primary-key / x-autheris-indexes; nothing is guessed.
                 // The definition is validated against the columns that are actually ingested; an invalid one is dropped as a whole.
                 tableMetadata = ApplyKeyExtensions(tableMetadata, schemaObj);
 
-                // SEC M-30: an OpenAPI (re-)ingestion must never weaken governance of an existing table
+                // An OpenAPI (re-)ingestion must never weaken governance of an existing table
                 // (protection state, IsActive, column classifications, masking rules) nor re-route it
                 // (DataSourceType / HttpEndpoint of existing tables are preserved).
                 if (existing != null)
@@ -462,7 +380,8 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
 
                     tableMetadata = CatalogGovernanceRatchet.Merge(tableMetadata, existing);
                     if (existing.Table.HttpEndpoint != null &&
-                        !string.Equals(existing.Table.HttpEndpoint.BaseUrl, serverUrl, StringComparison.OrdinalIgnoreCase))
+                        (!string.Equals(existing.Table.HttpEndpoint.BaseUrl, serverUrl, StringComparison.OrdinalIgnoreCase) ||
+                         !string.Equals(existing.Table.HttpEndpoint.PathTemplate, resolvedPath, StringComparison.Ordinal)))
                     {
                         warnings.Add($"Schema '{schemaName}': existing endpoint of table '{tableId}' was kept; endpoint changes require an administrative update.");
                     }
@@ -481,10 +400,6 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
             {
                 await _metadataRepository.UpsertBatchWithFallbackAsync(pendingUpserts, ct).ConfigureAwait(false);
             }
-        }
-        else
-        {
-            warnings.Add("OpenAPI specification has no 'components.schemas' or 'definitions'.");
         }
 
         _logger.LogInformation("Ingested {Count} tables and {Cols} columns from OpenAPI spec '{Title}' (DryRun={DryRun}).",
