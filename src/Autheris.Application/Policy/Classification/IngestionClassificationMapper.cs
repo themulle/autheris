@@ -10,6 +10,16 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
+public sealed record DbtLegacyProtectionMapping(string LegacyToken, ProtectionClass MappedProtectionClass);
+
+public sealed record DbtProtectionMappingResult(
+    ProtectionClass? ProtectionClass,
+    IReadOnlyList<string> Unknown,
+    IReadOnlyList<string> DeprecationWarnings)
+{
+    public IReadOnlyList<DbtLegacyProtectionMapping> LegacyMappings { get; init; } = [];
+}
+
 public static class IngestionClassificationMapper
 {
     public const string IngestionSource = "INGESTION";
@@ -44,6 +54,50 @@ public static class IngestionClassificationMapper
     }
 
     /// <summary>
+    /// Parses one of the four deprecated legacy numbered dbt protection classes (<c>1_public</c>, <c>2_internal</c>,
+    /// <c>3_confidential</c>, <c>4_secret</c>), case-insensitively. Intended solely for explicit legacy opt-in imports.
+    /// </summary>
+    public static bool TryParseLegacyHouseProtectionClass(string? token, out ProtectionClass protectionClass)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            protectionClass = ProtectionClass.Confidential;
+            return false;
+        }
+
+        var normalized = token.Trim().Trim('"', '\'').Trim();
+        if (string.Equals(normalized, "1_public", StringComparison.OrdinalIgnoreCase))
+        {
+            protectionClass = ProtectionClass.Public;
+            return true;
+        }
+
+        if (string.Equals(normalized, "2_internal", StringComparison.OrdinalIgnoreCase))
+        {
+            protectionClass = ProtectionClass.Internal;
+            return true;
+        }
+
+        if (string.Equals(normalized, "3_confidential", StringComparison.OrdinalIgnoreCase))
+        {
+            protectionClass = ProtectionClass.Confidential;
+            return true;
+        }
+
+        if (string.Equals(normalized, "4_secret", StringComparison.OrdinalIgnoreCase))
+        {
+            protectionClass = ProtectionClass.Secret;
+            return true;
+        }
+
+        protectionClass = ProtectionClass.Confidential;
+        return false;
+    }
+
+    public static string FormatLegacyProtectionDeprecationWarning(string legacyToken, ProtectionClass canonical) =>
+        $"Legacy protection class '{legacyToken}' is deprecated and mapped to {canonical.ToCanonicalName()} (canonical '{canonical}'); migrate dbt metadata from '{legacyToken}' to '{canonical}'.";
+
+    /// <summary>
     /// Maps table- or column-level dbt <c>meta</c> (<c>classification</c> / <c>protection_class</c>) to Axis 1 (<see cref="ProtectionClass"/>).
     /// Unknown tokens (including legacy numeric prefixes like <c>2_internal</c>) fail closed to <see cref="ProtectionClass.Confidential"/>.
     /// Known Axis 2 data-category codes (e.g. <c>PII</c>, <c>PII_SPECIAL</c>, <c>FINANCIAL</c>, <c>CREDENTIALS</c>) passed in
@@ -53,9 +107,32 @@ public static class IngestionClassificationMapper
         IReadOnlyDictionary<string, string>? meta,
         IReadOnlySet<string>? dataCategoryCodes = null)
     {
-        if (meta is null || meta.Count == 0) return (null, []);
+        var result = MapDbtProtection(meta, allowLegacyProtectionPrefixes: false, dataCategoryCodes);
+        return (result.ProtectionClass, result.Unknown);
+    }
+
+    /// <summary>
+    /// Maps table- or column-level dbt <c>meta</c> (<c>classification</c> / <c>protection_class</c>) to Axis 1 (<see cref="ProtectionClass"/>),
+    /// optionally translating deprecated legacy numbered prefixes (<c>1_public</c>.. <c>4_secret</c>) when
+    /// <paramref name="allowLegacyProtectionPrefixes"/> is explicitly enabled and emitting structured deprecation warnings.
+    /// Arbitrary unknown tokens still fail closed to <see cref="ProtectionClass.Confidential"/>.
+    /// </summary>
+    public static DbtProtectionMappingResult MapDbtProtection(
+        IReadOnlyDictionary<string, string>? meta,
+        bool allowLegacyProtectionPrefixes,
+        IReadOnlySet<string>? dataCategoryCodes = null)
+    {
+        if (meta is null || meta.Count == 0)
+        {
+            return new DbtProtectionMappingResult(null, [], []);
+        }
+
         ProtectionClass? resolved = null;
         var unknown = new List<string>();
+        var deprecationWarnings = new List<string>();
+        var legacyMappings = new List<DbtLegacyProtectionMapping>();
+        HashSet<string>? seenLegacyTokens = null;
+
         foreach (var key in new[] { "classification", "protection_class" })
         {
             if (!meta.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
@@ -64,6 +141,17 @@ public static class IngestionClassificationMapper
                 if (TryParseHouseProtectionClass(tok, out var parsed))
                 {
                     resolved = resolved is { } cur ? ProtectionClassExtensions.Max(cur, parsed) : parsed;
+                }
+                else if (allowLegacyProtectionPrefixes && TryParseLegacyHouseProtectionClass(tok, out var legacyParsed))
+                {
+                    resolved = resolved is { } cur ? ProtectionClassExtensions.Max(cur, legacyParsed) : legacyParsed;
+                    var legacyToken = tok.Trim().Trim('"', '\'').Trim();
+                    seenLegacyTokens ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (seenLegacyTokens.Add(legacyToken))
+                    {
+                        legacyMappings.Add(new DbtLegacyProtectionMapping(legacyToken, legacyParsed));
+                        deprecationWarnings.Add(FormatLegacyProtectionDeprecationWarning(legacyToken, legacyParsed));
+                    }
                 }
                 else
                 {
@@ -82,7 +170,10 @@ public static class IngestionClassificationMapper
                 : ProtectionClass.Confidential;
         }
 
-        return (resolved, unknown);
+        return new DbtProtectionMappingResult(resolved, unknown, deprecationWarnings)
+        {
+            LegacyMappings = legacyMappings
+        };
     }
 
     public static async Task<IReadOnlySet<string>> LoadActiveCodesAsync(IClassificationRepository repo, CancellationToken ct = default)
@@ -127,7 +218,13 @@ public static class IngestionClassificationMapper
         return BuiltInCodeRanks.GetValueOrDefault(ClassificationScopes.ConfidentialCode, 20);
     }
 
-    public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapDbtMeta(IReadOnlyDictionary<string, string>? meta, IReadOnlySet<string> activeCodes)
+    public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapDbtMeta(IReadOnlyDictionary<string, string>? meta, IReadOnlySet<string> activeCodes) =>
+        MapDbtMeta(meta, activeCodes, allowLegacyProtectionPrefixes: false);
+
+    public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapDbtMeta(
+        IReadOnlyDictionary<string, string>? meta,
+        IReadOnlySet<string> activeCodes,
+        bool allowLegacyProtectionPrefixes)
     {
         if (meta is null || meta.Count == 0) return ([], []);
         var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -146,6 +243,7 @@ public static class IngestionClassificationMapper
             foreach (var tok in SplitMetaTokens(raw))
             {
                 if (TryParseHouseProtectionClass(tok, out _)) continue;
+                if (allowLegacyProtectionPrefixes && TryParseLegacyHouseProtectionClass(tok, out _)) continue;
                 ResolveToken(tok, activeCodes, codes, unknown);
             }
         }

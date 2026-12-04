@@ -339,8 +339,35 @@ internal static class DbtEndpoints
             .LogWarning(exception, "Request failed with code {ErrorCode} (trace {TraceId}).", code, context.TraceIdentifier);
     }
 
+    private static readonly string[] KnownLegacyProtectionTokens = ["1_public", "2_internal", "3_confidential", "4_secret"];
+
+    private static string[] ExtractLegacyProtectionTokens(IReadOnlyList<string> deprecationWarnings)
+    {
+        if (deprecationWarnings.Count == 0)
+        {
+            return [];
+        }
+
+        List<string>? tokens = null;
+        foreach (var token in KnownLegacyProtectionTokens)
+        {
+            if (deprecationWarnings.Any(w => w.Contains(token, StringComparison.OrdinalIgnoreCase)))
+            {
+                tokens ??= [];
+                tokens.Add(token);
+            }
+        }
+
+        return tokens?.ToArray() ?? [];
+    }
+
     /// <summary>Issue #282: the created table names (capped) and counts go into the audit entry; never columns or secrets.</summary>
-    internal static void WriteSyncAudit(HttpContext context, DbtSyncResult? result, bool dryRun, bool rebindOrphaned = false)
+    internal static void WriteSyncAudit(
+        HttpContext context,
+        DbtSyncResult? result,
+        bool dryRun,
+        bool rebindOrphaned = false,
+        bool allowLegacyProtectionPrefixes = false)
     {
         if (context.Features.Get<AuditContext>() is not { } auditContext)
         {
@@ -349,6 +376,7 @@ internal static class DbtEndpoints
 
         var created = result?.CreatedTables ?? [];
         var rebound = result?.Rebound ?? [];
+        var deprecationWarnings = result?.DeprecationWarnings ?? [];
         auditContext.AdditionalDetails["dry_run"] = dryRun;
         auditContext.AdditionalDetails["created_tables_count"] = created.Count;
         auditContext.AdditionalDetails["created_tables"] = created.Count > MaxAuditedCreatedTables
@@ -363,6 +391,11 @@ internal static class DbtEndpoints
             ? rebound.Take(MaxAuditedCreatedTables).Select(static r => r.Table).ToArray()
             : rebound.Select(static r => r.Table).ToArray();
         auditContext.AdditionalDetails["rebound_truncated"] = result?.ReboundTruncated ?? false;
+        auditContext.AdditionalDetails["allow_legacy_protection_prefixes"] = allowLegacyProtectionPrefixes;
+        auditContext.AdditionalDetails["deprecation_warnings_count"] = result?.DeprecationWarningsCount ?? deprecationWarnings.Count;
+        auditContext.AdditionalDetails["deprecation_warnings_truncated"] =
+            result?.DeprecationWarningsTruncated ?? deprecationWarnings.Count > MaxAuditedCreatedTables;
+        auditContext.AdditionalDetails["legacy_protection_tokens"] = ExtractLegacyProtectionTokens(deprecationWarnings);
     }
 
     internal static async Task<IResult> HandleGovernanceAsync(
@@ -520,6 +553,19 @@ internal static class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        var allowLegacyProtectionPrefixes = false;
+        if (context.Request.Query.TryGetValue("allowLegacyProtectionPrefixes", out var legacyPrefixesRaw) &&
+            !string.IsNullOrWhiteSpace(legacyPrefixesRaw))
+        {
+            if (!bool.TryParse(legacyPrefixesRaw.ToString(), out allowLegacyProtectionPrefixes))
+            {
+                return requestContext.BadRequest(
+                    "INVALID_QUERY_PARAMETER",
+                    "Query parameter 'allowLegacyProtectionPrefixes' must be 'true' or 'false'.",
+                    context);
+            }
+        }
+
         Autheris.Domain.Security.SecurityPrincipalContext security;
         try
         {
@@ -549,7 +595,8 @@ internal static class DbtEndpoints
             isCanonicalClusterAdmin,
             requestContext.IsGlobalGovernanceAdmin(context.User),
             RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin),
-            RebindOrphaned: rebindOrphaned);
+            RebindOrphaned: rebindOrphaned,
+            AllowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes);
 
         DbtSyncResult? syncResult = null;
         try
@@ -604,7 +651,7 @@ internal static class DbtEndpoints
         }
         finally
         {
-            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned);
+            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned, allowLegacyProtectionPrefixes);
         }
     }
 
