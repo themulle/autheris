@@ -102,7 +102,9 @@ internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
         CatalogDiscoveryOptions? discoveryOptions = null,
         IRateLimiterService? rateLimiter = null,
         long? maxResponseBytes = null,
-        bool catalogSnapshot = false)
+        bool catalogSnapshot = false,
+        Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
+        Autheris.Application.Products.IDataProductRepository? productRepository = null)
     {
         var clock = new FakeTimeProvider(FixedNow);
         var tables = new FakeDiscoveryTableRepository();
@@ -140,9 +142,13 @@ internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
             Options.Create(effectiveDiscoveryOptions),
             rateLimiter: rateLimiter,
             timeProvider: clock,
-            logger: NullLogger<DiscoveryService>.Instance);
+            logger: NullLogger<DiscoveryService>.Instance,
+            procedureRegistry: procedureRegistry,
+            productRepository: productRepository);
 
         var services = new ServiceCollection();
+        if (procedureRegistry is not null) services.AddSingleton(procedureRegistry);
+        if (productRepository is not null) services.AddSingleton(productRepository);
         services.AddLogging();
         services.AddHttpContextAccessor();
         services.AddSingleton<TimeProvider>(clock);
@@ -386,7 +392,9 @@ internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
 
     /// <summary>Issue #1050: a reader without the catalog snapshot (the full-read path), sharing every other dependency.</summary>
     public ExternalCatalogReader CreateFullReadReader() => new(
-        Tables, _services.GetRequiredService<IDiscoveryService>(), Consents, Owners, WorkflowRepo, ChangeStore, Options.Create(GatewayOptions), Artifacts, Clock);
+        Tables, _services.GetRequiredService<IDiscoveryService>(), Consents, Owners, WorkflowRepo, ChangeStore, Options.Create(GatewayOptions), Artifacts, Clock,
+        procedureRegistry: _services.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
+        productRepository: _services.GetService<Autheris.Application.Products.IDataProductRepository>());
 
     public async Task<ExecutedCatalogResponse> GetObjectByIdAsync(
         ClaimsPrincipal caller,

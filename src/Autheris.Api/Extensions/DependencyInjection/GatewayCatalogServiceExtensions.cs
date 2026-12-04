@@ -142,7 +142,8 @@ public static class GatewayCatalogServiceExtensions
                 sp.GetService<Autheris.Application.Catalog.Discovery.CatalogAccessViewCache>(),
                 sp.GetService<Autheris.Application.Policy.Protection.IUnmaskGrantResolver>(),
                 sp.GetService<Autheris.Application.Catalog.Discovery.ICatalogVisibilityEvaluator>(),
-                sp.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>()));
+                sp.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
+                productRepository: sp.GetService<Autheris.Application.Products.IDataProductRepository>()));
 
         // Issue #1044: the caller access views of the accessStatus filter, shared across requests (bounded, invalidation-keyed). The
         // invalidation signal exists only with the governance repository; without it the cache is never used.
@@ -218,7 +219,8 @@ public static class GatewayCatalogServiceExtensions
             sp.GetService<IGovernanceRepository>() is null ? null : sp.GetService<ICatalogSnapshotProvider>(),
             sp.GetService<Autheris.Application.Catalog.Discovery.ICatalogVisibilityEvaluator>(),
             sp.GetService<IGovernanceRepository>() is null ? null : sp.GetService<Autheris.Application.Catalog.Visibility.IContainerVisibilitySnapshotProvider>(),
-            sp.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>()));
+            sp.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
+            sp.GetService<Autheris.Application.Products.IDataProductRepository>()));
         services.AddHostedService<Autheris.Application.Catalog.External.CatalogChangeIndexerHostedService>();
         return services;
     }

@@ -310,7 +310,9 @@ internal static class DiscoveryProcedureResolver
             Write: null)
         {
             Parameters = ProcedureProductMetadataResolver.BuildParameters(def),
-            Outputs = ProcedureProductMetadataResolver.BuildOutputs(def)
+            Outputs = ProcedureProductMetadataResolver.BuildOutputs(def),
+            Origin = ProcedureProductMetadataResolver.BuildProcedureOrigin(def),
+            ReferencedTables = ProcedureProductMetadataResolver.BuildReferencedTables(def)
         };
     }
 

@@ -134,9 +134,16 @@ public sealed record ExternalCatalogProcedureParameterDto(
     bool Required,
     string? Description = null);
 
+public sealed record ExternalCatalogOriginDto(
+    string Domain,
+    string Schema,
+    string Name);
+
 public sealed record ExternalCatalogProcedureOutputDto(
     string Name,
-    string Type);
+    string Type,
+    string? Description = null,
+    string? Source = null);
 
 public sealed record ExternalCatalogObjectDto(
     string ObjectId,
@@ -161,7 +168,10 @@ public sealed record ExternalCatalogObjectDto(
     Guid? TableId = null,
     ExternalCatalogContainerDto? Container = null,
     IReadOnlyList<ExternalCatalogProcedureParameterDto>? Parameters = null,
-    IReadOnlyList<ExternalCatalogProcedureOutputDto>? Outputs = null);
+    IReadOnlyList<ExternalCatalogProcedureOutputDto>? Outputs = null,
+    ExternalCatalogOriginDto? Origin = null,
+    IReadOnlyList<ExternalCatalogOriginDto>? Origins = null,
+    IReadOnlyList<string>? ReferencedTables = null);
 
 public sealed record ExternalCatalogPageDto(
     IReadOnlyList<ExternalCatalogObjectDto> Items,

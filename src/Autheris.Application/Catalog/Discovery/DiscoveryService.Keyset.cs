@@ -286,15 +286,19 @@ public sealed partial class DiscoveryService
             batchProtections = await _protectionProvider.ResolveManyAsync(caller.Tenant, scoped.VisibleTables, ct).ConfigureAwait(false);
         }
 
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable = null;
+        if ((trimmedDomain is not null || trimmedSchema is not null) && scoped.VisibleTables.Count > 0)
+        {
+            originsByTable = await ProductOriginResolver
+                .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                .ConfigureAwait(false);
+        }
+
         var matched = new List<TableMetadata>(scoped.VisibleTables.Count);
         foreach (var table in scoped.VisibleTables)
         {
-            if (trimmedDomain is not null && !string.Equals(table.Identifier.Domain, trimmedDomain, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (trimmedSchema is not null && !string.Equals(table.Identifier.Schema, trimmedSchema, StringComparison.OrdinalIgnoreCase))
+            if ((trimmedDomain is not null || trimmedSchema is not null)
+                && !ProductOriginResolver.MatchesDomainAndSchema(table, trimmedDomain, trimmedSchema, originsByTable))
             {
                 continue;
             }

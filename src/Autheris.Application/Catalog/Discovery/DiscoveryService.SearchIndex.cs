@@ -36,10 +36,15 @@ public sealed partial class DiscoveryService
         if (_searchEngine?.IsIndexReady == true && _searchEngine.IndexedTableCount > 0)
         {
             var candidateById = candidates.ToDictionary(static t => t.Identifier);
+            var trimmedDomain = string.IsNullOrWhiteSpace(domainFilter) ? null : domainFilter.Trim();
+            var indexDomainFilter = trimmedDomain is not null
+                && candidates.Any(t => !string.Equals(t.Identifier.Domain, trimmedDomain, StringComparison.OrdinalIgnoreCase))
+                ? null
+                : domainFilter;
             var hits = await _searchEngine.SearchAsync(
                 new CatalogSearchQuery(
                     QueryText: searchText,
-                    DomainFilter: domainFilter,
+                    DomainFilter: indexDomainFilter,
                     Limit: candidates.Count,
                     Mode: ParseSearchMode(mode),
                     Language: language),

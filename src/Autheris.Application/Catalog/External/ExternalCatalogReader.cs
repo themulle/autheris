@@ -48,7 +48,8 @@ public sealed partial class ExternalCatalogReader(
     ICatalogSnapshotProvider? snapshotProvider = null,
     ICatalogVisibilityEvaluator? visibilityEvaluator = null,
     IContainerVisibilitySnapshotProvider? containerVisibility = null,
-    Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null)
+    Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
+    Autheris.Application.Products.IDataProductRepository? productRepository = null)
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
@@ -76,6 +77,7 @@ public sealed partial class ExternalCatalogReader(
     private readonly IProtectionSnapshotProvider? _protectionProvider = protectionProvider;
     private readonly IContainerVisibilitySnapshotProvider? _containerVisibility = containerVisibility;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry = procedureRegistry;
+    private readonly Autheris.Application.Products.IDataProductRepository? _productRepository = productRepository;
     private readonly ICatalogVisibilityEvaluator _visibilityEvaluator =
         visibilityEvaluator ?? new CatalogVisibilityEvaluator(
             gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions)),
@@ -637,8 +639,11 @@ public sealed partial class ExternalCatalogReader(
         var protection = _protectionProvider is null
             ? null
             : await _protectionProvider.GetAsync(tenantId, table.Identifier, ct).ConfigureAwait(false);
+        var resolvedOrigin = await ProductOriginResolver
+            .ResolveSingleAsync(table, tenantId, _procedureRegistry, _productRepository, ct)
+            .ConfigureAwait(false);
         versions.TryGetValue(table.Identifier.ToString(), out var ver);
-        return MapAppObject(tenantId, table, owners, artifacts, ver?.Seq, canSeeHidden, protection);
+        return MapAppObject(tenantId, table, owners, artifacts, ver?.Seq, canSeeHidden, protection, resolvedOrigin?.Product);
     }
 
     private ExternalCatalogObjectDto MapAppObject(
@@ -648,7 +653,8 @@ public sealed partial class ExternalCatalogReader(
         DiscoveryArtifacts? artifacts,
         long? changeSeq,
         bool includeHiddenColumns,
-        EffectiveProtection? protection = null)
+        EffectiveProtection? protection = null,
+        DataProduct? product = null)
     {
         var baseObj = ProcedureProductMetadataResolver.ApplyTo(
             DiscoveryAccessMapper.Map(
@@ -668,7 +674,9 @@ public sealed partial class ExternalCatalogReader(
                 effectiveProtection: protection),
             table,
             tenantId,
-            _procedureRegistry);
+            _procedureRegistry,
+            product,
+            includeHiddenColumns);
 
         var cols = BuildExternalColumns(table, baseObj.Columns, includeHiddenColumns, includeAccessState: false, personView: false, protection);
         var write = baseObj.Write ?? DiscoveryWriteState.None;
@@ -695,7 +703,10 @@ public sealed partial class ExternalCatalogReader(
             TableId: table.Table.Id == Guid.Empty ? null : table.Table.Id,
             Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(baseObj.Parameters),
-            Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(baseObj.Outputs));
+            Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(baseObj.Outputs),
+            Origin: ProcedureProductMetadataResolver.ToExternalOrigin(baseObj.Origin),
+            Origins: ProcedureProductMetadataResolver.ToExternalOrigins(baseObj.Origins),
+            ReferencedTables: baseObj.ReferencedTables);
     }
 
     private static ExternalCatalogObjectDto MapUserObject(
@@ -734,7 +745,10 @@ public sealed partial class ExternalCatalogReader(
             TableId: table.Table.Id == Guid.Empty ? null : table.Table.Id,
             Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(obj.Parameters),
-            Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(obj.Outputs));
+            Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(obj.Outputs),
+            Origin: ProcedureProductMetadataResolver.ToExternalOrigin(obj.Origin),
+            Origins: ProcedureProductMetadataResolver.ToExternalOrigins(obj.Origins),
+            ReferencedTables: obj.ReferencedTables);
     }
 
     private static string ResolveTableProtectionClass(string? fallbackSensitivity, EffectiveProtection? protection)

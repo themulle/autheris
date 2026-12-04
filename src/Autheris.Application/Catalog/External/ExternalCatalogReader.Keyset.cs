@@ -40,7 +40,15 @@ public sealed partial class ExternalCatalogReader
 
         var protectionsByTable = await ResolveProtectionsAsync(tenantId, inScope, ct).ConfigureAwait(false);
         inScope = await FilterContainerVisibleTablesAsync(user, tenantId, inScope, protectionsByTable, ct).ConfigureAwait(false);
-        var candidates = FilterAppCandidates(inScope, visibility, query, kindFilter, versions, protectionsByTable);
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable = null;
+        if (!string.IsNullOrWhiteSpace(query.Domain) || !string.IsNullOrWhiteSpace(query.Schema))
+        {
+            originsByTable = await ProductOriginResolver
+                .ResolveBatchAsync(inScope, tenantId, _procedureRegistry, _productRepository, ct)
+                .ConfigureAwait(false);
+        }
+
+        var candidates = FilterAppCandidates(inScope, visibility, query, kindFilter, versions, protectionsByTable, originsByTable);
         candidates.Sort(static (a, b) => DiscoveryService.CompareTableKeys(a.Identifier, b.Identifier));
 
         var startIndex = string.IsNullOrEmpty(afterKey) ? 0 : DiscoveryService.FindFirstIndexAfter(candidates, afterKey);
@@ -127,6 +135,9 @@ public sealed partial class ExternalCatalogReader
         var dtos = new List<ExternalCatalogObjectDto>(pageTables.Count);
         if (pageTables.Count > 0)
         {
+            originsByTable ??= await ProductOriginResolver
+                .ResolveBatchAsync(pageTables, tenantId, _procedureRegistry, _productRepository, ct)
+                .ConfigureAwait(false);
             versions ??= await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
             var artifactsByTable = _artifactStore is null
                 ? null
@@ -138,6 +149,7 @@ public sealed partial class ExternalCatalogReader
                     ? DiscoveryTenantScope.SelectPrimaryArtifact(tableArtifacts)
                     : null;
                 versions.TryGetValue(table.Identifier.ToString(), out var ver);
+                originsByTable.TryGetValue(table.Identifier, out var resolvedOrigin);
                 dtos.Add(MapAppObject(
                     tenantId,
                     table,
@@ -145,7 +157,8 @@ public sealed partial class ExternalCatalogReader
                     artifacts,
                     ver?.Seq,
                     CanViewHiddenColumns(table, visibility),
-                    protectionsByTable.GetValueOrDefault(table.Identifier)));
+                    protectionsByTable.GetValueOrDefault(table.Identifier),
+                    resolvedOrigin?.Product));
             }
         }
 
@@ -313,7 +326,8 @@ public sealed partial class ExternalCatalogReader
         ExternalCatalogListQuery query,
         DiscoveryObjectKind? kindFilter,
         IReadOnlyDictionary<string, CatalogObjectVersionRow>? versions,
-        IReadOnlyDictionary<TableIdentifier, EffectiveProtection> protectionsByTable)
+        IReadOnlyDictionary<TableIdentifier, EffectiveProtection> protectionsByTable,
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable)
     {
         var d = string.IsNullOrWhiteSpace(query.Domain) ? null : query.Domain.Trim();
         var s = string.IsNullOrWhiteSpace(query.Schema) ? null : query.Schema.Trim();
@@ -334,12 +348,8 @@ public sealed partial class ExternalCatalogReader
                 continue;
             }
 
-            if (d is not null && !string.Equals(table.Identifier.Domain, d, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (s is not null && !string.Equals(table.Identifier.Schema, s, StringComparison.OrdinalIgnoreCase))
+            if ((d is not null || s is not null)
+                && !ProductOriginResolver.MatchesDomainAndSchema(table, d, s, originsByTable))
             {
                 continue;
             }

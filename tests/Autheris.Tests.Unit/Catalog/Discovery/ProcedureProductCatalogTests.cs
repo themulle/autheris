@@ -384,11 +384,16 @@ public sealed class ProcedureProductCatalogTests
         onlyTables.IsSuccess.ShouldBeTrue();
         onlyTables.Value!.Items.Select(static i => i.ObjectId).ShouldBe([tableMeta.Identifier.ToString()]);
 
-        // Facets include the procedure product like any other object.
+        // Facets group the procedure product under its origin domain and schema.
         var facets = await reader.GetFacetsAsync(caller, TenantA);
         facets.IsSuccess.ShouldBeTrue();
         facets.Value!.TotalCount.ShouldBe(2);
-        facets.Value.Domains.ShouldContain(d => d.Domain == ProductSource.Name && d.Count == 1);
+        facets.Value.Domains.ShouldContain(d => d.Domain == "erp" && d.Count == 1 && d.Schemas.Any(s => s.Schema == "dbo" && s.Count == 1));
+        facets.Value.Domains.ShouldNotContain(d => d.Domain == ProductSource.Name);
+
+        item.Origin.ShouldBe(new ExternalCatalogOriginDto("erp", "dbo", "usp_GetOrders"));
+        item.Origins.ShouldBeNull();
+        item.ReferencedTables.ShouldBe(["dbo.orders"]);
 
         // Single object GET returns the same procedure product metadata.
         var single = await reader.GetObjectAsync(caller, TenantA, procMeta.Identifier.ToString());
@@ -397,6 +402,8 @@ public sealed class ProcedureProductCatalogTests
         single.Value.Parameters!.Count.ShouldBe(2);
         single.Value.Outputs!.Count.ShouldBe(3);
         single.Value.SamplesAvailable.ShouldBeFalse();
+        single.Value.Origin.ShouldBe(new ExternalCatalogOriginDto("erp", "dbo", "usp_GetOrders"));
+        single.Value.ReferencedTables.ShouldBe(["dbo.orders"]);
 
         // DiscoveryService.ListAsync does not duplicate the procedure product via DiscoveryProcedureResolver.
         var page = await discovery.ListAsync(new DiscoveryQuery(Surface: DiscoverySurface.Rest), DiscoveryTestBuilder.Caller(caller));

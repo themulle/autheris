@@ -137,6 +137,36 @@ public sealed partial class DiscoveryService
             _snapshotProvider is null ? schemaFilter : null,
             ct).ConfigureAwait(false);
 
+        if (_snapshotProvider is null
+            && !isUnfilteredQuery
+            && !string.IsNullOrWhiteSpace(caller.Tenant.Value)
+            && (_procedureRegistry is not null || _productRepository is not null)
+            && !Autheris.Application.Products.ProductSource.IsProductSource(domainFilter))
+        {
+            var tenantProductTables = await _visibilityEvaluator.LoadActiveTablesAsync(
+                _metadataRepository!,
+                snapshotProvider: null,
+                domainFilter: Autheris.Application.Products.ProductSource.Name,
+                schemaFilter: Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(caller.Tenant),
+                ct).ConfigureAwait(false);
+
+            if (tenantProductTables.Count > 0)
+            {
+                var seenIds = allTables.Select(static t => t.Identifier).ToHashSet();
+                var merged = new List<TableMetadata>(allTables.Count + tenantProductTables.Count);
+                merged.AddRange(allTables);
+                foreach (var productTable in tenantProductTables)
+                {
+                    if (seenIds.Add(productTable.Identifier))
+                    {
+                        merged.Add(productTable);
+                    }
+                }
+
+                allTables = merged;
+            }
+        }
+
         var virtualFiltered = DiscoveryTenantScope.DropForeignVirtualTables(allTables, caller.Tenant);
 
         ScopedCatalog result;
