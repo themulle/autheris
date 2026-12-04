@@ -55,6 +55,8 @@ internal sealed class HitLHttpTestFixture
     public static readonly TableIdentifier ClassifiedTable = new("pg", "hr", "medical_notes");
     public static readonly TableIdentifier UngrantedSecretTable = new("pg", "hr", "secret_ungranted");
     public static readonly TableIdentifier PublicTable = new("pg", "hr", "public_departments");
+    public static readonly TableIdentifier UngrantedPlainTable = new("pg", "hr", "plain_ungranted");
+    public static readonly TableIdentifier MissingTable = new("pg", "hr", "no_such_table");
 
     public ClaimsPrincipal AgentAlice { get; } = CreatePrincipal("agent-alice", "Agent.Read", "reader");
     public ClaimsPrincipal AgentBob { get; } = CreatePrincipal("agent-bob", "Agent.Read", "reader");
@@ -161,6 +163,9 @@ internal sealed class HitLHttpTestFixture
             environment: new TestHostEnvironment("Production"),
             policyEnforcer: new ODataQueryPolicyEnforcer(Pdp));
     }
+
+    /// <summary>Number of step-up challenges currently pending (a challenge was created and not yet decided).</summary>
+    public int PendingChallengeCount => ApprovalService.GetPendingTickets(null).Count;
 
     public Task<HitLApprovalResult> ApproveAsync(string ticketId, string approverSid) =>
         ApprovalService.ApproveStepUpRequestAsync(
@@ -441,6 +446,7 @@ internal sealed class HitLHttpTestFixture
         AddTable(SecretTable, "salary");
         AddTable(SecondSecretTable, "salary");
         AddTable(UngrantedSecretTable, "salary");
+        AddTable(UngrantedPlainTable, "salary");
         AddTable(PublicTable, "department");
         AddTable(ClassifiedTable, "diagnosis", classificationCode: ClassificationScopes.PiiSpecialCode);
 
@@ -508,6 +514,7 @@ internal sealed class HitLHttpTestFixture
     {
         RegisterActiveProc("hr_get_salaries", SecretTable);
         RegisterActiveProc("hr_get_ungranted", UngrantedSecretTable);
+        RegisterActiveProc("hr_get_ungranted_plain", UngrantedPlainTable);
     }
 
     private void RegisterActiveProc(string name, TableIdentifier table)

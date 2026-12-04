@@ -203,6 +203,9 @@ public sealed class Subscription
 
         await using var leaseDisposer = lease;
 
+        // Step-up runs after table authorization above, so unauthorized or unknown tables keep the generic denial.
+        await SubscriptionStepUpGuard.EnforceAsync(services, principal, tableId, topic, ct).ConfigureAwait(false);
+
         var sourceStream = eventChannel.SubscribeAsync(topic, guardCts.Token);
 
         // 99 I1 (D-A13): MSSQL-tracked tables are read from the durable stream through the shared tail hub; other sources keep using the channel.
