@@ -331,13 +331,13 @@ public static class McpDatasetTools
 
         yield return new McpToolDefinition(
             Name: QuerySql,
-            Description: "Executes a governed SQL query with row-level security, column masking, and tenant isolation under the caller's context. The result is the POST /api/v1/sql body: typed 'columns' (name, type, nullable, masked), 'rows', 'rowCount', 'truncated', 'page' and 'next'. Without 'page' the query pages at Mcp:MaxResultRows; a 'page.size' above it is reduced (_meta.pageSizeCapped). A 'next' token (present when more rows exist) is followed with the same 'sql', 'parameters' and 'dataSource'; use a deterministic ORDER BY. Pass values as named 'parameters' bound to @name placeholders instead of SQL literals. An optional 'view' narrows and sorts the result of the fixed query (filter, orderBy, totalCount); it can only use the output columns the query names and never reads more than the query." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_PARAMETER_MISSING", "SQL_PAGING_TOKEN_INVALID", "QUERY_COST_QUOTA_EXCEEDED", "RATE_LIMIT_EXCEEDED", "QUERY_TIMEOUT", "TOKEN_BUDGET_EXCEEDED"),
+            Description: "Executes a governed SQL query (SELECT) or governed stored procedure statement (CALL <procedure_name>(...)) with row-level security, column masking, and tenant isolation under the caller's context. The result is the POST /api/v1/sql body: typed 'columns' (name, type, nullable, masked), 'rows', 'rowCount', 'truncated', 'page' and 'next' (or 'pagingUnavailable': 'procedure' for CALL). Without 'page' the query pages at Mcp:MaxResultRows; a 'page.size' above it is reduced (_meta.pageSizeCapped). A 'next' token (present when more rows exist for SELECT) is followed with the same 'sql', 'parameters' and 'dataSource'; use a deterministic ORDER BY. Pass values as named 'parameters' bound to @name placeholders instead of SQL literals (required for both SELECT and CALL). An optional 'view' narrows and sorts the result of a SELECT query (filter, orderBy, totalCount); 'view', 'page.offset' and 'next' cannot be combined with CALL." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_PARAMETER_MISSING", "SQL_PAGING_TOKEN_INVALID", "RESOURCE_NOT_FOUND", "PROCEDURE_ARGUMENT_INVALID", "PROCEDURE_REJECTED", "QUERY_COST_QUOTA_EXCEEDED", "RATE_LIMIT_EXCEEDED", "QUERY_TIMEOUT", "TOKEN_BUDGET_EXCEEDED"),
             InputJsonSchema: """
             {
               "type": "object",
               "required": ["sql"],
               "properties": {
-                "sql": { "type": "string", "description": "SQL SELECT query to execute against the gateway." },
+                "sql": { "type": "string", "description": "SQL SELECT query or governed CALL <procedure_name>(@p1, ...) / CALL <procedure_name>(param => @p1, ...) statement to execute identically to POST /api/v1/sql." },
                 "dataSource": { "type": "string", "description": "Optional data source name, as in POST /api/v1/sql; default is the gateway's default source." },
                 "page": {
                   "type": ["object", "null"],

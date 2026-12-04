@@ -99,6 +99,43 @@ public static class WebSqlResultJson
         w.WriteEndArray();
     }
 
+    /// <summary>The <c>datasetFacts</c> member for a governed WebSQL or procedure result.</summary>
+    public static void WriteDatasetFacts(Utf8JsonWriter w, IReadOnlyList<Autheris.Application.Sql.Tree.SqlDatasetFact> tables, bool truncated)
+    {
+        ArgumentNullException.ThrowIfNull(w);
+        ArgumentNullException.ThrowIfNull(tables);
+
+        w.WriteStartObject("datasetFacts");
+        w.WriteBoolean("truncated", truncated);
+        w.WriteStartArray("tables");
+        foreach (var table in tables)
+        {
+            w.WriteStartObject();
+            w.WriteString("dataset", table.Dataset);
+            w.WriteStartArray("tags");
+            foreach (var tag in table.Tags)
+            {
+                w.WriteStringValue(tag);
+            }
+
+            w.WriteEndArray();
+            w.WriteBoolean("rowFilterApplied", table.RowFilterApplied);
+            w.WriteStartArray("rowFilters");
+            foreach (var description in table.RowFilters)
+            {
+                w.WriteStartObject();
+                w.WriteString("description", description);
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+        w.WriteEndObject();
+    }
+
     /// <summary>
     /// The WebSQL body of a buffered result: typed <c>columns</c>, object <c>rows</c> in column order, the paging members and
     /// <c>indexHints</c>. Never the original SQL, the elapsed time or a result-cache outcome.

@@ -171,7 +171,7 @@ public static partial class WebSqlEndpoints
             httpContext.Response.ContentType = "application/json; charset=utf-8";
 
             await using var writer = new Utf8JsonWriter(httpContext.Response.Body);
-            WriteProcedureWebSqlEnvelope(
+            WebSqlProcedureResultJson.WriteEnvelope(
                 writer,
                 result,
                 rows,
@@ -264,112 +264,5 @@ public static partial class WebSqlEndpoints
                 GenericServerErrorMessage,
                 ct).ConfigureAwait(false);
         }
-    }
-
-    private static void WriteProcedureWebSqlEnvelope(
-        Utf8JsonWriter writer,
-        GovernedProcedureResult result,
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
-        int rowCount,
-        bool truncated,
-        GovernedSqlPageResponse? page,
-        string? pagingUnavailable,
-        IReadOnlyList<SqlDatasetFact>? datasetFacts,
-        ProcedureDefinition? definition,
-        bool formatArrays)
-    {
-        writer.WriteStartObject();
-
-        writer.WriteStartArray("columns");
-        for (int i = 0; i < result.Columns.Count; i++)
-        {
-            string colName = result.Columns[i];
-            bool masked = result.MaskedColumns is { } maskedSet &&
-                          (maskedSet.Contains(colName) || maskedSet.Contains(colName, StringComparer.OrdinalIgnoreCase));
-            SqlResultColumn columnDesc;
-            if (result.ColumnDescriptions is { } descriptions && i < descriptions.Count)
-            {
-                columnDesc = descriptions[i];
-            }
-            else
-            {
-                string? sqlType = null;
-                definition?.DeclaredOutputTypes.TryGetValue(colName, out sqlType);
-                columnDesc = new SqlResultColumn(colName, ClrType: null, DataTypeName: sqlType);
-            }
-
-            if (columnDesc.ClrType == null &&
-                string.IsNullOrWhiteSpace(columnDesc.DataTypeName) &&
-                definition?.DeclaredOutputTypes.TryGetValue(colName, out var fallbackSqlType) == true)
-            {
-                columnDesc = columnDesc with { DataTypeName = fallbackSqlType };
-            }
-
-            if (masked && columnDesc.ClrType == null)
-            {
-                Type? maskedClrType = FirstProcedureColumnValueType(rows, colName);
-                if (maskedClrType != null)
-                {
-                    columnDesc = new SqlResultColumn(colName, maskedClrType, AllowDbNull: true);
-                }
-            }
-
-            WebSqlResultJson.WriteColumn(writer, colName, columnDesc, masked);
-        }
-
-        writer.WriteEndArray();
-
-        writer.WriteStartArray("rows");
-        foreach (var row in rows)
-        {
-            if (formatArrays)
-            {
-                writer.WriteStartArray();
-                for (int i = 0; i < result.Columns.Count; i++)
-                {
-                    row.TryGetValue(result.Columns[i], out var val);
-                    WebSqlValueWriter.Write(writer, val);
-                }
-
-                writer.WriteEndArray();
-            }
-            else
-            {
-                writer.WriteStartObject();
-                for (int i = 0; i < result.Columns.Count; i++)
-                {
-                    string colName = result.Columns[i];
-                    writer.WritePropertyName(colName);
-                    row.TryGetValue(colName, out var val);
-                    WebSqlValueWriter.Write(writer, val);
-                }
-
-                writer.WriteEndObject();
-            }
-        }
-
-        writer.WriteEndArray();
-
-        WebSqlResultJson.WritePaging(writer, rowCount, truncated, page: page, next: null, pagingUnavailable: pagingUnavailable);
-
-        if (datasetFacts is not null)
-        {
-            WriteDatasetFacts(writer, datasetFacts, truncated);
-        }
-
-        writer.WriteEndObject();
-    }
-
-    private static Type? FirstProcedureColumnValueType(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, string colName)
-    {
-        foreach (var row in rows)
-        {
-            if (row.TryGetValue(colName, out var val) && val is not null and not DBNull)
-            {
-                return val.GetType();
-            }
-        }
-
-        return null;
     }
 }

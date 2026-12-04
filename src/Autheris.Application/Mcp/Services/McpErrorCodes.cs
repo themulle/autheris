@@ -68,6 +68,9 @@ public static class McpErrorCodes
     /// <summary>A procedure refused the call for a business reason.</summary>
     public const string ProcedureRejected = "PROCEDURE_REJECTED";
 
+    /// <summary>The arguments bound to a governed procedure call are invalid.</summary>
+    public const string ProcedureArgumentInvalid = "PROCEDURE_ARGUMENT_INVALID";
+
     /// <summary>The GraphQL document of a query_graphql call cannot be parsed (the code /graphql answers).</summary>
     public const string GraphQlParseFailed = "GRAPHQL_PARSE_FAILED";
 
@@ -135,6 +138,7 @@ public static class McpErrorCodes
         InvalidMetricQuery => "The semantic metric query parameters are invalid.",
         ResourceNotFound => "Procedure endpoint not found.",
         ProcedureRejected => "The procedure rejected the request.",
+        ProcedureArgumentInvalid => "The procedure arguments are invalid.",
         InvalidParams => "The request arguments are invalid.",
         InvalidTargetScope => "The requested targetScope is invalid or not in the configured allowlist.",
         NotAvailable => "The requested service is not available.",
