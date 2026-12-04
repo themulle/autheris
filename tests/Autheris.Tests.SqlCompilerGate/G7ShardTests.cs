@@ -24,6 +24,9 @@ public sealed partial class G7ShardTests : IDisposable
     [GeneratedRegex(@"Score: [0-9.]+% \(killed\+timeout \d+ of \d+ valid")]
     private static partial Regex ScoreLine();
 
+    [GeneratedRegex(@"^  G7_SHARDS:\s*'(\d+)'", RegexOptions.Multiline)]
+    private static partial Regex WorkflowShardCount();
+
     private static string FindRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
@@ -34,7 +37,7 @@ public sealed partial class G7ShardTests : IDisposable
         throw new InvalidOperationException("Autheris.sln was not found.");
     }
 
-    private static (int Code, string Output) Run(string file, string[] args, string cwd, Dictionary<string, string?>? env = null)
+    private static (int Code, string Output) Run(string file, string[] args, string cwd, Dictionary<string, string?>? env = null, bool includeStdErr = true)
     {
         var info = new ProcessStartInfo(file) { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string a in args) info.ArgumentList.Add(a);
@@ -45,7 +48,7 @@ public sealed partial class G7ShardTests : IDisposable
         var err = process.StandardError.ReadToEndAsync();
         string output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
-        return (process.ExitCode, output + err.Result);
+        return (process.ExitCode, includeStdErr || process.ExitCode != 0 ? output + err.Result : output);
     }
 
     private static string Tool(string name) => Path.Combine(FindRoot(), "tools", "sqlgate", name);
@@ -121,9 +124,63 @@ public sealed partial class G7ShardTests : IDisposable
     {
         string root = FindRoot();
         var weights = JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(Path.Combine(root, "tools", "sqlgate", "g7-weights.json")))!;
+        var scopeResult = Run("bash", [Tool("g7-scope.sh"), "--list", "--root", root], _dir, includeStdErr: false);
+        scopeResult.Code.ShouldBe(0, scopeResult.Output);
+        string[] inScope = scopeResult.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         weights.Values.ShouldAllBe(v => v >= 0);   // a file with 0 measured mutants falls back to its line count
-        weights.Count.ShouldBeGreaterThan(30);
+        weights.Keys.ShouldBe(weights.Keys.Order(StringComparer.Ordinal));
+        weights.Keys.ShouldAllBe(k => inScope.Contains(k, StringComparer.Ordinal));
+        weights.Count.ShouldBeGreaterThan(50);
+    }
+
+    [Fact]
+    public void G7Shard_CheckedInWeights_BalanceConfiguredWorkflowShards()
+    {
+        string root = FindRoot();
+        string workflowText = File.ReadAllText(Path.Combine(root, ".github", "workflows", "sql-compiler-gate-nightly.yml"));
+        var shardMatch = WorkflowShardCount().Match(workflowText);
+        shardMatch.Success.ShouldBeTrue("G7_SHARDS must be configured in sql-compiler-gate-nightly.yml");
+        int shardCount = int.Parse(shardMatch.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+
+        var scopeResult = Run("bash", [Tool("g7-scope.sh"), "--list", "--root", root], _dir, includeStdErr: false);
+        scopeResult.Code.ShouldBe(0, scopeResult.Output);
+        string[] inScope = scopeResult.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string scopeFile = Path.Combine(_dir, "repo-scope.txt");
+        File.WriteAllLines(scopeFile, inScope);
+
+        string weightsPath = Path.Combine(root, "tools", "sqlgate", "g7-weights.json");
+        var weights = JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(weightsPath))!;
+        var known = inScope.Where(f => weights.TryGetValue(f, out int w) && w > 0).ToArray();
+        double ratio = known.Length > 0
+            ? (double)known.Sum(f => weights[f]) / known.Sum(f => Math.Max(1, File.ReadLines(Path.Combine(root, f)).Count()))
+            : 1.0;
+
+        string[][] shards = Enumerable.Range(0, shardCount).Select(i =>
+        {
+            var r = Py(
+                "g7-shard.py",
+                "--in-scope-list", scopeFile,
+                "--root", root,
+                "--shards", shardCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "--index", i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "--weights", weightsPath);
+            r.Code.ShouldBe(0, r.Output);
+            return r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        }).ToArray();
+
+        shards.SelectMany(s => s).Order(StringComparer.Ordinal).ShouldBe(inScope.Order(StringComparer.Ordinal));
+        shards.SelectMany(s => s).Distinct(StringComparer.Ordinal).Count().ShouldBe(inScope.Length);
+        shards.ShouldAllBe(s => s.Length > 0);
+
+        int[] loads = shards.Select(s => s.Sum(f =>
+            weights.TryGetValue(f, out int w) && w > 0
+                ? w
+                : Math.Max(1, (int)Math.Round(File.ReadLines(Path.Combine(root, f)).Count() * ratio)))).ToArray();
+        loads.Max().ShouldBeLessThanOrEqualTo(520);
+
+        string[] securityVerifierShard = shards.Single(s => s.Contains("src/TrinoSqlEngine/Ast/Security/SecurityCoverageVerifier.cs", StringComparer.Ordinal));
+        securityVerifierShard.ShouldBe(["src/TrinoSqlEngine/Ast/Security/SecurityCoverageVerifier.cs"]);
     }
 
     [Fact]

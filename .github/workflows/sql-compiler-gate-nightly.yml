@@ -20,7 +20,7 @@ permissions: {}
 
 env:
   # Number of G7 shards; must equal the length of the shard matrix below (the aggregate fails on a missing shard result).
-  G7_SHARDS: '16'
+  G7_SHARDS: '24'
   # Floor for the summed valid in-scope mutants (vacuous-scope guard). Calibrated from CI run 40870422455 (2026-10-29): 3,847 valid
   # mutants (Killed+Timeout+Survived+NoCoverage); the floor is below 85% of that. Re-check when the scope or the mutators change.
   G7_MUTANT_FLOOR: '3200'
@@ -89,13 +89,13 @@ jobs:
   sql-compiler-gate-g7:
     name: SQL Compiler Gate G7 shard ${{ matrix.shard }} (${{ inputs.profile || 'nightly' }})
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 140
     permissions:
       contents: read
     strategy:
       fail-fast: false # every shard reports, the aggregate decides
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,7 +121,7 @@ jobs:
       # Stryker.NET 5.x runs from the test project directory; mutants outside the configured scope are created as ignored.
       - name: G7 mutation testing (Stryker.NET)
         working-directory: tests/TrinoSqlEngine.Tests
-        timeout-minutes: 100
+        timeout-minutes: 120
         run: dotnet tool run dotnet-stryker --config-file ../../stryker-config.json --break-at 0 --log-to-file
 
       # Fails closed on a missing or unparseable report (timeout or cancel). Writes the raw counts the aggregate sums.
