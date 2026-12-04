@@ -2,6 +2,7 @@ namespace Autheris.Application.OData;
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
@@ -64,8 +65,13 @@ public static class ODataResponseFormatter
         return result;
     }
 
-    public static object FormatErrorResponse(string code, string message)
+    public static object FormatErrorResponse(string code, string message, string? ticketId = null)
     {
+        if (!string.IsNullOrWhiteSpace(ticketId))
+        {
+            return new ODataStepUpErrorEnvelope(new ODataStepUpErrorBody(code, message, ticketId));
+        }
+
         return new
         {
             error = new
@@ -75,4 +81,12 @@ public static class ODataResponseFormatter
             }
         };
     }
+
+    private sealed record ODataStepUpErrorEnvelope(
+        [property: JsonPropertyName("error")] ODataStepUpErrorBody Error);
+
+    private sealed record ODataStepUpErrorBody(
+        [property: JsonPropertyName("code")] string Code,
+        [property: JsonPropertyName("message")] string Message,
+        [property: JsonPropertyName("ticketId")] string TicketId);
 }

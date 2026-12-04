@@ -57,6 +57,7 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         string? code = null;
         string? limit = null;
         string? hint = null;
+        string? ticketId = exception is HitLStepUpRequiredException stepUp ? stepUp.TicketId : null;
         (int status, string title, int? retryAfter) = (0, string.Empty, null);
         if (SqlCompilerErrorMapper.TryMap(exception, out var mapped) && (!isControlPlane || !IsDataSourceOnlySqlMapping(mapped.Code)))
         {
@@ -119,7 +120,7 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         }
 
         httpContext.Response.Clear();
-        await GatewayProblemWriter.WriteAsync(httpContext, status, title, code, retryAfter, limit, traceId, cancellationToken, hint).ConfigureAwait(false);
+        await GatewayProblemWriter.WriteAsync(httpContext, status, title, code, retryAfter, limit, traceId, cancellationToken, hint, ticketId).ConfigureAwait(false);
         return true;
     }
 

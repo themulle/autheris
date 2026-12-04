@@ -198,6 +198,14 @@ public static partial class WebSqlEndpoints
                 ApiErrorCodes.ServiceUnavailable,
                 "Procedure endpoint is currently unavailable.").ExecuteAsync(httpContext).ConfigureAwait(false);
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            await WriteWebSqlErrorAsync(httpContext, ex, logger, ct).ConfigureAwait(false);
+        }
+        catch (GatewayForbiddenException ex)
+        {
+            await WriteWebSqlErrorAsync(httpContext, ex, logger, ct).ConfigureAwait(false);
+        }
         catch (TransportNotAllowedException)
         {
             await ApiProblems.WriteAsync(

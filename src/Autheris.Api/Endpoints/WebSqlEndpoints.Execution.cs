@@ -260,6 +260,9 @@ public static partial class WebSqlEndpoints
         bool formatArrays = httpContext.Request.Query.TryGetValue("format", out var formatVal) &&
                             string.Equals(formatVal.ToString(), "arrays", StringComparison.OrdinalIgnoreCase);
 
+        var stepUpContext = httpContext.RequestServices?.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>();
+        stepUpContext?.BindOperationIfUnbound("http:sql", sql);
+
         // Issue #1172: Materialize request ("materialize": true) or follow-up query referencing materialized."<handle>".
         var materializationService = httpContext.RequestServices?.GetService<Autheris.Application.Sql.Materialization.IWebSqlMaterializationService>();
         if (bodyDto?.Materialize == true)
@@ -382,7 +385,10 @@ public static partial class WebSqlEndpoints
             Page: pageWindow,
             NextToken: nextTok,
             OnPageOutcome: isPagingRequested ? outcome => pageOutcome = outcome : null,
-            OnIndexHints: hints => indexHints = hints);
+            OnIndexHints: hints => indexHints = hints)
+        {
+            StepUpTicketId = stepUpContext?.SuppliedTicketId
+        };
 
         if (viewPlan != null)
         {

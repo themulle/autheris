@@ -562,10 +562,9 @@ public static partial class GatewayMcpServer
         {
             transport.Items[Autheris.Application.Mcp.McpTransportItems.ToolCallKey] = true;
             if (string.IsNullOrWhiteSpace(approvalTicketId) &&
-                transport.Request.Headers.TryGetValue("X-Autheris-HitL-Ticket", out var ticketHeader) &&
-                !string.IsNullOrWhiteSpace(ticketHeader.ToString()))
+                transport.Request.Headers.TryGetValue("X-Autheris-HitL-Ticket", out var ticketHeader))
             {
-                approvalTicketId = ticketHeader.ToString().Trim();
+                approvalTicketId = Autheris.Application.Security.HitLStepUpTicketContext.NormalizeTicketId(ticketHeader.ToString());
             }
         }
 

@@ -59,6 +59,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly IHitLStepUpApprovalService? _stepUpApprovalService;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly TimeProvider _timeProvider;
+    private readonly Autheris.Application.Security.IHitLStepUpEnforcer _stepUpEnforcer;
 
     private static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex EmailRegex = new(@"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, DefaultRegexTimeout);
@@ -93,7 +94,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         Autheris.Application.Audit.IAuditWriter? auditWriter = null,
         Autheris.Application.Docs.Services.IDocLinkCallerView? docLinkReader = null,
         TimeProvider? timeProvider = null,
-        IProtectionSnapshotProvider? protectionProvider = null)
+        IProtectionSnapshotProvider? protectionProvider = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null)
     {
         _docLinkReader = docLinkReader;
         _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
@@ -122,6 +124,12 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         _auditWriter = auditWriter;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _protectionProvider = protectionProvider;
+        _stepUpEnforcer = stepUpEnforcer ?? new Autheris.Application.Security.HitLStepUpEnforcer(
+            options,
+            stepUpApprovalService,
+            restrictedScopePolicy: null,
+            protectionProvider,
+            tableMetadataRepository);
     }
 
     /// <summary>Closed tag set for <c>autheris_disabled_path_requests_total</c> (no tool names, no ids).</summary>

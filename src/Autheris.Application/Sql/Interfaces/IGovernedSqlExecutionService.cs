@@ -134,6 +134,10 @@ public sealed record GovernedSqlQueryRequest(
     /// </summary>
     internal bool PlannedMetricViewRowReadEquivalent { get; init; }
 
+    /// <summary>Optional HitL step-up approval ticket supplied by an HTTP ingress surface (#1458).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? StepUpTicketId { get; init; }
+
     /// <summary>
     /// The parameters a page token binds: the client parameters plus the gateway-owned view values, so a token never continues a page
     /// under a different filter value.

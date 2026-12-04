@@ -57,6 +57,11 @@ internal static class SqlErrorResponse
             ext ??= new Dictionary<string, object?>();
             ext["retryAfterSeconds"] = budgetEx.RetryAfterSeconds;
         }
+        else if (ex is Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUpEx)
+        {
+            ext ??= new Dictionary<string, object?>();
+            ext["ticketId"] = stepUpEx.TicketId;
+        }
         await ApiProblems.WriteAsync(httpContext, mapped.Status, mapped.Code, mapped.Title, ct, ext).ConfigureAwait(false);
     }
 

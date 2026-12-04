@@ -208,6 +208,11 @@ public static class ArrowExportEndpoints
                 SqlCompilerErrorMapper.RecordOutcome(mapping);
                 Dictionary<string, object?>? mappedExt = new Dictionary<string, object?> { ["errorCode"] = mapping.Code };
                 SqlErrorResponse.AddMappedExtensions(ref mappedExt, mapping);
+                if (ex is Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUp)
+                {
+                    mappedExt ??= new Dictionary<string, object?>();
+                    mappedExt["ticketId"] = stepUp.TicketId;
+                }
                 var ext = mappedExt;
 
                 return ApiProblems.Problem(

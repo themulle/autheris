@@ -90,6 +90,13 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
             // Read connection_init payload: {"authorization": "Bearer ..."} or {"x-api-key": "..."}
             // M-14: Read payload via IOperationMessagePayload.As<T>() (previous IReadOnlyDictionary check never matched).
             var token = ExtractTokenFromPayload(connectionInitMessage);
+            var stepUpTicket = connectionInitMessage is IReadOnlyDictionary<string, object?> initDict
+                ? SubscriptionStepUpGuard.ReadTicket(initDict)
+                : connectionInitMessage.Payload is { } initElement ? SubscriptionStepUpGuard.ReadTicket(initElement) : null;
+            if (stepUpTicket is not null && httpContext is not null)
+            {
+                httpContext.Items[SubscriptionStepUpGuard.ConnectionTicketItemKey] = stepUpTicket;
+            }
             if (!string.IsNullOrWhiteSpace(token))
             {
                 var validator = _tokenValidator ?? httpContext?.RequestServices.GetService<ISocketTokenValidator>();

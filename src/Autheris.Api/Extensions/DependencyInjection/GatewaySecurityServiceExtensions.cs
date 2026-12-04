@@ -14,6 +14,7 @@ using Autheris.Domain.Audit;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Security;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -41,6 +42,21 @@ public static class GatewaySecurityServiceExtensions
         // RFC 6238 TOTP 2FA Engine (ADR-05)
         services.AddAutheris2Fa();
 
+        TryAddHitLStepUpServices(services);
+
         return services;
+    }
+
+    internal static void TryAddHitLStepUpServices(IServiceCollection services)
+    {
+        services.TryAddSingleton<Autheris.Domain.Security.IRestrictedScopePolicy>(static _ => Autheris.Domain.Security.RestrictedScopePolicy.Default);
+        services.TryAddSingleton<Autheris.Application.Mcp.Interfaces.IHitLStepUpApprovalService, Autheris.Application.Mcp.Services.HitLStepUpApprovalService>();
+        services.TryAddScoped<Autheris.Application.Security.IHitLStepUpTicketContext>(static sp =>
+        {
+            var http = sp.GetService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+            return new Autheris.Application.Security.HitLStepUpTicketContext(() =>
+                http?.HttpContext?.Request?.Headers[Autheris.Application.Security.HitLStepUpTicketContext.TicketHeaderName].ToString());
+        });
+        services.TryAddScoped<Autheris.Application.Security.IHitLStepUpEnforcer, Autheris.Application.Security.HitLStepUpEnforcer>();
     }
 }

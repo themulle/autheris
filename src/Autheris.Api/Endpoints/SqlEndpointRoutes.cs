@@ -497,9 +497,24 @@ public static class SqlEndpointRoutes
             logger.LogWarning(argEx, "Invalid request when executing endpoint '{EndpointName}'.", name);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.BadRequest, WebSqlEndpoints.GenericBadRequestMessage, ct).ConfigureAwait(false);
         }
+        catch (Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUpEx)
+        {
+            await ApiProblems.WriteAsync(
+                httpContext,
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage,
+                ct,
+                new Dictionary<string, object?> { ["ticketId"] = stepUpEx.TicketId }).ConfigureAwait(false);
+        }
         catch (SecurityException secEx)
         {
             logger.LogWarning(secEx, "Security policy violation when executing endpoint '{EndpointName}'.", name);
+            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, WebSqlEndpoints.GenericForbiddenMessage, ct).ConfigureAwait(false);
+        }
+        catch (Autheris.Domain.Exceptions.GatewaySecurityException secEx)
+        {
+            logger.LogWarning(secEx, "Gateway security violation when executing endpoint '{EndpointName}'.", name);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, WebSqlEndpoints.GenericForbiddenMessage, ct).ConfigureAwait(false);
         }
         catch (ScopeConcurrencyExceededException scEx)
@@ -611,9 +626,24 @@ public static class SqlEndpointRoutes
             logger.LogWarning(argEx, "Invalid request when executing endpoint '{EndpointName}'.", name);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.BadRequest, WebSqlEndpoints.GenericBadRequestMessage, ct).ConfigureAwait(false);
         }
+        catch (Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUpEx)
+        {
+            await ApiProblems.WriteAsync(
+                httpContext,
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage,
+                ct,
+                new Dictionary<string, object?> { ["ticketId"] = stepUpEx.TicketId }).ConfigureAwait(false);
+        }
         catch (SecurityException secEx)
         {
             logger.LogWarning(secEx, "Security policy violation when executing endpoint '{EndpointName}'.", name);
+            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, WebSqlEndpoints.GenericForbiddenMessage, ct).ConfigureAwait(false);
+        }
+        catch (Autheris.Domain.Exceptions.GatewaySecurityException secEx)
+        {
+            logger.LogWarning(secEx, "Gateway security violation when executing endpoint '{EndpointName}'.", name);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, WebSqlEndpoints.GenericForbiddenMessage, ct).ConfigureAwait(false);
         }
         catch (ScopeConcurrencyExceededException scEx)

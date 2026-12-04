@@ -41,6 +41,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
     private readonly ChangeDetectionOptions _options;
     private readonly byte[] _signingKeyBytes;
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
+    private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
 
     public GovernedChangeDetectionService(
         ITableMetadataRepository metadataRepository,
@@ -50,8 +51,10 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         IAuditLogRepository auditLogRepository,
         IOptions<ChangeDetectionOptions>? options = null,
         Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
-        Microsoft.Extensions.Logging.ILogger<GovernedChangeDetectionService>? logger = null)
+        Microsoft.Extensions.Logging.ILogger<GovernedChangeDetectionService>? logger = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _logger = logger;
         _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
@@ -77,7 +80,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         ArgumentNullException.ThrowIfNull(user);
 
         var metadata = await RequireTableMetadataAsync(table, ct).ConfigureAwait(false);
-        await GovernedQueryStages.AuthorizeTableAsync(
+        var decision = await GovernedQueryStages.AuthorizeTableAsync(
             _pdp,
             table,
             metadata,
@@ -91,6 +94,19 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         if (!metadata.Table.IsActive)
         {
             throw new GatewayForbiddenException($"Table '{table}' is not active.");
+        }
+
+        if (_hitlStepUpEnforcer is not null)
+        {
+            await _hitlStepUpEnforcer.EnforceAsync(
+                new Autheris.Application.Security.HitLStepUpRequest(
+                    Surface: "http:changes",
+                    Principal: user,
+                    TenantId: tenantId.Value,
+                    RequesterSid: user.GetUserSid()?.Value,
+                    Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(table, decision, metadata)],
+                    CanonicalPayload: $"check:{table}"),
+                ct).ConfigureAwait(false);
         }
 
         // Issue #447: the version provider reads the table's source, so the ingress transport must be allowed on it first.
@@ -142,6 +158,20 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         if (!metadata.Table.IsActive)
         {
             throw new GatewayForbiddenException($"Table '{request.Table}' is not active.");
+        }
+
+        if (_hitlStepUpEnforcer is not null)
+        {
+            var cols = request.SelectColumns is { Count: > 0 } ? string.Join(",", request.SelectColumns) : "*";
+            await _hitlStepUpEnforcer.EnforceAsync(
+                new Autheris.Application.Security.HitLStepUpRequest(
+                    Surface: "http:changes",
+                    Principal: request.User,
+                    TenantId: request.TenantId.Value,
+                    RequesterSid: request.User.GetUserSid()?.Value,
+                    Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(request.Table, decision, metadata)],
+                    CanonicalPayload: $"since:{request.Table}|{cols}|{request.Cursor}"),
+                ct).ConfigureAwait(false);
         }
 
         // Issue #447: the change log and the current rows come from the table's source; deny before any of them is read.

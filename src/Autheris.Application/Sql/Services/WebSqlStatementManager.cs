@@ -180,6 +180,11 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                     scope.ServiceProvider.GetService<IIngressTransportContext>()?.Set(ingress);
                 }
 
+                if (!string.IsNullOrWhiteSpace(request.StepUpTicketId))
+                {
+                    scope.ServiceProvider.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>()?.SetSuppliedTicketId(request.StepUpTicketId);
+                }
+
                 GovernedSqlResult? metadataResult = null;
                 var metadataRowLimit = (int)Math.Min(int.MaxValue, (request.RowLimit ?? SqlRowLimit.For(_gatewayOptions?.WebSql ?? new WebSqlOptions())).Effective(null));
                 if (string.Equals(request.Transport, SqlTransports.Trino, StringComparison.Ordinal))

@@ -418,7 +418,11 @@ public sealed class TotpOptions
 /// <summary>Human-in-the-loop (HitL) step-up approval settings (<c>Gateway:HitLStepUp</c>).</summary>
 public sealed class HitLStepUpOptions
 {
-    /// <summary>Enables HitL step-up approval enforcement for high-sensitivity operations.</summary>
+    /// <summary>
+    /// Enables HitL step-up approval enforcement for high-sensitivity operations. When enabled, the gate covers MCP
+    /// and every HTTP read path (WebSQL, REST data, procedures, GraphQL, OData and analytics) for restricted-scope
+    /// tokens reading step-up tables. Default <c>true</c>.
+    /// </summary>
     public bool Enabled { get; init; } = true;
 
     /// <summary>Maximum time in seconds to wait for an interactive step-up approval before timing out.</summary>

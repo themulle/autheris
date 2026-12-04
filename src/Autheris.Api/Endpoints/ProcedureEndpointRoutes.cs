@@ -348,6 +348,20 @@ public static class ProcedureEndpointRoutes
         {
             await ApiProblems.Indistinguishable(StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.ServiceUnavailable, "Procedure endpoint is currently unavailable.").ExecuteAsync(http).ConfigureAwait(false);
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            await ApiProblems.WriteAsync(
+                http,
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                ct,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId }).ConfigureAwait(false);
+        }
+        catch (GatewayForbiddenException)
+        {
+            await ApiProblems.WriteAsync(http, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, "Access denied.", ct).ConfigureAwait(false);
+        }
         catch (TransportNotAllowedException)
         {
             await ApiProblems.WriteAsync(http, StatusCodes.Status403Forbidden, ApiErrorCodes.TransportNotAllowed, "Access to the data source is not allowed over this transport.", ct).ConfigureAwait(false);

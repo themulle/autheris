@@ -4,31 +4,19 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Governance.Requests;
 using Autheris.Application.Mcp.Diagnostics;
+using Autheris.Application.Security;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
-using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
 public sealed partial class AiDataGuardrailService
 {
-    private static readonly string[] StepUpSensitiveCodes =
-    [
-        ClassificationScopes.PiiSpecialCode,
-        "L4_STRICTLY_CONFIDENTIAL",
-        "SECRET",
-        "RESTRICTED"
-    ];
-
     private sealed record StepUpEvaluationOutcome(McpToolCallResult? BlockedResult, string StrippedArgumentsJson);
 
     private async ValueTask<StepUpEvaluationOutcome> EnforceHitLStepUpAsync(
@@ -60,8 +48,8 @@ public sealed partial class AiDataGuardrailService
             return new StepUpEvaluationOutcome(null, rawArgsJson);
         }
 
-        var restrictedTables = new List<TableIdentifier>();
-        foreach (var table in candidateTables)
+        var targets = new List<HitLStepUpTableTarget>();
+        foreach (var table in candidateTables.Distinct())
         {
             if (table.Equals(McpDatasetTools.CatalogTable) ||
                 IsCatalogToolTarget(tool, table) ||
@@ -72,13 +60,10 @@ public sealed partial class AiDataGuardrailService
 
             decisionsByTable.TryGetValue(table, out var decision);
             metadataByTable.TryGetValue(table, out var metadata);
-            if (await IsTableStepUpRestrictedAsync(table, decision, metadata, sessionContext.TenantId, cancellationToken).ConfigureAwait(false))
-            {
-                restrictedTables.Add(table);
-            }
+            targets.Add(new HitLStepUpTableTarget(table, decision, metadata));
         }
 
-        if (restrictedTables.Count == 0)
+        if (targets.Count == 0)
         {
             return new StepUpEvaluationOutcome(null, rawArgsJson);
         }
@@ -86,98 +71,46 @@ public sealed partial class AiDataGuardrailService
         ExtractStepUpTicket(request, rawArgsJson, out var suppliedTicketId, out var strippedArgsJson);
         var requesterSid = CallerSidOf(sessionContext);
         var tenantId = string.IsNullOrWhiteSpace(sessionContext.TenantId) ? TenantId.Platform.Value! : sessionContext.TenantId;
+        var canonicalArgs = CanonicalizeJsonForDigest(strippedArgsJson);
 
-        foreach (var restrictedTable in restrictedTables.Distinct())
+        var outcome = await _stepUpEnforcer.EnforceAsync(
+            new HitLStepUpRequest(
+                Surface: tool.Name,
+                Principal: null,
+                TenantId: tenantId,
+                RequesterSid: requesterSid,
+                Tables: targets,
+                SuppliedTicketId: suppliedTicketId,
+                CanonicalPayload: canonicalArgs,
+                RequireRestrictedScope: false,
+                ThrowOnDeny: false),
+            cancellationToken).ConfigureAwait(false);
+
+        if (outcome.Allowed)
         {
-            var justification = ComputeStepUpJustification(tool.Name, restrictedTable, strippedArgsJson);
+            return new StepUpEvaluationOutcome(null, strippedArgsJson);
+        }
 
-            if (!string.IsNullOrWhiteSpace(suppliedTicketId))
-            {
-                var consumed = await _stepUpApprovalService.TryConsumeApprovedTicketAsync(
-                    suppliedTicketId,
-                    tool.Name,
-                    tenantId,
-                    requesterSid,
-                    restrictedTable,
-                    justification,
-                    cancellationToken).ConfigureAwait(false);
-                if (consumed)
-                {
-                    continue;
-                }
-
-                var pending = await _stepUpApprovalService.FindPendingTicketAsync(
-                    tool.Name,
-                    tenantId,
-                    requesterSid,
-                    restrictedTable,
-                    justification,
-                    cancellationToken).ConfigureAwait(false);
-                if (pending is not null && string.Equals(pending.ApprovalId, suppliedTicketId, StringComparison.OrdinalIgnoreCase))
-                {
-                    return new StepUpEvaluationOutcome(
-                        await BlockForStepUpChallengeAsync(activity, tool.Name, sessionContext, restrictedTable, pending.ApprovalId, cancellationToken).ConfigureAwait(false),
-                        strippedArgsJson);
-                }
-
-                activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
-                McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
-                await RecordAuditEventAsync(
-                    tool.Name,
-                    sessionContext,
-                    "DENY",
-                    $"Step-up approval validation failed for restricted table {restrictedTable}.",
-                    false,
-                    false,
-                    0,
-                    cancellationToken).ConfigureAwait(false);
-                return new StepUpEvaluationOutcome(McpToolError.Fail(McpErrorCodes.Forbidden), strippedArgsJson);
-            }
-
-            var approved = await _stepUpApprovalService.FindApprovedTicketAsync(
-                tool.Name,
-                tenantId,
-                requesterSid,
-                restrictedTable,
-                justification,
-                cancellationToken).ConfigureAwait(false);
-            if (approved is not null)
-            {
-                var consumed = await _stepUpApprovalService.TryConsumeApprovedTicketAsync(
-                    approved.ApprovalId,
-                    tool.Name,
-                    tenantId,
-                    requesterSid,
-                    restrictedTable,
-                    justification,
-                    cancellationToken).ConfigureAwait(false);
-                if (consumed)
-                {
-                    continue;
-                }
-            }
-
-            var existingPending = await _stepUpApprovalService.FindPendingTicketAsync(
-                tool.Name,
-                tenantId,
-                requesterSid,
-                restrictedTable,
-                justification,
-                cancellationToken).ConfigureAwait(false);
-            var challenge = existingPending ?? await _stepUpApprovalService.CreateChallengeAsync(
-                tool.Name,
-                tenantId,
-                requesterSid,
-                restrictedTable,
-                justification,
-                cancellationToken).ConfigureAwait(false);
-
+        var blockedTable = outcome.BlockedTable ?? targets[0].Table;
+        if (outcome.IsChallenge && !string.IsNullOrWhiteSpace(outcome.TicketId))
+        {
             return new StepUpEvaluationOutcome(
-                await BlockForStepUpChallengeAsync(activity, tool.Name, sessionContext, restrictedTable, challenge.ApprovalId, cancellationToken).ConfigureAwait(false),
+                await BlockForStepUpChallengeAsync(activity, tool.Name, sessionContext, blockedTable, outcome.TicketId!, cancellationToken).ConfigureAwait(false),
                 strippedArgsJson);
         }
 
-        return new StepUpEvaluationOutcome(null, strippedArgsJson);
+        activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
+        McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
+        await RecordAuditEventAsync(
+            tool.Name,
+            sessionContext,
+            "DENY",
+            $"Step-up approval validation failed for restricted table {blockedTable}.",
+            false,
+            false,
+            0,
+            cancellationToken).ConfigureAwait(false);
+        return new StepUpEvaluationOutcome(McpToolError.Fail(McpErrorCodes.Forbidden), strippedArgsJson);
     }
 
     private async ValueTask<McpToolCallResult> BlockForStepUpChallengeAsync(
@@ -205,78 +138,6 @@ public sealed partial class AiDataGuardrailService
             0,
             cancellationToken).ConfigureAwait(false);
         return McpToolError.FailStepUpRequired(ticketId);
-    }
-
-    private async ValueTask<bool> IsTableStepUpRestrictedAsync(
-        TableIdentifier table,
-        TableAccessDecision? decision,
-        TableMetadata? metadata,
-        string? tenantId,
-        CancellationToken cancellationToken)
-    {
-        if (decision is not null &&
-            decision.Reasons.Any(r =>
-                r.Step == DecisionStep.Protection &&
-                string.Equals(r.SourceId, ProtectionClass.Secret.ToCanonicalName(), StringComparison.OrdinalIgnoreCase)))
-        {
-            return true;
-        }
-
-        if (_protectionProvider is not null && TenantId.TryParse(tenantId, out var parsedTenant))
-        {
-            var effective = await _protectionProvider.GetAsync(parsedTenant, table, cancellationToken).ConfigureAwait(false);
-            if (SecretFourEyesRule.MaxEffectiveClass(effective) == ProtectionClass.Secret)
-            {
-                return true;
-            }
-        }
-
-        if (metadata is null && _tableMetadataRepository is not null)
-        {
-            try
-            {
-                metadata = await _tableMetadataRepository.GetTableMetadataAsync(table, cancellationToken).ConfigureAwait(false);
-            }
-            catch (TableNotFoundException)
-            {
-                metadata = null;
-            }
-        }
-
-        if (metadata is null)
-        {
-            return false;
-        }
-
-        var stepUpLevels = new HashSet<string>(StepUpSensitiveCodes, StringComparer.OrdinalIgnoreCase);
-        foreach (var level in _options.Value.Classification.SensitivityLevels)
-        {
-            if (level.RequiresStepUpAuth || level.ProtectionClass.NormalizeOrConfidential() == ProtectionClass.Secret)
-            {
-                stepUpLevels.Add(level.Key);
-            }
-        }
-
-        foreach (var (levelKey, protectionClass) in _options.Value.Classification.LevelProtectionClasses)
-        {
-            if (protectionClass.NormalizeOrConfidential() == ProtectionClass.Secret)
-            {
-                stepUpLevels.Add(levelKey);
-            }
-        }
-
-        foreach (var classifications in metadata.ColumnClassifications.Values)
-        {
-            foreach (var cc in classifications)
-            {
-                if (!string.IsNullOrWhiteSpace(cc.Code) && stepUpLevels.Contains(cc.Code.Trim()))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     private static void ExtractStepUpTicket(
@@ -349,14 +210,6 @@ public sealed partial class AiDataGuardrailService
     private static bool IsStepUpTicketProperty(string propertyName) =>
         string.Equals(propertyName, "approvalTicketId", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(propertyName, "approvalId", StringComparison.OrdinalIgnoreCase);
-
-    private static string ComputeStepUpJustification(string toolName, TableIdentifier targetTable, string strippedArgsJson)
-    {
-        var canonicalArgs = CanonicalizeJsonForDigest(strippedArgsJson);
-        var payload = $"{toolName.ToLowerInvariant()}|{targetTable}|{canonicalArgs}";
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
-        return $"stepup:v1:{Convert.ToHexString(hash).ToLowerInvariant()}";
-    }
 
     private static string CanonicalizeJsonForDigest(string json)
     {

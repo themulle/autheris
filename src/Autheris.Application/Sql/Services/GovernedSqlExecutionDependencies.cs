@@ -29,7 +29,8 @@ public sealed record GovernedSqlRewriteDependencies(
     Autheris.Application.Policy.Pdp.IAccessDecisionPoint? AccessDecisionPoint = null,
     Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.AnalyticsOptions>? AnalyticsOptions = null,
     Autheris.Application.Common.Interfaces.IProtectionSnapshotProvider? ProtectionProvider = null,
-    Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? ServicePresence = null);
+    Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? ServicePresence = null,
+    IHitLStepUpEnforcer? HitLStepUpEnforcer = null);
 
 /// <summary>Optional collaborators of the governed database execution (forwarded to <c>GovernedSqlExecutor</c>).</summary>
 public sealed record GovernedSqlExecutionDependencies(

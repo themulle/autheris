@@ -54,6 +54,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly IDataSourceTransportGate? _transportGate;
     private readonly IGovernedSqlExecutionService? _sqlExecutionService;
     private readonly TimeProvider _timeProvider;
+    private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
 
     [ActivatorUtilitiesConstructor]
     public SemanticMetricQueryService(
@@ -74,9 +75,11 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IOptionsMonitor<GatewayOptions>? gatewayOptionsMonitor = null,
         IDataSourceTransportGate? transportGate = null,
         IProtectionSnapshotProvider? protectionProvider = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
         ArgumentNullException.ThrowIfNull(auditLogRepository);
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _gatewayOptions = gatewayOptions?.Value;
         _gatewayOptionsMonitor = gatewayOptionsMonitor;
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
@@ -113,8 +116,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IOptionsMonitor<GatewayOptions>? gatewayOptionsMonitor = null,
         IDataSourceTransportGate? transportGate = null,
         IProtectionSnapshotProvider? protectionProvider = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _gatewayOptions = gatewayOptions?.Value;
         _gatewayOptionsMonitor = gatewayOptionsMonitor;
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
@@ -341,6 +346,28 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
             tableDecisions[model.Name] = modelDecision;
             anyMetricConsent |= modelMetricConsent;
+        }
+
+        if (_hitlStepUpEnforcer is not null && allInvolvedModels.Count > 0)
+        {
+            var targets = allInvolvedModels
+                .Select(m => new Autheris.Application.Security.HitLStepUpTableTarget(
+                    resolvedTables[m.Name].Identifier,
+                    tableDecisions[m.Name],
+                    resolvedTables[m.Name]))
+                .ToList();
+            var metricsKey = string.Join(",", request.Metrics.OrderBy(static m => m, StringComparer.OrdinalIgnoreCase));
+            var groupsKey = request.GroupBy is { Count: > 0 } ? string.Join(",", request.GroupBy) : "";
+            var payload = $"{metricsKey}|{groupsKey}|{request.TimeGranularity}|{request.Limit}";
+            await _hitlStepUpEnforcer.EnforceAsync(
+                new Autheris.Application.Security.HitLStepUpRequest(
+                    Surface: "http:metrics",
+                    Principal: principal,
+                    TenantId: tenantId.Value,
+                    RequesterSid: userSid.Value,
+                    Tables: targets,
+                    CanonicalPayload: payload),
+                ct).ConfigureAwait(false);
         }
 
         // Re-validate every stored filter template (metric & input filters) against the live base tables so schema drift fails closed.

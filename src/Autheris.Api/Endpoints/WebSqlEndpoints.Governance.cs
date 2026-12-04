@@ -245,6 +245,18 @@ public static partial class WebSqlEndpoints
             return null;
         }
 
+        if (status.Failure?.Exception is HitLStepUpRequiredException stepUp)
+        {
+            return new
+            {
+                message = HitLStepUpRequiredException.FixedMessage,
+                errorCode = 403,
+                errorName = HitLStepUpRequiredException.Code,
+                errorType = "USER_ERROR",
+                ticketId = stepUp.TicketId
+            };
+        }
+
         if (status.Failure?.Kind == SqlFailureKind.TransportDenied)
         {
             return new

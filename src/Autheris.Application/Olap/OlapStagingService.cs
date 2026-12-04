@@ -48,7 +48,8 @@ public sealed class OlapStagingService(
     IFederationGate federationGate,
     ISqlEngine sqlEngine,
     IOlapRequestLimiter requestLimiter,
-    Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null) : IOlapStagingService
+    Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
+    Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null) : IOlapStagingService
 {
     // Issue #447 no gate means deny, never pass-through.
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
@@ -136,6 +137,9 @@ public sealed class OlapStagingService(
                 // Issue #447: the stable code and the fixed text of every transport denial.
                 logger.LogWarning("OLAP read refused: the data source does not allow this transport.");
                 return new OlapStagingOutcome(403, "Access to the data source is not allowed over this transport.", ErrorCode: TransportNotAllowedException.Code);
+            case HitLStepUpRequiredException stepUp:
+                logger.LogInformation("OLAP read requires HitL step-up approval (TicketId={TicketId}).", stepUp.TicketId);
+                return new OlapStagingOutcome(403, HitLStepUpRequiredException.FixedMessage, ErrorCode: HitLStepUpRequiredException.Code, TicketId: stepUp.TicketId);
             case GatewayForbiddenException:
                 logger.Warning(ex, "OLAP read denied by the governed pipeline. ({Code})", "OLAP_ACCESS_DENIED");
                 return new OlapStagingOutcome(403, "Access denied.", ErrorCode: "OLAP_ACCESS_DENIED");
@@ -323,6 +327,22 @@ public sealed class OlapStagingService(
 
                 var targetList = string.Join(",", distinct.Select(t => t.Meta.Identifier.ToString()));
                 crossSource = CrossSourceClassifier.IsCrossSource(distinct.Select(t => ResolvedSource.From(t.Connector.ConnectorId, t.Meta)));
+
+                if (hitlStepUpEnforcer is not null && distinct.Count > 0)
+                {
+                    var targets = distinct
+                        .Select(t => new Autheris.Application.Security.HitLStepUpTableTarget(t.Meta.Identifier, t.Decision, t.Meta))
+                        .ToList();
+                    await hitlStepUpEnforcer.EnforceAsync(
+                        new Autheris.Application.Security.HitLStepUpRequest(
+                            Surface: "http:olap",
+                            Principal: user,
+                            TenantId: tenantId.Value,
+                            RequesterSid: actorSid.Value,
+                            Tables: targets,
+                            CanonicalPayload: command.Sql),
+                        token).ConfigureAwait(false);
+                }
 
                 // Staged names (table and domain view) must be unique after sanitizing, or a reference could hit the wrong table.
                 var stagedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
