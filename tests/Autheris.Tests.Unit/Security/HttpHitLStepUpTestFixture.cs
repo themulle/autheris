@@ -167,8 +167,11 @@ internal sealed class HitLHttpTestFixture
             ticketId,
             new HitLApproverContext(approverSid, [approverSid], "default", IsCrossTenantAdmin: false));
 
+    /// <summary>Replaces the approval service handed to enforcers built by this fixture (fail-closed tests).</summary>
+    public IHitLStepUpApprovalService? ApprovalServiceOverride { get; set; }
+
     public HitLStepUpEnforcer CreateEnforcer(IHitLStepUpTicketContext ticketContext) =>
-        new(Options, ApprovalService, RestrictedScopePolicy.Default, ProtectionProvider, MetadataRepo, ticketContext, AuditWriter, NullLogger<HitLStepUpEnforcer>.Instance);
+        new(Options, ApprovalServiceOverride ?? ApprovalService, RestrictedScopePolicy.Default, ProtectionProvider, MetadataRepo, ticketContext, AuditWriter, NullLogger<HitLStepUpEnforcer>.Instance);
 
     public GovernedSqlExecutionService CreateSqlService(IHitLStepUpTicketContext ticketContext)
     {

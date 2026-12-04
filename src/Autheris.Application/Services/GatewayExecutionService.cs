@@ -215,7 +215,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                     if (string.Equals(kv.Key, Autheris.Application.Security.HitLStepUpTicketContext.TicketHeaderName, StringComparison.OrdinalIgnoreCase) &&
                         kv.Value.Length > 0 && !string.IsNullOrWhiteSpace(kv.Value[0]))
                     {
-                        suppliedHeaderTicket = kv.Value[0].Trim();
+                        suppliedHeaderTicket = Autheris.Application.Security.HitLStepUpTicketContext.NormalizeTicketId(kv.Value[0]);
                         break;
                     }
                 }

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Autheris.Domain.Common;
 
 namespace Autheris.Application.Security;
@@ -18,16 +20,27 @@ public interface IHitLStepUpTicketContext
     void BindOperationIfUnbound(string operationSurface, string? canonicalPayload = null);
     bool IsSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table);
     void MarkSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table);
+
+    /// <summary>
+    /// Enters the per-scope gate that serializes the check, consume and mark sequence of step-up enforcement
+    /// so parallel resolvers inside one scope cannot consume or mark the same ticket concurrently.
+    /// Dispose the returned handle to leave the gate.
+    /// </summary>
+    ValueTask<IDisposable> EnterAsync(CancellationToken ct = default);
 }
 
 /// <summary>
 /// Default scoped HitL step-up ticket context backed by optional external ticket resolution (such as HTTP headers).
 /// </summary>
-public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext
+public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposable
 {
     public const string TicketHeaderName = "X-Autheris-HitL-Ticket";
 
+    public const int MaxTicketIdLength = 128;
+
     private readonly Func<string?>? _headerTicketResolver;
+    private readonly object _sync = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly HashSet<(string TenantId, string RequesterSid, TableIdentifier Table)> _satisfiedInScope = new();
     private string? _explicitTicketId;
     private string? _operationSurface;
@@ -46,38 +59,119 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext
     {
         get
         {
-            if (!string.IsNullOrWhiteSpace(_explicitTicketId))
+            lock (_sync)
             {
-                return _explicitTicketId;
+                if (!string.IsNullOrWhiteSpace(_explicitTicketId))
+                {
+                    return _explicitTicketId;
+                }
             }
 
-            var resolved = _headerTicketResolver?.Invoke();
-            return string.IsNullOrWhiteSpace(resolved) ? null : resolved.Trim();
+            return NormalizeTicketId(_headerTicketResolver?.Invoke());
         }
     }
 
-    public string? OperationSurface => _operationSurface;
-    public string? CanonicalPayload => _canonicalPayload;
+    public string? OperationSurface
+    {
+        get { lock (_sync) { return _operationSurface; } }
+    }
+
+    public string? CanonicalPayload
+    {
+        get { lock (_sync) { return _canonicalPayload; } }
+    }
+
+    /// <summary>
+    /// Returns the trimmed ticket id, or null when the value is empty, longer than <see cref="MaxTicketIdLength"/>
+    /// or contains characters outside <c>[A-Za-z0-9._:-]</c>. Such values are treated as an absent header.
+    /// </summary>
+    public static string? NormalizeTicketId(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > MaxTicketIdLength)
+        {
+            return null;
+        }
+
+        foreach (var c in trimmed)
+        {
+            var ok = c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or ':' or '-';
+            if (!ok)
+            {
+                return null;
+            }
+        }
+
+        return trimmed;
+    }
 
     public void SetSuppliedTicketId(string? ticketId)
     {
-        _explicitTicketId = string.IsNullOrWhiteSpace(ticketId) ? null : ticketId.Trim();
+        var normalized = NormalizeTicketId(ticketId);
+        lock (_sync)
+        {
+            _explicitTicketId = normalized;
+        }
+    }
+
+    public void Dispose() => _gate.Dispose();
+
+    public async ValueTask<IDisposable> EnterAsync(CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        return new GateReleaser(_gate);
+    }
+
+    private sealed class GateReleaser(SemaphoreSlim gate) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                gate.Release();
+            }
+        }
     }
 
     public void BindOperationIfUnbound(string operationSurface, string? canonicalPayload = null)
     {
-        if (string.IsNullOrWhiteSpace(operationSurface) || _operationSurface is not null)
+        if (string.IsNullOrWhiteSpace(operationSurface))
         {
             return;
         }
 
-        _operationSurface = operationSurface.Trim();
-        _canonicalPayload = string.IsNullOrWhiteSpace(canonicalPayload) ? _operationSurface : canonicalPayload;
+        lock (_sync)
+        {
+            if (_operationSurface is not null)
+            {
+                return;
+            }
+
+            _operationSurface = operationSurface.Trim();
+            _canonicalPayload = string.IsNullOrWhiteSpace(canonicalPayload) ? _operationSurface : canonicalPayload;
+        }
     }
 
-    public bool IsSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table) =>
-        _satisfiedInScope.Contains((tenantId, requesterSid, table));
+    public bool IsSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table)
+    {
+        lock (_sync)
+        {
+            return _satisfiedInScope.Contains((tenantId, requesterSid, table));
+        }
+    }
 
-    public void MarkSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table) =>
-        _satisfiedInScope.Add((tenantId, requesterSid, table));
+    public void MarkSatisfiedInScope(string tenantId, string requesterSid, TableIdentifier table)
+    {
+        lock (_sync)
+        {
+            _satisfiedInScope.Add((tenantId, requesterSid, table));
+        }
+    }
 }

@@ -42,6 +42,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
     private readonly IHitLStepUpTicketContext? _ticketContext;
     private readonly IAuditWriter? _auditWriter;
     private readonly ILogger<HitLStepUpEnforcer>? _logger;
+    private int _providerWarned;
 
     public HitLStepUpEnforcer(
         IOptions<GatewayOptions>? options = null,
@@ -78,8 +79,26 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
             return true;
         }
 
-        if (_protectionProvider is not null && TenantId.TryParse(tenantId, out var parsedTenant))
+        if (_protectionProvider is null)
         {
+            if (Interlocked.Exchange(ref _providerWarned, 1) == 0)
+            {
+                _logger?.LogWarning("HitL step-up has no protection snapshot provider; the secret-class check is skipped and only classification metadata drives step-up.");
+            }
+        }
+        else
+        {
+            TenantId parsedTenant;
+            if (string.Equals(tenantId, TenantId.Platform.Value, StringComparison.Ordinal))
+            {
+                parsedTenant = TenantId.Platform;
+            }
+            else if (!TenantId.TryParse(tenantId, out parsedTenant))
+            {
+                // Fail closed: the protection class cannot be resolved for an unparsable tenant.
+                return true;
+            }
+
             var effective = await _protectionProvider.GetAsync(parsedTenant, table, ct).ConfigureAwait(false);
             if (SecretFourEyesRule.MaxEffectiveClass(effective) == ProtectionClass.Secret)
             {
@@ -124,18 +143,15 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (!_options.Value.HitLStepUp.Enabled || _approvalService is null || request.Tables.Count == 0)
+        if (!_options.Value.HitLStepUp.Enabled || request.Tables.Count == 0)
         {
             return HitLStepUpOutcome.Allow;
         }
 
-        if (request.RequireRestrictedScope)
+        // A missing principal is never a bypass: without claims the restricted-scope check cannot clear the caller,
+        // so enforcement continues and restricted tables still require an approved ticket.
+        if (request.RequireRestrictedScope && request.Principal is not null)
         {
-            if (request.Principal is null)
-            {
-                return HitLStepUpOutcome.Allow;
-            }
-
             var callerScopes = TokenAccessScope.GetScopeSet(request.Principal.Claims);
             if (_restrictedScopePolicy.HeldBy(callerScopes).Count == 0)
             {
@@ -175,110 +191,147 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
         var effectiveSurface = !string.IsNullOrWhiteSpace(_ticketContext?.OperationSurface)
             ? _ticketContext.OperationSurface!
             : request.Surface;
-        var effectivePayload = _ticketContext?.CanonicalPayload ?? request.CanonicalPayload ?? effectiveSurface;
-        var suppliedTicketId = !string.IsNullOrWhiteSpace(request.SuppliedTicketId)
-            ? request.SuppliedTicketId.Trim()
-            : _ticketContext?.SuppliedTicketId;
 
-        foreach (var restrictedTable in restrictedTables)
+        if (_approvalService is null)
         {
-            if (_ticketContext?.IsSatisfiedInScope(tenantId, requesterSid, restrictedTable) == true)
+            await AuditStepUpDenialAsync(tenantId, requesterSid, restrictedTables[0], effectiveSurface, null, "approval_unavailable", ct).ConfigureAwait(false);
+            return Deny(request, restrictedTables[0], "Step-up approval is unavailable.");
+        }
+
+        var effectivePayload = _ticketContext?.CanonicalPayload ?? request.CanonicalPayload ?? effectiveSurface;
+        var suppliedTicketId = HitLStepUpTicketContext.NormalizeTicketId(request.SuppliedTicketId) ?? _ticketContext?.SuppliedTicketId;
+
+        IDisposable? gate = _ticketContext is null
+            ? null
+            : await _ticketContext.EnterAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await EnforceRestrictedTablesAsync(
+                _approvalService, request, restrictedTables, tenantId, requesterSid, effectiveSurface, effectivePayload, suppliedTicketId, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate?.Dispose();
+        }
+    }
+
+    private async ValueTask<HitLStepUpOutcome> EnforceRestrictedTablesAsync(
+        IHitLStepUpApprovalService approvalService,
+        HitLStepUpRequest request,
+        List<TableIdentifier> restrictedTables,
+        string tenantId,
+        string requesterSid,
+        string surface,
+        string payload,
+        string? suppliedTicketId,
+        CancellationToken ct)
+    {
+        // Phase 1: read-only lookups. Nothing is consumed until every table is approved.
+        var states = new List<TableStepUpState>(restrictedTables.Count);
+        foreach (var table in restrictedTables)
+        {
+            if (_ticketContext?.IsSatisfiedInScope(tenantId, requesterSid, table) == true)
             {
                 continue;
             }
 
-            var justification = ComputeJustification(effectiveSurface, restrictedTable, effectivePayload);
+            var justification = ComputeJustification(surface, table, payload);
+            var approved = await approvalService.FindApprovedTicketAsync(surface, tenantId, requesterSid, table, justification, ct).ConfigureAwait(false);
+            var pending = approved is null
+                ? await approvalService.FindPendingTicketAsync(surface, tenantId, requesterSid, table, justification, ct).ConfigureAwait(false)
+                : null;
+            states.Add(new TableStepUpState(table, justification, approved, pending));
+        }
 
-            if (!string.IsNullOrWhiteSpace(suppliedTicketId))
+        if (states.Count == 0)
+        {
+            return HitLStepUpOutcome.Allow;
+        }
+
+        if (!string.IsNullOrWhiteSpace(suppliedTicketId))
+        {
+            var known = false;
+            foreach (var state in states)
             {
-                var consumed = await _approvalService.TryConsumeApprovedTicketAsync(
-                    suppliedTicketId,
-                    effectiveSurface,
-                    tenantId,
-                    requesterSid,
-                    restrictedTable,
-                    justification,
-                    ct).ConfigureAwait(false);
-                if (consumed)
+                if (string.Equals(state.Approved?.ApprovalId, suppliedTicketId, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(state.Pending?.ApprovalId, suppliedTicketId, StringComparison.OrdinalIgnoreCase))
                 {
-                    _ticketContext?.MarkSatisfiedInScope(tenantId, requesterSid, restrictedTable);
-                    continue;
-                }
-
-                var pending = await _approvalService.FindPendingTicketAsync(
-                    effectiveSurface,
-                    tenantId,
-                    requesterSid,
-                    restrictedTable,
-                    justification,
-                    ct).ConfigureAwait(false);
-                if (pending is not null && string.Equals(pending.ApprovalId, suppliedTicketId, StringComparison.OrdinalIgnoreCase))
-                {
-                    await AuditStepUpDenialAsync(tenantId, requesterSid, restrictedTable, effectiveSurface, pending.ApprovalId, "pending", ct).ConfigureAwait(false);
-                    if (request.ThrowOnDeny)
-                    {
-                        throw new HitLStepUpRequiredException(pending.ApprovalId, restrictedTable);
-                    }
-                    return new HitLStepUpOutcome(Allowed: false, IsChallenge: true, TicketId: pending.ApprovalId, BlockedTable: restrictedTable);
-                }
-
-                await AuditStepUpDenialAsync(tenantId, requesterSid, restrictedTable, effectiveSurface, suppliedTicketId, "invalid_or_consumed", ct).ConfigureAwait(false);
-                if (request.ThrowOnDeny)
-                {
-                    throw new GatewayForbiddenException("Step-up approval validation failed.", "ACCESS_DENIED");
-                }
-                return new HitLStepUpOutcome(Allowed: false, IsChallenge: false, TicketId: null, BlockedTable: restrictedTable);
-            }
-
-            var approved = await _approvalService.FindApprovedTicketAsync(
-                effectiveSurface,
-                tenantId,
-                requesterSid,
-                restrictedTable,
-                justification,
-                ct).ConfigureAwait(false);
-            if (approved is not null)
-            {
-                var consumed = await _approvalService.TryConsumeApprovedTicketAsync(
-                    approved.ApprovalId,
-                    effectiveSurface,
-                    tenantId,
-                    requesterSid,
-                    restrictedTable,
-                    justification,
-                    ct).ConfigureAwait(false);
-                if (consumed)
-                {
-                    _ticketContext?.MarkSatisfiedInScope(tenantId, requesterSid, restrictedTable);
-                    continue;
+                    known = true;
+                    break;
                 }
             }
 
-            var existingPending = await _approvalService.FindPendingTicketAsync(
-                effectiveSurface,
-                tenantId,
-                requesterSid,
-                restrictedTable,
-                justification,
-                ct).ConfigureAwait(false);
-            var challenge = existingPending ?? await _approvalService.CreateChallengeAsync(
-                effectiveSurface,
-                tenantId,
-                requesterSid,
-                restrictedTable,
-                justification,
-                ct).ConfigureAwait(false);
+            if (!known)
+            {
+                await AuditStepUpDenialAsync(tenantId, requesterSid, states[0].Table, surface, suppliedTicketId, "invalid_or_consumed", ct).ConfigureAwait(false);
+                return Deny(request, states[0].Table, "Step-up approval validation failed.");
+            }
+        }
 
-            await AuditStepUpDenialAsync(tenantId, requesterSid, restrictedTable, effectiveSurface, challenge.ApprovalId, "challenge", ct).ConfigureAwait(false);
+        string? firstChallengeId = null;
+        TableIdentifier? firstChallengeTable = null;
+        foreach (var state in states)
+        {
+            if (state.Approved is not null)
+            {
+                continue;
+            }
+
+            var challenge = state.Pending ?? await approvalService.CreateChallengeAsync(
+                surface, tenantId, requesterSid, state.Table, state.Justification, ct).ConfigureAwait(false);
+            var stage = state.Pending is not null && string.Equals(state.Pending.ApprovalId, suppliedTicketId, StringComparison.OrdinalIgnoreCase)
+                ? "pending"
+                : "challenge";
+            await AuditStepUpDenialAsync(tenantId, requesterSid, state.Table, surface, challenge.ApprovalId, stage, ct).ConfigureAwait(false);
+            if (firstChallengeId is null)
+            {
+                firstChallengeId = challenge.ApprovalId;
+                firstChallengeTable = state.Table;
+            }
+        }
+
+        if (firstChallengeId is not null && firstChallengeTable is { } blocked)
+        {
             if (request.ThrowOnDeny)
             {
-                throw new HitLStepUpRequiredException(challenge.ApprovalId, restrictedTable);
+                throw new HitLStepUpRequiredException(firstChallengeId, blocked);
             }
-            return new HitLStepUpOutcome(Allowed: false, IsChallenge: true, TicketId: challenge.ApprovalId, BlockedTable: restrictedTable);
+
+            return new HitLStepUpOutcome(Allowed: false, IsChallenge: true, TicketId: firstChallengeId, BlockedTable: blocked);
+        }
+
+        // Phase 2: every table is approved, consume all tickets.
+        foreach (var state in states)
+        {
+            var consumed = await approvalService.TryConsumeApprovedTicketAsync(
+                state.Approved!.ApprovalId, surface, tenantId, requesterSid, state.Table, state.Justification, ct).ConfigureAwait(false);
+            if (!consumed)
+            {
+                await AuditStepUpDenialAsync(tenantId, requesterSid, state.Table, surface, state.Approved.ApprovalId, "invalid_or_consumed", ct).ConfigureAwait(false);
+                return Deny(request, state.Table, "Step-up approval validation failed.");
+            }
+
+            _ticketContext?.MarkSatisfiedInScope(tenantId, requesterSid, state.Table);
         }
 
         return HitLStepUpOutcome.Allow;
     }
+
+    private static HitLStepUpOutcome Deny(HitLStepUpRequest request, TableIdentifier table, string message)
+    {
+        if (request.ThrowOnDeny)
+        {
+            throw new GatewayForbiddenException(message, "ACCESS_DENIED");
+        }
+
+        return new HitLStepUpOutcome(Allowed: false, IsChallenge: false, TicketId: null, BlockedTable: table);
+    }
+
+    private sealed record TableStepUpState(
+        TableIdentifier Table,
+        string Justification,
+        HitLApprovalTicket? Approved,
+        HitLApprovalTicket? Pending);
 
     public static string ComputeJustification(string surface, TableIdentifier targetTable, string? canonicalPayload)
     {

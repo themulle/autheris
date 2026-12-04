@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
@@ -35,9 +36,17 @@ public sealed partial class GovernedProcedureExecutionService
             targets.Add(new HitLStepUpTableTarget(entry.Meta.Identifier, entry.Decision, entry.Meta));
         }
 
-        var canonicalArgs = rawInputs is { Count: > 0 }
-            ? JsonSerializer.Serialize(rawInputs.OrderBy(static kv => kv.Key, System.StringComparer.Ordinal).ToDictionary(static kv => kv.Key, static kv => kv.Value))
-            : "{}";
+        string canonicalArgs;
+        try
+        {
+            canonicalArgs = rawInputs is { Count: > 0 }
+                ? JsonSerializer.Serialize(rawInputs.OrderBy(static kv => kv.Key, System.StringComparer.Ordinal).ToDictionary(static kv => kv.Key, static kv => kv.Value))
+                : "{}";
+        }
+        catch (Exception ex) when (ex is System.NotSupportedException or JsonException)
+        {
+            throw new System.ArgumentException("Invalid parameter.");
+        }
         var payload = $"{procedureName.Trim().ToLowerInvariant()}|{canonicalArgs}";
 
         await _hitlStepUpEnforcer.EnforceAsync(

@@ -36,7 +36,7 @@ public sealed partial class GovernedTreeQueryService
                 if (string.Equals(kv.Key, HitLStepUpTicketContext.TicketHeaderName, StringComparison.OrdinalIgnoreCase) &&
                     kv.Value.Length > 0 && !string.IsNullOrWhiteSpace(kv.Value[0]))
                 {
-                    suppliedHeaderTicket = kv.Value[0].Trim();
+                    suppliedHeaderTicket = HitLStepUpTicketContext.NormalizeTicketId(kv.Value[0]);
                     break;
                 }
             }
