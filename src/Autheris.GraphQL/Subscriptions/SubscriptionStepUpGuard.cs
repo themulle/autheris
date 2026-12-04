@@ -9,10 +9,13 @@ using System.Threading.Tasks;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
+using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Autheris.GraphQL.Catalog;
 using HotChocolate;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Subscribe-time Human-in-the-Loop step-up gate for realtime table streams. It runs strictly after the table
@@ -36,6 +39,16 @@ internal static class SubscriptionStepUpGuard
     {
         if (table is null)
         {
+            // All-tables stream: per-event approval is impossible, so a restricted-scope token is refused fail-closed.
+            if (HoldsRestrictedScope(services, principal))
+            {
+                throw new GraphQLException(
+                    ErrorBuilder.New()
+                        .SetMessage("Forbidden: subscription to this topic is not permitted.")
+                        .SetCode("FORBIDDEN")
+                        .Build());
+            }
+
             return;
         }
 
@@ -79,6 +92,18 @@ internal static class SubscriptionStepUpGuard
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage("Access denied.").SetCode("ACCESS_DENIED").Build());
         }
+    }
+
+    private static bool HoldsRestrictedScope(IServiceProvider services, ClaimsPrincipal principal)
+    {
+        var options = services.GetService<IOptions<GatewayOptions>>()?.Value;
+        if (options?.HitLStepUp is not { Enabled: true })
+        {
+            return false;
+        }
+
+        var policy = services.GetService<IRestrictedScopePolicy>() ?? RestrictedScopePolicy.Default;
+        return policy.HeldBy(TokenAccessScope.GetScopeSet(principal.Claims)).Count > 0;
     }
 
     /// <summary>Reads the optional ticket id from a connection_init payload (normalized, absent when malformed).</summary>

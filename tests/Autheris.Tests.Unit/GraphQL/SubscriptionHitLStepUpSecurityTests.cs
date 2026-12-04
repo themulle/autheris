@@ -17,6 +17,7 @@ using Autheris.Domain.Options;
 using Autheris.GraphQL.Subscriptions;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Security;
+using Autheris.Tests.Unit.TestSupport;
 using HotChocolate;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,17 @@ public sealed class SubscriptionHitLStepUpSecurityTests
         public ValueTask PublishAsync(CdcEvent cdcEvent, CancellationToken ct = default) => ValueTask.CompletedTask;
     }
 
+    private sealed class GraphQlOnlyGate : Autheris.Application.DataSources.IDataSourceTransportGate
+    {
+        public Autheris.Domain.Options.DataSources.DataSourceTransportFlags Ingress => Autheris.Domain.Options.DataSources.DataSourceTransportFlags.GraphQL;
+        public IReadOnlyList<string> CheckedSources => [];
+        public Task EnsureAsync(string? dataSourceName, CancellationToken ct = default) => Task.CompletedTask;
+        public Task EnsureAllAsync(IEnumerable<string?> dataSourceNames, CancellationToken ct = default) => Task.CompletedTask;
+        public Task EnsureCatalogSourcesAsync(IEnumerable<string?> catalogSourceNames, CancellationToken ct = default) => Task.CompletedTask;
+        public Task EnsureCatalogSourceAsync(string? catalogSourceName, CancellationToken ct = default) => Task.CompletedTask;
+        public bool IsAllowed(string? dataSourceName) => true;
+    }
+
     private sealed class AllowAllRlsEnforcer : IStreamRlsPolicyEnforcer
     {
         public ValueTask<StreamSecurityDecision> EvaluateAndMaskAsync(CdcEvent cdcEvent, ClaimsPrincipal subscriber, CancellationToken ct = default) =>
@@ -59,7 +71,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
     {
         var fx = new HitLHttpTestFixture();
         var ticketContext = new HitLStepUpTicketContext();
-        var gateway = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10 } });
+        var gateway = Options.Create(new GatewayOptions { HitLStepUp = new HitLStepUpOptions { Enabled = true }, GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10 } });
         var governor = new CdcSubscriptionGovernor(gateway, NullLogger<CdcSubscriptionGovernor>.Instance);
         var resolver = new StubTableAccessResolver((principal, table) =>
         {
@@ -76,7 +88,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
             .AddSingleton(governor)
             .AddSingleton<ITableAccessResolver>(resolver)
             .AddSingleton<IAuditLogRepository>(fx.AuditRepo)
-            .AddSingleton<Autheris.Application.DataSources.IDataSourceTransportGate>(HitLHttpTestFixture.AllowingGate.Instance)
+            .AddSingleton<Autheris.Application.DataSources.IDataSourceTransportGate>(new GraphQlOnlyGate())
             .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = httpContext })
             .AddSingleton<IHitLStepUpTicketContext>(ticketContext)
             .AddSingleton<IHitLStepUpEnforcer>(fx.CreateEnforcer(ticketContext))
@@ -138,6 +150,42 @@ public sealed class SubscriptionHitLStepUpSecurityTests
 
         (await stream.MoveNextAsync()).ShouldBeTrue();
         h.Fixture.PendingChallengeCount.ShouldBe(0);
+    }
+
+    private static IAsyncEnumerator<StreamCdcEvent> SubscribeAll(Harness h, ClaimsPrincipal user, CancellationToken ct = default) =>
+        new Subscription()
+            .SubscribeToTableEventsAsync("cdc_all", null, new OneEventChannel(HitLHttpTestFixture.SecretTable), new AllowAllRlsEnforcer(), h.Services, user, ct)
+            .GetAsyncEnumerator(ct);
+
+    private static ClaimsPrincipal WithRole(ClaimsPrincipal user, string role)
+    {
+        var identity = new ClaimsIdentity(user.Claims, "TestAuth");
+        identity.AddClaim(new Claim(ClaimTypes.Role, role));
+        return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(identity));
+    }
+
+    [Fact]
+    public async Task Subscription_CdcAll_RestrictedScope_Rejected()
+    {
+        var h = Build();
+
+        await using var stream = SubscribeAll(h, WithRole(h.Fixture.AgentAlice, "GovernanceAdmin"));
+        var ex = await Should.ThrowAsync<GraphQLException>(async () => await stream.MoveNextAsync());
+
+        ex.Errors[0].Code.ShouldBe("FORBIDDEN");
+        (ex.Errors[0].Extensions?.ContainsKey("ticketId") ?? false).ShouldBeFalse();
+        h.Fixture.PendingChallengeCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Subscription_CdcAll_UnrestrictedAdmin_Unaffected()
+    {
+        var h = Build();
+        using var cts = new CancellationTokenSource();
+
+        await using var stream = SubscribeAll(h, WithRole(h.Fixture.HumanCarol, "GovernanceAdmin"), cts.Token);
+
+        (await stream.MoveNextAsync()).ShouldBeTrue();
     }
 
     [Fact]
