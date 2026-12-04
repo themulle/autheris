@@ -254,14 +254,29 @@ public sealed class ReleaseWorkflowTests
                 }
 
                 referencing++;
-                Regex.IsMatch(block, @"(?m)^    environment:\s*(release|module-release)\s*$")
-                    .ShouldBeTrue($"{workflow} job '{name}' references the module signing key without a protected environment");
+                Regex.IsMatch(block, @"(?m)^    environment:\s*module-release\s*$")
+                    .ShouldBeTrue($"{workflow} job '{name}' references the module signing key without the protected 'module-release' environment");
             }
         }
 
         referencing.ShouldBe(2);
 
         var dockerJobs = JobBlocks(ReadRepoFile(".github/workflows/docker-publish.yml")).ToDictionary(j => j.Name, j => j.Block);
+        dockerJobs.TryGetValue("build-and-push", out var coreJobBlock).ShouldBeTrue();
+        coreJobBlock!.ShouldNotContain($"secrets.{SigningKeySecret}");
+        coreJobBlock.ShouldNotContain("environment: module-release");
+
+        dockerJobs.TryGetValue("build-and-push-full", out var fullJobBlock).ShouldBeTrue();
+        fullJobBlock!.ShouldContain($"secrets.{SigningKeySecret}");
+        Regex.IsMatch(fullJobBlock, @"(?m)^    environment:\s*module-release\s*$").ShouldBeTrue();
+        Regex.IsMatch(fullJobBlock, @"(?m)^    needs:\s*build-and-push\s*$").ShouldBeTrue();
+        Regex.IsMatch(fullJobBlock, @"(?m)^    if:.*github\.event_name\s*!=\s*'pull_request'\s*&&\s*startsWith\(github\.ref,\s*'refs/tags/v'\)\s*$")
+            .ShouldBeTrue("build-and-push-full must gate strictly on non-PR refs/tags/v*");
+
+        dockerJobs.TryGetValue("module-e2e", out var e2eBlock).ShouldBeTrue();
+        Regex.IsMatch(e2eBlock!, @"(?m)^    needs:\s*build-and-push-full\s*$").ShouldBeTrue();
+        e2eBlock!.ShouldContain("needs.build-and-push-full.outputs.image_digest_full");
+
         dockerJobs.TryGetValue("module-e2e-branch", out var branchE2eBlock).ShouldBeTrue();
         branchE2eBlock!.ShouldNotContain($"secrets.{SigningKeySecret}");
         branchE2eBlock.ShouldNotContain("environment: module-release");
@@ -324,7 +339,7 @@ public sealed class ReleaseWorkflowTests
         var dockerPublish = ReadRepoFile(".github/workflows/docker-publish.yml");
         dockerPublish.ShouldNotContain("modules/Autheris.Modules.Lakehouse/Autheris.Modules.Lakehouse.csproj");
         Regex.Count(dockerPublish, Regex.Escape("for csproj in modules/*/*.csproj; do"))
-            .ShouldBe(2, "Both build-and-push and module-e2e-branch in docker-publish.yml must package all non-test modules");
+            .ShouldBe(2, "Both build-and-push-full and module-e2e-branch in docker-publish.yml must package all non-test modules");
         dockerPublish.ShouldContain("! -name linux-x64");
 
         var releaseWorkflow = ReadRepoFile(".github/workflows/release.yml");
