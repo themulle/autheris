@@ -23,7 +23,9 @@ public static class TargetPatternMatcher
 
     public const string RegexPrefix = "regex:";
 
-    public static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(50);
+    // The engine is linear, so the bound is only defense in depth. It is one second so that CPU load or GC pauses cannot
+    // turn a match into a nondeterministic deny; a timeout still propagates to the caller, which fails closed.
+    public static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
     private const int MaxCachedPatterns = 1024;
 

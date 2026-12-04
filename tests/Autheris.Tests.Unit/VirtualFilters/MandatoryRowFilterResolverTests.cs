@@ -54,12 +54,12 @@ public sealed class MandatoryRowFilterResolverTests
 
     internal static TableMetadata Table(string schema, string table, params string[] columns) => VirtualFilterTestData.Table(schema, table, columns);
 
-    private static MandatoryRowFilterResolver Resolver(VirtualFilterSnapshot snapshot) =>
+    internal static MandatoryRowFilterResolver Resolver(VirtualFilterSnapshot snapshot) =>
         new(new FixedSnapshot(snapshot), new PlaceholderPredicates());
 
-    private static VirtualFilterSnapshot Snapshot(IEnumerable<VirtualFilter> filters, params VirtualFilterAccessProfile[] profiles) => new(1, filters.ToList(), profiles);
+    internal static VirtualFilterSnapshot Snapshot(IEnumerable<VirtualFilter> filters, params VirtualFilterAccessProfile[] profiles) => new(1, filters.ToList(), profiles);
 
-    private static MandatoryFilterQuery Query(TableMetadata table, Sid? user = null, IReadOnlySet<Sid>? groups = null, IReadOnlySet<string>? roles = null,
+    internal static MandatoryFilterQuery Query(TableMetadata table, Sid? user = null, IReadOnlySet<Sid>? groups = null, IReadOnlySet<string>? roles = null,
         FilterObjectKinds kind = FilterObjectKinds.Relation, TenantId? tenant = null) =>
         new(user ?? David, groups ?? new HashSet<Sid>(), roles ?? new HashSet<string>(), tenant ?? Tenant, table, kind);
 
@@ -269,12 +269,12 @@ public sealed class MandatoryRowFilterResolverTests
     }
 
     [Property(MaxTest = 50)]
-    public bool OrderOfBindings_DoesNotChangeTheResult(bool reverse)
+    public void OrderOfBindings_DoesNotChangeTheResult(bool reverse)
     {
         var bindings = new[] { new FilterBinding { FilterName = "filter_b" }, new FilterBinding { FilterName = "filter_a" } };
         var resolver = Resolver(Snapshot([ByClient, ByClientAndTs], Profile(UncoveredPolicy.Deny, reverse ? bindings.Reverse().ToArray() : bindings)));
         var outcome = resolver.ResolveAsync(Query(Table("fms", "air1", "client_id", "ts"))).AsTask().GetAwaiter().GetResult();
-        return outcome.PredicateSql == "(P_filter_a(client_id)) AND (P_filter_b(client_id,ts))";
+        outcome.PredicateSql.ShouldBe("(P_filter_a(client_id)) AND (P_filter_b(client_id,ts))", customMessage: outcome.DenyReason);
     }
 
     [Fact]

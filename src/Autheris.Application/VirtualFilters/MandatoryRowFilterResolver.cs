@@ -212,6 +212,9 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     /// </summary>
     internal TimeSpan MemoTtl { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>Test seam: how pattern texts are parsed, so tests can simulate a regex match timeout deterministically.</summary>
+    internal Func<string, ObjectPattern> PatternParser { get; set; } = ObjectPattern.Parse;
+
     /// <param name="snapshots">Current filters and profiles.</param>
     /// <param name="predicates">Builds the SQL of one applying filter.</param>
     /// <param name="catalog">
@@ -669,5 +672,5 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         return (result.Applies, result.Reason, result.MissingColumns);
     }
 
-    private ObjectPattern Pattern(string text) => _patterns.GetOrAdd(text, ObjectPattern.Parse);
+    private ObjectPattern Pattern(string text) => _patterns.GetOrAdd(text, PatternParser);
 }
