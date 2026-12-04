@@ -99,7 +99,12 @@ public sealed class VirtualFilterPatternTimeoutTests
     private static void AssertDeniedFailClosed(MandatoryFilterOutcome outcome)
     {
         outcome.IsDenied.ShouldBeTrue();
-        outcome.DenyReason.ShouldNotBeNull().ShouldStartWith(VirtualFilterErrorCodes.BindingMisconfigured);
+        var reason = outcome.DenyReason.ShouldNotBeNull();
+        reason.ShouldStartWith(VirtualFilterErrorCodes.BindingMisconfigured);
+
+        // The timeout path itself, not the (equally coded) missing-column deny.
+        reason.ShouldContain("could not be evaluated");
+        reason.ShouldContain(new RegexMatchTimeoutException().Message);
         outcome.PredicateSql.ShouldBeNull();
     }
 }
