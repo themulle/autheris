@@ -63,7 +63,9 @@ public static class SemanticManifestJson
                         Measures = m.Measures ?? []
                     })
                     .ToList(),
-                MetricViewDiagnostics = manifest.MetricViewDiagnostics
+                MetricViewDiagnostics = manifest.MetricViewDiagnostics,
+                SavedQueries = manifest.SavedQueries,
+                ImportDiagnostics = manifest.ImportDiagnostics
             };
         }
         catch (JsonException)

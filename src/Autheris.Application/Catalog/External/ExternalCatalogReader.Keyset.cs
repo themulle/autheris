@@ -30,7 +30,7 @@ public sealed partial class ExternalCatalogReader
     {
         var allTables = await LoadActiveTablesAsync(ct).ConfigureAwait(false);
         var visibility = await ResolveCallerVisibilityAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
-        var inScope = await FilterInScopeTablesAsync(allTables, tenantId, ct).ConfigureAwait(false);
+        var (inScope, protectionsByTable) = await FilterAppScopeAndContainersAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
 
         IReadOnlyDictionary<string, CatalogObjectVersionRow>? versions = null;
         if (query.ChangedSince.HasValue)
@@ -38,17 +38,17 @@ public sealed partial class ExternalCatalogReader
             versions = await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
         }
 
-        var protectionsByTable = await ResolveProtectionsAsync(tenantId, inScope, ct).ConfigureAwait(false);
-        inScope = await FilterContainerVisibleTablesAsync(user, tenantId, inScope, protectionsByTable, ct).ConfigureAwait(false);
-        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable = null;
-        if (!string.IsNullOrWhiteSpace(query.Domain) || !string.IsNullOrWhiteSpace(query.Schema))
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins = null;
+        IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? semanticOrigins = null;
+        if ((!string.IsNullOrWhiteSpace(query.Domain) || !string.IsNullOrWhiteSpace(query.Schema)) && inScope.Count > 0)
         {
-            originsByTable = await ProductOriginResolver
+            productOrigins = await ProductOriginResolver
                 .ResolveBatchAsync(inScope, tenantId, _procedureRegistry, _productRepository, ct)
                 .ConfigureAwait(false);
+            semanticOrigins = await ResolveBatchOriginsAsync(inScope, tenantId, ct).ConfigureAwait(false);
         }
 
-        var candidates = FilterAppCandidates(inScope, visibility, query, kindFilter, versions, protectionsByTable, originsByTable);
+        var candidates = FilterAppCandidates(inScope, visibility, query, kindFilter, versions, protectionsByTable, productOrigins, semanticOrigins);
         candidates.Sort(static (a, b) => DiscoveryService.CompareTableKeys(a.Identifier, b.Identifier));
 
         var startIndex = string.IsNullOrEmpty(afterKey) ? 0 : DiscoveryService.FindFirstIndexAfter(candidates, afterKey);
@@ -135,7 +135,7 @@ public sealed partial class ExternalCatalogReader
         var dtos = new List<ExternalCatalogObjectDto>(pageTables.Count);
         if (pageTables.Count > 0)
         {
-            originsByTable ??= await ProductOriginResolver
+            productOrigins ??= await ProductOriginResolver
                 .ResolveBatchAsync(pageTables, tenantId, _procedureRegistry, _productRepository, ct)
                 .ConfigureAwait(false);
             versions ??= await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
@@ -149,7 +149,7 @@ public sealed partial class ExternalCatalogReader
                     ? DiscoveryTenantScope.SelectPrimaryArtifact(tableArtifacts)
                     : null;
                 versions.TryGetValue(table.Identifier.ToString(), out var ver);
-                originsByTable.TryGetValue(table.Identifier, out var resolvedOrigin);
+                productOrigins.TryGetValue(table.Identifier, out var resolvedOrigin);
                 dtos.Add(MapAppObject(
                     tenantId,
                     table,
@@ -160,6 +160,8 @@ public sealed partial class ExternalCatalogReader
                     protectionsByTable.GetValueOrDefault(table.Identifier),
                     resolvedOrigin?.Product));
             }
+
+            await AttachAppOriginsAndCompactSemanticsAsync(dtos, pageTables, tenantId, ct, semanticOrigins).ConfigureAwait(false);
         }
 
         var nextCursor = hasMore && pageTables.Count > 0
@@ -264,6 +266,7 @@ public sealed partial class ExternalCatalogReader
             var batchProtections = _protectionProvider is null || missingProtections is not { Count: > 0 }
                 ? null
                 : await _protectionProvider.ResolveManyAsync(tenantId, missingProtections, ct).ConfigureAwait(false);
+            var originsByTable = await ResolveBatchOriginsAsync(pageTablesList, tenantId, ct).ConfigureAwait(false);
 
             foreach (var item in keysetPage.Items)
             {
@@ -274,7 +277,8 @@ public sealed partial class ExternalCatalogReader
                     : batchProtections is not null && batchProtections.TryGetValue(item.Table.Identifier, out var batchProtection)
                         ? batchProtection
                         : await _protectionProvider.GetAsync(tenantId, item.Table.Identifier, ct).ConfigureAwait(false));
-                dtos.Add(MapUserObject(item.Object, item.Table, ver?.Seq, CanViewHiddenColumns(item.Table, pageVisibility), protection));
+                var origin = originsByTable.TryGetValue(item.Table.Identifier, out var origList) ? ToOriginDto(origList) : null;
+                dtos.Add(MapUserObject(item.Object, item.Table, ver?.Seq, CanViewHiddenColumns(item.Table, pageVisibility), protection, compactSemantic: true, origin: origin));
             }
 
             await AttachRowScopeDescriptionsAsync(dtos, pageTables, user, tenantId, ct).ConfigureAwait(false);
@@ -327,7 +331,8 @@ public sealed partial class ExternalCatalogReader
         DiscoveryObjectKind? kindFilter,
         IReadOnlyDictionary<string, CatalogObjectVersionRow>? versions,
         IReadOnlyDictionary<TableIdentifier, EffectiveProtection> protectionsByTable,
-        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable)
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins,
+        IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? semanticOrigins = null)
     {
         var d = string.IsNullOrWhiteSpace(query.Domain) ? null : query.Domain.Trim();
         var s = string.IsNullOrWhiteSpace(query.Schema) ? null : query.Schema.Trim();
@@ -348,8 +353,8 @@ public sealed partial class ExternalCatalogReader
                 continue;
             }
 
-            if ((d is not null || s is not null)
-                && !ProductOriginResolver.MatchesDomainAndSchema(table, d, s, originsByTable))
+            if ((d is not null || s is not null) &&
+                !DiscoveryService.MatchesOriginDomainAndSchema(table, d, s, productOrigins, semanticOrigins))
             {
                 continue;
             }

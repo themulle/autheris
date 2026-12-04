@@ -47,7 +47,8 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<Autheris.Domain.Interfaces.IScimGroupStore>(),
                 sp.GetService<Autheris.Application.Identity.IIdentityRealmRegistry>(),
                 Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(
-                    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value.Tenancy)));
+                    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value.Tenancy),
+                sp.GetService<Autheris.Application.Products.IDataProductRepository>()));
         services.AddSingleton<IDatasetCatalogAdminService>(sp => new DatasetCatalogAdminService(
             sp.GetRequiredService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>(),
             sp.GetService<Autheris.Application.Governance.Ownership.IContainerOwnership>(),

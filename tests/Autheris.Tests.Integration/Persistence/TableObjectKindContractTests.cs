@@ -113,6 +113,9 @@ public abstract class TableObjectKindContractBase
             stored.Table.MetricViewCountMeasure.ShouldBe("revenue");
             stored.Columns.Single(c => c.ColumnName == "region").Role.ShouldBe(MetricViewColumnRole.Dimension);
             stored.Columns.Single(c => c.ColumnName == "revenue").Role.ShouldBe(MetricViewColumnRole.Measure);
+
+            await governance.UpsertTableMetadataAsync(Metadata(id, DiscoveryObjectKind.SemanticModel));
+            (await StoredAsync(governance)).ShouldBe(DiscoveryObjectKind.SemanticModel);
         }
         finally
         {

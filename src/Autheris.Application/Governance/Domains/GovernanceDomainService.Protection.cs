@@ -158,9 +158,9 @@ public sealed partial class GovernanceDomainService
     private async Task<ContainerDefaults> ResolveContainerForTableAsync(TenantId tenant, TableMetadata meta, CancellationToken ct)
     {
         if (_products is not null &&
-            string.Equals(meta.Table.SourceName, ProductSource.Name, StringComparison.OrdinalIgnoreCase))
+            SemanticModelProductLookup.IsProductBackedTable(meta))
         {
-            var product = await _products.GetProductByIdAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+            var product = await SemanticModelProductLookup.ResolveAsync(_products, tenant, meta, ct).ConfigureAwait(false);
             if (product is not null)
             {
                 return new ContainerDefaults(

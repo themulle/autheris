@@ -97,7 +97,7 @@ public sealed partial class ODataHandler : IODataHandler
     /// invalid claim) has no candidates (fail closed).
     /// </summary>
     internal static bool IsExposableObjectKind(DiscoveryObjectKind kind) =>
-        kind != DiscoveryObjectKind.MetricView && kind != DiscoveryObjectKind.Procedure;
+        kind is not (DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure or DiscoveryObjectKind.SemanticModel);
 
     private List<Autheris.Domain.Model.TableMetadata> CandidateTablesFor(
         ClaimsPrincipal principal, IEnumerable<Autheris.Domain.Model.TableMetadata> allTables)

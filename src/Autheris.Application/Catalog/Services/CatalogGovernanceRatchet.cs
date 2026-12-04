@@ -70,7 +70,7 @@ public static class CatalogGovernanceRatchet
             SamplesDisabled = exTable.SamplesDisabled || inTable.SamplesDisabled,
             ObjectKind = inTable.ObjectKind switch
             {
-                DiscoveryObjectKind.View or DiscoveryObjectKind.MetricView => inTable.ObjectKind,
+                DiscoveryObjectKind.View or DiscoveryObjectKind.MetricView or DiscoveryObjectKind.SemanticModel => inTable.ObjectKind,
                 DiscoveryObjectKind.Table => exTable.ObjectKind,
                 DiscoveryObjectKind.Procedure => DiscoveryObjectKind.Procedure,
                 _ => throw new ArgumentOutOfRangeException(nameof(incoming), inTable.ObjectKind, "Unknown DiscoveryObjectKind.")

@@ -504,7 +504,7 @@ internal static class TrinoJdbcMetadataShapes
             var tableType = o.Kind switch
             {
                 DiscoveryObjectKind.Table => "TABLE",
-                DiscoveryObjectKind.View or DiscoveryObjectKind.MetricView => "VIEW",
+                DiscoveryObjectKind.View or DiscoveryObjectKind.MetricView or DiscoveryObjectKind.SemanticModel => "VIEW",
                 _ => throw new ArgumentOutOfRangeException(nameof(tables), o.Kind, "Unsupported DiscoveryObjectKind for JDBC TABLES.")
             };
             yield return

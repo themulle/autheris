@@ -216,12 +216,22 @@ public sealed partial class SemanticMetricQueryService
 
     private static bool MatchesSemanticObjectIdentifier(TableIdentifier id, TenantId tenantId, string modelName)
     {
+        var normalizedModel = modelName.Trim();
+        if (tenantId.Value is not null &&
+            string.Equals(id.Domain, Autheris.Application.Products.ProductSource.Name, StringComparison.OrdinalIgnoreCase) &&
+            Autheris.Application.Products.ProductSource.TryParse(id, tenantId, out var productSchema, out var productName) &&
+            string.Equals(productSchema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(productName, normalizedModel, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         if (!string.Equals(id.Domain, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        if (!string.Equals(id.TableName, modelName, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(id.TableName, normalizedModel, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -237,12 +247,17 @@ public sealed partial class SemanticMetricQueryService
 
     private static IEnumerable<TableIdentifier> CandidateSemanticObjectIdentifiers(TenantId tenantId, string modelName)
     {
+        var normalizedModel = modelName.Trim();
         if (tenantId.Value is not null)
         {
-            yield return Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IdentifierFor(tenantId, modelName);
+            yield return Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IdentifierFor(tenantId, normalizedModel);
+            yield return Autheris.Application.Products.ProductSource.ObjectOf(
+                tenantId,
+                Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain,
+                normalizedModel.ToLowerInvariant());
         }
 
-        yield return new TableIdentifier(Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "default", modelName);
+        yield return new TableIdentifier(Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "default", normalizedModel);
     }
 
     private static AggregateFunction ParseAggregateFunction(string? agg) =>

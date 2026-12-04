@@ -708,7 +708,9 @@ internal static class DbtEndpoints
             {
                 success = true,
                 modelsCount = manifest.SemanticModels.Count,
-                metricsCount = manifest.Metrics.Count
+                metricsCount = manifest.Metrics.Count,
+                diagnostics = manifest.ImportDiagnostics ?? [],
+                metricViewDiagnostics = manifest.MetricViewDiagnostics ?? []
             });
         }
         catch (GatewayForbiddenException ex)

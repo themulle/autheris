@@ -476,6 +476,7 @@ enum DiscoveryObjectKind {
   VIEW
   PROCEDURE
   METRIC_VIEW
+  SEMANTIC_MODEL
 }
 
 enum DiscoveryRowScope {

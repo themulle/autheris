@@ -33,6 +33,14 @@ public interface ISemanticCatalogService : ISemanticMetricImport
     /// <summary>Structured metric-view consistency diagnostics recorded at manifest import/sync time, if any.</summary>
     Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<MetricViewConsistencyDiagnostic>>([]);
+
+    /// <summary>Saved query examples declared in the tenant's manifest, if any.</summary>
+    Task<IReadOnlyList<DbtSavedQuery>> ListSavedQueriesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DbtSavedQuery>>([]);
+
+    /// <summary>Structured metadata/product diagnostics recorded at manifest import time, if any.</summary>
+    Task<IReadOnlyList<SemanticImportDiagnostic>> ListImportDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<SemanticImportDiagnostic>>([]);
 }
 
 public interface IDbtSemanticManifestIngestionService

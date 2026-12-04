@@ -144,7 +144,7 @@ public sealed partial class CatalogSchemaModel
                 continue;
             }
 
-            if (!candidate.Table.IsActive || candidate.DataSourceType != DataSourceType.Sql || candidate.Table.ObjectKind is DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure)
+            if (!candidate.Table.IsActive || candidate.DataSourceType != DataSourceType.Sql || candidate.Table.ObjectKind is DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure or DiscoveryObjectKind.SemanticModel)
             {
                 continue;
             }

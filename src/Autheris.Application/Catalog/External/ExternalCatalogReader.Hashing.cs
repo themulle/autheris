@@ -1,0 +1,94 @@
+namespace Autheris.Application.Catalog.External;
+
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Autheris.Application.Governance.Ownership;
+using Autheris.Domain.Model;
+using Autheris.Domain.Security;
+
+public sealed partial class ExternalCatalogReader
+{
+    [ThreadStatic]
+    private static ArrayBufferWriter<byte>? t_hashBuffer;
+
+    public static string ComputeAdminRepresentationHash(
+        TableMetadata table,
+        IReadOnlyList<ContainerOwnerEntry> owners,
+        DiscoveryArtifacts? artifacts,
+        EffectiveProtection? protection = null)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(owners);
+
+        var buffer = t_hashBuffer ?? new ArrayBufferWriter<byte>(4096);
+        t_hashBuffer = null;
+        try
+        {
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("objectId", table.Identifier.ToString());
+                writer.WriteString("kind", KindName(table.Table.ObjectKind));
+                writer.WriteString("domain", table.Identifier.Domain);
+                writer.WriteString("schema", table.Identifier.Schema);
+                writer.WriteString("name", table.Identifier.TableName);
+                writer.WriteString("displayName", table.Table.DisplayName);
+                writer.WriteString("description", table.Table.Description);
+                writer.WriteString("protectionClass", (protection?.TableClass ?? ProtectionClass.Confidential).ToCanonicalName());
+                writer.WriteBoolean("isActive", table.Table.IsActive);
+                writer.WriteBoolean("discoveryHidden", table.Table.DiscoveryHidden);
+                writer.WriteBoolean("samplesDisabled", table.Table.SamplesDisabled);
+                writer.WriteString("documentationSource", table.Table.DocumentationSource);
+
+                writer.WriteStartArray("tags");
+                foreach (var tag in table.CatalogTags.Concat(table.Table.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+                {
+                    writer.WriteStringValue(tag);
+                }
+                writer.WriteEndArray();
+
+                writer.WriteStartArray("owners");
+                foreach (var owner in owners.Where(static o => o.IsActive).Select(static o => $"{o.DisplayName}|{o.Email}").Order(StringComparer.Ordinal))
+                {
+                    writer.WriteStringValue(owner);
+                }
+                writer.WriteEndArray();
+
+                writer.WriteStartArray("columns");
+                foreach (var c in table.Columns.OrderBy(static c => c.ColumnName, StringComparer.OrdinalIgnoreCase))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("ColumnName", c.ColumnName);
+                    writer.WriteString("DisplayName", c.DisplayName);
+                    writer.WriteString("DataType", c.DataType);
+                    writer.WriteString("Description", c.Description);
+                    writer.WriteBoolean("Classified", ClassificationMetadata.IsColumnSensitive(table, c));
+                    writer.WriteBoolean("DiscoveryHidden", c.DiscoveryHidden);
+                    writer.WriteBoolean("WriteProtected", c.WriteProtected);
+                    writer.WriteString("masking", DefaultMaskingState(table, c));
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+
+                writer.WriteString("artifactsHash", artifacts?.ContentSha256);
+                writer.WriteEndObject();
+            }
+
+            Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
+            SHA256.HashData(buffer.WrittenSpan, hashBytes);
+            return Convert.ToHexStringLower(hashBytes);
+        }
+        finally
+        {
+            buffer.ResetWrittenCount();
+            if (buffer.Capacity <= 256 * 1024)
+            {
+                t_hashBuffer = buffer;
+            }
+        }
+    }
+}
