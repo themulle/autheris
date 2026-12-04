@@ -2,6 +2,7 @@ namespace Autheris.Modules.Dbt;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
@@ -14,27 +15,119 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class DbtMetadataIngestionService
 {
+    private const int MaxDeprecationWarningsReported = 100;
+
     private readonly IClassificationRepository? _classificationRepository;
     private readonly IGovernanceDomainRepository? _governanceDomainRepository;
     private readonly Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator? _governanceCacheInvalidator;
 
+    private sealed class LegacyProtectionDeprecationCollector
+    {
+        private readonly Dictionary<string, (ProtectionClass Canonical, int Count)> _tokenCounts = new(StringComparer.OrdinalIgnoreCase);
+
+        public List<string> Warnings { get; } = [];
+        public int TotalCount { get; private set; }
+        public bool IsTruncated => TotalCount > Warnings.Count;
+
+        public void Record(string targetLabel, IReadOnlyList<DbtLegacyProtectionMapping> mappings)
+        {
+            foreach (var mapping in mappings)
+            {
+                TotalCount++;
+                var key = mapping.LegacyToken.ToLowerInvariant();
+                if (_tokenCounts.TryGetValue(key, out var existing))
+                {
+                    _tokenCounts[key] = (mapping.MappedProtectionClass, existing.Count + 1);
+                }
+                else
+                {
+                    _tokenCounts[key] = (mapping.MappedProtectionClass, 1);
+                }
+
+                if (Warnings.Count < MaxDeprecationWarningsReported)
+                {
+                    Warnings.Add($"dbt table '{targetLabel}': {IngestionClassificationMapper.FormatLegacyProtectionDeprecationWarning(mapping.LegacyToken, mapping.MappedProtectionClass)}");
+                }
+            }
+        }
+
+        public void FlushLogsAndWarnings(ILogger logger, List<string> syncWarnings)
+        {
+            if (TotalCount == 0)
+            {
+                return;
+            }
+
+            foreach (var (token, (canonical, count)) in _tokenCounts.OrderBy(static kv => kv.Key, StringComparer.Ordinal))
+            {
+                logger.LogWarning(
+                    "dbt sync mapped deprecated legacy protection class '{LegacyToken}' to {Canonical} ({CanonicalPascal}) on {OccurrenceCount} object(s); migrate dbt metadata to the canonical protection class.",
+                    token,
+                    canonical.ToCanonicalName(),
+                    canonical.ToString(),
+                    count);
+            }
+
+            syncWarnings.AddRange(Warnings);
+            if (IsTruncated)
+            {
+                syncWarnings.Add(
+                    $"dbt sync recorded {TotalCount} deprecated legacy protection class usage(s); showing first {Warnings.Count}. Migrate dbt metadata to canonical Four House Classes (Public, Internal, Confidential, Secret).");
+            }
+        }
+    }
+
     private async Task SyncProtectionClassesAsync(
-        IReadOnlyList<(TableMetadata Metadata, IReadOnlyDictionary<string, string>? TableMeta)> items,
+        IReadOnlyList<(TableMetadata Metadata, DbtModelDefinition Model)> items,
         TenantId fallbackTenant,
         List<string> warnings,
         bool dryRun,
+        bool allowLegacyProtectionPrefixes,
+        LegacyProtectionDeprecationCollector deprecationCollector,
         CancellationToken ct)
     {
-        if (_governanceDomainRepository is null || items.Count == 0) return;
+        if (items.Count == 0) return;
+        if (_governanceDomainRepository is null && !allowLegacyProtectionPrefixes) return;
 
         IReadOnlySet<string> activeCategoryCodes = _classificationRepository is not null
             ? await IngestionClassificationMapper.LoadActiveCodesAsync(_classificationRepository, ct).ConfigureAwait(false)
             : new HashSet<string>(ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions.Keys, StringComparer.OrdinalIgnoreCase);
 
+        if (_governanceDomainRepository is null)
+        {
+            foreach (var (metadata, model) in items)
+            {
+                var tableResult = IngestionClassificationMapper.MapDbtProtection(model.Meta, allowLegacyProtectionPrefixes: true, activeCategoryCodes);
+                if (tableResult.LegacyMappings.Count > 0)
+                {
+                    deprecationCollector.Record(metadata.Identifier.ToString(), tableResult.LegacyMappings);
+                }
+
+                foreach (var col in metadata.Columns)
+                {
+                    var colResult = IngestionClassificationMapper.MapDbtProtection(col.Meta, allowLegacyProtectionPrefixes: true, activeCategoryCodes);
+                    if (colResult.LegacyMappings.Count > 0)
+                    {
+                        deprecationCollector.Record($"{metadata.Identifier}.{col.ColumnName}", colResult.LegacyMappings);
+                    }
+                    else if (model.Columns.TryGetValue(col.ColumnName, out var incomingCol))
+                    {
+                        var incomingResult = IngestionClassificationMapper.MapDbtProtection(incomingCol.Meta, allowLegacyProtectionPrefixes: true, activeCategoryCodes);
+                        if (incomingResult.LegacyMappings.Count > 0)
+                        {
+                            deprecationCollector.Record($"{metadata.Identifier}.{col.ColumnName}", incomingResult.LegacyMappings);
+                        }
+                    }
+                }
+            }
+
+            return;
+        }
+
         var actor = new Sid("system:dbt-sync");
         HashSet<string>? mutatedTenants = null;
 
-        foreach (var (metadata, tableMeta) in items)
+        foreach (var (metadata, model) in items)
         {
             if (metadata.Table.Id == Guid.Empty) continue;
 
@@ -51,7 +144,14 @@ public sealed partial class DbtMetadataIngestionService
             var tableMutated = false;
 
             // 1. Table-level ProtectionClass (Axis 1: public / internal / confidential / secret)
-            var (incomingTableClass, tableUnknown) = IngestionClassificationMapper.MapDbtProtection(tableMeta);
+            var tableProtResult = IngestionClassificationMapper.MapDbtProtection(model.Meta, allowLegacyProtectionPrefixes, activeCategoryCodes);
+            var incomingTableClass = tableProtResult.ProtectionClass;
+            var tableUnknown = tableProtResult.Unknown;
+            if (tableProtResult.LegacyMappings.Count > 0)
+            {
+                deprecationCollector.Record(metadata.Identifier.ToString(), tableProtResult.LegacyMappings);
+            }
+
             if (tableUnknown.Count > 0)
             {
                 var warning = $"dbt table '{metadata.Identifier}': unknown protection class(es) [{string.Join(", ", tableUnknown)}] rejected (fail-closed to CONFIDENTIAL).";
@@ -83,8 +183,23 @@ public sealed partial class DbtMetadataIngestionService
             // 2. Column-level ProtectionClass overrides (Axis 1)
             foreach (var col in metadata.Columns)
             {
-                var (incomingColClass, colUnknown) = IngestionClassificationMapper.MapDbtProtection(col.Meta, activeCategoryCodes);
-                if (colUnknown.Count > 0 && _classificationRepository is null)
+                var colProtResult = IngestionClassificationMapper.MapDbtProtection(col.Meta, allowLegacyProtectionPrefixes, activeCategoryCodes);
+                var incomingColClass = colProtResult.ProtectionClass;
+                var colUnknown = colProtResult.Unknown;
+                if (colProtResult.LegacyMappings.Count > 0)
+                {
+                    deprecationCollector.Record($"{metadata.Identifier}.{col.ColumnName}", colProtResult.LegacyMappings);
+                }
+                else if (allowLegacyProtectionPrefixes && model.Columns.TryGetValue(col.ColumnName, out var incomingCol))
+                {
+                    var incomingResult = IngestionClassificationMapper.MapDbtProtection(incomingCol.Meta, allowLegacyProtectionPrefixes: true, activeCategoryCodes);
+                    if (incomingResult.LegacyMappings.Count > 0)
+                    {
+                        deprecationCollector.Record($"{metadata.Identifier}.{col.ColumnName}", incomingResult.LegacyMappings);
+                    }
+                }
+
+                if (colUnknown.Count > 0 && (_classificationRepository is null || (!col.Meta.ContainsKey("classification") && !col.Meta.ContainsKey("classifications"))))
                 {
                     var warning = $"dbt table '{metadata.Identifier}.{col.ColumnName}': unknown protection class(es) [{string.Join(", ", colUnknown)}] rejected (fail-closed to CONFIDENTIAL).";
                     _logger.LogWarning("{Warning}", warning);
@@ -151,6 +266,7 @@ public sealed partial class DbtMetadataIngestionService
         bool allowRelaxation,
         IReadOnlyDictionary<string, int> codeRanks,
         bool dryRun,
+        bool allowLegacyProtectionPrefixes,
         CancellationToken ct)
     {
         if (_classificationRepository is null || tables.Count == 0) return;
@@ -164,7 +280,7 @@ public sealed partial class DbtMetadataIngestionService
             {
                 removedForCol.Clear();
                 suppressedForCol.Clear();
-                var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(col.Meta, activeCodes);
+                var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(col.Meta, activeCodes, allowLegacyProtectionPrefixes);
                 await IngestionClassificationMapper.SyncColumnAsync(
                     _classificationRepository,
                     "dbt table",

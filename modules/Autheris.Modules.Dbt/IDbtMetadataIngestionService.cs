@@ -14,9 +14,17 @@ using Autheris.Domain.Model;
 /// <see cref="Actor"/> (never as the sync, so the approval workflow and the managed-resource lock apply) in <see cref="Tenant"/>,
 /// the server-resolved request tenant. A payload tenant other than <see cref="Tenant"/> is accepted only when
 /// <see cref="IsClusterAdmin"/> (canonical ClusterAdmin) is set. <see cref="RebindOrphaned"/> is permitted only when
-/// <see cref="IsClusterAdmin"/> is set.
+/// <see cref="IsClusterAdmin"/> is set. <see cref="AllowLegacyProtectionPrefixes"/> explicitly opts in to mapping
+/// deprecated legacy numbered protection prefixes (<c>1_public</c>.. <c>4_secret</c>) with deprecation warnings.
 /// </summary>
-public sealed record DbtGovernanceImportCaller(VirtualFilterActor Actor, TenantId Tenant, bool IsClusterAdmin = false, bool IsGovernanceAdmin = false, bool IsDataOwner = false, bool RebindOrphaned = false);
+public sealed record DbtGovernanceImportCaller(
+    VirtualFilterActor Actor,
+    TenantId Tenant,
+    bool IsClusterAdmin = false,
+    bool IsGovernanceAdmin = false,
+    bool IsDataOwner = false,
+    bool RebindOrphaned = false,
+    bool AllowLegacyProtectionPrefixes = false);
 
 public interface IDbtMetadataIngestionService
 {

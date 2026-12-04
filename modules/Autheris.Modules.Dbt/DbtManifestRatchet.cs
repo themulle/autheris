@@ -89,7 +89,8 @@ internal static class DbtManifestRatchet
         ILogger? logger,
         ICollection<string>? removedKeys = null,
         bool allowClassificationRelaxation = false,
-        IReadOnlyDictionary<string, int>? classificationRanks = null)
+        IReadOnlyDictionary<string, int>? classificationRanks = null,
+        bool allowLegacyProtectionPrefixes = false)
     {
         var stored = storedMeta ?? ImmutableDictionary<string, string>.Empty;
         var incoming = incomingMeta ?? ImmutableDictionary<string, string>.Empty;
@@ -211,7 +212,8 @@ internal static class DbtManifestRatchet
             suppressedRelaxations,
             logger,
             allowClassificationRelaxation,
-            classificationRanks);
+            classificationRanks,
+            allowLegacyProtectionPrefixes);
 
         // 6. Copy non-protected keys from incoming manifest only (dropped keys are removed)
         foreach (var (k, v) in incoming)
@@ -245,7 +247,8 @@ internal static class DbtManifestRatchet
         List<DbtSuppressedRelaxation> suppressedRelaxations,
         ILogger? logger,
         bool allowRelaxation,
-        IReadOnlyDictionary<string, int>? classificationRanks)
+        IReadOnlyDictionary<string, int>? classificationRanks,
+        bool allowLegacyProtectionPrefixes)
     {
         var hasStored = TryExtractClassificationKeys(stored, out var storedSubset);
         var hasIncoming = TryExtractClassificationKeys(incoming, out var incomingSubset);
@@ -277,10 +280,13 @@ internal static class DbtManifestRatchet
 
         var ranks = classificationRanks ?? IngestionClassificationMapper.BuiltInCodeRanks;
         var activeCodes = new HashSet<string>(ranks.Keys, StringComparer.OrdinalIgnoreCase);
-        var (storedCodes, _) = IngestionClassificationMapper.MapDbtMeta(storedSubset, activeCodes);
-        var (incomingCodes, incomingUnknown) = IngestionClassificationMapper.MapDbtMeta(incomingSubset, activeCodes);
-        var (storedProt, _) = IngestionClassificationMapper.MapDbtProtection(storedSubset, activeCodes);
-        var (incomingProt, incomingProtUnknown) = IngestionClassificationMapper.MapDbtProtection(incomingSubset, activeCodes);
+        var (storedCodes, _) = IngestionClassificationMapper.MapDbtMeta(storedSubset, activeCodes, allowLegacyProtectionPrefixes);
+        var (incomingCodes, incomingUnknown) = IngestionClassificationMapper.MapDbtMeta(incomingSubset, activeCodes, allowLegacyProtectionPrefixes);
+        var storedProtResult = IngestionClassificationMapper.MapDbtProtection(storedSubset, allowLegacyProtectionPrefixes, activeCodes);
+        var incomingProtResult = IngestionClassificationMapper.MapDbtProtection(incomingSubset, allowLegacyProtectionPrefixes, activeCodes);
+        var storedProt = storedProtResult.ProtectionClass;
+        var incomingProt = incomingProtResult.ProtectionClass;
+        var incomingProtUnknown = incomingProtResult.Unknown;
 
         if (incomingUnknown.Count > 0 || incomingProtUnknown.Count > 0)
         {

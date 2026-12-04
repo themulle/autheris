@@ -29,7 +29,7 @@ public sealed partial class DbtMetadataIngestionService
         bool SyncClassifications,
         bool ImportTags,
         bool SyntheticSamplesSizeExceeded = false,
-        IReadOnlyDictionary<string, string>? TableMeta = null,
+        DbtModelDefinition? Model = null,
         bool SyncProtection = false);
 
     private async Task FlushPendingModelUpdatesAsync(
@@ -40,6 +40,8 @@ public sealed partial class DbtMetadataIngestionService
         List<DbtSuppressedRelaxation> suppressedRelaxations,
         bool allowClassificationRelaxation,
         IReadOnlyDictionary<string, int> codeRanks,
+        bool allowLegacyProtectionPrefixes,
+        LegacyProtectionDeprecationCollector deprecationCollector,
         CancellationToken ct)
     {
         if (pendingModelUpdates.Count == 0)
@@ -72,16 +74,24 @@ public sealed partial class DbtMetadataIngestionService
                 allowClassificationRelaxation,
                 codeRanks,
                 dryRun: false,
+                allowLegacyProtectionPrefixes,
                 ct).ConfigureAwait(false);
         }
 
         var protectionBatch = pendingModelUpdates
-            .Where(static u => u.SyncProtection)
-            .Select(static u => (u.Metadata, u.TableMeta))
+            .Where(static u => u.SyncProtection && u.Model is not null)
+            .Select(static u => (u.Metadata, u.Model!))
             .ToList();
         if (protectionBatch.Count > 0)
         {
-            await SyncProtectionClassesAsync(protectionBatch, fallbackTenant, warnings, dryRun: false, ct).ConfigureAwait(false);
+            await SyncProtectionClassesAsync(
+                protectionBatch,
+                fallbackTenant,
+                warnings,
+                dryRun: false,
+                allowLegacyProtectionPrefixes,
+                deprecationCollector,
+                ct).ConfigureAwait(false);
         }
 
         foreach (var update in pendingModelUpdates)

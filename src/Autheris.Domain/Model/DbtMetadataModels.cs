@@ -212,6 +212,21 @@ public sealed record DbtSyncResult(
     /// <summary>Configured maximum pending depends_on entries per manifest (<c>Gateway:Dbt:MaxPendingDependsOn</c>) reported on dry-run.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxPendingDependsOn { get; init; }
+
+    private readonly int? _deprecationWarningsCount;
+
+    /// <summary>Deprecation warnings emitted for explicitly opted-in legacy protection prefixes during sync (capped).</summary>
+    public IReadOnlyList<string> DeprecationWarnings { get; init; } = Array.Empty<string>();
+
+    /// <summary>Total number of deprecation warnings emitted during sync.</summary>
+    public int DeprecationWarningsCount
+    {
+        get => _deprecationWarningsCount ?? DeprecationWarnings.Count;
+        init => _deprecationWarningsCount = value;
+    }
+
+    /// <summary>True when more deprecation warnings occurred than <see cref="DeprecationWarnings"/> lists.</summary>
+    public bool DeprecationWarningsTruncated { get; init; }
 }
 
 /// <summary>Issue #282: a manifest item that was not registered; <paramref name="Reason"/> is one of <see cref="DbtSyncSkipReasons"/>.</summary>

@@ -217,12 +217,43 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         return string.Equals(id.Domain, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 
-    public Task<DbtSyncResult> IngestManifestStreamAsync(Stream manifestStream, bool dryRun = false, TenantId? tenant = null, CancellationToken ct = default)
+    public Task<DbtSyncResult> IngestManifestStreamAsync(Stream manifestStream, bool dryRun = false, TenantId? tenant = null, CancellationToken ct = default) =>
+        IngestManifestStreamAsync(manifestStream, dryRun, tenant, allowLegacyProtectionPrefixes: false, ct);
+
+    public Task<DbtSyncResult> IngestManifestStreamAsync(
+        Stream manifestStream,
+        bool dryRun,
+        TenantId? tenant,
+        bool allowLegacyProtectionPrefixes,
+        CancellationToken ct = default)
     {
         // DT-A-9: a tenant-less sync runs for the configured default tenant; without one it is refused (no legacy fallback).
         var resolved = tenant ?? Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value.Tenancy)
             ?? throw new InvalidOperationException("The dbt sync has no tenant: pass one or configure Gateway:Tenancy:DefaultTenantId.");
-        return IngestManifestStreamAsync(manifestStream, new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null), resolved, tenant == null), dryRun, ct);
+        return IngestManifestStreamAsync(
+            manifestStream,
+            new DbtGovernanceImportCaller(
+                new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null),
+                resolved,
+                IsClusterAdmin: tenant == null,
+                AllowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes),
+            dryRun,
+            ct);
+    }
+
+    public Task<DbtSyncResult> IngestManifestStreamAsync(
+        Stream manifestStream,
+        DbtGovernanceImportCaller caller,
+        bool dryRun,
+        bool allowLegacyProtectionPrefixes,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return IngestManifestStreamAsync(
+            manifestStream,
+            caller with { AllowLegacyProtectionPrefixes = caller.AllowLegacyProtectionPrefixes || allowLegacyProtectionPrefixes },
+            dryRun,
+            ct);
     }
 
     public async Task<DbtSyncResult> IngestManifestStreamAsync(Stream manifestStream, DbtGovernanceImportCaller caller, bool dryRun = false, CancellationToken ct = default)
@@ -235,10 +266,13 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             throw new GatewayForbiddenException("Orphaned dbt_unique_id rebinding requires canonical ClusterAdmin privileges.");
         }
 
+        var allowLegacyProtectionPrefixes = caller.AllowLegacyProtectionPrefixes;
+
         // One catalog version bump and one catalog:changed event per sync chunk instead of one per table (and per relation).
         await using var catalogWriteScope = Autheris.Application.Catalog.CatalogWriteScopeFactoryExtensions.BeginOrNoop(_catalogWriteScopes, "dbt-manifest-sync");
 
         var warnings = new List<string>();
+        var deprecationCollector = new LegacyProtectionDeprecationCollector();
         var rejectedModels = new List<string>();
         var suppressedRelaxations = new List<DbtSuppressedRelaxation>();
         var removedColumnMetaKeys = new List<DbtRemovedColumnMetaKey>();
@@ -464,7 +498,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var pendingModelUpdates = new List<PendingModelUpdate>();
         var pendingGoldenQueries = new List<(TableMetadata Metadata, DbtGoldenQueryMeta Meta)>();
         var dryRunClassificationBatch = new List<TableMetadata>();
-        var dryRunProtectionBatch = new List<(TableMetadata Metadata, IReadOnlyDictionary<string, string>? TableMeta)>();
+        var dryRunProtectionBatch = new List<(TableMetadata Metadata, DbtModelDefinition Model)>();
         foreach (var rawModel in models)
         {
             ct.ThrowIfCancellationRequested();
@@ -756,7 +790,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             _logger,
                             removedColMeta,
                             allowClassificationRelaxation: caller.IsClusterAdmin,
-                            classificationRanks: codeRanks);
+                            classificationRanks: codeRanks,
+                            allowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes);
                         foreach (var removedKey in removedColMeta)
                         {
                             removedColumnMetaKeys.Add(new DbtRemovedColumnMetaKey(existingMeta.Identifier, c.ColumnName, removedKey));
@@ -806,7 +841,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                     var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);
                     var syncClassifications = createdInThisRun || upsertMetadata || (_classificationRepository is not null && existingMeta.Columns.Count > 0);
-                    var syncProtection = _governanceDomainRepository is not null;
+                    var syncProtection = _governanceDomainRepository is not null || allowLegacyProtectionPrefixes;
                     if (!dryRun)
                     {
                         var importTags = createdInThisRun || model.Tags.Count > 0 || existingMeta.CatalogTags.Count > 0;
@@ -821,7 +856,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                                 syncClassifications,
                                 importTags,
                                 model.SyntheticSamplesSizeExceeded,
-                                model.Meta,
+                                model,
                                 syncProtection));
                         }
                         pendingGoldenQueries.Add((updatedMetadata, model.GoldenQueries ?? DbtGoldenQueryMeta.None));
@@ -834,7 +869,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         }
                         if (syncProtection)
                         {
-                            dryRunProtectionBatch.Add((updatedMetadata, model.Meta));
+                            dryRunProtectionBatch.Add((updatedMetadata, model));
                         }
                     }
                 }
@@ -884,6 +919,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             suppressedRelaxations,
             caller.IsClusterAdmin,
             codeRanks,
+            allowLegacyProtectionPrefixes,
+            deprecationCollector,
             ct).ConfigureAwait(false);
         pendingModelUpdates.Clear();
         if (!dryRun && creation.ReboundForAudit.Count > 0)
@@ -900,14 +937,23 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 caller.IsClusterAdmin,
                 codeRanks,
                 dryRun: true,
+                allowLegacyProtectionPrefixes,
                 ct).ConfigureAwait(false);
             dryRunClassificationBatch.Clear();
         }
         if (dryRun && dryRunProtectionBatch.Count > 0)
         {
-            await SyncProtectionClassesAsync(dryRunProtectionBatch, caller.Tenant, warnings, dryRun: true, ct).ConfigureAwait(false);
+            await SyncProtectionClassesAsync(
+                dryRunProtectionBatch,
+                caller.Tenant,
+                warnings,
+                dryRun: true,
+                allowLegacyProtectionPrefixes,
+                deprecationCollector,
+                ct).ConfigureAwait(false);
             dryRunProtectionBatch.Clear();
         }
+        deprecationCollector.FlushLogsAndWarnings(_logger, warnings);
         await SyncGoldenQueriesAsync(pendingGoldenQueries, warnings, ct).ConfigureAwait(false);
         pendingGoldenQueries.Clear();
 
@@ -977,7 +1023,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             RemovedColumnClassifications = removedColumnClassifications,
             ReboundCount = creation.ReboundTotal,
             Rebound = creation.Rebound,
-            ReboundTruncated = creation.ReboundTotal > creation.Rebound.Count
+            ReboundTruncated = creation.ReboundTotal > creation.Rebound.Count,
+            DeprecationWarnings = deprecationCollector.Warnings,
+            DeprecationWarningsCount = deprecationCollector.TotalCount,
+            DeprecationWarningsTruncated = deprecationCollector.IsTruncated
         };
     }
 
