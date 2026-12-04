@@ -43,6 +43,18 @@ public sealed partial class McpToolExecutionHandler
             dataSource = dataSourceProp.GetString();
         }
 
+        if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql))
+        {
+            return await ExecuteQuerySqlProcedureCallAsync(
+                tool,
+                root,
+                sql,
+                sessionContext,
+                userPrincipal,
+                tenantId,
+                ct).ConfigureAwait(false);
+        }
+
         var webSqlOptions = _gatewayOptions?.WebSql ?? new WebSqlOptions();
         var (cap, boundedRowLimit, maxAllowedRows) = McpRowCap.ResolveSqlRowBounds(_gatewayOptions?.Mcp, webSqlOptions);
 
@@ -251,6 +263,207 @@ public sealed partial class McpToolExecutionHandler
         catch (UnauthorizedAccessException)
         {
             return McpToolError.Serialize(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied, string.Empty);
+        }
+    }
+
+    private async Task<string> ExecuteQuerySqlProcedureCallAsync(
+        McpToolDefinition tool,
+        JsonElement root,
+        string sql,
+        McpSessionContext sessionContext,
+        ClaimsPrincipal userPrincipal,
+        TenantId tenantId,
+        CancellationToken ct)
+    {
+        var webSqlOptions = _gatewayOptions?.WebSql ?? new WebSqlOptions();
+        var (cap, _, maxAllowedRows) = McpRowCap.ResolveSqlRowBounds(_gatewayOptions?.Mcp, webSqlOptions);
+
+        bool hasView = root.TryGetProperty("view", out var viewProp) && viewProp.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+        bool hasNext = root.TryGetProperty("next", out var nextProp) && nextProp.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+
+        int? requestedSize = null;
+        bool hasPageOffset = false;
+        if (root.TryGetProperty("page", out var pageProp) && pageProp.ValueKind != JsonValueKind.Null)
+        {
+            if (pageProp.ValueKind != JsonValueKind.Object)
+            {
+                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'page' must be an object.");
+            }
+
+            hasPageOffset = pageProp.TryGetProperty("offset", out var offsetProp)
+                            && offsetProp.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+
+            if (!hasView && !hasNext && !hasPageOffset)
+            {
+                if (!pageProp.TryGetProperty("size", out var sizeProp)
+                    || sizeProp.ValueKind != JsonValueKind.Number
+                    || !sizeProp.TryGetInt32(out var parsedSize)
+                    || parsedSize < 1
+                    || parsedSize > maxAllowedRows)
+                {
+                    return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Page size must be between 1 and the WebSQL maximum page size (WebSql:MaxAllowedRows).");
+                }
+
+                requestedSize = parsedSize;
+            }
+        }
+
+        if (hasView || hasNext || hasPageOffset)
+        {
+            return CreateMcpError(
+                sessionContext.TenantId,
+                tool.Name,
+                InvalidParamsCode,
+                "Procedure CALL statements cannot be combined with 'view', 'page.offset' or 'next'.");
+        }
+
+        var datasetFacts = false;
+        if (root.TryGetProperty("datasetFacts", out var factsProp) && factsProp.ValueKind != JsonValueKind.Null)
+        {
+            if (factsProp.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'datasetFacts' must be a boolean.");
+            }
+
+            datasetFacts = factsProp.ValueKind == JsonValueKind.True;
+        }
+
+        if (!McpSqlParameters.TryRead(root, out var parameters))
+        {
+            return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, McpSqlParameters.InvalidMessage);
+        }
+
+        try
+        {
+            Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.EnsureNoReservedParameterNames(parameters);
+        }
+        catch (Autheris.Application.Sql.WebSqlPolicyException ex)
+        {
+            return McpToolError.FailSql(ex).ContentJson;
+        }
+
+        if (!Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.TryParse(sql, out var parsed, out _) || parsed is null)
+        {
+            return McpToolError.FailSql(null).ContentJson;
+        }
+
+        if (_gatewayOptions?.SqlEndpoints.Procedures.Enabled != true || _procedureExecutionService is null)
+        {
+            return McpToolError.Serialize(GovernedSqlErrorCodes.PolicyDenied, string.Empty);
+        }
+
+        Autheris.Domain.Model.RegisteredProcedure? visible = null;
+        if (_procedureCatalog is not null)
+        {
+            visible = await _procedureCatalog.FindVisibleAsync(parsed.ProcedureName, userPrincipal, tenantId, ct).ConfigureAwait(false);
+        }
+
+        if (!Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.TryBindInputs(
+                parsed,
+                parameters,
+                visible?.Definition,
+                out var boundInputs,
+                out var bindCode,
+                out _))
+        {
+            return McpToolError.Serialize(bindCode ?? McpErrorCodes.ProcedureArgumentInvalid, string.Empty);
+        }
+
+        if (visible is not null &&
+            (userPrincipal.IsReadOnly() || sessionContext.IsReadOnly || _gatewayOptions?.IsWebSqlDmlAllowed != true) &&
+            visible.Definition.Mode != Autheris.Domain.Model.ProcedureMode.Read)
+        {
+            return McpToolError.Serialize(McpErrorCodes.ResourceNotFound, string.Empty);
+        }
+
+        var executedSize = Math.Min(requestedSize ?? cap, cap);
+        var sizeReduced = requestedSize is { } asked && executedSize < asked;
+
+        boundInputs ??= new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        boundInputs["limit"] = executedSize;
+
+        try
+        {
+            Autheris.Application.Procedures.Interfaces.GovernedProcedureResult result;
+            using (Autheris.Application.Procedures.Interfaces.ProcedureCallScope.Enter(Autheris.Application.Procedures.Interfaces.ProcedureCallTransport.Mcp))
+            {
+                result = await _procedureExecutionService.ExecuteAsync(parsed.ProcedureName, boundInputs, userPrincipal, tenantId, ct).ConfigureAwait(false);
+            }
+
+            McpResultMasking.Report(result.HasMaskedValues && result.Rows.Count > 0);
+
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = result.Rows;
+            int rowCount = result.RowCount;
+            bool truncated = result.Truncated;
+            if (rows.Count > executedSize)
+            {
+                rows = [.. rows.Take(executedSize)];
+                rowCount = executedSize;
+                truncated = true;
+            }
+
+            if (sizeReduced || (requestedSize is null && truncated && cap < maxAllowedRows))
+            {
+                McpRowContinuation.ReportPageSizeCapped();
+            }
+
+            var pageResponse = new GovernedSqlPageResponse(1, 0, executedSize);
+            IReadOnlyList<Autheris.Application.Sql.Tree.SqlDatasetFact>? facts = null;
+            if (datasetFacts)
+            {
+                facts = await Autheris.Application.Sql.Tree.SqlDatasetFacts.ResolveAsync(
+                    _catalogVisibility,
+                    new Autheris.Application.Catalog.Interfaces.CatalogCaller(userPrincipal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
+                    result.DatasetFacts,
+                    ct).ConfigureAwait(false);
+            }
+
+            return Autheris.Application.Sql.WebSqlProcedureResultJson.SerializeEnvelope(
+                result,
+                rows,
+                rowCount,
+                truncated,
+                pageResponse,
+                pagingUnavailable: "procedure",
+                datasetFacts: facts,
+                definition: visible?.Definition);
+        }
+        catch (KeyNotFoundException)
+        {
+            return McpToolError.Serialize(McpErrorCodes.ResourceNotFound, string.Empty);
+        }
+        catch (Autheris.Domain.Exceptions.GatewayForbiddenException)
+        {
+            return McpToolError.Serialize(McpErrorCodes.ResourceNotFound, string.Empty);
+        }
+        catch (Autheris.Application.Procedures.Interfaces.ProcedureUnavailableException)
+        {
+            return McpToolError.Serialize(new McpToolErrorBody(GovernedSqlErrorCodes.ServiceUnavailable, string.Empty) { RetryAfterSeconds = 5 });
+        }
+        catch (Autheris.Domain.Exceptions.GatewayThrottledException ex)
+        {
+            return McpToolError.Serialize(new McpToolErrorBody(McpErrorCodes.RateLimitExceeded, string.Empty) { RetryAfterSeconds = ex.RetryAfterSeconds });
+        }
+        catch (ArgumentException)
+        {
+            return McpToolError.Serialize(McpErrorCodes.ProcedureArgumentInvalid, string.Empty);
+        }
+        catch (Autheris.Application.Procedures.Interfaces.ProcedureBusinessException)
+        {
+            return McpToolError.Serialize(McpErrorCodes.ProcedureRejected, string.Empty);
+        }
+        catch (System.Data.Common.DbException ex)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogError(_logger, "Database failure executing MCP query_sql procedure CALL ({ExceptionType}).", ex.GetType().Name);
+            return McpToolError.Serialize(McpErrorCodes.InternalError, string.Empty);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException
+                                   and not Autheris.Domain.Exceptions.TransportNotAllowedException
+                                   and not TimeoutException
+                                   and not Autheris.Domain.Exceptions.ScopeConcurrencyExceededException)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogError(_logger, "Unexpected error executing MCP query_sql procedure CALL ({ExceptionType}).", ex.GetType().Name);
+            return McpToolError.Serialize(McpErrorCodes.InternalError, string.Empty);
         }
     }
 

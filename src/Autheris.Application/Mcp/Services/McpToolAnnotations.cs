@@ -26,7 +26,7 @@ public static class McpToolAnnotations
         /// <summary>Overwrites or removes existing state.</summary>
         Overwrites,
 
-        /// <summary>Governed SQL: DML runs only with <c>WebSql:AllowDml</c> and a session that is not read-only.</summary>
+        /// <summary>Governed SQL: DML runs only with <c>WebSql:AllowDml</c> and a session that is not read-only. A CALL of a write procedure through query_sql likewise requires <c>WebSql:AllowDml</c>.</summary>
         SqlStatement,
 
         /// <summary>Write procedures are rejected for read-only sessions only.</summary>

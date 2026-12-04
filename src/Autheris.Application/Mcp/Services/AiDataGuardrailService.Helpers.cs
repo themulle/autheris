@@ -509,9 +509,11 @@ public sealed partial class AiDataGuardrailService
     /// the validated referenced tables of an Active procedure plus its result table, each keyed under the procedure's catalog domain.
     /// Unknown and non-Active procedures resolve to no tables alike (the executor refuses both).
     /// </summary>
-    private IReadOnlyList<TableIdentifier>? ResolveProcedureTables(string? argumentsJson, McpSessionContext sessionContext)
+    private IReadOnlyList<TableIdentifier>? ResolveProcedureTables(string? argumentsJson, McpSessionContext sessionContext) =>
+        ResolveProcedureTablesByName(McpDatasetTools.ProcedureNameArgument(argumentsJson), sessionContext);
+
+    private IReadOnlyList<TableIdentifier>? ResolveProcedureTablesByName(string? name, McpSessionContext sessionContext)
     {
-        var name = McpDatasetTools.ProcedureNameArgument(argumentsJson);
         if (name == null || _procedureRegistry == null)
         {
             return null;
@@ -546,6 +548,67 @@ public sealed partial class AiDataGuardrailService
 
         var tables = registered.GovernedTables();
         return tables is { Count: > 0 } ? tables : null;
+    }
+
+    private static bool TryValidateQuerySqlProcedureParameters(
+        string? argumentsJson,
+        out IReadOnlyDictionary<string, object?>? parameters,
+        out McpToolCallResult? errorResult)
+    {
+        parameters = null;
+        errorResult = null;
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(argumentsJson) ? "{}" : argumentsJson);
+        }
+        catch (JsonException)
+        {
+            errorResult = McpToolError.Fail(McpErrorCodes.InvalidParams, McpErrorCodes.FixedMessage(McpErrorCodes.InvalidParams));
+            return false;
+        }
+
+        using (doc)
+        {
+            if (!McpSqlParameters.TryRead(doc.RootElement, out parameters))
+            {
+                errorResult = McpToolError.Fail(McpErrorCodes.InvalidParams, McpSqlParameters.InvalidMessage);
+                return false;
+            }
+
+            try
+            {
+                Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.EnsureNoReservedParameterNames(parameters);
+            }
+            catch (Autheris.Application.Sql.WebSqlPolicyException ex)
+            {
+                errorResult = McpToolError.FailSql(ex);
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryValidateQuerySqlProcedurePlaceholders(
+        Autheris.Application.Procedures.Services.ParsedWebSqlProcedureCall parsedCall,
+        IReadOnlyDictionary<string, object?>? parameters,
+        out McpToolCallResult? errorResult)
+    {
+        errorResult = null;
+        if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.TryBindInputs(
+                parsedCall,
+                parameters,
+                visibleDefinition: null,
+                out _,
+                out var bindCode,
+                out _))
+        {
+            return true;
+        }
+
+        errorResult = McpToolError.Fail(bindCode ?? McpErrorCodes.ProcedureArgumentInvalid);
+        return false;
     }
 
     /// <summary>

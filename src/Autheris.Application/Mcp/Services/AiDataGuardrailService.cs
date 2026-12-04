@@ -288,6 +288,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         Exception? sqlFailure = null;
         IReadOnlyList<TableIdentifier>? resolvedTables;
         bool unresolvedDescribeGraphQlField = false;
+        string? querySqlProcedureName = null;
+        bool isQuerySqlProcedureCall = false;
         if (string.Equals(tool.Name, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase))
         {
             bool hasDataset = McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "dataset", out var dsArg) && !string.IsNullOrWhiteSpace(dsArg);
@@ -350,28 +352,68 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 return McpToolError.Fail(McpErrorCodes.InvalidParams, "Missing required argument 'sql'.");
             }
 
-            // The tables resolve against the data source the executor will use: the canonical name of an allowed explicit source, else the default.
-            var tableSource = _options.Value.WebSql?.DefaultDataSourceName;
-            if (McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "dataSource", out var requestedSource)
-                && !string.IsNullOrWhiteSpace(requestedSource))
+            if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql))
             {
-                if (!Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var sourceTenant)
-                    || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options).TryResolveAllowedDataSource(requestedSource, sourceTenant, out var canonicalSource))
+                isQuerySqlProcedureCall = true;
+                if (!TryValidateQuerySqlProcedureParameters(request.ArgumentsJson, out var parsedParameters, out var parameterError))
                 {
                     activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
                     McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
-                    await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "The requested data source is not enabled for WebSQL.", false, false, 0, cancellationToken).ConfigureAwait(false);
-                    // The same answer POST /api/v1/sql gives for an unknown, disallowed or tenant-disallowed source; the name is never echoed.
-                    return McpToolError.FailSql(new Autheris.Application.Sql.WebSqlPolicyException("The requested data source is not enabled for WebSQL."));
+                    await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "Query parameter validation failed for governed procedure CALL.", false, false, 0, cancellationToken).ConfigureAwait(false);
+                    return parameterError!;
                 }
 
-                tableSource = canonicalSource;
+                if (!Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.TryParse(sql, out var parsedCall, out var parseError) || parsedCall is null)
+                {
+                    resolvedTables = null;
+                    sqlSyntaxError = parseError ?? Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.InvalidCallSyntaxMessage;
+                    sqlFailure = null;
+                }
+                else if (!_options.Value.SqlEndpoints.Procedures.Enabled || _procedureRegistry is null)
+                {
+                    activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
+                    McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
+                    await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "Governed procedure CALL denied: SQL procedure endpoints are disabled.", false, false, 0, cancellationToken).ConfigureAwait(false);
+                    return McpToolError.Fail(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied);
+                }
+                else if (!TryValidateQuerySqlProcedurePlaceholders(parsedCall, parsedParameters, out var bindError))
+                {
+                    activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
+                    McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
+                    await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "Procedure argument binding validation failed for governed procedure CALL.", false, false, 0, cancellationToken).ConfigureAwait(false);
+                    return bindError!;
+                }
+                else
+                {
+                    querySqlProcedureName = parsedCall.ProcedureName;
+                    resolvedTables = [new TableIdentifier("procedure", "dbo", querySqlProcedureName.ToLowerInvariant())];
+                }
             }
+            else
+            {
+                // The tables resolve against the data source the executor will use: the canonical name of an allowed explicit source, else the default.
+                var tableSource = _options.Value.WebSql?.DefaultDataSourceName;
+                if (McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "dataSource", out var requestedSource)
+                    && !string.IsNullOrWhiteSpace(requestedSource))
+                {
+                    if (!Autheris.Domain.Common.TenantId.TryParse(sessionContext.TenantId, out var sourceTenant)
+                        || !new Autheris.Application.Sql.Services.SqlDataSourceResolver(_options).TryResolveAllowedDataSource(requestedSource, sourceTenant, out var canonicalSource))
+                    {
+                        activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
+                        McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
+                        await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "The requested data source is not enabled for WebSQL.", false, false, 0, cancellationToken).ConfigureAwait(false);
+                        // The same answer POST /api/v1/sql gives for an unknown, disallowed or tenant-disallowed source; the name is never echoed.
+                        return McpToolError.FailSql(new Autheris.Application.Sql.WebSqlPolicyException("The requested data source is not enabled for WebSQL."));
+                    }
 
-            var (tables, syntaxErr, failure) = await McpDataTargetResolver.TryResolveSqlTablesWithFailureAsync(sql, _sqlEngine, tableSource, cancellationToken).ConfigureAwait(false);
-            resolvedTables = tables;
-            sqlSyntaxError = syntaxErr;
-            sqlFailure = failure;
+                    tableSource = canonicalSource;
+                }
+
+                var (tables, syntaxErr, failure) = await McpDataTargetResolver.TryResolveSqlTablesWithFailureAsync(sql, _sqlEngine, tableSource, cancellationToken).ConfigureAwait(false);
+                resolvedTables = tables;
+                sqlSyntaxError = syntaxErr;
+                sqlFailure = failure;
+            }
         }
         else
         {
@@ -412,6 +454,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return McpToolError.Fail(McpErrorCodes.TargetDeniedCode(tool.Name));
         }
 
+        var deniedTargetCode = isQuerySqlProcedureCall ? McpErrorCodes.ResourceNotFound : McpErrorCodes.TargetDeniedCode(tool.Name);
+        var readsThroughUnderlyingTables = ReadsThroughUnderlyingTables(tool) || isQuerySqlProcedureCall;
         var decisionsByTable = new Dictionary<TableIdentifier, TableAccessDecision>();
         var metadataByTable = new Dictionary<TableIdentifier, TableMetadata>();
 
@@ -425,11 +469,11 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                  string.Equals(effectiveTable.Domain, "catalog", StringComparison.OrdinalIgnoreCase));
 
             // The one decision point decides every disclosed table of a data tool (pseudo targets of tools without a data table are not objects;
-            // call_procedure and query_metrics are decided on the real tables behind the call below).
-            if (resolvedTables != null && !_options.Value.IsMcpAuthBypassed && !isSchemaTool && !ReadsThroughUnderlyingTables(tool) && !IsCatalogToolTarget(tool, effectiveTable) &&
+            // call_procedure, query_metrics and governed query_sql CALL statements are decided on the real tables behind the call below).
+            if (resolvedTables != null && !_options.Value.IsMcpAuthBypassed && !isSchemaTool && !readsThroughUnderlyingTables && !IsCatalogToolTarget(tool, effectiveTable) &&
                 !await IsValueFreeDescribeAsync(tool, request.ArgumentsJson, sessionContext, effectiveTable, cancellationToken).ConfigureAwait(false))
             {
-                var (denied, policyDecision) = await EvaluateDecisionAsync(activity, tool, sessionContext, effectiveTable, cancellationToken).ConfigureAwait(false);
+                var (denied, policyDecision) = await EvaluateDecisionAsync(activity, tool, sessionContext, effectiveTable, deniedTargetCode, cancellationToken).ConfigureAwait(false);
                 if (denied != null)
                 {
                     return denied;
@@ -440,20 +484,22 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
 
         var checksUnderlyingTables = ToolReadsDatasetRows(tool);
 
-        // call_procedure and query_metrics: the ABAC object above is a pseudo table (procedure.dbo.<name>, the semantic catalog);
+        // call_procedure, query_metrics and query_sql CALL: the ABAC object above is a pseudo table (procedure.dbo.<name>, the semantic catalog);
         // the inactive / metadata gate below runs on the real tables behind the call instead, failing closed if unresolvable.
         IReadOnlyList<TableIdentifier>? gatedTables = resolvedTables;
-        var gatesUnderlyingTables = checksUnderlyingTables && ReadsThroughUnderlyingTables(tool);
+        var gatesUnderlyingTables = checksUnderlyingTables && readsThroughUnderlyingTables;
         if (gatesUnderlyingTables)
         {
-            gatedTables = await ResolveUnderlyingTablesAsync(tool, request.ArgumentsJson, sessionContext, cancellationToken).ConfigureAwait(false);
+            gatedTables = isQuerySqlProcedureCall
+                ? ResolveProcedureTablesByName(querySqlProcedureName, sessionContext)
+                : await ResolveUnderlyingTablesAsync(tool, request.ArgumentsJson, sessionContext, cancellationToken).ConfigureAwait(false);
             if (gatedTables == null)
             {
                 activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
                 McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
                 _logger.LogWarning("Zero-Trust Fail-Closed: Could not resolve the tables behind MCP tool '{ToolName}'. Denying execution.", tool.Name);
                 await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "Tool execution denied: the tables behind the call could not be resolved (fail-closed).", false, false, 0, cancellationToken).ConfigureAwait(false);
-                return McpToolError.Fail(McpErrorCodes.TargetDeniedCode(tool.Name));
+                return McpToolError.Fail(deniedTargetCode);
             }
 
             // The decision point decides the real tables behind the call before dataset metadata checks.
@@ -461,7 +507,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             {
                 foreach (var underlying in gatedTables)
                 {
-                    var (denied, policyDecision) = await EvaluateDecisionAsync(activity, tool, sessionContext, underlying, cancellationToken).ConfigureAwait(false);
+                    var (denied, policyDecision) = await EvaluateDecisionAsync(activity, tool, sessionContext, underlying, deniedTargetCode, cancellationToken).ConfigureAwait(false);
                     if (denied != null)
                     {
                         return denied;
@@ -504,7 +550,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
                 _logger.LogWarning("Tool '{ToolName}' targets inactive table '{Table}'. Denying execution.", tool.Name, resolvedTable);
                 await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", $"Tool execution denied: target table {resolvedTable} is inactive.", false, false, 0, cancellationToken).ConfigureAwait(false);
-                return McpToolError.Fail(McpErrorCodes.TargetDeniedCode(tool.Name));
+                return McpToolError.Fail(deniedTargetCode);
             }
         }
 
@@ -730,7 +776,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
 
     /// <summary>The decision point check of one table: null when allowed, otherwise the audited deny result.</summary>
     private async ValueTask<(McpToolCallResult? DeniedResult, TableAccessDecision Decision)> EvaluateDecisionAsync(
-        Activity? activity, McpToolDefinition tool, McpSessionContext sessionContext, TableIdentifier table, CancellationToken cancellationToken)
+        Activity? activity, McpToolDefinition tool, McpSessionContext sessionContext, TableIdentifier table, string deniedCode, CancellationToken cancellationToken)
     {
         var policyDecision = await DecideReadAsync(sessionContext, table, cancellationToken).ConfigureAwait(false);
         if (policyDecision.IsAllowed)
@@ -754,7 +800,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 ReasonCode: PolicyDeniedEvent.DefaultReasonCode), cancellationToken).ConfigureAwait(false);
         }
 
-        return (McpToolError.Fail(McpErrorCodes.TargetDeniedCode(tool.Name)), policyDecision);
+        return (McpToolError.Fail(deniedCode), policyDecision);
     }
 
     public async ValueTask<McpToolCallResult> ReadResourceWithGuardrailAsync(
