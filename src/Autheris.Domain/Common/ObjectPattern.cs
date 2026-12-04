@@ -15,8 +15,12 @@ public sealed class ObjectPattern
     public const int MaxPatternLength = 1024;
     public const int MaxSegmentLength = 256;
 
-    // Defense in depth on top of the linear engine; a timeout surfaces as RegexMatchTimeoutException (callers fail closed).
-    private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(100);
+    // The engine is linear, so the bound is only defense in depth. It is one second, like the classification engine, so
+    // that CPU load or GC pauses cannot turn a match into a nondeterministic deny. A timeout still surfaces as
+    // RegexMatchTimeoutException and callers fail closed.
+    internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+
+    private static readonly Func<Regex, string, bool> DefaultIsMatch = static (regex, value) => regex.IsMatch(value);
 
     private readonly Segment[] _segments;
 
@@ -32,10 +36,16 @@ public sealed class ObjectPattern
     /// <summary>True for four segments; a three-segment pattern addresses whole objects.</summary>
     public bool HasColumnSegment => _segments.Length == 4;
 
-    public static ObjectPattern Parse(string pattern) =>
-        TryParse(pattern, out var parsed, out var error) ? parsed! : throw new ArgumentException(error, nameof(pattern));
+    public static ObjectPattern Parse(string pattern) => Parse(pattern, DefaultIsMatch);
 
-    public static bool TryParse(string? pattern, out ObjectPattern? parsed, out string error)
+    /// <summary>Test seam: parses with a custom regex matcher so timeouts can be simulated deterministically.</summary>
+    internal static ObjectPattern Parse(string pattern, Func<Regex, string, bool> isMatch) =>
+        TryParse(pattern, isMatch, out var parsed, out var error) ? parsed! : throw new ArgumentException(error, nameof(pattern));
+
+    public static bool TryParse(string? pattern, out ObjectPattern? parsed, out string error) =>
+        TryParse(pattern, DefaultIsMatch, out parsed, out error);
+
+    private static bool TryParse(string? pattern, Func<Regex, string, bool> isMatch, out ObjectPattern? parsed, out string error)
     {
         parsed = null;
         if (string.IsNullOrWhiteSpace(pattern))
@@ -55,14 +65,14 @@ public sealed class ObjectPattern
             return false;
         }
 
-        return TryBuild(parts, out parsed, out error);
+        return TryBuild(parts, isMatch, out parsed, out error);
     }
 
     /// <summary>The four-field form (no separator question); <paramref name="column"/> null addresses whole objects.</summary>
     public static ObjectPattern FromParts(string source, string schema, string objectName, string? column)
     {
         var parts = column == null ? new[] { source, schema, objectName } : new[] { source, schema, objectName, column };
-        return TryBuild(parts, out var parsed, out var error) ? parsed! : throw new ArgumentException(error);
+        return TryBuild(parts, DefaultIsMatch, out var parsed, out var error) ? parsed! : throw new ArgumentException(error);
     }
 
     public bool MatchesObject(TableIdentifier table) =>
@@ -114,7 +124,7 @@ public sealed class ObjectPattern
         return true;
     }
 
-    private static bool TryBuild(IReadOnlyList<string> parts, out ObjectPattern? parsed, out string error)
+    private static bool TryBuild(IReadOnlyList<string> parts, Func<Regex, string, bool> isMatch, out ObjectPattern? parsed, out string error)
     {
         parsed = null;
         if (parts.Count is < 3 or > 4)
@@ -126,7 +136,7 @@ public sealed class ObjectPattern
         var segments = new Segment[parts.Count];
         for (int i = 0; i < parts.Count; i++)
         {
-            if (!Segment.TryCreate(parts[i], i, out var segment, out error))
+            if (!Segment.TryCreate(parts[i], i, isMatch, out var segment, out error))
             {
                 return false;
             }
@@ -150,17 +160,19 @@ public sealed class ObjectPattern
     {
         private readonly string? _literal;
         private readonly Regex? _regex;
+        private readonly Func<Regex, string, bool>? _isMatch;
 
-        private Segment(string? literal, Regex? regex)
+        private Segment(string? literal, Regex? regex, Func<Regex, string, bool>? isMatch)
         {
             _literal = literal;
             _regex = regex;
+            _isMatch = isMatch;
         }
 
         public bool IsMatch(string value) =>
-            _literal != null ? string.Equals(_literal, value, StringComparison.OrdinalIgnoreCase) : _regex!.IsMatch(value);
+            _literal != null ? string.Equals(_literal, value, StringComparison.OrdinalIgnoreCase) : _isMatch!(_regex!, value);
 
-        public static bool TryCreate(string text, int index, out Segment? segment, out string error)
+        public static bool TryCreate(string text, int index, Func<Regex, string, bool> isMatch, out Segment? segment, out string error)
         {
             segment = null;
             if (string.IsNullOrWhiteSpace(text))
@@ -196,7 +208,7 @@ public sealed class ObjectPattern
             }
             else if (text.IndexOfAny(['*', '?']) < 0)
             {
-                segment = new Segment(text, null);
+                segment = new Segment(text, null, null);
                 error = string.Empty;
                 return true;
             }
@@ -222,7 +234,7 @@ public sealed class ObjectPattern
                     regexText,
                     RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
                     MatchTimeout);
-                segment = new Segment(null, regex);
+                segment = new Segment(null, regex, isMatch);
                 error = string.Empty;
                 return true;
             }
