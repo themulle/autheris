@@ -847,6 +847,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
             DiscoveryObjectKind.View => "view",
             DiscoveryObjectKind.MetricView => "metric_view",
             DiscoveryObjectKind.Procedure => "procedure",
+            DiscoveryObjectKind.SemanticModel => "semantic_model",
             _ => throw new ArgumentOutOfRangeException(nameof(metadata), metadata.Table.ObjectKind, "Unsupported DiscoveryObjectKind for persistence.")
         });
         upsertCmd.AddBound("@metricViewCountMeasure", (object?)metadata.Table.MetricViewCountMeasure ?? DBNull.Value);

@@ -41,6 +41,38 @@ public sealed record DbtMetricInput(
 }
 
 /// <summary>
+/// Structured numeric/currency/percentage display format matching Databricks metric views and dbt semantic <c>meta.format</c>.
+/// </summary>
+public sealed record DbtMetricFormat(
+    string Type,
+    string? CurrencyCode = null,
+    int? DecimalPlaces = null,
+    string? Abbreviation = null
+);
+
+/// <summary>
+/// Structured diagnostic recorded when ingesting a dbt semantic manifest (invalid metadata, owner, visibility, or constraints).
+/// </summary>
+public sealed record SemanticImportDiagnostic(
+    string Code,
+    string Message,
+    string? ModelName = null,
+    string? MemberName = null,
+    string Severity = "warning"
+);
+
+/// <summary>
+/// Saved query example declared in dbt semantic manifest (<c>saved_queries</c>).
+/// </summary>
+public sealed record DbtSavedQuery(
+    string Name,
+    string? Label = null,
+    string? Description = null,
+    IReadOnlyList<string>? Metrics = null,
+    IReadOnlyList<string>? GroupBy = null
+);
+
+/// <summary>
 /// Metric representation from dbt Semantic Layer (semantic_manifest.json).
 /// </summary>
 public sealed record DbtMetric(
@@ -63,7 +95,12 @@ public sealed record DbtMetric(
     DbtMetricInput? Denominator = null,
     IReadOnlyList<DbtMetricInput>? InputMetrics = null,
     string? CumulativeWindow = null,
-    string? CumulativeGrainToDate = null
+    string? CumulativeGrainToDate = null,
+    string? ShortLabel = null,
+    IReadOnlyList<string>? Group = null,
+    DbtMetricFormat? StructuredFormat = null,
+    IReadOnlyList<string>? Synonyms = null,
+    string? FilterText = null
 );
 
 /// <summary>
@@ -76,7 +113,10 @@ public sealed record DbtMeasure(
     string? Description,
     string? Unit = null,
     int? MinGroupSize = null,
-    string? AggTimeDimension = null
+    string? AggTimeDimension = null,
+    string? Label = null,
+    IReadOnlyList<string>? Group = null,
+    DbtMetricFormat? StructuredFormat = null
 );
 
 /// <summary>
@@ -90,7 +130,12 @@ public sealed record DbtDimension(
     string? TypeParams = null,
     string? TimeGranularity = null,
     IReadOnlyList<string>? AllowedTimeGranularities = null,
-    string? Expr = null
+    string? Expr = null,
+    string? Label = null,
+    IReadOnlyList<string>? Group = null,
+    string? Hierarchy = null,
+    int? Level = null,
+    IReadOnlyList<string>? Synonyms = null
 )
 {
     public string ColumnExpr => !string.IsNullOrWhiteSpace(Expr) ? Expr!.Trim() : Name;
@@ -103,7 +148,8 @@ public sealed record DbtEntity(
     string Name,
     string Type, // "primary", "unique", "foreign"
     string? Role = null,
-    string? Expr = null
+    string? Expr = null,
+    string? Label = null
 )
 {
     public string ColumnExpr => !string.IsNullOrWhiteSpace(Expr) ? Expr!.Trim() : Name;
@@ -129,7 +175,8 @@ public sealed record DbtSemanticModel(
     IReadOnlyList<DbtMeasure> Measures,
     IReadOnlyList<DbtDimension> Dimensions,
     string? DefaultAggTimeDimension = null,
-    IReadOnlyDictionary<string, string>? Meta = null
+    IReadOnlyDictionary<string, string>? Meta = null,
+    string? Label = null
 );
 
 /// <summary>
@@ -151,6 +198,8 @@ public sealed record DbtSemanticManifest(
     IReadOnlyList<DbtMetric> Metrics,
     string Version = "1.0",
     IReadOnlyList<DbtTimeSpine>? TimeSpines = null,
-    IReadOnlyList<MetricViewConsistencyDiagnostic>? MetricViewDiagnostics = null
+    IReadOnlyList<MetricViewConsistencyDiagnostic>? MetricViewDiagnostics = null,
+    IReadOnlyList<DbtSavedQuery>? SavedQueries = null,
+    IReadOnlyList<SemanticImportDiagnostic>? ImportDiagnostics = null
 );
 

@@ -59,6 +59,12 @@ public sealed class InMemorySemanticCatalog : ISemanticCatalogService
     public Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Partition(tenantId).ListMetricViewDiagnostics());
 
+    public Task<IReadOnlyList<DbtSavedQuery>> ListSavedQueriesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition(tenantId).ListSavedQueries());
+
+    public Task<IReadOnlyList<SemanticImportDiagnostic>> ListImportDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Partition(tenantId).ListImportDiagnostics());
+
     private SemanticCatalogPartition Partition(TenantId tenantId) =>
         _tenancy.TryMapKey(tenantId, out var key) && _partitions.TryGetValue(key.Value, out var partition)
             ? partition

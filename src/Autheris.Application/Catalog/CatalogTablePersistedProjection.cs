@@ -138,6 +138,7 @@ public sealed class CatalogTablePersistedProjection
             DiscoveryObjectKind.View => "view",
             DiscoveryObjectKind.MetricView => "metric_view",
             DiscoveryObjectKind.Procedure => "procedure",
+            DiscoveryObjectKind.SemanticModel => "semantic_model",
             _ => throw new ArgumentOutOfRangeException(nameof(metadata), table.ObjectKind, "Unknown DiscoveryObjectKind.")
         };
         values["table.metric_view_count_measure"] = table.MetricViewCountMeasure;

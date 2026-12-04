@@ -162,7 +162,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
             else if (meta.Table.IsActive &&
                      meta.Table.Id != Guid.Empty &&
                      (_productRepository is null ||
-                      !string.Equals(meta.Table.SourceName, ProductSource.Name, StringComparison.OrdinalIgnoreCase)))
+                      !SemanticModelProductLookup.IsProductBackedTable(meta)))
             {
                 resolvable[meta.Identifier] = meta;
             }
@@ -229,9 +229,9 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         ContainerDefaults container;
         ContainerRef? assignedDomain = null;
         if (_productRepository is not null &&
-            string.Equals(tableMetadata.Table.SourceName, ProductSource.Name, StringComparison.OrdinalIgnoreCase))
+            SemanticModelProductLookup.IsProductBackedTable(tableMetadata))
         {
-            var product = await _productRepository.GetProductByIdAsync(tenant, tableId, ct).ConfigureAwait(false);
+            var product = await SemanticModelProductLookup.ResolveAsync(_productRepository, tenant, tableMetadata, ct).ConfigureAwait(false);
             if (product is not null)
             {
                 container = new ContainerDefaults(

@@ -473,7 +473,7 @@ public sealed partial class DiscoveryService
             }
 
             if (Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsVirtualTable(table) ||
-                table.Table.ObjectKind == DiscoveryObjectKind.MetricView)
+                table.Table.ObjectKind is DiscoveryObjectKind.SemanticModel or DiscoveryObjectKind.MetricView)
             {
                 var semanticInfo = await Autheris.Application.Catalog.Semantic.SemanticDiscoveryEnricher.BuildForTableAsync(
                     table, caller.Tenant, _semanticCatalog, _metadataRepository, ct).ConfigureAwait(false);

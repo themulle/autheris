@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.ConsentRequests;
 using Autheris.Application.Identity;
+using Autheris.Application.Products;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
@@ -24,7 +25,8 @@ public sealed class ContainerOwnership(
     IGovernanceDomainRepository domains,
     IScimGroupStore? groupStore = null,
     IIdentityRealmRegistry? realmRegistry = null,
-    TenantId? catalogOwnerTenant = null) : IContainerOwnership, ITenantScopedContainerOwnership
+    TenantId? catalogOwnerTenant = null,
+    IDataProductRepository? products = null) : IContainerOwnership, ITenantScopedContainerOwnership
 {
     private readonly record struct Resolved(TenantId Tenant, ContainerDefaults Container, Sid OwnerGroup);
 
@@ -354,7 +356,7 @@ public sealed class ContainerOwnership(
         TenantId? callerTenant,
         CancellationToken ct)
     {
-        var byTenant = new Dictionary<TenantId, List<(TableIdentifier Table, Guid TableId)>>();
+        var byTenant = new Dictionary<TenantId, List<(TableIdentifier Table, TableMetadata Meta)>>();
         foreach (var (key, meta) in active)
         {
             if (!meta.Table.IsActive || OwnerTenantOf(meta, callerTenant) is not { } tenant)
@@ -367,13 +369,49 @@ public sealed class ContainerOwnership(
                 byTenant[tenant] = list = [];
             }
 
-            list.Add((key, meta.Table.Id));
+            list.Add((key, meta));
         }
 
         foreach (var (tenant, list) in byTenant)
         {
-            var containers = await domains.GetContainersForTablesAsync(tenant, list.Select(static t => t.TableId).Distinct().ToList(), ct).ConfigureAwait(false);
-            foreach (var (table, tableId) in list)
+            var remainingIds = new List<Guid>(list.Count);
+            var remainingTables = new List<(TableIdentifier Table, Guid TableId)>(list.Count);
+            foreach (var (table, meta) in list)
+            {
+                if (products is not null && SemanticModelProductLookup.IsProductBackedTable(meta))
+                {
+                    var product = await SemanticModelProductLookup.ResolveAsync(products, tenant, meta, ct).ConfigureAwait(false);
+                    if (product is not null)
+                    {
+                        if (product.OwnerGroupSid is { } pg && !string.IsNullOrWhiteSpace(pg.Value))
+                        {
+                            var containerDefaults = new ContainerDefaults(
+                                new ContainerRef(ContainerKind.DataProduct, product.Id),
+                                pg,
+                                product.DefaultClass,
+                                product.Visibility,
+                                IsValid: true);
+                            target[table] = new Resolved(tenant, containerDefaults, pg);
+                        }
+
+                        continue;
+                    }
+                }
+
+                if (meta.Table.Id != Guid.Empty)
+                {
+                    remainingIds.Add(meta.Table.Id);
+                    remainingTables.Add((table, meta.Table.Id));
+                }
+            }
+
+            if (remainingIds.Count == 0)
+            {
+                continue;
+            }
+
+            var containers = await domains.GetContainersForTablesAsync(tenant, remainingIds.Distinct().ToList(), ct).ConfigureAwait(false);
+            foreach (var (table, tableId) in remainingTables)
             {
                 if (containers.TryGetValue(tableId, out var c) && c.IsValid && c.OwnerGroupSid is { } g && !string.IsNullOrWhiteSpace(g.Value))
                 {

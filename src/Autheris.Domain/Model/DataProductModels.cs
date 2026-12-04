@@ -5,8 +5,8 @@ using System.Collections.Generic;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
 
-/// <summary>What a data product is: a view over catalog ids or a source procedure.</summary>
-public enum DataProductKind { View, Procedure }
+/// <summary>What a data product is: a view over catalog ids, a source procedure, or a semantic model.</summary>
+public enum DataProductKind { View, Procedure, SemanticModel }
 
 /// <summary>When the stage-1 result of a view is loaded. <c>OnDemand</c> carries the ttl in minutes, <c>Live</c> is ttl 0.</summary>
 public enum LoadMode { Schedule, OnDemand, Live }

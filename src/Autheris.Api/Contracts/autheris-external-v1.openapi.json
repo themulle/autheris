@@ -21,7 +21,7 @@
         "operationId": "listCatalogObjects",
         "summary": "List catalog objects visible to the caller",
         "parameters": [
-          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["table", "view", "procedure"] } },
+          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["table", "view", "procedure", "metric_view", "semantic_model"] } },
           { "name": "domain", "in": "query", "schema": { "type": "string" } },
           { "name": "schema", "in": "query", "schema": { "type": "string" } },
           { "name": "owner", "in": "query", "schema": { "type": "string" } },
@@ -740,7 +740,7 @@
         "required": ["objectId", "kind", "domain", "schema", "name", "tags", "protectionClass", "owners", "linkedDocuments", "write", "statisticsAvailable", "samplesAvailable", "hidden", "columns"],
         "properties": {
           "objectId": { "type": "string" },
-          "kind": { "type": "string", "enum": ["table", "view", "procedure", "metric_view"] },
+          "kind": { "type": "string", "enum": ["table", "view", "procedure", "metric_view", "semantic_model"] },
           "domain": { "type": "string" },
           "schema": { "type": "string" },
           "name": { "type": "string" },
@@ -805,6 +805,10 @@
             "type": "array",
             "nullable": true,
             "items": { "type": "string" }
+          },
+          "semantic": {
+            "type": "object",
+            "nullable": true
           }
         }
       },

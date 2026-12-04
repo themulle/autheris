@@ -111,6 +111,12 @@ public sealed partial class PersistentSemanticCatalog : ISemanticCatalogService,
     public async Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> ListMetricViewDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
         (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListMetricViewDiagnostics();
 
+    public async Task<IReadOnlyList<DbtSavedQuery>> ListSavedQueriesAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListSavedQueries();
+
+    public async Task<IReadOnlyList<SemanticImportDiagnostic>> ListImportDiagnosticsAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        (await PartitionAsync(tenantId, cancellationToken).ConfigureAwait(false)).ListImportDiagnostics();
+
     private async ValueTask<SemanticCatalogPartition> PartitionAsync(TenantId tenantId, CancellationToken ct)
     {
         if (!_tenancy.TryMapKey(tenantId, out var key))

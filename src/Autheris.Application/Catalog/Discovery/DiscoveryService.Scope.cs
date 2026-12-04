@@ -137,29 +137,51 @@ public sealed partial class DiscoveryService
             _snapshotProvider is null ? schemaFilter : null,
             ct).ConfigureAwait(false);
 
-        if (_snapshotProvider is null
-            && !isUnfilteredQuery
-            && !string.IsNullOrWhiteSpace(caller.Tenant.Value)
-            && (_procedureRegistry is not null || _productRepository is not null)
-            && !Autheris.Application.Products.ProductSource.IsProductSource(domainFilter))
+        if (_snapshotProvider is null && !isUnfilteredQuery && !string.IsNullOrWhiteSpace(caller.Tenant.Value))
         {
-            var tenantProductTables = await _visibilityEvaluator.LoadActiveTablesAsync(
-                _metadataRepository!,
-                snapshotProvider: null,
-                domainFilter: Autheris.Application.Products.ProductSource.Name,
-                schemaFilter: Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(caller.Tenant),
-                ct).ConfigureAwait(false);
-
-            if (tenantProductTables.Count > 0)
+            var extraTables = new List<TableMetadata>();
+            var tenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(caller.Tenant);
+            if ((_procedureRegistry is not null || _productRepository is not null) &&
+                !Autheris.Application.Products.ProductSource.IsProductSource(domainFilter))
             {
-                var seenIds = allTables.Select(static t => t.Identifier).ToHashSet();
-                var merged = new List<TableMetadata>(allTables.Count + tenantProductTables.Count);
-                merged.AddRange(allTables);
-                foreach (var productTable in tenantProductTables)
+                var tenantProductTables = await _visibilityEvaluator.LoadActiveTablesAsync(
+                    _metadataRepository!,
+                    snapshotProvider: null,
+                    domainFilter: Autheris.Application.Products.ProductSource.Name,
+                    schemaFilter: tenantSchema,
+                    ct).ConfigureAwait(false);
+                extraTables.AddRange(tenantProductTables);
+            }
+
+            if ((_semanticCatalog is not null || _productRepository is not null) &&
+                !string.Equals(domainFilter, Semantic.SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase))
+            {
+                var semanticTables = await _visibilityEvaluator.LoadActiveTablesAsync(
+                    _metadataRepository!,
+                    snapshotProvider: null,
+                    domainFilter: Semantic.SemanticVirtualTables.Domain,
+                    schemaFilter: tenantSchema,
+                    ct).ConfigureAwait(false);
+                extraTables.AddRange(semanticTables);
+            }
+
+            if (extraTables.Count > 0)
+            {
+                var seenIds = new HashSet<TableIdentifier>();
+                var merged = new List<TableMetadata>(allTables.Count + extraTables.Count);
+                foreach (var t in allTables)
                 {
-                    if (seenIds.Add(productTable.Identifier))
+                    if (seenIds.Add(t.Identifier))
                     {
-                        merged.Add(productTable);
+                        merged.Add(t);
+                    }
+                }
+
+                foreach (var extra in extraTables)
+                {
+                    if (seenIds.Add(extra.Identifier))
+                    {
+                        merged.Add(extra);
                     }
                 }
 

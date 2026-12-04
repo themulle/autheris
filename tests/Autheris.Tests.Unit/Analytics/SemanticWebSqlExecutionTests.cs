@@ -397,8 +397,8 @@ public sealed class SemanticWebSqlExecutionTests
         info.ShouldNotBeNull();
         info!.Backend.ShouldBe(SemanticBackendKind.SqlEngine);
         info.Enforcement.ShouldBe(SemanticEnforcementMode.AutherisGateway);
-        info.Metrics.ShouldContain(m => m.Name == "total_revenue" && m.Unit == "EUR");
-        info.Dimensions.ShouldContain(d => d.Name == "order_date" && d.TimeGranularity == "day");
+        info.Metrics!.ShouldContain(m => m.Name == "total_revenue" && m.Unit == "EUR");
+        info.Dimensions!.ShouldContain(d => d.Name == "order_date" && d.TimeGranularity == "day");
 
         // Metric view physical table exposes Databricks backend + hybrid enforcement.
         var mvTable = new TableMetadata
@@ -416,8 +416,8 @@ public sealed class SemanticWebSqlExecutionTests
         mvInfo.ShouldNotBeNull();
         mvInfo!.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
         mvInfo.Enforcement.ShouldBe(SemanticEnforcementMode.Hybrid);
-        mvInfo.Metrics.ShouldHaveSingleItem().Name.ShouldBe("revenue");
-        mvInfo.Dimensions.ShouldHaveSingleItem().Name.ShouldBe("region");
+        mvInfo.Metrics!.ShouldHaveSingleItem().Name.ShouldBe("revenue");
+        mvInfo.Dimensions!.ShouldHaveSingleItem().Name.ShouldBe("region");
     }
 
     [Fact]

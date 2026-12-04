@@ -1,6 +1,10 @@
 namespace Autheris.Domain.Model;
 
-public enum DiscoveryObjectKind { Table, View, Procedure, MetricView }
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+public enum DiscoveryObjectKind { Table, View, Procedure, MetricView, SemanticModel }
 public enum MetricViewColumnRole { Dimension, Measure }
 
 public static class DiscoveryObjectKindExtensions
@@ -11,6 +15,7 @@ public static class DiscoveryObjectKindExtensions
         DiscoveryObjectKind.View => "view",
         DiscoveryObjectKind.Procedure => "procedure",
         DiscoveryObjectKind.MetricView => "metric_view",
+        DiscoveryObjectKind.SemanticModel => "semantic_model",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown DiscoveryObjectKind.")
     };
 
@@ -163,25 +168,102 @@ public sealed record DiscoveryObject(
 /// Semantic layer metadata surfaced in discovery and MCP <c>describe_dataset</c>: backend kind, row-rule enforcement,
 /// metrics, and dimensions (with description, unit, and allowed time granularities).
 /// </summary>
+/// <summary>
+/// Semantic cube metadata attached to a semantic model or metric view across catalog, discovery, and MCP responses.
+/// On list endpoints, callers may project a compact summary containing <see cref="Counts"/> with detailed arrays omitted.
+/// </summary>
 public sealed record DiscoverySemanticInfo(
     string Backend,
     string Enforcement,
-    IReadOnlyList<DiscoverySemanticMetric> Metrics,
-    IReadOnlyList<DiscoverySemanticDimension> Dimensions);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DiscoverySemanticMetric>? Metrics = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DiscoverySemanticDimension>? Dimensions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PrimaryEntity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DefaultTimeDimension = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? BaseObjects = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DiscoverySemanticCounts? Counts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DiscoverySemanticHierarchy>? Hierarchies = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DiscoverySemanticFact>? Facts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DiscoverySemanticEntity>? Entities = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DiscoverySemanticExample>? Examples = null);
+
+public sealed record DiscoverySemanticCounts(
+    int Metrics,
+    int Dimensions,
+    int Facts);
+
+public sealed record DiscoverySemanticFormat(
+    string Type,
+    string? CurrencyCode = null,
+    int? DecimalPlaces = null,
+    string? Abbreviation = null);
+
+public sealed record DiscoverySemanticMetricInput(
+    string Metric,
+    string? Role = null,
+    string? Alias = null,
+    string? OffsetWindow = null,
+    string? OffsetGrain = null);
+
+public sealed record DiscoverySemanticHierarchy(
+    string Name,
+    string? Label = null,
+    IReadOnlyList<string>? Levels = null);
+
+public sealed record DiscoverySemanticFact(
+    string Name,
+    string? Label = null,
+    string? Aggregation = null,
+    string? Column = null,
+    string? Unit = null,
+    DiscoverySemanticFormat? Format = null,
+    IReadOnlyList<string>? Group = null);
+
+public sealed record DiscoverySemanticEntity(
+    string Name,
+    string? Label = null,
+    string Kind = "primary");
+
+public sealed record DiscoverySemanticExample(
+    string Name,
+    string? Label = null,
+    string? Description = null,
+    IReadOnlyList<string>? Metrics = null,
+    IReadOnlyList<string>? GroupBy = null);
 
 public sealed record DiscoverySemanticMetric(
     string Name,
     string Type,
     string? Description,
     string? Unit,
-    IReadOnlyList<string>? AllowedTimeGranularities = null);
+    IReadOnlyList<string>? AllowedTimeGranularities = null,
+    string? Label = null,
+    string? ShortLabel = null,
+    string? Kind = null,
+    IReadOnlyList<string>? Group = null,
+    DiscoverySemanticFormat? Format = null,
+    string? Aggregation = null,
+    string? Fact = null,
+    IReadOnlyList<DiscoverySemanticMetricInput>? Inputs = null,
+    string? Expression = null,
+    string? FilterText = null,
+    IReadOnlyList<string>? Dimensions = null,
+    IReadOnlyList<string>? Granularities = null,
+    IReadOnlyList<string>? Synonyms = null);
 
 public sealed record DiscoverySemanticDimension(
     string Name,
     string Type,
     string? Description,
     string? TimeGranularity = null,
-    IReadOnlyList<string>? AllowedTimeGranularities = null);
+    IReadOnlyList<string>? AllowedTimeGranularities = null,
+    string? Label = null,
+    string? Kind = null,
+    IReadOnlyList<string>? Group = null,
+    string? Granularity = null,
+    IReadOnlyList<string>? Granularities = null,
+    string? Hierarchy = null,
+    int? Level = null,
+    IReadOnlyList<string>? Synonyms = null);
 
 /// <summary>
 /// Issues #805/#807: the declared primary key (key order with directions), the declared indexes and the required filter columns of a

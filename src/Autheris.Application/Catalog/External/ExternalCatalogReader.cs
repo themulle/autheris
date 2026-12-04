@@ -49,6 +49,7 @@ public sealed partial class ExternalCatalogReader(
     ICatalogVisibilityEvaluator? visibilityEvaluator = null,
     IContainerVisibilitySnapshotProvider? containerVisibility = null,
     Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
+    Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
     Autheris.Application.Products.IDataProductRepository? productRepository = null)
 {
     public const int DefaultPageSize = 50;
@@ -77,6 +78,7 @@ public sealed partial class ExternalCatalogReader(
     private readonly IProtectionSnapshotProvider? _protectionProvider = protectionProvider;
     private readonly IContainerVisibilitySnapshotProvider? _containerVisibility = containerVisibility;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry = procedureRegistry;
+    private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog = semanticCatalog;
     private readonly Autheris.Application.Products.IDataProductRepository? _productRepository = productRepository;
     private readonly ICatalogVisibilityEvaluator _visibilityEvaluator =
         visibilityEvaluator ?? new CatalogVisibilityEvaluator(
@@ -102,7 +104,7 @@ public sealed partial class ExternalCatalogReader(
             return ExternalCatalogResult.Fail<ExternalCatalogPageDto>(
                 400,
                 "INVALID_QUERY",
-                "Invalid kind filter. Allowed values: table, view, procedure.");
+                "Invalid kind filter. Allowed values: table, view, procedure, metric_view, semantic_model.");
         }
 
         if (!CatalogAccessStatus.TryParseFilter(query.AccessStatus, out var accessFilter))
@@ -235,7 +237,7 @@ public sealed partial class ExternalCatalogReader(
         }
 
         // A user caller is scoped by the discovery read below (tenant scope plus the container visibility rule), an app caller here.
-        if (visibility.IsServicePrincipal && !await IsTableInTenantScopeAsync(matchedTable, tenantId, ct).ConfigureAwait(false))
+        if (visibility.IsServicePrincipal && !await IsAppObjectReadableInTenantAsync(user, tenantId, matchedTable, ct).ConfigureAwait(false))
         {
             return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(404, "OBJECT_NOT_FOUND", "Catalog object was not found.");
         }
@@ -247,14 +249,15 @@ public sealed partial class ExternalCatalogReader(
 
         if (visibility.IsServicePrincipal)
         {
-            if (!await IsAppTableContainerVisibleAsync(user, tenantId, matchedTable.Identifier, ct).ConfigureAwait(false))
-            {
-                return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(404, "OBJECT_NOT_FOUND", "Catalog object was not found.");
-            }
-
             var dto = await MapSingleAppObjectAsync(tenantId, matchedTable, versions, CanViewHiddenColumns(matchedTable, visibility), ct)
                 .ConfigureAwait(false);
-            return ExternalCatalogResult.Ok(dto);
+            var appOrigin = await ResolveSingleOriginAsync(matchedTable, tenantId, ct).ConfigureAwait(false);
+            var appSemantic = await ResolveAppSemanticAsync(matchedTable, tenantId, compact: false, ct).ConfigureAwait(false);
+            return ExternalCatalogResult.Ok(dto with
+            {
+                Origin = appOrigin ?? dto.Origin,
+                Semantic = appSemantic ?? dto.Semantic
+            });
         }
 
         var caller = new CatalogCaller(user, tenantId, CatalogChannel.Rest);
@@ -266,7 +269,8 @@ public sealed partial class ExternalCatalogReader(
 
         versions.TryGetValue(matchedTable.Identifier.ToString(), out var ver);
         var protection = _protectionProvider is null ? null : await _protectionProvider.GetAsync(tenantId, matchedTable.Identifier, ct).ConfigureAwait(false);
-        var mapped = MapUserObject(discovered, matchedTable, ver?.Seq, CanViewHiddenColumns(matchedTable, visibility), protection);
+        var userOrigin = await ResolveSingleOriginAsync(matchedTable, tenantId, ct).ConfigureAwait(false);
+        var mapped = MapUserObject(discovered, matchedTable, ver?.Seq, CanViewHiddenColumns(matchedTable, visibility), protection, compactSemantic: false, origin: userOrigin);
         var single = new List<ExternalCatalogObjectDto> { mapped };
         await AttachRowScopeDescriptionsAsync(single, [matchedTable], user, tenantId, ct).ConfigureAwait(false);
         return ExternalCatalogResult.Ok(single[0]);
@@ -376,86 +380,6 @@ public sealed partial class ExternalCatalogReader(
 
         return ExternalCatalogResult.Ok(
             new ExternalCatalogChangesResponseDto(items, feed.NextSince));
-    }
-
-    [ThreadStatic]
-    private static ArrayBufferWriter<byte>? t_hashBuffer;
-
-    public static string ComputeAdminRepresentationHash(
-        TableMetadata table,
-        IReadOnlyList<ContainerOwnerEntry> owners,
-        DiscoveryArtifacts? artifacts,
-        EffectiveProtection? protection = null)
-    {
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(owners);
-
-        var buffer = t_hashBuffer ?? new ArrayBufferWriter<byte>(4096);
-        t_hashBuffer = null;
-        try
-        {
-            using (var writer = new Utf8JsonWriter(buffer))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("objectId", table.Identifier.ToString());
-                writer.WriteString("kind", KindName(table.Table.ObjectKind));
-                writer.WriteString("domain", table.Identifier.Domain);
-                writer.WriteString("schema", table.Identifier.Schema);
-                writer.WriteString("name", table.Identifier.TableName);
-                writer.WriteString("displayName", table.Table.DisplayName);
-                writer.WriteString("description", table.Table.Description);
-                writer.WriteString("protectionClass", (protection?.TableClass ?? ProtectionClass.Confidential).ToCanonicalName());
-                writer.WriteBoolean("isActive", table.Table.IsActive);
-                writer.WriteBoolean("discoveryHidden", table.Table.DiscoveryHidden);
-                writer.WriteBoolean("samplesDisabled", table.Table.SamplesDisabled);
-                writer.WriteString("documentationSource", table.Table.DocumentationSource);
-
-                writer.WriteStartArray("tags");
-                foreach (var tag in table.CatalogTags.Concat(table.Table.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
-                {
-                    writer.WriteStringValue(tag);
-                }
-                writer.WriteEndArray();
-
-                writer.WriteStartArray("owners");
-                foreach (var owner in owners.Where(static o => o.IsActive).Select(static o => $"{o.DisplayName}|{o.Email}").Order(StringComparer.Ordinal))
-                {
-                    writer.WriteStringValue(owner);
-                }
-                writer.WriteEndArray();
-
-                writer.WriteStartArray("columns");
-                foreach (var c in table.Columns.OrderBy(static c => c.ColumnName, StringComparer.OrdinalIgnoreCase))
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("ColumnName", c.ColumnName);
-                    writer.WriteString("DisplayName", c.DisplayName);
-                    writer.WriteString("DataType", c.DataType);
-                    writer.WriteString("Description", c.Description);
-                    writer.WriteBoolean("Classified", ClassificationMetadata.IsColumnSensitive(table, c));
-                    writer.WriteBoolean("DiscoveryHidden", c.DiscoveryHidden);
-                    writer.WriteBoolean("WriteProtected", c.WriteProtected);
-                    writer.WriteString("masking", DefaultMaskingState(table, c));
-                    writer.WriteEndObject();
-                }
-                writer.WriteEndArray();
-
-                writer.WriteString("artifactsHash", artifacts?.ContentSha256);
-                writer.WriteEndObject();
-            }
-
-            Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
-            SHA256.HashData(buffer.WrittenSpan, hashBytes);
-            return Convert.ToHexStringLower(hashBytes);
-        }
-        finally
-        {
-            buffer.ResetWrittenCount();
-            if (buffer.Capacity <= 256 * 1024)
-            {
-                t_hashBuffer = buffer;
-            }
-        }
     }
 
     private Task<IReadOnlyList<TableMetadata>> LoadActiveTablesAsync(CancellationToken ct) =>
@@ -714,13 +638,19 @@ public sealed partial class ExternalCatalogReader(
         TableMetadata table,
         long? changeSeq,
         bool includeHiddenColumns,
-        EffectiveProtection? protection = null)
+        EffectiveProtection? protection = null,
+        bool compactSemantic = false,
+        ExternalCatalogOriginDto? origin = null)
     {
         var cols = BuildExternalColumns(table, DiscoveryColumnVisibility.VisibleColumns(obj), includeHiddenColumns, includeAccessState: true, personView: true, protection);
         var callerState = new ExternalCatalogCallerStateDto(
             Access: obj.Access.ToString().ToLowerInvariant(),
             RowScope: obj.RowScope?.ToString(),
             Write: obj.Write);
+
+        var semantic = obj.Semantic is null
+            ? null
+            : (compactSemantic ? Autheris.Application.Catalog.Semantic.SemanticCubeBuilder.ToCompact(obj.Semantic) : obj.Semantic);
 
         return new ExternalCatalogObjectDto(
             ObjectId: table.Identifier.ToString(),
@@ -746,9 +676,10 @@ public sealed partial class ExternalCatalogReader(
             Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(obj.Parameters),
             Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(obj.Outputs),
-            Origin: ProcedureProductMetadataResolver.ToExternalOrigin(obj.Origin),
+            Origin: ProcedureProductMetadataResolver.ToExternalOrigin(obj.Origin) ?? origin,
             Origins: ProcedureProductMetadataResolver.ToExternalOrigins(obj.Origins),
-            ReferencedTables: obj.ReferencedTables);
+            ReferencedTables: obj.ReferencedTables,
+            Semantic: semantic);
     }
 
     private static string ResolveTableProtectionClass(string? fallbackSensitivity, EffectiveProtection? protection)
@@ -918,6 +849,16 @@ public sealed partial class ExternalCatalogReader(
                 normalized = "procedure";
                 kindEnum = DiscoveryObjectKind.Procedure;
                 return true;
+            case "metric_view":
+            case "metricview":
+                normalized = "metric_view";
+                kindEnum = DiscoveryObjectKind.MetricView;
+                return true;
+            case "semantic_model":
+            case "semanticmodel":
+                normalized = "semantic_model";
+                kindEnum = DiscoveryObjectKind.SemanticModel;
+                return true;
             default:
                 normalized = null;
                 kindEnum = null;
@@ -953,6 +894,7 @@ public sealed partial class ExternalCatalogReader(
         DiscoveryObjectKind.View => "view",
         DiscoveryObjectKind.Procedure => "procedure",
         DiscoveryObjectKind.MetricView => "metric_view",
+        DiscoveryObjectKind.SemanticModel => "semantic_model",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown DiscoveryObjectKind.")
     };
 

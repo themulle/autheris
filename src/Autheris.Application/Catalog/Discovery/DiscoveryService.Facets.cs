@@ -59,10 +59,13 @@ public sealed partial class DiscoveryService
                 metadataPredicate: null,
                 ct: ct).ConfigureAwait(false);
 
-            var originsByTable = await ProductOriginResolver
+            var productOrigins = await ProductOriginResolver
                 .ResolveBatchAsync(candidates, caller.Tenant, _procedureRegistry, _productRepository, ct)
                 .ConfigureAwait(false);
-            var facets = BuildFacets(candidates, originsByTable);
+            var semanticOrigins = await Semantic.SemanticOriginResolver
+                .ResolveBatchAsync(candidates, caller.Tenant, _semanticCatalog, _metadataRepository, _productRepository, ct)
+                .ConfigureAwait(false);
+            var facets = BuildFacets(candidates, productOrigins, semanticOrigins);
             await WriteFacetsAuditAsync(caller.Tenant, sid, access, facets, ct).ConfigureAwait(false);
             return facets;
         }
@@ -82,11 +85,12 @@ public sealed partial class DiscoveryService
     }
 
     internal static DiscoveryFacets BuildFacets(IReadOnlyList<TableMetadata> tables) =>
-        BuildFacets(tables, originsByTable: null);
+        BuildFacets(tables, productOrigins: null, semanticOrigins: null);
 
     internal static DiscoveryFacets BuildFacets(
         IReadOnlyList<TableMetadata> tables,
-        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable)
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins,
+        IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? semanticOrigins = null)
     {
         if (tables.Count == 0)
         {
@@ -96,16 +100,31 @@ public sealed partial class DiscoveryService
         var domainBuckets = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
         foreach (var table in tables)
         {
-            var (domain, schema) = originsByTable is not null && originsByTable.TryGetValue(table.Identifier, out var resolved)
-                ? resolved.FacetBucket
-                : (table.Identifier.Domain, table.Identifier.Schema);
-            if (!domainBuckets.TryGetValue(domain, out var schemas))
+            if (productOrigins is not null && productOrigins.TryGetValue(table.Identifier, out var resolvedProduct))
             {
-                schemas = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                domainBuckets[domain] = schemas;
+                AddFacetBucket(domainBuckets, resolvedProduct.FacetBucket.Domain, resolvedProduct.FacetBucket.Schema);
+                continue;
             }
 
-            schemas[schema] = schemas.TryGetValue(schema, out var count) ? count + 1 : 1;
+            if (semanticOrigins is not null &&
+                semanticOrigins.TryGetValue(table.Identifier, out var origins) &&
+                origins.Count > 0)
+            {
+                var seenPairs = new HashSet<(string Domain, string Schema)>();
+                foreach (var origin in origins)
+                {
+                    if (!seenPairs.Add((origin.Domain.ToLowerInvariant(), origin.Schema.ToLowerInvariant())))
+                    {
+                        continue;
+                    }
+
+                    AddFacetBucket(domainBuckets, origin.Domain, origin.Schema);
+                }
+
+                continue;
+            }
+
+            AddFacetBucket(domainBuckets, table.Identifier.Domain, table.Identifier.Schema);
         }
 
         var domains = new List<DiscoveryDomainFacet>(domainBuckets.Count);
@@ -121,6 +140,29 @@ public sealed partial class DiscoveryService
         }
 
         return new DiscoveryFacets(tables.Count, domains);
+    }
+
+    internal static bool MatchesOriginDomainAndSchema(
+        TableMetadata table,
+        string? domainFilter,
+        string? schemaFilter,
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins,
+        IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? semanticOrigins) =>
+        ProductOriginResolver.MatchesDomainAndSchema(table, domainFilter, schemaFilter, productOrigins) ||
+        (semanticOrigins is not null && Semantic.SemanticOriginResolver.MatchesDomainAndSchema(table, semanticOrigins, domainFilter, schemaFilter));
+
+    private static void AddFacetBucket(
+        Dictionary<string, Dictionary<string, int>> domainBuckets,
+        string domain,
+        string schema)
+    {
+        if (!domainBuckets.TryGetValue(domain, out var schemas))
+        {
+            schemas = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            domainBuckets[domain] = schemas;
+        }
+
+        schemas[schema] = schemas.TryGetValue(schema, out var count) ? count + 1 : 1;
     }
 
     private async Task WriteFacetsAuditAsync(

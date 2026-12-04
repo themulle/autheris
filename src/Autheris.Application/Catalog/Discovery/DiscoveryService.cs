@@ -186,18 +186,22 @@ public sealed partial class DiscoveryService : IDiscoveryService
 
             var d = string.IsNullOrWhiteSpace(query.Domain) ? null : query.Domain.Trim();
             var s = string.IsNullOrWhiteSpace(query.Schema) ? null : query.Schema.Trim();
-            IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable = null;
-            if (d is not null || s is not null)
+            IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins = null;
+            IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? semanticOrigins = null;
+            if ((d is not null || s is not null) && scoped.VisibleTables.Count > 0)
             {
-                originsByTable = await ProductOriginResolver
+                productOrigins = await ProductOriginResolver
                     .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                    .ConfigureAwait(false);
+                semanticOrigins = await Semantic.SemanticOriginResolver
+                    .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _semanticCatalog, _metadataRepository, _productRepository, ct)
                     .ConfigureAwait(false);
             }
 
             IEnumerable<TableMetadata> filtered = scoped.VisibleTables;
             if (d is not null || s is not null)
             {
-                filtered = filtered.Where(t => ProductOriginResolver.MatchesDomainAndSchema(t, d, s, originsByTable));
+                filtered = filtered.Where(t => MatchesOriginDomainAndSchema(t, d, s, productOrigins, semanticOrigins));
             }
 
             if (!string.IsNullOrWhiteSpace(query.Tag))
@@ -397,13 +401,16 @@ public sealed partial class DiscoveryService : IDiscoveryService
             // The domain filter runs first, so only the tables of that domain are decided.
             var searchable = scoped.VisibleTables;
             var accessDomain = string.IsNullOrWhiteSpace(options.Domain) ? null : options.Domain.Trim();
-            if (accessDomain is not null)
+            if (accessDomain is not null && searchable.Count > 0)
             {
-                var searchOrigins = await ProductOriginResolver
+                var productOrigins = await ProductOriginResolver
                     .ResolveBatchAsync(searchable, caller.Tenant, _procedureRegistry, _productRepository, ct)
                     .ConfigureAwait(false);
+                var semanticOrigins = await Semantic.SemanticOriginResolver
+                    .ResolveBatchAsync(searchable, caller.Tenant, _semanticCatalog, _metadataRepository, _productRepository, ct)
+                    .ConfigureAwait(false);
                 searchable = searchable
-                    .Where(t => ProductOriginResolver.MatchesDomainAndSchema(t, accessDomain, schemaFilter: null, searchOrigins))
+                    .Where(t => MatchesOriginDomainAndSchema(t, accessDomain, schemaFilter: null, productOrigins, semanticOrigins))
                     .ToList();
             }
 

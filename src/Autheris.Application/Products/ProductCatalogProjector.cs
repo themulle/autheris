@@ -23,6 +23,7 @@ public static class ProductCatalogProjector
         ArgumentNullException.ThrowIfNull(product);
         var identifier = ProductSource.ObjectOf(product.Tenant, product.Schema, product.Name);
         var isProcedure = product.Kind == DataProductKind.Procedure;
+        var isSemanticModel = product.Kind == DataProductKind.SemanticModel;
         var table = new Table
         {
             Id = product.Id,
@@ -32,8 +33,13 @@ public static class ProductCatalogProjector
             DisplayName = product.Name,
             Description = product.Description ?? (isProcedure ? procedure?.Description ?? procedure?.Summary : null),
             IsActive = ProductFreshness.IsExposable(product, loadedAt, now),
-            SamplesDisabled = isProcedure,
-            ObjectKind = isProcedure ? DiscoveryObjectKind.Procedure : DiscoveryObjectKind.Table
+            SamplesDisabled = isProcedure || isSemanticModel,
+            ObjectKind = product.Kind switch
+            {
+                DataProductKind.Procedure => DiscoveryObjectKind.Procedure,
+                DataProductKind.SemanticModel => DiscoveryObjectKind.SemanticModel,
+                _ => DiscoveryObjectKind.Table
+            }
         };
         var columns = product.Columns.Count > 0
             ? product.Columns.Select(c => (Column: new TableColumn

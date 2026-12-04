@@ -286,19 +286,23 @@ public sealed partial class DiscoveryService
             batchProtections = await _protectionProvider.ResolveManyAsync(caller.Tenant, scoped.VisibleTables, ct).ConfigureAwait(false);
         }
 
-        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? originsByTable = null;
+        IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins = null;
+        IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? semanticOrigins = null;
         if ((trimmedDomain is not null || trimmedSchema is not null) && scoped.VisibleTables.Count > 0)
         {
-            originsByTable = await ProductOriginResolver
+            productOrigins = await ProductOriginResolver
                 .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                .ConfigureAwait(false);
+            semanticOrigins = await Semantic.SemanticOriginResolver
+                .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _semanticCatalog, _metadataRepository, _productRepository, ct)
                 .ConfigureAwait(false);
         }
 
         var matched = new List<TableMetadata>(scoped.VisibleTables.Count);
         foreach (var table in scoped.VisibleTables)
         {
-            if ((trimmedDomain is not null || trimmedSchema is not null)
-                && !ProductOriginResolver.MatchesDomainAndSchema(table, trimmedDomain, trimmedSchema, originsByTable))
+            if ((trimmedDomain is not null || trimmedSchema is not null) &&
+                !MatchesOriginDomainAndSchema(table, trimmedDomain, trimmedSchema, productOrigins, semanticOrigins))
             {
                 continue;
             }

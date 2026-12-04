@@ -37,6 +37,11 @@ internal static partial class CatalogRowHydrator
             return DiscoveryObjectKind.MetricView;
         }
 
+        if (stored.Equals("semantic_model", StringComparison.OrdinalIgnoreCase))
+        {
+            return DiscoveryObjectKind.SemanticModel;
+        }
+
         var safe = SanitizeForLog(stored);
         logger?.LogWarning("A catalog row in TABLES has the unknown object kind {ObjectKind} and was not loaded.", safe);
         throw new UnknownCatalogObjectKindException(safe);

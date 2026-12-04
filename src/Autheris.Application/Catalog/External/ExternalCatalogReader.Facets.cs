@@ -75,21 +75,17 @@ public sealed partial class ExternalCatalogReader
 
             var allTables = await LoadActiveTablesAsync(ct).ConfigureAwait(false);
             var visibility = await ResolveCallerVisibilityAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
-            var inScope = await FilterInScopeTablesAsync(allTables, tenantId, ct).ConfigureAwait(false);
-            if (_containerVisibility is not null)
-            {
-                var protectionsByTable = await ResolveProtectionsAsync(tenantId, inScope, ct).ConfigureAwait(false);
-                inScope = await FilterContainerVisibleTablesAsync(user, tenantId, inScope, protectionsByTable, ct).ConfigureAwait(false);
-            }
+            var (inScope, _) = await FilterAppScopeAndContainersAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
 
             var visible = inScope
                 .Where(t => !t.Table.DiscoveryHidden || CanViewHiddenTable(t, visibility))
                 .ToList();
 
-            var originsByTable = await ProductOriginResolver
+            var productOrigins = await ProductOriginResolver
                 .ResolveBatchAsync(visible, tenantId, _procedureRegistry, _productRepository, ct)
                 .ConfigureAwait(false);
-            return ExternalCatalogResult.Ok(ToFacetsDto(DiscoveryService.BuildFacets(visible, originsByTable)));
+            var semanticOrigins = await ResolveBatchOriginsAsync(visible, tenantId, ct).ConfigureAwait(false);
+            return ExternalCatalogResult.Ok(ToFacetsDto(DiscoveryService.BuildFacets(visible, productOrigins, semanticOrigins)));
         }
 
         try

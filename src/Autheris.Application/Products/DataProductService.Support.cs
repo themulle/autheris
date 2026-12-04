@@ -183,7 +183,7 @@ public sealed partial class DataProductService
 
     private static LoadSettings ValidatedLoad(DataProductKind kind, LoadSettings? load)
     {
-        if (load is null || kind == DataProductKind.Procedure)
+        if (load is null || kind is DataProductKind.Procedure or DataProductKind.SemanticModel)
         {
             return LoadSettings.Default;
         }
@@ -227,7 +227,7 @@ public sealed partial class DataProductService
 
     private async Task<ProductAnalysis> AnalyzeAsync(TenantId tenant, DataProductKind kind, string? definition, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(definition) || definition.Length > MaxDefinitionLength)
+        if (string.IsNullOrWhiteSpace(definition) || definition.Length > MaxDefinitionLength || kind == DataProductKind.SemanticModel)
         {
             throw Invalid();
         }

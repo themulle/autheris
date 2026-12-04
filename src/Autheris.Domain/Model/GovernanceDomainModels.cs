@@ -30,6 +30,53 @@ public static class CatalogVisibilityModeExtensions
             CatalogVisibilityMode.Open => "OPEN",
             _ => "ON_REQUEST"
         };
+
+    /// <summary>
+    /// Parses semantic/product visibility strings (e.g. <c>public</c>/<c>all</c>/<c>open</c>, <c>on_request</c>/<c>restricted</c>,
+    /// <c>owner_only</c>/<c>internal</c>, <c>hidden</c>). Fails closed (<c>false</c>) on unrecognized or empty values.
+    /// </summary>
+    public static bool TryParseProductVisibility(string? value, out CatalogVisibilityMode mode, out bool discoveryHidden)
+    {
+        if (TryParse(value, out mode))
+        {
+            discoveryHidden = false;
+            return true;
+        }
+
+        var normalized = value?.Trim();
+        if (string.IsNullOrEmpty(normalized))
+        {
+            mode = CatalogVisibilityMode.OnRequest;
+            discoveryHidden = false;
+            return false;
+        }
+
+        switch (normalized.ToLowerInvariant().Replace('-', '_').Replace(" ", string.Empty, StringComparison.Ordinal))
+        {
+            case "public":
+            case "all":
+                mode = CatalogVisibilityMode.Open;
+                discoveryHidden = false;
+                return true;
+            case "on_request":
+            case "onrequest":
+            case "restricted":
+            case "owner_only":
+            case "owneronly":
+            case "internal":
+                mode = CatalogVisibilityMode.OnRequest;
+                discoveryHidden = false;
+                return true;
+            case "hidden":
+                mode = CatalogVisibilityMode.OnRequest;
+                discoveryHidden = true;
+                return true;
+            default:
+                mode = CatalogVisibilityMode.OnRequest;
+                discoveryHidden = true;
+                return false;
+        }
+    }
 }
 
 public enum ContainerKind { Domain = 0, DataProduct = 1 }

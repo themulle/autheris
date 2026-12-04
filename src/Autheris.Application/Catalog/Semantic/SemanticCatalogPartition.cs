@@ -10,25 +10,31 @@ internal sealed class SemanticCatalogPartition
 {
     internal const string DefaultVersion = "1.0";
 
-    public static readonly SemanticCatalogPartition Empty = new(DefaultVersion, new Dictionary<string, DbtMetric>(), new Dictionary<string, DbtSemanticModel>(), [], []);
+    public static readonly SemanticCatalogPartition Empty = new(DefaultVersion, new Dictionary<string, DbtMetric>(), new Dictionary<string, DbtSemanticModel>(), [], [], [], []);
 
     private readonly Dictionary<string, DbtMetric> _metrics;
     private readonly Dictionary<string, DbtSemanticModel> _models;
     private readonly IReadOnlyList<DbtTimeSpine> _timeSpines;
     private readonly IReadOnlyList<MetricViewConsistencyDiagnostic> _metricViewDiagnostics;
+    private readonly IReadOnlyList<DbtSavedQuery> _savedQueries;
+    private readonly IReadOnlyList<SemanticImportDiagnostic> _importDiagnostics;
 
     private SemanticCatalogPartition(
         string version,
         Dictionary<string, DbtMetric> metrics,
         Dictionary<string, DbtSemanticModel> models,
         IReadOnlyList<DbtTimeSpine> timeSpines,
-        IReadOnlyList<MetricViewConsistencyDiagnostic> metricViewDiagnostics)
+        IReadOnlyList<MetricViewConsistencyDiagnostic> metricViewDiagnostics,
+        IReadOnlyList<DbtSavedQuery> savedQueries,
+        IReadOnlyList<SemanticImportDiagnostic> importDiagnostics)
     {
         Version = version;
         _metrics = metrics;
         _models = models;
         _timeSpines = timeSpines;
         _metricViewDiagnostics = metricViewDiagnostics;
+        _savedQueries = savedQueries;
+        _importDiagnostics = importDiagnostics;
     }
 
     public string Version { get; }
@@ -36,6 +42,10 @@ internal sealed class SemanticCatalogPartition
     public IReadOnlyList<DbtTimeSpine> ListTimeSpines() => _timeSpines;
 
     public IReadOnlyList<MetricViewConsistencyDiagnostic> ListMetricViewDiagnostics() => _metricViewDiagnostics;
+
+    public IReadOnlyList<DbtSavedQuery> ListSavedQueries() => _savedQueries;
+
+    public IReadOnlyList<SemanticImportDiagnostic> ListImportDiagnostics() => _importDiagnostics;
 
     public static SemanticCatalogPartition From(DbtSemanticManifest manifest)
     {
@@ -52,7 +62,14 @@ internal sealed class SemanticCatalogPartition
             models[model.Name] = model;
         }
 
-        return new SemanticCatalogPartition(version, metrics, models, manifest.TimeSpines ?? [], manifest.MetricViewDiagnostics ?? []);
+        return new SemanticCatalogPartition(
+            version,
+            metrics,
+            models,
+            manifest.TimeSpines ?? [],
+            manifest.MetricViewDiagnostics ?? [],
+            manifest.SavedQueries ?? [],
+            manifest.ImportDiagnostics ?? []);
     }
 
     public DbtMetric? GetMetric(string name) => string.IsNullOrWhiteSpace(name) ? null : _metrics.GetValueOrDefault(name);
