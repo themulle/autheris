@@ -370,7 +370,7 @@ public sealed partial class McpToolExecutionHandler
         }
 
         if (visible is not null &&
-            (userPrincipal.IsReadOnly() || sessionContext.IsReadOnly) &&
+            (userPrincipal.IsReadOnly() || sessionContext.IsReadOnly || _gatewayOptions?.IsWebSqlDmlAllowed != true) &&
             visible.Definition.Mode != Autheris.Domain.Model.ProcedureMode.Read)
         {
             return McpToolError.Serialize(McpErrorCodes.ResourceNotFound, string.Empty);
@@ -397,7 +397,7 @@ public sealed partial class McpToolExecutionHandler
             bool truncated = result.Truncated;
             if (rows.Count > executedSize)
             {
-                rows = rows.Take(executedSize).ToList();
+                rows = [.. rows.Take(executedSize)];
                 rowCount = executedSize;
                 truncated = true;
             }

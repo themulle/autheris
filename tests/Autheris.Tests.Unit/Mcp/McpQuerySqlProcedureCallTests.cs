@@ -136,11 +136,12 @@ public sealed partial class McpQuerySqlProcedureCallTests
         int maxResultRows = 100,
         int maxAllowedRows = 1000,
         bool hitlEnabled = false,
-        bool proceduresEnabled = true) =>
+        bool proceduresEnabled = true,
+        bool allowDml = false) =>
         new()
         {
             Mcp = new McpOptions { Enabled = true, MaxResultRows = maxResultRows },
-            WebSql = new WebSqlOptions { Enabled = true, MaxAllowedRows = maxAllowedRows, DefaultDataSourceName = "salesdb" },
+            WebSql = new WebSqlOptions { Enabled = true, MaxAllowedRows = maxAllowedRows, DefaultDataSourceName = "salesdb", AllowDml = allowDml },
             SqlEndpoints = new SqlEndpointsOptions { Procedures = new ProcedureEndpointsOptions { Enabled = proceduresEnabled } },
             HitLStepUp = new HitLStepUpOptions
             {

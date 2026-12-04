@@ -226,4 +226,141 @@ public sealed partial class McpQuerySqlProcedureCallTests
         McpErrorEnvelopeAssert.Code(writeRes).ShouldBe(McpErrorCodes.ResourceNotFound);
         proc.CallCount.ShouldBe(0);
     }
+
+    private static string WriteCallArgs() => JsonSerializer.Serialize(new
+    {
+        sql = "CALL write_orders(gebiet => @g)",
+        parameters = new Dictionary<string, object?> { ["g"] = "Nord" }
+    });
+
+    private static GovernedProcedureResult OneRowResult() =>
+        new(["auftrag_id"], [new Dictionary<string, object?> { ["auftrag_id"] = 1 }], 1, false, 1);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task QuerySql_CallWriteProcedure_WhenDmlDisallowed_FailsClosedLikeUnknown()
+    {
+        var registry = ActiveRegistry(MakeRegionProcedure("write_orders", OrdersTable, ProcedureMode.Write));
+        var proc = new StubProcedureExecutionService((name, _, _, _) =>
+            name == "no_such_proc"
+                ? throw new KeyNotFoundException("Not visible.")
+                : throw new InvalidOperationException("Must never execute."));
+        var (guardrail, _, _, _, _) = CreatePipeline(registry, proc, options: EnabledOptions(allowDml: false));
+
+        var unknown = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.QuerySql, WriteCallArgs().Replace("write_orders", "no_such_proc")),
+            Session());
+        var write = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.QuerySql, WriteCallArgs()),
+            Session());
+
+        write.IsSuccess.ShouldBeFalse();
+        McpErrorEnvelopeAssert.Code(write).ShouldBe(McpErrorCodes.ResourceNotFound);
+        write.ContentJson.ShouldBe(unknown.ContentJson);
+        proc.CallCount.ShouldBe(1); // only the unknown-procedure probe reaches the service
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task QuerySql_CallWriteProcedure_WhenDmlAllowed_Executes()
+    {
+        var registry = ActiveRegistry(MakeRegionProcedure("write_orders", OrdersTable, ProcedureMode.Write));
+        var proc = new StubProcedureExecutionService((_, _, _, _) => Task.FromResult(OneRowResult()));
+        var (guardrail, _, _, _, _) = CreatePipeline(registry, proc, options: EnabledOptions(allowDml: true));
+
+        var res = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.QuerySql, WriteCallArgs()),
+            Session());
+
+        res.IsSuccess.ShouldBeTrue();
+        proc.CallCount.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task QuerySql_ReadOnlyHint_ConsistentWithWriteProcedureGate()
+    {
+        McpToolAnnotations.For(McpDatasetTools.QuerySql, readOnlySession: false, sqlDmlAllowed: false).ReadOnly.ShouldBeTrue();
+
+        var registry = ActiveRegistry(MakeRegionProcedure("write_orders", OrdersTable, ProcedureMode.Write));
+        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+            throw new InvalidOperationException("Must never execute."));
+        var (guardrail, _, _, _, _) = CreatePipeline(registry, proc, options: EnabledOptions(allowDml: false));
+
+        var res = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.QuerySql, WriteCallArgs()),
+            Session(readOnly: false));
+
+        res.IsSuccess.ShouldBeFalse();
+        proc.CallCount.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task QuerySql_CallResultAboveRowCap_IsTruncatedToCap()
+    {
+        var registry = ActiveRegistry(MakeRegionProcedure());
+        var rows = new List<IReadOnlyDictionary<string, object?>>();
+        for (var i = 0; i < 500; i++)
+        {
+            rows.Add(new Dictionary<string, object?> { ["auftrag_id"] = i });
+        }
+
+        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+            Task.FromResult(new GovernedProcedureResult(["auftrag_id"], rows, 500, false, 1)));
+        var (guardrail, _, _, _, _) = CreatePipeline(registry, proc, options: EnabledOptions(maxResultRows: 100));
+        var args = JsonSerializer.Serialize(new
+        {
+            sql = "CALL auftraege_im_gebiet(gebiet => @g)",
+            parameters = new Dictionary<string, object?> { ["g"] = "Nord" }
+        });
+
+        var res = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.QuerySql, args),
+            Session());
+
+        res.IsSuccess.ShouldBeTrue();
+        using var doc = JsonDocument.Parse(res.ContentJson);
+        doc.RootElement.GetProperty("rows").GetArrayLength().ShouldBe(100);
+        doc.RootElement.GetProperty("rowCount").GetInt32().ShouldBe(100);
+        doc.RootElement.GetProperty("truncated").GetBoolean().ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task QuerySql_CallMaskedProcedureResult_ReportsMaskedColumns()
+    {
+        var registry = ActiveRegistry(MakeRegionProcedure());
+        var proc = new StubProcedureExecutionService((_, _, _, _) => Task.FromResult(new GovernedProcedureResult(
+            ["auftrag_id", "kunde_email"],
+            [new Dictionary<string, object?> { ["auftrag_id"] = 42, ["kunde_email"] = "***" }],
+            1,
+            false,
+            1,
+            HasMaskedValues: true,
+            ColumnDescriptions:
+            [
+                new Autheris.Application.Sql.SqlResultColumn("auftrag_id", typeof(int)),
+                new Autheris.Application.Sql.SqlResultColumn("kunde_email", typeof(string))
+            ],
+            MaskedColumns: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "kunde_email" })));
+        var (guardrail, _, _, _, _) = CreatePipeline(registry, proc);
+        var args = JsonSerializer.Serialize(new
+        {
+            sql = "CALL auftraege_im_gebiet(gebiet => @g)",
+            parameters = new Dictionary<string, object?> { ["g"] = "Nord" }
+        });
+
+        var res = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.QuerySql, args),
+            Session());
+
+        res.IsSuccess.ShouldBeTrue();
+        res.IsMasked.ShouldBeTrue();
+        using var doc = JsonDocument.Parse(res.ContentJson);
+        var cols = doc.RootElement.GetProperty("columns");
+        cols[0].GetProperty("masked").GetBoolean().ShouldBeFalse();
+        cols[1].GetProperty("masked").GetBoolean().ShouldBeTrue();
+        doc.RootElement.GetProperty("rows")[0].GetProperty("kunde_email").GetString().ShouldBe("***");
+    }
 }
