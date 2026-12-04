@@ -48,6 +48,7 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
     private readonly int _maxOffset;
     private readonly IGovernedTableReadPlanner _planner;
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
+    private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
 
     public GovernedDataQueryService(
         ITableMetadataRepository metadataRepository,
@@ -59,8 +60,10 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
         IOptions<AnalyticsOptions>? analyticsOptions = null,
         IGovernedTableReadPlanner? planner = null,
         Microsoft.Extensions.Logging.ILogger<GovernedDataQueryService>? logger = null,
-        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
+        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _logger = logger;
         _planner = planner ?? new GovernedTableReadPlanner();
@@ -128,6 +131,20 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
         if (!metadata.Table.IsActive)
         {
             throw new UnauthorizedAccessException($"Table '{request.Table.ToQualifiedName()}' is not active.");
+        }
+
+        if (_hitlStepUpEnforcer is not null)
+        {
+            var dataPayload = BuildDataQueryStepUpPayload(request);
+            await _hitlStepUpEnforcer.EnforceAsync(
+                new Autheris.Application.Security.HitLStepUpRequest(
+                    Surface: "http:data",
+                    Principal: context.User,
+                    TenantId: context.TenantId.Value,
+                    RequesterSid: context.User.GetUserSid()?.Value,
+                    Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(request.Table, decision, metadata)],
+                    CanonicalPayload: dataPayload),
+                ct).ConfigureAwait(false);
         }
 
         // 5. AST & SQL Formulation
@@ -352,5 +369,13 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
         }
 
         return cap;
+    }
+
+    private static string BuildDataQueryStepUpPayload(DatasetQueryRequest request)
+    {
+        var cols = request.SelectColumns is { Count: > 0 }
+            ? string.Join(",", request.SelectColumns)
+            : "*";
+        return $"{request.Table}|{cols}|{request.FilterExpression}|{request.OrderBy}|{request.Limit}|{request.Offset}";
     }
 }

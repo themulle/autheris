@@ -137,7 +137,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "REQUIRED_ROW_FILTER_MISSING",
         "PRIMARY_KEY_REQUIRED",
         "DML_WRITE_CONNECTION_MISSING",
-        "WRITE_BUDGET_EXHAUSTED"
+        "WRITE_BUDGET_EXHAUSTED",
+        "STEP_UP_REQUIRED"
     };
 
     /// <summary>
@@ -219,7 +220,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["REQUIRED_ROW_FILTER_MISSING"] = "This table requires an active row-level security filter before writes are permitted.",
         ["PRIMARY_KEY_REQUIRED"] = "Primary key columns are required for this write operation.",
         ["DML_WRITE_CONNECTION_MISSING"] = "The data source does not have a dedicated write connection configured.",
-        ["WRITE_BUDGET_EXHAUSTED"] = "The write rate or row budget has been exceeded. Retry later."
+        ["WRITE_BUDGET_EXHAUSTED"] = "The write rate or row budget has been exceeded. Retry later.",
+        ["STEP_UP_REQUIRED"] = Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage
     };
 
     internal const string MaskedCode = "MASKED";
@@ -243,7 +245,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "ROOT_FIELD_NOT_ALLOWED",
         "AGGREGATION_TIME_BUCKET_UNSUPPORTED",
         "AGGREGATION_TIME_BUCKET_LIMIT_EXCEEDED",
-        "ROW_POLICY_EXPRESSION_NOT_ALLOWED"
+        "ROW_POLICY_EXPRESSION_NOT_ALLOWED",
+        "STEP_UP_REQUIRED"
     };
 
     private static readonly string[] SensitivePatterns =
@@ -264,7 +267,15 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
     {
         var isDevelopment = _environment.IsDevelopment();
 
-        if (error.Exception is Autheris.Domain.Exceptions.GatewaySecurityException secEx)
+        if (error.Exception is Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUpEx)
+        {
+            error = ErrorBuilder.FromError(error)
+                .SetMessage(Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage)
+                .SetCode(Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code)
+                .SetExtension("ticketId", stepUpEx.TicketId)
+                .Build();
+        }
+        else if (error.Exception is Autheris.Domain.Exceptions.GatewaySecurityException secEx)
         {
             var code = secEx.ErrorCode;
             var message = secEx.Message;

@@ -30,6 +30,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     private readonly Autheris.Application.Usage.IUsageRecorder? _usageRecorder;
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _accessDecisionPoint;
+    private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
 
     /// <summary>O10: Retry-After for a throttled read; the typical duration of a slow read is the query timeout.</summary>
     private const int ThrottledRetryAfterSeconds = 2;
@@ -57,8 +58,10 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         Autheris.Application.Usage.IUsageRecorder? usageRecorder = null,
         Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
-        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null)
+        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
             servicePresence,
             nameof(GatewayExecutionService),
@@ -200,6 +203,37 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 dataSource: metadata.Table.SourceName).ConfigureAwait(false);
 
             throw new GatewayForbiddenException($"Access to table '{table}' denied: {string.Join("; ", decision.DeniedReasons)}");
+        }
+
+        if (_hitlStepUpEnforcer is not null)
+        {
+            string? suppliedHeaderTicket = null;
+            if (requestHeaders != null)
+            {
+                foreach (var kv in requestHeaders)
+                {
+                    if (string.Equals(kv.Key, Autheris.Application.Security.HitLStepUpTicketContext.TicketHeaderName, StringComparison.OrdinalIgnoreCase) &&
+                        kv.Value.Length > 0 && !string.IsNullOrWhiteSpace(kv.Value[0]))
+                    {
+                        suppliedHeaderTicket = kv.Value[0].Trim();
+                        break;
+                    }
+                }
+            }
+
+            var fieldsKey = requestedFields is { Count: > 0 } ? string.Join(",", requestedFields.OrderBy(static f => f, StringComparer.OrdinalIgnoreCase)) : "*";
+            var orderKey = orderBy is { Count: > 0 } ? string.Join(",", orderBy.Select(static o => $"{o.Column}:{(o.Descending ? "DESC" : "ASC")}")) : "";
+            var payload = $"{table}|{fieldsKey}|{filter?.SqlPredicate}|{orderKey}|{first}|{after}|{countTotal}";
+            await _hitlStepUpEnforcer.EnforceAsync(
+                new Autheris.Application.Security.HitLStepUpRequest(
+                    Surface: "http:table",
+                    Principal: principal,
+                    TenantId: tenantId.Value,
+                    RequesterSid: userSid.Value,
+                    Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(table, decision, metadata)],
+                    SuppliedTicketId: suppliedHeaderTicket,
+                    CanonicalPayload: payload),
+                ct).ConfigureAwait(false);
         }
 
         // Issue #447 C3 (08): after the principal and access decision, before any executor, connector, cache or ALLOW audit record.

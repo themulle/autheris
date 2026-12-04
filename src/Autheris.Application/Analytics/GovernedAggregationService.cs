@@ -57,6 +57,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
     private readonly ICallerAttributeRegistry? _callerAttributeRegistry;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly ILogger<GovernedAggregationService>? _logger;
+    private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
 
     [ActivatorUtilitiesConstructor]
     public GovernedAggregationService(
@@ -72,8 +73,10 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
         ICallerAttributeRegistry? callerAttributeRegistry = null,
         ILogger<GovernedAggregationService>? logger = null,
         Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
-        IProtectionSnapshotProvider? protectionProvider = null)
+        IProtectionSnapshotProvider? protectionProvider = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         // Issue #447 no gate means deny, never pass-through.
         _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
         ArgumentNullException.ThrowIfNull(auditLogRepository);
@@ -103,8 +106,10 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
         ICallerAttributeRegistry? callerAttributeRegistry = null,
         ILogger<GovernedAggregationService>? logger = null,
         Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
-        IProtectionSnapshotProvider? protectionProvider = null)
+        IProtectionSnapshotProvider? protectionProvider = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         // Issue #447 no gate means deny, never pass-through.
         _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
@@ -183,6 +188,22 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             //  (W0-4): the caller-facing message is fixed. The table name and the denial reasons stay in the audit entry above, so a denied
             // table is not distinguishable from a missing one by message content.
             throw new GatewayForbiddenException(DeniedMessage);
+        }
+
+        if (_hitlStepUpEnforcer is not null)
+        {
+            var groupCols = query.GroupBy is { Count: > 0 } ? string.Join(",", query.GroupBy) : "";
+            var aggCols = query.Aggregates is { Count: > 0 } ? string.Join(",", query.Aggregates.Select(static a => $"{a.Function}:{a.Column}:{a.Alias}")) : "";
+            var payload = $"{query.Table}|{groupCols}|{aggCols}|{query.Where?.SqlPredicate}|{query.Limit}";
+            await _hitlStepUpEnforcer.EnforceAsync(
+                new Autheris.Application.Security.HitLStepUpRequest(
+                    Surface: "http:analytics",
+                    Principal: principal,
+                    TenantId: tenantId.Value,
+                    RequesterSid: userSid.Value,
+                    Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(query.Table, decision, metadata)],
+                    CanonicalPayload: payload),
+                ct).ConfigureAwait(false);
         }
 
         var effectiveMinGroup = query.SemanticResolvedMinGroupSize

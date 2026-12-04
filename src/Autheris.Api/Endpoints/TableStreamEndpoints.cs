@@ -691,6 +691,17 @@ public static class TableStreamEndpoints
         }
             }, ct).ConfigureAwait(false);
         }
+        catch (HitLStepUpRequiredException ex) when (!httpContext.Response.HasStarted)
+        {
+            httpContext.Response.Clear();
+            await ApiProblems.WriteAsync(
+                httpContext,
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                CancellationToken.None,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId }).ConfigureAwait(false);
+        }
         catch (Autheris.Domain.Exceptions.ScopeConcurrencyExceededException ex) when (!httpContext.Response.HasStarted)
         {
             httpContext.Response.Clear();

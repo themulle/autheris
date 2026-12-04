@@ -131,8 +131,10 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
         IOptions<AnalyticsOptions>? analyticsOptions = null,
         IProtectionSnapshotProvider? protectionProvider = null,
-        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null)
+        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
+        IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
         _protectionProvider = protectionProvider;
         _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
@@ -177,13 +179,9 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         TenantId tenantId,
         CancellationToken ct = default)
     {
-        await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName: null, dmlContext: null, ct).ConfigureAwait(false);
+        await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName: null, dmlContext: null, ct, enforceStepUp: false).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Dry run for one data source and transport: the same rewrite and compile as execution, with no connection, cost admission,
-    /// quota charge or deny audit (the rewriter has none of those dependencies). Query analysis reports the verdict of this call.
-    /// </summary>
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
@@ -192,7 +190,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         string transport,
         CancellationToken ct = default)
     {
-        await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName, dmlContext: null, ct, transport: transport).ConfigureAwait(false);
+        await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName, dmlContext: null, ct, transport: transport, enforceStepUp: false).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
@@ -212,7 +210,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             dmlContext: null,
             ct,
             readOnlyRequired: readOnlyRequired,
-            transport: transport).ConfigureAwait(false);
+            transport: transport,
+            enforceStepUp: false).ConfigureAwait(false);
         return rewrite.IndexHints ?? Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
     }
 
@@ -239,7 +238,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         bool hasNextToken = false,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? plannedTableDecisions = null,
         int? plannedMinGroupSize = null,
-        bool plannedMetricViewRowReadEquivalent = false)
+        bool plannedMetricViewRowReadEquivalent = false,
+        bool enforceStepUp = true)
     {
         if (string.IsNullOrWhiteSpace(rawSql))
         {
@@ -498,6 +498,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         DmlWritePermit? writePermit = null;
         long? dmlMaxRowsCap = null;
+        var stepUpTargets = new List<HitLStepUpTableTarget>();
         for (int tableIndex = 0; tableIndex < metadata.ReferencedTables.Count; tableIndex++)
         {
             var target = metadata.ReferencedTables[tableIndex];
@@ -776,7 +777,14 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             {
                 EnforceTableColumnReferences(primaryTarget, tableMeta, effectiveDecision, metadata);
             }
+
+            if (!isDmlTarget)
+            {
+                stepUpTargets.Add(new HitLStepUpTableTarget(resolvedId, effectiveDecision, tableMeta));
+            }
         }
+
+        await EnforceSqlReadStepUpAsync(enforceStepUp, user, tenantId, stepUpTargets, rawSql, ct).ConfigureAwait(false);
 
         // -------------------------------------------------------------
         // Stage 4: RewriteOptions Setup

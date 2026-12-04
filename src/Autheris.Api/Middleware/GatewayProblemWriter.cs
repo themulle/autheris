@@ -12,7 +12,7 @@ namespace Autheris.Api.Middleware;
 /// </summary>
 internal static class GatewayProblemWriter
 {
-    internal static ProblemDetails Create(int status, string title, string? code, int? retryAfterSeconds, string? limit, string traceId, string? hint = null)
+    internal static ProblemDetails Create(int status, string title, string? code, int? retryAfterSeconds, string? limit, string traceId, string? hint = null, string? ticketId = null)
     {
         var problem = new ProblemDetails
         {
@@ -40,12 +40,17 @@ internal static class GatewayProblemWriter
             problem.Extensions["hint"] = hint;
         }
 
+        if (!string.IsNullOrWhiteSpace(ticketId))
+        {
+            problem.Extensions["ticketId"] = ticketId;
+        }
+
         problem.Extensions["traceId"] = traceId;
         return problem;
     }
 
     internal static Task WriteAsync(
-        HttpContext httpContext, int status, string title, string? code, int? retryAfterSeconds, string? limit, string traceId, CancellationToken ct, string? hint = null)
+        HttpContext httpContext, int status, string title, string? code, int? retryAfterSeconds, string? limit, string traceId, CancellationToken ct, string? hint = null, string? ticketId = null)
     {
         httpContext.Response.StatusCode = status;
         if (retryAfterSeconds.HasValue)
@@ -54,7 +59,7 @@ internal static class GatewayProblemWriter
         }
 
         return httpContext.Response.WriteAsJsonAsync(
-            Create(status, title, code, retryAfterSeconds, limit, traceId, hint),
+            Create(status, title, code, retryAfterSeconds, limit, traceId, hint, ticketId),
             (System.Text.Json.JsonSerializerOptions?)null,
             "application/problem+json",
             ct);

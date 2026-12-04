@@ -32,6 +32,13 @@ internal static class AggregateErrors
     public static GraphQLException Create(string code, string message) =>
         new(ErrorBuilder.New().SetMessage(message).SetCode(code).Build());
 
+    public static GraphQLException StepUpRequired(string ticketId) =>
+        new(ErrorBuilder.New()
+            .SetMessage(HitLStepUpRequiredException.FixedMessage)
+            .SetCode(HitLStepUpRequiredException.Code)
+            .SetExtension("ticketId", ticketId)
+            .Build());
+
     public static GraphQLException RowPolicyExpressionNotAllowed(string? hint = null)
     {
         var builder = ErrorBuilder.New()
@@ -85,6 +92,7 @@ internal static class AggregateFailureMapper
         AggregationColumnUnavailableException => AggregateErrors.Create(AggregationColumnUnavailableException.ErrorCodeConst, AggregationColumnUnavailableException.FixedMessage),
         AggregationRowCapExceededException => AggregateErrors.Create(AggregationRowCapExceededException.ErrorCodeConst, AggregationRowCapExceededException.FixedMessage),
         GatewayUnauthorizedException => AggregateErrors.Create("UNAUTHORIZED", AggregateErrors.UnauthorizedMessage),
+        HitLStepUpRequiredException stepUp => AggregateErrors.StepUpRequired(stepUp.TicketId),
         GatewayForbiddenException or TableNotFoundException => AggregateErrors.Create("ACCESS_DENIED", AggregateErrors.AccessDeniedMessage),
         CostLimitExceededException => AggregateErrors.Create("QUERY_TOO_COMPLEX", AggregateErrors.TooComplexMessage),
         TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException or Autheris.Domain.Model.RequiredFilterColumnMissingException => AggregateErrors.Create("REQUIRED_FILTER_COLUMN_MISSING", "A required filter column is missing."),
@@ -109,6 +117,7 @@ internal static class AggregateFailureMapper
         GraphQLException g => g,
         // Anti-oracle (C-11, T-S-09): an unknown metric, another tenant's metric and a metric without consent look the same.
         System.Collections.Generic.KeyNotFoundException or TableNotFoundException or InvalidOperationException => AggregateErrors.Create(AggregationErrorCodes.UnknownMetric, AggregateErrors.UnknownMetricMessage),
+        HitLStepUpRequiredException stepUp => AggregateErrors.StepUpRequired(stepUp.TicketId),
         GatewayForbiddenException f when f.Message.Contains("disabled by configuration", StringComparison.Ordinal) =>
             AggregateErrors.Create("AGGREGATION_DISABLED", AggregateErrors.DisabledMessage),
         GatewayForbiddenException => AggregateErrors.Create(AggregationErrorCodes.UnknownMetric, AggregateErrors.UnknownMetricMessage),

@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints.Support;
+using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.ConsentRequests;
@@ -13,6 +14,7 @@ using Autheris.Application.Governance.Analysis;
 using Autheris.Application.Governance.Grants;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Exceptions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -161,6 +163,16 @@ public static class QueryAnalysisAndProfilingEndpoints
             SafeErrorResults.LogFailure(httpContext, ex, "INVALID_TARGET_SCOPE");
             return SafeErrorResults.BadRequest("INVALID_TARGET_SCOPE", "The requested targetScope is invalid or not in the configured allowlist.", httpContext);
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.StepUpRequired);
+            return SafeErrorResults.Problem(
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                httpContext,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId });
+        }
         catch (UnauthorizedAccessException ex)
         {
             if (request.TargetScope is not null)
@@ -201,6 +213,16 @@ public static class QueryAnalysisAndProfilingEndpoints
         {
             SafeErrorResults.LogFailure(httpContext, ex, "NOT_FOUND");
             return SafeErrorResults.Problem(StatusCodes.Status404NotFound, "NOT_FOUND", "One or more requested datasets were not found.", httpContext);
+        }
+        catch (HitLStepUpRequiredException ex)
+        {
+            SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.StepUpRequired);
+            return SafeErrorResults.Problem(
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                httpContext,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId });
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -255,6 +277,16 @@ public static class QueryAnalysisAndProfilingEndpoints
         {
             SafeErrorResults.LogFailure(httpContext, ex, "NOT_FOUND");
             return SafeErrorResults.Problem(StatusCodes.Status404NotFound, "NOT_FOUND", "Requested dataset was not found.", httpContext);
+        }
+        catch (HitLStepUpRequiredException ex)
+        {
+            SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.StepUpRequired);
+            return SafeErrorResults.Problem(
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                httpContext,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId });
         }
         catch (UnauthorizedAccessException ex)
         {

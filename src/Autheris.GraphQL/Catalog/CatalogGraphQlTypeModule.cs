@@ -940,6 +940,14 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode(ex.ErrorCode).Build());
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            throw new GraphQLException(ErrorBuilder.New()
+                .SetMessage(HitLStepUpRequiredException.FixedMessage)
+                .SetCode(HitLStepUpRequiredException.Code)
+                .SetExtension("ticketId", ex.TicketId)
+                .Build());
+        }
         catch (GatewayForbiddenException)
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage("Access denied.").SetCode("ACCESS_DENIED").Build());

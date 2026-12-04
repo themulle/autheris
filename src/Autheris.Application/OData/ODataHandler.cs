@@ -633,6 +633,20 @@ public sealed partial class ODataHandler : IODataHandler
                 ErrorMessage: transportDenied
             );
         }
+        catch (Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUp)
+        {
+            _logger.LogInformation("OData query for {Table} requires HitL step-up approval (TicketId={TicketId}).", table, stepUp.TicketId);
+            return new ODataQueryResult(
+                Success: false,
+                StatusCode: 403,
+                Payload: ODataResponseFormatter.FormatErrorResponse(
+                    Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code,
+                    Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage,
+                    stepUp.TicketId),
+                ErrorCode: Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code,
+                ErrorMessage: Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage
+            );
+        }
         catch (Autheris.Domain.Exceptions.GatewaySecurityException secEx)
         {
             _logger.LogWarning("OData query for {Table} forbidden: {Message}", table, secEx.Message);

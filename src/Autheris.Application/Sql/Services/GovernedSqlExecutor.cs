@@ -531,7 +531,8 @@ public sealed partial class GovernedSqlExecutor
             transport: request.Transport,
             plannedTableDecisions: request.PlannedTableDecisions,
             plannedMinGroupSize: request.PlannedMinGroupSize,
-            plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent).ConfigureAwait(false);
+            plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent,
+            enforceStepUp: false).ConfigureAwait(false);
     }
 
     internal Task<string> ExecuteRewrittenAsync(

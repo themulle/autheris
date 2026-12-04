@@ -191,6 +191,16 @@ public static class AnalyticsEndpoints
             SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.AccessDenied);
             return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, "Access to the requested aggregation was denied by governance policy.", httpContext);
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.StepUpRequired);
+            return SafeErrorResults.Problem(
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                httpContext,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId });
+        }
         catch (GatewaySecurityException ex)
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
@@ -292,6 +302,16 @@ public static class AnalyticsEndpoints
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
             return SafeErrorResults.BadRequest(ex.ErrorCode, "The semantic metric query parameters are invalid.", httpContext);
+        }
+        catch (HitLStepUpRequiredException ex)
+        {
+            SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.StepUpRequired);
+            return SafeErrorResults.Problem(
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                httpContext,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId });
         }
         catch (Exception ex) when (ex is KeyNotFoundException or GatewayForbiddenException or TableNotFoundException)
         {

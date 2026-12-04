@@ -145,7 +145,9 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         ICrossSourceRelationResolver? crossSourceResolver = null,
         ITableRelationRepository? relationRepository = null,
         Autheris.Application.Usage.IUsageRecorder? usageRecorder = null,
-        TreeSecuredSourceBuilder? securedSourceBuilder = null) {
+        TreeSecuredSourceBuilder? securedSourceBuilder = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null) {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _securedSourceBuilder = securedSourceBuilder;
         _accessResolver = accessResolver ?? throw new ArgumentNullException(nameof(accessResolver));
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
@@ -310,6 +312,8 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             }
             resolved[table] = access;
         }
+
+        await EnforceTreeStepUpAsync(principal, tenant, userSid, root, resolved, requestHeaders, ct).ConfigureAwait(false);
 
         // 2. One SQL data source, provider dialect == catalog dialect. The source-name rule is shared with the schema
         //    (RelationExecutability.IsSameExecutionSource); the type and dialect checks stay separate here so that each

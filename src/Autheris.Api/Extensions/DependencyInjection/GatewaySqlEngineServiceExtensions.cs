@@ -88,6 +88,7 @@ public static class GatewaySqlEngineServiceExtensions
         services.AddScoped<Autheris.Application.Sql.Materialization.IWebSqlMaterializationService, Autheris.Application.Sql.Materialization.WebSqlMaterializationService>();
         services.AddScoped<GovernedSqlRewriteDependencies>();
         services.AddScoped<GovernedSqlExecutionDependencies>();
+        GatewaySecurityServiceExtensions.TryAddHitLStepUpServices(services);
         services.TryAddSingleton<Autheris.Application.Policy.WriteGrants.IWriteBudgetStore, Autheris.Infrastructure.RateLimiting.InMemoryWriteBudgetStore>();
         // R-4: the federated executor is resolved on first cross-source use (breaks the construction cycle without a service locator).
         services.AddScoped(sp => new Lazy<IFederatedQueryExecutionService>(() => sp.GetRequiredService<IFederatedQueryExecutionService>()));

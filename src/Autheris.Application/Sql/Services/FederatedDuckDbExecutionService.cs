@@ -91,8 +91,10 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
-        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null)
+        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
             servicePresence,
@@ -411,7 +413,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             // Phase A: Authorize ALL tables before any read (INV-1, INV-2)
             var (decisions, userSid) = definer is null
-                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, timeoutCts.Token).ConfigureAwait(false)
+                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
                 : AuthorizeDefinerTables(definer, routing.Tables, metadata, tenantId);
 
             if (routing.SourceClass == QuerySourceClass.Unsupported)
@@ -621,7 +623,9 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         ClaimsPrincipal user,
         TenantId tenantId,
         bool isDml,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? rawSql = null,
+        bool enforceStepUp = true)
     {
         bool consentBypassed = _options.Value.IsConsentBypassed;
         var userSidNullable = user.GetUserSid();
@@ -719,6 +723,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             decisions[decisionKey] = decision;
         }
+
+        await EnforceFederatedStepUpAsync(enforceStepUp, user, tenantId, userSid, tables, decisions, rawSql, ct).ConfigureAwait(false);
 
         return (decisions, userSid);
     }

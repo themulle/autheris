@@ -103,6 +103,16 @@ public static class ChangeDetectionEndpoints
             SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.AccessDenied);
             return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, "Access denied by data governance policy.", httpContext);
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.StepUpRequired);
+            return SafeErrorResults.Problem(
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                httpContext,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId });
+        }
         catch (GatewaySecurityException ex)
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
@@ -168,6 +178,16 @@ public static class ChangeDetectionEndpoints
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
             return SafeErrorResults.BadRequest(ex.ErrorCode, "Invalid change-tracking query request.", httpContext);
+        }
+        catch (HitLStepUpRequiredException ex)
+        {
+            SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.StepUpRequired);
+            return SafeErrorResults.Problem(
+                StatusCodes.Status403Forbidden,
+                ApiErrorCodes.StepUpRequired,
+                HitLStepUpRequiredException.FixedMessage,
+                httpContext,
+                new Dictionary<string, object?> { ["ticketId"] = ex.TicketId });
         }
         catch (GatewaySecurityException ex)
         {

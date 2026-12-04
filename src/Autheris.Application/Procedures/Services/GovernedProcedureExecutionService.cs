@@ -89,8 +89,10 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         Autheris.Application.Usage.IUsageRecorder? usageRecorder = null,
         Autheris.Application.Products.IDataProductRepository? productRepository = null,
         Autheris.Application.State.IDistributedClusterStateProvider? clusterState = null,
-        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null)
+        Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
     {
+        _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _clusterState = clusterState;
         _products = productRepository;
         _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
@@ -182,6 +184,8 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         }
 
         var decisions = visibility.Decisions;
+
+        await EnforceProcedureStepUpAsync(definition.Name, rawInputs, user, tenantId, userSid, decisions, ct).ConfigureAwait(false);
 
         // 4. Concurrency lease (429), after visibility and availability; released in the single finally below.
         List<IDisposable>? leases;

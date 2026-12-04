@@ -155,6 +155,7 @@ public static class ApiErrorCodes
     public const string ZipBombDetected = "ZIP_BOMB_DETECTED";
     public const string ZipSlipAttempt = "ZIP_SLIP_ATTEMPT";
     public const string TargetNotWritable = "TARGET_NOT_WRITABLE";
+    public const string StepUpRequired = "STEP_UP_REQUIRED";
 
     private static readonly Regex CodeFormat = new("^[A-Z][A-Z0-9_]{2,63}$", RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(50));
 

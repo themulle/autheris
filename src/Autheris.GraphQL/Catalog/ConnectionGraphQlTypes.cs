@@ -388,6 +388,14 @@ internal static class ConnectionGraphQlTypes
                 : treeService.ExecuteAsync(principal, queryNode, headers, opId, ctx.RequestAborted))
                 .ConfigureAwait(false);
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            throw new GraphQLException(ErrorBuilder.New()
+                .SetMessage(HitLStepUpRequiredException.FixedMessage)
+                .SetCode(HitLStepUpRequiredException.Code)
+                .SetExtension("ticketId", ex.TicketId)
+                .Build());
+        }
         catch (GatewayForbiddenException)
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage("Access denied.").SetCode("ACCESS_DENIED").Build());

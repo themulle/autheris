@@ -203,7 +203,9 @@ public static class ApiProblems
         // Existing active grant covering a duplicate unmask request
         "grantId",
         // Caller's own open request that an identical submission duplicates
-        "requestId"
+        "requestId",
+        // Step-up approval challenge ticket identifier
+        "ticketId"
     };
 
     private static void AddAllowedExtensions(IDictionary<string, object?> target, IEnumerable<KeyValuePair<string, object?>>? source)

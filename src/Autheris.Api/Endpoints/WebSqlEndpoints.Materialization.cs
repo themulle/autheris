@@ -144,12 +144,17 @@ public static partial class WebSqlEndpoints
 
         try
         {
+            var stepUpContext = httpContext.RequestServices?.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>();
+            stepUpContext?.BindOperationIfUnbound("http:sql", sql);
             var req = new GovernedSqlQueryRequest(
                 Sql: sql,
                 Parameters: parameters,
                 DataSourceName: dataSource,
                 Transport: transport,
-                ReadOnlyRequired: true);
+                ReadOnlyRequired: true)
+            {
+                StepUpTicketId = stepUpContext?.SuppliedTicketId
+            };
             var created = await materializationService.MaterializeAsync(req, user, tenantId, ct).ConfigureAwait(false);
 
             httpContext.Response.StatusCode = StatusCodes.Status200OK;

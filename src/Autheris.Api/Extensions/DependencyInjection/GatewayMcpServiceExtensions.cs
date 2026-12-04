@@ -77,7 +77,7 @@ public static class GatewayMcpServiceExtensions
         services.AddHostedService<Autheris.Infrastructure.Docs.LegacyDocFileImporter>();
 
         // Human-in-the-Loop Step-Up Approval (F-AI-05)
-        services.AddSingleton<IHitLStepUpApprovalService, HitLStepUpApprovalService>();
+        GatewaySecurityServiceExtensions.TryAddHitLStepUpServices(services);
 
         // Governance Access Plans & Control Plane (Track E, ADR-03, ADR-05, R-60..R-64)
         services.AddOptions<AccessPlanOptions>()

@@ -391,6 +391,18 @@ internal static class ProcedureGraphQlTypes
                 tenantId,
                 ctx.RequestAborted).ConfigureAwait(false);
         }
+        catch (Autheris.Domain.Exceptions.HitLStepUpRequiredException ex)
+        {
+            throw new GraphQLException(ErrorBuilder.New()
+                .SetMessage(Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage)
+                .SetCode(Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code)
+                .SetExtension("ticketId", ex.TicketId)
+                .Build());
+        }
+        catch (Autheris.Domain.Exceptions.GatewayForbiddenException)
+        {
+            throw CreateGraphQlError("ACCESS_DENIED", "Access denied.");
+        }
         catch (KeyNotFoundException)
         {
             throw CreateGraphQlError("NOT_FOUND", NotFoundMessage);
