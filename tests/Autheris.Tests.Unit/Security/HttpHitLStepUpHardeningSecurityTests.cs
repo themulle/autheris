@@ -104,6 +104,61 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         stillApproved.ApprovalId.ShouldBe(first.TicketId);
     }
 
+    private static HitLStepUpRequest ReqPayload(HitLHttpTestFixture fx, string payload, string? ticket) =>
+        new(
+            Surface,
+            fx.AgentAlice,
+            "default",
+            "agent-alice",
+            [new HitLStepUpTableTarget(TableA)],
+            SuppliedTicketId: ticket,
+            CanonicalPayload: payload,
+            ThrowOnDeny: true);
+
+    [Fact]
+    public async Task Ticket_ApprovedForOtherPayloadSameTable_Denied()
+    {
+        var fx = new HitLHttpTestFixture();
+        var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
+        var challenge = await Should.ThrowAsync<HitLStepUpRequiredException>(async () => await enforcer.EnforceAsync(ReqPayload(fx, "payload-a", null)));
+        await fx.ApproveAsync(challenge.TicketId, Approver);
+
+        var denied = await Should.ThrowAsync<GatewayForbiddenException>(async () =>
+            await enforcer.EnforceAsync(ReqPayload(fx, "payload-b", challenge.TicketId)));
+        denied.ErrorCode.ShouldBe("ACCESS_DENIED");
+
+        var stillApproved = await fx.ApprovalService.FindApprovedTicketAsync(
+            Surface, "default", "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, "payload-a"));
+        stillApproved.ShouldNotBeNull();
+        stillApproved.ApprovalId.ShouldBe(challenge.TicketId);
+    }
+
+    [Fact]
+    public async Task SuppliedTicket_MatchingNoTable_AccessDenied_NoNewChallenge()
+    {
+        var fx = new HitLHttpTestFixture();
+        var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
+
+        await Should.ThrowAsync<GatewayForbiddenException>(async () =>
+            await enforcer.EnforceAsync(ReqPayload(fx, "payload-a", "no-such-ticket-1")));
+
+        fx.PendingChallengeCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task PendingTicketResubmit_ReturnsChallengeWithSameId()
+    {
+        var fx = new HitLHttpTestFixture();
+        var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
+        var first = await Should.ThrowAsync<HitLStepUpRequiredException>(async () => await enforcer.EnforceAsync(ReqPayload(fx, "payload-a", null)));
+
+        var again = await Should.ThrowAsync<HitLStepUpRequiredException>(async () =>
+            await enforcer.EnforceAsync(ReqPayload(fx, "payload-a", first.TicketId)));
+
+        again.TicketId.ShouldBe(first.TicketId);
+        fx.PendingChallengeCount.ShouldBe(1);
+    }
+
     [Fact]
     public async Task Enforcer_ParallelCallsSameScopeSameTable_ConsumeOnce()
     {

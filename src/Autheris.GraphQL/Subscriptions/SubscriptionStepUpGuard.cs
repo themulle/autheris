@@ -59,12 +59,16 @@ internal static class SubscriptionStepUpGuard
         }
 
         var ticketContext = services.GetService<IHitLStepUpTicketContext>();
+        var handedOverTicket = false;
         var httpContext = services.GetService<IHttpContextAccessor>()?.HttpContext;
         if (ticketContext is not null &&
             httpContext?.Items.TryGetValue(ConnectionTicketItemKey, out var connectionTicket) == true &&
             connectionTicket is string connectionTicketId)
         {
+            // One-shot: the connection_init ticket serves a single subscribe and is never reused by later ones.
+            httpContext.Items.Remove(ConnectionTicketItemKey);
             ticketContext.SetSuppliedTicketId(connectionTicketId);
+            handedOverTicket = true;
         }
 
         var tenant = principal.GetTenantId().Value;
@@ -91,6 +95,13 @@ internal static class SubscriptionStepUpGuard
         catch (GatewayForbiddenException)
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage("Access denied.").SetCode("ACCESS_DENIED").Build());
+        }
+        finally
+        {
+            if (handedOverTicket)
+            {
+                ticketContext!.SetSuppliedTicketId(null);
+            }
         }
     }
 

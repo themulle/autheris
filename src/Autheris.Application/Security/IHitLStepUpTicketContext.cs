@@ -122,7 +122,7 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
     public void Dispose() => _gate.Dispose();
 
     /// <summary>
-    /// Tenant and subject are compared trimmed and case-insensitively so that the MCP guardrail (session strings) and the
+    /// Tenant is compared trimmed and case-insensitively, the subject trimmed and ordinal (matching the approval service binding), so that the MCP guardrail (session strings) and the
     /// data services (principal claims) recognize the same request scope.
     /// </summary>
     private sealed class ScopeKeyComparer : IEqualityComparer<(string TenantId, string RequesterSid, TableIdentifier Table)>
@@ -131,13 +131,13 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
 
         public bool Equals((string TenantId, string RequesterSid, TableIdentifier Table) x, (string TenantId, string RequesterSid, TableIdentifier Table) y) =>
             string.Equals(x.TenantId?.Trim(), y.TenantId?.Trim(), StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(x.RequesterSid?.Trim(), y.RequesterSid?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(x.RequesterSid?.Trim(), y.RequesterSid?.Trim(), StringComparison.Ordinal) &&
             x.Table.Equals(y.Table);
 
         public int GetHashCode((string TenantId, string RequesterSid, TableIdentifier Table) obj) =>
             HashCode.Combine(
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.TenantId?.Trim() ?? string.Empty),
-                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.RequesterSid?.Trim() ?? string.Empty),
+                StringComparer.Ordinal.GetHashCode(obj.RequesterSid?.Trim() ?? string.Empty),
                 obj.Table);
     }
 

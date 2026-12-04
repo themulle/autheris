@@ -202,12 +202,13 @@ public sealed class HttpHitLStepUpTransportSecurityTests
     }
 
     [Fact]
-    public void TicketContext_ScopeKey_IsCaseInsensitiveForTenantAndSubject()
+    public void TicketContext_ScopeKey_IsCaseInsensitiveForTenantAndOrdinalForSubject()
     {
         var ctx = new HitLStepUpTicketContext();
-        ctx.MarkSatisfiedInScope("Default", "Agent-Alice", HitLHttpTestFixture.SecretTable);
+        ctx.MarkSatisfiedInScope("Default", " agent-alice ", HitLHttpTestFixture.SecretTable);
 
         ctx.IsSatisfiedInScope("default", "agent-alice", HitLHttpTestFixture.SecretTable).ShouldBeTrue();
+        ctx.IsSatisfiedInScope("default", "Agent-Alice", HitLHttpTestFixture.SecretTable).ShouldBeFalse();
         ctx.IsSatisfiedInScope("default", "agent-alice", HitLHttpTestFixture.SecondSecretTable).ShouldBeFalse();
         ctx.IsSatisfiedInScope("other", "agent-alice", HitLHttpTestFixture.SecretTable).ShouldBeFalse();
     }

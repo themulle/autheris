@@ -189,7 +189,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
     }
 
     [Fact]
-    public async Task Subscription_ConnectionInitTicket_IsAppliedFromHttpContextItems()
+    public async Task Subscription_ApprovedConnectionInitTicket_Succeeds()
     {
         var h = Build();
         using var cts = new CancellationTokenSource();
@@ -203,6 +203,25 @@ public sealed class SubscriptionHitLStepUpSecurityTests
 
         await using var second = Subscribe(h, h.Fixture.AgentAlice, HitLHttpTestFixture.SecretTable, cts.Token);
         (await second.MoveNextAsync()).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Subscription_SecondSubscribeSameConnection_RequiresNewTicket()
+    {
+        var h = Build();
+        using var cts = new CancellationTokenSource();
+        await using var first = Subscribe(h, h.Fixture.AgentAlice, HitLHttpTestFixture.SecretTable, cts.Token);
+        var ex = await Should.ThrowAsync<GraphQLException>(async () => await first.MoveNextAsync());
+        await h.Fixture.ApproveAsync(ex.Errors[0].Extensions!["ticketId"]!.ToString()!, Approver);
+        h.HttpContext.Items[SubscriptionStepUpGuard.ConnectionTicketItemKey] = ex.Errors[0].Extensions!["ticketId"]!.ToString()!;
+
+        await using var second = Subscribe(h, h.Fixture.AgentAlice, HitLHttpTestFixture.SecretTable, cts.Token);
+        (await second.MoveNextAsync()).ShouldBeTrue();
+
+        // The one-shot ticket is handed over and removed: neither the connection items nor the ticket context keep it.
+        // (The request scope is per operation, so a later subscribe starts with a fresh context and needs a new ticket.)
+        h.HttpContext.Items.ContainsKey(SubscriptionStepUpGuard.ConnectionTicketItemKey).ShouldBeFalse();
+        h.TicketContext.SuppliedTicketId.ShouldBeNull();
     }
 
     [Fact]
