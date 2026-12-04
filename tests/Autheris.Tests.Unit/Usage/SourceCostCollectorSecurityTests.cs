@@ -1,6 +1,7 @@
 namespace Autheris.Tests.Unit.Usage;
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 using System.Net;
@@ -181,22 +182,24 @@ public sealed class SourceCostCollectorSecurityTests
         var workerLogger = new CapturingLogger<SourceCostCollectorWorker>();
         var collectorLogger = new CapturingLogger<DatabricksSourceCostCollector>();
 
-        var emittedMetricInfo = new List<string>();
+        // Meter callbacks can fire on other threads (instruments are process-wide and other tests
+        // run in parallel), so collect into a concurrent queue and assert on a snapshot.
+        var emittedMetricInfo = new ConcurrentQueue<string>();
         using var listener = new MeterListener();
         listener.InstrumentPublished = (inst, ml) =>
         {
             if (inst.Name.StartsWith("autheris_usage_", StringComparison.Ordinal))
             {
-                emittedMetricInfo.Add($"{inst.Name}:{inst.Description}");
+                emittedMetricInfo.Enqueue($"{inst.Name}:{inst.Description}");
                 ml.EnableMeasurementEvents(inst);
             }
         };
         listener.SetMeasurementEventCallback<long>((inst, _, tags, _) =>
         {
-            emittedMetricInfo.Add(inst.Name);
+            emittedMetricInfo.Enqueue(inst.Name);
             foreach (var tag in tags)
             {
-                emittedMetricInfo.Add($"{tag.Key}={tag.Value}");
+                emittedMetricInfo.Enqueue($"{tag.Key}={tag.Value}");
             }
         });
         listener.Start();
@@ -233,7 +236,7 @@ public sealed class SourceCostCollectorSecurityTests
             msg.ShouldNotContain(secretQueryId, Case.Insensitive);
         }
 
-        foreach (string metric in emittedMetricInfo)
+        foreach (string metric in emittedMetricInfo.ToArray())
         {
             metric.ShouldNotContain(secretQueryId, Case.Insensitive);
         }
