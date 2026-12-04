@@ -41,7 +41,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image_digest: ${{ steps.push.outputs.digest }}
-      image_digest_full: ${{ steps.push-full.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -94,52 +93,6 @@ jobs:
             -p:Version="$VERSION" \
             -o ./dist/publish
 
-      - name: Publish ModuleSigner and Modules
-        run: |
-          mkdir -p dist/modules
-          dotnet publish tools/Autheris.ModuleSigner/Autheris.ModuleSigner.csproj -c Release --no-restore -o ./dist/tools/module-signer
-          for csproj in modules/*/*.csproj; do
-            case "$csproj" in
-              *.Tests.csproj) continue ;;
-            esac
-            proj_name="$(basename "$csproj" .csproj)"
-            short_name="${proj_name#Autheris.Modules.}"
-            module_id="$(printf '%s' "$short_name" | tr '[:upper:]' '[:lower:]')"
-            module_out="./dist/modules/${module_id}"
-            dotnet publish "$csproj" \
-              -c Release \
-              --no-restore \
-              -p:Version="$VERSION" \
-              -o "$module_out"
-            # If a module ever ships private native assets, keep only the image platform's runtime (linux-x64).
-            find "$module_out/runtimes" -mindepth 1 -maxdepth 1 ! -name linux-x64 -exec rm -rf {} + 2>/dev/null || true
-            find "$module_out" -type f -size +64M -print >&2
-          done
-
-      - name: Sign Modules
-        env:
-          AUTHERIS_MODULE_SIGNING_KEY_PEM: ${{ secrets.AUTHERIS_MODULE_SIGNING_KEY_PEM }}
-        run: |
-          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]] && [ -z "${AUTHERIS_MODULE_SIGNING_KEY_PEM:-}" ]; then
-            echo "Error: AUTHERIS_MODULE_SIGNING_KEY_PEM is required for tagged container releases." >&2
-            exit 1
-          fi
-          if [ -n "${AUTHERIS_MODULE_SIGNING_KEY_PEM:-}" ]; then
-            HOST_VERSION="${VERSION%%+*}"
-            for module_out in ./dist/modules/*; do
-              [ -d "$module_out" ] || continue
-              module_id="$(basename "$module_out")"
-              dotnet ./dist/tools/module-signer/Autheris.ModuleSigner.dll \
-                --dir "$module_out" \
-                --id "$module_id" \
-                --version "$HOST_VERSION" \
-                --host-version "$HOST_VERSION"
-            done
-          else
-            rm -rf dist/modules
-            mkdir -p dist/modules
-          fi
-
       - name: Verify TestAuthHandler is Excluded from Publish Output (SC-04)
         env:
           AUTHERIS_RELEASE_API_ASSEMBLY: ${{ github.workspace }}/dist/publish/Autheris.Api.dll
@@ -182,34 +135,6 @@ jobs:
           exit-code: '1'
           format: sarif
           output: trivy-results.sarif
-
-      # The full flavor needs the signed modules from the signing step; main pushes without the signing key publish core only.
-      - name: Build local full image for scanning
-        id: build-local-full
-        if: hashFiles('dist/modules/*/module.json') != ''
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ./Dockerfile
-          load: true
-          push: false
-          build-args: |
-            FLAVOR=full
-          tags: autheris-full:scan
-          labels: |
-            org.opencontainers.image.version=${{ env.VERSION }}
-
-      - name: Trivy Container Vulnerability Scan (Gate, full)
-        if: hashFiles('dist/modules/*/module.json') != ''
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: autheris-full:scan
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          trivyignores: .trivyignore
-          exit-code: '1'
-          format: sarif
-          output: trivy-results-full.sarif
 
       - name: Upload Trivy SARIF
         if: always() && hashFiles('trivy-results.sarif') != ''
@@ -257,11 +182,6 @@ jobs:
           echo "tags<<EOF" >> $GITHUB_OUTPUT
           echo "$TAGS_STR" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
-          # The full flavor is a separate image name (autheris-full) with the same tag scheme.
-          FULL_TAGS_STR=$(printf "%s\n" "${TAGS[@]/#${IMAGE}:/${IMAGE}-full:}")
-          echo "tags_full<<EOF" >> $GITHUB_OUTPUT
-          echo "$FULL_TAGS_STR" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
 
       - name: Build and push Docker image
         id: push
@@ -276,22 +196,6 @@ jobs:
           build-args: |
             FLAVOR=core
           tags: ${{ steps.meta.outputs.tags }}
-          labels: |
-            org.opencontainers.image.version=${{ env.VERSION }}
-
-      - name: Build and push full Docker image
-        id: push-full
-        if: hashFiles('dist/modules/*/module.json') != ''
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ./Dockerfile
-          push: true
-          provenance: mode=max
-          sbom: true
-          build-args: |
-            FLAVOR=full
-          tags: ${{ steps.meta.outputs.tags_full }}
           labels: |
             org.opencontainers.image.version=${{ env.VERSION }}
 
@@ -314,8 +218,191 @@ jobs:
             --certificate-identity-regexp '^https://github\.com/themulle/autheris/\.github/workflows/docker-publish\.yml@refs/(heads/main|tags/v.+)$'
           echo "Published digest: ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
 
+  build-and-push-full:
+    name: Build, Sign & Push Full Container to GHCR
+    needs: build-and-push
+    if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
+    # Isolate module signing to tagged releases in the dedicated protected environment.
+    environment: module-release
+    runs-on: ubuntu-latest
+    outputs:
+      image_digest_full: ${{ steps.push-full.outputs.digest }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore with Locked Mode
+        run: dotnet restore Autheris.sln --locked-mode
+
+      - name: Derive version
+        run: |
+          if [[ "$GITHUB_REF" =~ ^refs/tags/v ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            echo "Error: build-and-push-full requires a v* tag ref (got '${GITHUB_REF:-}')." >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Publish Autheris
+        run: |
+          dotnet publish src/Autheris.Api/Autheris.Api.csproj \
+            -c Release \
+            --no-restore \
+            -p:AutherisIncludeTestAuth=false \
+            -p:Version="$VERSION" \
+            -o ./dist/publish
+
+      - name: Publish ModuleSigner and Modules
+        run: |
+          mkdir -p dist/modules
+          dotnet publish tools/Autheris.ModuleSigner/Autheris.ModuleSigner.csproj -c Release --no-restore -o ./dist/tools/module-signer
+          for csproj in modules/*/*.csproj; do
+            case "$csproj" in
+              *.Tests.csproj) continue ;;
+            esac
+            proj_name="$(basename "$csproj" .csproj)"
+            short_name="${proj_name#Autheris.Modules.}"
+            module_id="$(printf '%s' "$short_name" | tr '[:upper:]' '[:lower:]')"
+            module_out="./dist/modules/${module_id}"
+            dotnet publish "$csproj" \
+              -c Release \
+              --no-restore \
+              -p:Version="$VERSION" \
+              -o "$module_out"
+            # If a module ever ships private native assets, keep only the image platform's runtime (linux-x64).
+            find "$module_out/runtimes" -mindepth 1 -maxdepth 1 ! -name linux-x64 -exec rm -rf {} + 2>/dev/null || true
+            find "$module_out" -type f -size +64M -print >&2
+          done
+
+      - name: Verify TestAuthHandler is Excluded from Publish Output (SC-04)
+        env:
+          AUTHERIS_RELEASE_API_ASSEMBLY: ${{ github.workspace }}/dist/publish/Autheris.Api.dll
+        run: |
+          dotnet test tests/Autheris.Tests.Architecture/Autheris.Tests.Architecture.csproj \
+            -c Release --no-restore \
+            --filter "FullyQualifiedName~ReleaseBuildExcludesTestAuthTests"
+
+      - name: Sign Modules
+        env:
+          AUTHERIS_MODULE_SIGNING_KEY_PEM: ${{ secrets.AUTHERIS_MODULE_SIGNING_KEY_PEM }}
+        run: |
+          if [ -z "${AUTHERIS_MODULE_SIGNING_KEY_PEM:-}" ]; then
+            echo "Error: AUTHERIS_MODULE_SIGNING_KEY_PEM secret is required in module-release environment." >&2
+            exit 1
+          fi
+          HOST_VERSION="${VERSION%%+*}"
+          for module_out in ./dist/modules/*; do
+            [ -d "$module_out" ] || continue
+            module_id="$(basename "$module_out")"
+            dotnet ./dist/tools/module-signer/Autheris.ModuleSigner.dll \
+              --dir "$module_out" \
+              --id "$module_id" \
+              --version "$HOST_VERSION" \
+              --host-version "$HOST_VERSION"
+          done
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build local full image for scanning
+        id: build-local-full
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          push: false
+          build-args: |
+            FLAVOR=full
+          tags: autheris-full:scan
+          labels: |
+            org.opencontainers.image.version=${{ env.VERSION }}
+
+      - name: Trivy Container Vulnerability Scan (Gate, full)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: autheris-full:scan
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: '1'
+          format: sarif
+          output: trivy-results-full.sarif
+
+      - name: Upload Trivy SARIF
+        if: always() && hashFiles('trivy-results-full.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-results-full.sarif
+          category: .github/workflows/docker-publish.yml:build-and-push-full
+
+      - name: Compute Docker Image Tags
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          VERSION: ${{ env.VERSION }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "Error: build-and-push-full only publishes tagged releases (got ref_type='$REF_TYPE')." >&2
+            exit 1
+          fi
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}-full"
+          TAGS=(
+            "${IMAGE}:${REF_NAME}"
+            "${IMAGE}:${VERSION}"
+          )
+          if [[ "$VERSION" != *-* ]]; then
+            TAGS+=("${IMAGE}:latest")
+            TAGS+=("${IMAGE}:getting-started")
+          fi
+          FULL_TAGS_STR=$(printf "%s\n" "${TAGS[@]}")
+          echo "tags_full<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$FULL_TAGS_STR" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push full Docker image
+        id: push-full
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          # Supply-chain attestations (SLSA provenance + SPDX SBOM) attached to the image
+          provenance: mode=max
+          sbom: true
+          build-args: |
+            FLAVOR=full
+          tags: ${{ steps.meta.outputs.tags_full }}
+          labels: |
+            org.opencontainers.image.version=${{ env.VERSION }}
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
       - name: Sign full image by digest (keyless)
-        if: steps.push-full.outputs.digest != ''
         env:
           IMAGE: ghcr.io/${{ github.repository }}-full
           DIGEST: ${{ steps.push-full.outputs.digest }}
@@ -323,7 +410,7 @@ jobs:
           cosign sign --yes "${IMAGE,,}@${DIGEST}"
           cosign verify "${IMAGE,,}@${DIGEST}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --certificate-identity-regexp '^https://github\.com/themulle/autheris/\.github/workflows/docker-publish\.yml@refs/(heads/main|tags/v.+)$'
+            --certificate-identity-regexp '^https://github\.com/themulle/autheris/\.github/workflows/docker-publish\.yml@refs/tags/v.+$'
           echo "Published full digest: ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
 
   pr-container-scan:
@@ -399,7 +486,7 @@ jobs:
 
   module-e2e:
     name: Verify Signed Module Container Routes (E2E)
-    needs: build-and-push
+    needs: build-and-push-full
     if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -422,7 +509,7 @@ jobs:
 
       - name: Start published container with signed modules and assert endpoints
         env:
-          IMAGE_REF: ghcr.io/${{ github.repository }}-full@${{ needs.build-and-push.outputs.image_digest_full }}
+          IMAGE_REF: ghcr.io/${{ github.repository }}-full@${{ needs.build-and-push-full.outputs.image_digest_full }}
         run: bash .github/scripts/module-e2e.sh
 
   # Branch verification of the module container e2e: manual dispatch on a non-main ref generates an ephemeral ECDSA P-256 test
