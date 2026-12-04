@@ -423,7 +423,11 @@ internal static class ConsentSqlCore
         return new GrantRowScopeEntry(policyName, parameters, columnMap, uncovered);
     }
 
-    public static async Task InsertColumnRulesAndRowFiltersAsync(DbConnection conn, DbTransaction tx, Consent consent, CancellationToken ct)
+    /// <summary>
+    /// Inserts all rule rows for a newly created <see cref="Consent"/> (column rules, row filters,
+    /// row scopes, and write rules in <c>CONSENT_WRITE_RULES</c>) once inside the active transaction.
+    /// </summary>
+    public static async Task InsertConsentRulesAsync(DbConnection conn, DbTransaction tx, Consent consent, CancellationToken ct)
     {
         foreach (var rule in consent.ColumnRules)
         {

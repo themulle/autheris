@@ -409,7 +409,7 @@ public partial class GovernanceRepository
         var grantRecord = await grantWriter.InsertAndGrantAsync(tx, draft, input, ct).ConfigureAwait(false);
 
         var created = BuildPersistedConsent(consent, consentId, tableId, grantRecord.Seq);
-        await ConsentSqlCore.InsertColumnRulesAndRowFiltersAsync(conn, tx, created, ct).ConfigureAwait(false);
+        await ConsentSqlCore.InsertConsentRulesAsync(conn, tx, created, ct).ConfigureAwait(false);
 
         var auditEntry = new AuditLogEntry
         {
