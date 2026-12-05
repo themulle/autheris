@@ -95,6 +95,7 @@ Gateway configuration shared by the application ConfigMap and the governance mig
 Rendered as the entries of a ConfigMap "data" block.
 */}}
 {{- define "autheris.configData" -}}
+{{- include "autheris.requiredSettingsGuards" . -}}
 Gateway__GovernanceDb__Provider: {{ .Values.gateway.governanceDb.provider | quote }}
 Gateway__Authentication__ForwardAuth__RequireTrustedProxy: "true"
 {{- $allowedHosts := .Values.gateway.allowedHosts }}
@@ -222,6 +223,45 @@ Rendered as the entries of a container "env" list.
 # The root filesystem is read-only; async job results go to the writable /tmp emptyDir.
 - name: Gateway__AsyncJobs__ScratchDirectory
   value: "/tmp/autheris-jobs"
+# State and SQL endpoint definitions live on the writable /app/data emptyDir (dataVolume).
+- name: Gateway__State__StateDirectory
+  value: "/app/data/state"
+- name: Gateway__SqlEndpoints__Directory
+  value: "/app/data/queries"
+{{- $security := .Values.gateway.security }}
+{{- $hmacKeyVaultRef := $security.hmacSecretKeyVaultRef | default "" | toString | trim }}
+{{- $hmacSecret := $security.hmacSecretExistingSecret | default "" | toString | trim }}
+{{- if $hmacKeyVaultRef }}
+- name: Gateway__DataMasking__HmacSecretKeyVaultRef
+  value: {{ $hmacKeyVaultRef | quote }}
+{{- else if $hmacSecret }}
+- name: AUTHERIS_HMAC_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ $hmacSecret }}
+      key: {{ $security.hmacSecretKey | default "hmacKey" }}
+# The secret provider resolves a reference that equals an environment variable name to that variable's value.
+- name: Gateway__DataMasking__HmacSecretKeyVaultRef
+  value: "AUTHERIS_HMAC_SECRET"
+{{- end }}
+{{- $bulk := $security.bulkStreamSigningKey | default dict }}
+{{- $bulkSecret := $bulk.existingSecret | default "" | toString | trim }}
+{{- if $bulkSecret }}
+- name: Gateway__RestApi__BulkStream__SigningKey
+  valueFrom:
+    secretKeyRef:
+      name: {{ $bulkSecret }}
+      key: {{ $bulk.key | default "bulkStreamSigningKey" }}
+{{- end }}
+{{- $grant := $security.grantRecordsSigningKey | default dict }}
+{{- $grantSecret := $grant.existingSecret | default "" | toString | trim }}
+{{- if $grantSecret }}
+- name: Gateway__Governance__GrantRecords__SigningKey
+  valueFrom:
+    secretKeyRef:
+      name: {{ $grantSecret }}
+      key: {{ $grant.key | default "grantRecordsSigningKey" }}
+{{- end }}
 {{- if and .Values.gateway.authentication.forwardAuth.enabled .Values.gateway.authentication.forwardAuth.sharedSecret.existingSecret }}
 - name: Gateway__Authentication__ForwardAuth__SharedSecret
   valueFrom:
@@ -299,4 +339,102 @@ NF-HA-01 wiring (ARCH-MNT-06-FU-04): renders the four Gateway__HighAvailability_
   value: {{ $query | quote }}
 - name: Gateway__HighAvailability__TerminationGracePeriodSeconds
   value: {{ $grace | quote }}
+{{- end }}
+
+{{/*
+Environment variables that only the application container needs: audit chain anchor and the Kerberos keytab location.
+Rendered as the entries of a container "env" list (appended after the shared gatewayEnv).
+*/}}
+{{- define "autheris.appEnv" -}}
+{{- $anchor := .Values.gateway.audit.anchor }}
+{{- $signer := $anchor.signerKey | default dict }}
+{{- $signerKeyVaultRef := $signer.keyVaultRef | default "" | toString | trim }}
+{{- $signerSecret := $signer.existingSecret | default "" | toString | trim }}
+{{- if $signerKeyVaultRef }}
+- name: Gateway__Audit__ChainAnchorSignerKeyVaultRef
+  value: {{ $signerKeyVaultRef | quote }}
+{{- else if $signerSecret }}
+- name: AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ $signerSecret }}
+      key: {{ $signer.key | default "signerKey" }}
+- name: Gateway__Audit__ChainAnchorSignerKeyVaultRef
+  value: "AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY"
+{{- end }}
+{{- $pvc := $anchor.persistentVolumeClaim | default dict }}
+{{- if ($pvc.existingClaim | default "" | toString | trim) }}
+- name: Gateway__Audit__ChainAnchorPath
+  value: {{ printf "%s/%s" (clean ($pvc.mountPath | default "" | toString | trim)) ($pvc.fileName | default "" | toString | trim) | quote }}
+{{- end }}
+{{- $keytab := .Values.gateway.authentication.kerberos.keytab | default dict }}
+{{- if and .Values.gateway.authentication.kerberos.enabled ($keytab.existingSecret | default "" | toString | trim) }}
+- name: KRB5_KTNAME
+  value: {{ printf "FILE:%s/%s" (clean ($keytab.mountPath | default "/etc/autheris/krb5" | toString | trim)) ($keytab.key | default "krb5.keytab") | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+Render guards for gateway.production.enforceRequiredSettings=true. Each failure names the values path to set and never prints a value.
+An empty or whitespace-only string counts as missing. Renders nothing.
+*/}}
+{{- define "autheris.requiredSettingsGuards" -}}
+{{- if .Values.gateway.production.enforceRequiredSettings -}}
+{{- $security := .Values.gateway.security -}}
+{{- $hmacKeyVaultRef := $security.hmacSecretKeyVaultRef | default "" | toString | trim -}}
+{{- $hmacSecret := $security.hmacSecretExistingSecret | default "" | toString | trim -}}
+{{- if and (not $hmacKeyVaultRef) (not $hmacSecret) -}}
+{{- fail "gateway.security.hmacSecretExistingSecret (or gateway.security.hmacSecretKeyVaultRef) is required when gateway.production.enforceRequiredSettings is true" -}}
+{{- end -}}
+{{- $bulk := $security.bulkStreamSigningKey | default dict -}}
+{{- if or (not ($bulk.existingSecret | default "" | toString | trim)) (not ($bulk.key | default "" | toString | trim)) -}}
+{{- fail "gateway.security.bulkStreamSigningKey.existingSecret and .key are required when gateway.production.enforceRequiredSettings is true" -}}
+{{- end -}}
+{{- $grant := $security.grantRecordsSigningKey | default dict -}}
+{{- if or (not ($grant.existingSecret | default "" | toString | trim)) (not ($grant.key | default "" | toString | trim)) -}}
+{{- fail "gateway.security.grantRecordsSigningKey.existingSecret and .key are required when gateway.production.enforceRequiredSettings is true" -}}
+{{- end -}}
+{{- $anchor := .Values.gateway.audit.anchor -}}
+{{- $signer := $anchor.signerKey | default dict -}}
+{{- $pvc := $anchor.persistentVolumeClaim | default dict -}}
+{{- $hasSigner := or ($signer.keyVaultRef | default "" | toString | trim) (and ($signer.existingSecret | default "" | toString | trim) ($signer.key | default "" | toString | trim)) -}}
+{{- $hasClaim := $pvc.existingClaim | default "" | toString | trim -}}
+{{- if and (not $hasSigner) (not $hasClaim) -}}
+{{- fail "gateway.audit.anchor.signerKey (existingSecret or keyVaultRef) or gateway.audit.anchor.persistentVolumeClaim.existingClaim is required when gateway.production.enforceRequiredSettings is true" -}}
+{{- end -}}
+{{- if $hasClaim -}}
+{{- $mount := clean ($pvc.mountPath | default "" | toString | trim) -}}
+{{- $file := $pvc.fileName | default "" | toString | trim -}}
+{{- if or (not (hasPrefix "/" $mount)) (eq $mount "/") (not $file) (contains "/" $file) (eq $file "..") -}}
+{{- fail "gateway.audit.anchor.persistentVolumeClaim.mountPath must be an absolute directory (not /) and fileName a plain file name" -}}
+{{- end -}}
+{{- if or (eq $mount "/app/data") (hasPrefix "/app/data/" $mount) (eq $mount "/tmp") (hasPrefix "/tmp/" $mount) -}}
+{{- fail "gateway.audit.anchor.persistentVolumeClaim.mountPath must not be inside /app/data or /tmp (ephemeral emptyDir volumes lose the audit anchor)" -}}
+{{- end -}}
+{{- end -}}
+{{- $kerberos := .Values.gateway.authentication.kerberos -}}
+{{- if $kerberos.enabled -}}
+{{- $keytab := $kerberos.keytab | default dict -}}
+{{- if or (not ($keytab.existingSecret | default "" | toString | trim)) (not ($keytab.key | default "" | toString | trim)) (not ($keytab.mountPath | default "" | toString | trim)) -}}
+{{- fail "gateway.authentication.kerberos.keytab.existingSecret, .key and .mountPath are required when kerberos is enabled and gateway.production.enforceRequiredSettings is true" -}}
+{{- end -}}
+{{- end -}}
+{{- $chartEnv := printf "%s\n%s\n%s\n" (include "autheris.gatewayEnv" .) (include "autheris.highAvailabilityEnv" .) (include "autheris.appEnv" .) | lower -}}
+{{- $reserved := list "aspnetcore_environment" "dotnet_environment" "autheris_allow_dev_in_container" "gateway__governancedb__migrations__mode" -}}
+{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" -}}
+{{- range $i, $entry := .Values.extraEnv -}}
+{{- $name := required (printf "extraEnv[%d].name is required" $i) $entry.name | toString | trim | lower -}}
+{{- if has $name $reserved -}}
+{{- fail (printf "extraEnv[%d] uses a reserved environment variable name; it cannot be set while gateway.production.enforceRequiredSettings is true" $i) -}}
+{{- end -}}
+{{- range $prefix := $reservedPrefixes -}}
+{{- if hasPrefix $prefix $name -}}
+{{- fail (printf "extraEnv[%d] uses a reserved environment variable prefix; it cannot be set while gateway.production.enforceRequiredSettings is true" $i) -}}
+{{- end -}}
+{{- end -}}
+{{- if contains (printf "- name: %s\n" $name) $chartEnv -}}
+{{- fail (printf "extraEnv[%d] duplicates an environment variable the chart renders; it cannot be set while gateway.production.enforceRequiredSettings is true" $i) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end }}

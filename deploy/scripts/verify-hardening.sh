@@ -79,7 +79,13 @@ fi
 if command -v helm >/dev/null 2>&1; then
     echo "--> Checking Helm production render guards..."
     CHART="${REPO_ROOT}/deploy/helm/autheris"
-    BASE=(-f "${CHART}/values.production.yaml" --set image.digest=sha256:0)
+    BASE_CORE=(-f "${CHART}/values.production.yaml" --set image.digest=sha256:0)
+    # Required production settings (#1576): signing keys and the audit anchor signer are referenced by Secret name only.
+    BULK_KEY=(--set gateway.security.bulkStreamSigningKey.existingSecret=bulk-secret)
+    GRANT_KEY=(--set gateway.security.grantRecordsSigningKey.existingSecret=grant-secret)
+    ANCHOR_SIGNER=(--set gateway.audit.anchor.signerKey.existingSecret=anchor-secret)
+    KERB_TAB=(--set gateway.authentication.kerberos.keytab.existingSecret=krb-keytab)
+    BASE=("${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ANCHOR_SIGNER[@]}")
     # O-1: no implicit realm exists; every enabled provider needs an explicit realm of the matching kind, bound by fixedTenantId.
     REALM_ENTRA=(--set gateway.authentication.realms.workforce.kind=EntraWorkforce --set gateway.authentication.realms.workforce.fixedTenantId=corp)
     REALM_ADFS=(--set gateway.authentication.realms.adfsrealm.kind=Adfs --set gateway.authentication.realms.adfsrealm.fixedTenantId=corp)
@@ -153,14 +159,14 @@ if command -v helm >/dev/null 2>&1; then
         "${BASE[@]}" --set gateway.authentication.entraId.enabled=true --set gateway.authentication.entraId.tenantId=tenant \
         --set gateway.authentication.entraId.clientId=client --set gateway.authentication.entraId.audience=api://autheris
     expect_failure "Kerberos without a realm" "gateway.authentication.realms needs a realm of kind Kerberos when gateway.authentication.kerberos is enabled \(no implicit realm exists\)" \
-        "${BASE[@]}" --set gateway.authentication.kerberos.enabled=true
+        "${BASE[@]}" "${KERB_TAB[@]}" --set gateway.authentication.kerberos.enabled=true
     # DT-A-13: the removed revocation switch must fail the render instead of being ignored.
     expect_failure "failClosedOnRevocationLookupError set" "gateway.redis.failClosedOnRevocationLookupError was removed" "${BASE[@]}" "${ENTRA[@]}" \
         --set gateway.redis.failClosedOnRevocationLookupError=true
 
     expect_success "explicit RequireTenantColumn exemption" "${BASE[@]}" "${ENTRA[@]}" --set gateway.dataSources.requireTenantColumn=false \
         --set gateway.dataSources.requireTenantColumnExemption=true
-    expect_success "kerberos only" "${BASE[@]}" "${REALM_KRB[@]}" --set gateway.authentication.kerberos.enabled=true
+    expect_success "kerberos only" "${BASE[@]}" "${REALM_KRB[@]}" "${KERB_TAB[@]}" --set gateway.authentication.kerberos.enabled=true
     expect_success "adfs only" "${BASE[@]}" "${REALM_ADFS[@]}" --set gateway.authentication.adfs.enabled=true \
         --set gateway.authentication.adfs.authority=https://adfs.example/adfs --set gateway.authentication.adfs.audience=api://autheris
     if ! FWDOUT="$(render "${BASE[@]}" "${FWD[@]}")"; then
@@ -171,6 +177,58 @@ if command -v helm >/dev/null 2>&1; then
         || ! grep -q 'Gateway__Authentication__ForwardAuth__SharedSecret' <<<"${FWDOUT}"; then
         echo "ERROR: forwardAuth render does not carry trusted proxies, networks and the shared secret reference" >&2
         FAILURES=$((FAILURES + 1))
+    fi
+
+    # Required production settings and container wiring (issue #1576): every secret reaches the pod by secretKeyRef, and the render
+    # fails closed while a required setting is missing, empty or whitespace-only.
+    expect_failure "missing hmac" "gateway.security.hmacSecretExistingSecret" "${BASE[@]}" "${ENTRA[@]}" --set gateway.security.hmacSecretExistingSecret=null
+    expect_failure "empty-string hmac" "gateway.security.hmacSecretExistingSecret" "${BASE[@]}" "${ENTRA[@]}" --set-string 'gateway.security.hmacSecretExistingSecret=   '
+    expect_failure "missing bulkstream key" "gateway.security.bulkStreamSigningKey.existingSecret" "${BASE_CORE[@]}" "${GRANT_KEY[@]}" "${ANCHOR_SIGNER[@]}" "${ENTRA[@]}"
+    expect_failure "missing grantrecords key" "gateway.security.grantRecordsSigningKey.existingSecret" "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${ANCHOR_SIGNER[@]}" "${ENTRA[@]}"
+    expect_failure "missing audit anchor" "gateway.audit.anchor" "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ENTRA[@]}"
+    expect_failure "missing keytab (kerberos)" "gateway.authentication.kerberos.keytab" "${BASE[@]}" "${REALM_KRB[@]}" --set gateway.authentication.kerberos.enabled=true
+    expect_failure "extraEnv ASPNETCORE_ENVIRONMENT denied" "reserved environment variable name" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=ASPNETCORE_ENVIRONMENT' --set 'extraEnv[0].value=Development'
+    expect_failure "extraEnv AUTHERIS_ALLOW_DEV_IN_CONTAINER denied" "reserved environment variable name" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=AUTHERIS_ALLOW_DEV_IN_CONTAINER' --set-string 'extraEnv[0].value=true'
+    expect_failure "extraEnv Gateway__DataMasking__ prefix denied" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Gateway__DataMasking__Mode' --set 'extraEnv[0].value=None'
+    expect_failure "extraEnv duplicate of a chart variable denied" "duplicates an environment variable the chart renders" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Gateway__State__StateDirectory' --set 'extraEnv[0].value=/tmp/state'
+    expect_failure "anchor path on emptyDir denied" "must not be inside /app/data or /tmp" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-pvc --set gateway.audit.anchor.persistentVolumeClaim.mountPath=/app/data
+    expect_failure "anchor path traversal into /tmp denied" "must not be inside /app/data or /tmp" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-pvc --set gateway.audit.anchor.persistentVolumeClaim.mountPath=/var/../tmp/audit
+    expect_success "extraEnv benign name accepted" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=HTTP_PROXY' --set 'extraEnv[0].value=http://proxy.example:3128'
+    expect_success "anchor persistent volume claim only" "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ENTRA[@]}" \
+        --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-pvc
+    # With enforcement off, no denylist applies.
+    expect_success "extraEnv ASPNETCORE_ENVIRONMENT accepted without enforcement" \
+        --set 'extraEnv[0].name=ASPNETCORE_ENVIRONMENT' --set 'extraEnv[0].value=Development'
+    if ! WIRED="$(render "${BASE[@]}" "${REALM_KRB[@]}" "${KERB_TAB[@]}" --set gateway.authentication.kerberos.enabled=true \
+            --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-pvc \
+            --set 'extraVolumes[0].name=db-ca' --set 'extraVolumes[0].configMap.name=db-ca' \
+            --set 'extraVolumeMounts[0].name=db-ca' --set 'extraVolumeMounts[0].mountPath=/etc/db-ca' --set 'extraVolumeMounts[0].readOnly=true')"; then
+        echo "ERROR: fully wired production Helm render failed: ${WIRED}" >&2
+        FAILURES=$((FAILURES + 1))
+    else
+        for secret_env in AUTHERIS_HMAC_SECRET Gateway__RestApi__BulkStream__SigningKey Gateway__Governance__GrantRecords__SigningKey AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY; do
+            grep -A3 "name: ${secret_env}\$" <<<"${WIRED}" | grep -q 'secretKeyRef:' || { echo "ERROR: ${secret_env} is not injected through secretKeyRef" >&2; FAILURES=$((FAILURES + 1)); }
+            if grep -A1 "name: ${secret_env}\$" <<<"${WIRED}" | grep -q 'value:'; then
+                echo "ERROR: ${secret_env} carries a literal value" >&2
+                FAILURES=$((FAILURES + 1))
+            fi
+        done
+        grep -q 'value: "AUTHERIS_HMAC_SECRET"' <<<"${WIRED}" || { echo "ERROR: HMAC key vault reference does not name AUTHERIS_HMAC_SECRET" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'Gateway__Audit__ChainAnchorPath' <<<"${WIRED}" || { echo "ERROR: audit anchor path is not rendered for the persistent volume claim" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -A2 'name: krb5-keytab$' <<<"${WIRED}" | grep -q 'mountPath: /etc/autheris/krb5' || { echo "ERROR: keytab mount is missing" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -A3 'mountPath: /etc/autheris/krb5$' <<<"${WIRED}" | grep -q 'readOnly: true' || { echo "ERROR: keytab mount is not read-only" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'defaultMode: 0400' <<<"${WIRED}" || { echo "ERROR: keytab volume does not use mode 0400" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'value: "FILE:/etc/autheris/krb5/krb5.keytab"' <<<"${WIRED}" || { echo "ERROR: KRB5_KTNAME does not point at the keytab mount" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'mountPath: /app/data$' <<<"${WIRED}" || { echo "ERROR: /app/data emptyDir is not mounted" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'mountPath: /etc/db-ca$' <<<"${WIRED}" || { echo "ERROR: extraVolumeMounts are not rendered" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'readOnlyRootFilesystem: true' <<<"${WIRED}" || { echo "ERROR: readOnlyRootFilesystem was weakened" >&2; FAILURES=$((FAILURES + 1)); }
     fi
 
     # Admin API exposure (issue #281, SEC-281-6): the default ingress must deny /api/admin; exposeAdmin=true must remove the rule.

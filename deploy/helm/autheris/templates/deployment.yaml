@@ -1,3 +1,10 @@
+{{- $pvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict }}
+{{- $pvcClaim := $pvc.existingClaim | default "" | toString | trim }}
+{{- $keytab := .Values.gateway.authentication.kerberos.keytab | default dict }}
+{{- $keytabSecret := "" }}
+{{- if .Values.gateway.authentication.kerberos.enabled }}
+{{- $keytabSecret = $keytab.existingSecret | default "" | toString | trim }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -67,12 +74,20 @@ spec:
           env:
             {{- include "autheris.gatewayEnv" . | nindent 12 }}
             {{- include "autheris.highAvailabilityEnv" . | nindent 12 }}
+            {{- include "autheris.appEnv" . | nindent 12 }}
             {{- if .Values.governanceMigrationJob.enabled }}
             # The schema is migrated by the pre-install/pre-upgrade job; the application only verifies it.
             - name: Gateway__GovernanceDb__Migrations__Mode
               value: "Verify"
             {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           envFrom:
+            # extraEnvFrom is listed first: for duplicate keys the last source wins, so the chart ConfigMap cannot be overridden.
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
             - configMapRef:
                 name: {{ include "autheris.fullname" . }}
           readinessProbe:
@@ -94,6 +109,20 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: data
+              mountPath: /app/data
+            {{- if $pvcClaim }}
+            - name: audit-anchor
+              mountPath: {{ clean $pvc.mountPath }}
+            {{- end }}
+            {{- if $keytabSecret }}
+            - name: krb5-keytab
+              mountPath: {{ clean $keytab.mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: tmp
           {{- if .Values.tmpVolume.sizeLimit }}
@@ -102,3 +131,27 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+        - name: data
+          {{- if .Values.dataVolume.sizeLimit }}
+          emptyDir:
+            sizeLimit: {{ .Values.dataVolume.sizeLimit | quote }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if $pvcClaim }}
+        - name: audit-anchor
+          persistentVolumeClaim:
+            claimName: {{ $pvcClaim }}
+        {{- end }}
+        {{- if $keytabSecret }}
+        - name: krb5-keytab
+          secret:
+            secretName: {{ $keytabSecret }}
+            defaultMode: 0400
+            items:
+              - key: {{ $keytab.key }}
+                path: {{ $keytab.key }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}

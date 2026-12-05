@@ -79,7 +79,13 @@ spec:
                 secretKeyRef:
                   name: {{ $migSecret }}
                   key: {{ $migKey }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           envFrom:
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
             - configMapRef:
                 name: {{ include "autheris.fullname" . }}-migrate
           {{- with .Values.governanceMigrationJob.resources }}
@@ -89,6 +95,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: data
+              mountPath: /app/data
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: tmp
           {{- if .Values.tmpVolume.sizeLimit }}
@@ -97,4 +108,14 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+        - name: data
+          {{- if .Values.dataVolume.sizeLimit }}
+          emptyDir:
+            sizeLimit: {{ .Values.dataVolume.sizeLimit | quote }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
 {{- end }}

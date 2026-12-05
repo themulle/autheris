@@ -39,6 +39,24 @@ podSecurityContext:
 tmpVolume:
   sizeLimit: ""
 
+# Writable /app/data emptyDir. The root filesystem is read-only, so the gateway state directory (Gateway:State:StateDirectory) and
+# the SQL endpoint definition directory (Gateway:SqlEndpoints:Directory) live below it. The volume is ephemeral: never place the
+# audit anchor here (use gateway.audit.anchor). To ship endpoint definitions, mount a ConfigMap through extraVolumes/extraVolumeMounts
+# and point Gateway__SqlEndpoints__Directory at it with extraEnv.
+dataVolume:
+  sizeLimit: "1Gi"
+
+# Generic extension points, rendered verbatim after the chart's own entries (deployment and, for env/envFrom/volumes,
+# the governance migration job). Typical use: mount a private CA for the governance database TLS connection
+# (Root Certificate=... in the connection string) or add custom endpoint definitions.
+# With gateway.production.enforceRequiredSettings=true, extraEnv entries named like a chart-managed variable, ASPNETCORE_ENVIRONMENT,
+# DOTNET_ENVIRONMENT, AUTHERIS_ALLOW_DEV_IN_CONTAINER or Gateway__DataMasking__*, Gateway__Hosting__*, Gateway__Authentication__* fail the render.
+# extraEnvFrom cannot be inspected and is operator-trusted: only reference Secrets/ConfigMaps you control.
+extraEnv: []
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []
+
 securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
@@ -144,6 +162,12 @@ gateway:
         keyVaultRef: ""
     kerberos:
       enabled: false
+      # Service keytab (Secret) mounted read-only with mode 0400; KRB5_KTNAME points at it. Required when kerberos is enabled and
+      # gateway.production.enforceRequiredSettings is true.
+      keytab:
+        existingSecret: ""
+        key: "krb5.keytab"
+        mountPath: "/etc/autheris/krb5"
     # Explicit identity realms (Authentication:Realms:Realms, DT-A-11). Every enabled provider needs a realm of the matching kind
     # (EntraWorkforce, Adfs, ForwardAuth, Kerberos); there are no implicit realms. A realm without fixedTenantId binds to
     # gateway.tenancy.defaultTenantId; with neither the gateway refuses to start. Example:
@@ -170,6 +194,23 @@ gateway:
   # Entries: exact host, host:port, or *.suffix. /health* is exempt, so pod-IP probes keep working.
   allowedHosts: []
 
+  # Audit chain anchor. Production needs a persistent anchor: an external signer key, a persistent volume claim, or both.
+  audit:
+    anchor:
+      # Recommended for HA: the anchor is kept in the governance database and signed with this external PEM PKCS#8 key
+      # (Gateway:Audit:ChainAnchorSignerKeyVaultRef). Reference an existing Secret (injected as AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY) or a
+      # Key Vault reference (wins when set).
+      signerKey:
+        existingSecret: ""
+        key: "signerKey"
+        keyVaultRef: ""
+      # File anchor (Gateway:Audit:ChainAnchorPath) on an existing PersistentVolumeClaim. Use a ReadWriteMany claim when replicas > 1.
+      # The mount path must not be /app/data or /tmp (both are ephemeral emptyDirs).
+      persistentVolumeClaim:
+        existingClaim: ""
+        mountPath: "/var/lib/autheris/audit"
+        fileName: "audit-chain.anchor"
+
   # Governance Database Configuration
   governanceDb:
     # Supported governance providers: PostgreSql, SqlServer. Any other value fails startup.
@@ -190,8 +231,19 @@ gateway:
   
   # Security & Masking
   security:
+    # HMAC key of the data masking (Gateway:DataMasking:HmacSecretKeyVaultRef). Reference an existing Secret (injected as
+    # AUTHERIS_HMAC_SECRET through secretKeyRef) or a Key Vault reference (wins when set). Required in production.
     hmacSecretExistingSecret: "autheris-security-secrets"
     hmacSecretKey: "hmacKey"
+    hmacSecretKeyVaultRef: ""
+    # Signing key of the bulk stream download tokens (Gateway:RestApi:BulkStream:SigningKey). Required in production.
+    bulkStreamSigningKey:
+      existingSecret: ""
+      key: "bulkStreamSigningKey"
+    # PEM PKCS#8 P-256 private key of the signed grant records (Gateway:Governance:GrantRecords:SigningKey). Required in production.
+    grantRecordsSigningKey:
+      existingSecret: ""
+      key: "grantRecordsSigningKey"
     # Non-production fallback for Gateway:Authentication:ForwardAuth:TrustedNetworks when forwardAuth.trustedNetworks is empty.
     trustedNetworks:
       - "10.0.0.0/8"
