@@ -116,7 +116,7 @@ public sealed class ProductAuthorityService(
         }
 
         // The objects a procedure reads or writes cannot be verified: ownership of base objects never suffices for a procedure.
-        if (kind == DataProductKind.View)
+        if (kind is DataProductKind.View or DataProductKind.SemanticModel)
         {
             var (allOwned, inheritedGroup) = await ResolveBaseOwnershipAsync(caller, baseObjects, ct).ConfigureAwait(false);
             if (allOwned)
@@ -213,7 +213,7 @@ public sealed class ProductAuthorityService(
         return IsProductOwner(caller, product);
     }
 
-    private bool IsGovernanceCaller(ProductCaller caller, TenantId tenant) =>
+    public bool IsGovernanceCaller(ProductCaller caller, TenantId tenant) =>
         _capabilities is not null &&
         caller.PrincipalContext?.Principal is not null &&
         _capabilities.IsGovernance(caller.PrincipalContext.Principal, tenant);

@@ -17,6 +17,7 @@ using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Policy.Lint;
 using Autheris.Application.Products;
+using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
@@ -69,6 +70,10 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
     private readonly IConsentEventOutbox? _outbox;
     private readonly IGovernanceWriteInvalidator? _writeInvalidator;
     private readonly TimeProvider _timeProvider;
+    private readonly ProductAuthorityService? _productAuthority;
+    private readonly IGovernanceCapabilities? _capabilities;
+    private readonly IGovernanceDomainRepository? _domainRepository;
+    private const int MaxMetricViewConsistencyDiagnostics = 200;
     private static readonly string?[] SemanticModelTags = ["dbt", "semantic-model"];
 
     public DbtSemanticManifestIngestionService(
@@ -85,7 +90,10 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         IContainerOwnership? ownershipRepository = null,
         IConsentEventOutbox? outbox = null,
         IGovernanceWriteInvalidator? writeInvalidator = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ProductAuthorityService? productAuthority = null,
+        IGovernanceCapabilities? capabilities = null,
+        IGovernanceDomainRepository? domainRepository = null)
     {
         _catalogWriteScopes = catalogWriteScopeFactory;
         _tagImport = tagImport;
@@ -102,9 +110,44 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         _outbox = outbox;
         _writeInvalidator = writeInvalidator;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _productAuthority = productAuthority;
+        _capabilities = capabilities;
+        _domainRepository = domainRepository;
     }
 
-    public async Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default)
+    /// <summary>Parses, validates and persists the manifest of <paramref name="tenantId"/>.</summary>
+    /// <remarks>
+    /// Runs as a non-admin, non-sync caller: creating or re-owning a semantic model product requires ownership of its base
+    /// tables (fail-closed). Callers with governance authority must use the overload taking a <see cref="ProductCaller"/>.
+    /// </remarks>
+    public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default)
+    {
+        var actorSid = new Sid(string.IsNullOrWhiteSpace(importedBy) ? "dbt-semantic-manifest" : importedBy.Trim());
+        var caller = new ProductCaller(actorSid, tenantId, IsDataProductAdmin: false, ViaSyncPath: false);
+        return ParseAndIngestCoreAsync(manifestJson, tenantId, importedBy, caller, cancellationToken);
+    }
+
+    public Task<DbtSemanticManifest> ParseAndIngestAsync(
+        string manifestJson,
+        TenantId tenantId,
+        ProductCaller caller,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        if (caller.Tenant != tenantId)
+        {
+            throw new GatewayForbiddenException();
+        }
+
+        return ParseAndIngestCoreAsync(manifestJson, tenantId, caller.Sid.Value, caller, cancellationToken);
+    }
+
+    private async Task<DbtSemanticManifest> ParseAndIngestCoreAsync(
+        string manifestJson,
+        TenantId tenantId,
+        string? importedBy,
+        ProductCaller caller,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestJson);
         if (!_tenancy.TryMapKey(tenantId, out _))
@@ -128,6 +171,22 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
             manifest = manifest with { MetricViewDiagnostics = metricViewDiagnostics };
         }
 
+        var modelBaseObjects = await ResolveAllModelBaseObjectsAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
+        var (productPlans, modelProductState, productDiagnostics) = await PlanSemanticModelProductsAsync(
+            manifest, tenantId, caller, modelBaseObjects, cancellationToken).ConfigureAwait(false);
+
+        if (productDiagnostics.Count > 0)
+        {
+            var mergedDiagnostics = new List<SemanticImportDiagnostic>((manifest.ImportDiagnostics?.Count ?? 0) + productDiagnostics.Count);
+            if (manifest.ImportDiagnostics is { Count: > 0 } existingDiagnostics)
+            {
+                mergedDiagnostics.AddRange(existingDiagnostics);
+            }
+
+            mergedDiagnostics.AddRange(productDiagnostics);
+            manifest = manifest with { ImportDiagnostics = mergedDiagnostics };
+        }
+
         if (manifest.ImportDiagnostics is { Count: > 0 } importDiagnostics)
         {
             foreach (var diag in importDiagnostics)
@@ -140,14 +199,12 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
             }
         }
 
-        var modelBaseObjects = await ResolveAllModelBaseObjectsAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
-
         // Persist and swap the catalog first (atomic, all or nothing); the product & virtual-table upserts follow (M-4).
         await _metricImport.ImportAsync(manifest, tenantId, importedBy, cancellationToken).ConfigureAwait(false);
 
         try
         {
-            await SyncProductsAndUpsertVirtualTablesAsync(manifest, tenantId, importedBy, modelBaseObjects, cancellationToken).ConfigureAwait(false);
+            await SyncProductsAndUpsertVirtualTablesAsync(manifest, tenantId, productPlans, modelProductState, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -236,31 +293,55 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         }
 
         var diagnostics = new List<MetricViewConsistencyDiagnostic>();
+        var suppressedDiagnostics = 0;
         var isVisible = await BuildVisibilityAsync(tenantId, ct).ConfigureAwait(false);
 
-        // Index visible MetricView catalog tables that reverse-declare semantic_model.
+        // Page through the full catalog to index visible MetricView tables and declared targets beyond page 1.
+        var visibleCatalogById = new Dictionary<TableIdentifier, TableMetadata>();
         var reverseByModel = new Dictionary<string, List<TableMetadata>>(StringComparer.OrdinalIgnoreCase);
-        var catalogPage = await _tableRepository.QueryTablesAsync(
-            new CatalogTableQuery(Limit: CatalogTableQuery.MaxLimit),
-            ct).ConfigureAwait(false);
-        var catalogItems = catalogPage?.Items ?? [];
-        foreach (var tbl in catalogItems)
+        string? after = null;
+        while (true)
         {
-            if (tbl.Table.ObjectKind != DiscoveryObjectKind.MetricView || (isVisible is not null && !isVisible(tbl)))
+            var catalogPage = await _tableRepository.QueryTablesAsync(
+                new CatalogTableQuery(After: after, Limit: CatalogTableQuery.MaxLimit),
+                ct).ConfigureAwait(false);
+            if (catalogPage?.Items is { Count: > 0 } pageItems)
             {
-                continue;
-            }
-
-            foreach (var targetModel in MetricViewConsistencyChecker.ReadViewTargetSemanticModels(tbl))
-            {
-                if (!reverseByModel.TryGetValue(targetModel, out var list))
+                foreach (var tbl in pageItems)
                 {
-                    list = [];
-                    reverseByModel[targetModel] = list;
-                }
+                    if (isVisible is not null && !isVisible(tbl))
+                    {
+                        continue;
+                    }
 
-                list.Add(tbl);
+                    visibleCatalogById.TryAdd(tbl.Identifier, tbl);
+                    if (tbl.Table.ObjectKind != DiscoveryObjectKind.MetricView)
+                    {
+                        continue;
+                    }
+
+                    foreach (var targetModel in MetricViewConsistencyChecker.ReadViewTargetSemanticModels(tbl))
+                    {
+                        if (!reverseByModel.TryGetValue(targetModel, out var list))
+                        {
+                            list = [];
+                            reverseByModel[targetModel] = list;
+                        }
+
+                        list.Add(tbl);
+                    }
+                }
             }
+
+            if (catalogPage is null ||
+                !catalogPage.HasMore ||
+                string.IsNullOrEmpty(catalogPage.NextAfter) ||
+                string.Equals(after, catalogPage.NextAfter, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            after = catalogPage.NextAfter;
         }
 
         foreach (var model in manifest.SemanticModels)
@@ -282,6 +363,12 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
                 TableMetadata? found = null;
                 foreach (var candidateId in MetricViewConsistencyChecker.CandidateIdentifiers(rawTarget))
                 {
+                    if (visibleCatalogById.TryGetValue(candidateId, out var pagedMatch))
+                    {
+                        found = pagedMatch;
+                        break;
+                    }
+
                     var probe = await _tableRepository.GetTableMetadataAsync(candidateId, ct).ConfigureAwait(false);
                     if (probe is not null && (isVisible is null || isVisible(probe)))
                     {
@@ -290,8 +377,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
                     }
                 }
 
-                found ??= catalogItems.FirstOrDefault(t =>
-                    (isVisible is null || isVisible(t)) &&
+                found ??= visibleCatalogById.Values.FirstOrDefault(t =>
                     MetricViewConsistencyChecker.MatchesTableTarget(t.Identifier, rawTarget));
 
                 if (found is null)
@@ -301,12 +387,19 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
                         "METRIC_VIEW_NOT_FOUND",
                         $"Declared metric view '{rawTarget}' for semantic model '{model.Name}' was not found in the catalog.",
                         model.Name);
-                    diagnostics.Add(diag);
-                    _logger.LogWarning(
-                        "Semantic manifest import detected missing metric view {MetricView} for model {Model} ({Code}); pushdown disabled.",
-                        rawTarget,
-                        model.Name,
-                        diag.Code);
+                    if (diagnostics.Count < MaxMetricViewConsistencyDiagnostics)
+                    {
+                        diagnostics.Add(diag);
+                        _logger.LogWarning(
+                            "Semantic manifest import detected missing metric view {MetricView} for model {Model} ({Code}); pushdown disabled.",
+                            rawTarget,
+                            model.Name,
+                            diag.Code);
+                    }
+                    else
+                    {
+                        suppressedDiagnostics++;
+                    }
                     continue;
                 }
 
@@ -336,17 +429,36 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
                         mvTable,
                         out var mvDiagnostics))
                 {
-                    diagnostics.AddRange(mvDiagnostics);
                     foreach (var d in mvDiagnostics)
                     {
-                        _logger.LogWarning(
-                            "Semantic manifest import detected divergence on metric view {MetricView} for model {Model} ({Code}); pushdown disabled.",
-                            d.TableIdentifier,
-                            model.Name,
-                            d.Code);
+                        if (diagnostics.Count < MaxMetricViewConsistencyDiagnostics)
+                        {
+                            diagnostics.Add(d);
+                            _logger.LogWarning(
+                                "Semantic manifest import detected divergence on metric view {MetricView} for model {Model} ({Code}); pushdown disabled.",
+                                d.TableIdentifier,
+                                model.Name,
+                                d.Code);
+                        }
+                        else
+                        {
+                            suppressedDiagnostics++;
+                        }
                     }
                 }
             }
+        }
+
+        if (suppressedDiagnostics > 0)
+        {
+            diagnostics.Add(new MetricViewConsistencyDiagnostic(
+                "*",
+                "METRIC_VIEW_DIAGNOSTICS_TRUNCATED",
+                $"Metric view consistency diagnostics were capped at {MaxMetricViewConsistencyDiagnostics} entries; {suppressedDiagnostics} additional diagnostic(s) were omitted."));
+            _logger.LogWarning(
+                "Semantic manifest import capped metric view consistency diagnostics at {MaxDiagnostics} entries ({SuppressedCount} omitted).",
+                MaxMetricViewConsistencyDiagnostics,
+                suppressedDiagnostics);
         }
 
         return diagnostics;

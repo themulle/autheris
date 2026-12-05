@@ -277,6 +277,7 @@ public static class DbtSyncReasonCodes
     public const string KeyTooManyIndexes = "KEY_TOO_MANY_INDEXES";
     public const string RelationTestDisabled = "RELATION_TEST_DISABLED";
     public const string RelationVanishedFromManifest = "VANISHED_FROM_MANIFEST";
+    public const string SubtreeSizeExceeded = "SUBTREE_SIZE_EXCEEDED";
 }
 
 public sealed record DbtContractBreakingChange(

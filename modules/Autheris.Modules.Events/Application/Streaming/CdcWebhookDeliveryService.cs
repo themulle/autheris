@@ -57,7 +57,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
     private readonly CdcStreamCompatFeed? _compatFeed;
 
     private readonly ConcurrentDictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<(string Tenant, string Realm, string UserKey), GroupCacheEntry> _groupCache = new();
+    private readonly ConcurrentDictionary<(string Tenant, string CreatorSid), IdentityVerdictCacheEntry> _identityVerdictCache = new();
     private readonly Dictionary<(string Tenant, string Subscription), AuditBatch> _batches = [];
     private readonly object _batchGate = new();
 
@@ -88,13 +88,13 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
     }
 
     private const int MaxCachedTenants = 1024;
-    private const int MaxCachedCreatorGroups = 4096;
+    private const int MaxCachedCreatorVerdicts = 4096;
 
     /// <summary>Number of tenants currently cached (bounded by <see cref="MaxCachedTenants"/>).</summary>
     internal int CachedTenantCount => _cache.Count;
 
     private sealed record CacheEntry(DateTimeOffset ExpiresAt, IReadOnlyList<CloudEventWebhookSubscription> Subscriptions);
-    private sealed record GroupCacheEntry(DateTimeOffset ExpiresAt, IReadOnlyList<string> Groups);
+    private sealed record IdentityVerdictCacheEntry(DateTimeOffset ExpiresAt, IReadOnlyList<string> Groups, IReadOnlyList<string> Roles);
 
     private sealed class AuditBatch
     {
@@ -364,7 +364,16 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         }
 
         var tId = new TenantId(subscription.TenantId);
+        var ttlSeconds = Math.Max(0, options.CreatorGroupCacheSeconds);
+        var now = _time.GetUtcNow();
+        var cacheKey = (tId.Value ?? string.Empty, subscription.CreatedBySid);
+        if (ttlSeconds > 0 && _identityVerdictCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > now)
+        {
+            return (true, CdcSubscriptionPrincipal.BuildPrincipal(subscription, cached.Groups, cached.Roles, _time, options));
+        }
+
         var realmRegistry = serviceProvider.GetService<Autheris.Application.Identity.IIdentityRealmRegistry>();
+        var roleResolver = serviceProvider.GetService<Autheris.Application.Identity.IRoleResolver>();
         var realmsById = new Dictionary<string, Autheris.Domain.Identity.IdentityRealm>(StringComparer.OrdinalIgnoreCase);
         var candidateRealms = new List<string> { "default" };
         if (realmRegistry != null)
@@ -379,76 +388,145 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         Autheris.Domain.Identity.ScimUser? activeUser = null;
         string? activeRealm = null;
 
-        foreach (var realm in candidateRealms.Distinct(StringComparer.OrdinalIgnoreCase))
+        try
         {
-            if (await identityStore.IsSubjectLockedAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false))
+            foreach (var realm in candidateRealms.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                Drop("subject_locked");
-                return (false, null);
-            }
-
-            var user = await identityStore.GetUserAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false)
-                ?? await identityStore.GetUserByObjectSidAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false);
-            if (user != null)
-            {
-                if (!string.IsNullOrWhiteSpace(user.Id) &&
-                    !string.Equals(user.Id, subscription.CreatedBySid, StringComparison.Ordinal) &&
-                    await identityStore.IsSubjectLockedAsync(tId, realm, user.Id, ct).ConfigureAwait(false))
+                if (await identityStore.IsSubjectLockedAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false))
                 {
                     Drop("subject_locked");
                     return (false, null);
                 }
 
-                if (!user.Active)
+                var user = await identityStore.GetUserAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false)
+                    ?? await identityStore.GetUserByObjectSidAsync(tId, realm, subscription.CreatedBySid, ct).ConfigureAwait(false);
+                if (user != null)
                 {
-                    Drop("subject_inactive");
+                    if (!string.IsNullOrWhiteSpace(user.Id) &&
+                        !string.Equals(user.Id, subscription.CreatedBySid, StringComparison.Ordinal) &&
+                        await identityStore.IsSubjectLockedAsync(tId, realm, user.Id, ct).ConfigureAwait(false))
+                    {
+                        Drop("subject_locked");
+                        return (false, null);
+                    }
+
+                    if (!user.Active)
+                    {
+                        Drop("subject_inactive");
+                        return (false, null);
+                    }
+
+                    if (activeUser is null)
+                    {
+                        activeUser = user;
+                        activeRealm = realm;
+                    }
+                }
+            }
+
+            if (activeUser is null || activeRealm is null)
+            {
+                Drop("subject_unknown");
+                return (false, null);
+            }
+
+            var userKey = string.IsNullOrWhiteSpace(activeUser.UserKey) ? subscription.CreatedBySid : activeUser.UserKey;
+            realmsById.TryGetValue(activeRealm, out var activeRealmObj);
+            var liveGroups = await ResolveCreatorGroupsAsync(
+                tId, activeRealm, activeRealmObj, userKey, identityStore, ct).ConfigureAwait(false);
+            if (liveGroups is null)
+            {
+                Drop("groups_unresolved");
+                return (false, null);
+            }
+
+            IReadOnlyList<string> liveRoles;
+            if (roleResolver is not null && activeRealmObj is not null)
+            {
+                var resolvedIdentity = new Autheris.Domain.Identity.ResolvedIdentity(
+                    userKey,
+                    activeUser.ResolvedUserPrincipalName,
+                    activeUser.DisplayName,
+                    activeUser.Email,
+                    tId,
+                    activeRealm,
+                    []);
+
+                var roleResolution = await roleResolver.ResolveAsync(resolvedIdentity, activeRealmObj, ct).ConfigureAwait(false);
+
+                if (roleResolution is null || roleResolution.IsDegraded)
+                {
+                    Drop("roles_unresolved");
                     return (false, null);
                 }
 
-                if (activeUser is null)
+                liveRoles = roleResolution.Roles.Where(static r => !string.IsNullOrWhiteSpace(r)).ToArray();
+            }
+            else
+            {
+                // Live identity resolution never preserves frozen snapshot roles. Without a role resolver, or when the creator's
+                // realm is not a configured realm (no provider can contribute roles), the delivery principal gets no roles
+                // (least privilege) instead of the delivery being dropped.
+                liveRoles = Array.Empty<string>();
+            }
+
+            if (ttlSeconds > 0)
+            {
+                CacheCreatorVerdict(cacheKey, now, ttlSeconds, liveGroups, liveRoles);
+            }
+
+            return (true, CdcSubscriptionPrincipal.BuildPrincipal(subscription, liveGroups, liveRoles, _time, options));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "CDC creator live identity lookup failed for tenant {TenantId}; dropping event fail-closed ({ErrorType}).",
+                subscription.TenantId,
+                ex.GetType().Name);
+            Drop("identity_store_unavailable");
+            return (false, null);
+        }
+    }
+
+    private void CacheCreatorVerdict(
+        (string Tenant, string CreatorSid) cacheKey,
+        DateTimeOffset now,
+        int ttlSeconds,
+        IReadOnlyList<string> liveGroups,
+        IReadOnlyList<string> liveRoles)
+    {
+        if (_identityVerdictCache.Count >= MaxCachedCreatorVerdicts)
+        {
+            foreach (var (k, v) in _identityVerdictCache)
+            {
+                if (v.ExpiresAt <= now)
                 {
-                    activeUser = user;
-                    activeRealm = realm;
+                    _identityVerdictCache.TryRemove(k, out _);
                 }
+            }
+
+            if (_identityVerdictCache.Count >= MaxCachedCreatorVerdicts)
+            {
+                _identityVerdictCache.Clear();
             }
         }
 
-        if (activeUser is null || activeRealm is null)
-        {
-            Drop("subject_unknown");
-            return (false, null);
-        }
-
-        var userKey = string.IsNullOrWhiteSpace(activeUser.UserKey) ? subscription.CreatedBySid : activeUser.UserKey;
-        realmsById.TryGetValue(activeRealm, out var activeRealmObj);
-        var liveGroups = await ResolveCreatorGroupsCachedAsync(
-            tId, activeRealm, activeRealmObj, userKey, identityStore, options, ct).ConfigureAwait(false);
-        if (liveGroups is null)
-        {
-            Drop("groups_unresolved");
-            return (false, null);
-        }
-
-        return (true, CdcSubscriptionPrincipal.BuildPrincipal(subscription, liveGroups, _time, options));
+        _identityVerdictCache[cacheKey] = new IdentityVerdictCacheEntry(now.AddSeconds(ttlSeconds), liveGroups, liveRoles);
     }
 
-    private async ValueTask<IReadOnlyList<string>?> ResolveCreatorGroupsCachedAsync(
+    private static async ValueTask<IReadOnlyList<string>?> ResolveCreatorGroupsAsync(
         TenantId tenantId,
         string realmId,
         Autheris.Domain.Identity.IdentityRealm? realm,
         string userKey,
         Autheris.Domain.Interfaces.IIdentityStoreRepository identityStore,
-        CdcWebhooksOptions options,
         CancellationToken ct)
     {
-        var ttlSeconds = Math.Max(0, options.CreatorGroupCacheSeconds);
-        var now = _time.GetUtcNow();
-        var cacheKey = (tenantId.Value, realmId, userKey);
-        if (ttlSeconds > 0 && _groupCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > now)
-        {
-            return cached.Groups;
-        }
-
         var effective = await identityStore.GetEffectiveGroupSidsForUserAsync(
             tenantId, realmId, userKey, maxDepth: 16, ct: ct).ConfigureAwait(false);
         if (effective is null)
@@ -463,29 +541,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             return null;
         }
 
-        var groups = projected.ToArray();
-        if (ttlSeconds > 0)
-        {
-            if (_groupCache.Count >= MaxCachedCreatorGroups)
-            {
-                foreach (var (k, v) in _groupCache)
-                {
-                    if (v.ExpiresAt <= now)
-                    {
-                        _groupCache.TryRemove(k, out _);
-                    }
-                }
-
-                if (_groupCache.Count >= MaxCachedCreatorGroups)
-                {
-                    _groupCache.Clear();
-                }
-            }
-
-            _groupCache[cacheKey] = new GroupCacheEntry(now.AddSeconds(ttlSeconds), groups);
-        }
-
-        return groups;
+        return projected.ToArray();
     }
 
     private static bool TryProjectCreatorGroups(

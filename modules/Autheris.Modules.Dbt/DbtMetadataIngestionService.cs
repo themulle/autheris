@@ -315,6 +315,17 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         {
             throw;
         }
+        catch (DbtManifestSubtreeTooLargeException ex)
+        {
+            _logger.LogWarning(ex, "Rejected dbt manifest stream because a JSON subtree exceeded the per-subtree cap ({ReasonCode}).", ex.ReasonCode);
+            return new DbtSyncResult(
+                false,
+                0,
+                0,
+                0,
+                [$"A manifest JSON subtree exceeded the per-subtree size limit ({ex.ReasonCode})."],
+                ex.ReasonCode);
+        }
         catch (InvalidDataException)
         {
             throw;
@@ -502,6 +513,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var dryRunProtectionBatch = new List<(TableMetadata Metadata, DbtModelDefinition Model)>();
         var computedMetadataByTable = new Dictionary<TableIdentifier, TableMetadata>();
         var unavailableModelIds = new HashSet<string>(StringComparer.Ordinal);
+        var metricViewSyncContext = _semanticCatalog is not null ? new MetricViewSyncContext() : null;
         foreach (var rawModel in models)
         {
             ct.ThrowIfCancellationRequested();
@@ -842,9 +854,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     updatedMetadata = updatedMetadataWithKeys;
                     computedMetadataByTable[tableId] = updatedMetadata;
 
-                    if (targetKind == DiscoveryObjectKind.MetricView && _semanticCatalog is not null)
+                    if (targetKind == DiscoveryObjectKind.MetricView && metricViewSyncContext is not null)
                     {
-                        await CheckMetricViewSyncConsistencyAsync(updatedMetadata, tenant, warnings, ct).ConfigureAwait(false);
+                        await CheckMetricViewSyncConsistencyAsync(updatedMetadata, tenant, warnings, metricViewSyncContext, ct).ConfigureAwait(false);
                     }
 
                     var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);
@@ -919,6 +931,13 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             }
         }
 
+        metricViewSyncContext?.AppendTruncationWarning(warnings, _logger);
+
+        if (!dryRun && creation.ReboundForAudit.Count > 0)
+        {
+            await RecordReboundAuditEventsAsync(creation.ReboundForAudit, caller, ct).ConfigureAwait(false);
+        }
+
         await FlushPendingModelUpdatesAsync(
             pendingModelUpdates,
             caller.Tenant,
@@ -931,10 +950,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             deprecationCollector,
             ct).ConfigureAwait(false);
         pendingModelUpdates.Clear();
-        if (!dryRun && creation.ReboundForAudit.Count > 0)
-        {
-            await RecordReboundAuditEventsAsync(creation.ReboundForAudit, caller, ct).ConfigureAwait(false);
-        }
         if (dryRun && dryRunClassificationBatch.Count > 0)
         {
             await SyncColumnClassificationsAsync(

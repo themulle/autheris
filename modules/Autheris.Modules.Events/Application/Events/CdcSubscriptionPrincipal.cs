@@ -116,7 +116,7 @@ public static class CdcSubscriptionPrincipal
         return CdcSnapshotDenial.None;
     }
 
-    /// <summary>Builds the delivery-time <see cref="ClaimsPrincipal"/> using the supplied (live or snapshot) group SIDs.</summary>
+    /// <summary>Builds the delivery-time <see cref="ClaimsPrincipal"/> using the supplied (live or snapshot) group SIDs and snapshot roles.</summary>
     public static ClaimsPrincipal BuildPrincipal(
         CloudEventWebhookSubscription subscription,
         IReadOnlyCollection<string> groupSids,
@@ -124,7 +124,20 @@ public static class CdcSubscriptionPrincipal
         CdcWebhooksOptions options)
     {
         ArgumentNullException.ThrowIfNull(subscription);
+        return BuildPrincipal(subscription, groupSids, subscription.CreatedByRoles ?? [], time, options);
+    }
+
+    /// <summary>Builds the delivery-time <see cref="ClaimsPrincipal"/> using the supplied live group SIDs and live roles.</summary>
+    public static ClaimsPrincipal BuildPrincipal(
+        CloudEventWebhookSubscription subscription,
+        IReadOnlyCollection<string> groupSids,
+        IReadOnlyCollection<string> roles,
+        TimeProvider time,
+        CdcWebhooksOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
         ArgumentNullException.ThrowIfNull(groupSids);
+        ArgumentNullException.ThrowIfNull(roles);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(options);
 
@@ -134,7 +147,7 @@ public static class CdcSubscriptionPrincipal
             new(TenantClaimType, subscription.TenantId)
         };
         claims.AddRange(groupSids.Where(g => !string.IsNullOrWhiteSpace(g)).Select(Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim));
-        claims.AddRange((subscription.CreatedByRoles ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => new Claim(ClaimTypes.Role, r)));
+        claims.AddRange(roles.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => new Claim(ClaimTypes.Role, r)));
 
         // The snapshot is a stored pipeline result: marked as such, valid until the snapshot age limit.
         claims.Add(Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker());

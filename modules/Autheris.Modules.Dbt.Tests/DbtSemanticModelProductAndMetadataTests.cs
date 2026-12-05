@@ -113,7 +113,8 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         }
         """;
 
-        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA, "importer");
+        var adminCaller = new ProductCaller(new Sid("importer"), TenantA, IsDataProductAdmin: true);
+        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA, adminCaller);
 
         (manifest.ImportDiagnostics ?? []).ShouldBeEmpty();
         var product = await harness.Products.GetProductAsync(TenantA, "semantic", "orders_cube");
@@ -178,7 +179,8 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         }
         """;
 
-        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA);
+        var adminCaller = new ProductCaller(new Sid("S-1-5-21-9001-1"), TenantA, IsDataProductAdmin: true);
+        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA, adminCaller);
         (manifest.ImportDiagnostics ?? []).ShouldBeEmpty();
 
         var product = await harness.Products.GetProductAsync(TenantA, "semantic", "vis_model");
@@ -243,7 +245,8 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         }
         """;
 
-        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA);
+        var adminCaller = new ProductCaller(new Sid("S-1-5-21-9001-1"), TenantA, IsDataProductAdmin: true);
+        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA, adminCaller);
 
         manifest.ImportDiagnostics.ShouldNotBeNull();
         manifest.ImportDiagnostics!.ShouldContain(d => d.Code == "OWNER_MISSING" && d.ModelName == "no_owner_model");
