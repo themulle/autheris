@@ -195,4 +195,27 @@ public sealed class DiscoveryKeysetTests
             await service.ListKeysetAsync(new DiscoveryKeysetQuery(), caller));
         ex.Kind.ShouldBe(DiscoveryFailureKind.RateLimited);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Keyset_DomainFilterOnHiddenBaseDomain_DoesNotMatchDerivedProduct()
+    {
+        var repo = new FakeDiscoveryTableRepository();
+        var products = new Autheris.Tests.Unit.Products.InMemoryDataProductRepository();
+        var hiddenBase = DiscoveryTestBuilder.MakeTable("secret_fin", "entries", schema: "ledger", hidden: true);
+        var visibleBase = DiscoveryTestBuilder.MakeTable("erp", "orders", schema: "dbo");
+        repo.Tables.AddRange([hiddenBase, visibleBase]);
+        await OriginVisibilityTestSupport.AddViewProductAsync(
+            products, repo, new TenantId("tenant-a"), "reports", "ledger_view", hiddenBase.Identifier);
+        var (_, visibleView) = await OriginVisibilityTestSupport.AddViewProductAsync(
+            products, repo, new TenantId("tenant-a"), "reports", "orders_view", visibleBase.Identifier);
+        var service = OriginVisibilityTestSupport.CreateService(repo, products);
+
+        var hiddenDomain = await service.ListKeysetAsync(new DiscoveryKeysetQuery(Domain: "secret_fin"), Caller());
+        var visibleDomain = await service.ListKeysetAsync(new DiscoveryKeysetQuery(Domain: "erp"), Caller());
+
+        hiddenDomain.Items.ShouldBeEmpty();
+        hiddenDomain.TotalCount.ShouldBe(0);
+        visibleDomain.Items.Select(static i => i.Table.Identifier.TableName).Order().ShouldBe(["orders", visibleView.Identifier.TableName]);
+    }
 }

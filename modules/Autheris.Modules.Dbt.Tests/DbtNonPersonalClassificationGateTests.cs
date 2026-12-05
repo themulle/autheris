@@ -68,14 +68,12 @@ public sealed class DbtNonPersonalClassificationGateTests
     private static DbtGovernanceImportCaller MakeCaller(
         string actorSid = "user:alice",
         bool isClusterAdmin = false,
-        bool isGovernanceAdmin = true,
-        bool allowLegacyProtectionPrefixes = false) =>
+        bool isGovernanceAdmin = true) =>
         new(
             new VirtualFilterActor(new Sid(actorSid), IsSync: false, null),
             TenantA,
             IsClusterAdmin: isClusterAdmin,
-            IsGovernanceAdmin: isGovernanceAdmin,
-            AllowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes);
+            IsGovernanceAdmin: isGovernanceAdmin);
 
     private static string BuildFirstImportManifest(
         Dictionary<string, object?> columnMeta,
@@ -199,7 +197,7 @@ public sealed class DbtNonPersonalClassificationGateTests
     [Theory]
     [InlineData("classification", "UNKNOWN_TIER")]
     [InlineData("data_categories", "UNKNOWN_CATEGORY")]
-    [InlineData("protection_class", "2_internal")]
+    [InlineData("protection_class", "02_internal")]
     [InlineData("protection_class", "FINANCIAL")]
     public async Task FirstImport_ColumnWithUnknownClassificationOrProtectionToken_FailsClosedToNonPersonalFalse(string key, string token)
     {
@@ -210,7 +208,7 @@ public sealed class DbtNonPersonalClassificationGateTests
         }, columnName: "mystery_col");
 
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-        var result = await svc.IngestManifestStreamAsync(stream, MakeCaller(allowLegacyProtectionPrefixes: false), dryRun: false);
+        var result = await svc.IngestManifestStreamAsync(stream, MakeCaller(), dryRun: false);
 
         result.Success.ShouldBeTrue();
         var stored = repo.Peek(TargetTable).ShouldNotBeNull();
@@ -295,7 +293,7 @@ public sealed class DbtNonPersonalClassificationGateTests
     }
 
     [Fact]
-    public async Task FirstImport_Legacy2InternalWithOptIn_AllowsNonPersonal_WhileLegacy3ConfidentialBlocks()
+    public async Task FirstImport_Legacy2Internal_AllowsNonPersonal_WhileLegacy3ConfidentialAndLegacy4SecretBlock()
     {
         var (svc, repo, auditWriter) = CreateHarness(activateNewTables: true);
         var internalJson = BuildFirstImportManifest(new Dictionary<string, object?>
@@ -305,7 +303,7 @@ public sealed class DbtNonPersonalClassificationGateTests
 
         await using (var s1 = new MemoryStream(Encoding.UTF8.GetBytes(internalJson)))
         {
-            var r1 = await svc.IngestManifestStreamAsync(s1, MakeCaller(actorSid: "user:alice", allowLegacyProtectionPrefixes: true), dryRun: false);
+            var r1 = await svc.IngestManifestStreamAsync(s1, MakeCaller(actorSid: "user:alice"), dryRun: false);
             r1.Success.ShouldBeTrue();
         }
 
@@ -321,7 +319,7 @@ public sealed class DbtNonPersonalClassificationGateTests
 
         await using (var s2 = new MemoryStream(Encoding.UTF8.GetBytes(confidentialJson)))
         {
-            var r2 = await svc.IngestManifestStreamAsync(s2, MakeCaller(actorSid: "user:bob", allowLegacyProtectionPrefixes: true), dryRun: false);
+            var r2 = await svc.IngestManifestStreamAsync(s2, MakeCaller(actorSid: "user:bob"), dryRun: false);
             r2.Success.ShouldBeTrue();
             r2.Warnings.ShouldContain(w => w.Contains("autheris.non_personal forced to false", StringComparison.OrdinalIgnoreCase));
         }
@@ -330,6 +328,24 @@ public sealed class DbtNonPersonalClassificationGateTests
         auditWriter.Entries.ShouldContain(e =>
             e.EventType == AuditEventTypes.CatalogMinGroupSizeChanged &&
             e.ActorSid.Value == "user:bob");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FirstImport_Legacy4SecretColumn_ForcesNonPersonalFalseWithoutAnyOption()
+    {
+        var (svc, repo, _) = CreateHarness(activateNewTables: true);
+        var json = BuildFirstImportManifest(new Dictionary<string, object?>
+        {
+            ["protection_class"] = "4_secret"
+        }, columnName: "region_code");
+
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var result = await svc.IngestManifestStreamAsync(stream, MakeCaller(), dryRun: false);
+
+        result.Success.ShouldBeTrue();
+        repo.Peek(TargetTable)!.Table.NonPersonal.ShouldBeFalse();
+        result.Warnings.ShouldContain(w => w.Contains("autheris.non_personal forced to false", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]

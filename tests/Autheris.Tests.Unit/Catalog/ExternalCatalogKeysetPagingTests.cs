@@ -115,6 +115,26 @@ public sealed class ExternalCatalogKeysetPagingTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task OwnerFilter_MatchesOwnerSidAndExposesIdAndKind()
+    {
+        await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: SigningKey);
+        var mine = harness.AddTable("pg", "mine");
+        var other = harness.AddTable("pg", "other");
+        harness.Owners.AssignOwner(mine.Identifier, "S-1-5-21-1-2-3-777", string.Empty);
+        harness.Owners.AssignOwner(other.Identifier, "S-1-5-21-1-2-3-888", "Other Team");
+
+        var page = (await harness.ListObjectsAsync(Person(), owner: "s-1-5-21-1-2-3-777", pageSize: 5)).ReadJson();
+
+        var items = page.GetProperty("items").EnumerateArray().ToList();
+        items.Count.ShouldBe(1);
+        var owner = items[0].GetProperty("owners")[0];
+        owner.GetProperty("id").GetString().ShouldBe("S-1-5-21-1-2-3-777");
+        owner.GetProperty("kind").GetString().ShouldBe("group");
+        owner.GetProperty("displayName").GetString().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Page_ProjectsAtMostOneWindow()
     {
         await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: SigningKey);

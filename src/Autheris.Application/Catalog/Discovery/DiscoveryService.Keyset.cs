@@ -291,10 +291,10 @@ public sealed partial class DiscoveryService
         if ((trimmedDomain is not null || trimmedSchema is not null) && scoped.VisibleTables.Count > 0)
         {
             productOrigins = await ProductOriginResolver
-                .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
                 .ConfigureAwait(false);
             semanticOrigins = await Semantic.SemanticOriginResolver
-                .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _semanticCatalog, _metadataRepository, _productRepository, ct)
+                .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
                 .ConfigureAwait(false);
         }
 

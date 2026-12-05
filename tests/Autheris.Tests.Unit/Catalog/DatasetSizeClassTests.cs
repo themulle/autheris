@@ -348,4 +348,12 @@ public sealed class DatasetSizeClassTests
         public Task RecordBestEffortAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
     }
+
+    [Theory]
+    [InlineData("Sales", "a@x.test", "S-1", "Sales <a@x.test>")]
+    [InlineData("", "a@x.test", "S-1", "S-1 <a@x.test>")]
+    [InlineData("", "a@x.test", null, "a@x.test")]
+    [InlineData("", null, "S-1", "S-1")]
+    public void McpOwnerLabel_FallsBackToIdThenEmail(string name, string? email, string? id, string expected) =>
+        McpDatasetCatalog.OwnerLabel(new Autheris.Domain.Model.DiscoveryOwner(name, email, id, "group")).ShouldBe(expected);
 }

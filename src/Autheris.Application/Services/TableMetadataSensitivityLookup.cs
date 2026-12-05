@@ -54,7 +54,8 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
             var metadata = await repo.GetStructuralTableMetadataAsync(table, ct).ConfigureAwait(false);
             if (metadata?.Table != null)
             {
-                // Issue #1383: Among the four house protection classes (public/internal/confidential/secret), only SECRET marks a table as highly sensitive.
+                // Intended: of the four house protection classes only Secret marks a table as highly sensitive. Confidential alone does not mask or flag it;
+                // masking categories (below) and masking rules do.
                 if (_protectionProviderAccessor?.Invoke() is { } protectionProvider &&
                     !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) &&
                     TenantId.TryParse(metadata.OwnerTenantId, out var ownerTenant))

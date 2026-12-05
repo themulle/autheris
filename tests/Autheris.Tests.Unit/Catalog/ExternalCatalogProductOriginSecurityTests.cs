@@ -349,6 +349,180 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         adminSingle.Value!.Outputs!.Select(static o => o.Name).ShouldContain("internal_flag");
     }
 
+    private sealed record OriginRig(
+        ExternalCatalogReader Reader,
+        TableMetadata Derived,
+        TableMetadata Base,
+        TableMetadata Other);
+
+    private static async Task<OriginRig> BuildOriginRigAsync(bool semantic)
+    {
+        var baseId = new TableIdentifier("secret_fin", "ledger", "entries");
+        var baseTable = DiscoveryTestBuilder.MakeTable(baseId.Domain, baseId.TableName, ownerTenantId: TenantA.Value, schema: baseId.Schema);
+        var other = DiscoveryTestBuilder.MakeTable("public_dom", "orders", ownerTenantId: TenantA.Value);
+        var products = new InMemoryDataProductRepository();
+        TableMetadata derived;
+        DataProduct product;
+        if (semantic)
+        {
+            var semTenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(TenantA);
+            product = MakeProduct(
+                TenantA, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "ledger_model", DataProductKind.SemanticModel,
+                "{}", baseId, CatalogVisibilityMode.Open);
+            var semId = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IdentifierFor(TenantA, "ledger_model");
+            derived = new TableMetadata
+            {
+                Identifier = semId,
+                OwnerTenantId = TenantA.Value,
+                CatalogTags = ["semantic_model"],
+                Table = new Table
+                {
+                    Id = product.Id,
+                    SchemaName = semTenantSchema,
+                    TableName = "ledger_model",
+                    DocumentationSource = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.SourceMarker,
+                    ObjectKind = DiscoveryObjectKind.SemanticModel,
+                    IsActive = true
+                }
+            };
+        }
+        else
+        {
+            product = MakeProduct(
+                TenantA, "reports", "ledger_view", DataProductKind.View,
+                "SELECT * FROM secret_fin.ledger.entries", baseId, CatalogVisibilityMode.Open);
+            derived = ProductCatalogProjector.Project(product, Now, Now);
+        }
+
+        await products.CreateProductAsync(
+            product,
+            new DataProductVersion(product.Id, 1, product.DefinitionHash, product.Definition, AdminSid, product.Authority, Now));
+
+        var tables = new FakeDiscoveryTableRepository();
+        tables.Tables.AddRange([baseTable, other, derived]);
+
+        var openContainer = new ContainerRef(ContainerKind.Domain, Guid.NewGuid());
+        var gatedContainer = new ContainerRef(ContainerKind.DataProduct, Guid.NewGuid());
+        var protections = new StubProtectionProvider(new Dictionary<TableIdentifier, EffectiveProtection>
+        {
+            [other.Identifier] = MakeProtection(openContainer, CatalogVisibilityMode.Open),
+            [derived.Identifier] = MakeProtection(openContainer, CatalogVisibilityMode.Open),
+            [baseTable.Identifier] = MakeProtection(gatedContainer, CatalogVisibilityMode.OnRequest)
+        });
+        var snapshot = new ContainerVisibilitySnapshot(
+            containers: new Dictionary<ContainerRef, ContainerInfo>
+            {
+                [openContainer] = new ContainerInfo(openContainer, "Open", null, null, CatalogVisibilityMode.Open, OwnerGroupSid),
+                [gatedContainer] = new ContainerInfo(gatedContainer, "Gated", null, null, CatalogVisibilityMode.OnRequest, OwnerGroupSid)
+            },
+            catalogGrantedContainers: new HashSet<ContainerRef>(),
+            ownedContainers: new HashSet<ContainerRef>(),
+            dataGrantedTables: new HashSet<TableIdentifier>(),
+            isGovernance: false,
+            isItAdmin: false,
+            groupsComplete: true);
+        var visibilityProvider = new StaticContainerVisibilityProvider(snapshot);
+
+        var consents = new InMemoryExternalConsentRepository();
+        var owners = new PerUserOwnershipRepository();
+        var artifacts = new FakeDiscoveryArtifactStore();
+        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var discovery = new DiscoveryService(
+            tables,
+            FakeAccessDecisionPoint.AllowAll(),
+            consents,
+            new InMemoryExternalApprovalRepository(),
+            owners,
+            artifacts,
+            new FakeAuditWriter(),
+            gatewayOptions,
+            Options.Create(new CatalogDiscoveryOptions()),
+            protectionProvider: protections,
+            containerVisibility: visibilityProvider,
+            productRepository: products);
+        var reader = new ExternalCatalogReader(
+            tables,
+            discovery,
+            consents,
+            owners,
+            new InMemoryExternalWorkflowRepository(),
+            new InMemoryCatalogChangeStore(),
+            gatewayOptions,
+            artifacts,
+            new FakeTimeProvider(Now),
+            protectionProvider: protections,
+            containerVisibility: visibilityProvider,
+            productRepository: products);
+        return new OriginRig(reader, derived, baseTable, other);
+    }
+
+    [Fact]
+    public async Task ViewOverContainerHiddenBase_ReturnsNoOriginReferencedTablesOrFacetBucket_ForUserAndApp()
+    {
+        var rig = await BuildOriginRigAsync(semantic: false);
+
+        foreach (var caller in new[] { DelegatedUser(), AppReader() })
+        {
+            var list = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
+            list.IsSuccess.ShouldBeTrue();
+            var item = list.Value!.Items.Single(i => i.ObjectId == rig.Derived.Identifier.ToString());
+            list.Value.Items.ShouldNotContain(i => i.ObjectId == rig.Base.Identifier.ToString());
+            item.Origin.ShouldBeNull();
+            item.Origins.ShouldBeNull();
+            item.ReferencedTables.ShouldBeNull();
+
+            var single = await rig.Reader.GetObjectAsync(caller, TenantA, rig.Derived.Identifier.ToString());
+            single.IsSuccess.ShouldBeTrue();
+            single.Value!.Origin.ShouldBeNull();
+            single.Value.Origins.ShouldBeNull();
+            single.Value.ReferencedTables.ShouldBeNull();
+
+            var facets = await rig.Reader.GetFacetsAsync(caller, TenantA);
+            facets.IsSuccess.ShouldBeTrue();
+            facets.Value!.TotalCount.ShouldBe(2);
+            facets.Value.Domains.ShouldNotContain(static d => d.Domain == "secret_fin");
+            facets.Value.Domains.ShouldContain(d => d.Domain == rig.Derived.Identifier.Domain && d.Count == 1);
+        }
+    }
+
+    [Fact]
+    public async Task DomainFilterOnHiddenBaseDomain_ReturnsNoDerivedProduct_ForUserAndApp()
+    {
+        var rig = await BuildOriginRigAsync(semantic: false);
+
+        foreach (var caller in new[] { DelegatedUser(), AppReader() })
+        {
+            var byDomain = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Domain: "secret_fin"));
+            byDomain.IsSuccess.ShouldBeTrue();
+            byDomain.Value!.Items.ShouldBeEmpty();
+
+            var bySchema = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Schema: "ledger"));
+            bySchema.IsSuccess.ShouldBeTrue();
+            bySchema.Value!.Items.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task SemanticModelOverHiddenBase_ReturnsNoOrigin_ForUserAndApp()
+    {
+        var rig = await BuildOriginRigAsync(semantic: true);
+
+        foreach (var caller in new[] { DelegatedUser(), AppReader() })
+        {
+            var list = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "semantic_model"));
+            list.IsSuccess.ShouldBeTrue();
+            var item = list.Value!.Items.Single(i => i.ObjectId == rig.Derived.Identifier.ToString());
+            item.Origin.ShouldBeNull();
+
+            var single = await rig.Reader.GetObjectAsync(caller, TenantA, rig.Derived.Identifier.ToString());
+            single.IsSuccess.ShouldBeTrue();
+            single.Value!.Origin.ShouldBeNull();
+
+            var byDomain = await rig.Reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Domain: "secret_fin"));
+            byDomain.Value!.Items.ShouldBeEmpty();
+        }
+    }
+
     private sealed class StaticContainerVisibilityProvider(ContainerVisibilitySnapshot snapshot) : IContainerVisibilitySnapshotProvider
     {
         public ValueTask<ContainerVisibilitySnapshot> GetAsync(TenantId tenant, ClaimsPrincipal principal, CancellationToken ct = default) =>

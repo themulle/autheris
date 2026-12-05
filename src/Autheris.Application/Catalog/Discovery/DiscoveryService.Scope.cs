@@ -105,6 +105,61 @@ public sealed partial class DiscoveryService
         return visibility.CanViewHiddenTable(match) ? match : null;
     }
 
+    private OriginVisibility CreateOriginVisibility(CatalogCaller caller, Sid sid, ScopeMemoKey scopeKey) =>
+        OriginVisibility.FromProbe(async (candidates, ct) =>
+        {
+            var scoped = await LoadScopedCatalogAsync(caller, sid, scopeKey, ct).ConfigureAwait(false);
+            var visible = new HashSet<TableIdentifier>();
+            foreach (var t in scoped.VisibleTables)
+            {
+                visible.Add(t.Identifier);
+            }
+
+            visible.IntersectWith(candidates);
+            return (IReadOnlySet<TableIdentifier>)visible;
+        });
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlySet<TableIdentifier>> FilterDiscoverableAsync(
+        IReadOnlyCollection<TableIdentifier> candidates,
+        CatalogCaller caller,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentNullException.ThrowIfNull(caller);
+        ct.ThrowIfCancellationRequested();
+        var empty = new HashSet<TableIdentifier>();
+        if (candidates.Count == 0)
+        {
+            return empty;
+        }
+
+        try
+        {
+            var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
+                caller, _discoveryOptions, _gatewayOptions, rateLimiter: null, ct).ConfigureAwait(false);
+            if (_metadataRepository is null || _decisionPoint is null || _consentRepository is null)
+            {
+                RecordFailure("Required discovery dependency missing.");
+                return empty;
+            }
+
+            var scopeKey = BuildScopeMemoKey(sid, caller);
+            return await CreateOriginVisibility(caller, sid, scopeKey).FilterVisibleAsync(candidates, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // Fail closed: any failure yields an empty visible set.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            RecordFailure(ex, "Discovery FilterDiscoverableAsync failed closed.");
+            return empty;
+        }
+    }
+
     private Task<ScopedCatalog> LoadScopedCatalogAsync(
         CatalogCaller caller,
         Sid sid,

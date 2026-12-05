@@ -240,7 +240,7 @@ public sealed class ClassificationIngestionSyncTests
             NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
             classificationRepository: classRepo, timeProvider: time);
 
-        // Step 1: Sync manifest with unknown classification "2_internal" -> warning + fail-closed CONFIDENTIAL / INGESTION.
+        // Step 1: Sync manifest with unknown (malformed) classification "02_internal" -> warning + fail-closed CONFIDENTIAL / INGESTION.
         const string manifestWithUnknown = """
         {
           "metadata": { "dbt_version": "1.8.0" },
@@ -258,7 +258,7 @@ public sealed class ClassificationIngestionSyncTests
                   "data_type": "varchar",
                   "tags": [],
                   "meta": {
-                    "classification": "2_internal",
+                    "classification": "02_internal",
                     "release_value_list": "false",
                     "classification_review": "approved",
                     "sensitivity": "HIGH"
@@ -294,7 +294,7 @@ public sealed class ClassificationIngestionSyncTests
         {
             var r1 = await svc.IngestManifestStreamAsClusterAdminAsync(s1, dryRun: false, CancellationToken.None);
             r1.Success.ShouldBeTrue();
-            r1.Warnings.ShouldContain(w => w.Contains("unknown classification code(s) [2_INTERNAL]", StringComparison.Ordinal));
+            r1.Warnings.ShouldContain(w => w.Contains("unknown classification code(s) [02_INTERNAL]", StringComparison.Ordinal));
         }
 
         classRepo.ColumnClassifications.ShouldContain(c =>

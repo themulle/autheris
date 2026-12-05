@@ -89,19 +89,21 @@ public sealed partial class ExternalCatalogReader
     private async Task<ExternalCatalogOriginDto?> ResolveSingleOriginAsync(
         TableMetadata table,
         TenantId tenantId,
+        OriginVisibility originVisibility,
         CancellationToken ct)
     {
         var origins = await SemanticOriginResolver.ResolveSingleAsync(
-            table, tenantId, _semanticCatalog, _metadataRepository, _productRepository, ct).ConfigureAwait(false);
+            table, tenantId, originVisibility, _semanticCatalog, _metadataRepository, _productRepository, ct).ConfigureAwait(false);
         return ToOriginDto(origins);
     }
 
     private Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>> ResolveBatchOriginsAsync(
         IReadOnlyList<TableMetadata> tables,
         TenantId tenantId,
+        OriginVisibility originVisibility,
         CancellationToken ct) =>
         SemanticOriginResolver.ResolveBatchAsync(
-            tables, tenantId, _semanticCatalog, _metadataRepository, _productRepository, ct);
+            tables, tenantId, originVisibility, _semanticCatalog, _metadataRepository, _productRepository, ct);
 
     private async Task<DiscoverySemanticInfo?> ResolveAppSemanticAsync(
         TableMetadata table,
@@ -129,6 +131,7 @@ public sealed partial class ExternalCatalogReader
         List<ExternalCatalogObjectDto> dtos,
         IReadOnlyList<TableMetadata> pageTables,
         TenantId tenantId,
+        OriginVisibility originVisibility,
         CancellationToken ct,
         IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? precomputedSemanticOrigins = null)
     {
@@ -137,7 +140,7 @@ public sealed partial class ExternalCatalogReader
             return;
         }
 
-        var originsByTable = precomputedSemanticOrigins ?? await ResolveBatchOriginsAsync(pageTables, tenantId, ct).ConfigureAwait(false);
+        var originsByTable = precomputedSemanticOrigins ?? await ResolveBatchOriginsAsync(pageTables, tenantId, originVisibility, ct).ConfigureAwait(false);
         for (var i = 0; i < dtos.Count && i < pageTables.Count; i++)
         {
             var tbl = pageTables[i];

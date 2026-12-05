@@ -40,7 +40,6 @@ public sealed partial class DbtMetadataIngestionService
         List<DbtSuppressedRelaxation> suppressedRelaxations,
         bool allowClassificationRelaxation,
         IReadOnlyDictionary<string, int> codeRanks,
-        bool allowLegacyProtectionPrefixes,
         LegacyProtectionDeprecationCollector deprecationCollector,
         CancellationToken ct)
     {
@@ -74,7 +73,6 @@ public sealed partial class DbtMetadataIngestionService
                 allowClassificationRelaxation,
                 codeRanks,
                 dryRun: false,
-                allowLegacyProtectionPrefixes,
                 ct).ConfigureAwait(false);
         }
 
@@ -89,7 +87,6 @@ public sealed partial class DbtMetadataIngestionService
                 fallbackTenant,
                 warnings,
                 dryRun: false,
-                allowLegacyProtectionPrefixes,
                 deprecationCollector,
                 ct).ConfigureAwait(false);
         }

@@ -32,6 +32,7 @@ internal sealed class DbtManifestSubtreeTooLargeException(
 internal sealed class DbtManifestStreamReader : IDisposable
 {
     internal const int DefaultBufferSize = 64 * 1024;
+    // Intended: a single manifest subtree is capped at 1 MiB (SUBTREE_SIZE_EXCEEDED) so one oversized node cannot exhaust memory while the rest streams.
     internal const int DefaultMaxSubtreeBytes = 1024 * 1024;
     private const int MaxRetainedSubtreeBufferCapacity = 128 * 1024;
 

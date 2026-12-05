@@ -59,7 +59,7 @@ public sealed partial class ExternalCatalogReader
                 writer.WriteEndArray();
 
                 writer.WriteStartArray("owners");
-                foreach (var owner in owners.Where(static o => o.IsActive).Select(static o => $"{o.DisplayName}|{o.Email}").Order(StringComparer.Ordinal))
+                foreach (var owner in owners.Where(static o => o.IsActive).Select(static o => $"{o.DisplayName}|{o.Email}|{o.AdSid.Value}").Order(StringComparer.Ordinal))
                 {
                     writer.WriteStringValue(owner);
                 }
