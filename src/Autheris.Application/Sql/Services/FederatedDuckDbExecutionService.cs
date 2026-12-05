@@ -482,6 +482,22 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             }
 
             deliveredRows = duckDbResult.Rows.Count;
+            if (definer is null && request.OnDatasetFacts is not null)
+            {
+                var datasetFacts = new List<Autheris.Application.Sql.Tree.DatasetAccessFacts>(routing.Tables.Count);
+                var seenIds = new HashSet<TableIdentifier>();
+                foreach (var resolved in routing.Tables)
+                {
+                    if (seenIds.Add(resolved.Metadata.Identifier) &&
+                        decisions.TryGetValue(CrossSourcePlanner.DecisionKey(resolved), out var tableDecision))
+                    {
+                        datasetFacts.Add(Autheris.Application.Sql.Tree.DatasetAccessFacts.From(resolved.Metadata.Identifier, [], tableDecision));
+                    }
+                }
+
+                request.OnDatasetFacts.Invoke(datasetFacts);
+            }
+
             return (duckDbResult, plan, truncated);
         }
         catch (Exception ex)

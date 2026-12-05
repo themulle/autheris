@@ -835,7 +835,7 @@ public sealed class WebSqlViewPlan
     public GovernedSqlQueryRequest? ApplyCount(GovernedSqlQueryRequest request) =>
         CountSql is null
             ? null
-            : Apply(request with { Page = null, NextToken = null, OnPageOutcome = null, OnIndexHints = null, ResultCache = null }, CountSql);
+            : Apply(request with { Page = null, NextToken = null, OnPageOutcome = null, OnIndexHints = null, OnDatasetFacts = null, ResultCache = null }, CountSql);
 
     private GovernedSqlQueryRequest Apply(GovernedSqlQueryRequest request, string sql) =>
         request with { Sql = sql } with

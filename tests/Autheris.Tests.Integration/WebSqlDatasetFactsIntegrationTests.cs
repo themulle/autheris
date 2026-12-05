@@ -41,8 +41,12 @@ public sealed class WebSqlDatasetFactsIntegrationTests : IClassFixture<DatasetFa
         consentTable.GetProperty("rowFilterApplied").GetBoolean().ShouldBeTrue();
         consentTable.GetProperty("rowFilters").EnumerateArray().Select(f => f.GetProperty("description").GetString())
             .ShouldAllBe(d => d == "Row filter applies (defined by data owner)." || d == "Row filter applies (depends on an attribute of the caller).");
+        consentTable.TryGetProperty("container", out _).ShouldBeFalse();
+        consentTable.TryGetProperty("origin", out _).ShouldBeFalse();
+        consentTable.TryGetProperty("origins", out _).ShouldBeFalse();
         tables.ContainsKey("default.main.client").ShouldBeTrue();
         tables["default.main.client"].GetProperty("rowFilterApplied").GetBoolean().ShouldBeFalse();
+        tables["default.main.client"].TryGetProperty("container", out _).ShouldBeFalse();
     }
 
     [Fact]

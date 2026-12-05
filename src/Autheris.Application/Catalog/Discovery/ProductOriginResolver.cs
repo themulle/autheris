@@ -77,9 +77,16 @@ internal static class ProductOriginResolver
         foreach (var table in productTables)
         {
             productsByTable.TryGetValue(table.Identifier, out var product);
-            if (table.Table.ObjectKind == DiscoveryObjectKind.Procedure)
+            if (table.Table.ObjectKind == DiscoveryObjectKind.Procedure || product is { Kind: DataProductKind.Procedure })
             {
                 defsByTable.TryGetValue(table.Identifier, out var def);
+                if (def is null && registry is not null && product is { Kind: DataProductKind.Procedure } &&
+                    registry.TryGet(tenant, product.Name, out var registered) && registered is not null &&
+                    string.Equals(registered.Definition.ProductSchema, product.Schema, StringComparison.OrdinalIgnoreCase))
+                {
+                    def = registered.Definition;
+                }
+
                 var origin = ProcedureProductMetadataResolver.BuildProcedureOrigin(def, product);
                 var referencedTables = ProcedureProductMetadataResolver.BuildReferencedTables(def);
                 var bucket = origin is not null

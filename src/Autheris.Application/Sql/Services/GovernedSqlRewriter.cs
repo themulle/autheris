@@ -430,15 +430,24 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
 
+        if (!string.IsNullOrWhiteSpace(dataSourceName) &&
+            distinctCatalogs.Count == 1 &&
+            !string.Equals(distinctCatalogs[0], dataSourceName, StringComparison.OrdinalIgnoreCase))
+        {
+            _logger?.LogWarning("WebSQL rejected statement: query catalog '{Catalog}' does not match data source '{DataSource}'.", distinctCatalogs[0], dataSourceName);
+            throw new WebSqlPolicyException($"Query catalog '{distinctCatalogs[0]}' does not match requested data source '{dataSourceName}'.");
+        }
+
+        if ((distinctCatalogs.Count == 1 && Autheris.Application.Products.ProductSource.IsProductSource(distinctCatalogs[0])) ||
+            (distinctCatalogs.Count == 0 && Autheris.Application.Products.ProductSource.IsProductSource(dataSourceName)))
+        {
+            throw new CrossSourceRoutingException();
+        }
+
         string effectiveDataSourceName;
         if (!string.IsNullOrWhiteSpace(dataSourceName))
         {
             effectiveDataSourceName = dataSourceName;
-            if (distinctCatalogs.Count == 1 && !string.Equals(distinctCatalogs[0], dataSourceName, StringComparison.OrdinalIgnoreCase))
-            {
-                _logger?.LogWarning("WebSQL rejected statement: query catalog '{Catalog}' does not match data source '{DataSource}'.", distinctCatalogs[0], dataSourceName);
-                throw new WebSqlPolicyException($"Query catalog '{distinctCatalogs[0]}' does not match requested data source '{dataSourceName}'.");
-            }
         }
         else if (distinctCatalogs.Count == 1)
         {

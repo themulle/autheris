@@ -159,6 +159,7 @@ public static partial class WebSqlEndpoints
                     httpContext.RequestServices?.GetService<ICatalogVisibilityService>(),
                     new CatalogCaller(user, tenantId, CatalogChannel.Rest),
                     result.DatasetFacts,
+                    BuildDatasetFactsContext(httpContext.RequestServices),
                     ct).ConfigureAwait(false);
             }
 
