@@ -340,6 +340,10 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
                         Arguments = new[] { fn.Arguments[0], fn.Arguments[1], new LiteralExpression(string.Empty, LiteralType.String) }
                     }, ref builder, context);
                     return;
+                case "log" when fn.Arguments.Count == 2 && !fn.Distinct:
+                    // Trino log(base, x); T-SQL LOG(x, base).
+                    base.GenerateFunctionCall(fn with { Arguments = new[] { fn.Arguments[1], fn.Arguments[0] } }, ref builder, context);
+                    return;
                 case "format" or "lpad" or "rpad" or "octet_length":
                     // No exact T-SQL equivalent: format differs between Trino printf and SQL Server .NET format strings; LPAD/RPAD truncate and repeat.
                     throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, $"{fn.Name.Parts[0].Value.ToLowerInvariant()} on SQL Server");

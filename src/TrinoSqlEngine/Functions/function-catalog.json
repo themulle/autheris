@@ -183,7 +183,7 @@
     {
       "name": "convert_timezone",
       "kind": "scalar",
-      "description": "Converts a timestamp between time zones; only checked zone names are accepted and not every source supports it.",
+      "description": "Converts a timestamp between time zones; only checked zone names are accepted, and only some sources support it.",
       "signatures": [
         { "args": ["varchar", "varchar", "timestamp"], "returns": "timestamp" }
       ],
@@ -631,7 +631,7 @@
     {
       "name": "log",
       "kind": "scalar",
-      "description": "Logarithm of a value to a base. Argument order and arity differ between sources, so prefer ln or log10 where possible.",
+      "description": "Logarithm of a value (second argument) to a base (first argument).",
       "signatures": [
         { "args": ["double", "double"], "returns": "double" }
       ],

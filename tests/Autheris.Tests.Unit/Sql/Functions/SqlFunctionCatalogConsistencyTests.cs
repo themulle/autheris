@@ -57,7 +57,7 @@ public sealed class SqlFunctionCatalogConsistencyTests
     {
         var core = SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.CoreOnly(), Admitted, null).Functions;
 
-        core.Length.ShouldBe(65);
+        core.Length.ShouldBe(61);
         foreach (var f in core)
         {
             f.Example.ShouldNotBeNullOrWhiteSpace(f.Name);

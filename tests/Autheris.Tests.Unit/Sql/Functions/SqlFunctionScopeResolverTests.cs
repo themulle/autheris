@@ -27,11 +27,11 @@ public sealed class SqlFunctionScopeResolverTests
 
     private static readonly string[] CoreNames =
     [
-        "abs", "avg", "cast", "ceil", "ceiling", "char_length", "character_length", "coalesce", "concat", "convert_timezone", "count",
+        "abs", "avg", "cast", "ceil", "ceiling", "char_length", "character_length", "coalesce", "concat", "count",
         "cume_dist", "current_date", "current_timestamp", "date_part", "date_trunc", "dense_rank", "exp", "extract", "first_value",
-        "floor", "greatest", "lag", "last_value", "lead", "least", "length", "ln", "log", "log10", "lower", "lpad", "ltrim", "max", "min",
-        "mod", "now", "nth_value", "ntile", "nullif", "octet_length", "percent_rank", "position", "power", "rank", "replace", "reverse",
-        "round", "row_number", "rpad", "rtrim", "sign", "sqrt", "stddev", "stddev_pop", "stddev_samp", "substr", "substring", "sum",
+        "floor", "greatest", "lag", "last_value", "lead", "least", "length", "ln", "log", "log10", "lower", "ltrim", "max", "min",
+        "mod", "now", "nth_value", "ntile", "nullif", "percent_rank", "position", "power", "rank", "replace", "reverse",
+        "round", "row_number", "rtrim", "sign", "sqrt", "stddev", "stddev_pop", "stddev_samp", "substr", "substring", "sum",
         "translate", "trim", "upper", "var_pop", "var_samp", "variance",
     ];
 
@@ -43,6 +43,18 @@ public sealed class SqlFunctionScopeResolverTests
         Names(set).Order(StringComparer.Ordinal).ShouldBe(CoreNames.Order(StringComparer.Ordinal));
         set.Functions.ShouldAllBe(static f => f.Scope == SqlFunctionScope.Core && f.Federated && !f.Instance);
         set.Constructs.Length.ShouldBe(10);
+    }
+
+    [Fact]
+    public void GeneratorUnsupportedNames_AreNotListed_AndConvertTimezoneIsASourceFunction()
+    {
+        Names(Resolve(Single(TargetSqlDialect.SqlServer), "lpad", "rpad", "octet_length")).ShouldNotContain("lpad");
+        Names(Resolve(Single(TargetSqlDialect.SqlServer), "lpad", "rpad", "octet_length")).ShouldNotContain("octet_length");
+        Names(Resolve(Single(TargetSqlDialect.PostgreSql))).ShouldContain("lpad");
+        Names(Resolve(Single(TargetSqlDialect.Oracle))).ShouldNotContain("convert_timezone");
+        Names(Resolve(Single(TargetSqlDialect.Databricks))).ShouldNotContain("convert_timezone");
+        Resolve(Single(TargetSqlDialect.SqlServer)).Functions.Single(static f => f.Name == "convert_timezone").Scope.ShouldBe(SqlFunctionScope.Source);
+        Resolve(new SqlFunctionContext.CoreOnly()).Functions.ShouldNotContain(static f => f.Name == "convert_timezone");
     }
 
     [Fact]
@@ -255,10 +267,11 @@ public sealed class SqlFunctionScopeResolverTests
     public void Resolve_EveryAcceptedName_IsListedOrDropped()
     {
         // Accepted by the compiler map but not listed: only names that need an explicit configuration entry (or the metric view form).
-        string[] dropped = ["current_time", "localtime", "localtimestamp", "strpos", "approx_distinct", "arbitrary", "measure"];
+        string[] baseDropped = ["current_time", "localtime", "localtimestamp", "strpos", "approx_distinct", "arbitrary", "measure"];
 
         foreach (var d in Admitted)
         {
+            string[] dropped = [.. baseDropped, .. SqlFunctionAllowlists.GeneratorUnsupported(d)];
             var listed = Names(Resolve(Single(d))).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var name in SqlFunctionAllowlists.CompilerNames(d))
             {

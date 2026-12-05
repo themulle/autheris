@@ -52,6 +52,13 @@ public class FunctionMappingTests
         Assert.Contains(expected, Sql(expression, TargetSqlDialect.SqlServer), StringComparison.Ordinal);
 
     [Theory]
+    [InlineData("log(2, id)", "LOG([id], @p0)")]
+    [InlineData("log(id, 2)", "LOG(@p0, [id])")]
+    [InlineData("log(id)", "LOG([id])")]
+    public void SqlServer_Log_SwapsBaseAndValue(string expression, string expected) =>
+        Assert.Contains(expected, Sql(expression, TargetSqlDialect.SqlServer), StringComparison.Ordinal);
+
+    [Theory]
     [InlineData("lpad(email, 5, '0')")]
     [InlineData("rpad(email, 5, '0')")]
     [InlineData("octet_length(email)")]

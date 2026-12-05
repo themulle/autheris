@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading;
 using Shouldly;
 using TrinoSqlEngine;
-using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Functions;
 using TrinoSqlEngine.Governance;
@@ -68,13 +67,6 @@ public sealed class SqlFunctionCatalogExampleCompileTests
         }
     }
 
-    // Listed by the allowlist of the dialect, but the dialect generator refuses them (function-unsupported by design). They are open
-    // findings for the function reference, pinned here so that a change on either side shows up.
-    private static readonly string[] KnownUnsupported = ["SqlServer lpad", "SqlServer rpad", "SqlServer octet_length"];
-
-    private static bool Supports(TargetSqlDialect dialect, string name) =>
-        name != "convert_timezone" || DialectCapabilityTable.Default.Get(dialect).SupportsTimeZoneConversion;
-
     [Fact]
     public void EveryExample_CompilesOnEveryListingDialect_AndOnDuckDbWhenFederated()
     {
@@ -88,11 +80,9 @@ public sealed class SqlFunctionCatalogExampleCompileTests
             var set = SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.SingleSource(d), SqlFunctionCatalogConsistencyTests.Admitted, null);
             foreach (var f in set.Functions.Where(static f => f.Example is not null && f.Dialects.Length > 0))
             {
-                if (!Supports(d, f.Name)) continue;
                 checkedExamples++;
                 var error = TryCompile(engine, d, allowed, f.Example!);
                 if (error is not null) failures.Add($"{d} {f.Name}: {f.Example} => {error}");
-                else KnownUnsupported.ShouldNotContain($"{d} {f.Name}");
             }
         }
 
@@ -104,9 +94,29 @@ public sealed class SqlFunctionCatalogExampleCompileTests
         }
 
         checkedExamples.ShouldBeGreaterThan(200);
-        var unexpected = failures.Where(f => !KnownUnsupported.Any(k => f.StartsWith(k + ":", StringComparison.Ordinal))).ToList();
-        unexpected.ShouldBeEmpty(string.Join("\n", unexpected));
-        failures.Count.ShouldBe(KnownUnsupported.Length);
+        failures.ShouldBeEmpty(string.Join("\n", failures));
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void Resolve_GeneratorUnsupportedNames_AreRefusedByGenerator()
+    {
+        var engine = Engine();
+        int pairs = 0;
+        foreach (var d in SqlFunctionCatalogConsistencyTests.Admitted)
+        {
+            var accepted = SqlFunctionAllowlists.CompilerNames(d);
+            foreach (var name in SqlFunctionAllowlists.GeneratorUnsupported(d))
+            {
+                pairs++;
+                var example = SqlFunctionCatalog.Functions[name].Example!;
+                TryCompile(engine, d, accepted, example).ShouldNotBeNull($"{name} on {d} compiles, so it must leave GeneratorUnsupported");
+                SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.SingleSource(d), SqlFunctionCatalogConsistencyTests.Admitted, [name])
+                    .Functions.ShouldNotContain(f => f.Name == name);
+            }
+        }
+
+        pairs.ShouldBe(5);   // SQL Server: lpad, rpad, octet_length; Oracle and Databricks: convert_timezone
     }
 
     private sealed class NoOpPolicies : IPolicyPredicateProvider, IColumnMaskProvider
