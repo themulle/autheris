@@ -3,6 +3,7 @@ namespace Autheris.Application.Catalog.Semantic;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Products;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
@@ -47,4 +48,12 @@ public interface IDbtSemanticManifestIngestionService
 {
     /// <summary>Parses, validates and persists the manifest of <paramref name="tenantId"/> (the server-resolved request tenant).</summary>
     Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Parses, validates and persists the manifest of <paramref name="tenantId"/> under the caller's product authority context.</summary>
+    Task<DbtSemanticManifest> ParseAndIngestAsync(
+        string manifestJson,
+        TenantId tenantId,
+        ProductCaller caller,
+        CancellationToken cancellationToken = default) =>
+        ParseAndIngestAsync(manifestJson, tenantId, caller.Sid.Value, cancellationToken);
 }

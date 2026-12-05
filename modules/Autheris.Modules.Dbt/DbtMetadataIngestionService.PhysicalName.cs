@@ -235,6 +235,10 @@ public sealed partial class DbtMetadataIngestionService
         {
             await _auditLog.RecordAuditEventAsync(entry, ct).ConfigureAwait(false);
         }
+        else
+        {
+            throw new InvalidOperationException("Audit writer is required to record dbt unique ID rebind events (fail-closed).");
+        }
     }
 
     private void RejectCollision(CatalogCreationRun run, DbtModelDefinition model, List<string> warnings)

@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Products;
 using Autheris.Application.Security;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Audit;
@@ -214,8 +215,39 @@ internal static partial class DbtEndpoints
     private const int MaxAuditedWarnings = 50;
     private const int MaxAuditedWarningLength = 512;
     private const int LargeSyncCompactionThreshold = 500;
+    internal const int MaxConcurrentIngestions = 4;
+    private static readonly TimeSpan IngestionAcquireTimeout = TimeSpan.FromMilliseconds(200);
+    private static readonly SemaphoreSlim IngestionConcurrencyLimiter = new(MaxConcurrentIngestions, MaxConcurrentIngestions);
     internal static readonly TimeSpan CompactionCooldown = TimeSpan.FromMinutes(5);
     private static long _lastCompactionTickMs = long.MinValue;
+
+    internal static async Task<IResult> RunBoundedIngestionAsync(
+        HttpContext context,
+        IModuleRequestContext requestContext,
+        Func<Task<IResult>> action,
+        SemaphoreSlim? limiter = null,
+        TimeSpan? waitTimeout = null)
+    {
+        var gate = limiter ?? IngestionConcurrencyLimiter;
+        var timeout = waitTimeout ?? IngestionAcquireTimeout;
+        if (!await gate.WaitAsync(timeout, context.RequestAborted).ConfigureAwait(false))
+        {
+            return requestContext.Problem(
+                StatusCodes.Status429TooManyRequests,
+                "DBT_INGESTION_BUSY",
+                "Too many concurrent dbt ingestion requests are active. Retry later.",
+                context);
+        }
+
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     internal static bool TryClaimCompactionWindow(long nowMs, ref long lastTickMs, long cooldownMs)
     {
@@ -406,24 +438,30 @@ internal static partial class DbtEndpoints
         try
         {
             await using var payload = preparedPayload!;
-            return await requestContext.WithBodyLimitAsync(async () =>
-            {
-                try
+            return await RunBoundedIngestionAsync(context, requestContext, () =>
+                requestContext.WithBodyLimitAsync(async () =>
                 {
-                    var result = await dbtService.IngestGovernanceStreamAsync(payload.Stream, caller, dryRun, replace, context.RequestAborted);
-                    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
-                }
-                catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
-                {
-                    LogFailure(context, ex, "BAD_REQUEST");
-                    return requestContext.BadRequest("BAD_REQUEST", "Invalid or corrupt gzip request body.", context);
-                }
-                catch (JsonException ex)
-                {
-                    LogFailure(context, ex, "INVALID_JSON");
-                    return requestContext.BadRequest("INVALID_JSON", "The governance payload is not valid JSON.", context);
-                }
-            }, governanceTooLarge);
+                    try
+                    {
+                        var result = await dbtService.IngestGovernanceStreamAsync(payload.Stream, caller, dryRun, replace, context.RequestAborted);
+                        return result.Success ? Results.Ok(result) : Results.BadRequest(result);
+                    }
+                    catch (DbtManifestSubtreeTooLargeException ex)
+                    {
+                        LogFailure(context, ex, ex.ReasonCode);
+                        return requestContext.BadRequest(ex.ReasonCode, "A JSON subtree in the governance payload exceeds the maximum allowed size.", context);
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+                    {
+                        LogFailure(context, ex, "BAD_REQUEST");
+                        return requestContext.BadRequest("BAD_REQUEST", "Invalid or corrupt gzip request body.", context);
+                    }
+                    catch (JsonException ex)
+                    {
+                        LogFailure(context, ex, "INVALID_JSON");
+                        return requestContext.BadRequest("INVALID_JSON", "The governance payload is not valid JSON.", context);
+                    }
+                }, governanceTooLarge));
         }
         catch (OutOfMemoryException ex)
         {
@@ -454,11 +492,20 @@ internal static partial class DbtEndpoints
 
         try
         {
-            return await requestContext.WithBodyLimitAsync(async () =>
-            {
-                var result = await validator.ValidateContractsStreamAsync(context.Request.Body, context.RequestAborted);
-                return result.IsCompatible ? Results.Ok(result) : Results.UnprocessableEntity(result);
-            }, manifestTooLarge);
+            return await RunBoundedIngestionAsync(context, requestContext, () =>
+                requestContext.WithBodyLimitAsync(async () =>
+                {
+                    try
+                    {
+                        var result = await validator.ValidateContractsStreamAsync(context.Request.Body, context.RequestAborted);
+                        return result.IsCompatible ? Results.Ok(result) : Results.UnprocessableEntity(result);
+                    }
+                    catch (DbtManifestSubtreeTooLargeException ex)
+                    {
+                        LogFailure(context, ex, ex.ReasonCode);
+                        return requestContext.BadRequest(ex.ReasonCode, "A JSON subtree in the dbt manifest exceeds the maximum allowed size.", context);
+                    }
+                }, manifestTooLarge));
         }
         catch (OutOfMemoryException ex)
         {
@@ -557,37 +604,43 @@ internal static partial class DbtEndpoints
         try
         {
             await using var payload = preparedPayload!;
-            var response = await requestContext.WithBodyLimitAsync(async () =>
-            {
-                try
+            var response = await RunBoundedIngestionAsync(context, requestContext, () =>
+                requestContext.WithBodyLimitAsync(async () =>
                 {
-                    syncResult = await dbtService.IngestManifestStreamAsync(payload.Stream, caller, dryRun, context.RequestAborted);
-                    if (dryRun)
+                    try
                     {
-                        var dbtOptions = context.RequestServices?.GetService<Microsoft.Extensions.Options.IOptions<DbtModuleOptions>>()?.Value;
-                        syncResult = syncResult with
+                        syncResult = await dbtService.IngestManifestStreamAsync(payload.Stream, caller, dryRun, context.RequestAborted);
+                        if (dryRun)
                         {
-                            ManifestBytes = payload.PayloadStream.BytesRead,
-                            WireBytes = payload.RawStream.BytesRead,
-                            MaxManifestBytes = maxManifestBytes,
-                            MaxRelationsPerManifest = syncResult.MaxRelationsPerManifest ?? dbtOptions?.MaxRelationsPerManifest ?? DbtModuleOptions.DefaultMaxRelationsPerManifest,
-                            MaxPendingDependsOn = syncResult.MaxPendingDependsOn ?? dbtOptions?.MaxPendingDependsOn ?? DbtModuleOptions.DefaultMaxPendingDependsOn
-                        };
-                    }
+                            var dbtOptions = context.RequestServices?.GetService<Microsoft.Extensions.Options.IOptions<DbtModuleOptions>>()?.Value;
+                            syncResult = syncResult with
+                            {
+                                ManifestBytes = payload.PayloadStream.BytesRead,
+                                WireBytes = payload.RawStream.BytesRead,
+                                MaxManifestBytes = maxManifestBytes,
+                                MaxRelationsPerManifest = syncResult.MaxRelationsPerManifest ?? dbtOptions?.MaxRelationsPerManifest ?? DbtModuleOptions.DefaultMaxRelationsPerManifest,
+                                MaxPendingDependsOn = syncResult.MaxPendingDependsOn ?? dbtOptions?.MaxPendingDependsOn ?? DbtModuleOptions.DefaultMaxPendingDependsOn
+                            };
+                        }
 
-                    return syncResult.Success ? Results.Ok(syncResult) : Results.BadRequest(syncResult);
-                }
-                catch (GatewayForbiddenException ex)
-                {
-                    LogFailure(context, ex, "FORBIDDEN");
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
-                }
-                catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
-                {
-                    LogFailure(context, ex, "BAD_REQUEST");
-                    return requestContext.BadRequest("BAD_REQUEST", "Invalid or corrupt gzip request body.", context);
-                }
-            }, manifestTooLarge);
+                        return syncResult.Success ? Results.Ok(syncResult) : Results.BadRequest(syncResult);
+                    }
+                    catch (GatewayForbiddenException ex)
+                    {
+                        LogFailure(context, ex, "FORBIDDEN");
+                        return Results.StatusCode(StatusCodes.Status403Forbidden);
+                    }
+                    catch (DbtManifestSubtreeTooLargeException ex)
+                    {
+                        LogFailure(context, ex, ex.ReasonCode);
+                        return requestContext.BadRequest(ex.ReasonCode, "A JSON subtree in the dbt manifest exceeds the maximum allowed size.", context);
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+                    {
+                        LogFailure(context, ex, "BAD_REQUEST");
+                        return requestContext.BadRequest("BAD_REQUEST", "Invalid or corrupt gzip request body.", context);
+                    }
+                }, manifestTooLarge));
 
             if (syncResult?.ParsedModelsCount >= LargeSyncCompactionThreshold)
             {
@@ -632,6 +685,29 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        Autheris.Domain.Security.SecurityPrincipalContext security;
+        try
+        {
+            security = requestContext.GetSecurityContext(context);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var tenantId = requestContext.GetRequestTenant(context);
+        var caller = ProductAuthorityService.ForRestRoute(
+            security.UserSid,
+            tenantId,
+            security.HasRole(GatewayRole.DataProductAdmin),
+            security.HasRole(GatewayRole.DataProductSync),
+            security.HasRole(GatewayRole.SecurityAuditor),
+            security);
+        if (caller is null)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         var (payload, tooLarge) = await requestContext.TryReadBodyAsync(
             context.Request,
             10 * 1024 * 1024,
@@ -642,51 +718,78 @@ internal static partial class DbtEndpoints
             return tooLarge!;
         }
 
-        try
+        return await RunBoundedIngestionAsync(context, requestContext, async () =>
         {
-            var manifest = await ingestionService.ParseAndIngestAsync(
-                payload,
-                requestContext.GetRequestTenant(context),
-                requestContext.GetCallerIdentity(context),
-                context.RequestAborted);
-
-            // M-5: version, content hash and counts go into the audit entry; never the manifest text.
-            if (context.Features.Get<Autheris.Domain.Audit.AuditContext>() is { } auditContext)
+            try
             {
-                auditContext.AdditionalDetails["manifest_version"] = manifest.Version;
-                auditContext.AdditionalDetails["content_hash"] = SemanticManifestJson.ComputeHash(SemanticManifestJson.Serialize(manifest));
-                auditContext.AdditionalDetails["models_count"] = manifest.SemanticModels.Count;
-                auditContext.AdditionalDetails["metrics_count"] = manifest.Metrics.Count;
+                var manifest = await ingestionService.ParseAndIngestAsync(
+                    payload,
+                    tenantId,
+                    caller,
+                    context.RequestAborted);
+
+                // M-5: version, content hash and counts go into the audit entry; never the manifest text.
+                if (context.Features.Get<Autheris.Domain.Audit.AuditContext>() is { } auditContext)
+                {
+                    auditContext.AdditionalDetails["manifest_version"] = manifest.Version;
+                    auditContext.AdditionalDetails["content_hash"] = SemanticManifestJson.ComputeHash(SemanticManifestJson.Serialize(manifest));
+                    auditContext.AdditionalDetails["models_count"] = manifest.SemanticModels.Count;
+                    auditContext.AdditionalDetails["metrics_count"] = manifest.Metrics.Count;
+                }
+
+                return Results.Ok(new
+                {
+                    success = true,
+                    modelsCount = manifest.SemanticModels.Count,
+                    metricsCount = manifest.Metrics.Count,
+                    diagnostics = manifest.ImportDiagnostics ?? [],
+                    metricViewDiagnostics = manifest.MetricViewDiagnostics ?? []
+                });
             }
-
-            return Results.Ok(new
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
             {
-                success = true,
-                modelsCount = manifest.SemanticModels.Count,
-                metricsCount = manifest.Metrics.Count,
-                diagnostics = manifest.ImportDiagnostics ?? [],
-                metricViewDiagnostics = manifest.MetricViewDiagnostics ?? []
-            });
-        }
-        catch (GatewayForbiddenException ex)
-        {
-            LogFailure(context, ex, "FORBIDDEN");
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-        catch (SemanticManifestPartialException ex)
-        {
-            LogFailure(context, ex, "DBT_MANIFEST_PARTIAL");
-            return requestContext.Problem(
-                StatusCodes.Status500InternalServerError,
-                "DBT_MANIFEST_PARTIAL",
-                "The semantic manifest was stored but its catalog tables were not fully updated; import it again.",
-                context);
-        }
-        catch (Exception ex)
-        {
-            LogFailure(context, ex, "DBT_MANIFEST_INVALID");
-            return requestContext.BadRequest("DBT_MANIFEST_INVALID", "The semantic manifest could not be processed.", context);
-        }
+                throw;
+            }
+            catch (GatewayForbiddenException ex)
+            {
+                LogFailure(context, ex, "FORBIDDEN");
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+            catch (SemanticManifestInvalidException ex)
+            {
+                LogFailure(context, ex, "DBT_MANIFEST_INVALID");
+                return requestContext.BadRequest("DBT_MANIFEST_INVALID", "The semantic manifest is invalid.", context);
+            }
+            catch (JsonException ex)
+            {
+                LogFailure(context, ex, "DBT_MANIFEST_INVALID");
+                return requestContext.BadRequest("DBT_MANIFEST_INVALID", "The semantic manifest payload is not valid JSON.", context);
+            }
+            catch (SemanticManifestPartialException ex)
+            {
+                LogFailure(context, ex, "DBT_MANIFEST_PARTIAL");
+                return requestContext.Problem(
+                    StatusCodes.Status500InternalServerError,
+                    "DBT_MANIFEST_PARTIAL",
+                    "The semantic manifest was stored but its catalog tables were not fully updated; import it again.",
+                    context);
+            }
+            catch (OutOfMemoryException ex)
+            {
+                return HandleInsufficientMemory(
+                    context,
+                    requestContext,
+                    ex,
+                    "Insufficient memory to process the semantic manifest. Retry later or increase gateway memory.");
+            }
+            catch (Exception ex)
+            {
+                LogFailure(context, ex, "DBT_SEMANTIC_IMPORT_FAILED");
+                return requestContext.ServiceUnavailable(
+                    "The semantic manifest could not be stored because a backend dependency is unavailable; retry later.",
+                    context);
+            }
+        });
     }
 
     internal static async Task<IResult> HandleListDbtMetricsAsync(

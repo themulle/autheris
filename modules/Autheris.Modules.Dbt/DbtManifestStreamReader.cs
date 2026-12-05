@@ -11,6 +11,17 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Domain.Model;
+
+/// <summary>Thrown when a buffered JSON subtree exceeds the per-subtree byte budget.</summary>
+internal sealed class DbtManifestSubtreeTooLargeException(
+    int maxSubtreeBytes,
+    string reasonCode = DbtSyncReasonCodes.SubtreeSizeExceeded)
+    : Exception($"JSON subtree exceeded the maximum allowed size ({maxSubtreeBytes} bytes; {reasonCode}).")
+{
+    public int MaxSubtreeBytes { get; } = maxSubtreeBytes;
+    public string ReasonCode { get; } = reasonCode;
+}
 
 /// <summary>
 /// Incremental UTF-8 JSON stream reader backed by a small pooled SOH buffer (64 KB).
@@ -21,6 +32,7 @@ using System.Threading.Tasks;
 internal sealed class DbtManifestStreamReader : IDisposable
 {
     internal const int DefaultBufferSize = 64 * 1024;
+    internal const int DefaultMaxSubtreeBytes = 1024 * 1024;
     private const int MaxRetainedSubtreeBufferCapacity = 128 * 1024;
 
     internal static readonly IReadOnlyDictionary<string, string> EmptyStringDictionary =
@@ -47,11 +59,14 @@ internal sealed class DbtManifestStreamReader : IDisposable
     private int _valueLength;
     private bool _valueIsEscaped;
     private ArrayBufferWriter<byte> _subtreeBuffer = new(4096);
+    private readonly int _maxSubtreeBytes;
     private bool _disposed;
 
-    public DbtManifestStreamReader(Stream stream)
+    public DbtManifestStreamReader(Stream stream, int maxSubtreeBytes = DefaultMaxSubtreeBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSubtreeBytes);
         _stream = stream ?? throw new ArgumentNullException(nameof(stream));
+        _maxSubtreeBytes = maxSubtreeBytes;
         _buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         _bufferFromPool = true;
         _state = new JsonReaderState(ReaderOptions);
@@ -290,32 +305,108 @@ internal sealed class DbtManifestStreamReader : IDisposable
     private async ValueTask WriteCurrentSubtreeToBufferAsync(CancellationToken ct)
     {
         _subtreeBuffer.Clear();
-        using var writer = new Utf8JsonWriter(_subtreeBuffer);
-        WriteCurrentToken(writer);
+        var exceeded = false;
+        var remainingDepth = 0;
 
-        if (_tokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+        using (var writer = new Utf8JsonWriter(_subtreeBuffer))
         {
-            var depth = 1;
-            while (depth > 0)
+            if (WouldExceedSubtreeBudget(writer))
             {
-                if (!await ReadAsync(ct).ConfigureAwait(false))
+                exceeded = true;
+                remainingDepth = _tokenType is JsonTokenType.StartObject or JsonTokenType.StartArray ? 1 : 0;
+            }
+            else
+            {
+                WriteCurrentToken(writer);
+                if (writer.BytesCommitted + writer.BytesPending > _maxSubtreeBytes)
                 {
-                    throw new JsonException("Unexpected end of JSON stream while buffering subtree.");
+                    exceeded = true;
+                    remainingDepth = _tokenType is JsonTokenType.StartObject or JsonTokenType.StartArray ? 1 : 0;
+                }
+                else if (_tokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                {
+                    var depth = 1;
+                    while (depth > 0)
+                    {
+                        if (!await ReadAsync(ct).ConfigureAwait(false))
+                        {
+                            throw new JsonException("Unexpected end of JSON stream while buffering subtree.");
+                        }
+
+                        if (_tokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                        {
+                            depth++;
+                        }
+                        else if (_tokenType is JsonTokenType.EndObject or JsonTokenType.EndArray)
+                        {
+                            depth--;
+                        }
+
+                        if (WouldExceedSubtreeBudget(writer))
+                        {
+                            exceeded = true;
+                            remainingDepth = depth;
+                            break;
+                        }
+
+                        WriteCurrentToken(writer);
+                        if (writer.BytesCommitted + writer.BytesPending > _maxSubtreeBytes)
+                        {
+                            exceeded = true;
+                            remainingDepth = depth;
+                            break;
+                        }
+                    }
                 }
 
-                WriteCurrentToken(writer);
-                if (_tokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                if (!exceeded)
                 {
-                    depth++;
-                }
-                else if (_tokenType is JsonTokenType.EndObject or JsonTokenType.EndArray)
-                {
-                    depth--;
+                    writer.Flush();
                 }
             }
         }
 
-        writer.Flush();
+        if (exceeded)
+        {
+            ResetSubtreeBuffer();
+            await DrainRemainingSubtreeAsync(remainingDepth, ct).ConfigureAwait(false);
+            throw new DbtManifestSubtreeTooLargeException(_maxSubtreeBytes);
+        }
+    }
+
+    private bool WouldExceedSubtreeBudget(Utf8JsonWriter writer)
+    {
+        long estimatedTokenBytes = _tokenType switch
+        {
+            JsonTokenType.String => (_valueIsEscaped ? (long)_valueLength * 2L : _valueLength) + 4L,
+            JsonTokenType.PropertyName => (_valueIsEscaped ? (long)_valueLength * 2L : _valueLength) + 5L,
+            JsonTokenType.Number => _valueLength + 1L,
+            JsonTokenType.True or JsonTokenType.Null => 4L,
+            JsonTokenType.False => 5L,
+            _ => 2L
+        };
+
+        return writer.BytesCommitted + writer.BytesPending + estimatedTokenBytes > _maxSubtreeBytes;
+    }
+
+    private async ValueTask DrainRemainingSubtreeAsync(int depth, CancellationToken ct)
+    {
+        while (depth > 0)
+        {
+            if (!await ReadAsync(ct).ConfigureAwait(false))
+            {
+                throw new JsonException("Unexpected end of JSON stream while skipping oversized subtree.");
+            }
+
+            if (_tokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+            {
+                depth++;
+            }
+            else if (_tokenType is JsonTokenType.EndObject or JsonTokenType.EndArray)
+            {
+                depth--;
+            }
+        }
     }
 
     private void WriteCurrentToken(Utf8JsonWriter writer)

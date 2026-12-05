@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Products;
 using Autheris.Modules.Dbt;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
@@ -183,7 +184,7 @@ public sealed class DbtSemanticManifestEndpointTests
         var host = NewHost(TenancyShape.Multi);
         var ingestion = Substitute.For<IDbtSemanticManifestIngestionService>();
 
-        ingestion.ParseAndIngestAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        ingestion.ParseAndIngestAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<ProductCaller>(), Arg.Any<CancellationToken>())
             .Returns<Task<DbtSemanticManifest>>(_ => throw new SemanticManifestInvalidException(["TEMPLATE_INVALID"]));
         var c1 = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
         var r1 = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(c1, new ModuleRequestContext(), ingestion, host.Tenancy), c1);
@@ -191,14 +192,14 @@ public sealed class DbtSemanticManifestEndpointTests
         r1.Body.ShouldContain("DBT_MANIFEST_INVALID");
         r1.Body.ShouldNotContain("TEMPLATE_INVALID");
 
-        ingestion.ParseAndIngestAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        ingestion.ParseAndIngestAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<ProductCaller>(), Arg.Any<CancellationToken>())
             .Returns<Task<DbtSemanticManifest>>(_ => throw new SemanticManifestPartialException(new InvalidOperationException("x")));
         var c2 = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
         var r2 = await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(c2, new ModuleRequestContext(), ingestion, host.Tenancy), c2);
         r2.Status.ShouldBe(500);
         r2.Body.ShouldContain("DBT_MANIFEST_PARTIAL");
 
-        ingestion.ParseAndIngestAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        ingestion.ParseAndIngestAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<ProductCaller>(), Arg.Any<CancellationToken>())
             .Returns<Task<DbtSemanticManifest>>(_ => throw new GatewayForbiddenException());
         var c3 = Context(Principal("tenant-a", "GovernanceAdmin"), Manifest);
         (await RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(c3, new ModuleRequestContext(), ingestion, host.Tenancy), c3)).Status.ShouldBe(403);

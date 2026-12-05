@@ -34,6 +34,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
     private readonly IAuditLogRepository _auditRepository;
     private readonly IAccessDecisionPoint _accessDecisionPoint;
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
+    private readonly LakehousePhysicalLocationIndex _locationIndex;
 
     public IcebergRestCatalogFederationService(
         IIcebergMetadataReader metadataReader,
@@ -43,7 +44,8 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         IAuditLogRepository auditRepository,
         IAccessDecisionPoint accessDecisionPoint,
         IConsentRepository? consentRepo = null,
-        Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null)
+        Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
+        LakehousePhysicalLocationIndex? locationIndex = null)
     {
         _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
         _metadataReader = metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
@@ -54,6 +56,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         ArgumentNullException.ThrowIfNull(accessDecisionPoint);
         _accessDecisionPoint = accessDecisionPoint;
         _consentRepo = consentRepo;
+        _locationIndex = locationIndex ?? new LakehousePhysicalLocationIndex();
     }
 
     public async ValueTask<IReadOnlyList<string>> ListNamespacesAsync(string tenantId, ClaimsPrincipal principal, CancellationToken ct = default)
@@ -175,7 +178,6 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         => VendCredentialAsync(tenantId, table.Schema, table.TableName, principal, ct);
 
     private const string MissingSubjectReason = "missing subject identifier";
-    private const int MaxLocationOverlapScanPages = 200;
 
     public async ValueTask<IcebergLoadTableResponse> LoadTableAsync(
         string tenantId,
@@ -472,47 +474,14 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             }
         }
 
-        string? after = null;
-        for (var pageIndex = 0; pageIndex < MaxLocationOverlapScanPages; pageIndex++)
+        if (await _locationIndex.HasOverlappingLocationAsync(
+                _metadataRepo,
+                tableMeta,
+                tableLocation,
+                loadedLocation,
+                ct).ConfigureAwait(false))
         {
-            var page = await _metadataRepo.QueryTablesAsync(
-                new Autheris.Application.Catalog.CatalogTableQuery(
-                    After: after,
-                    Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
-                ct).ConfigureAwait(false);
-            if (page?.Items is null)
-            {
-                break;
-            }
-
-            foreach (var candidate in page.Items)
-            {
-                if (candidate is null ||
-                    !candidate.Table.IsActive ||
-                    candidate.Identifier.Equals(tableMeta.Identifier) ||
-                    string.IsNullOrWhiteSpace(candidate.Table.Location))
-                {
-                    continue;
-                }
-
-                if (LocationsOverlap(candidate.Table.Location, tableLocation) ||
-                    (!string.IsNullOrWhiteSpace(loadedLocation) && LocationsOverlap(candidate.Table.Location, loadedLocation)))
-                {
-                    throw new SecurityException($"Access to non-exclusive lakehouse location for table '{@namespace}.{table}' is denied.");
-                }
-            }
-
-            if (!page.HasMore || string.IsNullOrEmpty(page.NextAfter) || string.Equals(after, page.NextAfter, StringComparison.Ordinal))
-            {
-                break;
-            }
-
-            if (pageIndex == MaxLocationOverlapScanPages - 1)
-            {
-                throw new SecurityException($"Unable to verify exclusive lakehouse location for table '{@namespace}.{table}'.");
-            }
-
-            after = page.NextAfter;
+            throw new SecurityException($"Access to non-exclusive lakehouse location for table '{@namespace}.{table}' is denied.");
         }
     }
 
@@ -535,7 +504,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             || b.StartsWith(a + "/", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string NormalizeTableLocation(string? location)
+    internal static string NormalizeTableLocation(string? location)
     {
         if (string.IsNullOrWhiteSpace(location))
         {

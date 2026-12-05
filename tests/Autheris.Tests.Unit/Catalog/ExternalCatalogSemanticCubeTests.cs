@@ -454,7 +454,8 @@ public sealed class ExternalCatalogSemanticCubeTests
     public async Task SemanticModels_AsDataProducts_EnforceFailClosedOwner_AndExposeFullCubeAcrossCatalogDiscoveryAndMcp()
     {
         using var rig = BuildRig();
-        var manifest = await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), TenantA, importedBy: "ci");
+        var syncCaller = new Autheris.Application.Products.ProductCaller(new Sid("ci"), TenantA, IsDataProductAdmin: false, ViaSyncPath: true);
+        var manifest = await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), TenantA, syncCaller);
 
         // Ownerless secret_model produces structured import diagnostic and NO public visibility.
         manifest.ImportDiagnostics.ShouldNotBeNull();
@@ -567,7 +568,8 @@ public sealed class ExternalCatalogSemanticCubeTests
     public async Task FacetsOriginFilter_AndDatabricksMetricViewCube_MatchAcrossUserAndAppOnly()
     {
         using var rig = BuildRig();
-        await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), TenantA, importedBy: "ci");
+        var syncCaller = new Autheris.Application.Products.ProductCaller(new Sid("ci"), TenantA, IsDataProductAdmin: false, ViaSyncPath: true);
+        await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), TenantA, syncCaller);
 
         foreach (var caller in new[] { MakeUserCaller(), MakeAppCaller() })
         {

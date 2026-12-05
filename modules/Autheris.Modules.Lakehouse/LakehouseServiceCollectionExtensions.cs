@@ -60,6 +60,7 @@ public static class LakehouseServiceCollectionExtensions
             services.AddScoped<ILakehouseDataSourceExecutor, LakehouseDataSourceExecutor>();
             services.AddScoped<IDataSourceExecutor, LakehouseDataSourceExecutor>();
             services.AddScoped<IDataSourceExecutor, DeltaLakeDataSourceExecutor>();
+            services.AddSingleton(sp => new LakehousePhysicalLocationIndex(sp.GetService<IEventBus>()));
             services.AddScoped<IIcebergRestCatalogFederationService, IcebergRestCatalogFederationService>();
         }
 
