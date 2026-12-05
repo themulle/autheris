@@ -701,20 +701,14 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     }
 
                     // EXT-05: Ratchet governance properties rather than overwrite
+                    var parsedReqCols = ParseMetaRequiredFilterColumns(model.Meta);
                     var reqCols = DbtManifestRatchet.MergeRequiredFilterColumns(
-                        existingMeta.Identifier,
-                        existingMeta.Table.RequiredFilterColumns,
-                        ParseMetaRequiredFilterColumns(model.Meta),
-                        model.Meta.ContainsKey("required_filter_columns"),
-                        suppressedRelaxations,
-                        _logger);
+                        existingMeta.Identifier, existingMeta.Table.RequiredFilterColumns, parsedReqCols,
+                        parsedReqCols.HasValue, suppressedRelaxations, _logger);
+                    var parsedReqGroups = ParseMetaRequiredFilterColumnGroups(model.Meta);
                     var reqGroups = DbtManifestRatchet.MergeRequiredFilterColumnGroups(
-                        existingMeta.Identifier,
-                        existingMeta.Table.RequiredFilterColumnGroups,
-                        ParseMetaRequiredFilterColumnGroups(model.Meta),
-                        model.Meta.ContainsKey("required_filter_column_groups"),
-                        suppressedRelaxations,
-                        _logger);
+                        existingMeta.Identifier, existingMeta.Table.RequiredFilterColumnGroups, parsedReqGroups,
+                        parsedReqGroups.HasValue, suppressedRelaxations, _logger);
 
                     var tenant = existingMeta.OwnerTenantId is { } owner
                         ? new TenantId(owner)

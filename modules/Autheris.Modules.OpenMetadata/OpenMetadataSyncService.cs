@@ -194,7 +194,13 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
 
                     if (!dryRun)
                     {
-                        var merged = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(tableMeta, existing);
+                        var merged = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(tableMeta, existing, out var suppressedRelaxations);
+                        if (suppressedRelaxations.Count > 0)
+                        {
+                            var warning = $"Table '{tableId}': suppressed {suppressedRelaxations.Count} required filter column group relaxation(s).";
+                            _logger.LogWarning("{Warning}", warning);
+                            warnings.Add(warning);
+                        }
                         tableMetadataMap[tableId] = merged;
                         pendingUpserts.Add((omTable.FullyQualifiedName, merged));
                         classificationTargets.Add((omTable, merged));
@@ -939,7 +945,11 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
                 }
 
                 var (tableMeta, _) = MapToTableMetadata(omTable, tableId, omOptions, isNewTable: existing == null, existingSourceType: existing?.Table.SourceType, existingSourceName: existing?.Table.SourceName);
-                var merged = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(tableMeta, existing);
+                var merged = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(tableMeta, existing, out var suppressedRelaxations);
+                if (suppressedRelaxations.Count > 0)
+                {
+                    _logger.LogWarning("OpenMetadata webhook for {Table}: suppressed {Count} required filter column group relaxation(s).", tableId, suppressedRelaxations.Count);
+                }
                 await _metadataRepo.UpsertTableMetadataAsync(merged, ct);
                 await SyncColumnClassificationsForTablesAsync([(omTable, merged)], [], ct).ConfigureAwait(false);
                 await _epochRepo.IncrementTableEpochAsync(tableId, ct);

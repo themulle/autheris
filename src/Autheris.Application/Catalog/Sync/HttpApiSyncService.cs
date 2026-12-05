@@ -242,7 +242,11 @@ public sealed partial class HttpApiSyncService(
                 continue;
             }
 
-            var merged = MergeGitManagedTable(incoming, existing);
+            var merged = MergeGitManagedTable(incoming, existing, out var suppressedRelaxations);
+            if (suppressedRelaxations.Count > 0)
+            {
+                warnings.Add($"Table '{incoming.Identifier}': suppressed {suppressedRelaxations.Count} required filter column group relaxation(s).");
+            }
             var action = AreEquivalent(existing, merged) ? HttpApiSyncAction.Unchanged : HttpApiSyncAction.Update;
             work.Add(new PlannedWork(
                 new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, action),
@@ -448,11 +452,14 @@ public sealed partial class HttpApiSyncService(
                string.Equals(managedBy, ManagedByMetaValue, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static TableMetadata MergeGitManagedTable(TableMetadata incoming, TableMetadata existing)
+    private static TableMetadata MergeGitManagedTable(
+        TableMetadata incoming,
+        TableMetadata existing,
+        out IReadOnlyList<string> suppressedRelaxations)
     {
         // Preserve all governance protections (masking rules, classifications, required filters, min group size, discovery flags)
         // via CatalogGovernanceRatchet, then apply the Git-owned HTTP endpoint, active state, tags, and sync metadata.
-        var ratcheted = CatalogGovernanceRatchet.Merge(incoming, existing);
+        var ratcheted = CatalogGovernanceRatchet.Merge(incoming, existing, out suppressedRelaxations);
         var endpoint = incoming.Table.HttpEndpoint;
         if (endpoint is not null && existing.Table.HttpEndpoint is { Id: var existingEndpointId } && existingEndpointId != Guid.Empty)
         {

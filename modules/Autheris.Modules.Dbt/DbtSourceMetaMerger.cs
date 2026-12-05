@@ -40,7 +40,7 @@ internal static class DbtSourceMetaMerger
         InheritStringDefault(merged, sourceMeta, "owner_email");
         InheritStringDefault(merged, sourceMeta, "rls_filter");
         MergeRequiredFilterColumns(merged, model.Meta, sourceMeta);
-        MergeRequiredFilterColumnGroups(merged, model.Meta, sourceMeta);
+        MergeRequiredFilterColumnGroups(merged, model.Meta, sourceMeta, model.Name, warnings);
         MergeMinGroupSize(merged, model.Meta, sourceMeta, model.Name, warnings);
         MergeNonPersonal(merged, model.Meta, sourceMeta, model.Name, warnings);
         MergeObjectKind(merged, model.Meta, sourceMeta);
@@ -182,7 +182,9 @@ internal static class DbtSourceMetaMerger
     private static void MergeRequiredFilterColumnGroups(
         Dictionary<string, string> merged,
         IReadOnlyDictionary<string, string> tableMeta,
-        IReadOnlyDictionary<string, string> sourceMeta)
+        IReadOnlyDictionary<string, string> sourceMeta,
+        string modelName,
+        ICollection<string>? warnings)
     {
         var srcGroups = ParseMetaRequiredFilterColumnGroups(sourceMeta);
         if (srcGroups is null)
@@ -191,9 +193,19 @@ internal static class DbtSourceMetaMerger
         }
 
         var tblGroups = ParseMetaRequiredFilterColumnGroups(tableMeta);
-        var union = tblGroups is { } tGroups
-            ? CatalogGovernanceRatchet.UnionRequiredFilterColumnGroups(srcGroups.Value, tGroups)
-            : srcGroups.Value;
+        ImmutableArray<ImmutableArray<string>> union;
+        if (tblGroups is { } tGroups)
+        {
+            union = CatalogGovernanceRatchet.UnionRequiredFilterColumnGroups(srcGroups.Value, tGroups, out var suppressed);
+            if (suppressed.Count > 0)
+            {
+                AddWarning(warnings, $"Source '{DbtIdentifierSanitizer.ForLog(modelName)}': suppressed table meta required_filter_column_groups relaxation(s) beneath source_meta (SOURCE_FILTER_GROUP_RELAXATION_SUPPRESSED).");
+            }
+        }
+        else
+        {
+            union = srcGroups.Value;
+        }
 
         merged.Remove("requiredFilterColumnGroups");
         merged["required_filter_column_groups"] = union.Length > 0

@@ -303,16 +303,17 @@ public sealed class CatalogGovernanceRatchetTests
             Table = new Table
             {
                 SourceName = "d", SchemaName = "s", TableName = "t",
-                RequiredFilterColumnGroups = ImmutableArray.Create(ImmutableArray.Create("c", "d"))
+                RequiredFilterColumnGroups = ImmutableArray.Create(ImmutableArray.Create("a", "b", "c"))
             },
-            Columns = [new TableColumn { ColumnName = "a" }, new TableColumn { ColumnName = "b" }, new TableColumn { ColumnName = "c" }, new TableColumn { ColumnName = "d" }]
+            Columns = [new TableColumn { ColumnName = "a" }, new TableColumn { ColumnName = "b" }, new TableColumn { ColumnName = "c" }]
         };
 
-        var merged = CatalogGovernanceRatchet.Merge(incoming, existing);
+        var merged = CatalogGovernanceRatchet.Merge(incoming, existing, out var suppressed);
 
+        suppressed.ShouldBeEmpty();
         merged.RequiredFilterColumnGroups.Length.ShouldBe(2);
         merged.RequiredFilterColumnGroups[0].SequenceEqual(new[] { "a", "b" }).ShouldBeTrue();
-        merged.RequiredFilterColumnGroups[1].SequenceEqual(new[] { "c", "d" }).ShouldBeTrue();
+        merged.RequiredFilterColumnGroups[1].SequenceEqual(new[] { "a", "b", "c" }).ShouldBeTrue();
     }
 
     [Fact]
