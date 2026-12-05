@@ -22,7 +22,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Autheris.Application.Services;
 
-public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
+public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<DeclarativeHttpDataSourceExecutor> _logger;
@@ -100,6 +100,8 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
         int pageIndex = config.ZeroIndexedPage ? 0 : 1;
         string? currentCursor = null;
         string? currentNextLink = null;
+        string? previousUrl = null;
+        string? previousFirstRowFingerprint = null;
         Uri? baseUri = null;
         if (!string.IsNullOrWhiteSpace(descriptor.BaseUrl) && Uri.TryCreate(descriptor.BaseUrl, UriKind.Absolute, out var parsedBase))
         {
@@ -116,10 +118,18 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
             if (config.Strategy == HttpPaginationStrategy.NextLinkUrl && !string.IsNullOrWhiteSpace(currentNextLink))
             {
                 url = ResolveNextLinkUrl(currentNextLink, baseUri, config.EnforceSameHost);
+                if (page > 0 && string.Equals(url, previousUrl, StringComparison.Ordinal))
+                {
+                    _logger.LogWarning(
+                        "Declarative HTTP pagination halted for table '{Table}' on page {Page}: next link repeated the previous request URL.",
+                        context.Metadata.Identifier,
+                        page + 1);
+                    break;
+                }
             }
             else
             {
-                var pageArgs = new Dictionary<string, object?>(context.Arguments);
+                var pageArgs = new Dictionary<string, object?>(context.Arguments, StringComparer.OrdinalIgnoreCase);
                 if (config.Strategy == HttpPaginationStrategy.OffsetLimit)
                 {
                     var offsetParam = config.PageParamName ?? "offset";
@@ -135,10 +145,17 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
                     pageArgs[pageParam] = pageIndex;
                     pageArgs[sizeParam] = config.DefaultPageSize;
                 }
-                else if (config.Strategy == HttpPaginationStrategy.Cursor && !string.IsNullOrWhiteSpace(currentCursor))
+                else if (config.Strategy == HttpPaginationStrategy.Cursor)
                 {
-                    var cursorParam = config.PageParamName ?? "cursor";
-                    pageArgs[cursorParam] = currentCursor;
+                    if (!string.IsNullOrWhiteSpace(config.SizeParamName))
+                    {
+                        pageArgs[config.SizeParamName] = config.DefaultPageSize;
+                    }
+                    if (!string.IsNullOrWhiteSpace(currentCursor))
+                    {
+                        var cursorParam = config.PageParamName ?? "cursor";
+                        pageArgs[cursorParam] = currentCursor;
+                    }
                 }
                 url = BuildUrl(descriptor, pageArgs, ResolveContextTenant(context, descriptor));
             }
@@ -171,6 +188,19 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
             {
                 break;
             }
+
+            var firstRowFingerprint = ComputeFirstRowFingerprint(rows[0], context.Metadata.PrimaryKeyColumns, descriptor.PrimaryKeyField);
+            if (page > 0 && string.Equals(firstRowFingerprint, previousFirstRowFingerprint, StringComparison.Ordinal))
+            {
+                _logger.LogWarning(
+                    "Declarative HTTP pagination halted for table '{Table}' on page {Page}: upstream returned a repeated page matching the previous page.",
+                    context.Metadata.Identifier,
+                    page + 1);
+                break;
+            }
+
+            previousFirstRowFingerprint = firstRowFingerprint;
+            previousUrl = url;
 
             allRows.AddRange(rows);
             if (allRows.Count > config.MaxStagedRows)
@@ -669,6 +699,17 @@ public sealed class DeclarativeHttpDataSourceExecutor : IDataSourceExecutor
         var reserved = includeStaticNames
             ? new HashSet<string>(StaticReservedParameterNames, StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (includeStaticNames)
+        {
+            if (!IsConfiguredPaginationParameter(descriptor, "limit"))
+            {
+                reserved.Add("limit");
+            }
+            if (!IsConfiguredPaginationParameter(descriptor, "offset"))
+            {
+                reserved.Add("offset");
+            }
+        }
         if (!string.IsNullOrWhiteSpace(descriptor.TenantIdQueryParam))
         {
             reserved.Add(NormalizeParameterName(descriptor.TenantIdQueryParam));

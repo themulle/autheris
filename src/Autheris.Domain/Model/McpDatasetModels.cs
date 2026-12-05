@@ -274,9 +274,17 @@ public sealed record McpDatasetDescription(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<McpProcedureOutputInfo>? Outputs { get; init; }
 
+    /// <summary>Notice emitted when an HTTP-backed table has no pagination config and therefore reads only one upstream page.</summary>
+    public const string UnpagedHttpNotice =
+        "This HTTP table has no pagination configuration and reads only one upstream page.";
+
     /// <summary>Semantic layer backend, row-rule enforcement, metrics, and dimensions for semantic objects and metric views.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiscoverySemanticInfo? Semantic { get; init; }
+
+    /// <summary>Catalog warnings applicable to querying this dataset (for example, an unpaged HTTP endpoint reading only one upstream page); null when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Warnings { get; init; }
 }
 
 /// <summary>Issue #390: one primary key column in key order with its declared sort direction (<c>ASC</c> or <c>DESC</c>).</summary>

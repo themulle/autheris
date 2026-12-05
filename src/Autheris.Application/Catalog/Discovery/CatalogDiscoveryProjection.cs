@@ -68,7 +68,8 @@ public static class CatalogDiscoveryProjection
             RequiredFilterColumnGroups: shape.RequiredFilterColumnGroups.Count == 0 ? null : shape.RequiredFilterColumnGroups,
             Kind: obj.Kind.ToWireName(),
             SourceDescription: obj.SourceDescription,
-            SourceMeta: obj.SourceMeta);
+            SourceMeta: obj.SourceMeta,
+            Warnings: obj.Warnings);
     }
 
     public static CatalogSearchHit ToSearchHit(DiscoveryObject obj, string? effectiveMode, string? language) =>

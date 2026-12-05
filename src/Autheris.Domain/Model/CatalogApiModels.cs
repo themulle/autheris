@@ -58,7 +58,9 @@ public sealed record CatalogDatasetDetail(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? SourceDescription = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyDictionary<string, string>? SourceMeta = null);
+    IReadOnlyDictionary<string, string>? SourceMeta = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? Warnings = null);
 
 public sealed record CatalogDatasourceSummary(
     string Id,
@@ -94,6 +96,10 @@ public sealed record DatasourceAuthDto(
     string? Secret = null,
     string? HeaderName = null);
 
+public sealed record DatasourceTableConfigDto(
+    string? JsonRootPath = null,
+    HttpPaginationConfig? Pagination = null);
+
 public sealed record DatasourceRegistrationRequest(
     string Name,
     string Domain,
@@ -101,7 +107,10 @@ public sealed record DatasourceRegistrationRequest(
     string? SpecUrl = null,
     string? BaseUrl = null,
     DatasourceAuthDto? Auth = null,
-    bool DryRun = false);
+    bool DryRun = false,
+    string? JsonRootPath = null,
+    HttpPaginationConfig? Pagination = null,
+    IReadOnlyDictionary<string, DatasourceTableConfigDto>? Tables = null);
 
 public sealed record DatasourceRegistrationResult(
     string DatasourceId,

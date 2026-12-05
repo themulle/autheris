@@ -391,7 +391,7 @@ public sealed class OlapStagingService(
                         Tenant: tenantId,
                         AccessDecision: table.Decision,
                         ProjectedColumns: meta.Columns.Select(c => c.ColumnName).ToList(),
-                        Arguments: new Dictionary<string, object?> { ["limit"] = options.MaxStagedRowsPerTable + 1 },
+                        Arguments: new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase),
                         PushdownFilterSql: table.Decision.CombinedRowFilterSql,
                         Limit: options.MaxStagedRowsPerTable + 1,
                         Offset: 0);

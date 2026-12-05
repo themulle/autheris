@@ -488,7 +488,8 @@ public sealed partial class McpDatasetCatalog
             SourceDescription = obj.SourceDescription,
             SourceMeta = brief ? null : obj.SourceMeta,
             Outputs = procedureOutputs,
-            Semantic = obj.Semantic
+            Semantic = obj.Semantic,
+            Warnings = obj.Warnings
         };
 
         LogDescribeTiming(brief, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);

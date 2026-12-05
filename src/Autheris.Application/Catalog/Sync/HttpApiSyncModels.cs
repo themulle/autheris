@@ -107,6 +107,11 @@ internal sealed record ParsedHttpApiAuth(
     string? SecretRef,
     HttpOAuth2Config? OAuth2);
 
+/// <summary>Parsed per-table HTTP endpoint override declared under <c>tables.&lt;name&gt;</c> in <c>*.api.yaml</c>.</summary>
+internal sealed record ParsedHttpApiTableOverride(
+    HttpPaginationConfig? Pagination,
+    string? JsonRootPath);
+
 /// <summary>Parsed metadata and OpenAPI JSON for one paired API artifact.</summary>
 internal sealed record ParsedHttpApiEntry(
     int MetadataFileIndex,
@@ -118,4 +123,5 @@ internal sealed record ParsedHttpApiEntry(
     ParsedHttpApiAuth Auth,
     IReadOnlyList<string> Tags,
     HttpPaginationConfig? DefaultPagination,
-    string OpenApiJson);
+    string OpenApiJson,
+    IReadOnlyDictionary<string, ParsedHttpApiTableOverride>? Tables = null);

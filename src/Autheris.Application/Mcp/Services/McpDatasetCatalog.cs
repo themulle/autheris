@@ -592,7 +592,10 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
                 Size: DatasetSizeClassifier.Resolve(table),
                 SqlName: SqlNameOf(id, options?.Value))
             {
-                SourceDescription = DiscoveryTextSanitizer.SanitizeSourceDescription(table.Table.SourceDescription)
+                SourceDescription = DiscoveryTextSanitizer.SanitizeSourceDescription(table.Table.SourceDescription),
+                Warnings = shape == CatalogOutputShape.Full && Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(table)
+                    ? [McpDatasetDescription.UnpagedHttpNotice]
+                    : null
             };
             LogDescribeTiming(brief: true, examplesMs: 0, graphQlMs: 0, totalStart, relationCount: 0, exampleCount: 0);
             return narrowing is null ? briefResult : McpDescribeNarrowing.Apply(briefResult, narrowing);
@@ -687,7 +690,10 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             SqlName: SqlNameOf(id, options?.Value))
         {
             SourceDescription = DiscoveryTextSanitizer.SanitizeSourceDescription(table.Table.SourceDescription),
-            SourceMeta = DiscoveryTextSanitizer.SanitizeSourceMeta(table.Table.SourceMeta)
+            SourceMeta = DiscoveryTextSanitizer.SanitizeSourceMeta(table.Table.SourceMeta),
+            Warnings = shape == CatalogOutputShape.Full && Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(table)
+                ? [McpDatasetDescription.UnpagedHttpNotice]
+                : null
         };
 
         LogDescribeTiming(brief: false, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);

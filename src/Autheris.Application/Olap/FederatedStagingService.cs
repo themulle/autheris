@@ -219,7 +219,7 @@ public sealed class FederatedStagingService : IFederatedStagingService
                     throw new GatewaySecurityException($"No active connector available for table '{subtree.MemberTables[0].Metadata.Identifier}'.", "CONNECTOR_UNAVAILABLE");
                 }
 
-                var subtreeSessionArgs = new Dictionary<string, object?> { ["limit"] = budget.MaxStagedRowsPerTable + 1 };
+                var subtreeSessionArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
                 var subtreeSession = new ConnectorSessionContext(
                     Principal: user,
                     Tenant: tenantId,
@@ -360,7 +360,7 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 throw new GatewaySecurityException($"No active connector available for table '{req.Metadata.Identifier}'.", "CONNECTOR_UNAVAILABLE");
             }
 
-            var sessionArgs = new Dictionary<string, object?> { ["limit"] = budget.MaxStagedRowsPerTable + 1 };
+            var sessionArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             // F-GOV-14 (AC-8.5): the pushdown restricts what is fetched; it can never overwrite a gateway argument. A path
             // lookup does not pass its key list to the connector (the executor would fan out and concatenate the answers);
             // the lookup reader below sends one request per key and restricts and de-duplicates the answers (CR-01).
@@ -707,7 +707,21 @@ public sealed class FederatedStagingService : IFederatedStagingService
 
     private void EnsureNoArgumentConflict(Dictionary<string, object?> sessionArgs, string name, TableMetadata metadata)
     {
-        if (sessionArgs.Keys.Any(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)))
+        bool conflictsWithGatewayReserved =
+            string.Equals(name, "limit", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "offset", StringComparison.OrdinalIgnoreCase);
+
+        bool conflictsWithPagination = false;
+        if (metadata.Table.HttpEndpoint?.Pagination is { Strategy: not HttpPaginationStrategy.None } pagination)
+        {
+            conflictsWithPagination =
+                (!string.IsNullOrWhiteSpace(pagination.PageParamName) && string.Equals(name, pagination.PageParamName, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(pagination.SizeParamName) && string.Equals(name, pagination.SizeParamName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (conflictsWithGatewayReserved ||
+            conflictsWithPagination ||
+            sessionArgs.Keys.Any(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)))
         {
             _logger.LogWarning("Federated staging denied table {Table}: the pushdown argument collides with a gateway argument.", metadata.Identifier);
             throw new GatewaySecurityException(

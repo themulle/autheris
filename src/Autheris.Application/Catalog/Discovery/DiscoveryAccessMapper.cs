@@ -174,9 +174,16 @@ public static class DiscoveryAccessMapper
         {
             HiddenTextColumns = hiddenTextColumns ?? (IReadOnlySet<string>)new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             SourceDescription = sourceDescription,
-            SourceMeta = sourceMeta
+            SourceMeta = sourceMeta,
+            Warnings = accessState == DiscoveryAccessState.Granted && IsUnpagedHttpTable(table)
+                ? [McpDatasetDescription.UnpagedHttpNotice]
+                : null
         };
     }
+
+    internal static bool IsUnpagedHttpTable(TableMetadata table) =>
+        table.Table.DataSourceType == DataSourceType.HttpDeclarative &&
+        (table.Table.HttpEndpoint?.Pagination is null or { Strategy: HttpPaginationStrategy.None });
 
     // Partition columns are named in the table statistics: only a column the caller can see may be named (none for an ungranted object).
     private static DiscoveryTableStatistics? FilterPartitionColumns(DiscoveryTableStatistics? stats, IReadOnlyList<DiscoveryColumn> columns)

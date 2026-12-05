@@ -724,13 +724,26 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         try
         {
             int first = variables.TryGetValue("limit", out var limObj) && limObj is int l ? l : 50;
+            IReadOnlyDictionary<string, object?>? forwardedArgs = null;
+            if (variables.Count > 0)
+            {
+                var filtered = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (k, v) in variables)
+                {
+                    if (!string.Equals(k, "limit", StringComparison.OrdinalIgnoreCase))
+                    {
+                        filtered[k] = v;
+                    }
+                }
+                forwardedArgs = filtered.Count > 0 ? filtered : null;
+            }
 
             var (rows, decision) = await _gatewayExecutionService.ExecuteTableQueryAsync(
                 principal,
                 tableId,
                 first: first,
                 after: 0,
-                queryArguments: variables,
+                queryArguments: forwardedArgs,
                 requestedFields: null,
                 requestHeaders: null,
                 ct: cancellationToken).ConfigureAwait(false);

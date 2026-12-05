@@ -65,7 +65,8 @@ internal static partial class HttpApiSyncFileParser
         "oauth2",
         "secretRef",
         "tags",
-        "defaultPagination"
+        "defaultPagination",
+        "tables"
     };
 
     private static readonly HashSet<string> AllowedAuthKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -270,6 +271,7 @@ internal static partial class HttpApiSyncFileParser
         var auth = ParseAuth(root, baseUrl, metaIndex, egressOptions);
         var tags = ParseTags(root, metaIndex);
         var defaultPagination = ParsePagination(root, metaIndex);
+        var tables = ParseTableOverrides(root, metaIndex);
 
         return new ParsedHttpApiEntry(
             MetadataFileIndex: metaIndex,
@@ -281,7 +283,8 @@ internal static partial class HttpApiSyncFileParser
             Auth: auth,
             Tags: tags,
             DefaultPagination: defaultPagination,
-            OpenApiJson: openApiJson);
+            OpenApiJson: openApiJson,
+            Tables: tables);
     }
 
     private static ParsedHttpApiAuth ParseAuth(
@@ -508,53 +511,9 @@ internal static partial class HttpApiSyncFileParser
     private static HttpPaginationConfig? ParsePagination(YamlMappingNode root, int index)
     {
         var node = GetOptionalMapping(root, "defaultPagination", index);
-        if (node is null)
-        {
-            return null;
-        }
-
-        RejectUnknownKeys(node, AllowedPaginationKeys, index);
-
-        var strategyRaw = ReadOptionalString(node, "strategy", index)?.Trim();
-        var strategy = HttpPaginationStrategy.None;
-        if (!string.IsNullOrWhiteSpace(strategyRaw))
-        {
-            strategy = strategyRaw.ToLowerInvariant() switch
-            {
-                "none" => HttpPaginationStrategy.None,
-                "offsetlimit" or "offset_limit" or "offset-limit" => HttpPaginationStrategy.OffsetLimit,
-                "pagenumber" or "page_number" or "page-number" => HttpPaginationStrategy.PageNumber,
-                "nextlinkurl" or "next_link_url" or "next-link-url" => HttpPaginationStrategy.NextLinkUrl,
-                "cursor" => HttpPaginationStrategy.Cursor,
-                _ => throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "Invalid defaultPagination.strategy.")
-            };
-        }
-
-        var defaultPageSize = ReadOptionalInt(node, "defaultPageSize", index) ?? 100;
-        var maxPages = ReadOptionalInt(node, "maxPages", index) ?? 50;
-        var maxStagedRows = ReadOptionalInt(node, "maxStagedRows", index) ?? 100_000;
-        var maxStagedBytes = ReadOptionalLong(node, "maxStagedBytes", index) ?? 52_428_800L;
-
-        if (defaultPageSize is < 1 or > 10_000 ||
-            maxPages is < 1 or > 1_000 ||
-            maxStagedRows is < 1 or > 1_000_000 ||
-            maxStagedBytes is < 1024 or > 524_288_000L)
-        {
-            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "defaultPagination limits are out of range.");
-        }
-
-        return new HttpPaginationConfig(
-            Strategy: strategy,
-            PageParamName: ReadOptionalString(node, "pageParamName", index)?.Trim() ?? "page",
-            SizeParamName: ReadOptionalString(node, "sizeParamName", index)?.Trim() ?? "limit",
-            DefaultPageSize: defaultPageSize,
-            MaxPages: maxPages,
-            NextCursorJsonPath: ReadOptionalString(node, "nextCursorJsonPath", index)?.Trim(),
-            NextLinkJsonPath: ReadOptionalString(node, "nextLinkJsonPath", index)?.Trim(),
-            ZeroIndexedPage: ReadOptionalBool(node, "zeroIndexedPage", index) ?? false,
-            EnforceSameHost: ReadOptionalBool(node, "enforceSameHost", index) ?? true,
-            MaxStagedRows: maxStagedRows,
-            MaxStagedBytes: maxStagedBytes);
+        return node is null
+            ? null
+            : ParsePaginationNode(node, "defaultPagination", index, requireStrategy: false);
     }
 
     private static string LoadOpenApiJson(string content, bool isYaml, int index)

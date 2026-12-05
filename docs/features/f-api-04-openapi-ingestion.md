@@ -53,7 +53,53 @@ All three HTTP API catalog entry points—`POST /api/governance/catalog/ingest-o
 3. **Legacy Fallback Mode & Re-Ingestion Preservation:**
    - Only when an OpenAPI specification contains **no** usable `GET` `200` response schema mappings at all does the resolver fall back to last-path-segment matching (`<schema>`, then `<schema>s`, then `/<schema>`).
    - Colliding last segments (such as `/devices/tags` and `/devices/{id}/tags`) never overwrite each other silently: a unique parameterless `GET` path is selected deterministically with a warning, and ambiguous collisions skip table creation with a warning.
-   - Re-ingesting an existing table via `OpenApiIngestionService` preserves its stored `HttpEndpoint` (`BaseUrl` and `PathTemplate`) and governance state (`CatalogGovernanceRatchet`).
+   - Re-ingesting an existing table via `OpenApiIngestionService` preserves its stored `HttpEndpoint` (`BaseUrl`, `PathTemplate`, auth) and governance state (`CatalogGovernanceRatchet`), while filling unset `Pagination` or `JsonRootPath` fields when newly declared.
+
+### 3.3 Per-Table Pagination & JSON Response Mapping (`JsonRootPath`)
+
+Declarative HTTP tables support per-table pagination and wrapped response mapping via OpenAPI vendor extensions, `POST /api/v1/catalog/datasources` registration options, and `*.api.yaml` Git sync manifests (`POST /api/v1/products/sync/plan` and `POST /api/v1/products/sync/apply`):
+
+1. **OpenAPI Operation Extensions (`GET` operation or path item):**
+   - `x-autheris-json-root-path`: dot-separated property path (e.g. `"data.items"`) selecting the array or object holding rows from a wrapped JSON response. Validated strictly against `[A-Za-z0-9_-]` segments (up to 16 segments, 256 chars max; invalid values are rejected fail-closed with a warning).
+   - `x-autheris-pagination`: object configuring upstream paging for that operation (`strategy`, `pageParamName`, `sizeParamName`, `zeroIndexedPage`, `defaultPageSize`, `maxPages`, `nextCursorJsonPath`, `nextLinkJsonPath`, `maxStagedRows`, `maxStagedBytes`; `enforceSameHost` must remain `true`).
+     - Supported `strategy` values: `none`, `offsetLimit` (`offset_limit`, `offset-limit`, `offset`, default params `offset`/`limit`), `pageNumber` (`page`, `page_number`, `page-number`, default params `page`/`size`), `nextLinkUrl` (`next_link_url`, `next-link-url`, `nextLink`, default params unset), and `cursor` (default `cursor`).
+     - Any unknown key, non-boolean `zeroIndexedPage`, out-of-range limit, malformed parameter name, or gateway-reserved parameter collision fails closed with a warning and drops the extension.
+   - **Dry-run query-parameter suggestions:** When a `GET` operation declares query parameters resembling offset/limit, page/size, or cursor parameters without an explicit `x-autheris-pagination` or YAML configuration, dry-run runs (`dryRun=true` or Git sync `plan`) emit a hint in `warnings` and never enable pagination automatically.
+
+2. **Declarative Git Sync (`*.api.yaml`) Keys & Precedence:**
+   - Alongside source-wide `defaultPagination`, an API sync manifest may declare a `tables:` map keyed by table (or schema) name supporting per-table `pagination` and `jsonRootPath`:
+     ```yaml
+     sourceName: crm
+     domain: acme
+     baseUrl: https://crm.example.com
+     defaultPagination:
+       strategy: offsetLimit
+       pageParamName: offset
+       sizeParamName: limit
+     tables:
+       customers:
+         jsonRootPath: data.customers
+         pagination:
+           strategy: offsetLimit
+           pageParamName: resultOffset
+           sizeParamName: resultLimit
+           zeroIndexedPage: false
+       orders:
+         jsonRootPath: data.orders
+         pagination:
+           strategy: page
+           pageParamName: page
+           sizeParamName: pageSize
+       audit_events:
+         pagination:
+           strategy: none
+     ```
+   - Resolution precedence per table: `tables.<name>.pagination` > OpenAPI `x-autheris-pagination` > `defaultPagination` (`strategy: none` yields an unpaged endpoint). `tables.<name>.jsonRootPath` overrides OpenAPI `x-autheris-json-root-path`. Unmatched `tables:` keys emit warnings, and updating either `pagination` or `jsonRootPath` triggers a sync update.
+
+3. **Upstream Query Parameters, Repeated-Page Loop Guard & Catalog Disclosure:**
+   - **No hard-coded upstream `limit`/`offset`:** The gateway passes row caps in typed execution context fields and never injects `limit` or `offset` query parameters upstream unless configured by the table's `Pagination` (`pageParamName`/`sizeParamName`). Unpaged endpoints send no `limit`/`offset` query parameters.
+   - **Repeated-page & partial-page loop termination:** Paged HTTP execution terminates immediately with a warning when an upstream response repeats the previous page's first primary key (or full first row when no key is declared) or repeats a `nextLink` URL, instead of looping until `maxPages`. `offsetLimit` and `pageNumber` loops also stop once fewer than `defaultPageSize` rows are returned.
+   - **Unpaged single-page disclosure:** When an `HttpDeclarative` table has no active pagination config (`Pagination == null` or `Strategy == None`), MCP `describe_dataset` and REST catalog dataset detail (`CatalogDatasetDetail`) include a `warnings` entry noting that the table reads only one upstream page.
 
 ---
 

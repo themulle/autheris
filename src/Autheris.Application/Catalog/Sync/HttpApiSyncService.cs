@@ -73,7 +73,7 @@ public sealed partial class HttpApiSyncService(
     /// <summary>Validates the commit and computes the Create/Update/Unchanged/Deactivate/Drift diff without mutating the Governance DB.</summary>
     public async Task<HttpApiSyncResult> PlanAsync(HttpApiSyncRequest request, CancellationToken ct = default)
     {
-        var outcome = await BuildAsync(request, ct).ConfigureAwait(false);
+        var outcome = await BuildAsync(request, includeSuggestions: true, ct).ConfigureAwait(false);
         return new HttpApiSyncResult(
             request.Commit,
             Applied: false,
@@ -84,7 +84,7 @@ public sealed partial class HttpApiSyncService(
     /// <summary>Validates and applies the commit idempotently, upserting declared endpoints and soft-deactivating removed ones.</summary>
     public async Task<HttpApiSyncResult> ApplyAsync(HttpApiSyncRequest request, CancellationToken ct = default)
     {
-        var outcome = await BuildAsync(request, ct).ConfigureAwait(false);
+        var outcome = await BuildAsync(request, includeSuggestions: false, ct).ConfigureAwait(false);
         var pendingWrites = outcome.Work
             .Where(static w => w.WritePayload is not null && w.Item.Action is HttpApiSyncAction.Create or HttpApiSyncAction.Update or HttpApiSyncAction.Deactivate)
             .Select(static w => w.WritePayload!)
@@ -120,12 +120,12 @@ public sealed partial class HttpApiSyncService(
         return result;
     }
 
-    private async Task<BuildOutcome> BuildAsync(HttpApiSyncRequest request, CancellationToken ct)
+    private async Task<BuildOutcome> BuildAsync(HttpApiSyncRequest request, bool includeSuggestions, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         try
         {
-            return await BuildCoreAsync(request, ct).ConfigureAwait(false);
+            return await BuildCoreAsync(request, includeSuggestions, ct).ConfigureAwait(false);
         }
         catch (HttpApiSyncRejectedException ex)
         {
@@ -139,7 +139,7 @@ public sealed partial class HttpApiSyncService(
         }
     }
 
-    private async Task<BuildOutcome> BuildCoreAsync(HttpApiSyncRequest request, CancellationToken ct)
+    private async Task<BuildOutcome> BuildCoreAsync(HttpApiSyncRequest request, bool includeSuggestions, CancellationToken ct)
     {
         var caller = request.Caller;
         if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace(caller.Tenant.Value))
@@ -173,7 +173,7 @@ public sealed partial class HttpApiSyncService(
 
             scannedDomains.Add(domain);
             var schema = entry.Schema ?? entry.SourceName;
-            var extracted = ExtractEndpoints(entry, domain, schema, request.Commit, warnings);
+            var extracted = ExtractEndpoints(entry, domain, schema, request.Commit, includeSuggestions, warnings);
             foreach (var metadata in extracted)
             {
                 if (!declaredIds.Add(metadata.Identifier))
@@ -354,6 +354,7 @@ public sealed partial class HttpApiSyncService(
         string domain,
         string schema,
         string commit,
+        bool includeSuggestions,
         List<string> warnings)
     {
         using var doc = JsonDocument.Parse(entry.OpenApiJson);
@@ -373,6 +374,7 @@ public sealed partial class HttpApiSyncService(
         }
 
         var results = new List<TableMetadata>();
+        var usedTableOverrides = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var resolved in resolution.ResolvedSchemas)
         {
             var schemaName = resolved.SchemaName;
@@ -381,6 +383,33 @@ public sealed partial class HttpApiSyncService(
             {
                 warnings.Add($"Schema '{schemaName}' in source '{entry.SourceName}' produced an invalid table identifier '{domain}.{schema}.{tableName}'. Skipped.");
                 continue;
+            }
+
+            ParsedHttpApiTableOverride? tableOverride = null;
+            if (entry.Tables is not null)
+            {
+                if (entry.Tables.TryGetValue(tableName, out var byTable))
+                {
+                    tableOverride = byTable;
+                    usedTableOverrides.Add(tableName);
+                }
+                else if (entry.Tables.TryGetValue(schemaName, out var bySchema))
+                {
+                    tableOverride = bySchema;
+                    usedTableOverrides.Add(schemaName);
+                }
+            }
+
+            var effectiveJsonRootPath = tableOverride?.JsonRootPath ?? resolved.JsonRootPath;
+            var effectivePagination = tableOverride?.Pagination is not null
+                ? HttpEndpointConfigRules.NormalizeEffectivePagination(tableOverride.Pagination)
+                : (resolved.HasExplicitPagination
+                    ? resolved.Pagination
+                    : HttpEndpointConfigRules.NormalizeEffectivePagination(entry.DefaultPagination));
+
+            if (includeSuggestions && effectivePagination is null && resolved.SuggestedPaginationHint is not null)
+            {
+                warnings.Add(resolved.SuggestedPaginationHint);
             }
 
             var sourceMeta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -417,7 +446,8 @@ public sealed partial class HttpApiSyncService(
                         ApiKeyHeaderName = entry.Auth.ApiKeyHeaderName,
                         ApiKeySecretName = entry.Auth.SecretRef,
                         OAuth2 = entry.Auth.OAuth2,
-                        Pagination = entry.DefaultPagination
+                        JsonRootPath = effectiveJsonRootPath,
+                        Pagination = effectivePagination
                     }
                 },
                 Columns = resolved.Columns,
@@ -425,6 +455,17 @@ public sealed partial class HttpApiSyncService(
             };
 
             results.Add(metadata);
+        }
+
+        if (entry.Tables is not null)
+        {
+            foreach (var key in entry.Tables.Keys)
+            {
+                if (!usedTableOverrides.Contains(key))
+                {
+                    warnings.Add($"Table configuration 'tables.{key}' in source '{entry.SourceName}' did not match any resolved OpenAPI table.");
+                }
+            }
         }
 
         return results;
@@ -561,6 +602,7 @@ public sealed partial class HttpApiSyncService(
                string.Equals(left.ApiKeyHeaderName, right.ApiKeyHeaderName, StringComparison.Ordinal) &&
                string.Equals(left.ApiKeySecretName, right.ApiKeySecretName, StringComparison.Ordinal) &&
                Equals(left.OAuth2, right.OAuth2) &&
+               string.Equals(left.JsonRootPath, right.JsonRootPath, StringComparison.Ordinal) &&
                Equals(left.Pagination, right.Pagination);
     }
 
