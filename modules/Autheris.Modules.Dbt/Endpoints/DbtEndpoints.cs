@@ -24,7 +24,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-internal static class DbtEndpoints
+internal static partial class DbtEndpoints
 {
     private static readonly GatewayRoleEvaluator RoleEvaluator = new GatewayRoleEvaluator();
 
@@ -194,84 +194,11 @@ internal static class DbtEndpoints
           .WithModuleRequestBodyLimit(50 * 1024 * 1024) // SEC M-01: explicit large-body exception to the global Kestrel limit
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
-        app.MapGet("/health", async (
-            [FromServices] IModuleRequestContext requestContext,
-            HttpContext context,
-            [FromServices] IDbtHealthCircuitBreaker circuitBreaker,
-            [FromServices] IDbtTestTargetMap? testTargetMap) =>
-        {
-            // Review E-7 / SG-13: dbt state is global and carries no table ownership; only canonical ClusterAdmin (OD-9) or DbtAdmin.
-            var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User) ||
-                               context.User.IsInRole("DbtAdmin");
-            if (!isPrivileged)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
+        app.MapGet("/health", HandleGetHealthAsync)
+          .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-            if (context.Request.Query.TryGetValue("table", out var tableName) && !string.IsNullOrWhiteSpace(tableName))
-            {
-                var reqTenant = requestContext.GetRequestTenant(context);
-                TableIdentifier tableId;
-                if (testTargetMap != null && testTargetMap.TryResolveModel(reqTenant, tableName!, out var resolvedId))
-                {
-                    tableId = resolvedId;
-                }
-                else
-                {
-                    var db = context.Request.Query.TryGetValue("database", out var dbVal) && !string.IsNullOrWhiteSpace(dbVal) ? dbVal.ToString() : reqTenant.Value;
-                    var schema = context.Request.Query.TryGetValue("schema", out var schemaVal) && !string.IsNullOrWhiteSpace(schemaVal) ? schemaVal.ToString() : "default";
-                    tableId = new TableIdentifier(db, schema, tableName!);
-                }
-                var health = await circuitBreaker.GetTableHealthAsync(tableId, context.RequestAborted);
-                return Results.Ok(health);
-            }
-
-            var allStates = await circuitBreaker.GetAllHealthStatesAsync(context.RequestAborted);
-            return Results.Ok(allStates);
-        }).WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        app.MapPost("/health/reset", async (
-            [FromServices] IModuleRequestContext requestContext,
-            HttpContext context,
-            [FromServices] IDbtHealthCircuitBreaker circuitBreaker,
-            [FromServices] IDbtTestTargetMap? testTargetMap) =>
-        {
-            // Review E-7: this endpoint changes global state (metadata, quarantine); a DataOwner role is not enough because
-            // it carries no table ownership here. Only global governance administrators or the dedicated DbtAdmin role.
-            var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User) ||
-                               context.User.IsInRole("DbtAdmin");
-            if (!isPrivileged)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            if (context.Request.Query.TryGetValue("table", out var tableName) && !string.IsNullOrWhiteSpace(tableName))
-            {
-                var reqTenant = requestContext.GetRequestTenant(context);
-                TableIdentifier tableId;
-                if (testTargetMap != null && testTargetMap.TryResolveModel(reqTenant, tableName!, out var resolvedId))
-                {
-                    tableId = resolvedId;
-                }
-                else
-                {
-                    var db = context.Request.Query.TryGetValue("database", out var dbVal) && !string.IsNullOrWhiteSpace(dbVal) ? dbVal.ToString() : reqTenant.Value;
-                    var schema = context.Request.Query.TryGetValue("schema", out var schemaVal) && !string.IsNullOrWhiteSpace(schemaVal) ? schemaVal.ToString() : "default";
-                    tableId = new TableIdentifier(db, schema, tableName!);
-                }
-                await circuitBreaker.ResetTableHealthAsync(tableId, context.RequestAborted);
-                return Results.Ok(new { message = $"Table '{tableId}' health reset to healthy." });
-            }
-
-            // SEC M-11: Resetting all health states is a global action -> canonical ClusterAdmin only (OD-9).
-            if (!requestContext.IsGlobalGovernanceAdmin(context.User))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            await circuitBreaker.ResetAllAsync(context.RequestAborted);
-            return Results.Ok(new { message = "All table health states reset to healthy." });
-        }).WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
+        app.MapPost("/health/reset", HandleResetHealthAsync)
+          .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         // Wave 4 / Issue #38: dbt Semantic Manifest Ingestion & Metrics Catalog
         app.MapPost("/semantic-manifest", HandleImportSemanticManifestAsync)
