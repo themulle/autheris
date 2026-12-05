@@ -300,17 +300,24 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
             return new HitLStepUpOutcome(Allowed: false, IsChallenge: true, TicketId: firstChallengeId, BlockedTable: blocked);
         }
 
-        // Phase 2: every table is approved, consume all tickets.
+        // Phase 2: every table is approved, consume all tickets all-or-nothing.
+        var consumeRequests = new HitLTicketConsumeRequest[states.Count];
+        for (var i = 0; i < consumeRequests.Length; i++)
+        {
+            var state = states[i];
+            consumeRequests[i] = new HitLTicketConsumeRequest(
+                state.Approved!.ApprovalId, surface, tenantId, requesterSid, state.Table, state.Justification);
+        }
+
+        var consumed = await approvalService.TryConsumeApprovedTicketsAsync(consumeRequests, ct).ConfigureAwait(false);
+        if (!consumed)
+        {
+            await AuditStepUpDenialAsync(tenantId, requesterSid, states[0].Table, surface, states[0].Approved!.ApprovalId, "invalid_or_consumed", ct).ConfigureAwait(false);
+            return Deny(request, states[0].Table, "Step-up approval validation failed.");
+        }
+
         foreach (var state in states)
         {
-            var consumed = await approvalService.TryConsumeApprovedTicketAsync(
-                state.Approved!.ApprovalId, surface, tenantId, requesterSid, state.Table, state.Justification, ct).ConfigureAwait(false);
-            if (!consumed)
-            {
-                await AuditStepUpDenialAsync(tenantId, requesterSid, state.Table, surface, state.Approved.ApprovalId, "invalid_or_consumed", ct).ConfigureAwait(false);
-                return Deny(request, state.Table, "Step-up approval validation failed.");
-            }
-
             _ticketContext?.MarkSatisfiedInScope(tenantId, requesterSid, state.Table);
         }
 

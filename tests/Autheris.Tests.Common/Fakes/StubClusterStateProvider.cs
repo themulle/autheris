@@ -15,6 +15,7 @@ public sealed class StubClusterStateProvider(TimeProvider? timeProvider = null) 
     public Func<string, long, TimeSpan, CancellationToken, ValueTask<long?>>? OnIncrement { get; init; }
     public Func<string, long, long, TimeSpan, CancellationToken, ValueTask<(BudgetConsumeOutcome Outcome, long ConsumedAfter)>>? OnTryConsumeBudget { get; init; }
     public Func<string, object?, TimeSpan, CancellationToken, ValueTask<bool>>? OnSetIfNotExists { get; init; }
+    public Func<string, CancellationToken, ValueTask<bool>>? OnRemove { get; init; }
 
     public ValueTask<T?> GetAsync<T>(string key, CancellationToken ct = default)
         => _inner.GetAsync<T>(key, ct);
@@ -26,7 +27,7 @@ public sealed class StubClusterStateProvider(TimeProvider? timeProvider = null) 
         => OnSetIfNotExists is not null ? OnSetIfNotExists(key, value, ttl, ct) : _inner.SetIfNotExistsAsync(key, value, ttl, ct);
 
     public ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default)
-        => _inner.RemoveAsync(key, ct);
+        => OnRemove is not null ? OnRemove(key, ct) : _inner.RemoveAsync(key, ct);
 
     public ValueTask<long?> IncrementAsync(string key, long delta, TimeSpan ttl, CancellationToken ct = default)
         => OnIncrement is not null ? OnIncrement(key, delta, ttl, ct) : _inner.IncrementAsync(key, delta, ttl, ct);
