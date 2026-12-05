@@ -19,7 +19,8 @@ public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretPr
     private readonly Microsoft.Extensions.Logging.ILogger<DefaultEnvironmentSecretProvider>? _logger;
 
     private readonly string _secretsDirectory;
-    private readonly IDatasourceSecretStore? _datasourceStore;
+    private IDatasourceSecretStore? _datasourceStore;
+    private readonly Func<IDatasourceSecretStore>? _datasourceStoreFactory;
     private readonly TimeProvider _timeProvider;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _inMemorySecrets = new(StringComparer.OrdinalIgnoreCase);
 
@@ -29,9 +30,11 @@ public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretPr
         Microsoft.Extensions.Logging.ILogger<DefaultEnvironmentSecretProvider>? logger = null,
         string? secretsDirectory = null,
         IDatasourceSecretStore? datasourceStore = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        Func<IDatasourceSecretStore>? datasourceStoreFactory = null)
     {
         _datasourceStore = datasourceStore;
+        _datasourceStoreFactory = datasourceStoreFactory;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _configuration = configuration;
         _environment = environment;

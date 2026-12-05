@@ -49,13 +49,16 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Governance.ConsentRequests.IConsentDecisionDenialRecorder, Autheris.Application.Governance.ConsentRequests.ConsentDecisionDenialRecorder>();
         services.AddSingleton<Autheris.Infrastructure.Security.IDatasourceSecretStore>(sp =>
             new Autheris.Infrastructure.Persistence.GovernanceRepository.DatasourceSecretStore(sp.GetRequiredService<Autheris.Infrastructure.Persistence.Dialects.IGovernanceSqlDialect>()));
+        // The store is resolved lazily on the first datasource secret operation: the provider is needed while options are configured,
+        // and the store depends on the governance dialect, which depends on those options.
         services.AddSingleton<IKeyVaultSecretProvider>(sp => new DefaultEnvironmentSecretProvider(
             sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>(),
             sp.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>(),
             sp.GetService<Microsoft.Extensions.Logging.ILogger<DefaultEnvironmentSecretProvider>>(),
             secretsDirectory: null,
-            datasourceStore: sp.GetRequiredService<Autheris.Infrastructure.Security.IDatasourceSecretStore>(),
-            timeProvider: sp.GetService<TimeProvider>()));
+            datasourceStore: null,
+            timeProvider: sp.GetService<TimeProvider>(),
+            datasourceStoreFactory: () => sp.GetRequiredService<Autheris.Infrastructure.Security.IDatasourceSecretStore>()));
         services.AddSingleton<IColumnMaskingProvider, ColumnMaskingProvider>();
     }
 

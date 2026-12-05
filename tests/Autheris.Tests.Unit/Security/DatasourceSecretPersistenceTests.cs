@@ -379,6 +379,44 @@ public sealed class DatasourceSecretPersistenceTests
     }
 
     [Fact]
+    public void StoreFactory_NotInvokedAtConstruction_AndFailureIsGenericFailClosed()
+    {
+        var calls = 0;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["DATASOURCE_SECRET_KEK"] = Kek }).Build();
+        var provider = new DefaultEnvironmentSecretProvider(config, new TestHostEnvironment(Environments.Production), null, null, null, null,
+            () =>
+            {
+                calls++;
+                throw new ArgumentException("connectionString cannot be empty");
+            });
+
+        calls.ShouldBe(0);
+        Should.Throw<InvalidOperationException>(() => provider.GetSecretBytes(RefA)).Message.ShouldBe("Datasource secret storage is unavailable.");
+        Should.Throw<InvalidOperationException>(() => provider.SetSecret(RefA, Plain));
+        calls.ShouldBe(2);
+    }
+
+    [Fact]
+    public void StoreFactory_ResolvedOnFirstUse_AndShared()
+    {
+        var store = new InMemoryDatasourceSecretStore();
+        var calls = 0;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["DATASOURCE_SECRET_KEK"] = Kek }).Build();
+        var provider = new DefaultEnvironmentSecretProvider(config, new TestHostEnvironment(Environments.Production), null, null, null, null,
+            () =>
+            {
+                calls++;
+                return store;
+            });
+
+        provider.SetSecret(RefA, Plain);
+        provider.GetSecretBytes(RefA).ShouldBe(Plain);
+
+        calls.ShouldBe(1);
+        store.Writes.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public void SetSecret_NoStore_UsesProcessLocalMap()
     {
         var provider = Provider(null, kek: null);

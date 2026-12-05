@@ -25,6 +25,32 @@ public sealed partial class DefaultEnvironmentSecretProvider
 
     private DatasourceSecretCipher Cipher => _cipher ??= new DatasourceSecretCipher(this);
 
+    private bool HasStore => _datasourceStore is not null || _datasourceStoreFactory is not null;
+
+    /// <summary>
+    /// Resolves the store on first use, so constructing the provider never needs the governance dialect, its options or the connection string
+    /// (this breaks the dependency cycle with option configuration). Any resolution failure is the generic fail-closed error and is retried later.
+    /// </summary>
+    private IDatasourceSecretStore ResolveStore()
+    {
+        if (Volatile.Read(ref _datasourceStore) is { } existing)
+        {
+            return existing;
+        }
+
+        try
+        {
+            var created = _datasourceStoreFactory?.Invoke() ?? throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
+            Interlocked.CompareExchange(ref _datasourceStore, created, null);
+            return _datasourceStore!;
+        }
+        catch (Exception ex)
+        {
+            LogStoreFailure(ex);
+            throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
+        }
+    }
+
     private bool IsDevelopmentEnvironment => _environment is not null && _environment.IsDevelopment();
 
     private void SetDatasourceSecret(string secretRef, byte[] secretBytes)
@@ -44,17 +70,13 @@ public sealed partial class DefaultEnvironmentSecretProvider
             throw new ArgumentException("The secret value is too large.", nameof(secretBytes));
         }
 
-        if (_datasourceStore is null)
+        if (!HasStore || UseDevelopmentFallback())
         {
             _inMemorySecrets[secretRef] = secretBytes;
             return;
         }
 
-        if (UseDevelopmentFallback())
-        {
-            _inMemorySecrets[secretRef] = secretBytes;
-            return;
-        }
+        var store = ResolveStore();
 
         var cipher = Cipher;
         var kekId = cipher.KekId ?? throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
@@ -63,7 +85,7 @@ public sealed partial class DefaultEnvironmentSecretProvider
         bool inserted;
         try
         {
-            inserted = _datasourceStore.TryInsert(record);
+            inserted = store.TryInsert(record);
         }
         catch (Exception ex)
         {
@@ -89,7 +111,7 @@ public sealed partial class DefaultEnvironmentSecretProvider
             return ResolveGitSyncFile(canonical);
         }
 
-        if (_datasourceStore is null || UseDevelopmentFallback())
+        if (!HasStore || UseDevelopmentFallback())
         {
             return _inMemorySecrets.TryGetValue(secretRef, out var memorySecret)
                 ? memorySecret
@@ -107,10 +129,11 @@ public sealed partial class DefaultEnvironmentSecretProvider
             _datasourceCache.TryRemove(canonical, out _);
         }
 
+        var store = ResolveStore();
         DatasourceSecretRecord? record;
         try
         {
-            record = _datasourceStore.Find(canonical);
+            record = store.Find(canonical);
         }
         catch (Exception ex)
         {
