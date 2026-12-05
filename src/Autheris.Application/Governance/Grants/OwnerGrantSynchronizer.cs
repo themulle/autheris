@@ -318,7 +318,7 @@ public sealed class OwnerGrantSynchronizer(
                 }
             }
 
-            if (page.NextAfterId is not { } next || next == Guid.Empty)
+            if (page.NextAfterId is not { } next)
             {
                 return revoked;
             }
@@ -371,8 +371,8 @@ public sealed class OwnerGrantSynchronizer(
         $"Automatic owner grant for data product '{schema}.{name}'.";
 }
 
-/// <summary>Reports the revoked count of a reconcile while it runs so callers can react to a partial sweep.</summary>
+/// <summary>Progress out-parameter of a reconcile: the revoked count so far, so callers can react to a partial sweep.</summary>
 public sealed class OwnerGrantReconcileProgress
 {
-    public int Revoked { get; set; }
+    public int Revoked { get; internal set; }
 }

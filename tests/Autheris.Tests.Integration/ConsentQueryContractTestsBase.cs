@@ -398,4 +398,52 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
         (await Repo.GetConsentPageAsync(query with { GranteeType = GranteeType.Group, PageSize = 500 })).Items.ShouldAllBe(c => c.GranteeType == GranteeType.Group);
         await Should.ThrowAsync<ArgumentException>(() => Repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(default)));
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task OwnerGrantReconcile_KeysetWalkWhileRevoking_VisitsEveryTargetOnceAndNoDecoy()
+    {
+        if (!Available) return;
+        var seed = await SeedAsync();
+        var actor = new Sid("S-1-5-21-RECONCILE-ACTOR");
+        var targets = new HashSet<Guid>();
+        for (var i = 0; i < 7; i++)
+        {
+            var c = await Repo.CreateConsentAsync(new Consent
+            {
+                TableId = seed.TableId, TableIdentifier = seed.Table, TenantId = TenantA, GranteeType = GranteeType.Group,
+                GranteeSid = new Sid("S-1-5-21-OWNER-STALE-" + i), Effect = ConsentEffect.Allow,
+                GrantSource = ConsentGrantSource.Owner, GrantKind = PermissionGrantKind.Data,
+                ValidFrom = seed.Now.AddDays(-1), ValidTo = new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero),
+                CreatedBySid = actor
+            });
+            targets.Add(c.Id);
+        }
+
+        var decoys = seed.Consents.Where(c => c.TenantId != TenantA || c.TableId != seed.TableId).Select(c => c.Id).ToHashSet();
+        var visited = new List<Guid>();
+        Guid? after = null;
+        do
+        {
+            var page = await Repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(
+                TenantA, Table: seed.Table, GranteeType: GranteeType.Group, IncludeInactive: false, AfterId: after, PageSize: 3,
+                GrantKind: PermissionGrantKind.Data));
+            foreach (var item in page.Items.Where(c => targets.Contains(c.Id)))
+            {
+                (await Repo.RevokeSystemConsentByIdAsync(TenantA, item.Id, actor, "OWNER_GRANT_SUPERSEDED")).ShouldBeTrue();
+            }
+
+            visited.AddRange(page.Items.Select(c => c.Id));
+            after = page.NextAfterId;
+        }
+        while (after != null);
+
+        visited.Count.ShouldBe(visited.Distinct().Count());
+        visited.ShouldAllBe(id => !decoys.Contains(id));
+        targets.ShouldAllBe(id => visited.Contains(id));
+        var remaining = await Repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(
+            TenantA, Table: seed.Table, GranteeType: GranteeType.Group, IncludeInactive: false, PageSize: 500,
+            GrantKind: PermissionGrantKind.Data));
+        remaining.Items.ShouldAllBe(c => !targets.Contains(c.Id));
+    }
 }

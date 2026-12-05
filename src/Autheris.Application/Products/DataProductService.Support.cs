@@ -237,7 +237,7 @@ public sealed partial class DataProductService
         {
             await _ownerGrants.ReconcileProductOwnerGrantsAsync(caller.Tenant, product, caller.Sid, progress, ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             await ReportOwnerGrantReconciliationFailedAsync(product, product, caller.Sid, ex).ConfigureAwait(false);
             throw;
