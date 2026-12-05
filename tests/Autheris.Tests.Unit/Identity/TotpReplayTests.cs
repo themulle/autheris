@@ -292,6 +292,9 @@ public sealed class TotpReplayTests
             return inner.SetAsync(key, value, ttl, ct);
         }
 
+        public ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) =>
+            inner.SetIfNotExistsAsync(key, value, ttl, ct);
+
         public ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default)
         {
             RemoveCalls.Add(key);
@@ -333,6 +336,7 @@ public sealed class TotpReplayTests
     {
         public ValueTask<T?> GetAsync<T>(string key, CancellationToken ct = default) => ValueTask.FromResult<T?>(default);
         public ValueTask SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) => ValueTask.FromResult(false);
         public ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default) => ValueTask.FromResult(false);
         public ValueTask<long?> IncrementAsync(string key, long delta, TimeSpan ttl, CancellationToken ct = default) => ValueTask.FromResult<long?>(null);
         public ValueTask<(BudgetConsumeOutcome Outcome, long ConsumedAfter)> TryConsumeBudgetAsync(string key, long cost, long limit, TimeSpan ttl, CancellationToken ct = default) => ValueTask.FromResult((BudgetConsumeOutcome.StoreUnavailable, 0L));

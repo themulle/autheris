@@ -324,6 +324,41 @@ public sealed class McpHitLStepUpGuardrailSecurityTests
     }
 
     [Fact]
+    public async Task ExecuteToolWithGuardrail_WhenHitLEnabledAndApprovalServiceNull_FailsClosedOnRestrictedTable()
+    {
+        var tableId = new TableIdentifier("hr", "dbo", "executive_payroll");
+        var tool = new McpToolDefinition("query_executive_payroll", "Reads executive payroll", "{}", "query { executive_payroll }", tableId);
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 6, 1, 15, 0, 0, TimeSpan.Zero));
+        var options = Options.Create(new GatewayOptions
+        {
+            Mcp = new McpOptions { Enabled = true },
+            HitLStepUp = new HitLStepUpOptions { Enabled = true }
+        });
+        var auditRepo = new CountingAuditRepository();
+        var executor = new SpyQueryExecutor();
+        var guardrail = new AiDataGuardrailService(
+            new SingleToolRegistry(tool),
+            options,
+            NullLogger<AiDataGuardrailService>.Instance,
+            auditRepo,
+            queryExecutor: executor,
+            decisionPoint: PdpTestDoubles.AllowAll(),
+            tableMetadataRepository: new StaticMetadataRepository(tableId, BuildRestrictedMetadata(tableId, "RESTRICTED")),
+            stepUpApprovalService: null,
+            timeProvider: clock,
+            protectionProvider: new StaticProtectionProvider(tableId, ProtectionClass.Secret));
+
+        var result = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest("query_executive_payroll", """{"limit":10}"""),
+            RequesterSession());
+
+        result.IsSuccess.ShouldBeFalse();
+        McpErrorEnvelopeAssert.Code(result).ShouldBeOneOf(McpErrorCodes.Forbidden, McpErrorCodes.StepUpRequired);
+        executor.CallCount.ShouldBe(0);
+        auditRepo.Entries.ShouldContain(e => e.Decision == "DENY");
+    }
+
+    [Fact]
     public void McpToolError_StepUpRequired_PreservesValidTicketIdAndStripsInvalidTicketIdOnNormalize()
     {
         var envelope = McpToolError.FailStepUpRequired("hitl-abc123").ContentJson;

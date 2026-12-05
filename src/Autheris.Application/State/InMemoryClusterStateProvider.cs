@@ -19,6 +19,7 @@ public class InMemoryClusterStateProvider : IDistributedClusterStateProvider
     private readonly ConcurrentDictionary<string, Entry> _store = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, Delegate>> _subscriptions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
+    private readonly object _kvLock = new();
     private readonly object _budgetLock = new();
     private readonly object _leaseLock = new();
     private readonly object _slotLock = new();
@@ -38,15 +39,18 @@ public class InMemoryClusterStateProvider : IDistributedClusterStateProvider
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
-        if (_store.TryGetValue(key, out var entry))
+        lock (_kvLock)
         {
-            if (entry.ExpiresAt > _time.GetUtcNow())
+            if (_store.TryGetValue(key, out var entry))
             {
-                var val = JsonSerializer.Deserialize<T>(entry.Serialized);
-                return ValueTask.FromResult(val);
-            }
+                if (entry.ExpiresAt > _time.GetUtcNow())
+                {
+                    var val = JsonSerializer.Deserialize<T>(entry.Serialized);
+                    return ValueTask.FromResult(val);
+                }
 
-            _store.TryRemove(key, out _);
+                _store.TryRemove(key, out _);
+            }
         }
 
         return ValueTask.FromResult<T?>(default);
@@ -59,15 +63,41 @@ public class InMemoryClusterStateProvider : IDistributedClusterStateProvider
 
         var expiresAt = (ttl <= TimeSpan.Zero || ttl == TimeSpan.MaxValue) ? DateTimeOffset.MaxValue : _time.GetUtcNow().Add(ttl);
         var serialized = JsonSerializer.Serialize(value);
-        _store[key] = new Entry(serialized, expiresAt);
+        lock (_kvLock)
+        {
+            _store[key] = new Entry(serialized, expiresAt);
+        }
 
         return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(value);
+
+        var now = _time.GetUtcNow();
+        var expiresAt = (ttl <= TimeSpan.Zero || ttl == TimeSpan.MaxValue) ? DateTimeOffset.MaxValue : now.Add(ttl);
+        var serialized = JsonSerializer.Serialize(value);
+        lock (_kvLock)
+        {
+            if (_store.TryGetValue(key, out var existing) && existing.ExpiresAt > now)
+            {
+                return ValueTask.FromResult(false);
+            }
+
+            _store[key] = new Entry(serialized, expiresAt);
+            return ValueTask.FromResult(true);
+        }
     }
 
     public ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        return ValueTask.FromResult(_store.TryRemove(key, out _));
+        lock (_kvLock)
+        {
+            return ValueTask.FromResult(_store.TryRemove(key, out _));
+        }
     }
 
     public ValueTask<long?> IncrementAsync(string key, long delta, TimeSpan ttl, CancellationToken ct = default)

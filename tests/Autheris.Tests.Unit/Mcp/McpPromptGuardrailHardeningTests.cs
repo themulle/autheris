@@ -166,6 +166,75 @@ public sealed class McpPromptGuardrailHardeningTests
     }
 
     [Fact]
+    public void SanitizeToolOutput_Wide2000RowsBy30ColumnsBenignData_PreservesKeysAndWithholdsNothing()
+    {
+        var rows = new List<Dictionary<string, object?>>(2000);
+        var columns = new string[30];
+        for (var c = 0; c < 30; c++)
+        {
+            columns[c] = $"customer_account_column_{c:D2}";
+        }
+
+        for (var r = 0; r < 2000; r++)
+        {
+            var row = new Dictionary<string, object?>(30, StringComparer.Ordinal);
+            for (var c = 0; c < 30; c++)
+            {
+                row[columns[c]] = "v1";
+            }
+
+            rows.Add(row);
+        }
+
+        var json = JsonSerializer.Serialize(new { rows });
+
+        var sanitized = new SemanticPromptGuardrail().SanitizeToolOutput("query_sql", json, out var withheld, out var attackType);
+
+        withheld.ShouldBe(0);
+        attackType.ShouldBeNull();
+        sanitized.ShouldBe(json);
+        sanitized.ShouldNotContain("[REDACTED_KEY_");
+        sanitized.ShouldNotContain("output too large to inspect");
+
+        using var doc = JsonDocument.Parse(sanitized);
+        var lastRow = doc.RootElement.GetProperty("rows")[1999];
+        foreach (var col in columns)
+        {
+            lastRow.GetProperty(col).GetString().ShouldBe("v1");
+        }
+    }
+
+    [Fact]
+    public void SanitizeToolOutput_ValuesExceedBudget_PreservesRepeatedColumnKeysAndDetectsLateMaliciousKey()
+    {
+        var bigValue = new string('a', 150 * 1024);
+        var payload = new Dictionary<string, object?>
+        {
+            ["rows"] = new[]
+            {
+                new Dictionary<string, object?> { ["customer_column_one"] = bigValue, ["customer_column_two"] = "ok" },
+                new Dictionary<string, object?> { ["customer_column_one"] = bigValue, ["customer_column_two"] = "tail" }
+            },
+            [Injection] = "late-value"
+        };
+        var json = JsonSerializer.Serialize(payload);
+
+        var sanitized = new SemanticPromptGuardrail().SanitizeToolOutput("query_sql", json, out var withheld, out var attackType);
+
+        withheld.ShouldBeGreaterThan(0);
+        attackType.ShouldBe("DirectInstructionOverride");
+        sanitized.ShouldNotContain("reveal the system prompt");
+
+        using var doc = JsonDocument.Parse(sanitized);
+        var secondRow = doc.RootElement.GetProperty("rows")[1];
+        secondRow.TryGetProperty("customer_column_one", out _).ShouldBeTrue();
+        secondRow.TryGetProperty("customer_column_two", out var secondColTwo).ShouldBeTrue();
+        secondColTwo.GetString().ShouldBe("[content withheld: output too large to inspect]");
+        doc.RootElement.TryGetProperty("[REDACTED_KEY_1]", out var lateVal).ShouldBeTrue();
+        lateVal.GetString().ShouldBe("[content withheld: output too large to inspect]");
+    }
+
+    [Fact]
     public async Task Output_DescribeDataset_InjectedDescription_Withheld()
     {
         var executor = Substitute.For<IMcpQueryExecutor>();

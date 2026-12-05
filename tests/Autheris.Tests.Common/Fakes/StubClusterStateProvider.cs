@@ -14,12 +14,16 @@ public sealed class StubClusterStateProvider(TimeProvider? timeProvider = null) 
     public Func<string, TimeSpan, CancellationToken, ValueTask<IAsyncDisposable?>>? OnTryAcquireLock { get; init; }
     public Func<string, long, TimeSpan, CancellationToken, ValueTask<long?>>? OnIncrement { get; init; }
     public Func<string, long, long, TimeSpan, CancellationToken, ValueTask<(BudgetConsumeOutcome Outcome, long ConsumedAfter)>>? OnTryConsumeBudget { get; init; }
+    public Func<string, object?, TimeSpan, CancellationToken, ValueTask<bool>>? OnSetIfNotExists { get; init; }
 
     public ValueTask<T?> GetAsync<T>(string key, CancellationToken ct = default)
         => _inner.GetAsync<T>(key, ct);
 
     public ValueTask SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
         => _inner.SetAsync(key, value, ttl, ct);
+
+    public ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
+        => OnSetIfNotExists is not null ? OnSetIfNotExists(key, value, ttl, ct) : _inner.SetIfNotExistsAsync(key, value, ttl, ct);
 
     public ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default)
         => _inner.RemoveAsync(key, ct);

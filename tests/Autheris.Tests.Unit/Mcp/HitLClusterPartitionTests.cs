@@ -1,8 +1,12 @@
 namespace Autheris.Tests.Unit.Mcp;
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.State;
 using Autheris.Domain.Common;
@@ -210,5 +214,162 @@ public sealed class HitLClusterPartitionTests
         var currentTicket = await service.GetTicketAsync(ticket.ApprovalId);
         currentTicket.ShouldNotBeNull();
         currentTicket.Status.ShouldBe(HitLApprovalStatus.Pending);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Ticket_signature_covers_justification()
+    {
+        var key = new byte[32];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(key);
+        var now = DateTimeOffset.UtcNow;
+        var ticket = new HitLApprovalTicket(
+            ApprovalId: "hitl-test-1",
+            ToolName: "query_sql",
+            TenantId: "tenant-a",
+            RequesterSid: "S-1-5-21-REQ",
+            TargetTable: new TableIdentifier("hr", "dbo", "salaries"),
+            Justification: "stepup:v1:digest-a",
+            CreatedAt: now,
+            ExpiresAt: now.AddMinutes(5),
+            Status: HitLApprovalStatus.Approved,
+            ApproverSid: "S-1-5-21-APP");
+
+        var signed = ticket with { Signature = HitLStepUpApprovalService.ComputeTicketSignature(key, ticket) };
+        HitLStepUpApprovalService.VerifyTicketSignature(key, signed).ShouldBeTrue();
+
+        HitLStepUpApprovalService.VerifyTicketSignature(key, signed with { Justification = "stepup:v1:digest-b" }).ShouldBeFalse();
+        HitLStepUpApprovalService.VerifyTicketSignature(key, signed with { Justification = string.Empty }).ShouldBeFalse();
+        HitLStepUpApprovalService.VerifyTicketSignature(key, signed with { Justification = null }).ShouldBeFalse();
+
+        var emptyJustificationTicket = ticket with { Justification = string.Empty };
+        var signedEmpty = emptyJustificationTicket with { Signature = HitLStepUpApprovalService.ComputeTicketSignature(key, emptyJustificationTicket) };
+        HitLStepUpApprovalService.VerifyTicketSignature(key, signedEmpty with { Justification = null }).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Parallel_cross_node_ticket_consumption_allows_exactly_one_winner()
+    {
+        var cluster = new InMemoryClusterStateProvider();
+        var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        var nodeA = CreateNodeService(cluster, secret);
+        var nodeB = CreateNodeService(cluster, secret);
+        var table = new TableIdentifier("hr", "dbo", "salaries");
+        const string justification = "stepup:v1:exact-query";
+
+        var challenge = await nodeA.CreateChallengeAsync("query_sql", "tenant-a", "S-1-5-21-REQ", table, justification);
+        var approval = await nodeA.ApproveStepUpRequestAsync(
+            challenge.ApprovalId,
+            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], "tenant-a"));
+        approval.IsApproved.ShouldBeTrue();
+
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tasks = new List<Task<bool>>();
+        for (var i = 0; i < 8; i++)
+        {
+            var svc = i % 2 == 0 ? nodeA : nodeB;
+            tasks.Add(Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                return await svc.TryConsumeApprovedTicketAsync(
+                    challenge.ApprovalId,
+                    "query_sql",
+                    "tenant-a",
+                    "S-1-5-21-REQ",
+                    table,
+                    justification).ConfigureAwait(false);
+            }));
+        }
+
+        startGate.SetResult();
+        var outcomes = await Task.WhenAll(tasks);
+
+        outcomes.Count(static x => x).ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task TryConsumeApprovedTicketAsync_WhenClusterPartitioned_RespectsFailClosedOnClusterPartition()
+    {
+        var partitionDown = true;
+        var stub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnSetIfNotExists = (_, _, _, _) =>
+                partitionDown
+                    ? ValueTask.FromException<bool>(new ClusterStateUnavailableException("set_if_not_exists", "k", new InvalidOperationException("redis down")))
+                    : ValueTask.FromResult(true)
+        };
+        var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        var failClosedNode = CreateNodeService(stub, secret, failClosedOnPartition: true);
+        var table = new TableIdentifier("hr", "dbo", "salaries");
+        const string justification = "stepup:v1:partition-check";
+
+        partitionDown = false;
+        var challenge = await failClosedNode.CreateChallengeAsync("query_sql", "tenant-a", "S-1-5-21-REQ", table, justification);
+        var approval = await failClosedNode.ApproveStepUpRequestAsync(
+            challenge.ApprovalId,
+            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], "tenant-a"));
+        approval.IsApproved.ShouldBeTrue();
+
+        partitionDown = true;
+        (await failClosedNode.TryConsumeApprovedTicketAsync(
+            challenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeFalse();
+
+        // Cluster recovers: ticket was NOT marked consumed locally during the fail-closed denial, so one consumption succeeds.
+        partitionDown = false;
+        (await failClosedNode.TryConsumeApprovedTicketAsync(
+            challenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeTrue();
+
+        // FailClosedOnClusterPartition = false allows local fallback during partition.
+        var failOpenStub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnSetIfNotExists = (_, _, _, _) =>
+                partitionDown
+                    ? ValueTask.FromException<bool>(new ClusterStateUnavailableException("set_if_not_exists", "k", new InvalidOperationException("redis down")))
+                    : ValueTask.FromResult(true)
+        };
+        var failOpenNode = CreateNodeService(failOpenStub, secret, failClosedOnPartition: false);
+        partitionDown = false;
+        var openChallenge = await failOpenNode.CreateChallengeAsync("query_sql", "tenant-a", "S-1-5-21-REQ", table, justification);
+        await failOpenNode.ApproveStepUpRequestAsync(
+            openChallenge.ApprovalId,
+            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], "tenant-a"));
+        partitionDown = true;
+        (await failOpenNode.TryConsumeApprovedTicketAsync(
+            openChallenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeTrue();
+        (await failOpenNode.TryConsumeApprovedTicketAsync(
+            openChallenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeFalse();
+    }
+
+    private static HitLStepUpApprovalService CreateNodeService(
+        IDistributedClusterStateProvider clusterState,
+        byte[] hmacSecret,
+        bool failClosedOnPartition = true)
+    {
+        var options = Options.Create(new GatewayOptions
+        {
+            DataMasking = new DataMaskingOptions { HmacSecretKeyVaultRef = "kv://test/hitl-hmac" },
+            HitLStepUp = new HitLStepUpOptions
+            {
+                Enabled = true,
+                ApprovalTimeoutSeconds = 60,
+                RequireDifferentApprover = true,
+                RequireTotp2Fa = false,
+                FailClosedOnClusterPartition = failClosedOnPartition
+            }
+        });
+        return new HitLStepUpApprovalService(
+            options,
+            NullLogger<HitLStepUpApprovalService>.Instance,
+            clusterState: clusterState,
+            secretProvider: new StaticKeyVaultSecretProvider(hmacSecret));
+    }
+
+    // Helper types placed after all [Fact] methods so SecurityTestInventoryTests records outer class FQN cleanly.
+    private sealed class StaticKeyVaultSecretProvider(byte[] secret) : IKeyVaultSecretProvider
+    {
+        public string? GetSecret(string reference) => null;
+        public byte[] GetSecretBytes(string reference) => secret;
     }
 }

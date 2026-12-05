@@ -61,6 +61,14 @@ public class RedisClusterStateProviderFailureTests
     }
 
     [Fact]
+    public async Task SetIfNotExists_WhenRedisThrows_Throws()
+    {
+        var provider = CreateFailing(ConnectionFailure());
+
+        await Should.ThrowAsync<ClusterStateUnavailableException>(async () => await provider.SetIfNotExistsAsync("k", true, TimeSpan.FromMinutes(1)));
+    }
+
+    [Fact]
     public async Task Remove_WhenRedisThrows_Throws()
     {
         var provider = CreateFailing(ConnectionFailure());

@@ -569,6 +569,12 @@ public class RestMcpHitlAndWebhookSecurityTests
             return _inner.SetAsync(key, value, ttl, ct);
         }
 
+        public ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
+        {
+            if (FailOperations) throw new Autheris.Application.State.ClusterStateUnavailableException("Simulated store outage.");
+            return _inner.SetIfNotExistsAsync(key, value, ttl, ct);
+        }
+
         public ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default) => _inner.RemoveAsync(key, ct);
         public ValueTask<long?> IncrementAsync(string key, long delta, TimeSpan ttl, CancellationToken ct = default) => _inner.IncrementAsync(key, delta, ttl, ct);
         public ValueTask<(Autheris.Application.State.BudgetConsumeOutcome Outcome, long ConsumedAfter)> TryConsumeBudgetAsync(string key, long cost, long limit, TimeSpan ttl, CancellationToken ct = default) => _inner.TryConsumeBudgetAsync(key, cost, limit, ttl, ct);

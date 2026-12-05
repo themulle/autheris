@@ -26,6 +26,14 @@ public interface IDistributedClusterStateProvider
 
     ValueTask SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default);
 
+    /// <summary>
+    /// Atomically stores <paramref name="value"/> at <paramref name="key"/> with <paramref name="ttl"/> only when the
+    /// key does not currently exist (or has expired). Returns <c>true</c> if this call created the entry, or
+    /// <c>false</c> if an active entry already existed. Infrastructure failures throw
+    /// <see cref="ClusterStateUnavailableException"/>.
+    /// </summary>
+    ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default);
+
     ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default);
 
     /// <summary>

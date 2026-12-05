@@ -99,7 +99,18 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
 
     internal static string ComputeTicketSignature(byte[] key, HitLApprovalTicket ticket)
     {
-        var payload = $"{ticket.ApprovalId}:{ticket.ToolName}:{ticket.TenantId}:{ticket.RequesterSid}:{ticket.TargetTable}:{ticket.Status}:{ticket.ApproverSid}:{ticket.CreatedAt.ToUnixTimeSeconds()}:{ticket.ExpiresAt.ToUnixTimeSeconds()}";
+        var approvalId = ticket.ApprovalId ?? string.Empty;
+        var toolName = ticket.ToolName ?? string.Empty;
+        var tenantId = ticket.TenantId ?? string.Empty;
+        var requesterSid = ticket.RequesterSid ?? string.Empty;
+        var targetTable = ticket.TargetTable.ToString();
+        var status = ticket.Status.ToString();
+        var approverSid = ticket.ApproverSid ?? string.Empty;
+        var hasJustification = ticket.Justification is not null ? "1" : "0";
+        var justification = ticket.Justification ?? string.Empty;
+        var payload = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"hitl-ticket-v2:{approvalId.Length}:{approvalId}:{toolName.Length}:{toolName}:{tenantId.Length}:{tenantId}:{requesterSid.Length}:{requesterSid}:{targetTable.Length}:{targetTable}:{status.Length}:{status}:{approverSid.Length}:{approverSid}:{hasJustification}:{justification.Length}:{justification}:{ticket.CreatedAt.ToUnixTimeSeconds()}:{ticket.ExpiresAt.ToUnixTimeSeconds()}");
         using var hmac = new System.Security.Cryptography.HMACSHA256(key);
         var hash = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(payload));
         return Convert.ToHexString(hash);
@@ -763,20 +774,10 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
                 var ticket = await _clusterState.GetAsync<HitLApprovalTicket>($"hitl:ticket:{approvalId}", ct).ConfigureAwait(false);
                 if (ticket != null)
                 {
-                    if (string.IsNullOrWhiteSpace(ticket.Signature))
+                    if (!VerifyTicketSignature(_hmacKey, ticket))
                     {
                         var safeApprovalId = approvalId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-                        _logger.LogWarning("Remote HitL ticket '{ApprovalId}' rejected: missing HMAC signature.", safeApprovalId);
-                        return null;
-                    }
-
-                    var expectedSig = ComputeTicketSignature(_hmacKey, ticket);
-                    if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
-                        System.Text.Encoding.UTF8.GetBytes(ticket.Signature),
-                        System.Text.Encoding.UTF8.GetBytes(expectedSig)))
-                    {
-                        var safeApprovalId = approvalId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-                        _logger.LogWarning("Remote HitL ticket '{ApprovalId}' rejected: invalid HMAC signature (tampering detected).", safeApprovalId);
+                        _logger.LogWarning("Remote HitL ticket '{ApprovalId}' rejected: invalid or missing HMAC signature.", safeApprovalId);
                         return null;
                     }
 

@@ -172,6 +172,27 @@ end
         }
     }
 
+    public async ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(value);
+        try
+        {
+            var db = _multiplexer.GetDatabase();
+            var serialized = JsonSerializer.Serialize(value);
+            if (ttl <= TimeSpan.Zero || ttl == TimeSpan.MaxValue)
+            {
+                return await db.StringSetAsync((RedisKey)BuildKey(key), (RedisValue)serialized, expiry: null, when: When.NotExists).ConfigureAwait(false);
+            }
+
+            return await db.StringSetAsync((RedisKey)BuildKey(key), (RedisValue)serialized, ttl, when: When.NotExists).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsInfrastructureFailure(ex))
+        {
+            throw Unavailable("set_if_not_exists", key, ex);
+        }
+    }
+
     public async ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
