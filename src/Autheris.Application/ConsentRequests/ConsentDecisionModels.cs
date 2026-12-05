@@ -23,6 +23,7 @@ public static class ConsentDecisionErrorCodes
     public const string ValidityExceedsMaximum = "VALIDITY_EXCEEDS_MAXIMUM";
     public const string RequestValidityElapsed = "REQUEST_VALIDITY_ELAPSED";
     public const string FourEyesSameApprover = "FOUR_EYES_SAME_APPROVER";
+    public const string FourEyesPlanMismatch = "FOUR_EYES_PLAN_MISMATCH";
     public const string RequestNotDecidable = "CONSENT_REQUEST_NOT_DECIDABLE";
     public const string ExternalSystemNotAuthorized = "EXTERNAL_SYSTEM_NOT_AUTHORIZED";
     public const string DecisionNotPermitted = "DECISION_NOT_PERMITTED";

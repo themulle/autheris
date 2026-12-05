@@ -43,7 +43,7 @@ using TrinoSqlEngine.Ast.Security;
 /// reusing the table's existing SELECT row-level security predicates, server-stamped columns, dedicated write connections,
 /// idempotency keys, write budgets, and fail-closed audit logging.
 /// </summary>
-public sealed class BoundedRowWriteService : IBoundedRowWriteService
+public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
 {
     private const int MaxIdempotencyKeyLength = 256;
     private static readonly TimeSpan IdempotencyTtl = TimeSpan.FromHours(24);
@@ -61,8 +61,6 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
     private readonly IDataSourceTransportGate? _transportGate;
     private readonly TimeProvider _time;
     private readonly ILogger<BoundedRowWriteService>? _logger;
-
-    private sealed record CachedWriteOutcome(string PayloadHash, BoundedRowWriteResult? Result, bool InProgress = false);
 
     public BoundedRowWriteService(
         ITableMetadataRepository metadataRepository,
@@ -176,7 +174,7 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
             return replayResult;
         }
 
-        bool executionStarted = false;
+        var outcome = new WriteOutcomeTracker();
         try
         {
             return await ExecuteReservedCoreAsync(
@@ -189,12 +187,12 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
                 trimmedKey,
                 payloadHash,
                 scopedIdempotencyKey,
-                () => executionStarted = true,
+                outcome,
                 ct).ConfigureAwait(false);
         }
         catch
         {
-            if (!executionStarted && reservedByCaller)
+            if (reservedByCaller && !outcome.MayHaveCommitted)
             {
                 await ReleaseIdempotencyReservationBestEffortAsync(scopedIdempotencyKey, table, operation).ConfigureAwait(false);
             }
@@ -213,7 +211,7 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
         string trimmedKey,
         string payloadHash,
         string scopedIdempotencyKey,
-        Action onBeforeExecute,
+        WriteOutcomeTracker outcome,
         CancellationToken ct)
     {
         var metadata = await _metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
@@ -421,7 +419,7 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
             table,
             operation,
             trimmedKey,
-            onBeforeExecute,
+            outcome,
             ct).ConfigureAwait(false);
 
         var result = new BoundedRowWriteResult(
@@ -435,101 +433,6 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
         return result;
     }
 
-    private async Task<(bool ReservedByCaller, BoundedRowWriteResult? ReplayResult)> ReserveOrReplayIdempotencyAsync(
-        string scopedIdempotencyKey,
-        string payloadHash,
-        CancellationToken ct)
-    {
-        if (_idempotencyStore is null)
-        {
-            return (false, null);
-        }
-
-        var inFlight = new CachedWriteOutcome(payloadHash, Result: null, InProgress: true);
-        if (await _idempotencyStore.SetIfNotExistsAsync(scopedIdempotencyKey, inFlight, IdempotencyTtl, ct).ConfigureAwait(false))
-        {
-            return (true, null);
-        }
-
-        var existing = await _idempotencyStore.GetAsync<CachedWriteOutcome>(scopedIdempotencyKey, ct).ConfigureAwait(false);
-        if (existing is null)
-        {
-            throw new BoundedRowWriteException(
-                "IDEMPOTENCY_IN_PROGRESS",
-                "Unable to acquire idempotency reservation for this write request; retry with the same key.");
-        }
-
-        if (!string.Equals(existing.PayloadHash, payloadHash, StringComparison.Ordinal))
-        {
-            throw new BoundedRowWriteException(
-                "IDEMPOTENCY_CONFLICT",
-                "The idempotency key was already used with a different request payload.");
-        }
-
-        if (existing.InProgress || existing.Result is null)
-        {
-            throw new BoundedRowWriteException(
-                "IDEMPOTENCY_IN_PROGRESS",
-                "A write with this idempotency key is currently in progress.");
-        }
-
-        return (false, existing.Result with { Replayed = true });
-    }
-
-    private async Task FinalizeIdempotencyOutcomeAsync(
-        string scopedIdempotencyKey,
-        string payloadHash,
-        BoundedRowWriteResult result,
-        TableIdentifier table,
-        BoundedRowWriteOperation operation)
-    {
-        if (_idempotencyStore is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await _idempotencyStore.SetAsync(
-                scopedIdempotencyKey,
-                new CachedWriteOutcome(payloadHash, result, InProgress: false),
-                IdempotencyTtl,
-                CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(
-                ex,
-                "Failed to finalize idempotency outcome for {Operation} on {Table}; keeping reservation.",
-                operation,
-                table);
-        }
-    }
-
-    private async Task ReleaseIdempotencyReservationBestEffortAsync(
-        string scopedIdempotencyKey,
-        TableIdentifier table,
-        BoundedRowWriteOperation operation)
-    {
-        if (_idempotencyStore is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await _idempotencyStore.RemoveAsync(scopedIdempotencyKey, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(
-                ex,
-                "Failed to release pre-execution idempotency reservation for {Operation} on {Table}.",
-                operation,
-                table);
-        }
-    }
-
     private async Task<int> ExecuteBuiltCommandAsync(
         DataSourceConnectionOptions writeConnOptions,
         DatabaseDialect dbDialect,
@@ -540,7 +443,7 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
         TableIdentifier table,
         BoundedRowWriteOperation operation,
         string idempotencyKey,
-        Action onBeforeExecute,
+        WriteOutcomeTracker outcome,
         CancellationToken ct)
     {
         int timeoutSeconds = Math.Max(1, _options.Value.WebSql.ExecutionTimeoutSeconds);
@@ -592,7 +495,7 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
                     command.Parameters.Add(dbParam);
                 }
 
-                onBeforeExecute();
+                outcome.MarkExecutionStarted(transactional: tx is not null);
                 return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
@@ -618,6 +521,7 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
 
             if (tx is not null)
             {
+                outcome.MarkCommitAttempted();
                 await tx.CommitAsync(CancellationToken.None).ConfigureAwait(false);
             }
 
@@ -889,17 +793,6 @@ public sealed class BoundedRowWriteService : IBoundedRowWriteService
         {
             throw new BoundedRowWriteException("INVALID_TENANT", "A valid writable tenant identifier is required.");
         }
-    }
-
-    private static string NormalizeIdempotencyKey(string? key)
-    {
-        var trimmed = key?.Trim();
-        if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length > MaxIdempotencyKeyLength)
-        {
-            throw new BoundedRowWriteException("IDEMPOTENCY_KEY_REQUIRED", "A non-empty idempotency key (max 256 characters) is required.");
-        }
-
-        return trimmed;
     }
 
     private static string ComputePayloadHash(
