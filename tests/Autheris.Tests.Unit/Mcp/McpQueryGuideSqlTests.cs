@@ -245,7 +245,7 @@ public sealed class McpQueryGuideSqlTests
         guide.ShouldContain("`time` values as `HH:mm:ss`");
 
         // Functions refused with 403 SQL_FUNCTION_NOT_PERMITTED (not SQL_POLICY_VIOLATION).
-        guide.ShouldContain("any other function is refused (403 `SQL_FUNCTION_NOT_PERMITTED`, with `function`)");
+        guide.ShouldContain("`SQL_FUNCTION_NOT_PERMITTED` (with `function`, and `reason: federated`");
 
         // Comments: -- and non-nested /* */ stripped, nested/disallowed return 400 SQL_COMMENT_NOT_PERMITTED.
         guide.ShouldContain("400 `SQL_COMMENT_NOT_PERMITTED`");

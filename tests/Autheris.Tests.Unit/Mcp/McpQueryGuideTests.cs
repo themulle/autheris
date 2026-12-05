@@ -478,4 +478,23 @@ public sealed class McpQueryGuideTests
         guide.ShouldContain("extensions.autherisAggregation.<responseKey>");
         guide.ShouldContain("`_isMergedOther`");
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void FunctionRule_IsGeneratedFromCoreSet()
+    {
+        var guide = McpQueryGuideBuilder.Build(SwitchesFrom(), new GraphQLOptions(), webSqlOptions: new WebSqlOptions { Enabled = true });
+        var sb = new System.Text.StringBuilder();
+        McpQueryGuideBuilder.AppendSqlFunctionRule(sb);
+        var rule = sb.ToString();
+
+        var names = rule[(rule.IndexOf("Core:", StringComparison.Ordinal) + 5)..].Trim().TrimEnd('.').Split(", ");
+        names.Length.ShouldBeGreaterThan(30);
+        guide.ShouldContain("Core: " + string.Join(", ", names) + ".");
+        rule.ShouldContain("Write core WebSQL.");
+        rule.ShouldContain("`SHOW FUNCTIONS FROM <source>`");
+        rule.ShouldContain("count");
+        rule.ShouldNotContain("AdditionalAllowedFunctions");
+        guide.ShouldContain("`reason: federated`");
+    }
 }
