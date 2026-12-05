@@ -192,9 +192,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
 
         if (_hitlStepUpEnforcer is not null)
         {
-            var groupCols = query.GroupBy is { Count: > 0 } ? string.Join(",", query.GroupBy) : "";
-            var aggCols = query.Aggregates is { Count: > 0 } ? string.Join(",", query.Aggregates.Select(static a => $"{a.Function}:{a.Column}:{a.Alias}")) : "";
-            var payload = $"{query.Table}|{groupCols}|{aggCols}|{query.Where?.SqlPredicate}|{query.Limit}";
+            var payload = BuildAggregationStepUpPayload(query);
             await _hitlStepUpEnforcer.EnforceAsync(
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:analytics",

@@ -221,9 +221,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 }
             }
 
-            var fieldsKey = requestedFields is { Count: > 0 } ? string.Join(",", requestedFields.OrderBy(static f => f, StringComparer.OrdinalIgnoreCase)) : "*";
-            var orderKey = orderBy is { Count: > 0 } ? string.Join(",", orderBy.Select(static o => $"{o.Column}:{(o.Descending ? "DESC" : "ASC")}")) : "";
-            var payload = $"{table}|{fieldsKey}|{filter?.SqlPredicate}|{orderKey}|{first}|{after}|{countTotal}";
+            var payload = BuildTableStepUpPayload(table, requestedFields, filter, orderBy, first, after, countTotal, queryArguments);
             await _hitlStepUpEnforcer.EnforceAsync(
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:table",

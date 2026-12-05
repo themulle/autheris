@@ -371,11 +371,27 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
         return cap;
     }
 
-    private static string BuildDataQueryStepUpPayload(DatasetQueryRequest request)
+    internal static string BuildDataQueryStepUpPayload(DatasetQueryRequest request)
     {
-        var cols = request.SelectColumns is { Count: > 0 }
-            ? string.Join(",", request.SelectColumns)
-            : "*";
-        return $"{request.Table}|{cols}|{request.FilterExpression}|{request.OrderBy}|{request.Limit}|{request.Offset}";
+        var sb = new System.Text.StringBuilder(256);
+        sb.Append("v2|t=");
+        Autheris.Application.Security.StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, request.Table.ToString());
+        sb.Append("|cols=");
+        if (request.SelectColumns is { Count: > 0 })
+        {
+            Autheris.Application.Security.StepUpPayloadCanonicalizer.AppendLengthPrefixedList(sb, request.SelectColumns, sorted: false);
+        }
+        else
+        {
+            sb.Append('*');
+        }
+
+        sb.Append("|filter=");
+        Autheris.Application.Security.StepUpPayloadCanonicalizer.AppendLengthPrefixedOrNull(sb, request.FilterExpression);
+        sb.Append("|order=");
+        Autheris.Application.Security.StepUpPayloadCanonicalizer.AppendLengthPrefixedOrNull(sb, request.OrderBy);
+        sb.Append("|limit=").Append(request.Limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        sb.Append("|offset=").Append(request.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return sb.ToString();
     }
 }

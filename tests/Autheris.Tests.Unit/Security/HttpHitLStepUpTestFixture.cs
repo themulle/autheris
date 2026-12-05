@@ -370,7 +370,8 @@ internal sealed class HitLHttpTestFixture
     public async Task<TableQueryPage> InvokeFlatTablePageAsync(
         ClaimsPrincipal user,
         TableIdentifier table,
-        string? ticketId = null)
+        string? ticketId = null,
+        TableFilterClause? filter = null)
     {
         var ticketCtx = new HitLStepUpTicketContext();
         ticketCtx.SetSuppliedTicketId(ticketId);
@@ -380,7 +381,7 @@ internal sealed class HitLHttpTestFixture
         {
             headers[HitLStepUpTicketContext.TicketHeaderName] = [ticketId];
         }
-        return await execSvc.ExecuteTablePageAsync(user, table, new TablePageRequest(First: 10, After: 0, RequestHeaders: headers));
+        return await execSvc.ExecuteTablePageAsync(user, table, new TablePageRequest(First: 10, After: 0, Filter: filter, RequestHeaders: headers));
     }
 
     private DefaultHttpContext BuildHttpContext(
