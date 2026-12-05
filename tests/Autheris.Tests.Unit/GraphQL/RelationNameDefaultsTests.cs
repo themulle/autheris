@@ -26,4 +26,30 @@ public sealed class RelationNameDefaultsTests
     [InlineData("", "client", false)]
     public void IsDefaultFor_RecognisesTheDefaultName(string relationName, string parentTable, bool expected) =>
         RelationNameDefaults.IsDefaultFor(relationName, parentTable).ShouldBe(expected);
+
+    [Fact]
+    public void ForParentAndChildColumns_DerivesDeterministicDisambiguatedName()
+    {
+        RelationNameDefaults.ForParentAndChildColumns("customers", ["billing_customer_id"])
+            .ShouldBe("customers_by_billing_customer_id");
+        RelationNameDefaults.ForParentAndChildColumns("stg_customers", ["shipping_customer_id"])
+            .ShouldBe("customers_by_shipping_customer_id");
+        RelationNameDefaults.ForParentAndChildColumns("stg_customers", ["tenant_id", "customer_id"])
+            .ShouldBe("customers_by_tenant_id_customer_id");
+        RelationNameDefaults.ForParentAndChildColumns("stg_customers", [])
+            .ShouldBe("customers");
+    }
+
+    [Fact]
+    public void ForParentAndChildColumns_BoundsOverlongNamesWithDeterministicHash()
+    {
+        var prefix = new string('c', 250);
+        var a = RelationNameDefaults.ForParentAndChildColumns("customers", [prefix + "_1"]);
+        var b = RelationNameDefaults.ForParentAndChildColumns("customers", [prefix + "_2"]);
+
+        a.Length.ShouldBeLessThanOrEqualTo(RelationNameDefaults.MaxDefaultNameLength);
+        b.Length.ShouldBeLessThanOrEqualTo(RelationNameDefaults.MaxDefaultNameLength);
+        a.ShouldNotBe(b);
+        RelationNameDefaults.ForParentAndChildColumns("customers", [prefix + "_1"]).ShouldBe(a);
+    }
 }

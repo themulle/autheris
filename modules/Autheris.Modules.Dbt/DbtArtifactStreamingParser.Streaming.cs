@@ -219,15 +219,16 @@ public static partial class DbtArtifactStreamingParser
             // Build eligible depends_on list (capped at MaxDependsOn) once for both relation and unique key tests.
             var eligibleDependsOn = FilterEligibleDependsOn(rawDependsOn);
 
-            if (hasTestMetadata && testName is not null && kwargsDoc is not null && IsRelevantTestName(testName))
+            if (hasTestMetadata && testName is not null && IsRelevantTestName(testName))
             {
+                var kwargsElement = kwargsDoc?.RootElement ?? default;
                 DbtRelationImport.CollectTestFromStream(
                     testUniqueId,
                     testName,
                     hasNamespace,
                     namespaceInvalidType,
                     namespaceValue,
-                    kwargsDoc.RootElement,
+                    kwargsElement,
                     attachedNode,
                     packageName,
                     eligibleDependsOn,
@@ -235,14 +236,17 @@ public static partial class DbtArtifactStreamingParser
                     metadataSeen,
                     relations);
 
-                CollectUniqueTestFromStream(
-                    testUniqueId,
-                    testName,
-                    kwargsDoc.RootElement,
-                    attachedNode,
-                    eligibleDependsOn,
-                    keyBuilders,
-                    relations);
+                if (kwargsDoc is not null)
+                {
+                    CollectUniqueTestFromStream(
+                        testUniqueId,
+                        testName,
+                        kwargsDoc.RootElement,
+                        attachedNode,
+                        eligibleDependsOn,
+                        keyBuilders,
+                        relations);
+                }
             }
 
             // Collect test target model mappings for circuit breaker attribution.

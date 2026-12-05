@@ -214,13 +214,49 @@ public static partial class DbtArtifactStreamingParser
         constraint.TryGetProperty("to", out var to) && to.ValueKind == JsonValueKind.String ? to.GetString() ?? "" : "";
 
     /// <summary>
+    /// Reads a property from dbt <c>test_metadata.kwargs</c>, preferring a non-null top-level property and falling back
+    /// to a nested <c>arguments</c> object (dbt &gt;= 1.10 format).
+    /// </summary>
+    internal static bool TryGetKwargProperty(JsonElement kwargs, string property, out JsonElement value)
+    {
+        if (kwargs.ValueKind == JsonValueKind.Object)
+        {
+            if (kwargs.TryGetProperty(property, out value) && value.ValueKind != JsonValueKind.Null)
+            {
+                return true;
+            }
+
+            if (kwargs.TryGetProperty("arguments", out var args) &&
+                args.ValueKind == JsonValueKind.Object &&
+                args.TryGetProperty(property, out value) &&
+                value.ValueKind != JsonValueKind.Null)
+            {
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    /// <summary>
     /// Reads an ordered string array for a relation key. At most <c>MaxKeyColumns + 1</c> elements are read (one more than allowed
     /// is enough to report TOO_WIDE); a non-string element becomes an empty string and is rejected later as invalid.
     /// </summary>
     internal static List<string> ReadKeyArray(JsonElement owner, string property)
     {
+        if (!owner.TryGetProperty(property, out var array))
+        {
+            return [];
+        }
+
+        return ReadKeyArrayValue(array);
+    }
+
+    internal static List<string> ReadKeyArrayValue(JsonElement array)
+    {
         var result = new List<string>();
-        if (!owner.TryGetProperty(property, out var array) || array.ValueKind != JsonValueKind.Array)
+        if (array.ValueKind != JsonValueKind.Array)
         {
             return result;
         }
@@ -326,8 +362,19 @@ public static partial class DbtArtifactStreamingParser
     /// </summary>
     private static List<string>? ReadKeyColumnArray(JsonElement owner, string property, out List<KeyColumnDirection>? directions)
     {
+        if (!owner.TryGetProperty(property, out var array))
+        {
+            directions = null;
+            return null;
+        }
+
+        return ReadKeyColumnArrayValue(array, out directions);
+    }
+
+    private static List<string>? ReadKeyColumnArrayValue(JsonElement array, out List<KeyColumnDirection>? directions)
+    {
         directions = null;
-        if (!owner.TryGetProperty(property, out var array) || array.ValueKind != JsonValueKind.Array)
+        if (array.ValueKind != JsonValueKind.Array)
         {
             return null;
         }
@@ -394,19 +441,13 @@ public static partial class DbtArtifactStreamingParser
         var builder = GetBuilder(builders, attached!);
         if (isCombination)
         {
-            var target = kwargs;
-            if (!target.TryGetProperty("combination_of_columns", out _) &&
-                kwargs.TryGetProperty("arguments", out var argsProp) &&
-                argsProp.ValueKind == JsonValueKind.Object &&
-                argsProp.TryGetProperty("combination_of_columns", out _))
-            {
-                target = argsProp;
-            }
-
-            var columns = ReadKeyColumnArray(target, "combination_of_columns", out var directions);
+            List<KeyColumnDirection>? directions = null;
+            var columns = TryGetKwargProperty(kwargs, "combination_of_columns", out var comboArray)
+                ? ReadKeyColumnArrayValue(comboArray, out directions)
+                : null;
             builder.AddUnique(columns, directions);
         }
-        else if (kwargs.TryGetProperty("column_name", out var columnProp) && columnProp.ValueKind == JsonValueKind.String &&
+        else if (TryGetKwargProperty(kwargs, "column_name", out var columnProp) && columnProp.ValueKind == JsonValueKind.String &&
                  !string.IsNullOrWhiteSpace(columnProp.GetString()))
         {
             builder.AddUnique([columnProp.GetString()!]);
