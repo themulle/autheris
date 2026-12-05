@@ -623,73 +623,8 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
     internal string BuildUrl(
         HttpEndpointDescriptor descriptor,
         IReadOnlyDictionary<string, object?> arguments,
-        TenantId? tenant)
-    {
-        var baseUrl = descriptor.BaseUrl.TrimEnd('/');
-        var pathTemplate = descriptor.PathTemplate.StartsWith('/', StringComparison.Ordinal)
-            ? descriptor.PathTemplate
-            : "/" + descriptor.PathTemplate;
-
-        var usedArgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var reservedNames = GetReservedParameterNames(descriptor, includeStaticNames: true);
-        var pathReservedNames = GetReservedParameterNames(descriptor, includeStaticNames: false);
-
-        // 1. Expand {param} path placeholders
-        var expandedPath = pathTemplate;
-        foreach (var (k, v) in arguments)
-        {
-            var placeholder = "{" + k + "}";
-            if (expandedPath.Contains(placeholder, StringComparison.OrdinalIgnoreCase))
-            {
-                // SEC M-26: gateway-controlled parameters (tenant etc.) can never be supplied by the caller.
-                if (IsReservedParameter(k, pathReservedNames))
-                {
-                    throw new SecurityException($"Parameter '{k}' is reserved for the gateway and must not be set by the caller.");
-                }
-
-                var strVal = v?.ToString() ?? string.Empty;
-                // Disallow directory traversal sequences in path placeholder parameters
-                if (strVal.Contains("..", StringComparison.Ordinal) || strVal.Contains('/', StringComparison.Ordinal) || strVal.Contains('\\', StringComparison.Ordinal))
-                {
-                    throw new System.Security.SecurityException($"Potential path traversal attack in parameter '{k}': path separators and '..' are not allowed.");
-                }
-                expandedPath = expandedPath.Replace(placeholder, Uri.EscapeDataString(strVal), StringComparison.OrdinalIgnoreCase);
-                usedArgs.Add(k);
-            }
-        }
-
-        // 2. Query parameters for remaining arguments
-        var queryParams = new List<string>();
-        foreach (var (k, v) in arguments)
-        {
-            if (!usedArgs.Contains(k) && v != null && v is not IEnumerable<object>)
-            {
-                // SEC M-26: only well-formed argument names; reserved (gateway-set) names are dropped.
-                if (!IsAllowedArgumentName(k) || IsReservedParameter(k, reservedNames))
-                {
-                    _logger.LogWarning("Security: Dropped caller argument '{Argument}' (reserved or malformed parameter name).", k);
-                    continue;
-                }
-                queryParams.Add($"{Uri.EscapeDataString(k)}={Uri.EscapeDataString(v.ToString() ?? string.Empty)}");
-            }
-        }
-
-        // 3. Tenant ID Pushdown as query parameter (fail-closed without tenant claim, SEC M-26)
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdQueryParam))
-        {
-            var resolvedTenant = TenantPushdown.Require(tenant, descriptor.TenantIdQueryParam);
-            queryParams.Add($"{Uri.EscapeDataString(descriptor.TenantIdQueryParam)}={Uri.EscapeDataString(resolvedTenant)}");
-        }
-
-        var fullUrl = baseUrl + expandedPath;
-        if (queryParams.Count > 0)
-        {
-            var separator = fullUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?";
-            fullUrl += separator + string.Join("&", queryParams);
-        }
-
-        return fullUrl;
-    }
+        TenantId? tenant) =>
+        BuildValidatedUrl(descriptor, arguments, tenant);
 
     /// <summary>Parameter names the gateway sets itself; shared with the Virtual Filter pushdown capability so the two cannot drift.</summary>
     internal static readonly string[] StaticReservedParameterNames = ["tenant_id", "tid", "tenant", "tenantid", "isAdmin", "role", "roles"];
@@ -738,7 +673,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return trimmed;
     }
 
-    private static bool IsAllowedArgumentName(string name)
+    internal static bool IsAllowedArgumentName(string name)
     {
         if (string.IsNullOrEmpty(name) || name.Length > 64)
         {

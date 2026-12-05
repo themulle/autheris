@@ -57,7 +57,8 @@ internal static partial class OpenApiOperationSchemaResolver
         HttpPaginationConfig? Pagination,
         string? JsonRootPath,
         bool HasPaginationExtension,
-        OpenApiPaginationSuggestionCandidate? SuggestionCandidate);
+        OpenApiPaginationSuggestionCandidate? SuggestionCandidate,
+        IReadOnlyList<HttpEndpointParameter>? Parameters = null);
 
     private static OpenApiGetOperationMetadata ReadGetOperationMetadata(
         JsonElement root,
@@ -86,12 +87,14 @@ internal static partial class OpenApiOperationSchemaResolver
             suggestion = DetectPaginationSuggestion(root, pathItemObj, getOpObj);
         }
 
+        var rawParameters = ExtractOperationParameters(root, pathItemObj, getOpObj, pathStr);
         return new OpenApiGetOperationMetadata(
             PathTemplate: pathStr,
             Pagination: pagination,
             JsonRootPath: jsonRootPath,
             HasPaginationExtension: hasPaginationExtension,
-            SuggestionCandidate: suggestion);
+            SuggestionCandidate: suggestion,
+            Parameters: rawParameters);
     }
 
     private static bool TryGetExtensionProperty(

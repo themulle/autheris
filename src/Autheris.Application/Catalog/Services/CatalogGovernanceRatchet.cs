@@ -559,8 +559,12 @@ public static class CatalogGovernanceRatchet
 
         var mergedJsonRootPath = exTable.HttpEndpoint.JsonRootPath ?? inTable.HttpEndpoint.JsonRootPath;
         var mergedPagination = exTable.HttpEndpoint.Pagination ?? inTable.HttpEndpoint.Pagination;
+        var exParams = exTable.HttpEndpoint.Parameters ?? [];
+        var inParams = inTable.HttpEndpoint.Parameters ?? [];
+        var mergedParameters = MergeHttpParameters(exParams, inParams);
         if (string.Equals(mergedJsonRootPath, exTable.HttpEndpoint.JsonRootPath, StringComparison.Ordinal) &&
-            Equals(mergedPagination, exTable.HttpEndpoint.Pagination))
+            Equals(mergedPagination, exTable.HttpEndpoint.Pagination) &&
+            HttpParametersEqual(mergedParameters, exParams))
         {
             return exTable.HttpEndpoint;
         }
@@ -586,7 +590,83 @@ public static class CatalogGovernanceRatchet
             JsonRootPath = mergedJsonRootPath,
             PrimaryKeyField = exTable.HttpEndpoint.PrimaryKeyField,
             CompleteResponse = exTable.HttpEndpoint.CompleteResponse,
-            Pagination = mergedPagination
+            Pagination = mergedPagination,
+            Parameters = mergedParameters
         };
+    }
+
+    private static IReadOnlyList<HttpEndpointParameter> MergeHttpParameters(
+        IReadOnlyList<HttpEndpointParameter> existing,
+        IReadOnlyList<HttpEndpointParameter> incoming)
+    {
+        if (incoming.Count == 0)
+        {
+            return existing;
+        }
+
+        if (existing.Count == 0)
+        {
+            return incoming;
+        }
+
+        var inByName = new Dictionary<string, HttpEndpointParameter>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in incoming)
+        {
+            inByName.TryAdd(p.Name, p);
+        }
+
+        var merged = new List<HttpEndpointParameter>(existing.Count + incoming.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ex in existing)
+        {
+            seen.Add(ex.Name);
+            if (inByName.TryGetValue(ex.Name, out var inc))
+            {
+                var type = !string.IsNullOrWhiteSpace(ex.Type) && !string.Equals(ex.Type, "string", StringComparison.OrdinalIgnoreCase)
+                    ? ex.Type
+                    : !string.IsNullOrWhiteSpace(inc.Type) ? inc.Type : ex.Type;
+                merged.Add(ex with
+                {
+                    Required = ex.Required || inc.Required,
+                    Type = type,
+                    Format = ex.Format ?? inc.Format,
+                    Description = ex.Description ?? inc.Description
+                });
+            }
+            else
+            {
+                merged.Add(ex);
+            }
+        }
+
+        foreach (var inc in incoming)
+        {
+            if (seen.Add(inc.Name))
+            {
+                merged.Add(inc);
+            }
+        }
+
+        return merged;
+    }
+
+    private static bool HttpParametersEqual(
+        IReadOnlyList<HttpEndpointParameter> left,
+        IReadOnlyList<HttpEndpointParameter> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < left.Count; i++)
+        {
+            if (left[i] != right[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

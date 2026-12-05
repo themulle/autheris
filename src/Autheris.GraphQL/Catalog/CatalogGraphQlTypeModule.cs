@@ -400,7 +400,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
                 rebuiltRecipes++;
             }
 
-            RegisterTableTypes(types, table, recipe);
+            RegisterTableTypes(types, table, recipe, schemaModel);
             registeredTables++;
             CatalogSchemaModel.MaybeLogBuildProgress(_logger, _timeProvider, buildStartTimestamp, ref lastProgressTimestamp, registeredTables, "rebuild");
         }
@@ -450,19 +450,23 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
                         .Argument("where", a => a.Type(new NamedTypeNode(table.FilterTypeName)))
                         .Argument("orderBy", a => a.Type(new ListTypeNode(new NonNullTypeNode(new NamedTypeNode(table.OrderByTypeName)))))
                         .Argument("first", a => a.Type(new NamedTypeNode("Int")).DefaultValue(100))
-                        .Argument("offset", a => a.Type(new NamedTypeNode("Int")).DefaultValue(0))
-                        .Resolve(async ctx => await ResolveRootQueryAsync(ctx, table, schemaModel).ConfigureAwait(false));
+                        .Argument("offset", a => a.Type(new NamedTypeNode("Int")).DefaultValue(0));
+                    AddOperationParameterArguments(queryField, table.OperationParameters);
+                    queryField.Resolve(async ctx => await ResolveRootQueryAsync(ctx, table, schemaModel).ConfigureAwait(false));
                     AttachRootFieldFeatures(queryField, logicalSource, table, schemaModel);
 
-                    if (_aggregationEnabled)
+                    if (table.Metadata.DataSourceType == DataSourceType.Sql)
                     {
-                        var aggregateField = AggregateGraphQlTypes.AddQueryField(d, table);
-                        AttachRootFieldFeatures(aggregateField, logicalSource, table, schemaModel);
-                        AttachRootFieldFeatures(FlatAggregateGraphQlTypes.AddQueryField(d, table), logicalSource, table, schemaModel);
-                    }
+                        if (_aggregationEnabled)
+                        {
+                            var aggregateField = AggregateGraphQlTypes.AddQueryField(d, table);
+                            AttachRootFieldFeatures(aggregateField, logicalSource, table, schemaModel);
+                            AttachRootFieldFeatures(FlatAggregateGraphQlTypes.AddQueryField(d, table), logicalSource, table, schemaModel);
+                        }
 
-                    var connectionField = ConnectionGraphQlTypes.AddQueryField(d, table, schemaModel);
-                    AttachRootFieldFeatures(connectionField, logicalSource, table, schemaModel);
+                        var connectionField = ConnectionGraphQlTypes.AddQueryField(d, table, schemaModel);
+                        AttachRootFieldFeatures(connectionField, logicalSource, table, schemaModel);
+                    }
                 }
             }));
         }
@@ -499,7 +503,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
             new ListTypeNode(new NonNullTypeNode(orderByTypeNode)));
     }
 
-    private void RegisterTableTypes(List<ITypeSystemMember> tableTypes, CatalogTableType table, CachedTableRecipe recipe)
+    private void RegisterTableTypes(List<ITypeSystemMember> tableTypes, CatalogTableType table, CachedTableRecipe recipe, CatalogSchemaModel schemaModel)
     {
         tableTypes.Add(new InputObjectType(d =>
         {
@@ -545,35 +549,18 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
                 }
             }
 
-            foreach (var rel in table.Relations)
-            {
-                CatalogRelationRegistry.Register(table.TypeName, rel.FieldName, rel.Cardinality);
-                if (rel.IsList)
-                {
-                    d.Field(rel.FieldName)
-                        .Type(new ListTypeNode(new NonNullTypeNode(new NamedTypeNode(rel.TargetTypeName))))
-                        .Argument("where", a => a.Type(new NamedTypeNode($"{rel.TargetTypeName}_filter")))
-                        .Argument("orderBy", a => a.Type(new ListTypeNode(new NonNullTypeNode(new NamedTypeNode($"{rel.TargetTypeName}_order_by")))))
-                        .Argument("first", a => a.Type(new NamedTypeNode("Int")).DefaultValue(100))
-                        .Argument("offset", a => a.Type(new NamedTypeNode("Int")).DefaultValue(0))
-                        .Resolve(ctx => ResolveRelationValue(ctx, rel));
-                }
-                else
-                {
-                    d.Field(rel.FieldName)
-                        .Type(new NamedTypeNode(rel.TargetTypeName))
-                        .Argument("where", a => a.Type(new NamedTypeNode($"{rel.TargetTypeName}_filter")))
-                        .Resolve(ctx => ResolveRelationValue(ctx, rel));
-                }
-            }
+            AddRelationFields(d, table, schemaModel);
         }));
 
-        if (_aggregationEnabled)
+        if (table.Metadata.DataSourceType == DataSourceType.Sql)
         {
-            AggregateGraphQlTypes.RegisterTable(tableTypes, table, _defaultBucketTimeZone);
-        }
+            if (_aggregationEnabled)
+            {
+                AggregateGraphQlTypes.RegisterTable(tableTypes, table, _defaultBucketTimeZone);
+            }
 
-        ConnectionGraphQlTypes.RegisterTable(tableTypes, table);
+            ConnectionGraphQlTypes.RegisterTable(tableTypes, table);
+        }
     }
 
     private static void AttachRootFieldFeatures(
@@ -924,6 +911,10 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         catch (GatewayPageRangeException)
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage(GatewayPageRangeException.FixedMessage).SetCode("INVALID_QUERY_OPTION").Build());
+        }
+        catch (HttpRequiredArgumentMissingException)
+        {
+            throw new GraphQLException(ErrorBuilder.New().SetMessage("A required operation argument is missing.").SetCode(HttpEndpointErrorCodes.RequiredArgumentMissing).Build());
         }
         catch (GatewayInvalidQueryException ex)
         {

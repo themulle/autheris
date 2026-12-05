@@ -144,7 +144,10 @@ public sealed partial class CatalogSchemaModel
                 continue;
             }
 
-            if (!candidate.Table.IsActive || candidate.DataSourceType != DataSourceType.Sql || candidate.Table.ObjectKind is DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure or DiscoveryObjectKind.SemanticModel)
+            if (!candidate.Table.IsActive ||
+                (candidate.DataSourceType != DataSourceType.Sql &&
+                 !(candidate.DataSourceType == DataSourceType.HttpDeclarative && candidate.Table.HttpEndpoint != null)) ||
+                candidate.Table.ObjectKind is DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure or DiscoveryObjectKind.SemanticModel)
             {
                 continue;
             }
@@ -174,9 +177,10 @@ public sealed partial class CatalogSchemaModel
         var supportedSqlTables = new List<TableMetadata>(sqlTables.Count);
         foreach (var t in sqlTables)
         {
-            if (registry.TryGetByName(t.Table.SourceType, out var provider) &&
-                provider.Descriptor.IsExecutable &&
-                provider.Descriptor.SupportsTreeCompile)
+            if (t.DataSourceType == DataSourceType.HttpDeclarative ||
+                (registry.TryGetByName(t.Table.SourceType, out var provider) &&
+                 provider.Descriptor.IsExecutable &&
+                 provider.Descriptor.SupportsTreeCompile))
             {
                 supportedSqlTables.Add(t);
             }
@@ -290,9 +294,12 @@ public sealed partial class CatalogSchemaModel
             usedSchemaTypeNames.Add(typeName);
             usedSchemaTypeNames.Add(filterTypeName);
             usedSchemaTypeNames.Add(orderTypeName);
-            foreach (var aggregateName in AggregateTypeNames.For(typeName).All())
+            if (meta.DataSourceType == DataSourceType.Sql)
             {
-                usedSchemaTypeNames.Add(aggregateName);
+                foreach (var aggregateName in AggregateTypeNames.For(typeName).All())
+                {
+                    usedSchemaTypeNames.Add(aggregateName);
+                }
             }
 
             tableBuilders.Add(new TableBuilder(meta, typeName, typeName, filterTypeName, orderTypeName, columns));
@@ -452,7 +459,10 @@ public sealed partial class CatalogSchemaModel
                 builder.OrderByTypeName,
                 meta,
                 columns,
-                relations));
+                relations)
+            {
+                OperationParameters = BuildOperationParameters(meta)
+            });
             tablesProcessed++;
             MaybeLogBuildProgress(logger, effectiveTime, buildStartTimestamp, ref lastProgressTimestamp, tablesProcessed, phase);
         }
@@ -605,5 +615,67 @@ public sealed partial class CatalogSchemaModel
             var c = StringComparer.OrdinalIgnoreCase.Compare(x, y);
             return c != 0 ? c : StringComparer.Ordinal.Compare(x, y);
         }
+    }
+
+    private static IReadOnlyList<CatalogHttpParameter> BuildOperationParameters(TableMetadata meta)
+    {
+        if (meta.DataSourceType != DataSourceType.HttpDeclarative || meta.HttpEndpoint is null)
+        {
+            return [];
+        }
+
+        var effective = HttpEndpointParameterRules.ResolveEffectiveParameters(meta.HttpEndpoint);
+        if (effective.Count == 0)
+        {
+            return [];
+        }
+
+        var reservedArgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "where", "orderBy", "first", "offset", "after"
+        };
+        var usedArgNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<CatalogHttpParameter>(effective.Count);
+
+        foreach (var p in effective)
+        {
+            var sanitized = SanitizeGraphQlName(p.Name);
+            if (reservedArgs.Contains(sanitized))
+            {
+                sanitized = $"arg_{sanitized}";
+            }
+
+            var candidate = sanitized;
+            int suffix = 2;
+            while (!usedArgNames.Add(candidate))
+            {
+                candidate = $"{sanitized}_{suffix++}";
+            }
+
+            result.Add(new CatalogHttpParameter(
+                ArgumentName: candidate,
+                ParameterName: p.Name,
+                Location: p.Location,
+                ScalarName: MapHttpParameterScalar(p.Type, p.Format),
+                Required: p.Required,
+                Description: p.Description));
+        }
+
+        return result;
+    }
+
+    private static string MapHttpParameterScalar(string? openApiType, string? format)
+    {
+        var t = openApiType?.Trim().ToLowerInvariant();
+        var f = format?.Trim().ToLowerInvariant();
+        return t switch
+        {
+            "integer" when f == "int64" => "Long",
+            "integer" => "Int",
+            "number" when f == "decimal" => "Decimal",
+            "number" => "Float",
+            "boolean" => "Boolean",
+            _ => "String"
+        };
     }
 }

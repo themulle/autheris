@@ -126,6 +126,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     private readonly ITableRelationRepository? _relationRepository;
     private readonly Autheris.Application.Usage.IUsageRecorder? _usageRecorder;
     private readonly TreeSecuredSourceBuilder? _securedSourceBuilder;
+    private readonly IGatewayExecutionService? _executionService;
 
     // G3, G4, G7, D7 & R-GQL-3: memo and audit are scoped per operationId, tenant, and user to isolate operations and prevent cross-tenant/cross-principal leak.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OperationMemo> _memos = new();
@@ -146,8 +147,10 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         ITableRelationRepository? relationRepository = null,
         Autheris.Application.Usage.IUsageRecorder? usageRecorder = null,
         TreeSecuredSourceBuilder? securedSourceBuilder = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null) {
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        IGatewayExecutionService? executionService = null) {
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
+        _executionService = executionService;
         _securedSourceBuilder = securedSourceBuilder;
         _accessResolver = accessResolver ?? throw new ArgumentNullException(nameof(accessResolver));
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
@@ -319,6 +322,11 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         //    (RelationExecutability.IsSameExecutionSource); the type and dialect checks stay separate here so that each
         //    failure keeps its own exception and message. Together they are never more permissive than the schema predicate.
         var rootAccess = resolved[root.Table];
+        if (rootAccess.Metadata.DataSourceType == DataSourceType.HttpDeclarative)
+        {
+            return await ExecuteHttpRootAsync(principal, root, rootAccess, resolved, requestHeaders, memo, maxRows, observer, ct).ConfigureAwait(false);
+        }
+
         var sourceName = rootAccess.Metadata.Table.SourceName;
 
         // Partition root relations into single-source vs cross-source
@@ -338,79 +346,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             }
         }
 
-        if (crossSourceRelations.Count > 0)
-        {
-            if (_crossSourceResolver == null)
-            {
-                throw new GatewayInvalidQueryException("Relations across data sources are not supported in one query.");
-            }
-
-            // Master federation opt-in check
-            if (!_options.IsCrossSourceEnabled)
-            {
-                throw new CrossSourceRelationException(
-                    CrossSourceRelationErrorCodes.CrossSourceRelationNotEnabled,
-                    "Cross-source relations are disabled by configuration.");
-            }
-
-            foreach (var cr in crossSourceRelations)
-            {
-                var childAccess = resolved[cr.Child.Table];
-
-                // Clear keys check on parent join keys
-                foreach (var parentCol in cr.ParentColumns)
-                {
-                    var col = rootAccess.Metadata.GetColumn(parentCol);
-                    if (col == null || rootAccess.Decision.GetEffectiveColumnAccess(col.ColumnName, rootAccess.Metadata) != ColumnAccessLevel.Clear)
-                    {
-                        throw new CrossSourceRelationException(
-                            CrossSourceRelationErrorCodes.RelationKeyMasked,
-                            $"Parent join key column '{parentCol}' on table '{root.Table}' must have Clear access for cross-source relation resolution.");
-                    }
-                }
-
-                // Clear keys check on child join keys
-                foreach (var childCol in cr.ChildColumns)
-                {
-                    var col = childAccess.Metadata.GetColumn(childCol);
-                    if (col == null || childAccess.Decision.GetEffectiveColumnAccess(col.ColumnName, childAccess.Metadata) != ColumnAccessLevel.Clear)
-                    {
-                        throw new CrossSourceRelationException(
-                            CrossSourceRelationErrorCodes.RelationKeyMasked,
-                            $"Target join key column '{childCol}' on table '{cr.Child.Table}' must have Clear access for cross-source relation resolution.");
-                    }
-                }
-
-                // Four-eyes consent check
-                TableRelation? tableRel = null;
-                if (_relationRepository != null)
-                {
-                    var parentRels = await _relationRepository.GetRelationsForTableAsync(root.Table, ct).ConfigureAwait(false);
-                    tableRel = parentRels.FirstOrDefault(r =>
-                        (r.ParentTableIdentifier.Equals(root.Table) && r.ChildTableIdentifier.Equals(cr.Child.Table) &&
-                         r.JoinKeysParent.SequenceEqual(cr.ParentColumns) && r.JoinKeysChild.SequenceEqual(cr.ChildColumns)) ||
-                        (r.ParentTableIdentifier.Equals(cr.Child.Table) && r.ChildTableIdentifier.Equals(root.Table) &&
-                         r.JoinKeysParent.SequenceEqual(cr.ChildColumns) && r.JoinKeysChild.SequenceEqual(cr.ParentColumns)));
-
-                    if (tableRel == null)
-                    {
-                        var childRels = await _relationRepository.GetRelationsForTableAsync(cr.Child.Table, ct).ConfigureAwait(false);
-                        tableRel = childRels.FirstOrDefault(r =>
-                            (r.ParentTableIdentifier.Equals(root.Table) && r.ChildTableIdentifier.Equals(cr.Child.Table) &&
-                             r.JoinKeysParent.SequenceEqual(cr.ParentColumns) && r.JoinKeysChild.SequenceEqual(cr.ChildColumns)) ||
-                            (r.ParentTableIdentifier.Equals(cr.Child.Table) && r.ChildTableIdentifier.Equals(root.Table) &&
-                             r.JoinKeysParent.SequenceEqual(cr.ChildColumns) && r.JoinKeysChild.SequenceEqual(cr.ParentColumns)));
-                    }
-                }
-
-                if (tableRel != null && !tableRel.AllowCrossDataSource)
-                {
-                    throw new CrossSourceRelationException(
-                        CrossSourceRelationErrorCodes.CrossSourceRelationNotEnabled,
-                        $"Relation '{tableRel.RelationName}' between '{root.Table}' and '{cr.Child.Table}' crosses data sources, but AllowCrossDataSource is false.");
-                }
-            }
-        }
+        await ValidateCrossSourceRelationsAsync(root, rootAccess, resolved, crossSourceRelations, ct).ConfigureAwait(false);
 
         // Collect all tables belonging to the primary single-source query
         var sameSourceTables = new HashSet<TableIdentifier> { root.Table };
@@ -556,148 +492,8 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
 
         if (crossSourceRelations.Count > 0 && node is JsonArray rootArray)
         {
-            // Parameter-bounded batching & row cap limit
-            if (rootArray.Count > maxRows)
-            {
-                throw new RowLimitExceededException($"Cross-source parent row count of {rootArray.Count} exceeds the maximum allowed limit of {maxRows}.");
-            }
-
-            if (rootArray.Count > 0)
-            {
-                if (_crossSourceResolver == null)
-                {
-                    throw new InvalidOperationException("ICrossSourceRelationResolver is not available for cross-source relation execution.");
-                }
-
-                var parentRowDicts = new List<IReadOnlyDictionary<string, object?>>(rootArray.Count);
-                foreach (var item in rootArray)
-                {
-                    if (item is JsonObject obj)
-                    {
-                        var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-                        foreach (var (propName, propVal) in obj)
-                        {
-                            dict[propName] = JsonNodeToObject(propVal);
-                        }
-                        parentRowDicts.Add(dict);
-                    }
-                    else
-                    {
-                        parentRowDicts.Add(new Dictionary<string, object?>());
-                    }
-                }
-
-                foreach (var cr in crossSourceRelations)
-                {
-                    var childAccess = resolved[cr.Child.Table];
-                    TableRelation? relModel = null;
-                    if (_relationRepository != null)
-                    {
-                        var parentRels = await _relationRepository.GetRelationsForTableAsync(root.Table, ct).ConfigureAwait(false);
-                        // TREE-01: a forward match is used as stored; a relation stored in the reverse direction is inverted so that the
-                        // resolver always reads the child table of the navigation.
-                        relModel = parentRels.FirstOrDefault(r =>
-                            r.ParentTableIdentifier.Equals(root.Table) && r.ChildTableIdentifier.Equals(cr.Child.Table) &&
-                            r.JoinKeysParent.SequenceEqual(cr.ParentColumns) && r.JoinKeysChild.SequenceEqual(cr.ChildColumns));
-                        relModel ??= parentRels.FirstOrDefault(r =>
-                            r.ParentTableIdentifier.Equals(cr.Child.Table) && r.ChildTableIdentifier.Equals(root.Table) &&
-                            r.JoinKeysParent.SequenceEqual(cr.ChildColumns) && r.JoinKeysChild.SequenceEqual(cr.ParentColumns))?.Inverted();
-                    }
-
-                    relModel ??= new TableRelation
-                    {
-                        ParentTableIdentifier = root.Table,
-                        ChildTableIdentifier = cr.Child.Table,
-                        RelationName = cr.ResponseKey,
-                        JoinKeysParent = cr.ParentColumns,
-                        JoinKeysChild = cr.ChildColumns,
-                        Cardinality = cr.IsList ? RelationCardinality.OneToMany : RelationCardinality.ManyToOne,
-                        AllowCrossDataSource = true
-                    };
-
-                    if (!relModel.ParentTableIdentifier.Equals(root.Table) || !relModel.ChildTableIdentifier.Equals(cr.Child.Table))
-                    {
-                        throw new InvalidOperationException("The cross-source relation does not connect the parent table with the requested child table.");
-                    }
-
-                    var crossRequest = new CrossSourceRelationRequest(
-                        Relation: relModel,
-                        ParentRows: parentRowDicts,
-                        User: principal ?? new ClaimsPrincipal(),
-                        TenantId: rootAccess.Tenant,
-                        SelectColumns: cr.Child.Columns.Count > 0 ? cr.Child.Columns : null,
-                        PerParentLimit: cr.Child.Limit,
-                        ParentDecision: rootAccess.Decision);
-
-                    var crossSw = System.Diagnostics.Stopwatch.StartNew();
-                    var crossResult = await _crossSourceResolver.ResolveRelationAsync(crossRequest, ct).ConfigureAwait(false);
-                    crossSw.Stop();
-                    if (cr.IsList)
-                    {
-                        crossListExecs.Add(new CrossSourceListExecution(new[] { cr.ResponseKey }, crossSw.Elapsed, cr.Child.ExecutionLimit ?? cr.Child.Limit));
-                    }
-
-                    for (int i = 0; i < rootArray.Count; i++)
-                    {
-                        if (rootArray[i] is JsonObject parentObj)
-                        {
-                            if (cr.IsList)
-                            {
-                                var childArray = new JsonArray();
-                                if (crossResult.OneToManyByParentIndex != null && i < crossResult.OneToManyByParentIndex.Count)
-                                {
-                                    foreach (var childRow in crossResult.OneToManyByParentIndex[i])
-                                    {
-                                        var childObj = new JsonObject();
-                                        foreach (var (k, v) in childRow)
-                                        {
-                                            childObj[k] = ToJsonNode(v);
-                                        }
-                                        childArray.Add(childObj);
-                                    }
-                                }
-                                parentObj[cr.ResponseKey] = childArray;
-                            }
-                            else
-                            {
-                                var singleChild = crossResult.ManyToOneByParentIndex != null && i < crossResult.ManyToOneByParentIndex.Count ? crossResult.ManyToOneByParentIndex[i] : null;
-                                if (singleChild == null)
-                                {
-                                    parentObj[cr.ResponseKey] = null;
-                                }
-                                else
-                                {
-                                    var childObj = new JsonObject();
-                                    foreach (var (k, v) in singleChild)
-                                    {
-                                        childObj[k] = ToJsonNode(v);
-                                    }
-                                    parentObj[cr.ResponseKey] = childObj;
-                                }
-                            }
-                        }
-                    }
-
-                    // Dedicated audit log event
-                    var auditEntry = GovernedQueryStages.BuildEntry(
-                        AuditEventTypes.CrossSourceRelationResolved,
-                        rootAccess.Tenant,
-                        rootAccess.UserSid,
-                        target: cr.Child.Table.ToString(),
-                        allowed: true,
-                        details: new Dictionary<string, object?>
-                        {
-                            ["parent_table"] = root.Table.ToString(),
-                            ["child_table"] = cr.Child.Table.ToString(),
-                            ["parent_source"] = rootAccess.Metadata.Table.SourceName,
-                            ["child_source"] = childAccess.Metadata.Table.SourceName,
-                            ["relation"] = cr.ResponseKey,
-                            ["rows_stitched"] = crossResult.TargetRowsMaterialized,
-                            ["batches"] = crossResult.BatchesExecuted
-                        });
-                    await GovernedQueryStages.WriteAsync(_auditWriter, auditEntry, AuditTier.BestEffort, ct).ConfigureAwait(false);
-                }
-            }
+            await ResolveAndStitchCrossSourceRelationsAsync(
+                principal, root, rootAccess, resolved, crossSourceRelations, rootArray, maxRows, crossListExecs, ct).ConfigureAwait(false);
         }
 
         using var stream = new System.IO.MemoryStream();
@@ -962,33 +758,4 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     /// R-GQL-10: Returns parameter values for native provider binding.
     /// </summary>
     internal static object? ToProviderValue(object? value, DatabaseDialect dialect) => value;
-
-    private static object? JsonNodeToObject(JsonNode? node)
-    {
-        if (node == null) return null;
-        if (node is JsonValue val)
-        {
-            if (val.TryGetValue<long>(out var l)) return l;
-            if (val.TryGetValue<double>(out var d)) return d;
-            if (val.TryGetValue<bool>(out var b)) return b;
-            if (val.TryGetValue<string>(out var s)) return s;
-            return val.ToString();
-        }
-        return node;
-    }
-
-    private static JsonNode? ToJsonNode(object? value) => value switch
-    {
-        null or DBNull => null,
-        string s => JsonValue.Create(s),
-        bool b => JsonValue.Create(b),
-        int i => JsonValue.Create(i),
-        long l => JsonValue.Create(l),
-        double d => JsonValue.Create(d),
-        float f => JsonValue.Create(f),
-        decimal m => JsonValue.Create(m),
-        DateTime dt => JsonValue.Create(dt.ToString("O", CultureInfo.InvariantCulture)),
-        DateTimeOffset dto => JsonValue.Create(dto.ToString("O", CultureInfo.InvariantCulture)),
-        _ => JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture))
-    };
 }

@@ -22,6 +22,7 @@ public sealed class StubGatewayExecutionService : IGatewayExecutionService
     public Func<ClaimsPrincipal?, TableIdentifier, int?, int?, IReadOnlyDictionary<string, object?>?, IReadOnlyList<string>?, IReadOnlyDictionary<string, string[]>?, CancellationToken, Task<(IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, TableAccessDecision Decision)>>? OnExecuteQuery { get; set; }
     public Func<ClaimsPrincipal?, TableIdentifier, CancellationToken, Task<TableAccessDecision>>? OnCheckAccess { get; set; }
     public Func<ClaimsPrincipal?, TableMetadata, bool, CancellationToken, Task<TableAccessDecision>>? OnCheckMetadataAccess { get; set; }
+    public Func<TableMetadata, ClaimsPrincipal, TableAccessDecision, IReadOnlyDictionary<string, object?>?, IReadOnlyList<string>?, IReadOnlyDictionary<string, string[]>?, CancellationToken, Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>? OnExecuteDeclarativeHttp { get; set; }
 
     public IReadOnlyList<PageCall> PageCalls => _pageCalls;
     public IReadOnlyList<MetadataAccessCheckCall> MetadataAccessCalls => _metadataAccessCalls;
@@ -133,5 +134,22 @@ public sealed class StubGatewayExecutionService : IGatewayExecutionService
         }
 
         return Task.FromResult(TableAccessDecision.Denied(metadata.Identifier, "Not configured"));
+    }
+
+    public Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteDeclarativeHttpReadAsync(
+        TableMetadata table,
+        ClaimsPrincipal principal,
+        TableAccessDecision decision,
+        IReadOnlyDictionary<string, object?>? queryArguments = null,
+        IReadOnlyList<string>? requestedFields = null,
+        IReadOnlyDictionary<string, string[]>? requestHeaders = null,
+        CancellationToken ct = default)
+    {
+        if (OnExecuteDeclarativeHttp is not null)
+        {
+            return OnExecuteDeclarativeHttp(table, principal, decision, queryArguments, requestedFields, requestHeaders, ct);
+        }
+
+        throw new Autheris.Domain.Exceptions.GatewayNotImplementedException("Declarative HTTP delegate is not configured.");
     }
 }
