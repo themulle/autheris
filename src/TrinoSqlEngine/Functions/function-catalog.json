@@ -260,7 +260,7 @@
       "kind": "scalar",
       "description": "Extracts a field of a date or timestamp by name, for example date_part('year', x).",
       "signatures": [
-        { "args": ["varchar", "timestamp"], "returns": "bigint" }
+        { "args": ["varchar", "timestamp"], "returns": "double" }
       ],
       "example": "date_part('year', created_at)"
     },
@@ -462,7 +462,7 @@
     {
       "name": "greatest",
       "kind": "scalar",
-      "description": "Largest of the arguments.",
+      "description": "Largest of the arguments (SQL Server 2022 or later).",
       "signatures": [
         { "args": ["T", "T"], "returns": "T" }
       ],
@@ -576,7 +576,7 @@
     {
       "name": "least",
       "kind": "scalar",
-      "description": "Smallest of the arguments.",
+      "description": "Smallest of the arguments (SQL Server 2022 or later).",
       "signatures": [
         { "args": ["T", "T"], "returns": "T" }
       ],
@@ -735,7 +735,7 @@
       "description": "Remainder of a division.",
       "signatures": [
         { "args": ["bigint", "bigint"], "returns": "bigint" },
-        { "args": ["double", "double"], "returns": "double" }
+        { "args": ["decimal", "decimal"], "returns": "decimal" }
       ],
       "example": "mod(x, 3)"
     },
