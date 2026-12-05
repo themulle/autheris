@@ -34,7 +34,7 @@ using TrinoSqlEngine.Analysis;
 /// Delegating pipeline stages to <see cref="GovernedSqlRewriter"/> and execution to <see cref="GovernedSqlExecutor"/>,
 /// and routing cross-source/heterogeneous queries to <see cref="IFederatedQueryExecutionService"/>.
 /// </summary>
-public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, ISqlRewritePipeline
+public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionService, ISqlRewritePipeline
 {
     internal const string InternalParameterPrefix = "__gql_";
     internal const string ClientParameterPlaceholderPrefix = "__param_";
@@ -47,10 +47,12 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
 
     private const int MaxGatewayParameterDigits = 6;
 
+    private readonly IOptions<GatewayOptions> _gatewayOptions;
     private readonly GovernedSqlRewriter _rewriter;
     private readonly GovernedSqlExecutor _executor;
     private readonly Lazy<IFederatedQueryExecutionService>? _federatedExecution;
     private readonly Lazy<Autheris.Application.Analytics.Semantic.ISemanticWebSqlExecutionService>? _semanticWebSql;
+    private readonly Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>? _functionReference;
 
     public IReadOnlyList<SqlRewriteStageOrder> StageOrder => _rewriter.StageOrder;
 
@@ -69,6 +71,8 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         ArgumentNullException.ThrowIfNull(execution);
         _federatedExecution = federatedExecution;
         _semanticWebSql = semanticWebSql;
+        _functionReference = execution.FunctionReference;
+        _gatewayOptions = options ?? throw new ArgumentNullException(nameof(options));
 
         _rewriter = new GovernedSqlRewriter(
             options,
@@ -279,6 +283,12 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
+        if (IsShowFunctionsRequest(request))
+        {
+            await StreamShowFunctionsAsync(request, user, tenantId, rowWriter, ct).ConfigureAwait(false);
+            return;
+        }
+
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(request.Sql) &&
             _semanticWebSql?.Value is { } semantic)
         {
@@ -311,6 +321,11 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
         TenantId tenantId,
         CancellationToken ct = default)
     {
+        if (IsShowFunctionsRequest(request))
+        {
+            return await ShowFunctionsBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+        }
+
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(request.Sql) &&
             _semanticWebSql?.Value is { } semantic)
         {

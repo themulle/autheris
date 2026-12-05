@@ -105,6 +105,7 @@
 /api/v1/queries/openapi.json|GET|no side effect: serves declarative SQL queries OpenAPI spec
 /api/v1/queries/{name}|GET|no side effect: executes read-only declarative SQL query
 /api/v1/queries/|GET|no side effect: lists declarative SQL query endpoints
+/api/v1/sql/functions|GET|no side effect: lists the WebSQL functions permitted for visible data sources
 /api/v1/sql/materializations/{handle}|GET|no side effect: reads WebSQL materialization expiry and row count status without data
 /api/v1/sql/openapi.json|GET|no side effect: serves WebSQL OpenAPI spec
 /api/v1/sql/statements/{statementId}|GET|no side effect: reads WebSQL statement status and results

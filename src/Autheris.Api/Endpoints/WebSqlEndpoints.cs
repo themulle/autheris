@@ -48,6 +48,11 @@ public static partial class WebSqlEndpoints
             .RequireAuthorization()
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
+        webSql.MapGet("/api/v1/sql/functions", HandleWebSqlFunctionsRequest)
+            .WithName("GetWebSqlFunctionsV1")
+            .RequireAuthorization()
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+
         webSql.MapPost("/api/v1/sql", HandleWebSqlRequest)
            .WithName("ExecuteGovernedWebSqlV1")
            .WithMetadata(new ParquetOutputSupportedMetadata())
