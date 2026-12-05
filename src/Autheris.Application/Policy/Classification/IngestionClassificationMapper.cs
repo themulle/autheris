@@ -29,6 +29,7 @@ public static class IngestionClassificationMapper
         ["GDPR"] = ClassificationScopes.PiiCode, ["PERSONAL"] = ClassificationScopes.PiiCode,
         ["PERSONAL_DATA"] = ClassificationScopes.PiiCode, ["GDPR_ART9"] = ClassificationScopes.PiiSpecialCode,
         ["ART9"] = ClassificationScopes.PiiSpecialCode, ["SPECIAL_CATEGORY"] = ClassificationScopes.PiiSpecialCode,
+        // Intended: plain 'secret' is deliberately not a synonym. It is the Secret protection class (axis 1), never the CREDENTIALS data category (axis 2).
         ["SECRETS"] = ClassificationScopes.CredentialsCode,
         ["API_KEY"] = ClassificationScopes.CredentialsCode, ["RESTRICTED"] = ClassificationScopes.ConfidentialCode
     };
@@ -39,7 +40,7 @@ public static class IngestionClassificationMapper
 
     /// <summary>
     /// Parses one of the four canonical house protection classes (<c>public</c>, <c>internal</c>, <c>confidential</c>, <c>secret</c>),
-    /// case-insensitively. Legacy numeric prefixes such as <c>1_public</c> or <c>2_internal</c> are rejected.
+    /// case-insensitively. The deprecated numbered prefixes such as <c>1_public</c> or <c>2_internal</c> are not canonical and are handled by <see cref="TryParseLegacyHouseProtectionClass"/>.
     /// </summary>
     public static bool TryParseHouseProtectionClass(string? token, out ProtectionClass protectionClass)
     {
@@ -55,7 +56,7 @@ public static class IngestionClassificationMapper
 
     /// <summary>
     /// Parses one of the four deprecated legacy numbered dbt protection classes (<c>1_public</c>, <c>2_internal</c>,
-    /// <c>3_confidential</c>, <c>4_secret</c>), case-insensitively. Intended solely for explicit legacy opt-in imports.
+    /// <c>3_confidential</c>, <c>4_secret</c>), case-insensitively. Intended: these deprecated tokens are always mapped on dbt import (a deprecation warning tells catalog owners to migrate); any other numbered or malformed token is not parsed here and fails closed to Confidential.
     /// </summary>
     public static bool TryParseLegacyHouseProtectionClass(string? token, out ProtectionClass protectionClass)
     {
@@ -99,27 +100,12 @@ public static class IngestionClassificationMapper
 
     /// <summary>
     /// Maps table- or column-level dbt <c>meta</c> (<c>classification</c> / <c>protection_class</c>) to Axis 1 (<see cref="ProtectionClass"/>).
-    /// Unknown tokens (including legacy numeric prefixes like <c>2_internal</c>) fail closed to <see cref="ProtectionClass.Confidential"/>.
-    /// Known Axis 2 data-category codes (e.g. <c>PII</c>, <c>PII_SPECIAL</c>, <c>FINANCIAL</c>, <c>CREDENTIALS</c>) passed in
-    /// <paramref name="dataCategoryCodes"/> are skipped so legacy column <c>meta.classification</c> entries do not emit spurious warnings.
-    /// </summary>
-    public static (ProtectionClass? ProtectionClass, IReadOnlyList<string> Unknown) MapDbtProtection(
-        IReadOnlyDictionary<string, string>? meta,
-        IReadOnlySet<string>? dataCategoryCodes = null)
-    {
-        var result = MapDbtProtection(meta, allowLegacyProtectionPrefixes: false, dataCategoryCodes);
-        return (result.ProtectionClass, result.Unknown);
-    }
-
-    /// <summary>
-    /// Maps table- or column-level dbt <c>meta</c> (<c>classification</c> / <c>protection_class</c>) to Axis 1 (<see cref="ProtectionClass"/>),
-    /// optionally translating deprecated legacy numbered prefixes (<c>1_public</c>.. <c>4_secret</c>) when
-    /// <paramref name="allowLegacyProtectionPrefixes"/> is explicitly enabled and emitting structured deprecation warnings.
-    /// Arbitrary unknown tokens still fail closed to <see cref="ProtectionClass.Confidential"/>.
+    /// The deprecated numbered prefixes (<c>1_public</c>.. <c>4_secret</c>) are always translated and reported through structured deprecation warnings.
+    /// Every other unknown token fails closed to <see cref="ProtectionClass.Confidential"/>.
+    /// Known Axis 2 data-category codes passed in <paramref name="dataCategoryCodes"/> are skipped so legacy column <c>meta.classification</c> entries do not emit spurious warnings.
     /// </summary>
     public static DbtProtectionMappingResult MapDbtProtection(
         IReadOnlyDictionary<string, string>? meta,
-        bool allowLegacyProtectionPrefixes,
         IReadOnlySet<string>? dataCategoryCodes = null)
     {
         if (meta is null || meta.Count == 0)
@@ -142,7 +128,7 @@ public static class IngestionClassificationMapper
                 {
                     resolved = resolved is { } cur ? ProtectionClassExtensions.Max(cur, parsed) : parsed;
                 }
-                else if (allowLegacyProtectionPrefixes && TryParseLegacyHouseProtectionClass(tok, out var legacyParsed))
+                else if (TryParseLegacyHouseProtectionClass(tok, out var legacyParsed))
                 {
                     resolved = resolved is { } cur ? ProtectionClassExtensions.Max(cur, legacyParsed) : legacyParsed;
                     var legacyToken = tok.Trim().Trim('"', '\'').Trim();
@@ -163,6 +149,7 @@ public static class IngestionClassificationMapper
             }
         }
 
+        // Intended: an unknown protection token fails closed to Confidential (never widened). It can raise a known lower class to Confidential, never lower it.
         if (unknown.Count > 0)
         {
             resolved = resolved is { } cur
@@ -218,15 +205,32 @@ public static class IngestionClassificationMapper
         return BuiltInCodeRanks.GetValueOrDefault(ClassificationScopes.ConfidentialCode, 20);
     }
 
-    public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapDbtMeta(IReadOnlyDictionary<string, string>? meta, IReadOnlySet<string> activeCodes) =>
-        MapDbtMeta(meta, activeCodes, allowLegacyProtectionPrefixes: false);
-
     public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapDbtMeta(
         IReadOnlyDictionary<string, string>? meta,
-        IReadOnlySet<string> activeCodes,
-        bool allowLegacyProtectionPrefixes)
+        IReadOnlySet<string> activeCodes)
     {
         if (meta is null || meta.Count == 0) return ([], []);
+        var (codes, unknown) = ResolveDbtTokens(meta, activeCodes);
+        return FinalizeResolved(codes, unknown);
+    }
+
+    /// <summary>
+    /// Returns only the data-category codes that known tokens resolved to. Unlike <see cref="MapDbtMeta"/> it applies
+    /// no fail-closed Confidential fallback for unknown tokens and does not remove Public.
+    /// </summary>
+    public static IReadOnlyList<string> ResolveKnownDbtCodes(
+        IReadOnlyDictionary<string, string>? meta,
+        IReadOnlySet<string> activeCodes)
+    {
+        if (meta is null || meta.Count == 0) return [];
+        var (codes, _) = ResolveDbtTokens(meta, activeCodes);
+        return codes.Order(StringComparer.Ordinal).ToList();
+    }
+
+    private static (HashSet<string> Codes, List<string> Unknown) ResolveDbtTokens(
+        IReadOnlyDictionary<string, string> meta,
+        IReadOnlySet<string> activeCodes)
+    {
         var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unknown = new List<string>();
         if (IsTrue(meta, "pii") || IsTrue(meta, "is_pii")) codes.Add(ClassificationScopes.PiiCode);
@@ -243,11 +247,12 @@ public static class IngestionClassificationMapper
             foreach (var tok in SplitMetaTokens(raw))
             {
                 if (TryParseHouseProtectionClass(tok, out _)) continue;
-                if (allowLegacyProtectionPrefixes && TryParseLegacyHouseProtectionClass(tok, out _)) continue;
+                if (TryParseLegacyHouseProtectionClass(tok, out _)) continue;
                 ResolveToken(tok, activeCodes, codes, unknown);
             }
         }
-        return FinalizeResolved(codes, unknown);
+
+        return (codes, unknown);
     }
 
     public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapOpenMetadataTags(
@@ -290,6 +295,8 @@ public static class IngestionClassificationMapper
         var targetCodes = new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
         var maxIncomingRank = codes.Count == 0 ? -1 : codes.Max(c => GetCodeRank(c, codeRanks));
         var publicRank = GetCodeRank(ClassificationScopes.PublicCode, codeRanks);
+        // Intended: INGESTION rows are mirrored from the manifest, so a row the manifest no longer yields is pruned, but only a cluster administrator (allowRelaxation) may lower or drop a stored category.
+        // For everyone else the removal is suppressed and reported, so a stored higher category is never lost silently; a cluster-admin sync cleans up stale rows.
         var preserveStoredForUnknown = !allowRelaxation && unknown.Count > 0 && existingIngestion.Any(r => GetCodeRank(r.Code, codeRanks) > publicRank);
 
         foreach (var row in existingIngestion)
@@ -358,6 +365,7 @@ public static class IngestionClassificationMapper
 
     private static (IReadOnlyList<string>, IReadOnlyList<string>) FinalizeResolved(HashSet<string> codes, List<string> unknown)
     {
+        // Intended: an unknown data-category token never leaves a column weaker than Confidential, and Public is dropped when any token is unknown.
         if (unknown.Count > 0) { codes.Remove(ClassificationScopes.PublicCode); if (codes.Count == 0) codes.Add(ClassificationScopes.ConfidentialCode); }
         return (codes.Order(StringComparer.Ordinal).ToList(), unknown);
     }

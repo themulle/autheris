@@ -97,7 +97,9 @@ public sealed record ExternalCatalogListQuery(
 
 public sealed record ExternalCatalogOwnerDto(
     string DisplayName,
-    string? Email);
+    string? Email,
+    string? Id = null,
+    string? Kind = null);
 
 public sealed record ExternalCatalogCallerStateDto(
     string Access,
@@ -181,7 +183,9 @@ public sealed record ExternalCatalogObjectDto(
     IReadOnlyList<ExternalCatalogOriginDto>? Origins = null,
     IReadOnlyList<string>? ReferencedTables = null,
     DiscoverySemanticInfo? Semantic = null,
-    IReadOnlyList<ExternalCatalogOperationArgumentDto>? OperationArguments = null);
+    IReadOnlyList<ExternalCatalogOperationArgumentDto>? OperationArguments = null,
+    ExternalCatalogRelationsDto? Relations = null,
+    string? CallName = null);
 
 public sealed record ExternalCatalogPageDto(
     IReadOnlyList<ExternalCatalogObjectDto> Items,

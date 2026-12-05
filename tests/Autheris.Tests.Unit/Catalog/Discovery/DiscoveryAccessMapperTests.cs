@@ -94,7 +94,7 @@ public sealed class DiscoveryAccessMapperTests
         mapped.Access.ShouldBe(DiscoveryAccessState.Granted);
         mapped.RowScope.ShouldBe(DiscoveryRowScope.RowRestricted);
         mapped.SamplesAvailable.ShouldBeTrue();
-        mapped.Owners.ShouldBe([new DiscoveryOwner("Alice Owner", "alice@example.com")]);
+        mapped.Owners.ShouldBe([new DiscoveryOwner("Alice Owner", "alice@example.com", "S-OWNER", "group")]);
         mapped.Statistics.ShouldNotBeNull();
         mapped.Statistics!.PartitionColumns.ShouldBe(["id"]);
         mapped.Columns.ShouldNotContain(c => c.Name == "secret_internal");

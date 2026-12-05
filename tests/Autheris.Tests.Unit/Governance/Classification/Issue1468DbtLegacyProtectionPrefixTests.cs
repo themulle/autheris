@@ -79,23 +79,20 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("1_public")]
-    [InlineData("2_internal")]
-    [InlineData("3_confidential")]
-    [InlineData("4_secret")]
-    public void SEC_1468_01_Default_MapDbtProtection_rejects_legacy_prefixes_without_deprecation_warnings(string legacyToken)
+    [InlineData("1_public", ProtectionClass.Public)]
+    [InlineData("2_internal", ProtectionClass.Internal)]
+    [InlineData("3_confidential", ProtectionClass.Confidential)]
+    [InlineData("4_secret", ProtectionClass.Secret)]
+    public void SEC_1468_01_MapDbtProtection_always_maps_legacy_prefixes_with_deprecation_warning(string legacyToken, ProtectionClass expected)
     {
         var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = legacyToken };
 
-        var defaultTuple = IngestionClassificationMapper.MapDbtProtection(meta);
-        defaultTuple.ProtectionClass.ShouldBe(ProtectionClass.Confidential);
-        defaultTuple.Unknown.ShouldContain(legacyToken.ToUpperInvariant());
+        var result = IngestionClassificationMapper.MapDbtProtection(meta);
 
-        var explicitFalse = IngestionClassificationMapper.MapDbtProtection(meta, allowLegacyProtectionPrefixes: false);
-        explicitFalse.ProtectionClass.ShouldBe(ProtectionClass.Confidential);
-        explicitFalse.Unknown.ShouldContain(legacyToken.ToUpperInvariant());
-        explicitFalse.DeprecationWarnings.ShouldBeEmpty();
-        explicitFalse.LegacyMappings.ShouldBeEmpty();
+        result.ProtectionClass.ShouldBe(expected);
+        result.Unknown.ShouldBeEmpty();
+        result.DeprecationWarnings.Count.ShouldBe(1);
+        result.LegacyMappings.ShouldBe([new DbtLegacyProtectionMapping(legacyToken, expected)]);
     }
 
     [Theory]
@@ -103,7 +100,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     [InlineData("2_internal", ProtectionClass.Internal, "INTERNAL")]
     [InlineData("3_confidential", ProtectionClass.Confidential, "CONFIDENTIAL")]
     [InlineData("4_secret", ProtectionClass.Secret, "SECRET")]
-    public void MapDbtProtection_with_explicit_opt_in_maps_legacy_tokens_and_records_deprecation_warnings(
+    public void MapDbtProtection_maps_legacy_tokens_case_insensitively_and_trimmed_and_records_deprecation_warnings(
         string legacyToken,
         ProtectionClass expectedClass,
         string expectedCanonicalName)
@@ -112,7 +109,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         {
             var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [key] = $" {legacyToken.ToUpperInvariant()} " };
 
-            var result = IngestionClassificationMapper.MapDbtProtection(meta, allowLegacyProtectionPrefixes: true);
+            var result = IngestionClassificationMapper.MapDbtProtection(meta);
 
             result.ProtectionClass.ShouldBe(expectedClass);
             result.Unknown.ShouldBeEmpty();
@@ -128,15 +125,18 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     [Trait("Category", "Security")]
     [InlineData("5_topsecret", new[] { "5_TOPSECRET" }, 0)]
     [InlineData("2_intern", new[] { "2_INTERN" }, 0)]
+    [InlineData("02_internal", new[] { "02_INTERNAL" }, 0)]
+    [InlineData("2-internal", new[] { "2-INTERNAL" }, 0)]
+    [InlineData("foo", new[] { "FOO" }, 0)]
     [InlineData("2_internal, 5_topsecret", new[] { "5_TOPSECRET" }, 1)]
-    public void SEC_1468_02_MapDbtProtection_with_opt_in_fails_closed_on_unknown_and_arbitrary_tokens(
+    public void SEC_1468_02_MapDbtProtection_fails_closed_on_malformed_numbered_and_arbitrary_tokens(
         string raw,
         string[] expectedUnknown,
         int expectedDeprecationCount)
     {
         var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = raw };
 
-        var result = IngestionClassificationMapper.MapDbtProtection(meta, allowLegacyProtectionPrefixes: true);
+        var result = IngestionClassificationMapper.MapDbtProtection(meta);
 
         result.ProtectionClass.ShouldBe(ProtectionClass.Confidential);
         result.Unknown.ShouldBe(expectedUnknown);
@@ -158,7 +158,6 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
 
         var protFromCategories = IngestionClassificationMapper.MapDbtProtection(
             categoryPollutedMeta,
-            allowLegacyProtectionPrefixes: true,
             dataCategoryCodes: activeCodes);
         protFromCategories.ProtectionClass.ShouldBeNull();
         protFromCategories.Unknown.ShouldBeEmpty();
@@ -166,8 +165,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
 
         var (catCodes, catUnknown) = IngestionClassificationMapper.MapDbtMeta(
             categoryPollutedMeta,
-            activeCodes,
-            allowLegacyProtectionPrefixes: true);
+            activeCodes);
         catCodes.ShouldBe([ClassificationScopes.ConfidentialCode]);
         catUnknown.ShouldBe(["2_INTERNAL"]);
 
@@ -179,7 +177,6 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
 
         var protResult = IngestionClassificationMapper.MapDbtProtection(
             combinedMeta,
-            allowLegacyProtectionPrefixes: true,
             dataCategoryCodes: activeCodes);
         protResult.ProtectionClass.ShouldBe(ProtectionClass.Internal);
         protResult.Unknown.ShouldBeEmpty();
@@ -187,15 +184,14 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
 
         var (combinedCodes, combinedUnknown) = IngestionClassificationMapper.MapDbtMeta(
             combinedMeta,
-            activeCodes,
-            allowLegacyProtectionPrefixes: true);
+            activeCodes);
         combinedCodes.ShouldBe([ClassificationScopes.FinancialCode, ClassificationScopes.PiiCode]);
         combinedUnknown.ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task SEC_1468_01_Dbt_sync_default_mode_rejects_legacy_prefixes_without_deprecation_warnings()
+    public async Task SEC_1468_01_Dbt_sync_without_any_option_maps_legacy_prefixes_with_deprecation_warnings()
     {
         var (svc, domainRepo, classRepo, _, _, _) = await CreateHarnessAsync(["status", "salary"]);
 
@@ -220,20 +216,22 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         """;
 
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
-        var result = await svc.IngestManifestStreamAsync(stream, MakeCaller(allowLegacyProtectionPrefixes: false), dryRun: false);
+        var result = await svc.IngestManifestStreamAsync(stream, MakeCaller(), dryRun: false);
 
         result.Success.ShouldBeTrue();
-        result.DeprecationWarnings.ShouldBeEmpty();
-        result.DeprecationWarningsCount.ShouldBe(0);
-        result.Warnings.ShouldContain(w => w.Contains("2_INTERNAL", StringComparison.Ordinal));
-        domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
-        domainRepo.ColumnProtections["status"].Class.ShouldBe(ProtectionClass.Confidential);
-        domainRepo.ColumnProtections["salary"].Class.ShouldBe(ProtectionClass.Confidential);
-        classRepo.ColumnClassifications.ShouldContain(c => c.Code == ClassificationScopes.ConfidentialCode);
+        result.DeprecationWarningsCount.ShouldBe(3);
+        result.DeprecationWarnings.ShouldContain(w => w.Contains("2_internal", StringComparison.Ordinal));
+        result.DeprecationWarnings.ShouldContain(w => w.Contains("1_public", StringComparison.Ordinal));
+        result.DeprecationWarnings.ShouldContain(w => w.Contains("4_secret", StringComparison.Ordinal));
+        result.Warnings.ShouldNotContain(w => w.Contains("unknown protection class", StringComparison.OrdinalIgnoreCase));
+        domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Internal);
+        domainRepo.ColumnProtections["status"].Class.ShouldBe(ProtectionClass.Public);
+        domainRepo.ColumnProtections["salary"].Class.ShouldBe(ProtectionClass.Secret);
+        classRepo.ColumnClassifications.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task Dbt_sync_with_explicit_opt_in_maps_all_four_legacy_tokens_supports_dry_run_and_keeps_axis2_clean()
+    public async Task Dbt_sync_maps_all_four_legacy_tokens_supports_dry_run_and_keeps_axis2_clean()
     {
         var (svc, domainRepo, classRepo, _, cacheInvalidator, _) = await CreateHarnessAsync(
             ["public_col", "internal_col", "confidential_col", "secret_col"]);
@@ -260,7 +258,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         }
         """;
 
-        var optInCaller = MakeCaller(isClusterAdmin: true, allowLegacyProtectionPrefixes: true);
+        var optInCaller = MakeCaller(isClusterAdmin: true);
 
         await using (var dryStream = new MemoryStream(Encoding.UTF8.GetBytes(manifest)))
         {
@@ -303,7 +301,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     [Trait("Category", "Security")]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SEC_1468_04_Legacy_opt_in_never_downgrades_existing_secret_table_or_column(bool isClusterAdmin)
+    public async Task SEC_1468_04_Legacy_mapping_never_downgrades_existing_secret_table_or_column(bool isClusterAdmin)
     {
         var (svc, domainRepo, _, tableId, _, _) = await CreateHarnessAsync(["salary"]);
         var actor = new Sid("seed-admin");
@@ -332,7 +330,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
         var result = await svc.IngestManifestStreamAsync(
             stream,
-            MakeCaller(isClusterAdmin: isClusterAdmin, allowLegacyProtectionPrefixes: true),
+            MakeCaller(isClusterAdmin: isClusterAdmin),
             dryRun: false);
 
         result.Success.ShouldBeTrue();
@@ -373,7 +371,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
         var result = await svc.IngestManifestStreamAsync(
             stream,
-            MakeCaller(isClusterAdmin: false, allowLegacyProtectionPrefixes: true),
+            MakeCaller(isClusterAdmin: false),
             dryRun: false);
 
         result.Success.ShouldBeTrue();
@@ -429,7 +427,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(migratedManifest));
         var result = await svc.IngestManifestStreamAsync(
             stream,
-            MakeCaller(isClusterAdmin: false, allowLegacyProtectionPrefixes: true),
+            MakeCaller(isClusterAdmin: false),
             dryRun: false);
 
         result.Success.ShouldBeTrue();
@@ -443,7 +441,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     }
 
     [Fact]
-    public async Task Dbt_sync_overloads_accept_explicit_allowLegacyProtectionPrefixes_flag_and_default_to_strict()
+    public async Task Dbt_sync_tenant_overload_maps_legacy_prefixes_without_any_option()
     {
         var (svc, domainRepo, _, _, _, _) = await CreateHarnessAsync(["department"]);
 
@@ -466,29 +464,91 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         }
         """;
 
-        await using (var sDefault = new MemoryStream(Encoding.UTF8.GetBytes(manifest)))
-        {
-            var rDefault = await svc.IngestManifestStreamAsync(sDefault, dryRun: false, tenant: TenantA);
-            rDefault.DeprecationWarningsCount.ShouldBe(0);
-            domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
-        }
-
-        await using (var sOptIn = new MemoryStream(Encoding.UTF8.GetBytes(manifest)))
-        {
-            var rOptIn = await svc.IngestManifestStreamAsync(sOptIn, dryRun: false, tenant: TenantA, allowLegacyProtectionPrefixes: true);
-            rOptIn.DeprecationWarningsCount.ShouldBe(2);
-            domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Internal);
-            domainRepo.ColumnProtections["department"].Class.ShouldBe(ProtectionClass.Internal);
-        }
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
+        var result = await svc.IngestManifestStreamAsync(stream, dryRun: false, tenant: TenantA);
+        result.DeprecationWarningsCount.ShouldBe(2);
+        domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Internal);
+        domainRepo.ColumnProtections["department"].Class.ShouldBe(ProtectionClass.Internal);
     }
 
-    private static DbtGovernanceImportCaller MakeCaller(bool isClusterAdmin = false, bool allowLegacyProtectionPrefixes = false) =>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("5_foo")]
+    [InlineData("02_internal")]
+    [InlineData("2-internal")]
+    [InlineData("foo")]
+    public async Task SEC_1468_05_Dbt_sync_fails_closed_to_confidential_on_malformed_numbered_tokens(string token)
+    {
+        var (svc, domainRepo, _, _, _, _) = await CreateHarnessAsync(["department"]);
+
+        var manifest = $$"""
+        {
+          "metadata": { "dbt_version": "1.8.0" },
+          "nodes": {
+            "model.hr.employees": {
+              "name": "employees",
+              "database": "hr",
+              "schema": "core",
+              "config": { "materialized": "table" },
+              "tags": [],
+              "meta": { "classification": "{{token}}" },
+              "columns": {
+                "department": { "name": "department", "data_type": "varchar", "tags": [], "meta": { "protection_class": "{{token}}" } }
+              }
+            }
+          }
+        }
+        """;
+
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
+        var result = await svc.IngestManifestStreamAsync(stream, MakeCaller(), dryRun: false);
+
+        result.Success.ShouldBeTrue();
+        result.DeprecationWarningsCount.ShouldBe(0);
+        result.Warnings.ShouldContain(w => w.Contains("unknown protection class", StringComparison.OrdinalIgnoreCase) && w.Contains(token.ToUpperInvariant(), StringComparison.Ordinal));
+        domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
+        domainRepo.ColumnProtections["department"].Class.ShouldBe(ProtectionClass.Confidential);
+    }
+
+    [Fact]
+    public async Task Dbt_sync_without_governance_repository_still_reports_legacy_deprecations()
+    {
+        var (svc, _, _, _, _, _, _) = await CreateHarnessWithRepoAsync(["department"], withGovernanceRepository: false);
+
+        const string manifest = """
+        {
+          "metadata": { "dbt_version": "1.8.0" },
+          "nodes": {
+            "model.hr.employees": {
+              "name": "employees",
+              "database": "hr",
+              "schema": "core",
+              "config": { "materialized": "table" },
+              "tags": [],
+              "meta": { "classification": "4_secret" },
+              "columns": {
+                "department": { "name": "department", "data_type": "varchar", "tags": [], "meta": { "classification": "2_internal" } }
+              }
+            }
+          }
+        }
+        """;
+
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
+        var result = await svc.IngestManifestStreamAsync(stream, MakeCaller(), dryRun: false);
+
+        result.Success.ShouldBeTrue();
+        result.DeprecationWarningsCount.ShouldBe(2);
+        result.DeprecationWarnings.ShouldContain(w => w.Contains("4_secret", StringComparison.Ordinal));
+        result.DeprecationWarnings.ShouldContain(w => w.Contains("2_internal", StringComparison.Ordinal));
+    }
+
+    private static DbtGovernanceImportCaller MakeCaller(bool isClusterAdmin = false) =>
         new(
             new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false, null),
             TenantA,
             IsClusterAdmin: isClusterAdmin,
-            IsGovernanceAdmin: !isClusterAdmin,
-            AllowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes);
+            IsGovernanceAdmin: !isClusterAdmin);
 
     private static async Task<(
         DbtMetadataIngestionService Service,
@@ -509,7 +569,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         Guid TableId,
         RecordingCacheInvalidator CacheInvalidator,
         CapturingLogger Logger,
-        CountingBatchTableMetadataRepository MetaRepo)> CreateHarnessWithRepoAsync(IReadOnlyList<string> columnNames)
+        CountingBatchTableMetadataRepository MetaRepo)> CreateHarnessWithRepoAsync(IReadOnlyList<string> columnNames, bool withGovernanceRepository = true)
     {
         var tableId = Guid.NewGuid();
         var metaRepo = new CountingBatchTableMetadataRepository();
@@ -554,7 +614,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
             new NullAuditLogRepository(),
             classificationRepository: classRepo,
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
-            governanceDomainRepository: domainRepo,
+            governanceDomainRepository: withGovernanceRepository ? domainRepo : null,
             governanceCacheInvalidator: cacheInvalidator);
 
         return (svc, domainRepo, classRepo, tableId, cacheInvalidator, logger, metaRepo);

@@ -138,7 +138,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
             samplesDisabled = table.Table.SamplesDisabled,
             documentationSource = table.Table.DocumentationSource,
             tags = table.CatalogTags.Concat(table.Table.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray(),
-            owners = owners.Where(static o => o.IsActive).Select(static o => $"{o.DisplayName}|{o.Email}").Order(StringComparer.Ordinal).ToArray(),
+            owners = owners.Where(static o => o.IsActive).Select(static o => $"{o.DisplayName}|{o.Email}|{o.AdSid.Value}").Order(StringComparer.Ordinal).ToArray(),
             columns = table.Columns
                 .OrderBy(static c => c.ColumnName, StringComparer.OrdinalIgnoreCase)
                 .Select(c => new

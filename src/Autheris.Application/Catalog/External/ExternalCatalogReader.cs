@@ -25,6 +25,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -50,7 +51,8 @@ public sealed partial class ExternalCatalogReader(
     IContainerVisibilitySnapshotProvider? containerVisibility = null,
     Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
     Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
-    Autheris.Application.Products.IDataProductRepository? productRepository = null)
+    Autheris.Application.Products.IDataProductRepository? productRepository = null,
+    ILogger<ExternalCatalogReader>? logger = null)
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
@@ -80,6 +82,7 @@ public sealed partial class ExternalCatalogReader(
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry = procedureRegistry;
     private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog = semanticCatalog;
     private readonly Autheris.Application.Products.IDataProductRepository? _productRepository = productRepository;
+    private readonly ILogger<ExternalCatalogReader>? _logger = logger;
     private readonly ICatalogVisibilityEvaluator _visibilityEvaluator =
         visibilityEvaluator ?? new CatalogVisibilityEvaluator(
             gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions)),
@@ -217,7 +220,7 @@ public sealed partial class ExternalCatalogReader(
         return false;
     }
 
-    public async Task<ExternalCatalogResult<ExternalCatalogObjectDto>> GetObjectAsync(
+    private async Task<ExternalCatalogResult<ExternalCatalogObjectDto>> GetObjectWithoutRelationsAsync(
         ClaimsPrincipal user,
         TenantId tenantId,
         string rawId,
@@ -249,9 +252,10 @@ public sealed partial class ExternalCatalogReader(
 
         if (visibility.IsServicePrincipal)
         {
-            var dto = await MapSingleAppObjectAsync(tenantId, matchedTable, versions, CanViewHiddenColumns(matchedTable, visibility), ct)
+            var appOriginVisibility = CreateAppOriginVisibility(user, tenantId);
+            var dto = await MapSingleAppObjectAsync(tenantId, matchedTable, versions, CanViewHiddenColumns(matchedTable, visibility), appOriginVisibility, ct)
                 .ConfigureAwait(false);
-            var appOrigin = await ResolveSingleOriginAsync(matchedTable, tenantId, ct).ConfigureAwait(false);
+            var appOrigin = await ResolveSingleOriginAsync(matchedTable, tenantId, appOriginVisibility, ct).ConfigureAwait(false);
             var appSemantic = await ResolveAppSemanticAsync(matchedTable, tenantId, compact: false, ct).ConfigureAwait(false);
             return ExternalCatalogResult.Ok(dto with
             {
@@ -269,7 +273,7 @@ public sealed partial class ExternalCatalogReader(
 
         versions.TryGetValue(matchedTable.Identifier.ToString(), out var ver);
         var protection = _protectionProvider is null ? null : await _protectionProvider.GetAsync(tenantId, matchedTable.Identifier, ct).ConfigureAwait(false);
-        var userOrigin = await ResolveSingleOriginAsync(matchedTable, tenantId, ct).ConfigureAwait(false);
+        var userOrigin = await ResolveSingleOriginAsync(matchedTable, tenantId, CreateUserOriginVisibility(user, tenantId), ct).ConfigureAwait(false);
         var mapped = MapUserObject(discovered, matchedTable, ver?.Seq, CanViewHiddenColumns(matchedTable, visibility), protection, compactSemantic: false, origin: userOrigin);
         var single = new List<ExternalCatalogObjectDto> { mapped };
         await AttachRowScopeDescriptionsAsync(single, [matchedTable], user, tenantId, ct).ConfigureAwait(false);
@@ -548,11 +552,43 @@ public sealed partial class ExternalCatalogReader(
         }
     }
 
+    private OriginVisibility CreateUserOriginVisibility(ClaimsPrincipal user, TenantId tenantId)
+    {
+        var caller = new CatalogCaller(user, tenantId, CatalogChannel.Rest);
+        return OriginVisibility.FromProbe((candidates, t) => _discoveryService.FilterDiscoverableAsync(candidates, caller, t));
+    }
+
+    private OriginVisibility CreateAppOriginVisibility(ClaimsPrincipal user, TenantId tenantId) =>
+        OriginVisibility.FromProbe(async (candidates, t) =>
+        {
+            var allTables = await LoadActiveTablesAsync(t).ConfigureAwait(false);
+            var candidateSet = new HashSet<TableIdentifier>(candidates);
+            var wanted = allTables.Where(x => candidateSet.Contains(x.Identifier)).ToList();
+            if (wanted.Count == 0)
+            {
+                return (IReadOnlySet<TableIdentifier>)new HashSet<TableIdentifier>();
+            }
+
+            var (inScope, _) = await FilterAppScopeAndContainersAsync(user, tenantId, wanted, t).ConfigureAwait(false);
+            var callerVisibility = await ResolveCallerVisibilityAsync(user, tenantId, inScope, t).ConfigureAwait(false);
+            var visible = new HashSet<TableIdentifier>();
+            foreach (var x in inScope)
+            {
+                if (!x.Table.DiscoveryHidden || CanViewHiddenTable(x, callerVisibility))
+                {
+                    visible.Add(x.Identifier);
+                }
+            }
+
+            return (IReadOnlySet<TableIdentifier>)visible;
+        });
+
     private async Task<ExternalCatalogObjectDto> MapSingleAppObjectAsync(
         TenantId tenantId,
         TableMetadata table,
         IReadOnlyDictionary<string, CatalogObjectVersionRow> versions,
         bool canSeeHidden,
+        OriginVisibility originVisibility,
         CancellationToken ct)
     {
         var ownersByTable = await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync([table], tenantId, ct).ConfigureAwait(false);
@@ -564,10 +600,10 @@ public sealed partial class ExternalCatalogReader(
             ? null
             : await _protectionProvider.GetAsync(tenantId, table.Identifier, ct).ConfigureAwait(false);
         var resolvedOrigin = await ProductOriginResolver
-            .ResolveSingleAsync(table, tenantId, _procedureRegistry, _productRepository, ct)
+            .ResolveSingleAsync(table, tenantId, _procedureRegistry, _productRepository, originVisibility, ct)
             .ConfigureAwait(false);
         versions.TryGetValue(table.Identifier.ToString(), out var ver);
-        return MapAppObject(tenantId, table, owners, artifacts, ver?.Seq, canSeeHidden, protection, resolvedOrigin?.Product);
+        return MapAppObject(tenantId, table, owners, artifacts, ver?.Seq, canSeeHidden, protection, resolvedOrigin);
     }
 
     private ExternalCatalogObjectDto MapAppObject(
@@ -578,7 +614,7 @@ public sealed partial class ExternalCatalogReader(
         long? changeSeq,
         bool includeHiddenColumns,
         EffectiveProtection? protection = null,
-        DataProduct? product = null)
+        ResolvedProductOrigin? resolvedOrigin = null)
     {
         var baseObj = ProcedureProductMetadataResolver.ApplyTo(
             DiscoveryAccessMapper.Map(
@@ -599,7 +635,7 @@ public sealed partial class ExternalCatalogReader(
             table,
             tenantId,
             _procedureRegistry,
-            product,
+            resolvedOrigin,
             includeHiddenColumns);
 
         var cols = BuildExternalColumns(table, baseObj.Columns, includeHiddenColumns, includeAccessState: false, personView: false, protection);
@@ -614,7 +650,7 @@ public sealed partial class ExternalCatalogReader(
             Description: baseObj.Description,
             Tags: MergeTags(table, baseObj.Tags),
             ProtectionClass: ResolveTableProtectionClass(baseObj.Sensitivity, protection),
-            Owners: baseObj.Owners.Select(static o => new ExternalCatalogOwnerDto(o.DisplayName, o.Email)).ToArray(),
+            Owners: baseObj.Owners.Select(static o => new ExternalCatalogOwnerDto(o.DisplayName, o.Email, o.Id, o.Kind)).ToArray(),
             LinkedDocuments: BuildLinkedDocuments(table),
             Write: write,
             StatisticsAvailable: baseObj.Statistics is not null,
@@ -631,7 +667,8 @@ public sealed partial class ExternalCatalogReader(
             Origin: ProcedureProductMetadataResolver.ToExternalOrigin(baseObj.Origin),
             Origins: ProcedureProductMetadataResolver.ToExternalOrigins(baseObj.Origins),
             ReferencedTables: baseObj.ReferencedTables,
-            OperationArguments: ToExternalOperationArguments(baseObj.OperationArguments));
+            OperationArguments: ToExternalOperationArguments(baseObj.OperationArguments),
+            CallName: baseObj.CallName);
     }
 
     private static ExternalCatalogObjectDto MapUserObject(
@@ -663,7 +700,7 @@ public sealed partial class ExternalCatalogReader(
             Description: obj.Description,
             Tags: MergeTags(table, obj.Tags),
             ProtectionClass: ResolveTableProtectionClass(obj.Sensitivity, protection),
-            Owners: obj.Owners.Select(static o => new ExternalCatalogOwnerDto(o.DisplayName, o.Email)).ToArray(),
+            Owners: obj.Owners.Select(static o => new ExternalCatalogOwnerDto(o.DisplayName, o.Email, o.Id, o.Kind)).ToArray(),
             LinkedDocuments: BuildLinkedDocuments(table),
             Write: obj.Write ?? DiscoveryWriteState.None,
             StatisticsAvailable: obj.Statistics is not null,
@@ -681,7 +718,8 @@ public sealed partial class ExternalCatalogReader(
             Origins: ProcedureProductMetadataResolver.ToExternalOrigins(obj.Origins),
             ReferencedTables: obj.ReferencedTables,
             Semantic: semantic,
-            OperationArguments: ToExternalOperationArguments(obj.OperationArguments));
+            OperationArguments: ToExternalOperationArguments(obj.OperationArguments),
+            CallName: obj.CallName);
     }
 
     private static IReadOnlyList<ExternalCatalogOperationArgumentDto>? ToExternalOperationArguments(

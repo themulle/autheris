@@ -139,6 +139,8 @@ public static partial class DbtArtifactStreamingParser
         IReadOnlyList<string> eligibleDependsOn,
         RelationCollector warnings)
     {
+        // Intended: a disabled, conditional (where) or warn-only key test does not prove uniqueness for every row,
+        // so it is skipped with a reason code instead of declaring a table-wide key.
         string? reasonCode = null;
         if (!testConfig.Enabled)
         {

@@ -1,5 +1,7 @@
 namespace Autheris.Tests.Common;
 
+using System;
+
 /// <summary>
 /// Single source of truth for every container image the tests start (WP-OI-CI-4). All images are pinned by multi-arch index
 /// digest. <c>tests/test-images.txt</c> mirrors these values (one per line) so CI can pre-pull them; an architecture test keeps both in sync.
@@ -9,6 +11,36 @@ public static class TestImages
     public const string PostgreSql = "postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663";
 
     public const string SqlServer = "mcr.microsoft.com/mssql/server:2022-CU14-ubuntu-22.04@sha256:c1aa8afe9b06eab64c9774a4802dcd032205d1be785b1fd51e1c0151e7586b74";
+
+    /// <summary>
+    /// SQL Server 2019 (CU32), selected only through <c>AUTHERIS_TEST_SQLSERVER_IMAGE</c> by the dedicated CI job that runs the SQL Server
+    /// compiler execution tests. Listed in <c>tests/test-images-on-demand.txt</c> (not pre-pulled by every integration shard).
+    /// </summary>
+    public const string SqlServer2019 = "mcr.microsoft.com/mssql/server:2019-CU32-ubuntu-20.04@sha256:7a879e9af3557e81a3b3ad14acd071e3638788387f394d27a9d3404b28e954ce";
+
+    /// <summary>Name of the environment variable that overrides the shared SQL Server container image with a pinned alternative.</summary>
+    public const string SqlServerImageEnvironmentVariable = "AUTHERIS_TEST_SQLSERVER_IMAGE";
+
+    /// <summary>
+    /// The SQL Server image for this run: <see cref="SqlServer"/>, or the value of <see cref="SqlServerImageEnvironmentVariable"/> when it equals a
+    /// pinned SQL Server constant. Any other value throws, so an arbitrary image can never be started.
+    /// </summary>
+    public static string ResolveSqlServer()
+    {
+        var requested = Environment.GetEnvironmentVariable(SqlServerImageEnvironmentVariable);
+        if (string.IsNullOrWhiteSpace(requested))
+        {
+            return SqlServer;
+        }
+
+        requested = requested.Trim();
+        if (requested == SqlServer || requested == SqlServer2019)
+        {
+            return requested;
+        }
+
+        throw new InvalidOperationException($"{SqlServerImageEnvironmentVariable} must equal a pinned SQL Server image from TestImages; got '{requested}'.");
+    }
 
     public const string Oracle = "gvenzl/oracle-free:23-slim-faststart@sha256:d86d09794ae138a8951e97d7ee010778dcd43088e8d0f83a51002abab8c6d7fd";
 

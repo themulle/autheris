@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - WebSQL per-request `resultCache` object options `{ "maxAgeSeconds": <int >= 0>, "store": <bool> }` on `POST /api/v1/sql`: `maxAgeSeconds` bounds acceptable cached entry age (clamped to the data source's `ResultCacheTtlSeconds`, with `0` forcing a fresh read and replacement), and `store: false` allows reading existing entries without storing results, reserving memory, mutating LRU, or writing tombstones (combining `maxAgeSeconds: 0` with `store: false` neither reads nor writes).
 - Fixed result cache reason codes `max_age` (when an existing entry exceeds the requested `maxAgeSeconds`) and `store_disabled` (when `store: false` misses and nothing is stored), plus numeric/boolean audit fields `resultCacheMaxAgeSeconds` and `resultCacheStore`.
+- External catalog API: `GET /api/v1/catalog/objects/{id}` returns `relations` (outgoing relations with ordered column pairs, plus `outgoingCount`/`incomingCount`), and the new `GET /api/v1/catalog/objects/{id}/relations` pages both directions with `q`, `groupBy=target` and signed cursors; relations, counts and `totalCount` cover only tables and columns the caller can see (#1541).
+
+### Changed
+- A function that is not permitted now always answers `403 SQL_FUNCTION_NOT_PERMITTED` with `function` (REST and MCP), including in federated statements and metric-view statements that previously answered `SQL_POLICY_VIOLATION`; in federated statements a fixed `reason: "federated"` is added when the function is permitted on a single source (#1543).
 
 ### Changed
 - The agent query guide and the generated `websql-reference.md` now list the WebSQL functions from the function catalog: the guide names the core functions and points to `SHOW FUNCTIONS FROM <source>`, the reference carries a core table (signatures, descriptions), the source-only names per dialect and the syntax constructs, and both document `reason: federated` on `SQL_FUNCTION_NOT_PERMITTED` (#1543).

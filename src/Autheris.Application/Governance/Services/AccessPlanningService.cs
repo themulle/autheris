@@ -914,7 +914,7 @@ public class AccessPlanningService : IAccessPlanningService
                 {
                     candidates.Add(new PrincipalResolutionItem(
                         owner.AdSid.Value,
-                        owner.DisplayName,
+                        string.IsNullOrWhiteSpace(owner.DisplayName) ? owner.AdSid.Value : owner.DisplayName,
                         "User",
                         false,
                         []));

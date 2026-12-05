@@ -117,4 +117,40 @@ public sealed class DiscoveryFacetsTests
             await service.FacetsAsync(null, caller));
         ex.Kind.ShouldBe(DiscoveryFailureKind.RateLimited);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Facets_ViewOverContainerHiddenBase_BucketsUnderProductDomain()
+    {
+        var repo = new FakeDiscoveryTableRepository();
+        var products = new Autheris.Tests.Unit.Products.InMemoryDataProductRepository();
+        var hiddenBase = DiscoveryTestBuilder.MakeTable("secret_fin", "entries", schema: "ledger", hidden: true);
+        repo.Tables.Add(hiddenBase);
+        var (_, view) = await OriginVisibilityTestSupport.AddViewProductAsync(
+            products, repo, new TenantId("tenant-a"), "reports", "ledger_view", hiddenBase.Identifier);
+        var service = OriginVisibilityTestSupport.CreateService(repo, products);
+
+        var facets = await service.FacetsAsync(access: null, Caller());
+
+        facets.TotalCount.ShouldBe(1);
+        facets.Domains.Select(static d => d.Domain).ShouldBe([view.Identifier.Domain]);
+        facets.Domains.ShouldNotContain(static d => d.Domain == "secret_fin");
+    }
+
+    [Fact]
+    public async Task Facets_ViewOverVisibleBase_BucketsUnderBaseDomain()
+    {
+        var repo = new FakeDiscoveryTableRepository();
+        var products = new Autheris.Tests.Unit.Products.InMemoryDataProductRepository();
+        var visibleBase = DiscoveryTestBuilder.MakeTable("erp", "orders", schema: "dbo");
+        repo.Tables.Add(visibleBase);
+        await OriginVisibilityTestSupport.AddViewProductAsync(
+            products, repo, new TenantId("tenant-a"), "reports", "orders_view", visibleBase.Identifier);
+        var service = OriginVisibilityTestSupport.CreateService(repo, products);
+
+        var facets = await service.FacetsAsync(access: null, Caller());
+
+        facets.TotalCount.ShouldBe(2);
+        facets.Domains.Single(static d => d.Domain == "erp").Count.ShouldBe(2);
+    }
 }
