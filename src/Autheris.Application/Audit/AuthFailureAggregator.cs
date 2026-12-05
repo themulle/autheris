@@ -19,7 +19,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
     private sealed class FailureBucket
     {
         public int Count;
-        public bool BruteForceReported;
+        public int BruteForceReported;
         public DateTimeOffset FirstSeen = DateTimeOffset.UtcNow;
         public string? SamplePrincipal;
         public string? TenantId;
@@ -83,29 +83,11 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         CancellationToken ct = default)
     {
         var key = BuildKey(sourceIp, reasonCode);
-        bool isFirst = false;
-
-        var bucket = _buckets.AddOrUpdate(
-            key,
-            _ =>
-            {
-                isFirst = true;
-                return new FailureBucket
-                {
-                    Count = 1,
-                    SamplePrincipal = principal,
-                    TenantId = tenantId
-                };
-            },
-            (_, existing) =>
-            {
-                Interlocked.Increment(ref existing.Count);
-                if (existing.SamplePrincipal == null && principal != null)
-                {
-                    existing.SamplePrincipal = principal;
-                }
-                return existing;
-            });
+        var bucket = RegisterFailure(key, principal, tenantId, out var isFirst);
+        if (!isFirst && bucket.SamplePrincipal == null && principal != null)
+        {
+            bucket.SamplePrincipal = principal;
+        }
 
         if (isFirst)
         {
@@ -127,13 +109,13 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                 DetailsJson = details
             }, ct).ConfigureAwait(false);
         }
-        else if (bucket.Count >= _bruteForceThreshold && !bucket.BruteForceReported)
+        else if (Volatile.Read(ref bucket.Count) >= _bruteForceThreshold
+            && Interlocked.CompareExchange(ref bucket.BruteForceReported, 1, 0) == 0)
         {
-            bucket.BruteForceReported = true;
             var bfDetails = new AuditDetailsBuilder()
                 .WithField("sourceIp", sourceIp)
                 .WithField("reasonCode", reasonCode)
-                .WithField("failureCount", bucket.Count)
+                .WithField("failureCount", Volatile.Read(ref bucket.Count))
                 .WithField("threshold", _bruteForceThreshold)
                 .Build();
 
@@ -157,25 +139,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         CancellationToken ct = default)
     {
         var key = BuildKey(sourceIp, "RATE_LIMIT");
-        bool isFirst = false;
-
-        var bucket = _buckets.AddOrUpdate(
-            key,
-            _ =>
-            {
-                isFirst = true;
-                return new FailureBucket
-                {
-                    Count = 1,
-                    SamplePrincipal = sid,
-                    TenantId = tenantId
-                };
-            },
-            (_, existing) =>
-            {
-                Interlocked.Increment(ref existing.Count);
-                return existing;
-            });
+        RegisterFailure(key, sid, tenantId, out var isFirst);
 
         if (isFirst)
         {
@@ -228,30 +192,60 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         }
 
         var key = new ForbiddenBucketKey(minuteBucket, actor, normalizedPath);
-        bool isFirst = false;
+        var isFirst = false;
+        while (true)
+        {
+            var fresh = new ForbiddenBucket
+            {
+                Count = 1,
+                FirstSeen = now,
+                FirstEntry = entry,
+                Path = normalizedPath
+            };
 
-        _forbiddenBuckets.AddOrUpdate(
-            key,
-            _ =>
+            if (_forbiddenBuckets.TryAdd(key, fresh))
             {
                 isFirst = true;
-                return new ForbiddenBucket
-                {
-                    Count = 1,
-                    FirstSeen = now,
-                    FirstEntry = entry,
-                    Path = normalizedPath
-                };
-            },
-            (_, existing) =>
+                break;
+            }
+
+            if (_forbiddenBuckets.TryGetValue(key, out var existingBucket))
             {
-                Interlocked.Increment(ref existing.Count);
-                return existing;
-            });
+                Interlocked.Increment(ref existingBucket.Count);
+                break;
+            }
+        }
 
         if (isFirst)
         {
             await SafeRecordAuditAsync(entry, ct).ConfigureAwait(false);
+        }
+    }
+
+    private FailureBucket RegisterFailure(string key, string? principal, string? tenantId, out bool isFirst)
+    {
+        while (true)
+        {
+            var fresh = new FailureBucket
+            {
+                Count = 1,
+                SamplePrincipal = principal,
+                TenantId = tenantId
+            };
+
+            if (_buckets.TryAdd(key, fresh))
+            {
+                isFirst = true;
+                return fresh;
+            }
+
+            // A flush may remove the bucket between TryAdd and TryGetValue; then the next iteration starts a new window.
+            if (_buckets.TryGetValue(key, out var existing))
+            {
+                Interlocked.Increment(ref existing.Count);
+                isFirst = false;
+                return existing;
+            }
         }
     }
 
@@ -260,9 +254,15 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
-        foreach (var (key, bucket) in _buckets)
+        foreach (var key in _buckets.Keys)
         {
-            if (bucket.Count > 1)
+            if (!_buckets.TryRemove(key, out var bucket))
+            {
+                continue;
+            }
+
+            var count = Volatile.Read(ref bucket.Count);
+            if (count > 1)
             {
                 var parts = key.Split('|');
                 var ip = parts.Length > 0 ? parts[0] : "unknown";
@@ -271,7 +271,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                 var details = new AuditDetailsBuilder()
                     .WithField("sourceIp", ip)
                     .WithField("reasonCode", reason)
-                    .WithField("totalFailuresInWindow", bucket.Count)
+                    .WithField("totalFailuresInWindow", count)
                     .WithField("firstSeen", bucket.FirstSeen.ToString("O"))
                     .Build();
 
@@ -288,19 +288,23 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
             }
         }
 
-        _buckets.Clear();
-
-        foreach (var (key, bucket) in _forbiddenBuckets)
+        foreach (var key in _forbiddenBuckets.Keys)
         {
-            if (bucket.Count > 1)
+            if (!_forbiddenBuckets.TryRemove(key, out var bucket))
+            {
+                continue;
+            }
+
+            var count = Volatile.Read(ref bucket.Count);
+            if (count > 1)
             {
                 var first = bucket.FirstEntry;
                 var details = new AuditDetailsBuilder()
                     .WithField("actorSid", first.ActorSid.Value)
                     .WithField("path", bucket.Path)
                     .WithField("minuteBucket", key.MinuteBucket)
-                    .WithField("totalDenialsInWindow", bucket.Count)
-                    .WithField("suppressedDenialsInWindow", bucket.Count - 1)
+                    .WithField("totalDenialsInWindow", count)
+                    .WithField("suppressedDenialsInWindow", count - 1)
                     .WithField("firstSeen", bucket.FirstSeen.ToString("O"))
                     .Build();
 
@@ -316,8 +320,6 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                 }, ct).ConfigureAwait(false);
             }
         }
-
-        _forbiddenBuckets.Clear();
     }
 
     private string BuildKey(string ip, string reasonCode)
