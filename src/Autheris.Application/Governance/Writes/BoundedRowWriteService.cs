@@ -174,7 +174,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             return replayResult;
         }
 
-        bool executionStarted = false;
+        var outcome = new WriteOutcomeTracker();
         try
         {
             return await ExecuteReservedCoreAsync(
@@ -187,12 +187,12 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                 trimmedKey,
                 payloadHash,
                 scopedIdempotencyKey,
-                () => executionStarted = true,
+                outcome,
                 ct).ConfigureAwait(false);
         }
         catch
         {
-            if (!executionStarted && reservedByCaller)
+            if (reservedByCaller && !outcome.MayHaveCommitted)
             {
                 await ReleaseIdempotencyReservationBestEffortAsync(scopedIdempotencyKey, table, operation).ConfigureAwait(false);
             }
@@ -211,7 +211,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         string trimmedKey,
         string payloadHash,
         string scopedIdempotencyKey,
-        Action onBeforeExecute,
+        WriteOutcomeTracker outcome,
         CancellationToken ct)
     {
         var metadata = await _metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
@@ -419,7 +419,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             table,
             operation,
             trimmedKey,
-            onBeforeExecute,
+            outcome,
             ct).ConfigureAwait(false);
 
         var result = new BoundedRowWriteResult(
@@ -443,7 +443,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         TableIdentifier table,
         BoundedRowWriteOperation operation,
         string idempotencyKey,
-        Action onBeforeExecute,
+        WriteOutcomeTracker outcome,
         CancellationToken ct)
     {
         int timeoutSeconds = Math.Max(1, _options.Value.WebSql.ExecutionTimeoutSeconds);
@@ -495,7 +495,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                     command.Parameters.Add(dbParam);
                 }
 
-                onBeforeExecute();
+                outcome.MarkExecutionStarted(transactional: tx is not null);
                 return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
@@ -521,6 +521,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
 
             if (tx is not null)
             {
+                outcome.MarkCommitAttempted();
                 await tx.CommitAsync(CancellationToken.None).ConfigureAwait(false);
             }
 

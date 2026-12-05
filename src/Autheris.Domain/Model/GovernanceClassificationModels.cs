@@ -112,7 +112,8 @@ public sealed record TableClassificationProposal(
     string? ApprovedBySid = null,
     bool IsAiAssisted = false,
     IReadOnlyList<string>? FirstApproverIdentifiers = null,
-    TenantId? TenantId = null);
+    TenantId? TenantId = null,
+    string? FirstApprovalPlanHash = null);
 
 /// <summary>
 /// Column-level human approval or override decision.

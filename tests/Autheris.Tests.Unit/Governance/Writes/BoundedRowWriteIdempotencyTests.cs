@@ -181,6 +181,167 @@ public sealed class BoundedRowWriteIdempotencyTests
         conn.ExecuteCount.ShouldBe(0);
     }
 
+    private const string Transactional = "PostgreSql";
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Transactional_budget_exhausted_after_execute_rolls_back_and_releases_reservation()
+    {
+        var conn = new GatedDbConnection();
+        var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
+        var service = BuildService(conn, store, provider: Transactional, writeBudgetStore: new RejectingRowsWriteBudgetStore());
+        var alice = CreateUserPrincipal();
+        var row = ValidRow("0.19");
+
+        var ex = await Should.ThrowAsync<BoundedRowWriteException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-budget"));
+        ex.Code.ShouldBe("WRITE_BUDGET_EXHAUSTED");
+        conn.RollbackCount.ShouldBe(1);
+        conn.CommitCount.ShouldBe(0);
+
+        // The reservation was released, so the retry with the same key reaches the database again (not IN_PROGRESS).
+        var retry = await Should.ThrowAsync<BoundedRowWriteException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-budget"));
+        retry.Code.ShouldBe("WRITE_BUDGET_EXHAUSTED");
+        conn.ExecuteCount.ShouldBe(2);
+        conn.RollbackCount.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Transactional_db_error_after_execute_releases_reservation_for_clean_retry()
+    {
+        var failFirst = true;
+        var conn = new GatedDbConnection(() =>
+        {
+            if (failFirst)
+            {
+                failFirst = false;
+                throw new InvalidOperationException("Simulated database error.");
+            }
+
+            return Task.CompletedTask;
+        });
+        var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
+        var service = BuildService(conn, store, provider: Transactional);
+        var alice = CreateUserPrincipal();
+        var row = ValidRow("0.19");
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-dberr"));
+        conn.RollbackCount.ShouldBe(1);
+
+        var retry = await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-dberr");
+        retry.Replayed.ShouldBeFalse();
+        retry.AffectedRows.ShouldBe(1);
+        conn.ExecuteCount.ShouldBe(2);
+        conn.CommitCount.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Transactional_audit_failure_before_commit_releases_reservation()
+    {
+        var conn = new GatedDbConnection();
+        var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
+        var service = BuildService(conn, store, provider: Transactional, auditWriter: new FailingAllowAuditWriter());
+        var alice = CreateUserPrincipal();
+        var row = ValidRow("0.19");
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-audit"));
+        conn.CommitCount.ShouldBe(0);
+        conn.RollbackCount.ShouldBe(1);
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-audit"));
+        conn.ExecuteCount.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Transactional_cancellation_after_execute_releases_reservation()
+    {
+        using var cts = new CancellationTokenSource();
+        var cancelFirst = true;
+        var conn = new GatedDbConnection(() =>
+        {
+            if (cancelFirst)
+            {
+                cancelFirst = false;
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            }
+
+            return Task.CompletedTask;
+        });
+        var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
+        var service = BuildService(conn, store, provider: Transactional);
+        var alice = CreateUserPrincipal();
+        var row = ValidRow("0.19");
+
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-cancel", cts.Token));
+        conn.CommitCount.ShouldBe(0);
+
+        var retry = await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-cancel");
+        retry.Replayed.ShouldBeFalse();
+        conn.ExecuteCount.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Transactional_commit_failure_retains_reservation_and_returns_in_progress()
+    {
+        var conn = new GatedDbConnection { ThrowOnCommit = true };
+        var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
+        var service = BuildService(conn, store, provider: Transactional);
+        var alice = CreateUserPrincipal();
+        var row = ValidRow("0.19");
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-commit"));
+        conn.CommitCount.ShouldBe(1);
+
+        var retry = await Should.ThrowAsync<BoundedRowWriteException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-commit"));
+        retry.Code.ShouldBe("IDEMPOTENCY_IN_PROGRESS");
+        conn.ExecuteCount.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task NonTransactional_failure_after_execute_retains_reservation()
+    {
+        var conn = new GatedDbConnection();
+        var store = new InterceptingIdempotencyStore(new InMemoryIdempotencyStore());
+        var service = BuildService(conn, store, writeBudgetStore: new RejectingRowsWriteBudgetStore());
+        var alice = CreateUserPrincipal();
+        var row = ValidRow("0.19");
+
+        var first = await Should.ThrowAsync<BoundedRowWriteException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-nontx"));
+        first.Code.ShouldBe("WRITE_BUDGET_EXHAUSTED");
+
+        var retry = await Should.ThrowAsync<BoundedRowWriteException>(() =>
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-nontx"));
+        retry.Code.ShouldBe("IDEMPOTENCY_IN_PROGRESS");
+        conn.ExecuteCount.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Transactional_release_failure_does_not_mask_original_exception()
+    {
+        var conn = new GatedDbConnection();
+        var store = new RemoveFailingIdempotencyStore(new InMemoryIdempotencyStore());
+        var service = BuildService(conn, store, provider: Transactional, writeBudgetStore: new RejectingRowsWriteBudgetStore());
+
+        var ex = await Should.ThrowAsync<BoundedRowWriteException>(() =>
+            service.InsertRowAsync(CreateUserPrincipal(), TenantA, ParamsTable, ValidRow("0.19"), "idem-tx-relfail"));
+        ex.Code.ShouldBe("WRITE_BUDGET_EXHAUSTED");
+    }
+
     private static Dictionary<string, object?> ValidRow(string value) => new()
     {
         ["param_id"] = "tax_rate",
@@ -191,8 +352,12 @@ public sealed class BoundedRowWriteIdempotencyTests
     private static BoundedRowWriteService BuildService(
         GatedDbConnection conn,
         IIdempotencyStore store,
-        ISqlConnectionFactory? connectionFactory = null)
+        ISqlConnectionFactory? connectionFactory = null,
+        string provider = "Databricks",
+        IWriteBudgetStore? writeBudgetStore = null,
+        IAuditWriter? auditWriter = null)
     {
+        var targetDialect = provider == "Databricks" ? TargetSqlDialect.Databricks : TargetSqlDialect.PostgreSql;
         var meta = new TableMetadata
         {
             Identifier = ParamsTable,
@@ -200,7 +365,7 @@ public sealed class BoundedRowWriteIdempotencyTests
             {
                 Id = ParamsTableId,
                 SourceName = "analytics",
-                SourceType = "Databricks",
+                SourceType = provider,
                 PhysicalDatabaseName = "prod",
                 SchemaName = "main",
                 TableName = "report_params",
@@ -238,7 +403,7 @@ public sealed class BoundedRowWriteIdempotencyTests
             ["__pol_dept"] = new PolicyValue("FINANCE", SqlParameterType.String)
         }.ToFrozenDictionary(StringComparer.Ordinal);
         var predicate = new PolicyPredicate(expr, parameters, "dept_FINANCE", ImmutableHashSet.Create(StringComparer.Ordinal, "department_id"));
-        var rowPolicy = new PolicyPredicateRowPolicy(predicate, TargetSqlDialect.Databricks, new StubPolicyRenderer());
+        var rowPolicy = new PolicyPredicateRowPolicy(predicate, targetDialect, new StubPolicyRenderer());
 
         var baseDecision = new TableAccessDecision(
             Table: ParamsTable,
@@ -266,7 +431,7 @@ public sealed class BoundedRowWriteIdempotencyTests
                 {
                     ["analytics"] = new DataSourceConnectionOptions
                     {
-                        Provider = "Databricks",
+                        Provider = provider,
                         ConnectionString = "Host=read.databricks.example",
                         WriteConnectionString = "Host=write.databricks.example"
                     }
@@ -278,11 +443,12 @@ public sealed class BoundedRowWriteIdempotencyTests
             new FakeTableMetadataRepository(meta),
             new SinglePolicyRepository(policy),
             new StaticDecisionPoint(baseDecision),
-            new NoOpAuditWriter(),
+            auditWriter ?? new NoOpAuditWriter(),
             options,
             connectionFactory ?? new ConditionalConnectionFactory(conn),
             new NoOpSessionInitializer(),
-            idempotencyStore: store);
+            idempotencyStore: store,
+            writeBudgetStore: writeBudgetStore);
     }
 
     private static ClaimsPrincipal CreateUserPrincipal()
@@ -401,6 +567,9 @@ public sealed class BoundedRowWriteIdempotencyTests
         private int _executeCount;
         public int ExecuteCount => Volatile.Read(ref _executeCount);
         public Func<Task>? OnExecute { get; } = onExecute;
+        public bool ThrowOnCommit { get; set; }
+        public int CommitCount { get; set; }
+        public int RollbackCount { get; set; }
         public int IncrementExecuteCount() => Interlocked.Increment(ref _executeCount);
 
         [AllowNull]
@@ -412,8 +581,53 @@ public sealed class BoundedRowWriteIdempotencyTests
         public override void ChangeDatabase(string databaseName) { }
         public override void Close() { }
         public override void Open() { }
-        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => new GatedDbTransaction(this);
         protected override DbCommand CreateDbCommand() => new GatedDbCommand(this);
+    }
+
+    private sealed class GatedDbTransaction(GatedDbConnection conn) : DbTransaction
+    {
+        public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+        protected override DbConnection? DbConnection => conn;
+
+        public override void Commit()
+        {
+            conn.CommitCount++;
+            if (conn.ThrowOnCommit)
+            {
+                throw new InvalidOperationException("Simulated commit failure.");
+            }
+        }
+
+        public override void Rollback() => conn.RollbackCount++;
+    }
+
+    private sealed class RejectingRowsWriteBudgetStore : IWriteBudgetStore
+    {
+        public Task<WriteBudgetAcquisition> TryAcquireStatementAsync(TenantId tenantId, string subjectSid, WriteBudgetLimit limit, CancellationToken ct = default) =>
+            Task.FromResult(new WriteBudgetAcquisition(true, long.MaxValue, 10, 0));
+
+        public Task<bool> TryRecordAffectedRowsAsync(TenantId tenantId, string subjectSid, long affectedRows, long rowsPerHourLimit, CancellationToken ct = default) =>
+            Task.FromResult(false);
+    }
+
+    private sealed class FailingAllowAuditWriter : IAuditWriter
+    {
+        public Task RecordRequiredAsync(AuditLogEntry entry, CancellationToken ct = default) =>
+            entry.Decision == "ALLOW"
+                ? throw new InvalidOperationException("Simulated audit outage.")
+                : Task.CompletedTask;
+
+        public Task RecordBestEffortAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RecordAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class RemoveFailingIdempotencyStore(IIdempotencyStore inner) : IIdempotencyStore
+    {
+        public Task<T?> GetAsync<T>(string key, CancellationToken ct = default) where T : class => inner.GetAsync<T>(key, ct);
+        public Task<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class => inner.SetIfNotExistsAsync(key, value, ttl, ct);
+        public Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) where T : class => inner.SetAsync(key, value, ttl, ct);
+        public Task RemoveAsync(string key, CancellationToken ct = default) => throw new InvalidOperationException("Simulated release failure.");
     }
 
     private sealed class GatedDbCommand(GatedDbConnection conn) : DbCommand

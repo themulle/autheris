@@ -100,10 +100,33 @@ public sealed partial class BoundedRowWriteService
         {
             _logger?.LogWarning(
                 ex,
-                "Failed to release pre-execution idempotency reservation for {Operation} on {Table}.",
+                "Failed to release rolled-back or pre-execution idempotency reservation for {Operation} on {Table}.",
                 operation,
                 table);
         }
+    }
+
+    /// <summary>
+    /// Tracks how far a write progressed so the idempotency reservation is only released when the outcome is known
+    /// to be rolled back (or the statement never ran).
+    /// </summary>
+    private sealed class WriteOutcomeTracker
+    {
+        public bool ExecutionStarted { get; private set; }
+
+        public bool Transactional { get; private set; }
+
+        public bool CommitAttempted { get; private set; }
+
+        public bool MayHaveCommitted => ExecutionStarted && (!Transactional || CommitAttempted);
+
+        public void MarkExecutionStarted(bool transactional)
+        {
+            ExecutionStarted = true;
+            Transactional = transactional;
+        }
+
+        public void MarkCommitAttempted() => CommitAttempted = true;
     }
 
     private static string NormalizeIdempotencyKey(string? key)

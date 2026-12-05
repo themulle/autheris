@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Security;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
@@ -208,6 +210,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         }
 
         IReadOnlyList<string>? firstApproverIdentifiers = null;
+        string? firstApprovalPlanHash = null;
         if (isReject)
         {
             _logger.LogInformation("Proposal {ProposalId} rejected by {Reviewer}.", proposal.ProposalId, LogSanitizer.Sanitize(request.ReviewerSid));
@@ -340,10 +343,19 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                             return Fail(proposal, request, ConsentDecisionErrorCodes.FourEyesSameApprover, "Four-eyes violation: a distinct second approver is required to lower Secret protection.");
                         }
 
+                        var secondPlanHash = ComputeWrittenPlanHash(writtenPlan);
+                        if (!PlanHashesMatch(proposal.FirstApprovalPlanHash, secondPlanHash))
+                        {
+                            _logger.LogWarning("Four-eyes violation: reviewer {Reviewer} second approval does not match the first approver's protection plan on proposal {ProposalId}.",
+                                LogSanitizer.Sanitize(reviewerSid), proposal.ProposalId);
+                            return Fail(proposal, request, ConsentDecisionErrorCodes.FourEyesPlanMismatch, "Four-eyes violation: the second approval must approve exactly the protection plan approved by the first approver.");
+                        }
+
                         result = Classified(request);
                     }
                     else
                     {
+                        firstApprovalPlanHash = ComputeWrittenPlanHash(writtenPlan);
                         firstApproverIdentifiers = CollectApproverIdentifiers(request);
                         result = PendingSecondApprovalResult(request);
                     }
@@ -375,7 +387,8 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                 updatedProposal = updatedProposal with
                 {
                     ApprovedBySid = reviewerSid,
-                    FirstApproverIdentifiers = firstApproverIdentifiers ?? proposal.FirstApproverIdentifiers
+                    FirstApproverIdentifiers = firstApproverIdentifiers ?? proposal.FirstApproverIdentifiers,
+                    FirstApprovalPlanHash = firstApprovalPlanHash ?? proposal.FirstApprovalPlanHash
                 };
             }
 
@@ -483,6 +496,45 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         bool IsDowngrade,
         bool LowersSecret,
         ProtectionClass? EffectiveExistingTableClass);
+
+    private static bool PlanHashesMatch(string? storedHash, string computedHash)
+    {
+        if (string.IsNullOrEmpty(storedHash))
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(storedHash),
+            Encoding.UTF8.GetBytes(computedHash));
+    }
+
+    /// <summary>
+    /// Canonical SHA-256 over the server-resolved plan that would be written (baseline plus per-column class and mask),
+    /// independent of column order and name casing.
+    /// </summary>
+    private static string ComputeWrittenPlanHash(WrittenProtectionPlan plan)
+    {
+        var columns = new List<(string Name, ProtectionClass Class, string? Mask)>(plan.Columns.Count);
+        foreach (var (columnName, columnClass, maskCategory) in plan.Columns)
+        {
+            columns.Add((columnName.ToUpperInvariant(), columnClass, maskCategory));
+        }
+
+        columns.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+
+        var sb = new StringBuilder("v1");
+        sb.Append('|').Append(((int)plan.BaselineClass).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var (name, columnClass, mask) in columns)
+        {
+            sb.Append('|')
+                .Append(name.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(name)
+                .Append('|').Append(((int)columnClass).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append('|').Append(mask is null ? "-1" : mask.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(mask);
+        }
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
+    }
 
     private static WrittenProtectionPlan ResolveWrittenProtection(
         TableClassificationProposal proposal,
