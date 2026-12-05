@@ -363,11 +363,22 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 throw new GatewaySecurityException($"No active connector available for table '{req.Metadata.Identifier}'.", "CONNECTOR_UNAVAILABLE");
             }
 
+            var vfPlan = req.VirtualFilterPlan;
+            var pathLookup = vfPlan is { SkipUpstream: false } ? vfPlan.PathLookup : null;
+
+            // An argument the virtual filter binds (path-lookup placeholder or key pushdown parameter) stays owned by the
+            // virtual filter: the queried key is restricted to the authorized keys there, so the table-argument copy of the
+            // same equality predicate is dropped instead of colliding with it.
             var sessionArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             if (req.HttpOperationArguments is { Count: > 0 })
             {
                 foreach (var (name, value) in req.HttpOperationArguments)
                 {
+                    if (IsBoundByVirtualFilter(vfPlan, pathLookup, name))
+                    {
+                        continue;
+                    }
+
                     EnsureNoArgumentConflict(sessionArgs, name, req.Metadata);
                     sessionArgs[name] = value;
                 }
@@ -376,8 +387,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
             // F-GOV-14 (AC-8.5): the pushdown restricts what is fetched; it can never overwrite a gateway argument. A path
             // lookup does not pass its key list to the connector (the executor would fan out and concatenate the answers);
             // the lookup reader below sends one request per key and restricts and de-duplicates the answers (CR-01).
-            var vfPlan = req.VirtualFilterPlan;
-            var pathLookup = vfPlan is { SkipUpstream: false } ? vfPlan.PathLookup : null;
             if (pathLookup != null)
             {
                 EnsureNoArgumentConflict(sessionArgs, pathLookup.Argument, req.Metadata);
@@ -722,6 +731,27 @@ public sealed class FederatedStagingService : IFederatedStagingService
         }
 
         return stagedSources;
+    }
+
+    private static bool IsBoundByVirtualFilter(Autheris.Application.VirtualFilters.Federation.VirtualFilterTablePlan? plan, Autheris.Application.VirtualFilters.Federation.VirtualFilterPathLookup? pathLookup, string name)
+    {
+        if (pathLookup != null && string.Equals(pathLookup.Argument, name, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (plan is { SkipUpstream: false, PushdownArguments: { } pushdown })
+        {
+            foreach (var key in pushdown.Keys)
+            {
+                if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private void EnsureNoArgumentConflict(Dictionary<string, object?> sessionArgs, string name, TableMetadata metadata)

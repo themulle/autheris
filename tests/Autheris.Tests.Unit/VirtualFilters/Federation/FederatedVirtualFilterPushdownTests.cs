@@ -131,4 +131,28 @@ public sealed class FederatedVirtualFilterPushdownTests
         ex.ErrorCode.ShouldBe("VF_PATH_TEMPLATE_UNFILLABLE");
         crm.UpstreamCalls.ShouldBe(0);
     }
+
+    [Fact]
+    public async Task PathLookup_PointLookupOnThePlaceholderColumn_StaysAVirtualFilterLookup_NotAnOperationArgument()
+    {
+        // The path placeholder {id} is bound to the virtual-filter key; WHERE c.id = '1' must not be claimed as a table
+        // argument that then collides with the lookup argument.
+        var (crm, pipeline) = Setup(path: true);
+
+        var rows = await pipeline.RunAsync(Join + " WHERE c.id = '1'");
+
+        rows.Select(r => (string)r["id"]!).ShouldBe(["1"]);
+        crm.UpstreamCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PathLookup_PointLookupOfAnUnauthorizedKey_IsZeroRows_ConnectorNeverCalled()
+    {
+        var (crm, pipeline) = Setup(path: true);
+
+        var rows = await pipeline.RunAsync(Join + " WHERE c.id = '2'");
+
+        rows.ShouldBeEmpty();
+        crm.UpstreamCalls.ShouldBe(0);
+    }
 }
