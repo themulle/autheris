@@ -246,4 +246,144 @@ public sealed partial class HttpApiSyncService
             $"{t.Id:D}|{t.IsActive}|{t.DocumentationSource}|{TryGetMetaValue(existing, ApiSourceMetaKey)}|{TryGetMetaValue(existing, GitRepositoryMetaKey)}|{TryGetMetaValue(existing, DeactivatedByMetaKey)}|{ep?.BaseUrl}|{ep?.PathTemplate}|{ep?.JsonRootPath}|{(int?)ep?.AuthMode}|{ep?.ApiKeySecretName}|{existing.Columns.Count}");
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
     }
+
+    private static bool AreEquivalent(TableMetadata existing, TableMetadata candidate)
+    {
+        var a = existing.Table;
+        var b = candidate.Table;
+
+        if (a.IsActive != b.IsActive ||
+            (a.IsActive && IsDeactivatedBySync(existing)) ||
+            !string.Equals(a.DisplayName, b.DisplayName, StringComparison.Ordinal) ||
+            !string.Equals(a.Description, b.Description, StringComparison.Ordinal) ||
+            !string.Equals(a.LongDescription, b.LongDescription, StringComparison.Ordinal) ||
+            !string.Equals(TryGetMetaValue(existing, ApiSourceMetaKey), TryGetMetaValue(candidate, ApiSourceMetaKey), StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(TryGetMetaValue(existing, GitRepositoryMetaKey), TryGetMetaValue(candidate, GitRepositoryMetaKey), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!TagsEqual(a.Tags, b.Tags) || !EndpointsEqual(a.HttpEndpoint, b.HttpEndpoint))
+        {
+            return false;
+        }
+
+        if (!ColumnsEqual(existing.Columns, candidate.Columns))
+        {
+            return false;
+        }
+
+        return ClassificationsEqual(existing.ColumnClassifications, candidate.ColumnClassifications);
+    }
+
+    private static bool TagsEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
+    {
+        var l = left ?? Array.Empty<string>();
+        var r = right ?? Array.Empty<string>();
+        if (l.Count != r.Count)
+        {
+            return false;
+        }
+
+        var set = new HashSet<string>(l, StringComparer.OrdinalIgnoreCase);
+        return r.All(set.Contains);
+    }
+
+    private static bool EndpointsEqual(HttpEndpointDescriptor? left, HttpEndpointDescriptor? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        return string.Equals(left.Name, right.Name, StringComparison.Ordinal) &&
+               string.Equals(left.BaseUrl, right.BaseUrl, StringComparison.Ordinal) &&
+               string.Equals(left.PathTemplate, right.PathTemplate, StringComparison.Ordinal) &&
+               string.Equals(left.Method, right.Method, StringComparison.OrdinalIgnoreCase) &&
+               left.AuthMode == right.AuthMode &&
+               string.Equals(left.ApiKeyHeaderName, right.ApiKeyHeaderName, StringComparison.Ordinal) &&
+               string.Equals(left.ApiKeySecretName, right.ApiKeySecretName, StringComparison.Ordinal) &&
+               Equals(left.OAuth2, right.OAuth2) &&
+               string.Equals(left.JsonRootPath, right.JsonRootPath, StringComparison.Ordinal) &&
+               Equals(left.Pagination, right.Pagination) &&
+               ParametersEqual(left.Parameters, right.Parameters);
+    }
+
+    private static bool ParametersEqual(
+        IReadOnlyList<HttpEndpointParameter>? left,
+        IReadOnlyList<HttpEndpointParameter>? right)
+    {
+        var l = left ?? [];
+        var r = right ?? [];
+        if (l.Count != r.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < l.Count; i++)
+        {
+            if (l[i] != r[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ColumnsEqual(IReadOnlyList<TableColumn> left, IReadOnlyList<TableColumn> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        var map = new Dictionary<string, TableColumn>(StringComparer.OrdinalIgnoreCase);
+        foreach (var col in left)
+        {
+            map[col.ColumnName] = col;
+        }
+
+        foreach (var col in right)
+        {
+            if (!map.TryGetValue(col.ColumnName, out var ex))
+            {
+                return false;
+            }
+
+            if (!string.Equals(ex.DataType, col.DataType, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(ex.Description, col.Description, StringComparison.Ordinal) ||
+                !string.Equals(ex.LongDescription, col.LongDescription, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ClassificationsEqual(
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> left,
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        foreach (var (key, list) in left)
+        {
+            if (!right.TryGetValue(key, out var other) || list.Count != other.Count)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

@@ -206,6 +206,7 @@ public sealed partial class DataProductService(
         var product = await LoadAsync(caller, schema, name, ct).ConfigureAwait(false);
         if (product.Status == DataProductStatus.Retired)
         {
+            await ReconcileRetiredProductGrantsAsync(caller, product, ct).ConfigureAwait(false);
             throw new ProductException(ProductFailure.Conflict, ProductErrorCodes.Retired);
         }
 
@@ -275,6 +276,11 @@ public sealed partial class DataProductService(
                 grantSyncAttempted = true;
                 await _ownerGrants.SyncProductOwnerChangeAsync(
                     caller.Tenant, updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
+            }
+            else if (_ownerGrants is not null)
+            {
+                grantSyncAttempted = true;
+                await _ownerGrants.ReconcileProductOwnerGrantsAsync(caller.Tenant, updated, caller.Sid, ct: ct).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -374,6 +380,28 @@ public sealed partial class DataProductService(
         await AuditAsync(
             AuditEventTypes.ProductColumnClassificationChanged, caller, updated,
             new { column = classifiedColumn.Name, from = existingColumn.Class.ToString(), to = target.ToString(), reason = classifiedColumn.DeclassificationReason }, now, ct).ConfigureAwait(false);
+        return updated;
+    }
+
+    /// <summary>
+    /// Persists only the sync <c>SourceMeta</c> (commit head) of an unchanged product: no version bump, no revision row, no audit.
+    /// Undone with <see cref="RollbackReplacedOrThrowAsync"/> at the same version.
+    /// </summary>
+    internal async Task<DataProduct> UpdateSyncSourceMetaAsync(DataProduct current, IReadOnlyDictionary<string, string> incoming, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(incoming);
+        var updated = current with { SourceMeta = MergeProductSourceMeta(current.SourceMeta, incoming) };
+        if (!await _products.RevertReplacedProductAsync(current.Tenant, updated, current.Version, null, ct).ConfigureAwait(false))
+        {
+            throw new ProductException(ProductFailure.Conflict, ProductErrorCodes.Conflict);
+        }
+
+        if (_catalogStore is not null)
+        {
+            await _catalogStore.PersistAsync(updated, null, null, ct).ConfigureAwait(false);
+        }
+
         return updated;
     }
 

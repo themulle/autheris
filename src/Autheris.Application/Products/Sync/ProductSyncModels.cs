@@ -22,7 +22,10 @@ public sealed record ProductSyncRequest(
     IReadOnlyList<string>? Retire = null,
     string? PlanHash = null,
     bool RemoveAll = false,
-    bool RequirePlanHash = false);
+    bool RequirePlanHash = false,
+    string? ExpectedPreviousCommit = null,
+    DateTimeOffset? CommitTimestamp = null,
+    IReadOnlyList<string>? ParentCommits = null);
 
 public enum ProductSyncAction { Create, Change, Unchanged, Retire, Drift }
 
@@ -71,6 +74,8 @@ public static class ProductSyncReasons
     public const string RepositoryRequired = "REPOSITORY_REQUIRED";
     public const string PlanHashRequired = "PLAN_HASH_REQUIRED";
     public const string PlanHashMismatch = "PLAN_HASH_MISMATCH";
+    public const string StaleCommit = "STALE_COMMIT";
+    public const string ExpectedPreviousCommitMismatch = "EXPECTED_PREVIOUS_COMMIT_MISMATCH";
 }
 
 /// <summary>The whole commit is refused; nothing was written. <see cref="Reason"/> and <see cref="FileIndex"/> never echo file content.</summary>

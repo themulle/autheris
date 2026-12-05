@@ -19,6 +19,7 @@ CSRF Protection: Mandatory for GraphQL; required for REST when browser indicator
 | **Governed WebSQL** | `POST /api/v1/sql`, `/api/sql` | Authenticated (DML requires explicit approved `WriteRules`) | `WebSql.Enabled` | `GovernedWebSql`, `EndToEndSqlite` |
 | **Declarative SQL Endpoints** | `/api/v1/queries/`, `/openapi.json`, `/{name}` (GET/POST) | Authenticated | `SqlEndpoints.Enabled` + `WebSql.Enabled` | `EndToEndSqlite`, Unit tests |
 | **Stored Procedures** | `/api/v1/procedures/*` | Authenticated | `SqlEndpoints.Procedures.Enabled` (SQL Server) | Unit tests (`ProcedureYamlGeneratorTests`) |
+| **Data Product & HTTP API Git Sync** | `POST /api/v1/products/sync/{plan,apply}`, `POST /api/v1/products/sync/webhook/{tenant}` | `DataProductSync` (Webhook: HMAC-signed anonymous) | Always active | Unit tests (`ProductSyncTests`, `HttpApiSyncTests`) |
 | **OData v4 & OpenAPI 3.1** | `/odata/v4`, `$metadata`, `$openapi`, `/{domain}/{schema}/{table}`, `/ui/swagger`, `/docs` | Authenticated (or Development) | Always active | `ODataIntegration`, `OpenApiDocsEndToEnd` |
 | **Virtual Filters & Access Profiles** | `/api/v1/governance/virtual-filters[/{name}]`, `/access-profiles[/{name}]`, `/sync/{plan,apply}`, `/effective-filters` | `FilterAdmin`, `GovernanceAdmin`, `SecurityAuditor` | Always active | `CrossChannelVirtualFilterParity`, `VirtualFilterAdministration` |
 | **Consents & Bulk Grants** | `POST /api/v1/consents/bulk`, GraphQL mutations | `DataOwner`, `GovernanceAdmin` | Always active | `ConsentIntegrationTests`, `AccessProfileTests` |

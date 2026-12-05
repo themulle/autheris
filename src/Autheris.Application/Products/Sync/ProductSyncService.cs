@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Procedures.Interfaces;
@@ -91,7 +92,9 @@ public sealed partial class ProductSyncService(
         IReadOnlyList<string> Warnings,
         string PlanHash,
         int RetirementCount,
-        bool HasExplicitRemovalInstructions);
+        bool HasExplicitRemovalInstructions,
+        string CommitScope,
+        IReadOnlyDictionary<string, Autheris.Application.Common.PersistedGitCommitInfo> PersistedCommitByScope);
 
     /// <summary>Validates the commit and reports what an apply would do; nothing is written.</summary>
     public async Task<ProductSyncResult> PlanAsync(ProductSyncRequest request, CancellationToken ct = default)
@@ -108,16 +111,28 @@ public sealed partial class ProductSyncService(
     /// <summary>Applies the commit: creates and changes the declared products, retires the removed ones, skips drift.</summary>
     public async Task<ProductSyncResult> ApplyAsync(ProductSyncRequest request, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        await using var tenantLock = request.Caller is not null && !string.IsNullOrWhiteSpace(request.Caller.Tenant.Value)
+            ? await GitSyncTenantLock.Shared.AcquireAsync(request.Caller.Tenant.Value, ct).ConfigureAwait(false)
+            : null;
+
         var outcome = await BuildAsync(request, ct).ConfigureAwait(false);
         await VerifyPlanHashForApplyAsync(request, outcome, ct).ConfigureAwait(false);
 
         var work = outcome.Work;
-        var caller = request.Caller;
+        var caller = request.Caller!;
         var compensations = new List<Func<Task>>();
         try
         {
             foreach (var w in work)
             {
+                if (!w.NeedsProductWrite && w.Existing is not null && w.Put is not null &&
+                    w.Item.Action is ProductSyncAction.Unchanged or ProductSyncAction.Change &&
+                    !string.Equals(TryGetSourceMetaValue(w.Existing.SourceMeta, GitCommitMetaKey), request.Commit.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    await AdvanceCommitHeadAsync(caller, w, compensations, ct).ConfigureAwait(false);
+                }
+
                 switch (w.Item.Action)
                 {
                     case ProductSyncAction.Create or ProductSyncAction.Change when w.NeedsProductWrite || w.DomainChanged:
@@ -154,19 +169,28 @@ public sealed partial class ProductSyncService(
             outcome.Warnings);
         var declassified = work.Sum(static w => w.Classify.Count(static c => c.Class != ProductColumnClass.PiiMasked)) +
                            work.Where(static w => w.Item.Action is ProductSyncAction.Create or ProductSyncAction.Change).Sum(static w => w.Entry?.Procedure?.ClearedResultColumns.Count ?? 0);
-        await AuditAsync(
-            AuditEventTypes.ProductSyncApplied, request, "ALLOW",
-            new
-            {
-                planHash = outcome.PlanHash,
-                created = result.Count(ProductSyncAction.Create),
-                changed = result.Count(ProductSyncAction.Change),
-                unchanged = result.Count(ProductSyncAction.Unchanged),
-                retired = result.Count(ProductSyncAction.Retire),
-                drift = result.Count(ProductSyncAction.Drift),
-                declassifiedColumns = declassified,
-                syncOriginated = true
-            }, ct).ConfigureAwait(false);
+        try
+        {
+            await AuditAsync(
+                AuditEventTypes.ProductSyncApplied, request, "ALLOW",
+                new
+                {
+                    planHash = outcome.PlanHash,
+                    created = result.Count(ProductSyncAction.Create),
+                    changed = result.Count(ProductSyncAction.Change),
+                    unchanged = result.Count(ProductSyncAction.Unchanged),
+                    retired = result.Count(ProductSyncAction.Retire),
+                    drift = result.Count(ProductSyncAction.Drift),
+                    declassifiedColumns = declassified,
+                    syncOriginated = true
+                }, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await RunCompensationsAsync(compensations).ConfigureAwait(false);
+            throw;
+        }
+
         return result;
     }
 
@@ -269,6 +293,12 @@ public sealed partial class ProductSyncService(
         }
 
         var declared = entries.Select(static e => (e.Schema, e.Name)).ToHashSet();
+        var persistedByScope = new Dictionary<string, Autheris.Application.Common.PersistedGitCommitInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var w in work)
+        {
+            AccumulatePersistedCommitInfo(persistedByScope, w.Existing);
+        }
+
         var retirements = new List<Work>();
         var matchedRetireTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var after = (string?)null;
@@ -278,6 +308,7 @@ public sealed partial class ProductSyncService(
             var batch = await _repository.ListProductsAsync(caller.Tenant, after, ScanPageSize, ct).ConfigureAwait(false);
             foreach (var p in batch)
             {
+                AccumulatePersistedCommitInfo(persistedByScope, p);
                 if (p.Status == DataProductStatus.Retired || declared.Contains((p.Schema, p.Name)))
                 {
                     continue;
@@ -369,10 +400,23 @@ public sealed partial class ProductSyncService(
             }
         }
 
+        var commitScope = ResolveCommitScope(normalizedRepo);
+        ValidateCommitOrderOrThrow(commitScope, request, persistedByScope);
+        for (var i = 0; i < work.Count; i++)
+        {
+            if (work[i].Put is { } put)
+            {
+                work[i] = work[i] with
+                {
+                    Put = EnrichPutSourceMeta(put, commitScope, request.Commit, request.CommitTimestamp, persistedByScope)
+                };
+            }
+        }
+
         work.AddRange(retirements);
         var planHash = ComputePlanHash(caller.Tenant, request.Commit, normalizedRepo, request.AllowEmpty, request.RemoveAll, retireTokens, work);
         var hasExplicitRemovals = retireTokens.Count > 0 || request.RemoveAll;
-        return new BuildOutcome(work, warnings, planHash, retirements.Count, hasExplicitRemovals);
+        return new BuildOutcome(work, warnings, planHash, retirements.Count, hasExplicitRemovals, commitScope, persistedByScope);
     }
 
     private async Task<Work> PlanEntryAsync(
@@ -484,6 +528,17 @@ public sealed partial class ProductSyncService(
             PreviousDomainId: previousDomainId,
             DomainChanged: domainChanged,
             NeedsProductWrite: needsProductWrite);
+    }
+
+    private static string? TryGetSourceMetaValue(IReadOnlyDictionary<string, string>? meta, string key) =>
+        meta is not null && meta.TryGetValue(key, out var value) ? value : null;
+
+    /// <summary>Persists the new commit head for a product without a content write, including domain-only changes (meta-only, no version bump); compensation restores the previous row.</summary>
+    private async Task AdvanceCommitHeadAsync(ProductCaller caller, Work w, List<Func<Task>> compensations, CancellationToken ct)
+    {
+        var existing = w.Existing!;
+        var updated = await _products.UpdateSyncSourceMetaAsync(existing, w.Put!.SourceMeta!, ct).ConfigureAwait(false);
+        compensations.Add(() => _products.RollbackReplacedOrThrowAsync(existing, updated.Version, removeVersion: null, caller.Sid));
     }
 
     private async Task ApplyUpsertWorkAsync(

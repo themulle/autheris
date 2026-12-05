@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Paging;
 using Autheris.Application.Products;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -13,7 +14,8 @@ using Autheris.Domain.Model;
 /// <summary>
 /// Synchronizes explicit, auditable owner grant records when container ownership changes on governance domains
 /// (table assignments, domain owner group changes, domain deletions) or data products (creation, owner group
-/// changes, retirement). Revoked owner grants are never recreated unless ownership changes.
+/// changes, retirement). Revoked owner grants are never recreated unless ownership changes. A sync converges to the stored
+/// owner and also revokes stale owner grants of earlier owners on the same object.
 /// </summary>
 public sealed class OwnerGrantSynchronizer(
     IConsentRepository consents,
@@ -25,6 +27,9 @@ public sealed class OwnerGrantSynchronizer(
     public const string OwnershipRemovedReason = "OWNERSHIP_REMOVED";
     public const string DomainDeletedReason = "DOMAIN_DELETED";
     public const string ProductRetiredReason = "PRODUCT_RETIRED";
+
+    /// <summary>Upper bound of consent pages scanned per reconcile; exhausting it fails closed.</summary>
+    public const int MaxReconcilePages = 20;
 
     /// <summary>Open-ended UTC upper bound compatible with PostgreSQL and SQL Server.</summary>
     public static readonly DateTimeOffset OwnerGrantValidTo = new(9999, 12, 31, 23, 59, 59, TimeSpan.Zero);
@@ -216,6 +221,8 @@ public sealed class OwnerGrantSynchronizer(
             }
         }
 
+        await RevokeStaleOwnerGrantsAsync(tenant, tableIdentifier, newOwner, actor, revokeReason, ct: ct).ConfigureAwait(false);
+
         if (newOwner is { } targetOwner)
         {
             var policyDecision = _grantPolicy.Evaluate(new GrantRequest(
@@ -257,7 +264,92 @@ public sealed class OwnerGrantSynchronizer(
         }
     }
 
-    private static bool IsActiveOwnerGrantFor(Consent grant, TenantId tenant, Sid ownerGroupSid) =>
+    /// <summary>
+    /// Revokes every active owner grant on <paramref name="objectId"/> whose grantee is not <paramref name="currentOwner"/>
+    /// (all of them when it is null). Revoke-only: never creates grants. Failures and an exhausted scan budget propagate.
+    /// </summary>
+    /// <returns>The number of grants revoked.</returns>
+    public async Task<int> RevokeStaleOwnerGrantsAsync(
+        TenantId tenant,
+        TableIdentifier objectId,
+        Sid? currentOwner,
+        Sid actor,
+        string revokeReason,
+        OwnerGrantReconcileProgress? progress = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(revokeReason);
+        var revoked = 0;
+        Guid? after = null;
+        for (var pageNo = 0; pageNo < MaxReconcilePages; pageNo++)
+        {
+            var page = await _consents.GetConsentPageAsync(
+                new ConsentPageQuery(
+                    tenant,
+                    Table: objectId,
+                    GranteeType: GranteeType.Group,
+                    IncludeInactive: false,
+                    AfterId: after,
+                    PageSize: ConsentPageQuery.MaxPageSize,
+                    GrantKind: PermissionGrantKind.Data),
+                ct).ConfigureAwait(false);
+            if (page is null)
+            {
+                return revoked;
+            }
+
+            foreach (var grant in page.Items)
+            {
+                if (!IsActiveOwnerGrant(grant, tenant)
+                    || grant.TableIdentifier != objectId
+                    || (currentOwner is { } keep && SameOwner(grant.GranteeSid, keep)))
+                {
+                    continue;
+                }
+
+                if (await _consents.RevokeSystemConsentByIdAsync(
+                        tenant, grant.Id, actor, revokeReason, SystemRevocationKind.Revoked, ct: ct).ConfigureAwait(false))
+                {
+                    revoked++;
+                    if (progress is not null)
+                    {
+                        progress.Revoked = revoked;
+                    }
+                }
+            }
+
+            if (page.NextAfterId is not { } next)
+            {
+                return revoked;
+            }
+
+            after = next;
+        }
+
+        throw new InvalidOperationException("Owner grant reconcile scan budget exhausted before all consents of the object were inspected.");
+    }
+
+    /// <summary>
+    /// Converges the owner grants of a data product to its stored state: a retired product keeps none, otherwise only the
+    /// stored owner group may hold one. Revoke-only.
+    /// </summary>
+    /// <returns>The number of grants revoked.</returns>
+    public Task<int> ReconcileProductOwnerGrantsAsync(
+        TenantId tenant,
+        DataProduct product,
+        Sid actor,
+        OwnerGrantReconcileProgress? progress = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        var retired = product.Status == DataProductStatus.Retired;
+        var desired = retired ? null : product.OwnerGroupSid;
+        var reason = retired ? ProductRetiredReason : desired is null ? OwnershipRemovedReason : OwnershipChangedReason;
+        return RevokeStaleOwnerGrantsAsync(
+            tenant, ProductSource.ObjectOf(tenant, product.Schema, product.Name), desired, actor, reason, progress, ct);
+    }
+
+    private static bool IsActiveOwnerGrant(Consent grant, TenantId tenant) =>
         grant.TenantId == tenant
         && !grant.IsRevoked
         && !grant.IsPatternGrant
@@ -266,11 +358,21 @@ public sealed class OwnerGrantSynchronizer(
         && grant.Effect == ConsentEffect.Allow
         && grant.GranteeType == GranteeType.Group
         && grant.GranteeSid is { } sid
-        && string.Equals(sid.Value, ownerGroupSid.Value, StringComparison.OrdinalIgnoreCase);
+        && !string.IsNullOrWhiteSpace(sid.Value);
+
+    private static bool IsActiveOwnerGrantFor(Consent grant, TenantId tenant, Sid ownerGroupSid) =>
+        IsActiveOwnerGrant(grant, tenant)
+        && string.Equals(grant.GranteeSid!.Value.Value, ownerGroupSid.Value, StringComparison.OrdinalIgnoreCase);
 
     private static string BuildDomainGrantDescription(string domainName) =>
         $"Automatic owner grant for governance domain '{domainName}'.";
 
     private static string BuildProductGrantDescription(string schema, string name) =>
         $"Automatic owner grant for data product '{schema}.{name}'.";
+}
+
+/// <summary>Progress out-parameter of a reconcile: the revoked count so far, so callers can react to a partial sweep.</summary>
+public sealed class OwnerGrantReconcileProgress
+{
+    public int Revoked { get; internal set; }
 }

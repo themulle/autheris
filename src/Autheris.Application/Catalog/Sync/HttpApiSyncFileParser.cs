@@ -42,6 +42,9 @@ internal static partial class HttpApiSyncFileParser
     [GeneratedRegex(@"\A[a-z][a-z0-9_]{0,62}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex SchemaNameRegex();
 
+    internal static bool IsValidTableName(string? tableName) =>
+        !string.IsNullOrEmpty(tableName) && SchemaNameRegex().IsMatch(tableName);
+
     private static readonly HashSet<string> ForbiddenSecretKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "apikey",
@@ -545,6 +548,8 @@ internal static partial class HttpApiSyncFileParser
             {
                 throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OpenApiInvalid, index, "OpenAPI specification root must be a JSON object.");
             }
+
+            ValidateOpenApiSchemaKeys(doc.RootElement, index);
         }
         catch (JsonException)
         {
@@ -552,6 +557,50 @@ internal static partial class HttpApiSyncFileParser
         }
 
         return json;
+    }
+
+    private static void ValidateOpenApiSchemaKeys(JsonElement root, int index)
+    {
+        JsonElement schemasObj = default;
+        var hasSchemas =
+            (root.TryGetProperty("components", out var components) &&
+             components.ValueKind == JsonValueKind.Object &&
+             components.TryGetProperty("schemas", out schemasObj) &&
+             schemasObj.ValueKind == JsonValueKind.Object) ||
+            (root.TryGetProperty("definitions", out schemasObj) &&
+             schemasObj.ValueKind == JsonValueKind.Object);
+
+        if (!hasSchemas)
+        {
+            return;
+        }
+
+        foreach (var prop in schemasObj.EnumerateObject())
+        {
+            var tableName = prop.Name.ToLowerInvariant();
+            if (!IsValidTableName(tableName))
+            {
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.TableNameInvalid,
+                    index,
+                    $"OpenAPI schema '{SanitizeSchemaKeyForDetail(prop.Name)}' yields an invalid table name; derived table names must match ^[a-z][a-z0-9_]{{0,62}}$.");
+            }
+        }
+    }
+
+    /// <summary>Bounds and neutralises an untrusted schema key before it is echoed in a rejection detail or audit record.</summary>
+    internal static string SanitizeSchemaKeyForDetail(string key)
+    {
+        const int maxLength = 48;
+        var length = Math.Min(key.Length, maxLength);
+        var chars = new char[length];
+        for (var i = 0; i < length; i++)
+        {
+            var c = key[i];
+            chars[i] = c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '.' or '-' ? c : '?';
+        }
+
+        return key.Length > maxLength ? new string(chars) + "..." : new string(chars);
     }
 
     /// <summary>Refuses anchors, aliases, tags, multiple documents, and excessive nesting before building any YAML object graph.</summary>

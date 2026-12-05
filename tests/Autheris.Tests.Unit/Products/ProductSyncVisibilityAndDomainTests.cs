@@ -349,6 +349,39 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         await _sync.ApplyAsync(Request("abcdef4", initialView, initialProc));
         (await _domains.GetContainerForTableAsync(TenantA, procProd.Id)).Container.Id.ShouldBe(domainA.Id);
         (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.Version.ShouldBe(versionBefore);
+        (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe("abcdef4");
+    }
+
+    [Fact]
+    public async Task SEC_DomainOnlyChangeUnderNewCommit_AdvancesHeadWithoutProductWriteAndRollbackRestoresState()
+    {
+        var domainA = MakeDomain(TenantA, "sales-domain", CatalogVisibilityMode.OnRequest);
+        var domainB = MakeDomain(TenantA, "finance-domain", CatalogVisibilityMode.Open);
+        await _domains.SeedAsync(domainA);
+        await _domains.SeedAsync(domainB);
+        var view = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml + "visibility: Open\ndomain: sales-domain\n");
+
+        await _sync.ApplyAsync(Request("abcdef1", view));
+        var created = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
+        var revisions = (await _products.GetProductVersionsAsync(TenantA, created.Id)).Count;
+        await _domains.AssignTablesAsync(TenantA, domainB.Id, [created.Id], DomainOwner);
+
+        // A failure after the work rolls back both the domain assignment and the head advance.
+        _audit.FailOnEventType = AuditEventTypes.ProductSyncApplied;
+        await Should.ThrowAsync<InvalidOperationException>(() => _sync.ApplyAsync(Request("abcdef2", view)));
+        _audit.FailOnEventType = null;
+        var rolledBack = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
+        rolledBack.Version.ShouldBe(created.Version);
+        rolledBack.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe("abcdef1");
+        (await _domains.GetContainerForTableAsync(TenantA, created.Id)).Container.Id.ShouldBe(domainB.Id);
+
+        // The successful apply is a single meta-only write: no product version bump, no revision row.
+        await _sync.ApplyAsync(Request("abcdef2", view));
+        var applied = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
+        applied.Version.ShouldBe(created.Version);
+        applied.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe("abcdef2");
+        (await _products.GetProductVersionsAsync(TenantA, created.Id)).Count.ShouldBe(revisions);
+        (await _domains.GetContainerForTableAsync(TenantA, created.Id)).Container.Id.ShouldBe(domainA.Id);
     }
 
     [Fact]
