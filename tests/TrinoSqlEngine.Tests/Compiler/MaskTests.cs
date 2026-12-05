@@ -79,8 +79,8 @@ public class MaskTests
             });
 
         Assert.DoesNotContain('\'', c.Sql);
-        Assert.Contains("LEFT([Email], GREATEST(CAST(@p0 AS int), 0))", c.Sql);
-        Assert.Contains("RIGHT([Email], GREATEST(CAST(@p1 AS int), 0))", c.Sql);
+        Assert.Contains("LEFT([Email], CASE WHEN CAST(@p0 AS int) > 0 THEN CAST(@p0 AS int) ELSE 0 END)", c.Sql);
+        Assert.Contains("RIGHT([Email], CASE WHEN CAST(@p1 AS int) > 0 THEN CAST(@p1 AS int) ELSE 0 END)", c.Sql);
         Assert.Contains("REPLICATE(@p2", c.Sql);
         Assert.Equal(3, c.Parameters.Length);
         Assert.All(c.Parameters, p => Assert.Equal(ParameterOrigin.Mask, p.Origin));

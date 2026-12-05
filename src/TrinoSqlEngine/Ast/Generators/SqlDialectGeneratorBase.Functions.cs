@@ -376,6 +376,20 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
 
     protected virtual void GenerateFunctionCall(FunctionCallExpression fn, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
+        if (IsGreatestLeast(fn, out bool greatest))
+        {
+            if (GreatestLeastAsPureCase && (fn.Distinct || fn.Filter != null || fn.Window != null || fn.IsStar || fn.OrderWithin != null))
+            {
+                throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "greatest/least with DISTINCT, FILTER, OVER or ORDER BY");
+            }
+
+            if (!fn.Distinct && fn.Filter == null && fn.Window == null && !fn.IsStar && fn.OrderWithin == null)
+            {
+                GenerateGreatestLeast(fn, greatest, ref builder, context);
+                return;
+            }
+        }
+
         if (TimeZoneCallValidator.IsTimeZoneFunction(fn.Name))
         {
             GenerateTimeZoneCall(fn, ref builder, context);

@@ -241,6 +241,41 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
         Ids(await RunAsync("SELECT id FROM orders_icu", "ACME")).ShouldBe(new List<int> { 2 });
     }
 
+    private static PolicyPredicate GreatestLeastPolicy(string function) => PolicyPredicate.Create(
+        new BinaryExpression(
+            new FunctionCallExpression(new SqlQualifiedName(function),
+                new Expression[] { new FunctionCallExpression(new SqlQualifiedName("length"), new Expression[] { Col("email") }), Col("id") }),
+            BinaryOperator.LessThanOrEqual, new PolicyParameterExpression("__pol_max", SqlParameterType.Int32)),
+        new Dictionary<string, PolicyValue> { ["__pol_max"] = new(100, SqlParameterType.Int32) });
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task WebSql_Greatest_NullArgument_ReturnsNull()
+    {
+        var rows = await RunAsync("SELECT id, greatest(length(email), id), least(length(email), id) FROM orders WHERE id IN (1, 6) ORDER BY id", "acme");
+        rows.Count.ShouldBe(2);
+        Convert.ToInt32(rows[0][1]).ShouldBe(24);
+        Convert.ToInt32(rows[0][2]).ShouldBe(1);
+        rows[1][1].ShouldBeNull();   // Trino semantics: a NULL argument yields NULL (row 6 has no email)
+        rows[1][2].ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RowFilter_GreatestWithNullArgument_ExcludesRow()
+    {
+        _policies.Predicates[Orders] = GreatestLeastPolicy("greatest");
+        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 3, 4 });
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RowFilter_LeastWithNullArgument_ExcludesRow()
+    {
+        _policies.Predicates[Orders] = GreatestLeastPolicy("least");
+        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 3, 4 });
+    }
+
     [Fact]
     public async Task ConsentFilter_IsAppliedOnTopOfTheTenant()
     {

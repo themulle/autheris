@@ -24,6 +24,10 @@ public static class SqlFunctionVolatility
     private static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> VolatileLookup =
         VolatileFunctions.GetAlternateLookup<ReadOnlySpan<char>>();
 
+    /// <summary>True when the (unqualified) function name is on the volatile list.</summary>
+    public static bool IsVolatileName(string? functionName) =>
+        !string.IsNullOrWhiteSpace(functionName) && VolatileFunctions.Contains(functionName.Trim());
+
     /// <summary>
     /// True when <paramref name="functionName"/> is neither volatile nor unknown to the governed compiler of <paramref name="dialect"/>.
     /// Names added through <c>AdditionalAllowedFunctions</c> are unknown here and therefore volatile.
