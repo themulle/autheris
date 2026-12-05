@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - WebSQL per-request `resultCache` object options `{ "maxAgeSeconds": <int >= 0>, "store": <bool> }` on `POST /api/v1/sql`: `maxAgeSeconds` bounds acceptable cached entry age (clamped to the data source's `ResultCacheTtlSeconds`, with `0` forcing a fresh read and replacement), and `store: false` allows reading existing entries without storing results, reserving memory, mutating LRU, or writing tombstones (combining `maxAgeSeconds: 0` with `store: false` neither reads nor writes).
 - Fixed result cache reason codes `max_age` (when an existing entry exceeds the requested `maxAgeSeconds`) and `store_disabled` (when `store: false` misses and nothing is stored), plus numeric/boolean audit fields `resultCacheMaxAgeSeconds` and `resultCacheStore`.
 
+### Changed
+- A function that is not permitted now always answers `403 SQL_FUNCTION_NOT_PERMITTED` with `function` (REST and MCP), including in federated statements and metric-view statements that previously answered `SQL_POLICY_VIOLATION`; in federated statements a fixed `reason: "federated"` is added when the function is permitted on a single source (#1543).
+
 ### Deprecated
 - WebSQL `resultCache: "bypass"` string form is deprecated as an alias for `{ "maxAgeSeconds": 0 }` (kept for backward compatibility).
 

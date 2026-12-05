@@ -493,4 +493,19 @@ public sealed class SqlCompilerErrorMapperTests
         mapping.Line.ShouldBeNull();
         mapping.Column.ShouldBeNull();
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Reason_OnlyFederatedValueIsMapped()
+    {
+        SqlCompilerErrorMapper.TryMap(new FunctionNotPermittedException("dateadd", 1, 8, FunctionNotPermittedException.FederatedReason), out var federated).ShouldBeTrue();
+        federated.Reason.ShouldBe("federated");
+
+        SqlCompilerErrorMapper.TryMap(new FunctionNotPermittedException("dateadd", 1, 8, "tenant_a_secret"), out var other).ShouldBeTrue();
+        other.Reason.ShouldBeNull();
+        other.Code.ShouldBe("SQL_FUNCTION_NOT_PERMITTED");
+
+        SqlCompilerErrorMapper.TryMap(new FunctionNotPermittedException("a b", 1, 8, FunctionNotPermittedException.FederatedReason), out var unnamed).ShouldBeTrue();
+        unnamed.Subject.ShouldBeNull();
+    }
 }

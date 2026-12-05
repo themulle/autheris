@@ -84,6 +84,11 @@ internal static class SqlErrorResponse
             ext ??= new Dictionary<string, object?>();
             ext[subject.Kind] = subject.Name;
         }
+        if (mapped.Reason is not null)
+        {
+            ext ??= new Dictionary<string, object?>();
+            ext["reason"] = mapped.Reason;
+        }
         if (mapped.Hint is not null)
         {
             ext ??= new Dictionary<string, object?>();

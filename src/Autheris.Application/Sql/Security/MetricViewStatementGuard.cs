@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Antlr4.Runtime.Tree;
 using Autheris.Application.Analytics;
+using Autheris.Application.Sql.Federation;
 using Autheris.Application.Sql.Policy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -84,12 +85,17 @@ public static class MetricViewStatementGuard
                 EnforceFunctionPolicy = true,
                 AllowedFunctions = SqlFunctionAllowlists.WithDateTranslation(
                     SqlFunctionAllowlists.Build(targetDialect, ["measure"]))
-            }).BuildStatement(tree);
+            }.WithRejectionDetailsExposed()).BuildStatement(tree);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             if (metricViews.Count > 0 || sql.Contains("measure", StringComparison.OrdinalIgnoreCase))
             {
+                if (ex is FunctionNotPermittedException refusal)
+                {
+                    throw FederatedFunctionRefusal.From(refusal);
+                }
+
                 throw Refuse();
             }
 
