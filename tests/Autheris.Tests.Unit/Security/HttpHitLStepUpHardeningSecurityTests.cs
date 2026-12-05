@@ -104,6 +104,80 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         stillApproved.ApprovalId.ShouldBe(first.TicketId);
     }
 
+    [Fact]
+    public async Task Enforcer_TwoTables_SecondTicketInvalid_DeniesAndFirstTicketStillConsumable()
+    {
+        var fx = new HitLHttpTestFixture();
+        var justA = HitLStepUpEnforcer.ComputeJustification(Surface, TableA, Payload);
+        var justB = HitLStepUpEnforcer.ComputeJustification(Surface, TableB, Payload);
+        var challengeA = await fx.ApprovalService.CreateChallengeAsync(Surface, "default", "agent-alice", TableA, justA);
+        var challengeB = await fx.ApprovalService.CreateChallengeAsync(Surface, "default", "agent-alice", TableB, justB);
+        await fx.ApproveAsync(challengeA.ApprovalId, Approver);
+        await fx.ApproveAsync(challengeB.ApprovalId, Approver);
+
+        // Ticket B is taken by a concurrent request right after the enforcer has seen it as approved.
+        var racing = new RacingApprovalService(fx.ApprovalService, TableB, challengeB.ApprovalId, justB);
+        var ctx = new HitLStepUpTicketContext();
+        var enforcer = Build(fx, racing, fx.ProtectionProvider, fx.MetadataRepo, ctx);
+
+        await Should.ThrowAsync<GatewayForbiddenException>(async () =>
+            await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", challengeA.ApprovalId, true, TableA, TableB)));
+
+        var stillApproved = await fx.ApprovalService.FindApprovedTicketAsync(Surface, "default", "agent-alice", TableA, justA);
+        stillApproved.ShouldNotBeNull();
+        stillApproved.ApprovalId.ShouldBe(challengeA.ApprovalId);
+        (await fx.ApprovalService.TryConsumeApprovedTicketAsync(
+            challengeA.ApprovalId, Surface, "default", "agent-alice", TableA, justA)).ShouldBeTrue();
+    }
+
+    private sealed class RacingApprovalService(
+        IHitLStepUpApprovalService inner,
+        TableIdentifier stolenTable,
+        string stolenTicketId,
+        string stolenJustification) : IHitLStepUpApprovalService
+    {
+        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+            => inner.RequestStepUpApprovalAsync(toolName, tenantId, requesterSid, targetTable, justification, ct);
+
+        public Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, CancellationToken ct = default)
+            => inner.ApproveStepUpRequestAsync(approvalId, approver, ct);
+
+        public Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, string? totpCode, CancellationToken ct = default)
+            => inner.ApproveStepUpRequestAsync(approvalId, approver, totpCode, ct);
+
+        public Task<HitLApprovalResult> RejectStepUpRequestAsync(string approvalId, HitLApproverContext approver, string? reason = null, CancellationToken ct = default)
+            => inner.RejectStepUpRequestAsync(approvalId, approver, reason, ct);
+
+        public Task<HitLApprovalTicket?> GetTicketAsync(string approvalId, CancellationToken ct = default)
+            => inner.GetTicketAsync(approvalId, ct);
+
+        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null)
+            => inner.GetPendingTickets(tenantId);
+
+        public Task<HitLApprovalTicket> CreateChallengeAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+            => inner.CreateChallengeAsync(toolName, tenantId, requesterSid, targetTable, justification, ct);
+
+        public async Task<HitLApprovalTicket?> FindApprovedTicketAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+        {
+            var found = await inner.FindApprovedTicketAsync(toolName, tenantId, requesterSid, targetTable, justification, ct);
+            if (found is not null && targetTable == stolenTable)
+            {
+                (await inner.TryConsumeApprovedTicketAsync(stolenTicketId, toolName, tenantId, requesterSid, targetTable, stolenJustification, ct)).ShouldBeTrue();
+            }
+
+            return found;
+        }
+
+        public Task<HitLApprovalTicket?> FindPendingTicketAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+            => inner.FindPendingTicketAsync(toolName, tenantId, requesterSid, targetTable, justification, ct);
+
+        public Task<bool> TryConsumeApprovedTicketAsync(string approvalId, string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+            => inner.TryConsumeApprovedTicketAsync(approvalId, toolName, tenantId, requesterSid, targetTable, justification, ct);
+
+        public Task<bool> TryConsumeApprovedTicketsAsync(IReadOnlyList<HitLTicketConsumeRequest> requests, CancellationToken ct = default)
+            => inner.TryConsumeApprovedTicketsAsync(requests, ct);
+    }
+
     private static HitLStepUpRequest ReqPayload(HitLHttpTestFixture fx, string payload, string? ticket) =>
         new(
             Surface,
@@ -176,6 +250,16 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         svc.FindApprovedTicketAsync(default!, default!, default!, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromResult<HitLApprovalTicket?>(consumed ? null : approved));
         svc.TryConsumeApprovedTicketAsync(default!, default!, default!, default!, default, default, default)
+            .ReturnsForAnyArgs(async _ =>
+            {
+                await Task.Yield();
+                Thread.SpinWait(200_000);
+                Interlocked.Increment(ref consumeCalls);
+                consumed = true;
+                return true;
+            });
+
+        svc.TryConsumeApprovedTicketsAsync(default!, default)
             .ReturnsForAnyArgs(async _ =>
             {
                 await Task.Yield();

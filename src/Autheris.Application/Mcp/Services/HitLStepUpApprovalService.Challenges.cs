@@ -176,7 +176,7 @@ public sealed partial class HitLStepUpApprovalService
             }
         }
 
-        var (claimed, alreadyConsumedInCluster) = await TryClaimClusterConsumedAsync(approvalId, ct).ConfigureAwait(false);
+        var (claimed, alreadyConsumedInCluster) = await TryClaimClusterConsumedAsync(entry.Ticket.ApprovalId, ct).ConfigureAwait(false);
         if (!claimed)
         {
             if (alreadyConsumedInCluster)
@@ -209,9 +209,21 @@ public sealed partial class HitLStepUpApprovalService
         string approvalId,
         CancellationToken ct = default)
     {
+        var (claimed, alreadyConsumedInCluster, _) = await TryClaimClusterConsumedCoreAsync(approvalId, ct).ConfigureAwait(false);
+        return (claimed, alreadyConsumedInCluster);
+    }
+
+    /// <summary>
+    /// Claims the cluster-wide consumed marker. <c>MarkerWritten</c> is true only when this call created the marker,
+    /// so a caller that has to undo its claim never removes a marker it did not write.
+    /// </summary>
+    private async Task<(bool Claimed, bool AlreadyConsumedInCluster, bool MarkerWritten)> TryClaimClusterConsumedCoreAsync(
+        string approvalId,
+        CancellationToken ct)
+    {
         if (_clusterState == null)
         {
-            return (true, false);
+            return (true, false, false);
         }
 
         try
@@ -219,17 +231,17 @@ public sealed partial class HitLStepUpApprovalService
             var claimed = await _clusterState
                 .SetIfNotExistsAsync(ClusterConsumedPrefix + approvalId, true, CompletedTicketRetention, ct)
                 .ConfigureAwait(false);
-            return (claimed, !claimed);
+            return (claimed, !claimed, claimed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Cluster consumed-state check failed for HitL ticket '{ApprovalId}'.", SanitizeForLog(approvalId));
             if (_options.Value.HitLStepUp.FailClosedOnClusterPartition)
             {
-                return (false, false);
+                return (false, false, false);
             }
 
-            return (true, false);
+            return (true, false, false);
         }
     }
 

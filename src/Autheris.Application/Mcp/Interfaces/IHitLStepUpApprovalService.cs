@@ -69,7 +69,42 @@ public interface IHitLStepUpApprovalService
         string? justification = null,
         CancellationToken ct = default)
         => Task.FromResult(false);
+
+    /// <summary>
+    /// Consumes the approved tickets of a multi-table request. Non-atomic default; implementations should override
+    /// to provide all-or-nothing semantics. The default fails closed on null or empty input, delegates a single
+    /// request to <see cref="TryConsumeApprovedTicketAsync"/>, and otherwise consumes sequentially, stopping at
+    /// the first failure.
+    /// </summary>
+    async Task<bool> TryConsumeApprovedTicketsAsync(IReadOnlyList<HitLTicketConsumeRequest> requests, CancellationToken ct = default)
+    {
+        if (requests is null || requests.Count == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < requests.Count; i++)
+        {
+            var r = requests[i];
+            if (!await TryConsumeApprovedTicketAsync(
+                    r.ApprovalId, r.ToolName, r.TenantId, r.RequesterSid, r.TargetTable, r.Justification, ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
+
+/// <summary>One approved ticket to consume together with the binding it must match.</summary>
+public sealed record HitLTicketConsumeRequest(
+    string ApprovalId,
+    string ToolName,
+    string TenantId,
+    string RequesterSid,
+    TableIdentifier TargetTable,
+    string? Justification);
 
 /// <summary>
 /// SEC C-05: Identity of an approver for HitL Four-Eyes decisions.
