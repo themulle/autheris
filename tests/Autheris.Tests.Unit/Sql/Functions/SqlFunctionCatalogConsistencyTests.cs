@@ -55,9 +55,9 @@ public sealed class SqlFunctionCatalogConsistencyTests
     [Fact]
     public void Catalog_CoreEntriesHaveSignatureAndExample()
     {
-        var core = SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.CoreOnly(), Admitted, null).Functions;
+        var core = SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.CoreOnly(), Admitted, null, true).Functions;
 
-        core.Length.ShouldBe(61);
+        core.Length.ShouldBe(60);
         foreach (var f in core)
         {
             f.Example.ShouldNotBeNullOrWhiteSpace(f.Name);
@@ -104,6 +104,9 @@ public sealed class SqlFunctionCatalogConsistencyTests
     [InlineData("""{"version":1,"functions":[]}""")]
     [InlineData("""{"version":1,"functions":[],"constructs":[{"name":"CAST","syntax":"","description":"x"}]}""")]
     [InlineData("""{"version":1,"functions":[],"constructs":[],"extra":1}""")]
+    [InlineData("""{"version":1,"functions":[null],"constructs":[]}""")]
+    [InlineData("""{"version":1,"functions":[],"constructs":[null]}""")]
+    [InlineData("""{"version":1,"functions":[{"name":"abs","kind":"scalar","description":"x","signatures":[null]}],"constructs":[]}""")]
     [InlineData("not json")]
     public void Load_InvalidCatalog_FailsClosed(string json)
     {

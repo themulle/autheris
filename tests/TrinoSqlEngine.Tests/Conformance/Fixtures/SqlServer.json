@@ -2489,7 +2489,7 @@
       "Group": "fn-math",
       "Sql": "SELECT round(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT ROUND([a]) AS [r] FROM [t]",
+      "Expected": "SELECT ROUND([a], 0) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -2553,7 +2553,7 @@
       "Group": "fn-math",
       "Sql": "SELECT ln(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT LN([a]) AS [r] FROM [t]",
+      "Expected": "SELECT LOG([a]) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -2617,7 +2617,7 @@
       "Group": "fn-math",
       "Sql": "SELECT mod(a, 3) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT MOD([a], @p0) AS [r] FROM [t]",
+      "Expected": "SELECT (([a]) % (@p0)) AS [r] FROM [t]",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -3945,7 +3945,7 @@
       "Group": "agg",
       "Sql": "SELECT stddev(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT STDDEV([a]) AS [r] FROM [t]",
+      "Expected": "SELECT STDEV([a]) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3953,7 +3953,7 @@
       "Group": "agg",
       "Sql": "SELECT stddev_pop(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT STDDEV_POP([a]) AS [r] FROM [t]",
+      "Expected": "SELECT STDEVP([a]) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3961,7 +3961,7 @@
       "Group": "agg",
       "Sql": "SELECT stddev_samp(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT STDDEV_SAMP([a]) AS [r] FROM [t]",
+      "Expected": "SELECT STDEV([a]) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3969,7 +3969,7 @@
       "Group": "agg",
       "Sql": "SELECT variance(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT VARIANCE([a]) AS [r] FROM [t]",
+      "Expected": "SELECT VAR([a]) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3977,7 +3977,7 @@
       "Group": "agg",
       "Sql": "SELECT var_pop(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT VAR_POP([a]) AS [r] FROM [t]",
+      "Expected": "SELECT VARP([a]) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3985,7 +3985,7 @@
       "Group": "agg",
       "Sql": "SELECT var_samp(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT VAR_SAMP([a]) AS [r] FROM [t]",
+      "Expected": "SELECT VAR([a]) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -4374,17 +4374,9 @@
       "Id": "window-014",
       "Group": "window",
       "Sql": "SELECT nth_value(a, 2) OVER (ORDER BY b) AS r FROM t",
-      "Outcome": "ok",
-      "Expected": "SELECT NTH_VALUE([a], @p0) OVER (ORDER BY [b] ASC) AS [r] FROM [t]",
-      "Parameters": [
-        {
-          "Marker": "@p0",
-          "Type": "Int32",
-          "Origin": "QueryLiteral",
-          "ValueType": "Int64",
-          "Value": "2"
-        }
-      ]
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "SqlCompileNotSupportedException"
     },
     {
       "Id": "window-015",

@@ -14,7 +14,7 @@ public sealed class SqlFunctionScopeResolverTests
     private static readonly TargetSqlDialect[] Admitted = SqlFunctionCatalogConsistencyTests.Admitted;
 
     private static SqlFunctionSet Resolve(SqlFunctionContext context, params string[] additional) =>
-        SqlFunctionScopeResolver.Resolve(context, Admitted, additional);
+        SqlFunctionScopeResolver.Resolve(context, Admitted, additional, true);
 
     private static SqlFunctionContext Single(TargetSqlDialect d) => new SqlFunctionContext.SingleSource(d);
 
@@ -30,7 +30,7 @@ public sealed class SqlFunctionScopeResolverTests
         "abs", "avg", "cast", "ceil", "ceiling", "char_length", "character_length", "coalesce", "concat", "count",
         "cume_dist", "current_date", "current_timestamp", "date_part", "date_trunc", "dense_rank", "exp", "extract", "first_value",
         "floor", "greatest", "lag", "last_value", "lead", "least", "length", "ln", "log", "log10", "lower", "ltrim", "max", "min",
-        "mod", "now", "nth_value", "ntile", "nullif", "percent_rank", "position", "power", "rank", "replace", "reverse",
+        "mod", "now", "ntile", "nullif", "percent_rank", "position", "power", "rank", "replace", "reverse",
         "round", "row_number", "rtrim", "sign", "sqrt", "stddev", "stddev_pop", "stddev_samp", "substr", "substring", "sum",
         "translate", "trim", "upper", "var_pop", "var_samp", "variance",
     ];
@@ -142,6 +142,35 @@ public sealed class SqlFunctionScopeResolverTests
         Resolve(Single(TargetSqlDialect.PostgreSql)).ETag.ShouldNotBe(a.ETag);
     }
 
+    [Fact]
+    public void Resolve_SameInputs_ShareOneResult_AndDialectOrderDoesNotMatter()
+    {
+        var a = SqlFunctionScopeResolver.Resolve(Single(TargetSqlDialect.SqlServer), Admitted, ["strpos", "nvl"], true);
+        var b = SqlFunctionScopeResolver.Resolve(Single(TargetSqlDialect.SqlServer), Admitted.Reverse().ToArray(), ["NVL ", "strpos", "strpos"], true);
+        var c = SqlFunctionScopeResolver.Resolve(Combination(TargetSqlDialect.SqlServer, TargetSqlDialect.PostgreSql), Admitted, ["x"], true);
+        var d = SqlFunctionScopeResolver.Resolve(Combination(TargetSqlDialect.PostgreSql, TargetSqlDialect.SqlServer), Admitted, null, true);
+
+        b.ShouldBeSameAs(a);
+        b.ETag.ShouldBe(a.ETag);
+        d.ShouldBeSameAs(c);
+        a.Functions.Single(static f => f.Name == "dateadd").Dialects.ShouldBe([TargetSqlDialect.SqlServer, TargetSqlDialect.Databricks]);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void Resolve_ConvertTimezone_ListedOnlyWhenConversionProven()
+    {
+        foreach (var context in AllContexts())
+        {
+            SqlFunctionScopeResolver.Resolve(context, Admitted, null, false).Functions.ShouldNotContain(static f => f.Name == "convert_timezone");
+        }
+
+        SqlFunctionScopeResolver.Resolve(Single(TargetSqlDialect.PostgreSql), Admitted, null, true).Functions
+            .ShouldContain(static f => f.Name == "convert_timezone");
+        SqlFunctionScopeResolver.Resolve(Single(TargetSqlDialect.PostgreSql), Admitted, null, false).ETag
+            .ShouldNotBe(SqlFunctionScopeResolver.Resolve(Single(TargetSqlDialect.PostgreSql), Admitted, null, true).ETag);
+    }
+
     [Trait("Category", "Security")]
     [Fact]
     public void Resolve_NeverListsDenylistedTimezoneOrGovernedOnlyNames()
@@ -194,7 +223,7 @@ public sealed class SqlFunctionScopeResolverTests
         {
             foreach (var f in Resolve(Single(d), raw).Functions)
             {
-                f.Name.Length.ShouldBeInRange(1, 128);
+                f.Name.Length.ShouldBeInRange(1, 64);
                 f.Name.ShouldMatch("^[a-z0-9_]+$");
             }
         }
@@ -226,7 +255,7 @@ public sealed class SqlFunctionScopeResolverTests
         var method = typeof(SqlFunctionScopeResolver).GetMethod(nameof(SqlFunctionScopeResolver.Resolve))!;
         method.GetParameters().Select(static p => p.ParameterType).ShouldBe(
         [
-            typeof(SqlFunctionContext), typeof(IReadOnlyList<TargetSqlDialect>), typeof(IReadOnlyCollection<string>)
+            typeof(SqlFunctionContext), typeof(IReadOnlyList<TargetSqlDialect>), typeof(IReadOnlyCollection<string>), typeof(bool)
         ]);
         typeof(SqlFunctionContext.SingleSource).GetProperties().Where(static p => p.DeclaringType == typeof(SqlFunctionContext.SingleSource))
             .Select(static p => p.PropertyType).ShouldBe([typeof(TargetSqlDialect)]);

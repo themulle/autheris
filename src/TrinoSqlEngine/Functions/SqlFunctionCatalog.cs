@@ -99,6 +99,7 @@ public static class SqlFunctionCatalog
         var functions = new Dictionary<string, SqlFunctionCatalogEntry>(StringComparer.Ordinal);
         foreach (var f in file.Functions)
         {
+            if (f is null) throw new InvalidOperationException("The function catalog has an empty function entry.");
             if (string.IsNullOrWhiteSpace(f.Name) || f.Name != f.Name.Trim() || f.Name.Any(char.IsUpper))
             {
                 throw new InvalidOperationException("The function catalog has an empty, untrimmed or non lower-case function name.");
@@ -120,7 +121,7 @@ public static class SqlFunctionCatalog
             var signatures = ImmutableArray.CreateBuilder<SqlFunctionSignature>();
             foreach (var s in f.Signatures ?? [])
             {
-                if (s.Args is null || string.IsNullOrWhiteSpace(s.Returns) || s.Args.Exists(string.IsNullOrWhiteSpace))
+                if (s is null || s.Args is null || string.IsNullOrWhiteSpace(s.Returns) || s.Args.Exists(string.IsNullOrWhiteSpace))
                 {
                     throw new InvalidOperationException($"The function catalog entry '{f.Name}' has an incomplete signature.");
                 }
@@ -143,7 +144,7 @@ public static class SqlFunctionCatalog
         var constructNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in file.Constructs)
         {
-            if (string.IsNullOrWhiteSpace(c.Name) || string.IsNullOrWhiteSpace(c.Syntax) || string.IsNullOrWhiteSpace(c.Description)
+            if (c is null || string.IsNullOrWhiteSpace(c.Name) || string.IsNullOrWhiteSpace(c.Syntax) || string.IsNullOrWhiteSpace(c.Description)
                 || !constructNames.Add(c.Name))
             {
                 throw new InvalidOperationException("The function catalog has an incomplete or duplicate construct.");
