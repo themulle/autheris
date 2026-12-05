@@ -116,7 +116,7 @@ public sealed class Issue1416RowCheckAndExceptionSecurityTests
     {
         var ex = new FunctionNotPermittedException(rawName, 3, 9);
 
-        Assert.Equal(rawName, ex.FunctionName);
+        Assert.Equal(string.Empty, ex.FunctionName);
         Assert.Equal("Function is not permitted.", ex.Message);
         Assert.DoesNotContain("\n", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("\r", ex.Message, StringComparison.Ordinal);

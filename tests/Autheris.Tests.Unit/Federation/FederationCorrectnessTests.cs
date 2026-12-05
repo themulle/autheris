@@ -20,6 +20,7 @@ using Autheris.Domain.Options;
 using Autheris.Tests.Unit.TestDoubles;
 using Shouldly;
 using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Security;
 using TrinoSqlEngine.Analysis;
 using TrinoSqlEngine.Ast.Builder;
 using TrinoSqlEngine.Ast.Emit;
@@ -431,7 +432,7 @@ public sealed class FederationCorrectnessTests
         var subtree = SubtreeGraphPartitioner.Partition(ParseSql(sql, enforceFunctionPolicy: false), tables, 12).Subtrees.Single();
         var decisions = tables.ToDictionary(t => t.Metadata.Identifier, t => Unrestricted(t.Metadata));
 
-        var ex = Should.Throw<WebSqlPolicyException>(() =>
+        var ex = Should.Throw<FunctionNotPermittedException>(() =>
             SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, PlannerTestIdentity.Tenant));
         ex.Message.ShouldContain("evil_schema.lower");
 

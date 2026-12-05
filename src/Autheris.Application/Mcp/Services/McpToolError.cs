@@ -9,6 +9,7 @@ using Autheris.Application.Sql.Errors;
 using Autheris.Domain.Model;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Security;
 
 /// <summary>The members of the error envelope (same names and meaning as the WebSQL problem extensions).</summary>
 /// <param name="Code">Stable upper-case code.</param>
@@ -20,6 +21,12 @@ public sealed record McpToolErrorBody(string Code, string Message)
     public int? Line { get; init; }
     public int? Column { get; init; }
     public string? Limit { get; init; }
+
+    /// <summary>The normalized name of a function that is not permitted (only for <c>SQL_FUNCTION_NOT_PERMITTED</c>).</summary>
+    public string? Function { get; init; }
+
+    /// <summary>The fixed reason <c>federated</c> of a function refusal; any other value is dropped.</summary>
+    public string? Reason { get; init; }
     public int? EstimatedCost { get; init; }
     public int? MaxAllowedCost { get; init; }
     public int? RetryAfterSeconds { get; init; }
@@ -118,11 +125,32 @@ public static partial class McpToolError
         string? ticketId = AllowsStepUpTicket(code) ? ValidateTicketId(body.TicketId ?? body.ChallengeId) : null;
         string? challengeId = AllowsStepUpTicket(code) ? ValidateTicketId(body.ChallengeId ?? ticketId) : null;
         return Write(code, fixedMessage, detail, hint, body.Line, body.Column, limit, body.EstimatedCost, body.MaxAllowedCost, body.RetryAfterSeconds,
-            AllowsGraphQl(code) ? body.GraphQL : null, ticketId, challengeId);
+            AllowsGraphQl(code) ? body.GraphQL : null, ticketId, challengeId, FunctionMember(code, body.Function), ReasonMember(code, body.Reason));
     }
 
+    private static string? FunctionMember(string code, string? name)
+    {
+        if (code != GovernedSqlErrorCodes.FunctionNotPermitted || string.IsNullOrEmpty(name) || name.Length > FunctionNotPermittedException.MaxFunctionNameLength)
+        {
+            return null;
+        }
+
+        foreach (var c in name)
+        {
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.'))
+            {
+                return null;
+            }
+        }
+
+        return name;
+    }
+
+    private static string? ReasonMember(string code, string? reason) =>
+        code == GovernedSqlErrorCodes.FunctionNotPermitted && reason == FunctionNotPermittedException.FederatedReason ? reason : null;
+
     private static string Write(string code, string message, string? detail, string? hint, int? line, int? column, string? limit,
-        int? estimatedCost, int? maxAllowedCost, int? retryAfterSeconds, JsonElement? graphQl, string? ticketId = null, string? challengeId = null)
+        int? estimatedCost, int? maxAllowedCost, int? retryAfterSeconds, JsonElement? graphQl, string? ticketId = null, string? challengeId = null, string? function = null, string? reason = null)
     {
         var buffer = new ArrayBufferWriter<byte>(256);
         using (var w = new Utf8JsonWriter(buffer, WriterOptions))
@@ -141,6 +169,8 @@ public static partial class McpToolError
             if (retryAfterSeconds is { } retry) w.WriteNumber("retryAfterSeconds", retry);
             if (ticketId is not null) w.WriteString("ticketId", ticketId);
             if (challengeId is not null) w.WriteString("challengeId", challengeId);
+            if (function is not null) w.WriteString("function", function);
+            if (reason is not null) w.WriteString("reason", reason);
             if (graphQl is { ValueKind: JsonValueKind.Object } gql)
             {
                 WriteGraphQlErrors(w, gql);
@@ -277,7 +307,9 @@ public static partial class McpToolError
             Column = hasPosition ? mapped.Column : null,
             EstimatedCost = estimated,
             MaxAllowedCost = maxAllowed,
-            RetryAfterSeconds = retry
+            RetryAfterSeconds = retry,
+            Function = mapped.Subject is { Kind: SqlErrorSubject.Function } subject ? subject.Name : null,
+            Reason = mapped.Reason
         };
     }
 
@@ -455,7 +487,8 @@ public static partial class McpToolError
             var challengeId = AllowsStepUpTicket(code) ? ValidateTicketId(StringMember(source, "challengeId") ?? ticketId) : null;
             JsonElement? graphQl = AllowsGraphQl(code) && source.TryGetProperty("graphQL", out var gql) && gql.ValueKind == JsonValueKind.Object ? gql : null;
             return Write(code, McpErrorCodes.FixedMessage(code), detail, hint, IntMember(source, "line"), IntMember(source, "column"), limit,
-                IntMember(source, "estimatedCost"), IntMember(source, "maxAllowedCost"), IntMember(source, "retryAfterSeconds"), graphQl, ticketId, challengeId);
+                IntMember(source, "estimatedCost"), IntMember(source, "maxAllowedCost"), IntMember(source, "retryAfterSeconds"), graphQl, ticketId, challengeId,
+                FunctionMember(code, StringMember(source, "function")), ReasonMember(code, StringMember(source, "reason")));
         }
         catch (JsonException)
         {

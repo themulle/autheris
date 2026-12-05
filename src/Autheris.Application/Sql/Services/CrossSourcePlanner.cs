@@ -1,5 +1,6 @@
 namespace Autheris.Application.Sql.Services;
 
+using Autheris.Application.Sql.Federation;
 using System;
 using System.Security.Claims;
 using System.Collections.Generic;
@@ -18,6 +19,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Analysis;
+using TrinoSqlEngine.Ast.Security;
 using TrinoSqlEngine.Ast.Builder;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Generators;
@@ -120,7 +122,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             {
                 if (!allowlist.Contains(func))
                 {
-                    throw new WebSqlPolicyException($"Function '{func}' is not permitted in DuckDB federated queries.");
+                    throw FederatedFunctionRefusal.For(metadata, func);
                 }
             }
         }
@@ -173,11 +175,18 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         if (statement == null)
         {
             var (tree, _) = _sqlEngine.Parse(rawSql.AsMemory());
-            statement = new SqlAstBuilder(new AstBuilderOptions
+            try
             {
-                EnforceFunctionPolicy = true,
-                AllowedFunctions = SqlFunctionAllowlists.WithDateTranslation(SqlFunctionAllowlists.DuckDb)
-            }).BuildStatement(tree);
+                statement = new SqlAstBuilder(new AstBuilderOptions
+                {
+                    EnforceFunctionPolicy = true,
+                    AllowedFunctions = SqlFunctionAllowlists.WithDateTranslation(SqlFunctionAllowlists.DuckDb)
+                }.WithRejectionDetailsExposed()).BuildStatement(tree);
+            }
+            catch (FunctionNotPermittedException refusal)
+            {
+                throw FederatedFunctionRefusal.From(refusal);
+            }
         }
 
         // 4. Staging names and minimal projections

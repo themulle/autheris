@@ -12,6 +12,7 @@ using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using TrinoSqlEngine.Analysis;
+using TrinoSqlEngine.Ast.Security;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Shouldly;
@@ -153,7 +154,7 @@ public sealed class ConvertTimeZoneFederationTests
         foreach (string related in new[] { "timezone('UTC', o.label)", "at_timezone(o.label, 'UTC')", "with_timezone(o.label, 'UTC')" })
         {
             var (_, relatedPlan) = Setup($"SELECT {related}");
-            Should.Throw<WebSqlPolicyException>(() => relatedPlan(false, Available, null));
+            Should.Throw<FunctionNotPermittedException>(() => relatedPlan(false, Available, null));
         }
     }
 
