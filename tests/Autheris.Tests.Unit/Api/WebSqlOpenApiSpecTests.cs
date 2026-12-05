@@ -167,7 +167,7 @@ public sealed class WebSqlOpenApiSpecTests
         spec["paths"]!["/api/v1/sql"]!["post"]!["operationId"]!.GetValue<string>().ShouldBe("executeGovernedWebSql");
         spec["components"]!["schemas"]!.AsObject().Select(s => s.Key)
             .OrderBy(n => n, StringComparer.Ordinal)
-            .ShouldBe(new[] { "Problem", "WebSqlNext", "WebSqlPage", "WebSqlPageRequest", "WebSqlPagingUnavailable", "WebSqlRequest", "WebSqlResult", "WebSqlView", "WebSqlViewCondition" });
+            .ShouldBe(new[] { "Problem", "WebSqlFunctions", "WebSqlNext", "WebSqlPage", "WebSqlPageRequest", "WebSqlPagingUnavailable", "WebSqlRequest", "WebSqlResult", "WebSqlView", "WebSqlViewCondition" });
     }
 
     [Fact]
@@ -250,6 +250,22 @@ public sealed class WebSqlOpenApiSecurityTests
 
         throw new InvalidOperationException("Autheris.sln not found above " + AppContext.BaseDirectory);
     }
+
+    [Fact]
+    public void Spec_DescribesTheFunctionsEndpoint()
+    {
+        var spec = WebSqlOpenApiSpecTests.Spec();
+        var get = spec["paths"]!["/api/v1/sql/functions"]!["get"]!;
+
+        get["parameters"]!.AsArray().Select(p => p!["name"]!.GetValue<string>()).ShouldContain("sources");
+        var responses = get["responses"]!;
+        responses["200"]!["headers"]!["ETag"].ShouldNotBeNull();
+        responses["304"].ShouldNotBeNull();
+        responses["403"]!["description"]!.GetValue<string>().ShouldContain("SQL_POLICY_DENIED");
+        WebSqlOpenApiSpecTests.Schema(spec, "WebSqlFunctions")["properties"]!["functions"].ShouldNotBeNull();
+        WebSqlOpenApiSpecTests.Schema(spec, "Problem")["properties"]!["reason"].ShouldNotBeNull();
+        spec["paths"]!["/api/v1/sql"]!["post"]!["responses"]!["403"]!["description"]!.GetValue<string>().ShouldContain("SQL_FUNCTION_NOT_PERMITTED");
+    }
 }
 
 /// <summary>The shared WebSQL example constants.</summary>
@@ -271,4 +287,5 @@ public sealed class WebSqlGuideExampleSecurityTests
             WebSqlGuideExample.Sql.ToLowerInvariant().ShouldNotContain(name);
         }
     }
+
 }

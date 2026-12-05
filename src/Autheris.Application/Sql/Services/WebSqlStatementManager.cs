@@ -196,7 +196,8 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                     var decisionPoint = scope.ServiceProvider.GetRequiredService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
                     var visibility = new TrinoMetadataVisibility(discovery, decisionPoint);
                     metadataResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
-                        request.Sql, user, tenantId, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit, sessionToken).ConfigureAwait(false);
+                        request.Sql, user, tenantId, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
+                        scope.ServiceProvider.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), sessionToken).ConfigureAwait(false);
                 }
                 if (metadataResult != null)
                 {
