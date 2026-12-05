@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A function that is not permitted now always answers `403 SQL_FUNCTION_NOT_PERMITTED` with `function` (REST and MCP), including in federated statements and metric-view statements that previously answered `SQL_POLICY_VIOLATION`; in federated statements a fixed `reason: "federated"` is added when the function is permitted on a single source (#1543).
 - External catalog API: `GET /api/v1/catalog/objects/{id}` returns `relations` (outgoing relations with ordered column pairs, plus `outgoingCount`/`incomingCount`), and the new `GET /api/v1/catalog/objects/{id}/relations` pages both directions with `q`, `groupBy=target` and signed cursors; relations, counts and `totalCount` cover only tables and columns the caller can see (#1541).
 
+### Changed
+- A function that is not permitted now always answers `403 SQL_FUNCTION_NOT_PERMITTED` with `function` (REST and MCP), including in federated statements and metric-view statements that previously answered `SQL_POLICY_VIOLATION`; in federated statements a fixed `reason: "federated"` is added when the function is permitted on a single source (#1543).
+
 ### Deprecated
 - WebSQL `resultCache: "bypass"` string form is deprecated as an alias for `{ "maxAgeSeconds": 0 }` (kept for backward compatibility).
 
