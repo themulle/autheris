@@ -1,6 +1,7 @@
 namespace TrinoSqlEngine.Functions;
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -55,44 +56,87 @@ public sealed record SqlFunctionSet(ImmutableArray<ResolvedSqlFunction> Function
 /// <summary>
 /// Computes the functions a statement may call. The result is derived from the allowlists and the compiler map only: the signature has no
 /// caller, tenant or source-name input, so the answer cannot differ between callers or reveal anything about a source.
+/// Dialects are put in a fixed order, so the order the caller passes them in changes neither the listing nor its ETag.
 /// </summary>
 public static class SqlFunctionScopeResolver
 {
-    private const int MaxInstanceNameLength = 128;
+    private const int MaxInstanceNameLength = 64;
+    private const int MaxCachedSets = 64;
     private const string InstanceDescription = "Function permitted by this gateway's configuration.";
 
-    /// <summary>Resolves the listing for <paramref name="context"/>.</summary>
+    // The result is a pure function of the key, so identical requests share one immutable set. Bounded: cleared when full.
+    private static readonly ConcurrentDictionary<string, SqlFunctionSet> Cache = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Resolves the listing for <paramref name="context"/>. <paramref name="timeZoneConversionAvailable"/> is the runtime proof that
+    /// <c>convert_timezone</c> can run; without it the function is not listed.
+    /// </summary>
     public static SqlFunctionSet Resolve(
         SqlFunctionContext context,
         IReadOnlyList<TargetSqlDialect> admittedDialects,
-        IReadOnlyCollection<string>? additionalAllowedFunctions)
+        IReadOnlyCollection<string>? additionalAllowedFunctions,
+        bool timeZoneConversionAvailable)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(admittedDialects);
 
-        var additional = NormalizeAdditional(additionalAllowedFunctions);
+        var admitted = admittedDialects.Distinct().Order().ToArray();
+        // Configured names only matter for a single source; the other contexts ignore them.
+        var additional = context is SqlFunctionContext.SingleSource ? NormalizeAdditional(additionalAllowedFunctions) : [];
+        var key = BuildKey(context, admitted, additional, timeZoneConversionAvailable);
+        if (Cache.TryGetValue(key, out var cached)) return cached;
+
+        var set = Compute(context, admitted, additional, timeZoneConversionAvailable);
+        if (Cache.Count >= MaxCachedSets) Cache.Clear();
+        Cache[key] = set;
+        return set;
+    }
+
+    private static string BuildKey(SqlFunctionContext context, TargetSqlDialect[] admitted, List<string> additional, bool timeZone)
+    {
+        var sb = new StringBuilder();
+        switch (context)
+        {
+            case SqlFunctionContext.CoreOnly: sb.Append("core"); break;
+            case SqlFunctionContext.SingleSource s: sb.Append("single:").Append((int)s.Dialect); break;
+            case SqlFunctionContext.Combination c:
+                sb.Append("combo:").AppendJoin(',', c.SqlDialects.Distinct().Order().Select(static d => (int)d));
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(context));
+        }
+
+        sb.Append("|a:").AppendJoin(',', admitted.Select(static d => (int)d)).Append("|x:").AppendJoin(',', additional).Append("|t:").Append(timeZone ? '1' : '0');
+        return sb.ToString();
+    }
+
+    private static SqlFunctionSet Compute(SqlFunctionContext context, TargetSqlDialect[] admitted, List<string> additional, bool timeZoneConversionAvailable)
+    {
         var federated = SqlFunctionAllowlists.Federated;
-        var baseSets = admittedDialects.ToDictionary(static d => d, static d => SqlFunctionAllowlists.EffectiveWebSql(d, null));
-        var effective = admittedDialects.ToDictionary(static d => d, d => SqlFunctionAllowlists.EffectiveWebSql(d, additional));
+        var baseSets = new IReadOnlySet<string>[admitted.Length];
+        for (int i = 0; i < admitted.Length; i++) baseSets[i] = SqlFunctionAllowlists.EffectiveWebSql(admitted[i], null);
 
         var core = new HashSet<string>(federated, StringComparer.OrdinalIgnoreCase);
-        foreach (var set in baseSets.Values) core.IntersectWith(set);
-        if (admittedDialects.Count == 0) core.Clear();
+        foreach (var set in baseSets) core.IntersectWith(set);
+        if (admitted.Length == 0) core.Clear();
 
+        IReadOnlySet<string>[] dialectSets = baseSets;
+        IReadOnlySet<string>? singleBase = null;
         IEnumerable<string> candidates;
-        SqlFunctionContext.SingleSource? single = context as SqlFunctionContext.SingleSource;
         switch (context)
         {
             case SqlFunctionContext.CoreOnly:
                 candidates = core;
                 break;
             case SqlFunctionContext.SingleSource s:
+                singleBase = SqlFunctionAllowlists.EffectiveWebSql(s.Dialect, null);
+                dialectSets = new IReadOnlySet<string>[admitted.Length];
+                for (int i = 0; i < admitted.Length; i++) dialectSets[i] = SqlFunctionAllowlists.EffectiveWebSql(admitted[i], additional);
                 candidates = SqlFunctionAllowlists.EffectiveWebSql(s.Dialect, additional);
                 break;
             case SqlFunctionContext.Combination c:
                 {
                     var set = new HashSet<string>(federated, StringComparer.OrdinalIgnoreCase);
-                    foreach (var d in c.SqlDialects) set.IntersectWith(SqlFunctionAllowlists.EffectiveWebSql(d, null));
+                    foreach (var d in c.SqlDialects.Distinct()) set.IntersectWith(SqlFunctionAllowlists.EffectiveWebSql(d, null));
                     candidates = set;
                     break;
                 }
@@ -107,26 +151,31 @@ public static class SqlFunctionScopeResolver
         {
             if (SqlFunctionPolicy.IsDeniedByDefault(name)
                 || (SqlFunctionAllowlists.IsTimeZoneFunctionName(name) && name != "convert_timezone")
-                || name == "measure")
+                || name == "measure"
+                || (name == "convert_timezone" && !timeZoneConversionAvailable))
             {
                 continue;
             }
 
-            var dialectSets = single is not null ? effective : baseSets;
-            var dialects = admittedDialects.Where(d => dialectSets[d].Contains(name)).ToImmutableArray();
-            bool instance = single is not null && !baseSets.GetValueOrDefault(single.Dialect, SqlFunctionAllowlists.EffectiveWebSql(single.Dialect, null)).Contains(name);
+            var dialects = ImmutableArray.CreateBuilder<TargetSqlDialect>(admitted.Length);
+            for (int i = 0; i < admitted.Length; i++)
+            {
+                if (dialectSets[i].Contains(name)) dialects.Add(admitted[i]);
+            }
+
+            bool instance = singleBase is not null && !singleBase.Contains(name);
             bool isFederated = federated.Contains(name);
             bool translated = SqlFunctionAllowlists.TranslatedFunctionNames.Contains(name);
             var scope = core.Contains(name) ? SqlFunctionScope.Core : SqlFunctionScope.Source;
 
             if (catalog.TryGetValue(name, out var entry))
             {
-                resolved.Add(new ResolvedSqlFunction(name, entry.Kind, scope, dialects, isFederated, instance, translated,
+                resolved.Add(new ResolvedSqlFunction(name, entry.Kind, scope, dialects.ToImmutable(), isFederated, instance, translated,
                     !SqlFunctionVolatility.IsVolatile(name), entry.Description, entry.Signatures, entry.Example));
             }
             else if (instance)
             {
-                resolved.Add(new ResolvedSqlFunction(name, SqlFunctionKind.Scalar, scope, dialects, isFederated, true, translated,
+                resolved.Add(new ResolvedSqlFunction(name, SqlFunctionKind.Scalar, scope, dialects.ToImmutable(), isFederated, true, translated,
                     false, InstanceDescription, [], null));
             }
             else
@@ -143,11 +192,11 @@ public static class SqlFunctionScopeResolver
         return new SqlFunctionSet(ordered, constructs, ComputeETag(ordered, constructs));
     }
 
-    // Lower-case, trimmed, bounded and plain identifier characters only; anything else could never match a compiler rule.
+    // Lower-case, trimmed, bounded, distinct, sorted and plain identifier characters only; anything else could never match a compiler rule.
     private static List<string> NormalizeAdditional(IReadOnlyCollection<string>? names)
     {
-        var result = new List<string>();
-        if (names is null) return result;
+        var result = new SortedSet<string>(StringComparer.Ordinal);
+        if (names is null) return [];
         foreach (var raw in names)
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
@@ -156,7 +205,7 @@ public static class SqlFunctionScopeResolver
             result.Add(name);
         }
 
-        return result;
+        return [.. result];
     }
 
     private static string ComputeETag(ImmutableArray<ResolvedSqlFunction> functions, ImmutableArray<SqlConstructEntry> constructs)

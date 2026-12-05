@@ -59,9 +59,26 @@ public class FunctionMappingTests
         Assert.Contains(expected, Sql(expression, TargetSqlDialect.SqlServer), StringComparison.Ordinal);
 
     [Theory]
+    [InlineData("ln(id)", "LOG([id])")]
+    [InlineData("mod(id, 3)", "(([id]) % (@p0))")]
+    [InlineData("round(id)", "ROUND([id], 0)")]
+    [InlineData("round(id, 2)", "ROUND([id], @p0)")]
+    [InlineData("stddev(id)", "STDEV([id])")]
+    [InlineData("stddev_samp(id)", "STDEV([id])")]
+    [InlineData("stddev_pop(id)", "STDEVP([id])")]
+    [InlineData("variance(id)", "VAR([id])")]
+    [InlineData("var_samp(id)", "VAR([id])")]
+    [InlineData("var_pop(id)", "VARP([id])")]
+    [InlineData("stddev(id) OVER (PARTITION BY region)", "STDEV([id]) OVER (PARTITION BY [region])")]
+    [InlineData("variance(DISTINCT id)", "VAR(DISTINCT [id])")]
+    public void SqlServer_PortableCoreFunctions_UseTheTsqlForm(string expression, string expected) =>
+        Assert.Contains(expected, Sql(expression, TargetSqlDialect.SqlServer), StringComparison.Ordinal);
+
+    [Theory]
     [InlineData("lpad(email, 5, '0')")]
     [InlineData("rpad(email, 5, '0')")]
     [InlineData("octet_length(email)")]
+    [InlineData("nth_value(id, 2) OVER (ORDER BY id)")]
     public void SqlServer_NoExactEquivalent_IsRejectedWithATypedException(string expression) => AssertRejected(expression, TargetSqlDialect.SqlServer);
 
     // ---- PostgreSQL ----
@@ -82,6 +99,7 @@ public class FunctionMappingTests
     [InlineData("char_length(email)", "LENGTH(\"EMAIL\")")]
     [InlineData("character_length(email)", "LENGTH(\"EMAIL\")")]
     [InlineData("log10(id)", "LOG(10, \"ID\")")]
+    [InlineData("ceiling(id)", "CEIL(\"ID\")")]
     public void Oracle_RewritesToTheNativeForm(string expression, string expected) =>
         Assert.Contains(expected, Sql(expression, TargetSqlDialect.Oracle), StringComparison.Ordinal);
 

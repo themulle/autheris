@@ -77,7 +77,7 @@ public sealed class SqlFunctionCatalogExampleCompileTests
         foreach (var d in SqlFunctionCatalogConsistencyTests.Admitted)
         {
             var allowed = SqlFunctionAllowlists.EffectiveWebSql(d, null);
-            var set = SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.SingleSource(d), SqlFunctionCatalogConsistencyTests.Admitted, null);
+            var set = SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.SingleSource(d), SqlFunctionCatalogConsistencyTests.Admitted, null, true);
             foreach (var f in set.Functions.Where(static f => f.Example is not null && f.Dialects.Length > 0))
             {
                 checkedExamples++;
@@ -111,12 +111,12 @@ public sealed class SqlFunctionCatalogExampleCompileTests
                 pairs++;
                 var example = SqlFunctionCatalog.Functions[name].Example!;
                 TryCompile(engine, d, accepted, example).ShouldNotBeNull($"{name} on {d} compiles, so it must leave GeneratorUnsupported");
-                SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.SingleSource(d), SqlFunctionCatalogConsistencyTests.Admitted, [name])
+                SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.SingleSource(d), SqlFunctionCatalogConsistencyTests.Admitted, [name], true)
                     .Functions.ShouldNotContain(f => f.Name == name);
             }
         }
 
-        pairs.ShouldBe(5);   // SQL Server: lpad, rpad, octet_length; Oracle and Databricks: convert_timezone
+        pairs.ShouldBe(6);   // SQL Server: lpad, rpad, octet_length, nth_value; Oracle and Databricks: convert_timezone
     }
 
     private sealed class NoOpPolicies : IPolicyPredicateProvider, IColumnMaskProvider
