@@ -86,17 +86,32 @@ public sealed partial class ProductSyncService(
         bool DomainChanged = false,
         bool NeedsProductWrite = true);
 
+    private sealed record BuildOutcome(
+        IReadOnlyList<Work> Work,
+        IReadOnlyList<string> Warnings,
+        string PlanHash,
+        int RetirementCount,
+        bool HasExplicitRemovalInstructions);
+
     /// <summary>Validates the commit and reports what an apply would do; nothing is written.</summary>
     public async Task<ProductSyncResult> PlanAsync(ProductSyncRequest request, CancellationToken ct = default)
     {
-        var work = await BuildAsync(request, ct).ConfigureAwait(false);
-        return new ProductSyncResult(request.Commit, false, work.Select(static w => w.Item).ToList());
+        var outcome = await BuildAsync(request, ct).ConfigureAwait(false);
+        return new ProductSyncResult(
+            request.Commit,
+            false,
+            outcome.Work.Select(static w => w.Item).ToList(),
+            outcome.PlanHash,
+            outcome.Warnings);
     }
 
     /// <summary>Applies the commit: creates and changes the declared products, retires the removed ones, skips drift.</summary>
     public async Task<ProductSyncResult> ApplyAsync(ProductSyncRequest request, CancellationToken ct = default)
     {
-        var work = await BuildAsync(request, ct).ConfigureAwait(false);
+        var outcome = await BuildAsync(request, ct).ConfigureAwait(false);
+        await VerifyPlanHashForApplyAsync(request, outcome, ct).ConfigureAwait(false);
+
+        var work = outcome.Work;
         var caller = request.Caller;
         var compensations = new List<Func<Task>>();
         try
@@ -131,13 +146,19 @@ public sealed partial class ProductSyncService(
             throw;
         }
 
-        var result = new ProductSyncResult(request.Commit, true, work.Select(static w => w.Item).ToList());
+        var result = new ProductSyncResult(
+            request.Commit,
+            true,
+            work.Select(static w => w.Item).ToList(),
+            outcome.PlanHash,
+            outcome.Warnings);
         var declassified = work.Sum(static w => w.Classify.Count(static c => c.Class != ProductColumnClass.PiiMasked)) +
                            work.Where(static w => w.Item.Action is ProductSyncAction.Create or ProductSyncAction.Change).Sum(static w => w.Entry?.Procedure?.ClearedResultColumns.Count ?? 0);
         await AuditAsync(
             AuditEventTypes.ProductSyncApplied, request, "ALLOW",
             new
             {
+                planHash = outcome.PlanHash,
                 created = result.Count(ProductSyncAction.Create),
                 changed = result.Count(ProductSyncAction.Change),
                 unchanged = result.Count(ProductSyncAction.Unchanged),
@@ -149,7 +170,38 @@ public sealed partial class ProductSyncService(
         return result;
     }
 
-    private async Task<IReadOnlyList<Work>> BuildAsync(ProductSyncRequest request, CancellationToken ct)
+    private async Task VerifyPlanHashForApplyAsync(ProductSyncRequest request, BuildOutcome outcome, CancellationToken ct)
+    {
+        var requiresPlanHash = request.RequirePlanHash || outcome.RetirementCount > 0 || outcome.HasExplicitRemovalInstructions;
+        if (request.PlanHash is null)
+        {
+            if (requiresPlanHash)
+            {
+                await AuditPlanVerificationRejectionAsync(request, ProductSyncReasons.PlanHashRequired, ct).ConfigureAwait(false);
+                throw new ProductSyncRejectedException(ProductSyncReasons.PlanHashRequired);
+            }
+
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.PlanHash))
+        {
+            var reason = requiresPlanHash ? ProductSyncReasons.PlanHashRequired : ProductSyncReasons.PlanHashMismatch;
+            await AuditPlanVerificationRejectionAsync(request, reason, ct).ConfigureAwait(false);
+            throw new ProductSyncRejectedException(reason);
+        }
+
+        if (!FixedTimeHexEquals(request.PlanHash, outcome.PlanHash))
+        {
+            await AuditPlanVerificationRejectionAsync(request, ProductSyncReasons.PlanHashMismatch, ct).ConfigureAwait(false);
+            throw new ProductSyncRejectedException(ProductSyncReasons.PlanHashMismatch);
+        }
+    }
+
+    private Task AuditPlanVerificationRejectionAsync(ProductSyncRequest request, string reason, CancellationToken ct) =>
+        AuditAsync(AuditEventTypes.ProductSyncRejected, request, "DENY", new { phase = "plan_verify", reason }, ct);
+
+    private async Task<BuildOutcome> BuildAsync(ProductSyncRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         try
@@ -163,7 +215,7 @@ public sealed partial class ProductSyncService(
         }
     }
 
-    private async Task<IReadOnlyList<Work>> BuildCoreAsync(ProductSyncRequest request, CancellationToken ct)
+    private async Task<BuildOutcome> BuildCoreAsync(ProductSyncRequest request, CancellationToken ct)
     {
         var caller = request.Caller;
         if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace(caller.Tenant.Value))
@@ -176,38 +228,119 @@ public sealed partial class ProductSyncService(
             throw new ProductSyncRejectedException(ProductSyncReasons.CommitInvalid);
         }
 
+        var normalizedRepo = NormalizeRepository(request.Repository);
+        var (retireTokens, retireProductRefs) = ParseRetireTargets(request.Retire);
         var entries = ProductSyncFileParser.Parse(request.Files ?? []);
+
+        if (entries.Count == 0 && !request.AllowEmpty && retireTokens.Count == 0 && !request.RemoveAll)
+        {
+            throw new ProductSyncRejectedException(ProductSyncReasons.EmptyCommit);
+        }
+
+        if (request.RemoveAll && normalizedRepo is null)
+        {
+            throw new ProductSyncRejectedException(ProductSyncReasons.RepositoryRequired);
+        }
+
+        if (entries.Count > 0 && normalizedRepo is not null && retireTokens.Contains(normalizedRepo))
+        {
+            throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid);
+        }
+
+        var warnings = new List<string>();
         var work = new List<Work>(entries.Count);
         var domainCache = new DomainLookupCache();
         VirtualFilterSnapshot? filterSnapshot = null;
         var snapshotLoaded = false;
         foreach (var entry in entries)
         {
+            if (retireProductRefs.ContainsKey((entry.Schema, entry.Name)))
+            {
+                throw new ProductSyncRejectedException(ProductSyncReasons.FieldInvalid, entry.FileIndex);
+            }
+
             if (entry.Procedure is not null && !snapshotLoaded && _virtualFilters is not null)
             {
                 filterSnapshot = await _virtualFilters.GetAsync(ct).ConfigureAwait(false);
                 snapshotLoaded = true;
             }
 
-            work.Add(await PlanEntryAsync(caller, entry, filterSnapshot, domainCache, ct).ConfigureAwait(false));
+            work.Add(await PlanEntryAsync(caller, entry, request.Commit, normalizedRepo, filterSnapshot, domainCache, ct).ConfigureAwait(false));
         }
 
         var declared = entries.Select(static e => (e.Schema, e.Name)).ToHashSet();
         var retirements = new List<Work>();
+        var matchedRetireTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var after = (string?)null;
         var exhausted = false;
         for (var page = 0; page < ScanMaxPages; page++)
         {
             var batch = await _repository.ListProductsAsync(caller.Tenant, after, ScanPageSize, ct).ConfigureAwait(false);
-            retirements.AddRange(batch
-                .Where(p => p.ManagedBy is not null && p.Status != DataProductStatus.Retired && !declared.Contains((p.Schema, p.Name)))
-                .Select(static p => new Work(
-                    new ProductSyncItem(p.Schema, p.Name, ProductSyncAction.Retire),
-                    null,
-                    null,
-                    [],
-                    null,
-                    IsRetiredProcedure: p.Kind == DataProductKind.Procedure)));
+            foreach (var p in batch)
+            {
+                if (p.Status == DataProductStatus.Retired || declared.Contains((p.Schema, p.Name)))
+                {
+                    continue;
+                }
+
+                var pRepo = GetRepository(p);
+                var matchedProductRef = retireProductRefs.TryGetValue((p.Schema, p.Name), out var explicitRefToken);
+                var matchedRepoRef = pRepo is not null && retireTokens.Contains(pRepo);
+
+                if (matchedProductRef || matchedRepoRef)
+                {
+                    if (p.ManagedBy is null)
+                    {
+                        if (matchedProductRef)
+                        {
+                            matchedRetireTokens.Add(explicitRefToken!);
+                            warnings.Add($"Product '{p.Schema}.{p.Name}' is not Git-managed and was skipped.");
+                        }
+
+                        continue;
+                    }
+
+                    if (pRepo is not null && !string.Equals(pRepo, normalizedRepo, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ProductSyncRejectedException(ProductSyncReasons.RepositoryMismatch);
+                    }
+
+                    if (matchedProductRef)
+                    {
+                        matchedRetireTokens.Add(explicitRefToken!);
+                    }
+
+                    if (matchedRepoRef)
+                    {
+                        matchedRetireTokens.Add(pRepo!);
+                    }
+
+                    retirements.Add(new Work(
+                        new ProductSyncItem(p.Schema, p.Name, ProductSyncAction.Retire),
+                        null,
+                        null,
+                        [],
+                        null,
+                        IsRetiredProcedure: p.Kind == DataProductKind.Procedure,
+                        Existing: p));
+                }
+                else if (p.ManagedBy is not null &&
+                         (entries.Count > 0 || request.RemoveAll) &&
+                         normalizedRepo is not null &&
+                         pRepo is not null &&
+                         string.Equals(pRepo, normalizedRepo, StringComparison.OrdinalIgnoreCase))
+                {
+                    retirements.Add(new Work(
+                        new ProductSyncItem(p.Schema, p.Name, ProductSyncAction.Retire),
+                        null,
+                        null,
+                        [],
+                        null,
+                        IsRetiredProcedure: p.Kind == DataProductKind.Procedure,
+                        Existing: p));
+                }
+            }
+
             if (batch.Count < ScanPageSize)
             {
                 exhausted = true;
@@ -228,13 +361,25 @@ public sealed partial class ProductSyncService(
             throw new ProductSyncRejectedException(ProductSyncReasons.TooManyRetirements);
         }
 
+        foreach (var token in retireTokens.OrderBy(static x => x, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!matchedRetireTokens.Contains(token))
+            {
+                warnings.Add($"No active Git-managed data product matched retire target '{token}'.");
+            }
+        }
+
         work.AddRange(retirements);
-        return work;
+        var planHash = ComputePlanHash(caller.Tenant, request.Commit, normalizedRepo, request.AllowEmpty, request.RemoveAll, retireTokens, work);
+        var hasExplicitRemovals = retireTokens.Count > 0 || request.RemoveAll;
+        return new BuildOutcome(work, warnings, planHash, retirements.Count, hasExplicitRemovals);
     }
 
     private async Task<Work> PlanEntryAsync(
         ProductCaller caller,
         ProductSyncEntry entry,
+        string commit,
+        string? normalizedRepo,
         VirtualFilterSnapshot? filterSnapshot,
         DomainLookupCache domainCache,
         CancellationToken ct)
@@ -269,17 +414,19 @@ public sealed partial class ProductSyncService(
         }
 
         var existing = await _repository.GetProductAsync(caller.Tenant, resolvedEntry.Schema, resolvedEntry.Name, ct).ConfigureAwait(false);
-        if (existing is not null && await DriftReasonAsync(caller, resolvedEntry, existing, ct).ConfigureAwait(false) is { } drift)
+        if (existing is not null && await DriftReasonAsync(caller, resolvedEntry, existing, normalizedRepo, ct).ConfigureAwait(false) is { } drift)
         {
-            return new Work(new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, ProductSyncAction.Drift, drift), resolvedEntry, null, []);
+            return new Work(new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, ProductSyncAction.Drift, drift), resolvedEntry, null, [], Existing: existing);
         }
 
         // The load settings and the description of an existing Git product belong to its product owner.
+        var syncSourceMeta = BuildSyncSourceMeta(existing?.SourceMeta, commit, normalizedRepo);
         var put = new ProductPutRequest(
             caller, resolvedEntry.Schema, resolvedEntry.Name, resolvedEntry.Kind, resolvedEntry.Definition, resolvedEntry.Owner,
             existing?.Load ?? resolvedEntry.Load, resolvedEntry.Limits ?? existing?.Limits, existing?.Description ?? resolvedEntry.Description, DryRun: true,
             Visibility: resolvedEntry.Visibility,
-            Procedure: resolvedEntry.Procedure);
+            Procedure: resolvedEntry.Procedure,
+            SourceMeta: syncSourceMeta);
         DataProduct planned;
         try
         {
@@ -316,12 +463,14 @@ public sealed partial class ProductSyncService(
             }
         }
 
+        var repositoryBackfillNeeded = existing is not null && GetRepository(existing) is null && normalizedRepo is not null;
         var needsProductWrite = existing is null ||
                                 existing.DefinitionHash != planned.DefinitionHash ||
                                 existing.Limits != planned.Limits ||
                                 visibilityChanged ||
                                 classify.Count > 0 ||
-                                procedureChanged;
+                                procedureChanged ||
+                                repositoryBackfillNeeded;
         var unchanged = !needsProductWrite && !domainChanged;
         var action = existing is null ? ProductSyncAction.Create : unchanged ? ProductSyncAction.Unchanged : ProductSyncAction.Change;
         return new Work(
@@ -716,7 +865,7 @@ public sealed partial class ProductSyncService(
         return (effective, outcome.ValidationResult);
     }
 
-    private async Task<string?> DriftReasonAsync(ProductCaller caller, ProductSyncEntry entry, DataProduct existing, CancellationToken ct)
+    private async Task<string?> DriftReasonAsync(ProductCaller caller, ProductSyncEntry entry, DataProduct existing, string? normalizedRepo, CancellationToken ct)
     {
         if (existing.Status == DataProductStatus.Retired)
         {
@@ -726,6 +875,12 @@ public sealed partial class ProductSyncService(
         if (existing.ManagedBy is null)
         {
             return "NOT_GIT_MANAGED";
+        }
+
+        var existingRepo = GetRepository(existing);
+        if (existingRepo is not null && !string.Equals(existingRepo, normalizedRepo, StringComparison.OrdinalIgnoreCase))
+        {
+            return RepositoryDiffersDriftReason;
         }
 
         if (existing.Kind != entry.Kind)

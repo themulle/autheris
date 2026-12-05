@@ -57,9 +57,14 @@ public sealed partial class HttpApiSyncService(
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();
 
-    private sealed record PlannedWork(HttpApiSyncItem Item, TableMetadata? WritePayload);
+    private sealed record PlannedWork(HttpApiSyncItem Item, TableMetadata? WritePayload, string ExistingStateDigest);
 
-    private sealed record BuildOutcome(IReadOnlyList<PlannedWork> Work, IReadOnlyList<string> Warnings);
+    private sealed record BuildOutcome(
+        IReadOnlyList<PlannedWork> Work,
+        IReadOnlyList<string> Warnings,
+        string PlanHash,
+        int DeactivationCount,
+        bool HasExplicitRemovalInstructions);
 
     /// <summary>Returns true when <paramref name="path"/> has a declarative HTTP/REST API sync extension.</summary>
     public static bool IsHttpApiSyncFile(string? path) =>
@@ -78,13 +83,16 @@ public sealed partial class HttpApiSyncService(
             request.Commit,
             Applied: false,
             outcome.Work.Select(static w => w.Item).ToList(),
-            outcome.Warnings);
+            outcome.Warnings,
+            outcome.PlanHash);
     }
 
     /// <summary>Validates and applies the commit idempotently, upserting declared endpoints and soft-deactivating removed ones.</summary>
     public async Task<HttpApiSyncResult> ApplyAsync(HttpApiSyncRequest request, CancellationToken ct = default)
     {
         var outcome = await BuildAsync(request, includeSuggestions: false, ct).ConfigureAwait(false);
+        await VerifyPlanHashForApplyAsync(request, outcome, ct).ConfigureAwait(false);
+
         var pendingWrites = outcome.Work
             .Where(static w => w.WritePayload is not null && w.Item.Action is HttpApiSyncAction.Create or HttpApiSyncAction.Update or HttpApiSyncAction.Deactivate)
             .Select(static w => w.WritePayload!)
@@ -100,7 +108,8 @@ public sealed partial class HttpApiSyncService(
             request.Commit,
             Applied: true,
             outcome.Work.Select(static w => w.Item).ToList(),
-            outcome.Warnings);
+            outcome.Warnings,
+            outcome.PlanHash);
 
         await AuditAsync(
             AuditEventTypes.HttpApiSyncApplied,
@@ -108,6 +117,7 @@ public sealed partial class HttpApiSyncService(
             "ALLOW",
             new
             {
+                planHash = outcome.PlanHash,
                 created = result.Count(HttpApiSyncAction.Create),
                 updated = result.Count(HttpApiSyncAction.Update),
                 unchanged = result.Count(HttpApiSyncAction.Unchanged),
@@ -119,6 +129,46 @@ public sealed partial class HttpApiSyncService(
 
         return result;
     }
+
+    private async Task VerifyPlanHashForApplyAsync(HttpApiSyncRequest request, BuildOutcome outcome, CancellationToken ct)
+    {
+        var requiresPlanHash = request.RequirePlanHash || outcome.DeactivationCount > 0 || outcome.HasExplicitRemovalInstructions;
+        if (request.PlanHash is null)
+        {
+            if (requiresPlanHash)
+            {
+                await AuditPlanVerificationRejectionAsync(request, HttpApiSyncReasons.PlanHashRequired, ct).ConfigureAwait(false);
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.PlanHashRequired,
+                    detail: "planHash is required to apply this synchronisation plan.");
+            }
+
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.PlanHash))
+        {
+            var reason = requiresPlanHash ? HttpApiSyncReasons.PlanHashRequired : HttpApiSyncReasons.PlanHashMismatch;
+            await AuditPlanVerificationRejectionAsync(request, reason, ct).ConfigureAwait(false);
+            throw new HttpApiSyncRejectedException(reason, detail: "Submitted planHash must not be empty.");
+        }
+
+        if (!FixedTimeHexEquals(request.PlanHash, outcome.PlanHash))
+        {
+            await AuditPlanVerificationRejectionAsync(request, HttpApiSyncReasons.PlanHashMismatch, ct).ConfigureAwait(false);
+            throw new HttpApiSyncRejectedException(
+                HttpApiSyncReasons.PlanHashMismatch,
+                detail: "The submitted planHash does not match the current execution plan.");
+        }
+    }
+
+    private Task AuditPlanVerificationRejectionAsync(HttpApiSyncRequest request, string reason, CancellationToken ct) =>
+        AuditAsync(
+            AuditEventTypes.HttpApiSyncRejected,
+            request,
+            "DENY",
+            new { phase = "plan_verify", reason },
+            ct);
 
     private async Task<BuildOutcome> BuildAsync(HttpApiSyncRequest request, bool includeSuggestions, CancellationToken ct)
     {
@@ -152,14 +202,53 @@ public sealed partial class HttpApiSyncService(
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.CommitInvalid);
         }
 
+        var normalizedRepo = NormalizeRepository(request.Repository);
+        var retireTargets = ParseRetireTargets(request.Retire);
+        var explicitDomain = NormalizeExplicitDomain(request.Domain, caller);
+
         var entries = HttpApiSyncFileParser.Parse(request.Files ?? [], _options?.Value.Egress);
+        if (entries.Count == 0 && !request.AllowEmpty && retireTargets.Count == 0)
+        {
+            throw new HttpApiSyncRejectedException(
+                HttpApiSyncReasons.EmptyCommit,
+                detail: "Commit declares no HTTP API sources; specify allowEmpty: true or explicit retire targets.");
+        }
+
+        if (entries.Count > 0 && normalizedRepo is not null && retireTargets.Contains(normalizedRepo))
+        {
+            throw new HttpApiSyncRejectedException(
+                HttpApiSyncReasons.FieldInvalid,
+                detail: $"Repository '{normalizedRepo}' cannot be both declared and retired in the same commit.");
+        }
+
         var warnings = new List<string>();
         var desiredList = new List<(string SourceName, TableMetadata Metadata)>();
         var declaredIds = new HashSet<TableIdentifier>();
+        var declaredEntriesBySource = new Dictionary<string, (ParsedHttpApiEntry Entry, int ExtractedCount)>(StringComparer.OrdinalIgnoreCase);
         var scannedDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { caller.Tenant.Value };
+        if (explicitDomain is not null)
+        {
+            scannedDomains.Add(explicitDomain);
+        }
 
         foreach (var entry in entries)
         {
+            if (retireTargets.Contains(entry.SourceName))
+            {
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.FieldInvalid,
+                    entry.MetadataFileIndex,
+                    $"Source '{entry.SourceName}' cannot be both declared and retired in the same commit.");
+            }
+
+            if (declaredEntriesBySource.ContainsKey(entry.SourceName))
+            {
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.DuplicateFile,
+                    entry.MetadataFileIndex,
+                    $"Duplicate sourceName '{entry.SourceName}' in commit.");
+            }
+
             var domain = string.IsNullOrWhiteSpace(entry.Domain) ? caller.Tenant.Value : entry.Domain;
             if (!caller.IsClusterAdmin && !string.Equals(domain, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
             {
@@ -173,7 +262,8 @@ public sealed partial class HttpApiSyncService(
 
             scannedDomains.Add(domain);
             var schema = entry.Schema ?? entry.SourceName;
-            var extracted = ExtractEndpoints(entry, domain, schema, request.Commit, includeSuggestions, warnings);
+            var extracted = ExtractEndpoints(entry, domain, schema, request.Commit, includeSuggestions, warnings, normalizedRepo);
+            declaredEntriesBySource[entry.SourceName] = (entry, extracted.Count);
             foreach (var metadata in extracted)
             {
                 if (!declaredIds.Add(metadata.Identifier))
@@ -199,6 +289,31 @@ public sealed partial class HttpApiSyncService(
             }
         }
 
+        // Empty-schema spec guard: never let a truncated/schemaless OpenAPI spec wipe active tables unless removeAll: true is set.
+        foreach (var (sourceName, (entry, extractedCount)) in declaredEntriesBySource)
+        {
+            if (extractedCount > 0)
+            {
+                continue;
+            }
+
+            if (entry.RemoveAll && HasForeignRepositoryOwner(existingById.Values, sourceName, normalizedRepo))
+            {
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.RepositoryMismatch,
+                    entry.MetadataFileIndex,
+                    $"Cannot remove all endpoints of source '{sourceName}' because it belongs to a different repository.");
+            }
+
+            if (!entry.RemoveAll && existingById.Values.Any(t => IsOwnedActiveGitHttpTable(t, sourceName, normalizedRepo)))
+            {
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.EmptySchemaSpec,
+                    entry.OpenApiFileIndex,
+                    $"OpenAPI specification for source '{sourceName}' yielded no usable tables while active Git-managed tables exist; set removeAll: true to deactivate them.");
+            }
+        }
+
         var work = new List<PlannedWork>(desiredList.Count);
         foreach (var (sourceName, incoming) in desiredList)
         {
@@ -213,16 +328,19 @@ public sealed partial class HttpApiSyncService(
                 {
                     work.Add(new PlannedWork(
                         new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, "METADATA_UNAVAILABLE"),
-                        null));
+                        null,
+                        "unavailable"));
                     continue;
                 }
             }
 
+            var existingDigest = ComputeExistingStateDigest(existing);
             if (existing is null)
             {
                 work.Add(new PlannedWork(
                     new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Create),
-                    incoming));
+                    incoming,
+                    existingDigest));
                 continue;
             }
 
@@ -230,7 +348,17 @@ public sealed partial class HttpApiSyncService(
             {
                 work.Add(new PlannedWork(
                     new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, "NOT_GIT_MANAGED"),
-                    null));
+                    null,
+                    existingDigest));
+                continue;
+            }
+
+            if (IsOwnedByDifferentRepository(existing, normalizedRepo))
+            {
+                work.Add(new PlannedWork(
+                    new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, RepositoryDiffersDriftReason),
+                    null,
+                    existingDigest));
                 continue;
             }
 
@@ -238,7 +366,8 @@ public sealed partial class HttpApiSyncService(
             {
                 work.Add(new PlannedWork(
                     new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, DeactivatedByAdminDriftReason),
-                    null));
+                    null,
+                    existingDigest));
                 continue;
             }
 
@@ -250,17 +379,58 @@ public sealed partial class HttpApiSyncService(
             var action = AreEquivalent(existing, merged) ? HttpApiSyncAction.Unchanged : HttpApiSyncAction.Update;
             work.Add(new PlannedWork(
                 new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, action),
-                action == HttpApiSyncAction.Update ? merged : null));
+                action == HttpApiSyncAction.Update ? merged : null,
+                existingDigest));
         }
 
-        // Soft-deactivate Git-managed HTTP declarative endpoints that were removed from Git.
+        // Soft-deactivate Git-managed HTTP declarative endpoints scoped strictly to declared sources or explicit retire targets.
         var deactivations = new List<PlannedWork>();
-        foreach (var existing in existingById.Values)
+        var matchedRetireTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var existing in existingById.Values
+            .OrderBy(static t => t.Identifier.Domain, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static t => t.Identifier.Schema, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static t => t.Identifier.TableName, StringComparer.OrdinalIgnoreCase))
         {
             if (existing.Table.DataSourceType != DataSourceType.HttpDeclarative ||
                 !existing.Table.IsActive ||
                 !IsGitManaged(existing) ||
                 declaredIds.Contains(existing.Identifier))
+            {
+                continue;
+            }
+
+            var existingSource = TryGetMetaValue(existing, ApiSourceMetaKey);
+            var existingRepo = TryGetMetaValue(existing, GitRepositoryMetaKey);
+            var matchesRetireSource = existingSource is not null && retireTargets.Contains(existingSource);
+            var matchesRetireRepo = existingRepo is not null && retireTargets.Contains(existingRepo);
+
+            if (matchesRetireSource || matchesRetireRepo)
+            {
+                if (existingRepo is not null && !string.Equals(existingRepo, normalizedRepo, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new HttpApiSyncRejectedException(
+                        HttpApiSyncReasons.RepositoryMismatch,
+                        detail: $"Cannot retire source '{existingSource ?? existingRepo}' owned by a different repository.");
+                }
+
+                if (matchesRetireSource)
+                {
+                    matchedRetireTokens.Add(existingSource!);
+                }
+
+                if (matchesRetireRepo)
+                {
+                    matchedRetireTokens.Add(existingRepo!);
+                }
+            }
+            else if (existingSource is not null && declaredEntriesBySource.ContainsKey(existingSource))
+            {
+                if (existingRepo is not null && !string.Equals(existingRepo, normalizedRepo, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+            else
             {
                 continue;
             }
@@ -281,13 +451,19 @@ public sealed partial class HttpApiSyncService(
                 }
             };
 
-            var sourceName = updatedMeta.TryGetValue(ApiSourceMetaKey, out var src) && !string.IsNullOrWhiteSpace(src)
-                ? src
-                : existing.Identifier.Schema;
-
+            var sourceName = existingSource ?? existing.Identifier.Schema;
             deactivations.Add(new PlannedWork(
                 new HttpApiSyncItem(existing.Identifier.Domain, existing.Identifier.Schema, existing.Identifier.TableName, sourceName, HttpApiSyncAction.Deactivate),
-                deactivated));
+                deactivated,
+                ComputeExistingStateDigest(existing)));
+        }
+
+        foreach (var retireToken in retireTargets.OrderBy(static x => x, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!matchedRetireTokens.Contains(retireToken))
+            {
+                warnings.Add($"No active Git-managed HTTP API endpoints matched retire target '{retireToken}'.");
+            }
         }
 
         if (deactivations.Count > MaxDeactivationsPerSync)
@@ -296,7 +472,9 @@ public sealed partial class HttpApiSyncService(
         }
 
         work.AddRange(deactivations);
-        return new BuildOutcome(work, warnings);
+        var planHash = ComputePlanHash(caller.Tenant, request.Commit, normalizedRepo, request.AllowEmpty, retireTargets, work);
+        var hasExplicitRemovals = retireTargets.Count > 0 || entries.Any(static e => e.RemoveAll);
+        return new BuildOutcome(work, warnings, planHash, deactivations.Count, hasExplicitRemovals);
     }
 
     private static void ValidateEntrySecretRefNamespace(ParsedHttpApiEntry entry, string domain)
@@ -355,7 +533,8 @@ public sealed partial class HttpApiSyncService(
         string schema,
         string commit,
         bool includeSuggestions,
-        List<string> warnings)
+        List<string> warnings,
+        string? normalizedRepository)
     {
         using var doc = JsonDocument.Parse(entry.OpenApiJson);
         var root = doc.RootElement;
@@ -418,6 +597,10 @@ public sealed partial class HttpApiSyncService(
                 [ApiSourceMetaKey] = entry.SourceName,
                 [GitCommitMetaKey] = commit
             };
+            if (normalizedRepository is not null)
+            {
+                sourceMeta[GitRepositoryMetaKey] = normalizedRepository;
+            }
 
             var metadata = new TableMetadata
             {
@@ -536,7 +719,7 @@ public sealed partial class HttpApiSyncService(
                 IsActive = existing.Table.IsActive || IsDeactivatedBySync(existing),
                 DocumentationSource = ManagedDocumentationSource,
                 Tags = incoming.Table.Tags,
-                SourceMeta = incoming.Table.SourceMeta,
+                SourceMeta = ratcheted.Table.SourceMeta ?? incoming.Table.SourceMeta,
                 HttpEndpoint = endpoint
             }
         };
@@ -551,7 +734,9 @@ public sealed partial class HttpApiSyncService(
             (a.IsActive && IsDeactivatedBySync(existing)) ||
             !string.Equals(a.DisplayName, b.DisplayName, StringComparison.Ordinal) ||
             !string.Equals(a.Description, b.Description, StringComparison.Ordinal) ||
-            !string.Equals(a.LongDescription, b.LongDescription, StringComparison.Ordinal))
+            !string.Equals(a.LongDescription, b.LongDescription, StringComparison.Ordinal) ||
+            !string.Equals(TryGetMetaValue(existing, ApiSourceMetaKey), TryGetMetaValue(candidate, ApiSourceMetaKey), StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(TryGetMetaValue(existing, GitRepositoryMetaKey), TryGetMetaValue(candidate, GitRepositoryMetaKey), StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

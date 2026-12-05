@@ -16,11 +16,11 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ProductSyncEndpointTests
 {
-    private const string Body = """{"commit":"0123456789abcdef","files":[]}""";
+    private const string Body = """{"commit":"0123456789abcdef","allowEmpty":true,"files":[]}""";
 
     private readonly ProductHarness _h = new();
 
-    private static DefaultHttpContext ContextOf(bool readOnly)
+    private static DefaultHttpContext ContextOf(bool readOnly, string body = Body)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, ProductHarness.SyncIdentity.Value)], "test");
         if (readOnly)
@@ -38,7 +38,7 @@ public sealed class ProductSyncEndpointTests
             ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
-        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(Body));
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         return context;
     }
@@ -56,8 +56,11 @@ public sealed class ProductSyncEndpointTests
         StatusOf(refused).ShouldBe(StatusCodes.Status403Forbidden);
         _h.Audit.Entries.ShouldNotContain(e => e.EventType == Autheris.Domain.Audit.AuditEventTypes.ProductSyncApplied);
 
-        // a read-only token may still plan (nothing is written), and a normal token applies
-        StatusOf(await SyncAsync(ContextOf(readOnly: true), apply: false)).ShouldBe(StatusCodes.Status200OK);
-        StatusOf(await SyncAsync(ContextOf(readOnly: false), apply: true)).ShouldBe(StatusCodes.Status200OK);
+        // a read-only token may still plan (nothing is written), and a normal token applies with matching planHash
+        var planResult = await SyncAsync(ContextOf(readOnly: true), apply: false);
+        StatusOf(planResult).ShouldBe(StatusCodes.Status200OK);
+        var planHash = System.Text.Json.JsonSerializer.SerializeToElement(((IValueHttpResult)planResult).Value!).GetProperty("planHash").GetString();
+        var applyBody = $$"""{"commit":"0123456789abcdef","allowEmpty":true,"planHash":"{{planHash}}","files":[]}""";
+        StatusOf(await SyncAsync(ContextOf(readOnly: false, body: applyBody), apply: true)).ShouldBe(StatusCodes.Status200OK);
     }
 }

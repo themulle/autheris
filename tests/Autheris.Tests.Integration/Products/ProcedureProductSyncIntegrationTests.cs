@@ -432,7 +432,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         registry.TryGet("atomic_proc", out _).ShouldBeFalse();
 
         // Dropping the file in a subsequent plan does not retire or burn the name.
-        var emptyPlan = await sync.PlanAsync(new ProductSyncRequest(SyncCaller(), "fedcba9876543211", []));
+        var emptyPlan = await sync.PlanAsync(new ProductSyncRequest(SyncCaller(), "fedcba9876543211", [], AllowEmpty: true));
         emptyPlan.Items.ShouldBeEmpty();
 
         // Once catalog persistence recovers, plan reports Create and apply succeeds cleanly.

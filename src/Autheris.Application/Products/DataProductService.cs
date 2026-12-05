@@ -36,7 +36,8 @@ public sealed record ProductPutRequest(
     bool DryRun = false,
     ProtectionClass? DefaultClass = null,
     CatalogVisibilityMode? Visibility = null,
-    ProcedureDefinition? Procedure = null);
+    ProcedureDefinition? Procedure = null,
+    IReadOnlyDictionary<string, string>? SourceMeta = null);
 
 /// <summary>
 /// Administration of data products: creation authority, container owner-group rules, base-owner notification and column classification.
@@ -146,13 +147,16 @@ public sealed partial class DataProductService(
         var columns = ProductColumnClassifier.Classify(analysis.Columns, analysis.IsPii, existing is not null && existing.DefinitionHash == hash ? existing.Columns : null);
         var visibility = command.Visibility ?? existing?.Visibility ?? await ResolveDefaultVisibilityAsync(caller.Tenant, ct).ConfigureAwait(false);
         var defaultClass = command.DefaultClass ?? existing?.DefaultClass;
+        var sourceMeta = caller.ViaSyncPath && command.SourceMeta is not null
+            ? MergeProductSourceMeta(existing?.SourceMeta, command.SourceMeta)
+            : existing?.SourceMeta;
         var product = new DataProduct(
             existing?.Id ?? Guid.NewGuid(), caller.Tenant, schema, name, command.Kind, command.Definition.Trim(), hash, analysis.BaseObjects, columns,
             existing?.CreatedBy ?? caller.Sid, existing?.Authority ?? decision.Authority!.Value, DataProductStatus.Active,
             existing?.ManagedBy ?? (caller.ViaSyncPath ? "Git" : null), load, limits, command.Description ?? existing?.Description,
             existing?.OwnerGroupSid ?? decision.OwnerGroupSid, defaultClass, visibility,
             existing is null ? 1 : existing.Version + 1,
-            existing?.CreatedAt ?? now, now);
+            existing?.CreatedAt ?? now, now, sourceMeta);
         if (command.DryRun)
         {
             return product;
@@ -358,5 +362,20 @@ public sealed partial class DataProductService(
             AuditEventTypes.ProductColumnClassificationChanged, caller, updated,
             new { column = classifiedColumn.Name, from = existingColumn.Class.ToString(), to = target.ToString(), reason = classifiedColumn.DeclassificationReason }, now, ct).ConfigureAwait(false);
         return updated;
+    }
+
+    private static IReadOnlyDictionary<string, string>? MergeProductSourceMeta(
+        IReadOnlyDictionary<string, string>? existing,
+        IReadOnlyDictionary<string, string> incoming)
+    {
+        var merged = existing is not null
+            ? new Dictionary<string, string>(existing, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in incoming)
+        {
+            merged[key] = value;
+        }
+
+        return merged.Count > 0 ? merged : null;
     }
 }

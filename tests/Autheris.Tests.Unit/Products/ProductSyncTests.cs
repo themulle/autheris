@@ -100,10 +100,19 @@ public sealed class ProductSyncTests
     {
         for (var i = 0; i <= ProductSyncService.MaxRetirementsPerSync; i++)
         {
-            await _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.SyncIdentity, viaSync: true), "SELECT id FROM crm.public.orders", ProductHarness.Alice, name: $"p{i}"));
+            await _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.SyncIdentity, viaSync: true), "SELECT id FROM crm.public.orders", ProductHarness.Alice, name: $"p{i}") with
+            {
+                SourceMeta = new Dictionary<string, string> { [ProductSyncService.GitRepositoryMetaKey] = "repo-a" }
+            });
         }
 
-        (await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(Request()))).Reason.ShouldBe(ProductSyncReasons.TooManyRetirements);
+        (await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(new ProductSyncRequest(
+            _h.Caller(ProductHarness.SyncIdentity, viaSync: true),
+            "abcdef0123",
+            [],
+            AllowEmpty: true,
+            Repository: "repo-a",
+            RemoveAll: true)))).Reason.ShouldBe(ProductSyncReasons.TooManyRetirements);
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "p0"))!.Status.ShouldBe(DataProductStatus.Active);
     }
 }

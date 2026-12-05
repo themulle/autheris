@@ -3,6 +3,8 @@ namespace Autheris.Api.Endpoints;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Autheris.Api.Errors;
@@ -47,7 +49,17 @@ public static partial class ProductEndpoints
 
     internal sealed record SyncFileBody(string? Path, string? Content, bool Symlink = false);
 
-    internal sealed record SyncBody(string? Commit, List<SyncFileBody>? Files, string? Kind = null);
+    internal sealed record SyncBody(
+        string? Commit,
+        List<SyncFileBody>? Files,
+        string? Kind = null,
+        bool AllowEmpty = false,
+        string? Repository = null,
+        List<string>? Retire = null,
+        string? PlanHash = null,
+        string? ExpectedPlanHash = null,
+        bool RemoveAll = false,
+        string? Domain = null);
 
     internal static async Task<IResult> SyncAsync(
         HttpContext context,
@@ -77,12 +89,29 @@ public static partial class ProductEndpoints
             var allFiles = body.Files ?? [];
             var explicitHttpApis = string.Equals(body.Kind, "http_apis", StringComparison.OrdinalIgnoreCase) ||
                                    string.Equals(body.Kind, "apis", StringComparison.OrdinalIgnoreCase);
+            var explicitProducts = string.Equals(body.Kind, "products", StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(body.Kind, "data_products", StringComparison.OrdinalIgnoreCase);
+            var explicitMixed = string.Equals(body.Kind, "mixed", StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(body.Kind) && !explicitHttpApis && !explicitProducts && !explicitMixed)
+            {
+                throw new ArgumentException("Unsupported sync kind.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(body.PlanHash) &&
+                !string.IsNullOrWhiteSpace(body.ExpectedPlanHash) &&
+                !string.Equals(body.PlanHash.Trim(), body.ExpectedPlanHash.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("planHash and expectedPlanHash must match when both are provided.");
+            }
+
+            var resolvedPlanHash = body.PlanHash ?? body.ExpectedPlanHash;
+            var retireTargets = body.Retire;
 
             var apiFiles = new List<HttpApiSyncFile>();
             var productFiles = new List<ProductSyncFile>();
             foreach (var f in allFiles)
             {
-                if (explicitHttpApis || HttpApiSyncService.IsHttpApiSyncFile(f.Path))
+                if (explicitHttpApis || (!explicitProducts && HttpApiSyncService.IsHttpApiSyncFile(f.Path)))
                 {
                     apiFiles.Add(new HttpApiSyncFile(f.Path ?? string.Empty, f.Content ?? string.Empty, f.Symlink));
                 }
@@ -92,19 +121,61 @@ public static partial class ProductEndpoints
                 }
             }
 
-            // Pure HTTP/REST API sync (explicit kind or all submitted files are HTTP API artifacts).
-            if (explicitHttpApis || (apiFiles.Count > 0 && productFiles.Count == 0))
+            var apiPlanRequest = new HttpApiSyncRequest(
+                httpApiCaller,
+                commit,
+                apiFiles,
+                AllowEmpty: body.AllowEmpty,
+                Repository: body.Repository,
+                Retire: retireTargets,
+                Domain: body.Domain);
+
+            var productPlanRequest = new ProductSyncRequest(
+                caller,
+                commit,
+                productFiles,
+                AllowEmpty: body.AllowEmpty,
+                Repository: body.Repository,
+                Retire: retireTargets,
+                RemoveAll: body.RemoveAll);
+
+            // Empty-file explicit retire without kind: probe both services read-only to route to whichever side matches.
+            if (!explicitHttpApis &&
+                !explicitProducts &&
+                !explicitMixed &&
+                apiFiles.Count == 0 &&
+                productFiles.Count == 0 &&
+                retireTargets is { Count: > 0 } &&
+                service is not null &&
+                httpApiSync is not null)
+            {
+                var probedProductPlan = await service.PlanAsync(productPlanRequest, context.RequestAborted).ConfigureAwait(false);
+                var probedApiPlan = await httpApiSync.PlanAsync(apiPlanRequest, context.RequestAborted).ConfigureAwait(false);
+
+                if (probedApiPlan.Items.Count > 0 && probedProductPlan.Items.Count == 0)
+                {
+                    return await ExecuteHttpApiSyncAsync(httpApiSync, apiPlanRequest, apply, resolvedPlanHash, context).ConfigureAwait(false);
+                }
+
+                if (probedProductPlan.Items.Count > 0 && probedApiPlan.Items.Count > 0)
+                {
+                    return await ExecuteMixedSyncAsync(service, httpApiSync, productPlanRequest, apiPlanRequest, apply, resolvedPlanHash, context).ConfigureAwait(false);
+                }
+
+                return await ExecuteProductSyncAsync(service, productPlanRequest, apply, resolvedPlanHash, context).ConfigureAwait(false);
+            }
+
+            // Pure HTTP/REST API sync (explicit kind, all submitted files are HTTP API artifacts, or only httpApiSync is provided).
+            if (explicitHttpApis ||
+                explicitMixed == false && explicitProducts == false &&
+                ((apiFiles.Count > 0 && productFiles.Count == 0) || (service is null && httpApiSync is not null)))
             {
                 if (httpApiSync is null)
                 {
                     return ApiProblems.ServiceUnavailable(detail: "HTTP API synchronisation service is unavailable.", httpContext: context);
                 }
 
-                var apiRequest = new HttpApiSyncRequest(httpApiCaller, commit, apiFiles);
-                var apiResult = apply
-                    ? await httpApiSync.ApplyAsync(apiRequest, context.RequestAborted).ConfigureAwait(false)
-                    : await httpApiSync.PlanAsync(apiRequest, context.RequestAborted).ConfigureAwait(false);
-                return Results.Ok(HttpApiSyncView(apiResult));
+                return await ExecuteHttpApiSyncAsync(httpApiSync, apiPlanRequest, apply, resolvedPlanHash, context).ConfigureAwait(false);
             }
 
             if (service is null)
@@ -112,65 +183,167 @@ public static partial class ProductEndpoints
                 return ApiProblems.ServiceUnavailable(detail: "Product synchronisation service is unavailable.", httpContext: context);
             }
 
-            var productRequest = new ProductSyncRequest(caller, commit, productFiles);
-
-            // Mixed commit (both data products and HTTP/REST APIs): validate both before applying either.
-            if (apiFiles.Count > 0)
+            // Mixed commit (both data products and HTTP/REST APIs, or explicit kind: mixed): plan both before applying either.
+            if (explicitMixed || apiFiles.Count > 0)
             {
                 if (httpApiSync is null)
                 {
                     return ApiProblems.ServiceUnavailable(detail: "HTTP API synchronisation service is unavailable.", httpContext: context);
                 }
 
-                var apiRequest = new HttpApiSyncRequest(httpApiCaller, commit, apiFiles);
-                if (apply)
-                {
-                    await service.PlanAsync(productRequest, context.RequestAborted).ConfigureAwait(false);
-                    await httpApiSync.PlanAsync(apiRequest, context.RequestAborted).ConfigureAwait(false);
-                }
-
-                var productResult = apply
-                    ? await service.ApplyAsync(productRequest, context.RequestAborted).ConfigureAwait(false)
-                    : await service.PlanAsync(productRequest, context.RequestAborted).ConfigureAwait(false);
-                var apiResult = apply
-                    ? await httpApiSync.ApplyAsync(apiRequest, context.RequestAborted).ConfigureAwait(false)
-                    : await httpApiSync.PlanAsync(apiRequest, context.RequestAborted).ConfigureAwait(false);
-
-                return Results.Ok(new
-                {
-                    commit = productResult.Commit,
-                    applied = productResult.Applied,
-                    created = productResult.Count(ProductSyncAction.Create),
-                    changed = productResult.Count(ProductSyncAction.Change),
-                    unchanged = productResult.Count(ProductSyncAction.Unchanged),
-                    retired = productResult.Count(ProductSyncAction.Retire),
-                    drift = productResult.Count(ProductSyncAction.Drift),
-                    items = productResult.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToString(), reason = i.Reason }),
-                    httpApis = HttpApiSyncView(apiResult)
-                });
+                return await ExecuteMixedSyncAsync(service, httpApiSync, productPlanRequest, apiPlanRequest, apply, resolvedPlanHash, context).ConfigureAwait(false);
             }
 
-            var result = apply
-                ? await service.ApplyAsync(productRequest, context.RequestAborted).ConfigureAwait(false)
-                : await service.PlanAsync(productRequest, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(new
-            {
-                commit = result.Commit,
-                applied = result.Applied,
-                created = result.Count(ProductSyncAction.Create),
-                changed = result.Count(ProductSyncAction.Change),
-                unchanged = result.Count(ProductSyncAction.Unchanged),
-                retired = result.Count(ProductSyncAction.Retire),
-                drift = result.Count(ProductSyncAction.Drift),
-                items = result.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToString(), reason = i.Reason })
-            });
+            return await ExecuteProductSyncAsync(service, productPlanRequest, apply, resolvedPlanHash, context).ConfigureAwait(false);
         }, context).ConfigureAwait(false);
     }
+
+    private static async Task<IResult> ExecuteHttpApiSyncAsync(
+        HttpApiSyncService httpApiSync,
+        HttpApiSyncRequest planRequest,
+        bool apply,
+        string? resolvedPlanHash,
+        HttpContext context)
+    {
+        var result = apply
+            ? await httpApiSync.ApplyAsync(
+                planRequest with { PlanHash = resolvedPlanHash, RequirePlanHash = true },
+                context.RequestAborted).ConfigureAwait(false)
+            : await httpApiSync.PlanAsync(planRequest, context.RequestAborted).ConfigureAwait(false);
+        return Results.Ok(HttpApiSyncView(result));
+    }
+
+    private static async Task<IResult> ExecuteProductSyncAsync(
+        ProductSyncService service,
+        ProductSyncRequest planRequest,
+        bool apply,
+        string? resolvedPlanHash,
+        HttpContext context)
+    {
+        var result = apply
+            ? await service.ApplyAsync(
+                planRequest with { PlanHash = resolvedPlanHash, RequirePlanHash = true },
+                context.RequestAborted).ConfigureAwait(false)
+            : await service.PlanAsync(planRequest, context.RequestAborted).ConfigureAwait(false);
+        return Results.Ok(ProductSyncView(result));
+    }
+
+    private static async Task<IResult> ExecuteMixedSyncAsync(
+        ProductSyncService service,
+        HttpApiSyncService httpApiSync,
+        ProductSyncRequest productPlanRequest,
+        HttpApiSyncRequest apiPlanRequest,
+        bool apply,
+        string? resolvedPlanHash,
+        HttpContext context)
+    {
+        var productPlan = await service.PlanAsync(productPlanRequest, context.RequestAborted).ConfigureAwait(false);
+        var apiPlan = await httpApiSync.PlanAsync(apiPlanRequest, context.RequestAborted).ConfigureAwait(false);
+        var combinedPlanHash = ComputeCombinedPlanHash(productPlan.PlanHash ?? string.Empty, apiPlan.PlanHash ?? string.Empty);
+
+        if (!apply)
+        {
+            return Results.Ok(MixedSyncView(productPlan, apiPlan, combinedPlanHash));
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedPlanHash))
+        {
+            await service.ApplyAsync(
+                productPlanRequest with { PlanHash = null, RequirePlanHash = true },
+                context.RequestAborted).ConfigureAwait(false);
+        }
+
+        if (!FixedTimeHexEquals(resolvedPlanHash, combinedPlanHash))
+        {
+            const string mismatchHash = "0000000000000000000000000000000000000000000000000000000000000000";
+            var forcedMismatch = string.Equals(mismatchHash, productPlan.PlanHash, StringComparison.OrdinalIgnoreCase)
+                ? "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+                : mismatchHash;
+            await service.ApplyAsync(
+                productPlanRequest with { PlanHash = forcedMismatch, RequirePlanHash = true },
+                context.RequestAborted).ConfigureAwait(false);
+        }
+
+        var productResult = await service.ApplyAsync(
+            productPlanRequest with { PlanHash = productPlan.PlanHash, RequirePlanHash = true },
+            context.RequestAborted).ConfigureAwait(false);
+        var apiResult = await httpApiSync.ApplyAsync(
+            apiPlanRequest with { PlanHash = apiPlan.PlanHash, RequirePlanHash = true },
+            context.RequestAborted).ConfigureAwait(false);
+
+        return Results.Ok(MixedSyncView(productResult, apiResult, combinedPlanHash));
+    }
+
+    private static string ComputeCombinedPlanHash(string productPlanHash, string apiPlanHash) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"mixed:{productPlanHash}:{apiPlanHash}")));
+
+    private static bool FixedTimeHexEquals(string? candidateHex, string expectedHexLower)
+    {
+        if (string.IsNullOrWhiteSpace(candidateHex))
+        {
+            return false;
+        }
+
+        var trimmed = candidateHex.Trim();
+        if (trimmed.Length != expectedHexLower.Length)
+        {
+            return false;
+        }
+
+        Span<byte> a = stackalloc byte[32];
+        Span<byte> b = stackalloc byte[32];
+        try
+        {
+            if (Convert.FromHexString(trimmed, a, out _, out var writtenA) != System.Buffers.OperationStatus.Done ||
+                Convert.FromHexString(expectedHexLower, b, out _, out var writtenB) != System.Buffers.OperationStatus.Done ||
+                writtenA != 32 ||
+                writtenB != 32)
+            {
+                return false;
+            }
+
+            return CryptographicOperations.FixedTimeEquals(a, b);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static object ProductSyncView(ProductSyncResult result) => new
+    {
+        commit = result.Commit,
+        applied = result.Applied,
+        planHash = result.PlanHash,
+        created = result.Count(ProductSyncAction.Create),
+        changed = result.Count(ProductSyncAction.Change),
+        unchanged = result.Count(ProductSyncAction.Unchanged),
+        retired = result.Count(ProductSyncAction.Retire),
+        drift = result.Count(ProductSyncAction.Drift),
+        warnings = result.Warnings ?? Array.Empty<string>(),
+        items = result.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToString(), reason = i.Reason })
+    };
+
+    private static object MixedSyncView(ProductSyncResult productResult, HttpApiSyncResult apiResult, string combinedPlanHash) => new
+    {
+        commit = productResult.Commit,
+        applied = productResult.Applied,
+        planHash = combinedPlanHash,
+        created = productResult.Count(ProductSyncAction.Create),
+        changed = productResult.Count(ProductSyncAction.Change),
+        unchanged = productResult.Count(ProductSyncAction.Unchanged),
+        retired = productResult.Count(ProductSyncAction.Retire),
+        drift = productResult.Count(ProductSyncAction.Drift),
+        warnings = productResult.Warnings ?? Array.Empty<string>(),
+        items = productResult.Items.Select(static i => new { schema = i.Schema, name = i.Name, action = i.Action.ToString(), reason = i.Reason }),
+        httpApis = HttpApiSyncView(apiResult)
+    };
 
     private static object HttpApiSyncView(HttpApiSyncResult result) => new
     {
         commit = result.Commit,
         applied = result.Applied,
+        planHash = result.PlanHash,
         created = result.Count(HttpApiSyncAction.Create),
         updated = result.Count(HttpApiSyncAction.Update),
         unchanged = result.Count(HttpApiSyncAction.Unchanged),

@@ -1,0 +1,5 @@
+{
+  "ops": [
+    { "op": "addColumn", "table": "DATA_PRODUCTS", "column": { "name": "source_meta_json", "type": "NVARCHAR", "family": "string", "nullable": true } }
+  ]
+}

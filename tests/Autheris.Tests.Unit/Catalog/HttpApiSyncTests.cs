@@ -329,7 +329,8 @@ public sealed partial class HttpApiSyncTests
             [
                 new HttpApiSyncFile("apis/crm.api.yaml", ValidApiYaml),
                 new HttpApiSyncFile("apis/crm.openapi.json", customerOnlySpec)
-            ]));
+            ],
+            PlanHash: plan.PlanHash));
 
         applied.Count(HttpApiSyncAction.Deactivate).ShouldBe(1);
         repo.Tables.ShouldContainKey(orderId);
@@ -612,10 +613,22 @@ public sealed partial class HttpApiSyncTests
             httpApiSync: service);
         StatusOf(readOnlyPlan).ShouldBe(StatusCodes.Status200OK);
         repo.Tables.ShouldBeEmpty();
+        var planHash = JsonSerializer.SerializeToElement(((IValueHttpResult)readOnlyPlan).Value!).GetProperty("planHash").GetString();
+
+        var applyPayload = JsonSerializer.Serialize(new
+        {
+            commit = ValidCommit,
+            planHash,
+            files = new[]
+            {
+                new { path = "apis/crm.api.yaml", content = ValidApiYaml },
+                new { path = "apis/crm.openapi.json", content = SampleOpenApiJson }
+            }
+        });
 
         // Normal sync token on apply -> 200
         var applyOk = await ProductEndpoints.SyncAsync(
-            CreateHttpContext(payload, hasSyncRole: true, readOnly: false),
+            CreateHttpContext(applyPayload, hasSyncRole: true, readOnly: false),
             service: null,
             apply: true,
             httpApiSync: service);

@@ -161,11 +161,12 @@ public sealed class ProductSyncProcedureTests : IDisposable
         await _sync.ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml)));
         _registry.TryGet("orders_proc", out _).ShouldBeTrue();
 
-        var plan = await _sync.PlanAsync(Request("abcdef2"));
+        var retireReq = Request("abcdef2") with { Retire = ["sales.orders_proc"] };
+        var plan = await _sync.PlanAsync(retireReq);
         plan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Retire);
         _registry.TryGet("orders_proc", out _).ShouldBeTrue();
 
-        var applied = await _sync.ApplyAsync(Request("abcdef2"));
+        var applied = await _sync.ApplyAsync(retireReq with { PlanHash = plan.PlanHash });
         applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Retire);
 
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
@@ -256,7 +257,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
     [Fact]
     public async Task Replica_and_restart_reconcile_synced_procedures_without_directory_conflict()
     {
-        await _sync.ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml)));
+        await _sync.ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml)) with { Repository = "repo-a" });
 
         // Simulate a second replica / host restart with a brand-new empty InMemoryProcedureRegistry
         var replicaRegistry = new InMemoryProcedureRegistry();
@@ -274,7 +275,9 @@ public sealed class ProductSyncProcedureTests : IDisposable
         loaded!.State.ShouldBe(ProcedureState.Active);
 
         // Retiring on primary replica is reconciled on secondary replica
-        await _sync.ApplyAsync(Request("abcdef2"));
+        var retireReq = Request("abcdef2") with { AllowEmpty = true, Repository = "repo-a", RemoveAll = true };
+        var retirePlan = await _sync.PlanAsync(retireReq);
+        await _sync.ApplyAsync(retireReq with { PlanHash = retirePlan.PlanHash });
         await registration.ValidateDueAsync(CancellationToken.None);
         replicaRegistry.TryGet("orders_proc", out _).ShouldBeFalse();
     }
@@ -370,7 +373,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
 
         // Dropping the file in a later plan must not retire anything (name is not burned).
-        var emptyPlan = await _sync.PlanAsync(Request("abcdef2"));
+        var emptyPlan = await _sync.PlanAsync(Request("abcdef2") with { AllowEmpty = true });
         emptyPlan.Items.ShouldBeEmpty();
 
         // Once catalog persistence recovers, the same file plans Create and applies cleanly with outputs.
@@ -423,7 +426,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_proc")).ShouldBeNull();
         _registry.TryGet("orders_proc", out _).ShouldBeFalse();
-        (await _sync.PlanAsync(Request("abcdef2"))).Items.ShouldBeEmpty();
+        (await _sync.PlanAsync(Request("abcdef2") with { AllowEmpty = true })).Items.ShouldBeEmpty();
     }
 
     [Fact]
@@ -495,7 +498,9 @@ public sealed class ProductSyncProcedureTests : IDisposable
         repB.Definition.Summary.ShouldBe("tenant-b-proc");
 
         // Retiring in tenant B leaves tenant A intact in both the primary registry and reconciled replica.
-        await _sync.ApplyAsync(new ProductSyncRequest(callerB, "abcdef3", []));
+        var retireBReq = new ProductSyncRequest(callerB, "abcdef3", [], Retire: ["sales.orders_proc"]);
+        var retireBPlan = await _sync.PlanAsync(retireBReq);
+        await _sync.ApplyAsync(retireBReq with { PlanHash = retireBPlan.PlanHash });
 
         _registry.TryGet(tenantB, "orders_proc", out _).ShouldBeFalse();
         _registry.TryGet(tenantA, "orders_proc", out var stillA).ShouldBeTrue();

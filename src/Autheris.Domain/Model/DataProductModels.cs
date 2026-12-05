@@ -79,7 +79,8 @@ public sealed record DataProduct(
     CatalogVisibilityMode Visibility = CatalogVisibilityMode.OnRequest,
     int Version = 1,
     DateTimeOffset CreatedAt = default,
-    DateTimeOffset UpdatedAt = default);
+    DateTimeOffset UpdatedAt = default,
+    IReadOnlyDictionary<string, string>? SourceMeta = null);
 
 /// <summary>One immutable definition revision of a product.</summary>
 public sealed record DataProductVersion(
