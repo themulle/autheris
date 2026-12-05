@@ -1,6 +1,6 @@
 # Developer Guide - GraphQL Enterprise Gateway
 
-This guide helps engineers run the gateway locally with zero external dependencies, use the developer options, write tests, and extend the codebase.
+This guide helps engineers run the gateway locally with a single PostgreSQL dependency, use the developer options, write tests, and extend the codebase.
 
 **Contents**
 
@@ -22,7 +22,7 @@ This guide helps engineers run the gateway locally with zero external dependenci
 
 - **.NET SDK**: 11.0 (`net11.0`)
 - **IDE**: Visual Studio 2026, VS Code with C# Dev Kit, or JetBrains Rider
-- **One external service required**: the governance store is PostgreSQL (or SQL Server). Start it with the compose stack or a local PostgreSQL container and set `Gateway:GovernanceDb:ConnectionString`; demo data (`GovernanceDb:SeedDemoData`) and configured test users need nothing else (no Redis, no SQL Server).
+- **One external service required**: the governance store is PostgreSQL (or SQL Server). Start it with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up` (the dev override starts a local PostgreSQL) or a local PostgreSQL container and set `Gateway:GovernanceDb:ConnectionString`; demo data (`GovernanceDb:SeedDemoData`) and configured test users need nothing else (no Redis, no SQL Server).
 - **WSL**: if many integration tests fail with an inotify limit error, run them with `DOTNET_USE_POLLING_FILE_WATCHER=true`.
 
 ---
