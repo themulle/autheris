@@ -201,13 +201,8 @@ public sealed class PermissionRequestStore(
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(consent);
-        await ConsentSqlCore.InsertColumnRulesAndRowFiltersAsync(transaction.Connection, transaction.Transaction, consent, ct)
+        await ConsentSqlCore.InsertConsentRulesAsync(transaction.Connection, transaction.Transaction, consent, ct)
             .ConfigureAwait(false);
-        if (consent.WriteRules.Count > 0)
-        {
-            await ConsentWriteRulesSql.InsertWriteRulesAsync(transaction.Connection, transaction.Transaction, consent, ct)
-                .ConfigureAwait(false);
-        }
     }
 
     public async Task<DecisionCasResult> TryDecideAsync(

@@ -17,15 +17,18 @@ using Autheris.Application.ConsentRequests;
 using Autheris.Application.Governance.ConsentRequests;
 using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Grants.Records;
+using Autheris.Application.Governance.Requests;
 using Autheris.Application.Policy.WriteGrants;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Grants;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.GraphQL.Types;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Dialects;
+using Autheris.Tests.Unit.Security;
 using HotChocolate;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,7 +41,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.ConsentRequests;
 
 [Trait("Category", "Security")]
-public sealed class WriteConsentWorkflowTests
+public sealed partial class WriteConsentWorkflowTests
 {
     private static readonly Sid Requester = new("S-1-5-21-WRITE-REQ");
     private static readonly Sid Approver = new("S-1-5-21-WRITE-APP");
@@ -229,6 +232,18 @@ public sealed class WriteConsentWorkflowTests
         doc.RootElement.GetProperty("RowScopes").EnumerateArray().Select(e => e.GetString()).ShouldBe(["OwnRows"]);
     }
 
+    private sealed class FakeGovernanceTx(DbConnection conn, DbTransaction tx) : IGovernanceTransaction
+    {
+        public DbConnection Connection { get; } = conn;
+        public DbTransaction Transaction { get; } = tx;
+    }
+
+    private sealed record StoredColumnRule(
+        string Id, Guid ConsentId, string TableColumnId, string ColumnName, int AccessLevel, string ApplicableScopes);
+
+    private sealed record StoredRowScope(
+        string TenantId, Guid ConsentId, int EntryNo, string PolicyName, string ParamsJson, string? ColumnMapJson, string Uncovered);
+
     private sealed record StoredWriteRule(
         string Id, string TenantId, Guid ConsentId, int Operation, int RowScope, string? RowFilterJson, long? MaxRows, string ColumnsJson);
 
@@ -238,9 +253,13 @@ public sealed class WriteConsentWorkflowTests
     private sealed class FakeGovernanceStore(Guid tableId)
     {
         public Guid TableId { get; } = tableId;
+        public List<StoredColumnRule> ColumnRules { get; } = [];
+        public List<StoredRowScope> RowScopes { get; } = [];
         public List<StoredWriteRule> WriteRules { get; } = [];
         public List<StoredAuditRow> AuditRows { get; } = [];
-        public int ColumnRulesCount { get; set; }
+        public Dictionary<string, Dictionary<string, object?>> Requests { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public int ColumnRulesCount => ColumnRules.Count;
+        public int WriteRuleInsertCommandCount { get; set; }
         public (string? Hash, long Seq) GetAuditTail() => AuditRows.Count == 0 ? (null, 0) : (AuditRows[^1].EntryHash, AuditRows[^1].Seq);
     }
 
@@ -263,19 +282,30 @@ public sealed class WriteConsentWorkflowTests
 
     private sealed class FakeDbTransaction(DbConnection conn, FakeGovernanceStore store) : DbTransaction
     {
+        public List<StoredColumnRule> StagedColumnRules { get; } = [];
+        public List<StoredRowScope> StagedRowScopes { get; } = [];
         public List<StoredWriteRule> StagedWriteRules { get; } = [];
         public List<StoredAuditRow> StagedAudits { get; } = [];
-        public int StagedColumnRules { get; set; }
+        public int StagedWriteRuleInsertCommandCount { get; set; }
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
         protected override DbConnection DbConnection => conn;
         public override void Commit()
         {
+            store.ColumnRules.AddRange(StagedColumnRules);
+            store.RowScopes.AddRange(StagedRowScopes);
             store.WriteRules.AddRange(StagedWriteRules);
             store.AuditRows.AddRange(StagedAudits);
-            store.ColumnRulesCount += StagedColumnRules;
+            store.WriteRuleInsertCommandCount += StagedWriteRuleInsertCommandCount;
         }
         public override Task CommitAsync(CancellationToken cancellationToken = default) { Commit(); return Task.CompletedTask; }
-        public override void Rollback() { StagedWriteRules.Clear(); StagedAudits.Clear(); StagedColumnRules = 0; }
+        public override void Rollback()
+        {
+            StagedColumnRules.Clear();
+            StagedRowScopes.Clear();
+            StagedWriteRules.Clear();
+            StagedAudits.Clear();
+            StagedWriteRuleInsertCommandCount = 0;
+        }
     }
 
     private sealed class FakeDbCommand(DbConnection conn, FakeGovernanceStore store) : DbCommand
@@ -299,11 +329,55 @@ public sealed class WriteConsentWorkflowTests
         public override int ExecuteNonQuery()
         {
             var dict = ParamMap();
-            if (CommandText.Contains("UPDATE CONSENT_REQUESTS", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (CommandText.Contains("INSERT INTO CONSENT_REQUESTS", StringComparison.OrdinalIgnoreCase))
+            {
+                store.Requests[Convert.ToString(dict["@id"])!] = dict;
+                return 1;
+            }
+            if (CommandText.Contains("UPDATE CONSENT_REQUESTS", StringComparison.OrdinalIgnoreCase))
+            {
+                if (dict.TryGetValue("@id", out var reqIdObj) && reqIdObj is string reqId && store.Requests.TryGetValue(reqId, out var existing))
+                {
+                    if (dict.TryGetValue("@status", out var newStatus)) existing["@status"] = newStatus;
+                    if (dict.TryGetValue("@approvedValidTo", out var validTo)) existing["@reqTo"] = validTo;
+                    if (dict.TryGetValue("@decidedBy", out var decidedBy)) existing["@decidedBy"] = decidedBy;
+                    if (dict.TryGetValue("@decidedAt", out var decidedAt)) existing["@decidedAt"] = decidedAt;
+                    if (dict.TryGetValue("@capacity", out var capacity)) existing["@approverCapacity"] = capacity;
+                    if (dict.TryGetValue("@selfGrant", out var selfGrant)) existing["@selfGrant"] = selfGrant;
+                }
+                return 1;
+            }
             if (CommandText.Contains("INSERT INTO CONSENT_COLUMN_RULES", StringComparison.OrdinalIgnoreCase))
             {
-                if (DbTransaction is FakeDbTransaction tx) tx.StagedColumnRules++;
-                else store.ColumnRulesCount++;
+                var cr = new StoredColumnRule(
+                    Convert.ToString(dict["@id"])!,
+                    Guid.Parse(Convert.ToString(dict["@consentId"])!),
+                    Convert.ToString(dict["@colId"])!,
+                    Convert.ToString(dict["@colName"])!,
+                    Convert.ToInt32(dict["@level"]),
+                    Convert.ToString(dict["@scopes"]) ?? string.Empty);
+                var tx = DbTransaction as FakeDbTransaction;
+                if (store.ColumnRules.Any(c => string.Equals(c.Id, cr.Id, StringComparison.OrdinalIgnoreCase)) ||
+                    (tx is not null && tx.StagedColumnRules.Any(c => string.Equals(c.Id, cr.Id, StringComparison.OrdinalIgnoreCase))))
+                {
+                    throw new InvalidOperationException($"Duplicate primary key '{cr.Id}' in CONSENT_COLUMN_RULES.");
+                }
+                if (tx is not null) tx.StagedColumnRules.Add(cr);
+                else store.ColumnRules.Add(cr);
+                return 1;
+            }
+            if (CommandText.Contains("INSERT INTO CONSENT_ROW_SCOPES", StringComparison.OrdinalIgnoreCase))
+            {
+                var rs = new StoredRowScope(
+                    Convert.ToString(dict["@tenantId"])!,
+                    Guid.Parse(Convert.ToString(dict["@consentId"])!),
+                    Convert.ToInt32(dict["@entryNo"]),
+                    Convert.ToString(dict["@policyName"])!,
+                    Convert.ToString(dict["@paramsJson"])!,
+                    dict["@columnMapJson"] is null or DBNull ? null : Convert.ToString(dict["@columnMapJson"]),
+                    Convert.ToString(dict["@uncovered"])!);
+                if (DbTransaction is FakeDbTransaction tx) tx.StagedRowScopes.Add(rs);
+                else store.RowScopes.Add(rs);
                 return 1;
             }
             if (CommandText.Contains("INSERT INTO CONSENT_WRITE_RULES", StringComparison.OrdinalIgnoreCase))
@@ -317,7 +391,17 @@ public sealed class WriteConsentWorkflowTests
                     dict["@rowFilterJson"] is null or DBNull ? null : Convert.ToString(dict["@rowFilterJson"]),
                     dict["@maxRows"] is null or DBNull ? null : Convert.ToInt64(dict["@maxRows"]),
                     Convert.ToString(dict["@colsJson"])!);
-                if (DbTransaction is FakeDbTransaction tx) tx.StagedWriteRules.Add(r);
+                var tx = DbTransaction as FakeDbTransaction;
+                if (tx is not null) tx.StagedWriteRuleInsertCommandCount++;
+                else store.WriteRuleInsertCommandCount++;
+
+                if (store.WriteRules.Any(w => string.Equals(w.Id, r.Id, StringComparison.OrdinalIgnoreCase)) ||
+                    (tx is not null && tx.StagedWriteRules.Any(w => string.Equals(w.Id, r.Id, StringComparison.OrdinalIgnoreCase))))
+                {
+                    throw new InvalidOperationException($"Duplicate primary key '{r.Id}' in CONSENT_WRITE_RULES.");
+                }
+
+                if (tx is not null) tx.StagedWriteRules.Add(r);
                 else store.WriteRules.Add(r);
                 return 1;
             }
@@ -372,6 +456,41 @@ public sealed class WriteConsentWorkflowTests
 
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
+            var dict = ParamMap();
+            if (CommandText.Contains("FROM CONSENT_REQUESTS r", StringComparison.OrdinalIgnoreCase) &&
+                dict.TryGetValue("@id", out var reqIdObj) &&
+                reqIdObj is string reqId &&
+                store.Requests.TryGetValue(reqId, out var p))
+            {
+                var row = new object?[]
+                {
+                    p["@id"], p["@tid"], p["@sid"], p["@gType"], p["@gRef"],
+                    p["@just"], p["@status"], p["@reqAt"], p["@reqTo"],
+                    OrdersId.Domain, OrdersId.Schema, OrdersId.TableName, p["@tenantId"],
+                    Db(p, "@reqIds"), Db(p, "@ctx"), Db(p, "@reqWriteRules"),
+                    p["@version"], p["@workflowMode"], Db(p, "@externalSystemId"), Db(p, "@externalReference"),
+                    p["@reqValidFrom"], p["@updatedAt"], p["@requestKind"], Db(p, "@profileId"),
+                    p["@grantKind"], Db(p, "@targetColumns"), Db(p, "@containerKind"), Db(p, "@containerId"),
+                    Db(p, "@approverCapacity"), p["@selfGrant"], Db(p, "@bundleId"), Db(p, "@decidedBy"), Db(p, "@decidedAt")
+                };
+                return new FakeReader(Enumerable.Range(0, row.Length).Select(i => "c" + i).ToArray(), [row]);
+            }
+            if (CommandText.Contains("FROM CONSENT_COLUMN_RULES", StringComparison.OrdinalIgnoreCase))
+            {
+                var rows = store.ColumnRules.Select(c => new object?[]
+                {
+                    c.Id, c.ConsentId.ToString(), c.TableColumnId, c.ColumnName, c.AccessLevel, c.ApplicableScopes
+                }).ToArray();
+                return new FakeReader(["id", "consent_id", "table_column_id", "column_name", "access_level", "applicable_scopes"], rows);
+            }
+            if (CommandText.Contains("FROM CONSENT_ROW_SCOPES", StringComparison.OrdinalIgnoreCase))
+            {
+                var rows = store.RowScopes.Select(s => new object?[]
+                {
+                    s.ConsentId.ToString(), s.PolicyName, s.ParamsJson, s.ColumnMapJson, s.Uncovered
+                }).ToArray();
+                return new FakeReader(["consent_id", "policy_name", "parameters_json", "column_map_json", "uncovered"], rows);
+            }
             if (CommandText.Contains("FROM CONSENT_WRITE_RULES", StringComparison.OrdinalIgnoreCase))
             {
                 var rows = store.WriteRules.Select(r => new object?[]
@@ -388,6 +507,9 @@ public sealed class WriteConsentWorkflowTests
             }
             return new FakeReader([], []);
         }
+
+        private static object? Db(Dictionary<string, object?> map, string key) =>
+            map.TryGetValue(key, out var val) && val is not DBNull ? val : null;
     }
 
     private sealed class FakeParam : DbParameter
