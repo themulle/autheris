@@ -158,6 +158,46 @@ public sealed class OpenApiIngestionSecurityTests
         storedNew.Table.HttpEndpoint.ShouldNotBeNull();
     }
 
+    private const string ServerUrlSpecBody = """
+        "info": { "title": "Svc API", "version": "1.0.0" },
+        "paths": { "/v1/x": { "get": { "summary": "Get X" } } },
+        "components": { "schemas": { "X": { "type": "object", "properties": { "id": { "type": "string" } } } } }
+        """;
+
+    [Theory]
+    [InlineData("openapi3")]
+    [InlineData("swagger2")]
+    public async Task SEC_OpenApiIngestion_ServerUrlWithUserInfo_RejectedWithoutPersistingOrEchoingCredentials(string flavor)
+    {
+        var repo = new FakeMetadataRepository();
+        var service = new OpenApiIngestionService(repo, NullLogger<OpenApiIngestionService>.Instance);
+        var spec = flavor == "openapi3"
+            ? $$"""{ "openapi": "3.1.0", "servers": [ { "url": "https://svc:Pa55@api.example.com" } ], {{ServerUrlSpecBody}} }"""
+            : $$"""{ "swagger": "2.0", "host": "svc:Pa55@api.example.com", "schemes": ["https"], "basePath": "/", {{ServerUrlSpecBody}} }""";
+
+        var result = await service.IngestOpenApiJsonAsync(spec, domain: "svc");
+
+        result.Success.ShouldBeFalse();
+        repo.UpsertCount.ShouldBe(0);
+        (await repo.GetAllTablesAsync()).ShouldBeEmpty();
+        result.Warnings.ShouldNotBeEmpty();
+        result.Warnings.ShouldAllBe(w => !w.Contains("Pa55", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task SEC_OpenApiIngestion_ServerUrlWithFragment_Rejected()
+    {
+        var repo = new FakeMetadataRepository();
+        var service = new OpenApiIngestionService(repo, NullLogger<OpenApiIngestionService>.Instance);
+        var spec = $$"""{ "openapi": "3.1.0", "servers": [ { "url": "https://api.example.com/#frag" } ], {{ServerUrlSpecBody}} }""";
+
+        var result = await service.IngestOpenApiJsonAsync(spec, domain: "svc");
+
+        result.Success.ShouldBeFalse();
+        repo.UpsertCount.ShouldBe(0);
+        (await repo.GetAllTablesAsync()).ShouldBeEmpty();
+    }
+
     private sealed class FakeMetadataRepository : ITableMetadataRepository
     {
         private readonly Dictionary<TableIdentifier, TableMetadata> _tables = new();

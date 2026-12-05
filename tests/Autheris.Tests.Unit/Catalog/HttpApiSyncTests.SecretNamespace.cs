@@ -73,7 +73,7 @@ public sealed partial class HttpApiSyncTests
                 baseUrl: https://crm.example.com
                 auth:
                   type: oauth2_client_credentials
-                  secretRef: datasource:acme:crm:oauth2_secret
+                  secretRef: datasource:acme:_gitsync:crm:oauth2_secret
                   oauth2:
                     tokenUrl: https://crm.example.com/oauth/token
                     clientId: crm-reader
@@ -130,5 +130,70 @@ public sealed partial class HttpApiSyncTests
 
         repo.Tables.ShouldBeEmpty();
         audit.Entries.Count(e => e.EventType == AuditEventTypes.HttpApiSyncRejected).ShouldBe(2);
+    }
+
+    private static HttpApiSyncRequest GitSyncRequest(string sourceName, string secretRef) => new(
+        DefaultCaller(),
+        ValidCommit,
+        [
+            new HttpApiSyncFile($"apis/{sourceName}.api.yaml", $"""
+                sourceName: {sourceName}
+                baseUrl: https://{sourceName}.example.com
+                auth:
+                  type: apiKey
+                  secretRef: {secretRef}
+                """),
+            new HttpApiSyncFile($"apis/{sourceName}.openapi.json", SampleOpenApiJson)
+        ]);
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("datasource:acme:acme:warehouse:auth_secret")]
+    [InlineData("datasource:acme:apikey:0123abcd")]
+    [InlineData("datasource:acme:crm:api_key")]
+    public async Task SEC_GitSyncSecretRef_SiblingDatasourceAuthSecret_Rejected(string secretRef)
+    {
+        var (service, repo, _) = CreateHarness();
+        var request = GitSyncRequest("crm", secretRef);
+
+        var planEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.PlanAsync(request));
+        planEx.Reason.ShouldBe(HttpApiSyncReasons.SecretRefInvalid);
+        planEx.Message.ShouldNotContain(secretRef, Case.Insensitive);
+
+        var applyEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.ApplyAsync(request));
+        applyEx.Reason.ShouldBe(HttpApiSyncReasons.SecretRefInvalid);
+        applyEx.Message.ShouldNotContain(secretRef, Case.Insensitive);
+
+        repo.Tables.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SEC_GitSyncSecretRef_OtherSourceNamespace_Rejected()
+    {
+        const string secretRef = "datasource:acme:_gitsync:billing:key";
+        var (service, repo, _) = CreateHarness();
+        var request = GitSyncRequest("crm", secretRef);
+
+        var planEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.PlanAsync(request));
+        planEx.Reason.ShouldBe(HttpApiSyncReasons.SecretRefInvalid);
+        planEx.Message.ShouldNotContain(secretRef, Case.Insensitive);
+
+        var applyEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.ApplyAsync(request));
+        applyEx.Reason.ShouldBe(HttpApiSyncReasons.SecretRefInvalid);
+        applyEx.Message.ShouldNotContain(secretRef, Case.Insensitive);
+
+        repo.Tables.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task GitSyncSecretRef_OwnSourceNamespace_Accepted()
+    {
+        var (service, repo, _) = CreateHarness();
+
+        await service.ApplyAsync(GitSyncRequest("crm", "datasource:acme:_gitsync:crm:key"));
+
+        repo.Tables.Values.ShouldNotBeEmpty();
+        repo.Tables.Values.ShouldAllBe(t => t.Table.HttpEndpoint!.ApiKeySecretName == "datasource:acme:_gitsync:crm:key");
     }
 }

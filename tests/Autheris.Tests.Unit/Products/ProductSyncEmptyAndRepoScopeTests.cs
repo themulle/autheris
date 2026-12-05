@@ -235,7 +235,7 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
             auth:
               type: apiKey
               headerName: X-Api-Key
-              secretRef: datasource:tenant-a:crm:api_key
+              secretRef: datasource:tenant-a:_gitsync:crm:api_key
             """;
 
         var files = new[]

@@ -94,7 +94,7 @@ public sealed partial class HttpApiSyncTests
           tokenUrl: https://crm.example.com/oauth/token
           clientId: crm-reader
           scope: read:crm
-          secretRef: datasource:acme:crm:oauth2_secret
+          secretRef: datasource:acme:_gitsync:crm:oauth2_secret
         tags:
           - crm
           - external
@@ -169,7 +169,7 @@ public sealed partial class HttpApiSyncTests
         customer.Table.HttpEndpoint!.BaseUrl.ShouldBe("https://crm.example.com");
         customer.Table.HttpEndpoint.PathTemplate.ShouldBe("/v1/customers");
         customer.Table.HttpEndpoint.AuthMode.ShouldBe(HttpAuthMode.OAuth2ClientCredentials);
-        customer.Table.HttpEndpoint.ApiKeySecretName.ShouldBe("datasource:acme:crm:oauth2_secret");
+        customer.Table.HttpEndpoint.ApiKeySecretName.ShouldBe("datasource:acme:_gitsync:crm:oauth2_secret");
         customer.Table.HttpEndpoint.OAuth2.ShouldNotBeNull();
         customer.Table.HttpEndpoint.OAuth2!.TokenUrl.ShouldBe("https://crm.example.com/oauth/token");
         customer.Table.HttpEndpoint.OAuth2.ClientId.ShouldBe("crm-reader");
@@ -250,7 +250,7 @@ public sealed partial class HttpApiSyncTests
             auth:
               type: apiKey
               name: X-Billing-Key
-              secretRef: datasource:acme:billing:apikey
+              secretRef: datasource:acme:_gitsync:billing:apikey
             """;
 
         var result = await service.ApplyAsync(new HttpApiSyncRequest(
@@ -266,7 +266,7 @@ public sealed partial class HttpApiSyncTests
         repo.Tables.ShouldContainKey(invoiceId);
         repo.Tables[invoiceId].Table.HttpEndpoint!.AuthMode.ShouldBe(HttpAuthMode.StaticApiKey);
         repo.Tables[invoiceId].Table.HttpEndpoint!.ApiKeyHeaderName.ShouldBe("X-Billing-Key");
-        repo.Tables[invoiceId].Table.HttpEndpoint!.ApiKeySecretName.ShouldBe("datasource:acme:billing:apikey");
+        repo.Tables[invoiceId].Table.HttpEndpoint!.ApiKeySecretName.ShouldBe("datasource:acme:_gitsync:billing:apikey");
         repo.Tables[invoiceId].Columns.Select(c => c.ColumnName).ShouldBe(["id", "amount"]);
     }
 
@@ -386,7 +386,7 @@ public sealed partial class HttpApiSyncTests
             baseUrl: https://crm.example.com
             auth:
               type: apiKey
-              secretRef: datasource:acme:crm:key
+              secretRef: datasource:acme:_gitsync:crm:key
               {secretLine}
             """;
 
@@ -491,7 +491,7 @@ public sealed partial class HttpApiSyncTests
               type: oauth2_client_credentials
               tokenUrl: {badTokenUrl}
               clientId: crm-reader
-              secretRef: datasource:acme:crm:oauth2_secret
+              secretRef: datasource:acme:_gitsync:crm:oauth2_secret
             """;
 
         var request = new HttpApiSyncRequest(
@@ -641,7 +641,7 @@ public sealed partial class HttpApiSyncTests
             commit = ValidCommit,
             files = new[]
             {
-                new { path = "apis/crm.api.yaml", content = "sourceName: crm\nbaseUrl: https://crm.example.com\nauth:\n  type: apiKey\n  apiKey: sk-secret-123\n  secretRef: datasource:acme:crm:k" },
+                new { path = "apis/crm.api.yaml", content = "sourceName: crm\nbaseUrl: https://crm.example.com\nauth:\n  type: apiKey\n  apiKey: sk-secret-123\n  secretRef: datasource:acme:_gitsync:crm:k" },
                 new { path = "apis/crm.openapi.json", content = SampleOpenApiJson }
             }
         });

@@ -31,6 +31,26 @@ public static class DatasourceSecretRefPolicy
         return $"{Namespace}{domain}:";
     }
 
+    /// <summary>Reserved segment of the Git-sync secret namespace inside a domain.</summary>
+    public const string GitSyncSegment = "_gitsync";
+
+    /// <summary>
+    /// Builds the Git-sync secret namespace prefix <c>datasource:{domain}:_gitsync:{sourceName}:</c>. A leading underscore
+    /// is reserved for platform tenant ids (<c>TenantId.IsReserved</c>), so the segment can never collide with the
+    /// tenant-bound server-managed refs <c>datasource:{domain}:{tenant}:{name}:auth_secret</c> or the ingestion refs
+    /// <c>apikey|bearer|oauth2:{guid}</c>. Binding to the source name keeps one Git source from using another source's secret.
+    /// </summary>
+    public static string GitSyncSourcePrefix(string domain, string sourceName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
+        if (sourceName.Contains(':', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Source name must not contain ':'.", nameof(sourceName));
+        }
+
+        return $"{DomainPrefix(domain)}{GitSyncSegment}:{sourceName}:";
+    }
+
     private static readonly string[] OperatorConfigRoots =
     [
         "Gateway:",

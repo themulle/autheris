@@ -236,4 +236,19 @@ public sealed class DatasourceSecretNamespaceTests
 
         sentRequests.ShouldBeEmpty();
     }
+
+    [Fact]
+    public void GitSyncSourcePrefix_BuildsDomainGitSyncSourceForm()
+    {
+        DatasourceSecretRefPolicy.GitSyncSourcePrefix("acme", "crm").ShouldBe("datasource:acme:_gitsync:crm:");
+    }
+
+    [Theory]
+    [InlineData("a:b")]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void GitSyncSourcePrefix_InvalidSourceName_Throws(string sourceName)
+    {
+        Should.Throw<ArgumentException>(() => DatasourceSecretRefPolicy.GitSyncSourcePrefix("acme", sourceName));
+    }
 }
