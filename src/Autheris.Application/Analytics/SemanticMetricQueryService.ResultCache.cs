@@ -76,7 +76,7 @@ public sealed partial class SemanticMetricQueryService
         try
         {
             var followerWait = TimeSpan.FromSeconds(Math.Clamp(CurrentGatewayOptions.WebSql.ExecutionTimeoutSeconds, 1, 30));
-            lookup = await cache.LookupAsync(key, plan.Bypass, followerWait, ct).ConfigureAwait(false);
+            lookup = await cache.LookupAsync(key, plan.EffectiveMaxAge, plan.Request.Store, followerWait, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -104,7 +104,7 @@ public sealed partial class SemanticMetricQueryService
         }
         else
         {
-            ReportResultCache(plan, plan.Bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, null, recordMetric: true);
+            ReportResultCache(plan, plan.Bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, lookup.Reason, recordMetric: true);
         }
 
         return (lookup, null);
@@ -153,7 +153,7 @@ public sealed partial class SemanticMetricQueryService
 
         if (await cache.TryCommitAsync(lookup, cached, plan.Ttl, plan.PrimaryDataSource, TraceContextResolver.GetCurrentTraceId(), ct, reservation).ConfigureAwait(false))
         {
-            if (!plan.Bypass)
+            if (!plan.Bypass && !string.Equals(lookup.Reason, WebSqlResultCacheReasons.MaxAge, StringComparison.Ordinal))
             {
                 ReportResultCache(plan, WebSqlResultCacheStatus.Store, null, null, recordMetric: false);
             }
@@ -180,6 +180,12 @@ public sealed partial class SemanticMetricQueryService
         if (plan is null)
         {
             return;
+        }
+
+        details["resultCacheStore"] = plan.Request.Store;
+        if (plan.Request.EffectiveMaxAgeSeconds is { } maxAgeSeconds)
+        {
+            details["resultCacheMaxAgeSeconds"] = maxAgeSeconds;
         }
 
         if (lookup is null)

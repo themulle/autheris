@@ -66,7 +66,7 @@ public sealed class WebSqlOptions
 
     /// <summary>
     /// Global memory budget of the WebSQL result cache in megabytes (0..4096). 0 (default) switches the cache off for every data
-    /// source; a source additionally needs <c>ResultCacheTtlSeconds</c> greater than 0.
+    /// source; a source additionally needs <c>DataSources:Connections:&lt;name&gt;:ResultCacheTtlSeconds</c> greater than 0 (a request can shorten it via <c>resultCache.maxAgeSeconds</c>, never extend it).
     /// </summary>
     public int ResultCacheMaxMegabytes { get; init; } = 0;
 

@@ -316,6 +316,58 @@ public sealed class SemanticWebSqlExecutionTests
             MakeUser(), DefaultTenant);
         backend.CallCount.ShouldBe(2);
         outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Bypass);
+
+        // 4. maxAgeSeconds hits when young, misses with max_age when too old (and replaces), and clamps to source TTL.
+        time.Advance(TimeSpan.FromSeconds(10));
+        outcomes.Clear();
+        await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, MaxAgeSeconds: 10) },
+            MakeUser(), DefaultTenant);
+        backend.CallCount.ShouldBe(2);
+        outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+
+        time.Advance(TimeSpan.FromSeconds(5)); // age = 15s > 10s
+        outcomes.Clear();
+        await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, MaxAgeSeconds: 10) },
+            MakeUser(), DefaultTenant);
+        backend.CallCount.ShouldBe(3);
+        outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.MaxAge);
+
+        var maxAgeAudit = audit.Entries[^1].DetailsJson!;
+        maxAgeAudit.ShouldContain("\"resultCacheMaxAgeSeconds\":10");
+        maxAgeAudit.ShouldContain("\"resultCacheStore\":true");
+
+        // 5. store: false serves young entry, and { maxAgeSeconds: 0, store: false } misses with store_disabled without overwriting.
+        outcomes.Clear();
+        await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, Store: false) },
+            MakeUser(), DefaultTenant);
+        backend.CallCount.ShouldBe(3);
+        outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+
+        outcomes.Clear();
+        await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, MaxAgeSeconds: 0, Store: false) },
+            MakeUser(), DefaultTenant);
+        backend.CallCount.ShouldBe(4);
+        outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
+
+        var noStoreAudit = audit.Entries[^1].DetailsJson!;
+        noStoreAudit.ShouldContain("\"resultCacheMaxAgeSeconds\":0");
+        noStoreAudit.ShouldContain("\"resultCacheStore\":false");
+
+        // 6. maxAgeSeconds above source TTL (60s) is clamped and never serves past TTL.
+        time.Advance(TimeSpan.FromSeconds(61));
+        outcomes.Clear();
+        await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(sql) { ResultCache = new WebSqlResultCacheRequest(WebSqlResultCacheMode.Default, "json", outcomes.Add, MaxAgeSeconds: 3600) },
+            MakeUser(), DefaultTenant);
+        backend.CallCount.ShouldBe(5);
+        outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
+        outcomes[0].Reason.ShouldBeNull();
     }
 
     [Fact]

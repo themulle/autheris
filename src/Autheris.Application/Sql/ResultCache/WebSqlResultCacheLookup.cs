@@ -44,8 +44,9 @@ public sealed class WebSqlResultCacheLookup : IDisposable
     internal static WebSqlResultCacheLookup ForHit(WebSqlResultCacheHit hit, ResultCacheEpochSnapshot snapshot) =>
         new(WebSqlResultCacheStatus.Hit, hit, snapshot, false, null, null);
 
-    internal static WebSqlResultCacheLookup ForLeader(WebSqlResultCacheKey key, bool bypass, ResultCacheEpochSnapshot snapshot, Action? release) =>
-        new(bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, snapshot, true, null, release) { Key = key };
+    internal static WebSqlResultCacheLookup ForLeader(
+        WebSqlResultCacheKey key, bool bypass, ResultCacheEpochSnapshot snapshot, Action? release, string? reason = null) =>
+        new(bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, snapshot, true, reason, release) { Key = key };
 
     internal static WebSqlResultCacheLookup ForUncached(WebSqlResultCacheStatus status, string? reason, ResultCacheEpochSnapshot? snapshot = null) =>
         new(status, null, snapshot, false, reason, null);

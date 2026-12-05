@@ -223,9 +223,20 @@ public static partial class WebSqlEndpoints
                 ("next", Ref("WebSqlNext")),
                 ("datasetFacts", Prim("boolean", "Opt-in: true adds datasetFacts to a plain JSON response (not to statement, poll or Parquet responses): per table the statement reads that you can see, the dataset id, its tags and rowFilterApplied.")),
                 ("resultCache", Obj(
-                    ("type", "string"),
-                    ("enum", new[] { "default", "bypass" }),
-                    ("description", "Result cache use (only effective when the gateway result cache is enabled). 'bypass' skips the lookup and refreshes the caller's own entry."))))));
+                    ("description",
+                        "Result cache use (only effective when the gateway result cache is enabled). " +
+                        "Send an object { maxAgeSeconds?: integer >= 0, store?: boolean } (default: store true, source TTL), " +
+                        "or the string 'default' or deprecated 'bypass' (alias for { maxAgeSeconds: 0 })."),
+                    ("oneOf", new List<object>
+                    {
+                        Obj(("type", "string"), ("enum", new[] { "default", "bypass" })),
+                        Obj(
+                            ("type", "object"),
+                            ("additionalProperties", false),
+                            ("properties", Obj(
+                                ("maxAgeSeconds", Obj(("type", "integer"), ("minimum", 0), ("description", "Maximum entry age in seconds, clamped to the source TTL. 0 never serves from the cache and re-reads the source."))),
+                                ("store", Prim("boolean", "Whether a fresh result is stored (default true). False still reads an existing entry up to maxAgeSeconds and writes neither an entry nor a tombstone.")))))
+                    }))))));
 
         AddViewSchemas(schemas);
 
@@ -257,12 +268,15 @@ public static partial class WebSqlEndpoints
                 ("pagingUnavailable", Ref("WebSqlPagingUnavailable")),
                 ("resultCache", Obj(
                     ("type", "object"),
-                    ("description", "Present only when the gateway result cache is enabled and took part in the request."),
+                    ("description",
+                        "Present only when the gateway result cache is enabled and took part in the request. " +
+                        "status is hit, miss, store, bypass or ineligible; ageSeconds is present on hit; " +
+                        "reason is a fixed code explaining a miss (including max_age when an entry exceeded maxAgeSeconds, and store_disabled when store is false and nothing was stored), store failure or ineligibility."),
                     ("required", new[] { "status" }),
                     ("properties", Obj(
                         ("status", Obj(("type", "string"), ("enum", new[] { "hit", "miss", "store", "bypass", "ineligible" }))),
-                        ("ageSeconds", Prim("integer")),
-                        ("reason", Prim("string")))))),
+                        ("ageSeconds", Prim("integer", "Age in seconds of the served entry on a hit.")),
+                        ("reason", Prim("string", "Fixed reason code such as max_age, store_disabled, incomplete, too_large, source_disabled, volatile_function or governance_changed.")))))),
                 ("datasetFacts", Obj(
                     ("type", "object"),
                     ("description",

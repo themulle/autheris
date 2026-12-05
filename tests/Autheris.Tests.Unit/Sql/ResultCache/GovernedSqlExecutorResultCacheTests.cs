@@ -505,4 +505,154 @@ public sealed class GovernedSqlExecutorResultCacheTests
             }
         }
     }
+
+    [Fact]
+    public async Task MaxAgeSeconds_hits_at_boundary_and_misses_with_max_age_then_replaces_and_audits()
+    {
+        using var pipeline = new GovernedResultCachePipeline(sourceTtl: 300);
+        await pipeline.RunAsync();
+        pipeline.Source = () => ResultCacheFixtures.Rows(2);
+
+        pipeline.Time.Advance(TimeSpan.FromSeconds(10));
+        var hit = await pipeline.RunAsync(maxAgeSeconds: 10);
+        hit.Rows.ShouldBe(AllRows);
+        hit.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        hit.Outcomes[0].AgeSeconds.ShouldBe(10);
+        pipeline.Executions.ShouldBe(1);
+
+        pipeline.Time.Advance(TimeSpan.FromSeconds(1));
+        var miss = await pipeline.RunAsync(maxAgeSeconds: 10);
+        miss.Rows.ShouldBe(["0:name0", "1:name1"]);
+        miss.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        miss.Outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.MaxAge);
+        pipeline.Executions.ShouldBe(2);
+
+        var missAudit = pipeline.AuditEntries.Last().DetailsJson!;
+        missAudit.ShouldContain("\"resultCache\":\"miss\"");
+        missAudit.ShouldContain("\"resultCacheReason\":\"max_age\"");
+        missAudit.ShouldContain("\"resultCacheMaxAgeSeconds\":10");
+        missAudit.ShouldContain("\"resultCacheStore\":true");
+
+        var next = await pipeline.RunAsync(maxAgeSeconds: 10);
+        next.Rows.ShouldBe(["0:name0", "1:name1"]);
+        next.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        pipeline.Executions.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task MaxAgeSeconds_above_source_ttl_is_clamped_and_does_not_serve_past_ttl()
+    {
+        using var pipeline = new GovernedResultCachePipeline(sourceTtl: 30);
+        await pipeline.RunAsync();
+
+        pipeline.Time.Advance(TimeSpan.FromSeconds(31));
+        var run = await pipeline.RunAsync(maxAgeSeconds: 3600);
+
+        run.Outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
+        run.Outcomes[0].Reason.ShouldBeNull();
+        pipeline.Executions.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task MaxAgeSeconds_zero_matches_bypass_behavior_and_audits_zero_and_store()
+    {
+        using var pipeline = new GovernedResultCachePipeline();
+        await pipeline.RunAsync();
+        pipeline.Source = () => ResultCacheFixtures.Rows(2);
+
+        var zeroAge = await pipeline.RunAsync(maxAgeSeconds: 0);
+        var hit = await pipeline.RunAsync();
+
+        zeroAge.Rows.ShouldBe(["0:name0", "1:name1"]);
+        zeroAge.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Bypass);
+        hit.Rows.ShouldBe(zeroAge.Rows);
+        hit.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        pipeline.Executions.ShouldBe(2);
+
+        var audit = pipeline.AuditEntries[^2].DetailsJson!;
+        audit.ShouldContain("\"resultCache\":\"bypass\"");
+        audit.ShouldContain("\"resultCacheMaxAgeSeconds\":0");
+        audit.ShouldContain("\"resultCacheStore\":true");
+    }
+
+    [Fact]
+    public async Task Store_false_serves_hit_without_storing_or_reserving_and_zero_maxAge_neither_reads_nor_writes()
+    {
+        using var pipeline = new GovernedResultCachePipeline();
+
+        var missNoStore = await pipeline.RunAsync(store: false);
+        missNoStore.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        missNoStore.Outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
+        pipeline.Cache.EntryCount.ShouldBe(0);
+        pipeline.Spy.Reservations.ShouldBe(0);
+        pipeline.AuditEntries.Last().DetailsJson!.ShouldContain("\"resultCacheStore\":false");
+        pipeline.AuditEntries.Last().DetailsJson!.ShouldContain("\"resultCacheReason\":\"store_disabled\"");
+
+        await pipeline.RunAsync(); // fills entry (5 rows)
+        var hitNoStore = await pipeline.RunAsync(store: false);
+        hitNoStore.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        hitNoStore.Outcomes[0].Reason.ShouldBeNull();
+        hitNoStore.Rows.ShouldBe(AllRows);
+        pipeline.Executions.ShouldBe(2);
+
+        pipeline.Source = () => ResultCacheFixtures.Rows(1);
+        var zeroNoStore = await pipeline.RunAsync(maxAgeSeconds: 0, store: false);
+        zeroNoStore.Rows.ShouldBe(["0:name0"]);
+        zeroNoStore.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        zeroNoStore.Outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
+        pipeline.Executions.ShouldBe(3);
+
+        var zeroAudit = pipeline.AuditEntries.Last().DetailsJson!;
+        zeroAudit.ShouldContain("\"resultCacheMaxAgeSeconds\":0");
+        zeroAudit.ShouldContain("\"resultCacheStore\":false");
+
+        // Original 5-row cached entry was untouched by { maxAgeSeconds: 0, store: false }.
+        var stillOriginal = await pipeline.RunAsync();
+        stillOriginal.Rows.ShouldBe(AllRows);
+        stillOriginal.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        pipeline.Executions.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Metrics_record_max_age_and_store_disabled_reasons()
+    {
+        var recorded = new List<(string Outcome, string Reason)>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter == GatewayDiagnostics.Meter && instrument.Name == "autheris_websql_result_cache_requests_total")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            string outcome = string.Empty;
+            string reason = string.Empty;
+            foreach (var tag in tags)
+            {
+                if (tag.Key == "outcome") outcome = Convert.ToString(tag.Value) ?? string.Empty;
+                else if (tag.Key == "reason") reason = Convert.ToString(tag.Value) ?? string.Empty;
+            }
+
+            lock (recorded)
+            {
+                recorded.Add((outcome, reason));
+            }
+        });
+        listener.Start();
+
+        using var pipeline = new GovernedResultCachePipeline();
+        await pipeline.RunAsync(store: false); // miss + store_disabled
+        await pipeline.RunAsync(); // miss + store
+        pipeline.Time.Advance(TimeSpan.FromSeconds(15));
+        await pipeline.RunAsync(maxAgeSeconds: 5); // miss + max_age + store
+
+        lock (recorded)
+        {
+            recorded.ShouldContain(("miss", WebSqlResultCacheReasons.StoreDisabled));
+            recorded.ShouldContain(("miss", WebSqlResultCacheReasons.MaxAge));
+            recorded.ShouldContain(("store", string.Empty));
+        }
+    }
 }

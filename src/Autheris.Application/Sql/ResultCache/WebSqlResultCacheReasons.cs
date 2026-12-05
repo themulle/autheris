@@ -25,4 +25,6 @@ public static class WebSqlResultCacheReasons
     public const string GovernanceChanged = "governance_changed";
     public const string CrossSource = "cross_source";
     public const string UnsupportedClause = "unsupported_clause";
+    public const string MaxAge = "max_age";
+    public const string StoreDisabled = "store_disabled";
 }

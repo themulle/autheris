@@ -31,7 +31,8 @@ public static partial class WebSqlEndpoints
     internal const string InvalidRequestBodyMessage = "The request body must be a JSON object with a string 'sql' and an optional 'parameters' object of scalar values.";
     internal const string MissingSqlMessage = "A non-empty SQL statement is required.";
 
-    private const string InvalidResultCacheOptionMessage = "The 'resultCache' option must be 'default' or 'bypass'.";
+    private const string InvalidResultCacheOptionMessage =
+        "The 'resultCache' option must be 'default', 'bypass', or an object with optional non-negative integer 'maxAgeSeconds' and boolean 'store'.";
 
     private const string DuplicateParameterNameMessage = "A parameter name is repeated; names are compared without case and without a leading @.";
 
@@ -39,22 +40,88 @@ public static partial class WebSqlEndpoints
     internal static bool HasCaseOnlyDuplicateParameterNames(IReadOnlyDictionary<string, object?>? parameters) =>
         WebSqlParameterValues.HasCaseOnlyDuplicateNames(parameters);
 
-    /// <summary>Parses the optional result cache request option; anything but default or bypass is rejected.</summary>
-    internal static bool TryParseResultCacheMode(string? value, out WebSqlResultCacheMode mode)
+    internal readonly record struct WebSqlResultCacheOption(WebSqlResultCacheMode Mode, int? MaxAgeSeconds, bool Store);
+
+    /// <summary>
+    /// Parses the optional result cache request option: <c>null</c>/<c>"default"</c>, <c>"bypass"</c> (alias for
+    /// <c>{ "maxAgeSeconds": 0 }</c>), or an object <c>{ "maxAgeSeconds"?: int >= 0, "store"?: bool }</c>.
+    /// </summary>
+    internal static bool TryParseResultCacheOption(JsonElement? element, out WebSqlResultCacheOption option)
     {
-        mode = WebSqlResultCacheMode.Default;
-        if (value is null || string.Equals(value, "default", StringComparison.OrdinalIgnoreCase))
+        option = new WebSqlResultCacheOption(WebSqlResultCacheMode.Default, null, true);
+        if (element is not { } value || value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
         {
             return true;
         }
 
-        if (string.Equals(value, "bypass", StringComparison.OrdinalIgnoreCase))
+        if (value.ValueKind == JsonValueKind.String)
         {
-            mode = WebSqlResultCacheMode.Bypass;
-            return true;
+            var text = value.GetString();
+            if (string.Equals(text, "default", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.Equals(text, "bypass", StringComparison.OrdinalIgnoreCase))
+            {
+                option = new WebSqlResultCacheOption(WebSqlResultCacheMode.Bypass, 0, true);
+                return true;
+            }
+
+            return false;
         }
 
-        return false;
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        int? maxAgeSeconds = null;
+        bool store = true;
+        bool seenMaxAge = false;
+        bool seenStore = false;
+
+        foreach (var member in value.EnumerateObject())
+        {
+            if (string.Equals(member.Name, "maxAgeSeconds", StringComparison.OrdinalIgnoreCase))
+            {
+                if (seenMaxAge)
+                {
+                    return false;
+                }
+
+                seenMaxAge = true;
+                if (member.Value.ValueKind != JsonValueKind.Number || !member.Value.TryGetInt32(out var seconds) || seconds < 0)
+                {
+                    return false;
+                }
+
+                maxAgeSeconds = seconds;
+            }
+            else if (string.Equals(member.Name, "store", StringComparison.OrdinalIgnoreCase))
+            {
+                if (seenStore)
+                {
+                    return false;
+                }
+
+                seenStore = true;
+                if (member.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return false;
+                }
+
+                store = member.Value.GetBoolean();
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        var mode = maxAgeSeconds == 0 && store ? WebSqlResultCacheMode.Bypass : WebSqlResultCacheMode.Default;
+        option = new WebSqlResultCacheOption(mode, maxAgeSeconds, store);
+        return true;
     }
 
     private static void WriteResultCacheField(Utf8JsonWriter writer, WebSqlResultCacheOutcome outcome)
@@ -249,8 +316,7 @@ public static partial class WebSqlEndpoints
         }
 
         // The option value is never echoed back.
-        string? resultCacheOption = bodyDto?.ResultCache;
-        if (!TryParseResultCacheMode(resultCacheOption, out var resultCacheMode))
+        if (!TryParseResultCacheOption(bodyDto?.ResultCache, out var resultCacheOption))
         {
             await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, InvalidResultCacheOptionMessage, ct);
             return;
@@ -479,7 +545,7 @@ public static partial class WebSqlEndpoints
                 return;
             }
             await HandleParquetWebSqlRequestAsync(
-                httpContext, sqlService, gatewayOptions, logger, governedRequest, user, tenantId, idempotencyLease == null ? resultCacheMode : null, ct);
+                httpContext, sqlService, gatewayOptions, logger, governedRequest, user, tenantId, idempotencyLease == null ? resultCacheOption : null, ct);
             return;
         }
 
@@ -498,7 +564,12 @@ public static partial class WebSqlEndpoints
         {
             governedRequest = governedRequest with
             {
-                ResultCache = new WebSqlResultCacheRequest(resultCacheMode, "json", o => cacheOutcome = o)
+                ResultCache = new WebSqlResultCacheRequest(
+                    resultCacheOption.Mode,
+                    "json",
+                    o => cacheOutcome = o,
+                    resultCacheOption.MaxAgeSeconds,
+                    resultCacheOption.Store)
             };
         }
 
@@ -698,7 +769,7 @@ public static partial class WebSqlEndpoints
         GovernedSqlQueryRequest governedRequest,
         ClaimsPrincipal user,
         TenantId tenantId,
-        WebSqlResultCacheMode? resultCacheMode,
+        WebSqlResultCacheOption? resultCacheOption,
         CancellationToken ct)
     {
         var parquetService = httpContext.RequestServices?.GetService<IParquetExportService>();
@@ -713,9 +784,17 @@ public static partial class WebSqlEndpoints
         // Row limits of the Parquet transport (Gateway:RowLimits:Parquet, falling back to WebSql).
         var rowLimit = SqlRowLimit.For(gatewayOptions.Value.WebSql ?? new WebSqlOptions(), gatewayOptions.Value.RowLimits?.Parquet);
         governedRequest = governedRequest with { RowLimit = rowLimit };
-        if (resultCacheMode is { } cacheMode && (gatewayOptions.Value.WebSql?.ResultCacheMaxMegabytes ?? 0) > 0)
+        if (resultCacheOption is { } cacheOption && (gatewayOptions.Value.WebSql?.ResultCacheMaxMegabytes ?? 0) > 0)
         {
-            governedRequest = governedRequest with { ResultCache = new WebSqlResultCacheRequest(cacheMode, "parquet", null) };
+            governedRequest = governedRequest with
+            {
+                ResultCache = new WebSqlResultCacheRequest(
+                    cacheOption.Mode,
+                    "parquet",
+                    null,
+                    cacheOption.MaxAgeSeconds,
+                    cacheOption.Store)
+            };
         }
 
         bool rowLimitCut = false;

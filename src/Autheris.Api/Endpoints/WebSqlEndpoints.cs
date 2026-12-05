@@ -31,7 +31,7 @@ public static partial class WebSqlEndpoints
         string? DataSource,
         WebSqlPageRequest? Page = null,
         string? Next = null,
-        string? ResultCache = null,
+        JsonElement? ResultCache = null,
         JsonElement? View = null,
         bool? DatasetFacts = null,
         bool? Materialize = null);

@@ -420,4 +420,197 @@ public sealed class WebSqlResultCacheTests
 
         reservation.TryGrow(1024).ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task MaxAge_hits_at_or_below_limit_and_misses_with_max_age_reason_above_leaving_old_entry_until_replaced()
+    {
+        using var h = new CacheHarness();
+        var key = CacheHarness.Key();
+        (await StoreAsync(h, key, ResultCacheFixtures.Result(1))).ShouldBeTrue();
+
+        h.Time.Advance(TimeSpan.FromSeconds(10));
+        using (var boundaryHit = await h.Cache.LookupAsync(key, TimeSpan.FromSeconds(10), store: true, Wait, default))
+        {
+            boundaryHit.Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+            boundaryHit.Hit.ShouldNotBeNull().AgeSeconds.ShouldBe(10);
+        }
+
+        h.Time.Advance(TimeSpan.FromSeconds(1));
+        using (var abandoned = await h.Cache.LookupAsync(key, TimeSpan.FromSeconds(10), store: true, Wait, default))
+        {
+            abandoned.Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+            abandoned.Reason.ShouldBe(WebSqlResultCacheReasons.MaxAge);
+            abandoned.IsFillLeader.ShouldBeTrue();
+            abandoned.Hit.ShouldBeNull();
+        }
+
+        // An aborted max-age miss did not remove the older entry for callers without a tighter maxAge.
+        h.Cache.EntryCount.ShouldBe(1);
+        using (var defaultHit = await LookupAsync(h, key))
+        {
+            defaultHit.Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+            defaultHit.Hit.ShouldNotBeNull().Result.Rows.Length.ShouldBe(1);
+        }
+
+        using (var refresh = await h.Cache.LookupAsync(key, TimeSpan.FromSeconds(10), store: true, Wait, default))
+        {
+            refresh.Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+            refresh.Reason.ShouldBe(WebSqlResultCacheReasons.MaxAge);
+            (await h.Cache.TryCommitAsync(refresh, ResultCacheFixtures.Result(4), Ttl, "default", "trace-2", default)).ShouldBeTrue();
+        }
+
+        using var freshHit = await h.Cache.LookupAsync(key, TimeSpan.FromSeconds(10), store: true, Wait, default);
+        freshHit.Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        freshHit.Hit.ShouldNotBeNull().Result.Rows.Length.ShouldBe(4);
+        freshHit.Hit.AgeSeconds.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task MaxAge_above_ttl_never_serves_an_expired_entry()
+    {
+        using var h = new CacheHarness();
+        var key = CacheHarness.Key();
+        (await StoreAsync(h, key, ttl: TimeSpan.FromSeconds(30))).ShouldBeTrue();
+
+        h.Time.Advance(TimeSpan.FromSeconds(31));
+        using var lookup = await h.Cache.LookupAsync(key, TimeSpan.FromHours(1), store: true, Wait, default);
+
+        lookup.Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        lookup.Reason.ShouldBeNull();
+        lookup.Hit.ShouldBeNull();
+        h.Cache.EntryCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task MaxAge_zero_behaves_like_bypass_and_never_follows_running_flight()
+    {
+        using var h = new CacheHarness();
+        var key = CacheHarness.Key();
+        (await StoreAsync(h, key, ResultCacheFixtures.Result(1))).ShouldBeTrue();
+
+        using (var leader = await h.Cache.LookupAsync(key, TimeSpan.Zero, store: true, Wait, default))
+        {
+            leader.Status.ShouldBe(WebSqlResultCacheStatus.Bypass);
+            leader.IsFillLeader.ShouldBeTrue();
+            leader.Hit.ShouldBeNull();
+
+            using var concurrentZero = await h.Cache.LookupAsync(key, TimeSpan.Zero, store: true, Wait, default);
+            concurrentZero.Status.ShouldBe(WebSqlResultCacheStatus.Bypass);
+            concurrentZero.IsFillLeader.ShouldBeTrue();
+
+            (await h.Cache.TryCommitAsync(leader, ResultCacheFixtures.Result(3), Ttl, "default", "trace-2", default)).ShouldBeTrue();
+        }
+
+        using var hit = await LookupAsync(h, key);
+        hit.Hit.ShouldNotBeNull().Result.Rows.Length.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task SingleFlight_follows_running_fill_within_maxAge_and_skips_older_fill()
+    {
+        using var h = new CacheHarness();
+        var key = CacheHarness.Key();
+        using var leader = await h.Cache.LookupAsync(key, maxAge: null, store: true, Wait, default);
+        leader.IsFillLeader.ShouldBeTrue();
+
+        h.Time.Advance(TimeSpan.FromSeconds(5));
+        var youngFollower = h.Cache.LookupAsync(key, TimeSpan.FromSeconds(10), store: true, Wait, default).AsTask();
+        youngFollower.IsCompleted.ShouldBeFalse();
+
+        h.Time.Advance(TimeSpan.FromSeconds(7)); // leader started 12s ago > 10s
+        using var tooOldToFollow = await h.Cache.LookupAsync(key, TimeSpan.FromSeconds(10), store: true, Wait, default);
+        tooOldToFollow.IsFillLeader.ShouldBeTrue();
+        tooOldToFollow.Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+
+        (await h.Cache.TryCommitAsync(leader, ResultCacheFixtures.Result(2), Ttl, "default", "trace-1", default)).ShouldBeTrue();
+        leader.Dispose();
+        using var followed = await youngFollower;
+        followed.Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+    }
+
+    [Fact]
+    public async Task Store_false_serves_young_entry_without_touching_lru_and_never_registers_flight_or_tombstone()
+    {
+        using var h = new CacheHarness(megabytes: 1, maxEntriesPerUser: 2);
+        var k1 = CacheHarness.Key("h1");
+        var k2 = CacheHarness.Key("h2");
+        var k3 = CacheHarness.Key("h3");
+        (await StoreAsync(h, k1, ResultCacheFixtures.Result(1))).ShouldBeTrue();
+        (await StoreAsync(h, k2, ResultCacheFixtures.Result(2))).ShouldBeTrue();
+
+        // Reading h1 with store: false must hit without moving h1 ahead of h2 in user LRU.
+        using (var hit = await h.Cache.LookupAsync(k1, maxAge: null, store: false, Wait, default))
+        {
+            hit.Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+            hit.IsFillLeader.ShouldBeFalse();
+        }
+
+        (await StoreAsync(h, k3, ResultCacheFixtures.Result(3))).ShouldBeTrue();
+
+        // h1 remained the least recently used entry and was evicted, while h2 stayed.
+        using (var evicted = await h.Cache.LookupAsync(k1, maxAge: null, store: false, Wait, default))
+        {
+            evicted.Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+            evicted.Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
+            evicted.IsFillLeader.ShouldBeFalse();
+            h.Cache.MarkTooLarge(evicted, Ttl);
+            h.Cache.IsMarkedTooLarge(k1.Hash).ShouldBeFalse();
+        }
+
+        // Since store: false registered no flight, a store: true request immediately becomes leader.
+        using var nextLeader = await LookupAsync(h, k1);
+        nextLeader.IsFillLeader.ShouldBeTrue();
+
+        using var kept = await LookupAsync(h, k2);
+        kept.Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+    }
+
+    [Fact]
+    public async Task MaxAge_zero_and_store_false_neither_reads_nor_writes()
+    {
+        using var h = new CacheHarness();
+        var key = CacheHarness.Key();
+        (await StoreAsync(h, key, ResultCacheFixtures.Result(1))).ShouldBeTrue();
+
+        using (var lookup = await h.Cache.LookupAsync(key, TimeSpan.Zero, store: false, Wait, default))
+        {
+            lookup.Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+            lookup.Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
+            lookup.IsFillLeader.ShouldBeFalse();
+            lookup.Hit.ShouldBeNull();
+            (await h.Cache.TryCommitAsync(lookup, ResultCacheFixtures.Result(5), Ttl, "default", "trace-2", default)).ShouldBeFalse();
+            h.Cache.MarkTooLarge(lookup, Ttl);
+            h.Cache.IsMarkedTooLarge(key.Hash).ShouldBeFalse();
+        }
+
+        using var stillOriginal = await LookupAsync(h, key);
+        stillOriginal.Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        stillOriginal.Hit.ShouldNotBeNull().Result.Rows.Length.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Governance_and_table_epoch_changes_still_invalidate_regardless_of_maxAge_SECRC06()
+    {
+        using var h = new CacheHarness();
+        var key = CacheHarness.Key();
+        (await StoreAsync(h, key)).ShouldBeTrue();
+
+        h.BumpGovernance();
+        using (var afterGov = await h.Cache.LookupAsync(key, TimeSpan.FromHours(1), store: true, Wait, default))
+        {
+            afterGov.Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+            afterGov.Reason.ShouldBeNull();
+            afterGov.Hit.ShouldBeNull();
+        }
+
+        h.Cache.EntryCount.ShouldBe(0);
+
+        (await StoreAsync(h, key)).ShouldBeTrue();
+        h.Epochs.Epochs![CacheHarness.Orders] = 99;
+        using var afterTable = await h.Cache.LookupAsync(key, TimeSpan.FromHours(1), store: false, Wait, default);
+        afterTable.Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        afterTable.Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
+        h.Cache.EntryCount.ShouldBe(0);
+    }
 }

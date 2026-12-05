@@ -34,6 +34,17 @@ public sealed class WebSqlOpenApiSpecTests
         request["parameters"]!["additionalProperties"]!["oneOf"]!.AsArray().Any(n => n!["type"]!.GetValue<string>() == "array").ShouldBeTrue();
         request["page"]!["$ref"]!.GetValue<string>().ShouldEndWith("WebSqlPageRequest");
         request["next"]!["$ref"]!.GetValue<string>().ShouldEndWith("WebSqlNext");
+
+        var requestCache = request["resultCache"]!;
+        requestCache["description"]!.GetValue<string>().ShouldContain("deprecated");
+        var cacheBranches = requestCache["oneOf"]!.AsArray();
+        cacheBranches.Count.ShouldBe(2);
+        cacheBranches.Any(b => b!["type"]?.GetValue<string>() == "string").ShouldBeTrue();
+        var cacheObject = cacheBranches.First(b => b!["type"]?.GetValue<string>() == "object")!;
+        cacheObject["additionalProperties"]!.GetValue<bool>().ShouldBeFalse();
+        cacheObject["properties"]!["maxAgeSeconds"]!["type"]!.GetValue<string>().ShouldBe("integer");
+        cacheObject["properties"]!["maxAgeSeconds"]!["minimum"]!.GetValue<int>().ShouldBe(0);
+        cacheObject["properties"]!["store"]!["type"]!.GetValue<string>().ShouldBe("boolean");
     }
 
     [Fact]
@@ -54,6 +65,9 @@ public sealed class WebSqlOpenApiSpecTests
         }
 
         properties["indexHints"]!["items"]!["properties"]!["reason"]!["example"]!.GetValue<string>().ShouldBe("NO_USABLE_INDEX");
+        var resultCacheDesc = properties["resultCache"]!["description"]!.GetValue<string>();
+        resultCacheDesc.ShouldContain("max_age");
+        resultCacheDesc.ShouldContain("store_disabled");
         result["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["columns", "rows", "rowCount", "truncated"]);
     }
 
