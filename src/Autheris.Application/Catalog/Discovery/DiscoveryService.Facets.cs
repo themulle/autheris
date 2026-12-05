@@ -60,10 +60,10 @@ public sealed partial class DiscoveryService
                 ct: ct).ConfigureAwait(false);
 
             var productOrigins = await ProductOriginResolver
-                .ResolveBatchAsync(candidates, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                .ResolveBatchAsync(candidates, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
                 .ConfigureAwait(false);
             var semanticOrigins = await Semantic.SemanticOriginResolver
-                .ResolveBatchAsync(candidates, caller.Tenant, _semanticCatalog, _metadataRepository, _productRepository, ct)
+                .ResolveBatchAsync(candidates, caller.Tenant, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
                 .ConfigureAwait(false);
             var facets = BuildFacets(candidates, productOrigins, semanticOrigins);
             await WriteFacetsAuditAsync(caller.Tenant, sid, access, facets, ct).ConfigureAwait(false);

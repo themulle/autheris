@@ -177,6 +177,7 @@ internal static class DiscoveryProcedureResolver
         IReadOnlyList<EligibleDiscoveryProcedure> items,
         IReadOnlySet<TableIdentifier> pendingTables,
         IReadOnlySet<TableIdentifier> expiredTables,
+        OriginVisibility originVisibility,
         CancellationToken ct,
         IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Security.ProtectionClass>? classesByTable = null)
     {
@@ -184,6 +185,27 @@ internal static class DiscoveryProcedureResolver
         {
             return [];
         }
+
+        var originCandidates = new HashSet<TableIdentifier>();
+        foreach (var item in items)
+        {
+            var d = item.Procedure.Definition;
+            if (ProcedureProductMetadataResolver.BuildProcedureOrigin(d) is { } po &&
+                TableIdentifier.TryCreate(po.Domain, po.Schema, po.Name, out var poId))
+            {
+                originCandidates.Add(poId);
+            }
+
+            foreach (var key in ProcedureProductMetadataResolver.EnumerateReferencedTableKeys(d))
+            {
+                if (d.TryResolveTable(key, out var rid))
+                {
+                    originCandidates.Add(rid);
+                }
+            }
+        }
+
+        var visibleOrigins = await originVisibility.FilterVisibleAsync(originCandidates, ct).ConfigureAwait(false);
 
         var distinctTables = new List<TableMetadata>();
         var distinctIds = new HashSet<TableIdentifier>();
@@ -224,7 +246,7 @@ internal static class DiscoveryProcedureResolver
         var mapped = new List<DiscoveryObject>(items.Count);
         foreach (var item in items)
         {
-            mapped.Add(MapProcedure(item.Procedure, item.GovernedTables, decisionById, ownersByTable, pendingTables, expiredTables, classesByTable));
+            mapped.Add(MapProcedure(item.Procedure, item.GovernedTables, decisionById, ownersByTable, pendingTables, expiredTables, visibleOrigins, classesByTable));
         }
 
         return mapped;
@@ -237,6 +259,7 @@ internal static class DiscoveryProcedureResolver
         IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>> ownersByTable,
         IReadOnlySet<TableIdentifier> pendingTables,
         IReadOnlySet<TableIdentifier> expiredTables,
+        IReadOnlySet<TableIdentifier> visibleOrigins,
         IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Security.ProtectionClass>? classesByTable = null)
     {
         var allAllowed = true;
@@ -311,8 +334,8 @@ internal static class DiscoveryProcedureResolver
         {
             Parameters = ProcedureProductMetadataResolver.BuildParameters(def),
             Outputs = ProcedureProductMetadataResolver.BuildOutputs(def),
-            Origin = ProcedureProductMetadataResolver.BuildProcedureOrigin(def),
-            ReferencedTables = ProcedureProductMetadataResolver.BuildReferencedTables(def)
+            Origin = ProcedureProductMetadataResolver.BuildProcedureOrigin(def) is { } origin && OriginRedaction.IsVisible(origin, visibleOrigins) ? origin : null,
+            ReferencedTables = ProcedureProductMetadataResolver.BuildReferencedTables(def, visibleOrigins)
         };
     }
 
@@ -335,10 +358,11 @@ internal static class DiscoveryProcedureResolver
                 var email = string.IsNullOrWhiteSpace(o.Email)
                     ? null
                     : DiscoveryTextSanitizer.SanitizeText(o.Email, DiscoveryTextSanitizer.MaxDisplayNameRunes);
-                var dedupKey = $"{name}|{email}";
+                var id = string.IsNullOrWhiteSpace(o.AdSid.Value) ? null : o.AdSid.Value;
+                var dedupKey = $"{name}|{email}|{id}";
                 if (seen.Add(dedupKey))
                 {
-                    owners.Add(new DiscoveryOwner(name, email));
+                    owners.Add(new DiscoveryOwner(name, email, id, "group"));
                 }
             }
         }

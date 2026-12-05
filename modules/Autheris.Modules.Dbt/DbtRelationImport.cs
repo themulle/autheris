@@ -25,6 +25,8 @@ internal static class DbtRelationImport
         bool metadataSeen,
         RelationCollector relations)
     {
+        // Intended: several foreign keys to the same parent (role-playing) get distinct default names, while an existing single-relation name never changes.
+        // Both the classic kwargs form and the nested arguments form are read; a relationship without a target (to) is reported with a coded warning, not guessed.
         var isSingle = string.Equals(testName, "relationships", StringComparison.OrdinalIgnoreCase);
         var isCombination = string.Equals(testName, "relationships_combination", StringComparison.OrdinalIgnoreCase);
         if (!isSingle && !isCombination)

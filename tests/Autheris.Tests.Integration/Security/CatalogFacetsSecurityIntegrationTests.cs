@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Autheris.Api.Security;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Products;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -28,6 +29,8 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
 {
     private const string TenantA = "tenant-a";
     private const string TenantB = "tenant-b";
+    private const string TenantOrigin = "tenant-origin";
+    private static readonly TableIdentifier HiddenBase = new("dom_hidden_base", "ledger", "entries_hidden");
     private static readonly TableIdentifier OrdersA = new("dom_a", "main", "orders_facets");
     private static readonly TableIdentifier InvoicesB = new("dom_b", "main", "invoices_facets");
 
@@ -95,6 +98,34 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     }
 
     [Fact]
+    public async Task Facets_ViewOverDiscoveryHiddenBase_DoesNotBucketOrFilterBaseDomain()
+    {
+        await SeedOriginViewAsync();
+        var client = Client("S-FACET-O", TenantOrigin);
+
+        var facets = await client.GetAsync("/api/v1/catalog/objects/facets");
+        facets.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var facetsBody = await facets.Content.ReadAsStringAsync();
+        facetsBody.ShouldNotContain(HiddenBase.Domain);
+        using (var doc = JsonDocument.Parse(facetsBody))
+        {
+            doc.RootElement.GetProperty("totalCount").GetInt32().ShouldBe(1);
+        }
+
+        var filtered = await client.GetAsync($"/api/v1/catalog/objects?domain={HiddenBase.Domain}&pageSize=100");
+        filtered.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var filteredDoc = JsonDocument.Parse(await filtered.Content.ReadAsStringAsync());
+        filteredDoc.RootElement.GetProperty("items").GetArrayLength().ShouldBe(0);
+
+        var listed = await client.GetAsync("/api/v1/catalog/objects?pageSize=100");
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var listedBody = await listed.Content.ReadAsStringAsync();
+        listedBody.ShouldContain("origin_view");
+        listedBody.ShouldNotContain(HiddenBase.Domain);
+        listedBody.ShouldNotContain(HiddenBase.TableName);
+    }
+
+    [Fact]
     public async Task Facets_RateLimited()
     {
         var client = _fixture.RateLimitedFactory.CreateClient();
@@ -118,6 +149,77 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
 
         throttled.ShouldNotBeNull($"Expected 429 TooManyRequests within burst, saw: {string.Join(",", statuses)}");
         throttled!.Headers.RetryAfter.ShouldNotBeNull();
+    }
+
+    private async Task SeedOriginViewAsync()
+    {
+        if (_fixture.OriginSeeded)
+        {
+            return;
+        }
+
+        using var scope = _fixture.Factory.Services.CreateScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
+        var products = scope.ServiceProvider.GetRequiredService<IDataProductRepository>();
+        var tenant = new TenantId(TenantOrigin);
+        var owner = new Sid("S-FACET-OWNER");
+        await repo.UpsertTableMetadataAsync(new TableMetadata
+        {
+            Table = new Table
+            {
+                Id = Guid.NewGuid(),
+                DisplayName = HiddenBase.TableName,
+                TableName = HiddenBase.TableName,
+                SchemaName = HiddenBase.Schema,
+                SourceType = "PostgreSql",
+                SourceName = HiddenBase.Domain,
+                DiscoveryHidden = true
+            },
+            Identifier = HiddenBase,
+            OwnerTenantId = TenantOrigin,
+            Columns = new List<TableColumn> { new() { ColumnName = "id", DataType = "integer" } }
+        });
+
+        var definition = $"SELECT id FROM {HiddenBase}";
+        var product = new DataProduct(
+            Id: Guid.NewGuid(),
+            Tenant: tenant,
+            Schema: "reports",
+            Name: "origin_view",
+            Kind: DataProductKind.View,
+            Definition: definition,
+            DefinitionHash: ProductDefinitions.Hash(definition),
+            BaseObjects: [HiddenBase],
+            Columns: [],
+            CreatedBy: owner,
+            Authority: ProductCreatorAuthority.DataProductAdmin,
+            Status: DataProductStatus.Active,
+            ManagedBy: "Git",
+            Load: LoadSettings.Default,
+            Limits: ProductLimits.Default,
+            Description: "View over a restricted base",
+            OwnerGroupSid: owner,
+            Visibility: CatalogVisibilityMode.Open);
+        var now = DateTimeOffset.UtcNow;
+        await products.CreateProductAsync(
+            product,
+            new DataProductVersion(product.Id, 1, product.DefinitionHash, product.Definition, owner, product.Authority, now));
+        await scope.ServiceProvider.GetRequiredService<IProductCatalogStore>().PersistAsync(product, now);
+        var meta = ProductCatalogProjector.Project(product, now, now);
+        var stored = await repo.GetTableMetadataAsync(meta.Identifier);
+        await repo.CreateConsentAsync(new Consent
+        {
+            TableId = stored!.Table.Id,
+            TableIdentifier = meta.Identifier,
+            TenantId = tenant,
+            Effect = ConsentEffect.Allow,
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid("S-FACET-O"),
+            ValidFrom = now.AddDays(-1),
+            ValidTo = now.AddDays(1),
+            ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
+        });
+        _fixture.OriginSeeded = true;
     }
 
     private async Task SeedAsync()
@@ -190,6 +292,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         public WebApplicationFactory<Program> Factory { get; }
         public WebApplicationFactory<Program> RateLimitedFactory { get; }
         public bool Seeded { get; set; }
+        public bool OriginSeeded { get; set; }
 
         public HostFixture()
         {

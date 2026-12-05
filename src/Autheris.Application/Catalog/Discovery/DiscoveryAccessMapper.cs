@@ -140,7 +140,9 @@ public static class DiscoveryAccessMapper
             .Where(static o => o.IsActive)
             .Select(static o => new DiscoveryOwner(
                 DisplayName: DiscoveryTextSanitizer.SanitizeRequiredText(o.DisplayName, string.Empty),
-                Email: string.IsNullOrWhiteSpace(o.Email) ? null : DiscoveryTextSanitizer.SanitizeText(o.Email, DiscoveryTextSanitizer.MaxDisplayNameRunes)))
+                Email: string.IsNullOrWhiteSpace(o.Email) ? null : DiscoveryTextSanitizer.SanitizeText(o.Email, DiscoveryTextSanitizer.MaxDisplayNameRunes),
+                Id: string.IsNullOrWhiteSpace(o.AdSid.Value) ? null : o.AdSid.Value,
+                Kind: "group"))
             .ToList();
 
         var samplesAvailable = !table.Table.SamplesDisabled && (

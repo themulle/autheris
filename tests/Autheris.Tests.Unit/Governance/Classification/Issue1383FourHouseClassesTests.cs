@@ -49,20 +49,38 @@ public sealed class Issue1383FourHouseClassesTests
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("1_public")]
-    [InlineData("2_internal")]
-    [InlineData("3_confidential")]
-    [InlineData("4_secret")]
-    [InlineData("UNKNOWN_LEVEL")]
-    public void SEC_1383_01_Legacy_numeric_prefixes_and_unknown_tokens_are_rejected_and_fail_closed_to_confidential(string raw)
+    [InlineData("1_public", ProtectionClass.Public)]
+    [InlineData("2_internal", ProtectionClass.Internal)]
+    [InlineData("3_confidential", ProtectionClass.Confidential)]
+    [InlineData("4_secret", ProtectionClass.Secret)]
+    public void SEC_1383_01_Legacy_numeric_prefixes_are_not_canonical_but_are_always_mapped_with_a_deprecation_warning(string raw, ProtectionClass expected)
     {
         IngestionClassificationMapper.TryParseHouseProtectionClass(raw, out _).ShouldBeFalse();
 
         var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = raw };
-        var (protectionClass, unknown) = IngestionClassificationMapper.MapDbtProtection(meta);
+        var result = IngestionClassificationMapper.MapDbtProtection(meta);
 
-        protectionClass.ShouldBe(ProtectionClass.Confidential);
-        unknown.ShouldContain(raw.ToUpperInvariant());
+        result.ProtectionClass.ShouldBe(expected);
+        result.Unknown.ShouldBeEmpty();
+        result.DeprecationWarnings.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("UNKNOWN_LEVEL")]
+    [InlineData("5_foo")]
+    [InlineData("02_internal")]
+    [InlineData("2-internal")]
+    public void SEC_1383_01_Unknown_tokens_are_rejected_and_fail_closed_to_confidential(string raw)
+    {
+        IngestionClassificationMapper.TryParseHouseProtectionClass(raw, out _).ShouldBeFalse();
+
+        var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = raw };
+        var result = IngestionClassificationMapper.MapDbtProtection(meta);
+
+        result.ProtectionClass.ShouldBe(ProtectionClass.Confidential);
+        result.Unknown.ShouldContain(raw.ToUpperInvariant());
+        result.DeprecationWarnings.ShouldBeEmpty();
     }
 
     [Fact]
@@ -97,9 +115,9 @@ public sealed class Issue1383FourHouseClassesTests
             ["data_categories"] = "[\"PII\", \"FINANCIAL\"]"
         };
 
-        var (protectionClass, protUnknown) = IngestionClassificationMapper.MapDbtProtection(meta, activeCodes);
-        protectionClass.ShouldBe(ProtectionClass.Secret);
-        protUnknown.ShouldBeEmpty();
+        var protResult = IngestionClassificationMapper.MapDbtProtection(meta, activeCodes);
+        protResult.ProtectionClass.ShouldBe(ProtectionClass.Secret);
+        protResult.Unknown.ShouldBeEmpty();
 
         var (codes, catUnknown) = IngestionClassificationMapper.MapDbtMeta(meta, activeCodes);
         codes.ShouldBe(["FINANCIAL", "PII"]);

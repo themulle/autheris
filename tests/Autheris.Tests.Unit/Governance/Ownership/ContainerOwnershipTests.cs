@@ -9,6 +9,8 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Security;
 using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Identity;
+using Autheris.Application.Products;
+using Autheris.Tests.Unit.Products;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -352,5 +354,146 @@ public sealed class ContainerOwnershipTests
         (await ((IContainerOwnership)sut).GetOwnedOrDelegatedTablesAsync(OwnerGroup, [Orders], DateTimeOffset.UtcNow)).ShouldBeEmpty();
         (await ((IContainerOwnership)sut).GetDataOwnersForTablesAsync([Orders]))[Orders].ShouldBeEmpty();
         domains.BatchCalls.ShouldBe(0);
+    }
+
+    private static readonly Sid ProductGroup = new("S-1-5-21-1-2-3-777");
+
+    private static async Task<(ContainerOwnership Sut, TableMetadata Meta)> ProductSetupAsync(
+        Sid? productOwner, IScimGroupStore? groups, StubDomains domains)
+    {
+        var productId = Guid.NewGuid();
+        var product = new DataProduct(
+            productId, Tenant, "sales", "orders_view", DataProductKind.View, "SELECT 1", "h",
+            [Orders], [], Member, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
+            null, LoadSettings.Default, ProductLimits.Default, null, productOwner);
+        var repo = new InMemoryDataProductRepository();
+        await repo.CreateProductAsync(product, new DataProductVersion(productId, 1, "h", "SELECT 1", Member, product.Authority, DateTimeOffset.UnixEpoch));
+        var meta = new TableMetadata
+        {
+            Identifier = Orders,
+            OwnerTenantId = Tenant.Value,
+            Table = new Table { Id = productId, TableName = "orders", SchemaName = "public", IsActive = true, SourceName = ProductSource.Name }
+        };
+        var sut = new ContainerOwnership(new InMemoryTableMetadataRepository(meta), domains, groups, Realms("realm-1"), products: repo);
+        return (sut, meta);
+    }
+
+    [Fact]
+    public async Task Product_without_domain_shows_its_owner_group_sid_as_id()
+    {
+        var (sut, _) = await ProductSetupAsync(ProductGroup, GroupsOf(), new StubDomains());
+
+        var owners = await sut.GetDataOwnersForTableAsync(Orders);
+
+        owners.Count.ShouldBe(1);
+        owners[0].AdSid.ShouldBe(ProductGroup);
+        (await ((IContainerOwnership)sut).GetDataOwnersForTablesAsync([Orders]))[Orders][0].AdSid.ShouldBe(ProductGroup);
+    }
+
+    [Fact]
+    public async Task Product_in_domain_with_other_owner_group_shows_the_product_group()
+    {
+        var (sut, _) = await ProductSetupAsync(ProductGroup, GroupsOf(), new StubDomains { Container = Assigned(OwnerGroup) });
+
+        (await sut.GetDataOwnersForTableAsync(Orders)).Single().AdSid.ShouldBe(ProductGroup);
+    }
+
+    [Fact]
+    public async Task Product_owner_group_known_to_scim_shows_its_name()
+    {
+        var groups = GroupsOf();
+        groups.GetGroupDisplayNameBySidAsync(Tenant, ProductGroup, Arg.Any<CancellationToken>()).Returns("  Sales Team ");
+        var (sut, _) = await ProductSetupAsync(ProductGroup, groups, new StubDomains());
+
+        var owner = (await sut.GetDataOwnersForTableAsync(Orders)).Single();
+
+        owner.DisplayName.ShouldBe("Sales Team");
+        owner.AdSid.ShouldBe(ProductGroup);
+    }
+
+    [Fact]
+    public async Task Product_owner_group_unknown_to_scim_has_empty_name_and_id()
+    {
+        var (sut, _) = await ProductSetupAsync(ProductGroup, GroupsOf(), new StubDomains());
+
+        var owner = (await sut.GetDataOwnersForTableAsync(Orders)).Single();
+
+        owner.DisplayName.ShouldBeEmpty();
+        owner.AdSid.ShouldBe(ProductGroup);
+    }
+
+    [Fact]
+    public async Task Product_owners_match_the_approver_resolution_source()
+    {
+        var (sut, _) = await ProductSetupAsync(ProductGroup, GroupsOf(), new StubDomains { Container = Assigned(OwnerGroup) });
+
+        var owners = await sut.GetDataOwnersForTableAsync(Orders);
+        var approvers = await ((IContainerOwnership)sut).GetAuthorizedApproverSidsForTableAsync(Orders, DateTimeOffset.UtcNow);
+
+        approvers.ShouldContain(owners.Single().AdSid.Value);
+        approvers.ShouldNotContain(OwnerGroup.Value);
+    }
+
+    [Fact]
+    public async Task Domain_owner_without_contact_shows_group_name_and_domain_contact_stays_unchanged()
+    {
+        var groups = GroupsOf();
+        groups.GetGroupDisplayNameBySidAsync(Tenant, OwnerGroup, Arg.Any<CancellationToken>()).Returns("Finance");
+        var sut = Create(new StubDomains { Container = Assigned(OwnerGroup) }, Meta(), groups);
+
+        (await sut.GetDataOwnersForTableAsync(Orders)).Single().DisplayName.ShouldBe("Finance");
+    }
+
+    [Fact]
+    public async Task ProductOwner_DisplayName_NeverContainsSid()
+    {
+        var (unknown, _) = await ProductSetupAsync(ProductGroup, GroupsOf(), new StubDomains());
+        var throwing = GroupsOf();
+        throwing.GetGroupDisplayNameBySidAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
+            .Returns<string?>(_ => throw new InvalidOperationException("down"));
+        var (failing, _) = await ProductSetupAsync(ProductGroup, throwing, new StubDomains());
+        var (noStore, _) = await ProductSetupAsync(ProductGroup, null, new StubDomains());
+
+        foreach (var sut in new[] { unknown, failing, noStore })
+        {
+            var name = (await sut.GetDataOwnersForTableAsync(Orders)).Single().DisplayName;
+            name.ShouldNotContain(ProductGroup.Value);
+            name.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task GroupNameLookupFailure_YieldsEmptyDisplayNameWithId()
+    {
+        var groups = GroupsOf();
+        groups.GetGroupDisplayNameBySidAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
+            .Returns<string?>(_ => throw new InvalidOperationException("scim down"));
+        var (sut, _) = await ProductSetupAsync(ProductGroup, groups, new StubDomains());
+
+        var owner = (await sut.GetDataOwnersForTableAsync(Orders)).Single();
+
+        owner.DisplayName.ShouldBeEmpty();
+        owner.AdSid.ShouldBe(ProductGroup);
+    }
+
+    [Fact]
+    public async Task GroupNameLookup_UsesOwnerTenant()
+    {
+        var groups = GroupsOf();
+        var (sut, _) = await ProductSetupAsync(ProductGroup, groups, new StubDomains());
+
+        await sut.GetDataOwnersForTableAsync(Orders, new TenantId("tenant-a"));
+
+        await groups.Received(1).GetGroupDisplayNameBySidAsync(Tenant, ProductGroup, Arg.Any<CancellationToken>());
+        await groups.DidNotReceive().GetGroupDisplayNameBySidAsync(Arg.Is<TenantId>(t => t != Tenant), Arg.Any<Sid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ProductWithoutOwnerGroup_DoesNotFallBackToDomainOwner()
+    {
+        var (sut, _) = await ProductSetupAsync(null, GroupsOf(), new StubDomains { Container = Assigned(OwnerGroup) });
+
+        (await sut.GetDataOwnersForTableAsync(Orders)).ShouldBeEmpty();
+        (await ((IContainerOwnership)sut).GetDataOwnersForTablesAsync([Orders]))[Orders].ShouldBeEmpty();
     }
 }
