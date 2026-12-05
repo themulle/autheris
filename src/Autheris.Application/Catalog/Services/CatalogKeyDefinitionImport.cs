@@ -225,4 +225,72 @@ public static class CatalogKeyDefinitionImport
             return metadata;
         }
     }
+
+    /// <summary>
+    /// Clears any stored primary key, indexes, and legacy column key markers on <paramref name="metadata"/> with
+    /// <c>ReplaceKeyDefinition = true</c>. Returns <paramref name="metadata"/> unchanged when nothing is currently stored.
+    /// </summary>
+    public static TableMetadata Clear(TableMetadata metadata, ILogger logger, string source)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        var hasColumnMarkers = metadata.Columns.Any(TableKeyMarkers.HasMarker);
+        var hasStoredKeys = metadata.PrimaryKeyColumns.Count > 0 ||
+            metadata.PrimaryKeyDirections.Count > 0 ||
+            metadata.Indexes.Count > 0 ||
+            hasColumnMarkers;
+        if (!hasStoredKeys)
+        {
+            return metadata;
+        }
+
+        var updatedColumns = hasColumnMarkers
+            ? metadata.Columns.Select(StripKeyMarkers).ToList()
+            : metadata.Columns;
+
+        logger.LogInformation(
+            "{Source} cleared the declared key definition of table {Table} (previous primary key columns: {PrimaryKeyColumns}, indexes: {Indexes}).",
+            source, metadata.Identifier, metadata.PrimaryKeyColumns.Count, metadata.Indexes.Count);
+
+        return metadata with
+        {
+            Columns = updatedColumns,
+            PrimaryKeyColumns = Array.Empty<string>(),
+            PrimaryKeyDirections = Array.Empty<KeyColumnDirection>(),
+            Indexes = Array.Empty<TableIndexDefinition>(),
+            ReplaceKeyDefinition = true
+        };
+    }
+
+    private static TableColumn StripKeyMarkers(TableColumn column)
+    {
+        if (!TableKeyMarkers.HasMarker(column))
+        {
+            return column;
+        }
+
+        var cleanedMeta = column.Meta
+            .Where(kv => !TableKeyMarkers.IsMarkerEntry(kv.Key, kv.Value))
+            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+
+        return new TableColumn
+        {
+            Id = column.Id,
+            TableId = column.TableId,
+            ColumnName = column.ColumnName,
+            DisplayName = column.DisplayName,
+            DataType = column.DataType,
+            Collation = column.Collation,
+            LengthSemantics = column.LengthSemantics,
+            WriteProtected = column.WriteProtected,
+            DiscoveryHidden = column.DiscoveryHidden,
+            Role = column.Role,
+            Description = column.Description,
+            LongDescription = column.LongDescription,
+            Texts = column.Texts,
+            DocumentationSource = column.DocumentationSource,
+            Meta = cleanedMeta
+        };
+    }
 }

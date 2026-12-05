@@ -1,0 +1,2 @@
+-- Governance schema step 0058 (SQL Server): record origin of each TABLE_RELATIONS row (manual vs dbt) so manifest re-imports prune only vanished dbt-owned relations. Additive and idempotent.
+IF COL_LENGTH(N'dbo.TABLE_RELATIONS', N'source') IS NULL ALTER TABLE dbo.TABLE_RELATIONS ADD source NVARCHAR(16) NOT NULL CONSTRAINT DF_TABLE_RELATIONS_source DEFAULT N'manual' CONSTRAINT CK_TABLE_RELATIONS_source CHECK (source IN (N'manual', N'dbt'));

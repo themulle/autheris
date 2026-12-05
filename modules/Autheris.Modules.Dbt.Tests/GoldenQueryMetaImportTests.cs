@@ -462,7 +462,6 @@ public sealed class GoldenQueryMetaImportTests
                     IsActive = true
                 },
                 Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "amount", DataType = "int" }],
-                PrimaryKeyColumns = ["id"],
                 OwnerTenantId = ownerTenantId
             });
             Service = new DbtMetadataIngestionService(

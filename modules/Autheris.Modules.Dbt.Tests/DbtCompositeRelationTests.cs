@@ -50,10 +50,10 @@ public sealed partial class DbtCompositeRelationTests
     private static MemoryStream Manifest(Dictionary<string, object> nodes) =>
         new(JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object> { ["nodes"] = nodes }));
 
-    private static MemoryStream OneChild(string[] parentCols, string[] childCols, object[] constraints) =>
+    private static MemoryStream OneChild(string[] parentCols, string[] childCols, object[] constraints, object[]? parentConstraints = null) =>
         Manifest(new Dictionary<string, object>
         {
-            ["model.p.dim_orders"] = Node("dim_orders", parentCols),
+            ["model.p.dim_orders"] = Node("dim_orders", parentCols, parentConstraints),
             ["model.p.fct_lines"] = Node("fct_lines", childCols, constraints)
         });
 
@@ -256,8 +256,8 @@ public sealed partial class DbtCompositeRelationTests
     }
 
     private static MemoryStream Composite(string[] childCols, string[] parentCols, string[]? parentModelCols = null, string[]? childModelCols = null,
-        string parent = "dim_orders") =>
-        OneChild(parentModelCols ?? parentCols, childModelCols ?? childCols, [Fk(parent, childCols, parentCols)]);
+        string parent = "dim_orders", object[]? parentConstraints = null) =>
+        OneChild(parentModelCols ?? parentCols, childModelCols ?? childCols, [Fk(parent, childCols, parentCols)], parentConstraints);
 
     [Fact]
     public async Task Ingest_UnknownModel_ReportsUnknownModel()
@@ -297,7 +297,10 @@ public sealed partial class DbtCompositeRelationTests
         var h = new Harness();
         h.Stored("dim_orders", ["Order_Id", "Line_No"], primaryKey: ["Order_Id", "Line_No"]);
         h.Stored("fct_lines", ["Ord", "Ln"]);
-        using var stream = Composite(["ord", "LN"], ["order_id", "line_no"]);
+        using var stream = Composite(
+            ["ord", "LN"],
+            ["order_id", "line_no"],
+            parentConstraints: [new Dictionary<string, object> { ["type"] = "primary_key", ["columns"] = new[] { "order_id", "line_no" } }]);
         var result = await h.Service.IngestManifestStreamAsClusterAdminAsync(stream);
         result.ImportedRelationsCount.ShouldBe(1);
         var rel = h.Written.ShouldHaveSingleItem();
@@ -311,7 +314,10 @@ public sealed partial class DbtCompositeRelationTests
     {
         var h = new Harness();
         h.Stored("dim_orders", ["a", "b"], primaryKey: ["a"]);
-        using var stream = Composite(["x", "y"], ["a", "b"]);
+        using var stream = Composite(
+            ["x", "y"],
+            ["a", "b"],
+            parentConstraints: [new Dictionary<string, object> { ["type"] = "primary_key", ["columns"] = new[] { "a" } }]);
         var result = await h.Service.IngestManifestStreamAsClusterAdminAsync(stream);
         result.ImportedRelationsCount.ShouldBe(1);
         h.Written.ShouldHaveSingleItem();
@@ -323,7 +329,10 @@ public sealed partial class DbtCompositeRelationTests
     {
         var h = new Harness();
         h.Stored("dim_orders", ["a", "b"], indexes: [new TableIndexDefinition("ux", ["b", "a"], true)]);
-        using var stream = Composite(["x", "y"], ["a", "b"]);
+        using var stream = Composite(
+            ["x", "y"],
+            ["a", "b"],
+            parentConstraints: [new Dictionary<string, object> { ["type"] = "unique", ["columns"] = new[] { "b", "a" } }]);
         var result = await h.Service.IngestManifestStreamAsClusterAdminAsync(stream);
         result.Warnings.ShouldBeEmpty();
         h.Written.ShouldHaveSingleItem();

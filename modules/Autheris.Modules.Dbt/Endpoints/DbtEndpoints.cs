@@ -312,6 +312,7 @@ internal static partial class DbtEndpoints
         auditContext.AdditionalDetails["created_tables_truncated"] = created.Count > MaxAuditedCreatedTables;
         auditContext.AdditionalDetails["skipped_items_count"] = result?.SkippedItems.Count ?? 0;
         auditContext.AdditionalDetails["skipped_relations_total"] = result?.SkippedRelationsTotal ?? 0;
+        auditContext.AdditionalDetails["removed_relations_count"] = result?.RemovedRelationsCount ?? 0;
         auditContext.AdditionalDetails["rebind_orphaned"] = rebindOrphaned;
         auditContext.AdditionalDetails["rebound_count"] = result?.ReboundCount ?? 0;
         auditContext.AdditionalDetails["rebound_tables"] = rebound.Count > MaxAuditedCreatedTables

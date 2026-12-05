@@ -68,6 +68,7 @@ public partial class GovernanceRepository
             cmd.AddBound("@relName", relation.RelationName);
             cmd.AddBound("@card", relation.Cardinality.ToString());
             cmd.AddBound("@allowCross", IsPostgreSql ? relation.AllowCrossDataSource : (relation.AllowCrossDataSource ? 1 : 0));
+            cmd.AddBound("@relSource", ToRelationSourceWire(relation.Source));
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             await reader.ReadAsync(ct).ConfigureAwait(false);
             storedId = reader.GetString(0);
@@ -160,6 +161,88 @@ public partial class GovernanceRepository
 
         return true;
     }
+
+    public async Task<bool> DeleteRelationAsync(Guid relationId, RelationSource? requiredSource = null, CancellationToken ct = default)
+    {
+        (TableIdentifier Parent, TableIdentifier Child)? endpoints;
+        Autheris.Application.Catalog.CatalogVersion? relationVersion = null;
+        var relationScope = CatalogWriteScopeContext.TryGetActive(this);
+
+        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
+        {
+            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+            try
+            {
+                endpoints = await LoadRelationTableIdentifiersAsync(conn, tx, relationId, ct).ConfigureAwait(false);
+                if (!endpoints.HasValue)
+                {
+                    await tx.RollbackAsync(ct).ConfigureAwait(false);
+                    return false;
+                }
+
+                await using (var delCmd = conn.CreateCommand())
+                {
+                    delCmd.Transaction = tx;
+                    delCmd.CommandText = requiredSource.HasValue
+                        ? CatalogSql.DeleteRelationByIdAndSourceSql
+                        : CatalogSql.DeleteRelationByIdSql;
+                    delCmd.AddBound("@id", relationId.ToString());
+                    if (requiredSource.HasValue)
+                    {
+                        delCmd.AddBound("@relSource", ToRelationSourceWire(requiredSource.Value));
+                    }
+
+                    var deleted = await delCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    if (deleted <= 0)
+                    {
+                        await tx.RollbackAsync(ct).ConfigureAwait(false);
+                        return false;
+                    }
+                }
+
+                await using (var delKeysCmd = conn.CreateCommand())
+                {
+                    delKeysCmd.Transaction = tx;
+                    delKeysCmd.CommandText = CatalogSql.DeleteRelationKeysByRelationIdSql;
+                    delKeysCmd.AddBound("@id", relationId.ToString());
+                    await delKeysCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+
+                long? changeVersion = null;
+                if (relationScope is null)
+                {
+                    relationVersion = await BumpCatalogVersionInternalAsync(conn, tx, 1, 0, ct).ConfigureAwait(false);
+                    changeVersion = relationVersion.Value.StructureVersion + relationVersion.Value.ContentVersion;
+                }
+
+                await BumpRelationTableEpochsInternalAsync(
+                    conn, tx, endpoints.Value.Parent, endpoints.Value.Child, changeVersion, ct).ConfigureAwait(false);
+
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct).ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        if (relationVersion.HasValue)
+        {
+            await PublishCatalogChangedEventAsync(relationVersion.Value, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            RecordDeferredRelationEpochTables(endpoints.Value.Parent, endpoints.Value.Child);
+            await relationScope!.RecordAdditiveWriteAsync(1, 0, ct).ConfigureAwait(false);
+        }
+
+        await InvalidateRelationEpochsAsync(endpoints.Value.Parent, endpoints.Value.Child, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    private static string ToRelationSourceWire(RelationSource source) =>
+        source == RelationSource.Dbt ? "dbt" : "manual";
 
     public async Task<Autheris.Application.Catalog.CatalogVersion> GetCatalogVersionAsync(CancellationToken ct = default)
     {

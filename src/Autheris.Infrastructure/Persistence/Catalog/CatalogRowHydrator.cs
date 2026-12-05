@@ -255,7 +255,10 @@ internal static partial class CatalogRowHydrator
         reader.IsDBNull(o + 11) ? null : reader.GetInt32(o + 11),
         reader.IsDBNull(o + 12) ? null : reader.GetString(o + 12),
         reader.IsDBNull(o + 13) ? null : reader.GetString(o + 13),
-        !reader.IsDBNull(o + 14) && Convert.ToBoolean(reader.GetValue(o + 14), CultureInfo.InvariantCulture));
+        !reader.IsDBNull(o + 14) && Convert.ToBoolean(reader.GetValue(o + 14), CultureInfo.InvariantCulture),
+        reader.FieldCount > o + 15 && !reader.IsDBNull(o + 15) && string.Equals(reader.GetString(o + 15), "dbt", StringComparison.OrdinalIgnoreCase)
+            ? RelationSource.Dbt
+            : RelationSource.Manual);
 
     internal static async Task<IReadOnlyList<TableRelation>> ReadRelationsAsync(
         DbCommand cmd,

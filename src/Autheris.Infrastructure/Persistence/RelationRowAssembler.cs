@@ -15,7 +15,8 @@ internal readonly record struct RelationRowData(
     int? KeyOrdinal,
     string? ParentColumn,
     string? ChildColumn,
-    bool AllowCrossDataSource = false);
+    bool AllowCrossDataSource = false,
+    RelationSource Source = RelationSource.Manual);
 
 /// <summary>
 /// Engine-neutral assembly of <see cref="TableRelation"/>from the single relation read statement (issue #151, 151 decision 5).
@@ -64,7 +65,8 @@ internal static class RelationRowAssembler
                     JoinKeysParent = [.. parentKeys],
                     JoinKeysChild = [.. childKeys],
                     Cardinality = Enum.TryParse<RelationCardinality>(head.Cardinality, true, out var card) ? card : RelationCardinality.OneToMany,
-                    AllowCrossDataSource = head.AllowCrossDataSource
+                    AllowCrossDataSource = head.AllowCrossDataSource,
+                    Source = head.Source
                 });
             }
             else

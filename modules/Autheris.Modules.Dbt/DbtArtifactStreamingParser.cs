@@ -406,7 +406,8 @@ public static partial class DbtArtifactStreamingParser
     private static void CollectUniqueTestFromStream(
         string testId,
         string testName,
-        JsonElement kwargs,
+        JsonElement? kwargs,
+        DbtTestConfig testConfig,
         string? attached,
         IReadOnlyList<string> eligibleDependsOn,
         Dictionary<string, CatalogKeyDefinitionImport.Collector> builders,
@@ -416,6 +417,11 @@ public static partial class DbtArtifactStreamingParser
         var isCombination = string.Equals(testName, "unique_combination_of_columns", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(testName, "unique_combination", StringComparison.OrdinalIgnoreCase);
         if (!isUnique && !isCombination)
+        {
+            return;
+        }
+
+        if (!IsUniqueTestEligible(testId, testConfig, kwargs, attached, eligibleDependsOn, warnings))
         {
             return;
         }
@@ -433,7 +439,7 @@ public static partial class DbtArtifactStreamingParser
             attached = eligible[0];
         }
 
-        if (kwargs.ValueKind != JsonValueKind.Object)
+        if (kwargs is not { ValueKind: JsonValueKind.Object } kwargsObj)
         {
             return;
         }
@@ -442,12 +448,12 @@ public static partial class DbtArtifactStreamingParser
         if (isCombination)
         {
             List<KeyColumnDirection>? directions = null;
-            var columns = TryGetKwargProperty(kwargs, "combination_of_columns", out var comboArray)
+            var columns = TryGetKwargProperty(kwargsObj, "combination_of_columns", out var comboArray)
                 ? ReadKeyColumnArrayValue(comboArray, out directions)
                 : null;
             builder.AddUnique(columns, directions);
         }
-        else if (TryGetKwargProperty(kwargs, "column_name", out var columnProp) && columnProp.ValueKind == JsonValueKind.String &&
+        else if (TryGetKwargProperty(kwargsObj, "column_name", out var columnProp) && columnProp.ValueKind == JsonValueKind.String &&
                  !string.IsNullOrWhiteSpace(columnProp.GetString()))
         {
             builder.AddUnique([columnProp.GetString()!]);

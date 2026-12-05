@@ -1,0 +1,5 @@
+{
+  "ops": [
+    { "op": "addColumn", "table": "TABLE_RELATIONS", "column": { "name": "source", "type": "NVARCHAR", "family": "string", "nullable": false } }
+  ]
+}
