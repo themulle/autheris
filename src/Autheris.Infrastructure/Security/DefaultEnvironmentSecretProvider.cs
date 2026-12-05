@@ -251,7 +251,18 @@ public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretPr
             length--;
         }
 
-        return length < fileBytes.Length ? fileBytes[..length] : fileBytes;
+        if (length == fileBytes.Length)
+        {
+            return fileBytes;
+        }
+
+        var trimmed = fileBytes[..length];
+        if (maxBytes is not null)
+        {
+            CryptographicOperations.ZeroMemory(fileBytes);
+        }
+
+        return trimmed;
     }
 
     /// <summary>

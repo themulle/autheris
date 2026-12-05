@@ -189,4 +189,60 @@ public sealed class GitSyncSecretFileMappingTests : IDisposable
         Should.Throw<ArgumentException>(() => DatasourceSecretRefPolicy.ValidateClientRef("datasource:evil:_gitsync:weather:api-key", ownPrefix));
         Should.Throw<KeyNotFoundException>(() => Provider().GetSecretBytes("datasource:acme:_gitsync:weather:api-key"));
     }
+
+    [Fact]
+    public void GitSyncRef_InProduction_PassesConsumerPolicyAndResolvesTrimmedFileValue()
+    {
+        WriteFile("acme/weather/api-key", "provisioned-token\n");
+        var provider = Provider();
+        IHostEnvironment production = new TestHostEnvironment(Environments.Production);
+
+        // The check the declarative HTTP executor and the OAuth2 token provider apply before resolving a persisted reference.
+        Should.NotThrow(() => DatasourceSecretRefPolicy.ValidateClientRef(GitRef, DatasourceSecretRefPolicy.DomainPrefix("acme")));
+        SecretReferenceResolver.Resolve(provider, GitRef, production, allowPlaintextInDevelopment: true, null, "declarative HTTP API credential")
+            .ShouldBe("provisioned-token");
+    }
+
+    [Fact]
+    public void GitSyncRef_UnreadableFile_ThrowsGenericWithoutPathOrRef()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var path = WriteFile("acme/weather/api-key", "v");
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        if (Environment.UserName == "root")
+        {
+            return; // root can read mode-000 files
+        }
+
+        var ex = Should.Throw<InvalidOperationException>(() => Provider().GetSecretBytes(GitRef));
+        ex.Message.ShouldNotContain("weather");
+        ex.Message.ShouldNotContain(_dir.Path);
+    }
+
+    [Fact]
+    public async Task GitSyncRef_Fifo_RejectedWithoutBlocking()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var path = Path.Combine(Root, "acme", "weather", "api-key");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var mk = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mkfifo", path) { RedirectStandardError = true }))
+        {
+            mk?.WaitForExit();
+            if (mk is null || mk.ExitCode != 0)
+            {
+                return;
+            }
+        }
+
+        var task = Task.Run(() => Should.Throw<InvalidOperationException>(() => Provider().GetSecretBytes(GitRef)));
+        await task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
 }

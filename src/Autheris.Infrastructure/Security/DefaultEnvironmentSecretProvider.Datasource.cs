@@ -186,13 +186,54 @@ public sealed partial class DefaultEnvironmentSecretProvider
             throw new KeyNotFoundException("datasource secret not found");
         }
 
-        var bytes = ReadSecretFile(fullPath, allowedRoot, canonical, MaxPlaintextBytes);
+        byte[] bytes;
+        try
+        {
+            // Only regular files are opened: a FIFO or device would block or stream forever.
+            if (!IsRegularFile(fullPath))
+            {
+                throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
+            }
+
+            bytes = ReadSecretFile(fullPath, allowedRoot, canonical, MaxPlaintextBytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
+        }
+
         if (bytes.Length == 0)
         {
             throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
         }
 
         return bytes;
+    }
+
+    /// <summary>
+    /// True only for a regular file (after resolving links). The file system entry type is taken from the tar writer's lstat-based
+    /// detection, which classifies FIFOs, sockets and devices without opening them, so a special file can never block or stream forever.
+    /// </summary>
+    private static bool IsRegularFile(string path)
+    {
+        var info = new FileInfo(path);
+        var target = info.LinkTarget is null ? info : info.ResolveLinkTarget(true) as FileInfo;
+        if (target is null || !target.Exists || (target.Attributes & FileAttributes.Directory) != 0 || target.Length > MaxPlaintextBytes)
+        {
+            return false;
+        }
+
+        using var buffer = new MemoryStream();
+        using (var writer = new System.Formats.Tar.TarWriter(buffer, leaveOpen: true))
+        {
+            writer.WriteEntry(target.FullName, "entry");
+        }
+
+        buffer.Position = 0;
+        using var reader = new System.Formats.Tar.TarReader(buffer);
+        var entry = reader.GetNextEntry();
+        return entry is not null &&
+               entry.EntryType is System.Formats.Tar.TarEntryType.RegularFile or System.Formats.Tar.TarEntryType.V7RegularFile;
     }
 
     private static string ExtractDomain(string canonical)
