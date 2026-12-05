@@ -27,6 +27,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
 using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Security;
 using TrinoSqlEngine.Analysis;
 using TrinoSqlEngine.Ast.Builder;
 using TrinoSqlEngine.Ast.Nodes;
@@ -468,7 +469,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             new LiteralExpression("2026-01-01", LiteralType.String));
         var badSubtree = pgSubtree with { PushablePredicates = [badPredicate] };
 
-        var ex = Should.Throw<WebSqlPolicyException>(() =>
+        var ex = Should.Throw<FunctionNotPermittedException>(() =>
             SubtreeCompiler.Compile(badSubtree, decisions, new CrossSourceOptions { Enabled = true }, Engine,
                 Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant));
 

@@ -131,7 +131,7 @@ public static class SubtreeCompiler
         var allowlist = SqlFunctionAllowlists.WithDateTranslation(SqlFunctionAllowlists.GetDefault(dialect));
         foreach (var func in CollectFunctionCalls(subtree))
             if (!allowlist.Contains(func))
-                throw new WebSqlPolicyException($"Function '{func}' is not permitted in {dialect} queries.");
+                throw FederatedFunctionRefusal.For(null, func);
 
         // 3. Pushable query predicates + per-member typed/normalized RLS predicates (preserves outer-join semantics)
         Expression? combinedWhere = null;

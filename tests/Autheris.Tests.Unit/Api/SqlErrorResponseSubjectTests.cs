@@ -88,4 +88,18 @@ public sealed class SqlErrorResponseSubjectTests
             body.Extensions.ContainsKey(dropped).ShouldBeFalse(dropped);
         }
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void FunctionRefusal_WritesReasonExtension_OnlyForFederated()
+    {
+        var federated = Body(new FunctionNotPermittedException("dateadd", 1, 8, FunctionNotPermittedException.FederatedReason));
+        federated.Status.ShouldBe(403);
+        federated.Extensions["code"].ShouldBe("SQL_FUNCTION_NOT_PERMITTED");
+        federated.Extensions["function"].ShouldBe("dateadd");
+        federated.Extensions["reason"].ShouldBe("federated");
+
+        Body(new FunctionNotPermittedException("count_if", 1, 8)).Extensions.ContainsKey("reason").ShouldBeFalse();
+        Body(new FunctionNotPermittedException("count_if", 1, 8, "arbitrary")).Extensions.ContainsKey("reason").ShouldBeFalse();
+    }
 }

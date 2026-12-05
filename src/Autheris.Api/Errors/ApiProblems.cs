@@ -200,6 +200,8 @@ public static class ApiProblems
         "hint",
         // Sanitized name of a rejected function, construct or unknown column (PublicSqlName / closed construct catalog only)
         "function", "construct", "columnName",
+        // Fixed enum reason of a function refusal ("federated" only; the mapper copies no other value)
+        "reason",
         // Existing active grant covering a duplicate unmask request
         "grantId",
         // Caller's own open request that an identical submission duplicates
