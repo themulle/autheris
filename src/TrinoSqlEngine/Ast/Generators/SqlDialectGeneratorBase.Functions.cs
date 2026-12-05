@@ -382,6 +382,32 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             return;
         }
 
+        if (IsGreatestLeast(fn, out bool greatest))
+        {
+            if (fn.Name.Parts.Count != 1)
+            {
+                throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "qualified greatest/least");
+            }
+
+            if (GreatestLeastAsPureCase && (fn.Distinct || fn.Filter != null || fn.Window != null || fn.IsStar || fn.OrderWithin != null))
+            {
+                throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "greatest/least with DISTINCT, FILTER, OVER or ORDER BY");
+            }
+
+            if (!fn.Distinct && fn.Filter == null && fn.Window == null && !fn.IsStar && fn.OrderWithin == null)
+            {
+                GenerateGreatestLeast(fn, greatest, ref builder, context);
+                return;
+            }
+        }
+
+        if (fn.Name.Parts.Count == 1 && !fn.Name.Parts[0].IsQuoted
+            && fn.Name.Parts[0].Value.Equals("log", StringComparison.OrdinalIgnoreCase) && fn.Arguments.Count != 2)
+        {
+            // Only log(base, x) exists in Trino; a one-argument log means a different logarithm on every backend.
+            throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "log with other than two arguments");
+        }
+
         FormatFunctionName(ref builder, fn.Name, context);
         builder.Append('(');
         if (fn.Distinct) builder.Append("DISTINCT ");

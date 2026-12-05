@@ -227,6 +227,8 @@ public static class CatalogGovernanceRatchet
         }
 
         var evaluation = EvaluateRequiredFilterColumnGroups(stored, incoming);
+        // Intended: this rule is shared by the governance import and the dbt sync. A group that is a strict subset of a stored group would add a weaker alternative,
+        // so it is dropped here and reported to the caller instead of being added.
         suppressedRelaxations = evaluation.WeakerIncomingGroups;
         return evaluation.Union;
     }

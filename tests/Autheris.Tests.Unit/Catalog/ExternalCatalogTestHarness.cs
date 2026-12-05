@@ -50,7 +50,7 @@ internal sealed record ExecutedCatalogResponse(
     public JsonElement ReadJson() => JsonSerializer.Deserialize<JsonElement>(Body);
 }
 
-internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
+internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
 {
     public static readonly DateTimeOffset FixedNow = new(2026, 11, 15, 10, 0, 0, TimeSpan.Zero);
 
@@ -68,8 +68,10 @@ internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
         InMemoryExternalWorkflowRepository workflowRepo,
         InMemoryCatalogChangeStore changeStore,
         CatalogChangedSignal changedSignal,
-        GatewayOptions gatewayOptions)
+        GatewayOptions gatewayOptions,
+        List<TableRelation> relations)
     {
+        Relations = relations;
         _services = services;
         Clock = clock;
         Tables = tables;
@@ -95,6 +97,7 @@ internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
     public InMemoryCatalogChangeStore ChangeStore { get; }
     public CatalogChangedSignal ChangedSignal { get; }
     public GatewayOptions GatewayOptions { get; }
+    public List<TableRelation> Relations { get; }
 
     public static ExternalCatalogTestHarness Create(
         bool multiTenant = true,
@@ -117,6 +120,7 @@ internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
         var workflowRepo = new InMemoryExternalWorkflowRepository();
         var changeStore = new InMemoryCatalogChangeStore();
         var changedSignal = new CatalogChangedSignal();
+        var relations = new List<TableRelation>();
 
         var gatewayOptions = new GatewayOptions
         {
@@ -169,7 +173,7 @@ internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
         services.AddSingleton<IRateLimiterService>(rateLimiter ?? new FakeDiscoveryRateLimiter());
         if (catalogSnapshot)
         {
-            services.AddSingleton<Autheris.Application.Catalog.ICatalogSnapshotProvider>(new LiveCatalogSnapshotProvider(tables));
+            services.AddSingleton<Autheris.Application.Catalog.ICatalogSnapshotProvider>(new LiveCatalogSnapshotProvider(tables, relations));
         }
 
         services.AddSingleton<ExternalCatalogReader>();
@@ -188,7 +192,8 @@ internal sealed class ExternalCatalogTestHarness : IAsyncDisposable
             workflowRepo,
             changeStore,
             changedSignal,
-            gatewayOptions);
+            gatewayOptions,
+            relations);
     }
 
     public CatalogChangeIndexerHostedService CreateIndexer() =>
@@ -503,20 +508,6 @@ internal sealed class CatalogTestEndpointRouteBuilder(IServiceProvider servicePr
     public IServiceProvider ServiceProvider { get; } = serviceProvider;
     public ICollection<EndpointDataSource> DataSources { get; } = new List<EndpointDataSource>();
     public IApplicationBuilder CreateApplicationBuilder() => new ApplicationBuilder(ServiceProvider);
-}
-
-/// <summary>Issue #1050: a catalog snapshot of the fake repository's current tables (built on every request, like a fresh refresh).</summary>
-internal sealed class LiveCatalogSnapshotProvider(FakeDiscoveryTableRepository tables) : Autheris.Application.Catalog.ICatalogSnapshotProvider
-{
-    public Autheris.Application.Catalog.CatalogSnapshot CurrentSnapshot => Build();
-    public bool IsInitialized => true;
-    public bool IsDegraded => false;
-    public ValueTask<Autheris.Application.Catalog.CatalogSnapshot> GetSnapshotAsync(CancellationToken ct = default) => ValueTask.FromResult(Build());
-    public Task RefreshAsync(CancellationToken ct = default) => Task.CompletedTask;
-    public void SignalChange() { }
-
-    private Autheris.Application.Catalog.CatalogSnapshot Build() =>
-        Autheris.Application.Catalog.CatalogSnapshot.Create(new Autheris.Application.Catalog.CatalogVersion(1, 1), tables.Tables.Where(static t => t.Table.IsActive).ToList(), []);
 }
 
 internal sealed class MutableAccessDecisionPoint : IAccessDecisionPoint

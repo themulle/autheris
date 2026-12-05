@@ -45,7 +45,8 @@ public sealed class ContainerOwnership(
         }
 
         var contacts = new Dictionary<(TenantId, Guid), string?>();
-        return [await OwnerEntryAsync(r, contacts, ct).ConfigureAwait(false)];
+        var names = new Dictionary<(TenantId, string), string>();
+        return [await OwnerEntryAsync(r, contacts, names, ct).ConfigureAwait(false)];
     }
 
     public Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>> GetDataOwnersForTablesAsync(
@@ -108,6 +109,7 @@ public sealed class ContainerOwnership(
         CancellationToken ct)
     {
         var contacts = new Dictionary<(TenantId, Guid), string?>();
+        var names = new Dictionary<(TenantId, string), string>();
         var result = new Dictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>();
         foreach (var table in tableIds)
         {
@@ -117,7 +119,7 @@ public sealed class ContainerOwnership(
             }
 
             result[table] = resolved.TryGetValue(table, out var r)
-                ? [await OwnerEntryAsync(r, contacts, ct).ConfigureAwait(false)]
+                ? [await OwnerEntryAsync(r, contacts, names, ct).ConfigureAwait(false)]
                 : [];
         }
 
@@ -263,7 +265,7 @@ public sealed class ContainerOwnership(
     private async Task<IReadOnlyCollection<string>> CachedGroupsAsync(Dictionary<(TenantId, string), IReadOnlyCollection<string>> cache, TenantId tenant, string sid, CancellationToken ct) =>
         cache.TryGetValue((tenant, sid), out var cached) ? cached : cache[(tenant, sid)] = await EffectiveGroupsAsync(tenant, sid, ct).ConfigureAwait(false);
 
-    private async Task<ContainerOwnerEntry> OwnerEntryAsync(Resolved r, Dictionary<(TenantId, Guid), string?> contacts, CancellationToken ct)
+    private async Task<ContainerOwnerEntry> OwnerEntryAsync(Resolved r, Dictionary<(TenantId, Guid), string?> contacts, Dictionary<(TenantId, string), string> names, CancellationToken ct)
     {
         string? contact = null;
         if (r.Container.Container.Kind == ContainerKind.Domain)
@@ -285,13 +287,40 @@ public sealed class ContainerOwnership(
         }
 
         var group = r.OwnerGroup;
+        var displayName = string.IsNullOrWhiteSpace(contact)
+            ? await GroupNameAsync(r.Tenant, group, names, ct).ConfigureAwait(false)
+            : contact!;
         return new ContainerOwnerEntry
         {
             AdSid = group,
-            DisplayName = string.IsNullOrWhiteSpace(contact) ? group.Value : contact!,
+            DisplayName = displayName,
             Email = contact is not null && contact.Contains('@', StringComparison.Ordinal) ? contact : string.Empty,
             IsActive = true
         };
+    }
+
+    private async Task<string> GroupNameAsync(TenantId tenant, Sid group, Dictionary<(TenantId, string), string> names, CancellationToken ct)
+    {
+        var key = (tenant, group.Value);
+        if (names.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var name = string.Empty;
+        if (groupStore is not null)
+        {
+            try
+            {
+                name = (await groupStore.GetGroupDisplayNameBySidAsync(tenant, group, ct).ConfigureAwait(false))?.Trim() ?? string.Empty;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                name = string.Empty;
+            }
+        }
+
+        return names[key] = name;
     }
 
     private async Task ResolveFromMetadataAsync(

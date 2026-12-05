@@ -126,6 +126,7 @@ public sealed class ProcedureDiscoveryTests
         proc.Domain.ShouldBe("sales");
         proc.Schema.ShouldBe("procedure");
         proc.Name.ShouldBe("get_orders");
+        proc.CallName.ShouldBe("get_orders");
         proc.Access.ShouldBe(DiscoveryAccessState.Granted);
         proc.RowScope.ShouldBe(DiscoveryRowScope.RowRestricted);
         proc.Columns.Count.ShouldBe(1);

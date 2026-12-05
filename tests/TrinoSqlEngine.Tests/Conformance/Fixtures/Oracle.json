@@ -1498,7 +1498,7 @@
       "Group": "operator",
       "Sql": "SELECT GREATEST(a, b) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT GREATEST(\"A\", \"B\") AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN (\"A\") IS NULL OR (\"B\") IS NULL THEN NULL ELSE GREATEST(\"A\", \"B\") END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1506,7 +1506,7 @@
       "Group": "operator",
       "Sql": "SELECT LEAST(a, b, c) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT LEAST(\"A\", \"B\", \"C\") AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN (\"A\") IS NULL OR (\"B\") IS NULL OR (\"C\") IS NULL THEN NULL ELSE LEAST(\"A\", \"B\", \"C\") END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {

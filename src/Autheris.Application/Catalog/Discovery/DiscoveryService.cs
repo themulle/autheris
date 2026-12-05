@@ -191,10 +191,10 @@ public sealed partial class DiscoveryService : IDiscoveryService
             if ((d is not null || s is not null) && scoped.VisibleTables.Count > 0)
             {
                 productOrigins = await ProductOriginResolver
-                    .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                    .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
                     .ConfigureAwait(false);
                 semanticOrigins = await Semantic.SemanticOriginResolver
-                    .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _semanticCatalog, _metadataRepository, _productRepository, ct)
+                    .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
                     .ConfigureAwait(false);
             }
 
@@ -404,10 +404,10 @@ public sealed partial class DiscoveryService : IDiscoveryService
             if (accessDomain is not null && searchable.Count > 0)
             {
                 var productOrigins = await ProductOriginResolver
-                    .ResolveBatchAsync(searchable, caller.Tenant, _procedureRegistry, _productRepository, ct)
+                    .ResolveBatchAsync(searchable, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
                     .ConfigureAwait(false);
                 var semanticOrigins = await Semantic.SemanticOriginResolver
-                    .ResolveBatchAsync(searchable, caller.Tenant, _semanticCatalog, _metadataRepository, _productRepository, ct)
+                    .ResolveBatchAsync(searchable, caller.Tenant, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
                     .ConfigureAwait(false);
                 searchable = searchable
                     .Where(t => MatchesOriginDomainAndSchema(t, accessDomain, schemaFilter: null, productOrigins, semanticOrigins))
@@ -779,6 +779,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
             uncached.Select(static x => x.Item).ToList(),
             await pendingTask.ConfigureAwait(false),
             await expiredTask.ConfigureAwait(false),
+            CreateOriginVisibility(caller, sid, scopeKey),
             ct,
             classesByTable).ConfigureAwait(false);
 

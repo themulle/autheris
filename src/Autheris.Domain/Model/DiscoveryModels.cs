@@ -30,7 +30,7 @@ public enum DiscoveryAccessState { None, Requested, Granted, Expired }
 public enum DiscoveryRowScope { Full, RowRestricted }
 public enum DiscoveryColumnState { NoAccess, Masked, Clear }
 
-public sealed record DiscoveryOwner(string DisplayName, string? Email);
+public sealed record DiscoveryOwner(string DisplayName, string? Email, string? Id = null, string? Kind = null);
 
 public sealed record DiscoveryProcedureParameter(
     string Name,
@@ -170,6 +170,10 @@ public sealed record DiscoveryObject(
     /// <summary>Physical table references declared by a procedure product; null otherwise.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? ReferencedTables { get; init; }
+
+    /// <summary>Exact identifier that WebSQL <c>CALL</c> resolves for a procedure object; null for every other object kind. <see cref="DisplayName"/> is a label only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CallName { get; init; }
 
     /// <summary>Semantic layer backend, row-rule enforcement, metrics, and dimensions for semantic objects and metric views.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
