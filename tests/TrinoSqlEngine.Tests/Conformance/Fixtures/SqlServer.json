@@ -2553,7 +2553,7 @@
       "Group": "fn-math",
       "Sql": "SELECT ln(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT LN([a]) AS [r] FROM [t]",
+      "Expected": "SELECT LOG([a]) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -2577,7 +2577,7 @@
       "Group": "fn-math",
       "Sql": "SELECT log(2, a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT LOG(@p0, [a]) AS [r] FROM [t]",
+      "Expected": "SELECT LOG([a], @p0) AS [r] FROM [t]",
       "Parameters": [
         {
           "Marker": "@p0",

@@ -95,6 +95,8 @@ public sealed class AstCompilerSqlServerFixture : IAsyncLifetime
                 (6, N'acme', REPLICATE(NCHAR(55357) + NCHAR(56832), 7));
             CREATE TABLE dbo.Cyc (Id int NOT NULL PRIMARY KEY, TenantId nvarchar(64) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL, ParentId int NULL);
             INSERT dbo.Cyc VALUES (1, N'acme', 2), (2, N'acme', 1);
+            CREATE TABLE dbo.Nums (Id int NOT NULL PRIMARY KEY);
+            INSERT dbo.Nums VALUES (1);
             """;
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = ddl;
@@ -114,6 +116,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
     private static readonly TableIdentity Org = new("dbo", "Org");
     private static readonly TableIdentity Cyc = new("dbo", "Cyc");
     private static readonly TableIdentity MaskSamples = new("dbo", "MaskSamples");
+    private static readonly TableIdentity Nums = new("dbo", "Nums");
 
     private readonly SqlServerTestDatabase _db;
     private readonly AstCompilerSqlServerFixture _fixture;
@@ -143,7 +146,8 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         new TableCatalogEntry(MaskSamples, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Secret", "nvarchar(200)")), "TenantId", 1),
         new TableCatalogEntry(Cyc, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), "TenantId", 1),
+        new TableCatalogEntry(Nums, ImmutableArray.Create(new CatalogColumn("Id", "int")), null, 1)
     }, "dbo");
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
