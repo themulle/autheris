@@ -13,6 +13,34 @@ internal static partial class GitSyncScopeValidation
     [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex GitScopeTokenRegex();
 
+    [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    private static partial Regex CommitShaRegex();
+
+    /// <summary>Validates a 7..64 character hexadecimal Git commit SHA.</summary>
+    internal static bool IsValidCommitSha(string? commit) =>
+        !string.IsNullOrEmpty(commit) && CommitShaRegex().IsMatch(commit);
+
+    /// <summary>Compares two arbitrary-length commit SHA strings in constant time (case-insensitive ASCII).</summary>
+    internal static bool FixedTimeCommitEquals(string? left, string? right)
+    {
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        var a = left.Trim().ToLowerInvariant();
+        var b = right.Trim().ToLowerInvariant();
+        var maxLen = Math.Max(a.Length, b.Length);
+        if (maxLen == 0)
+        {
+            return a.Length == b.Length;
+        }
+
+        var bytesA = System.Text.Encoding.UTF8.GetBytes(a.PadRight(maxLen, '\0'));
+        var bytesB = System.Text.Encoding.UTF8.GetBytes(b.PadRight(maxLen, '\0'));
+        return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
+    }
+
     /// <summary>Validates an optional Git repository identifier (e.g. <c>org/repo</c>) without throwing on <see langword="null"/>.</summary>
     internal static bool TryNormalizeRepository(string? repository, out string? normalized)
     {

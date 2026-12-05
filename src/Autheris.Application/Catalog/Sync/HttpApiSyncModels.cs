@@ -29,7 +29,10 @@ public sealed record HttpApiSyncRequest(
     IReadOnlyList<string>? Retire = null,
     string? PlanHash = null,
     bool RequirePlanHash = false,
-    string? Domain = null);
+    string? Domain = null,
+    string? ExpectedPreviousCommit = null,
+    DateTimeOffset? CommitTimestamp = null,
+    IReadOnlyList<string>? ParentCommits = null);
 
 /// <summary>Planned or applied reconciliation action for one HTTP/REST API endpoint table.</summary>
 public enum HttpApiSyncAction
@@ -94,6 +97,34 @@ public static class HttpApiSyncReasons
     public const string RepositoryMismatch = "REPOSITORY_MISMATCH";
     public const string PlanHashRequired = "PLAN_HASH_REQUIRED";
     public const string PlanHashMismatch = "PLAN_HASH_MISMATCH";
+    public const string TableNameInvalid = "TABLE_NAME_INVALID";
+    public const string StaleCommit = "STALE_COMMIT";
+    public const string ExpectedPreviousCommitMismatch = "EXPECTED_PREVIOUS_COMMIT_MISMATCH";
+    public const string ApplyFailed = "APPLY_FAILED";
+}
+
+internal sealed record HttpApiSyncRollbackItem(
+    HttpApiSyncItem Item,
+    TableIdentifier Identifier,
+    TableMetadata? PreviousState);
+
+public sealed record HttpApiSyncCompensationOutcome(
+    int FailedCount,
+    IReadOnlyList<HttpApiSyncItem> CommittedItems,
+    IReadOnlyList<HttpApiSyncItem> RolledBackItems);
+
+public sealed class HttpApiSyncApplyOutcome
+{
+    internal HttpApiSyncApplyOutcome(
+        HttpApiSyncResult result,
+        IReadOnlyList<HttpApiSyncRollbackItem> rollbackItems)
+    {
+        Result = result;
+        RollbackItems = rollbackItems;
+    }
+
+    public HttpApiSyncResult Result { get; }
+    internal IReadOnlyList<HttpApiSyncRollbackItem> RollbackItems { get; }
 }
 
 /// <summary>Thrown when a HTTP/REST API Git sync commit is rejected before any mutation.</summary>

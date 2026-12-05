@@ -383,6 +383,28 @@ public sealed partial class DataProductService(
         return updated;
     }
 
+    /// <summary>
+    /// Persists only the sync <c>SourceMeta</c> (commit head) of an unchanged product: no version bump, no revision row, no audit.
+    /// Undone with <see cref="RollbackReplacedOrThrowAsync"/> at the same version.
+    /// </summary>
+    internal async Task<DataProduct> UpdateSyncSourceMetaAsync(DataProduct current, IReadOnlyDictionary<string, string> incoming, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(incoming);
+        var updated = current with { SourceMeta = MergeProductSourceMeta(current.SourceMeta, incoming) };
+        if (!await _products.RevertReplacedProductAsync(current.Tenant, updated, current.Version, null, ct).ConfigureAwait(false))
+        {
+            throw new ProductException(ProductFailure.Conflict, ProductErrorCodes.Conflict);
+        }
+
+        if (_catalogStore is not null)
+        {
+            await _catalogStore.PersistAsync(updated, null, null, ct).ConfigureAwait(false);
+        }
+
+        return updated;
+    }
+
     private static IReadOnlyDictionary<string, string>? MergeProductSourceMeta(
         IReadOnlyDictionary<string, string>? existing,
         IReadOnlyDictionary<string, string> incoming)

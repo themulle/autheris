@@ -6,11 +6,13 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Catalog.Sync;
+using Autheris.Application.Common;
 using Autheris.Application.Products;
 using Autheris.Application.Products.Sync;
 using Autheris.Domain.Audit;
@@ -59,7 +61,10 @@ public static partial class ProductEndpoints
         string? PlanHash = null,
         string? ExpectedPlanHash = null,
         bool RemoveAll = false,
-        string? Domain = null);
+        string? Domain = null,
+        string? ExpectedPreviousCommit = null,
+        DateTimeOffset? CommitTimestamp = null,
+        List<string>? ParentCommits = null);
 
     internal static async Task<IResult> SyncAsync(
         HttpContext context,
@@ -85,6 +90,9 @@ public static partial class ProductEndpoints
         return await MapErrorsAsync(async () =>
         {
             var body = await ReadAsync<SyncBody>(context).ConfigureAwait(false);
+            await using var tenantLock = apply && !string.IsNullOrWhiteSpace(security.TenantId.Value)
+                ? await GitSyncTenantLock.Shared.AcquireAsync(security.TenantId.Value, context.RequestAborted).ConfigureAwait(false)
+                : null;
             var commit = body.Commit ?? string.Empty;
             var allFiles = body.Files ?? [];
             var explicitHttpApis = string.Equals(body.Kind, "http_apis", StringComparison.OrdinalIgnoreCase) ||
@@ -128,7 +136,10 @@ public static partial class ProductEndpoints
                 AllowEmpty: body.AllowEmpty,
                 Repository: body.Repository,
                 Retire: retireTargets,
-                Domain: body.Domain);
+                Domain: body.Domain,
+                ExpectedPreviousCommit: body.ExpectedPreviousCommit,
+                CommitTimestamp: body.CommitTimestamp,
+                ParentCommits: body.ParentCommits);
 
             var productPlanRequest = new ProductSyncRequest(
                 caller,
@@ -137,7 +148,10 @@ public static partial class ProductEndpoints
                 AllowEmpty: body.AllowEmpty,
                 Repository: body.Repository,
                 Retire: retireTargets,
-                RemoveAll: body.RemoveAll);
+                RemoveAll: body.RemoveAll,
+                ExpectedPreviousCommit: body.ExpectedPreviousCommit,
+                CommitTimestamp: body.CommitTimestamp,
+                ParentCommits: body.ParentCommits);
 
             // Empty-file explicit retire without kind: probe both services read-only to route to whichever side matches.
             if (!explicitHttpApis &&
@@ -264,15 +278,67 @@ public static partial class ProductEndpoints
                 context.RequestAborted).ConfigureAwait(false);
         }
 
-        var productResult = await service.ApplyAsync(
-            productPlanRequest with { PlanHash = productPlan.PlanHash, RequirePlanHash = true },
-            context.RequestAborted).ConfigureAwait(false);
-        var apiResult = await httpApiSync.ApplyAsync(
+        var apiOutcome = await httpApiSync.ApplyWithRollbackAsync(
             apiPlanRequest with { PlanHash = apiPlan.PlanHash, RequirePlanHash = true },
             context.RequestAborted).ConfigureAwait(false);
 
-        return Results.Ok(MixedSyncView(productResult, apiResult, combinedPlanHash));
+        ProductSyncResult productResult;
+        try
+        {
+            productResult = await service.ApplyAsync(
+                productPlanRequest with { PlanHash = productPlan.PlanHash, RequirePlanHash = true },
+                context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            var compensation = await httpApiSync.CompensateMixedApplyAsync(
+                apiOutcome,
+                apiPlanRequest,
+                CancellationToken.None).ConfigureAwait(false);
+
+            if (compensation.FailedCount > 0)
+            {
+                return BuildMixedPartialApplyResult(
+                    apiOutcome.Result.Commit,
+                    combinedPlanHash,
+                    compensation);
+            }
+
+            throw;
+        }
+
+        return Results.Ok(MixedSyncView(productResult, apiOutcome.Result, combinedPlanHash));
     }
+
+    private static IResult BuildMixedPartialApplyResult(
+        string commit,
+        string combinedPlanHash,
+        HttpApiSyncCompensationOutcome compensation) =>
+        Results.Json(
+            new
+            {
+                code = "MIXED_SYNC_PARTIAL_APPLY",
+                partialApply = true,
+                applied = false,
+                commit,
+                planHash = combinedPlanHash,
+                httpApis = new
+                {
+                    side = "http_apis",
+                    applied = true,
+                    partiallyCommitted = true,
+                    compensationFailedCount = compensation.FailedCount,
+                    committed = compensation.CommittedItems.Select(SerializeHttpApiSyncItem),
+                    rolledBack = compensation.RolledBackItems.Select(SerializeHttpApiSyncItem)
+                },
+                products = new
+                {
+                    side = "products",
+                    applied = false,
+                    rolledBack = true
+                }
+            },
+            statusCode: StatusCodes.Status500InternalServerError);
 
     private static string ComputeCombinedPlanHash(string productPlanHash, string apiPlanHash) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"mixed:{productPlanHash}:{apiPlanHash}")));
@@ -350,15 +416,17 @@ public static partial class ProductEndpoints
         deactivated = result.Count(HttpApiSyncAction.Deactivate),
         drift = result.Count(HttpApiSyncAction.Drift),
         warnings = result.Warnings,
-        items = result.Items.Select(static i => new
-        {
-            domain = i.Domain,
-            schema = i.Schema,
-            name = i.Name,
-            sourceName = i.SourceName,
-            action = i.Action.ToString(),
-            reason = i.Reason
-        })
+        items = result.Items.Select(SerializeHttpApiSyncItem)
+    };
+
+    private static object SerializeHttpApiSyncItem(HttpApiSyncItem item) => new
+    {
+        domain = item.Domain,
+        schema = item.Schema,
+        name = item.Name,
+        sourceName = item.SourceName,
+        action = item.Action.ToString(),
+        reason = item.Reason
     };
 
     internal static async Task<IResult> WebhookAsync(string tenant, HttpContext context, ProductSyncWebhookService service)

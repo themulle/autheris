@@ -136,6 +136,42 @@ public sealed class InMemoryTableMetadataRepository : ITableMetadataRepository
         return results;
     }
 
+    public Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult(_tables.Remove(table));
+        }
+    }
+
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> operation, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        Dictionary<TableIdentifier, TableMetadata> snapshot;
+        lock (_gate)
+        {
+            snapshot = new Dictionary<TableIdentifier, TableMetadata>(_tables);
+        }
+
+        try
+        {
+            await operation(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                _tables.Clear();
+                foreach (var (k, v) in snapshot)
+                {
+                    _tables[k] = v;
+                }
+            }
+
+            throw;
+        }
+    }
+
     public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(
         TableIdentifier table,
         IReadOnlyList<string> primaryKey,
