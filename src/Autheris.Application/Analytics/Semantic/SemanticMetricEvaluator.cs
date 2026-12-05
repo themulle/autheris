@@ -35,8 +35,9 @@ public static class SemanticMetricEvaluator
             .ThenBy(static m => m.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var enrichedGroups = groupRows.Select(g => EnrichSingleRow(g, orderedMetrics)).ToList();
-        var enrichedTotals = totals is not null ? EnrichSingleRow(totals, orderedMetrics) : null;
+        var astCache = new Dictionary<string, SemanticMetricExpressionParser.ExprNode>(StringComparer.Ordinal);
+        var enrichedGroups = groupRows.Select(g => EnrichSingleRow(g, orderedMetrics, forceRecompute: false, astCache)).ToList();
+        var enrichedTotals = totals is not null ? EnrichSingleRow(totals, orderedMetrics, forceRecompute: false, astCache) : null;
 
         var cumulativeMetrics = orderedMetrics.Where(m => string.Equals(m.Type, "cumulative", StringComparison.OrdinalIgnoreCase)).ToList();
         if (cumulativeMetrics.Count > 0 && enrichedGroups.Count > 0)
@@ -52,7 +53,7 @@ public static class SemanticMetricEvaluator
                 string.Equals(m.Type, "derived", StringComparison.OrdinalIgnoreCase)).ToList();
             if (dependent.Count > 0)
             {
-                enrichedGroups = enrichedGroups.Select(g => EnrichSingleRow(g, dependent, forceRecompute: true)).ToList();
+                enrichedGroups = enrichedGroups.Select(g => EnrichSingleRow(g, dependent, forceRecompute: true, astCache)).ToList();
             }
         }
 
@@ -74,11 +75,12 @@ public static class SemanticMetricEvaluator
         ArgumentNullException.ThrowIfNull(groupRows);
         ArgumentNullException.ThrowIfNull(evalPlan);
 
+        var astCache = new Dictionary<string, SemanticMetricExpressionParser.ExprNode>(StringComparer.Ordinal);
         var nonDependentSteps = evalPlan.Evaluations
             .Where(static s => s.Kind is SemanticEvaluationKind.Simple or SemanticEvaluationKind.Cumulative)
             .ToList();
-        var enrichedGroups = groupRows.Select(g => ApplyPlanStepsToRow(g, nonDependentSteps)).ToList();
-        var enrichedTotals = totals is not null ? ApplyPlanStepsToRow(totals, evalPlan.Evaluations) : null;
+        var enrichedGroups = groupRows.Select(g => ApplyPlanStepsToRow(g, nonDependentSteps, astCache)).ToList();
+        var enrichedTotals = totals is not null ? ApplyPlanStepsToRow(totals, evalPlan.Evaluations, astCache) : null;
 
         var timeDim = FindTimeDimensionInGroupBy(groupByDimensions, involvedModels);
         var cumulativeSteps = evalPlan.Evaluations.Where(static s => s.Kind == SemanticEvaluationKind.Cumulative).ToList();
@@ -109,13 +111,17 @@ public static class SemanticMetricEvaluator
                 dependentSteps,
                 timeDim,
                 groupByDimensions ?? [],
-                effectiveGrain);
+                effectiveGrain,
+                astCache);
         }
 
         return (enrichedGroups, enrichedTotals);
     }
 
-    private static AggregationGroupRow ApplyPlanStepsToRow(AggregationGroupRow row, IReadOnlyList<SemanticMetricEvaluationStep> steps)
+    private static AggregationGroupRow ApplyPlanStepsToRow(
+        AggregationGroupRow row,
+        IReadOnlyList<SemanticMetricEvaluationStep> steps,
+        Dictionary<string, SemanticMetricExpressionParser.ExprNode> astCache)
     {
         var values = new Dictionary<string, object?>(row.Aggregates, StringComparer.OrdinalIgnoreCase);
         foreach (var step in steps)
@@ -140,7 +146,7 @@ public static class SemanticMetricEvaluator
                     break;
 
                 case SemanticEvaluationKind.Derived:
-                    values[step.TargetKey] = EvaluateDerivedWithBindings(step.Metric, step.AliasToSlotKey, values);
+                    values[step.TargetKey] = EvaluateDerivedWithBindings(step.Metric, step.AliasToSlotKey, values, astCache);
                     break;
             }
         }
@@ -164,15 +170,23 @@ public static class SemanticMetricEvaluator
             return null;
         }
 
-        decimal num = DecimalConversions.ToDecimal(numObj);
-        decimal den = DecimalConversions.ToDecimal(denObj);
-        return den == 0m ? null : Math.Round(num / den, 6);
+        try
+        {
+            decimal num = DecimalConversions.ToDecimal(numObj);
+            decimal den = DecimalConversions.ToDecimal(denObj);
+            return den == 0m ? null : Math.Round(num / den, 6);
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
     }
 
     private static object? EvaluateDerivedWithBindings(
         DbtMetric metric,
         IReadOnlyDictionary<string, string>? aliasToSlot,
-        IReadOnlyDictionary<string, object?> values)
+        IReadOnlyDictionary<string, object?> values,
+        Dictionary<string, SemanticMetricExpressionParser.ExprNode>? astCache = null)
     {
         IReadOnlyDictionary<string, object?> evalScope = values;
         if (aliasToSlot is { Count: > 0 })
@@ -186,7 +200,7 @@ public static class SemanticMetricEvaluator
             evalScope = scoped;
         }
 
-        return EvaluateDerived(metric, evalScope);
+        return EvaluateDerived(metric, evalScope, astCache);
     }
 
     private static List<AggregationGroupRow> ApplyDependentSteps(
@@ -194,7 +208,8 @@ public static class SemanticMetricEvaluator
         List<SemanticMetricEvaluationStep> dependentSteps,
         string? timeDim,
         IReadOnlyList<string> groupByDimensions,
-        string? effectiveGrain)
+        string? effectiveGrain,
+        Dictionary<string, SemanticMetricExpressionParser.ExprNode> astCache)
     {
         var working = rows.Select(r => new Dictionary<string, object?>(r.Aggregates, StringComparer.OrdinalIgnoreCase)).ToList();
         var partitionDims = timeDim is not null
@@ -239,8 +254,15 @@ public static class SemanticMetricEvaluator
                         }
                         else
                         {
-                            decimal den = DecimalConversions.ToDecimal(denVal);
-                            working[i][step.TargetKey] = den == 0m ? null : Math.Round(DecimalConversions.ToDecimal(numVal) / den, 6);
+                            try
+                            {
+                                decimal den = DecimalConversions.ToDecimal(denVal);
+                                working[i][step.TargetKey] = den == 0m ? null : Math.Round(DecimalConversions.ToDecimal(numVal) / den, 6);
+                            }
+                            catch (OverflowException)
+                            {
+                                working[i][step.TargetKey] = null;
+                            }
                         }
                     }
                     else
@@ -258,11 +280,11 @@ public static class SemanticMetricEvaluator
                             scoped[alias] = ResolveBindingValue(binding, rows[i].GroupKey, working[i], timeDim, partitionDims, effectiveGrain, offsetLookup);
                         }
 
-                        working[i][step.TargetKey] = EvaluateDerived(step.Metric, scoped);
+                        working[i][step.TargetKey] = EvaluateDerived(step.Metric, scoped, astCache);
                     }
                     else
                     {
-                        working[i][step.TargetKey] = EvaluateDerivedWithBindings(step.Metric, step.AliasToSlotKey, working[i]);
+                        working[i][step.TargetKey] = EvaluateDerivedWithBindings(step.Metric, step.AliasToSlotKey, working[i], astCache);
                     }
                 }
             }
@@ -404,18 +426,22 @@ public static class SemanticMetricEvaluator
         return [.. updatedRows];
     }
 
-    private static AggregationGroupRow EnrichSingleRow(AggregationGroupRow row, IReadOnlyList<DbtMetric> metrics, bool forceRecompute = false)
+    private static AggregationGroupRow EnrichSingleRow(
+        AggregationGroupRow row,
+        IReadOnlyList<DbtMetric> metrics,
+        bool forceRecompute = false,
+        Dictionary<string, SemanticMetricExpressionParser.ExprNode>? astCache = null)
     {
         var values = new Dictionary<string, object?>(row.Aggregates, StringComparer.OrdinalIgnoreCase);
         foreach (var metric in metrics)
         {
             if (string.Equals(metric.Type, "ratio", StringComparison.OrdinalIgnoreCase))
             {
-                values[metric.Name] = EvaluateRatio(metric, values);
+                values[metric.Name] = EvaluateRatio(metric, values, astCache);
             }
             else if (string.Equals(metric.Type, "derived", StringComparison.OrdinalIgnoreCase))
             {
-                values[metric.Name] = EvaluateDerived(metric, values);
+                values[metric.Name] = EvaluateDerived(metric, values, astCache);
             }
             else if (!forceRecompute && !values.ContainsKey(metric.Name) && metric.Measures.Count >= 1 &&
                      values.TryGetValue(metric.Measures[0], out var val))
@@ -427,7 +453,10 @@ public static class SemanticMetricEvaluator
         return row with { Aggregates = values };
     }
 
-    internal static object? EvaluateRatio(DbtMetric metric, IReadOnlyDictionary<string, object?> values)
+    internal static object? EvaluateRatio(
+        DbtMetric metric,
+        IReadOnlyDictionary<string, object?> values,
+        Dictionary<string, SemanticMetricExpressionParser.ExprNode>? astCache = null)
     {
         if (metric.Numerator is not null && metric.Denominator is not null)
         {
@@ -439,24 +468,44 @@ public static class SemanticMetricEvaluator
             values.TryGetValue(metric.Measures[1], out var denObj) &&
             numObj is not null && denObj is not null)
         {
-            decimal num = DecimalConversions.ToDecimal(numObj);
-            decimal den = DecimalConversions.ToDecimal(denObj);
-            return den == 0m ? null : Math.Round(num / den, 6);
+            try
+            {
+                decimal num = DecimalConversions.ToDecimal(numObj);
+                decimal den = DecimalConversions.ToDecimal(denObj);
+                return den == 0m ? null : Math.Round(num / den, 6);
+            }
+            catch (OverflowException)
+            {
+                return null;
+            }
         }
 
-        return !string.IsNullOrWhiteSpace(metric.TypeParams) ? EvaluateArithmeticExpression(metric.TypeParams, values) : null;
+        return !string.IsNullOrWhiteSpace(metric.TypeParams) ? EvaluateArithmeticExpression(metric.TypeParams, values, astCache) : null;
     }
 
-    internal static object? EvaluateDerived(DbtMetric metric, IReadOnlyDictionary<string, object?> values)
+    internal static object? EvaluateDerived(
+        DbtMetric metric,
+        IReadOnlyDictionary<string, object?> values,
+        Dictionary<string, SemanticMetricExpressionParser.ExprNode>? astCache = null)
     {
         if (string.IsNullOrWhiteSpace(metric.TypeParams))
         {
-            return metric.Measures.Count >= 2 &&
-                   values.TryGetValue(metric.Measures[0], out var first) &&
-                   values.TryGetValue(metric.Measures[1], out var second) &&
-                   first is not null && second is not null
-                ? DecimalConversions.ToDecimal(first) - DecimalConversions.ToDecimal(second)
-                : null;
+            if (metric.Measures.Count >= 2 &&
+                values.TryGetValue(metric.Measures[0], out var first) &&
+                values.TryGetValue(metric.Measures[1], out var second) &&
+                first is not null && second is not null)
+            {
+                try
+                {
+                    return DecimalConversions.ToDecimal(first) - DecimalConversions.ToDecimal(second);
+                }
+                catch (OverflowException)
+                {
+                    return null;
+                }
+            }
+
+            return null;
         }
 
         IReadOnlyDictionary<string, object?> scope = values;
@@ -474,7 +523,7 @@ public static class SemanticMetricEvaluator
             scope = aliased;
         }
 
-        return EvaluateArithmeticExpression(metric.TypeParams, scope);
+        return EvaluateArithmeticExpression(metric.TypeParams, scope, astCache);
     }
 
     private static string? FindTimeDimensionInGroupBy(IReadOnlyList<string>? groupByDimensions, IReadOnlyList<DbtSemanticModel> involvedModels)
@@ -633,11 +682,28 @@ public static class SemanticMetricEvaluator
     /// <c>coalesce</c>, <c>nullif</c>, <c>abs</c>, <c>round</c>). Throws <see cref="SemanticMetricExpressionException"/>
     /// on invalid syntax or unsupported functions instead of returning a silent <c>null</c>.
     /// </summary>
-    public static decimal? EvaluateArithmeticExpression(string expression, IReadOnlyDictionary<string, object?> values)
+    public static decimal? EvaluateArithmeticExpression(string expression, IReadOnlyDictionary<string, object?> values) =>
+        EvaluateArithmeticExpression(expression, values, astCache: null);
+
+    private static decimal? EvaluateArithmeticExpression(
+        string expression,
+        IReadOnlyDictionary<string, object?> values,
+        Dictionary<string, SemanticMetricExpressionParser.ExprNode>? astCache)
     {
         if (string.IsNullOrWhiteSpace(expression))
         {
             return null;
+        }
+
+        if (astCache is not null)
+        {
+            if (!astCache.TryGetValue(expression, out var ast))
+            {
+                ast = SemanticMetricExpressionParser.Parse(expression);
+                astCache[expression] = ast;
+            }
+
+            return SemanticMetricExpressionParser.EvaluateDecimal(ast, values);
         }
 
         return SemanticMetricExpressionParser.EvaluateDecimal(expression, values);

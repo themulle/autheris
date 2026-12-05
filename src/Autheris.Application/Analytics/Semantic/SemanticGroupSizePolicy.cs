@@ -152,18 +152,7 @@ internal static class SemanticGroupSizePolicy
 
         foreach (var dim in plan.GroupByDimensions)
         {
-            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-            var ownerName = plan.DimensionToModel.TryGetValue(dim, out var qm) ? qm
-                : plan.DimensionToModel.TryGetValue(leaf, out var lm) ? lm
-                : plan.AnchorModel.Name;
-            var ownerModel = modelsByName.TryGetValue(ownerName, out var mdl) ? mdl : plan.AnchorModel;
-            var physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, leaf);
-            if (plan.ResolvedTables.TryGetValue(ownerModel.Name, out var tbl) &&
-                plan.TableDecisions.TryGetValue(ownerModel.Name, out var dec) &&
-                tbl.HasColumn(physCol))
-            {
-                EnsureColumnClear(dec, tbl, physCol, isFilter: false);
-            }
+            ValidateDimensionReferenceClear(plan, modelsByName, dim, isFilter: false);
         }
 
         foreach (var rm in plan.RequiredMeasures.Values)
@@ -186,37 +175,88 @@ internal static class SemanticGroupSizePolicy
         {
             foreach (var rawCol in whereCols)
             {
-                var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(rawCol);
-                DbtSemanticModel? ownerModel = null;
-                if (plan.DimensionToModel.TryGetValue(rawCol, out var qm) && modelsByName.TryGetValue(qm, out var qMdl))
-                {
-                    ownerModel = qMdl;
-                }
-                else if (plan.DimensionToModel.TryGetValue(leaf, out var lm) && modelsByName.TryGetValue(lm, out var lMdl))
-                {
-                    ownerModel = lMdl;
-                }
-                else
-                {
-                    ownerModel = FindModelOwningColumn(plan, leaf);
-                }
-
-                if (ownerModel is null)
-                {
-                    continue;
-                }
-
-                var physCol = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, leaf);
-                if (plan.ResolvedTables.TryGetValue(ownerModel.Name, out var tbl) &&
-                    plan.TableDecisions.TryGetValue(ownerModel.Name, out var dec))
-                {
-                    var colToCheck = tbl.HasColumn(physCol) ? physCol : (tbl.HasColumn(leaf) ? leaf : null);
-                    if (colToCheck is not null)
-                    {
-                        EnsureColumnClear(dec, tbl, colToCheck, isFilter: true);
-                    }
-                }
+                ValidateDimensionReferenceClear(plan, modelsByName, rawCol, isFilter: true);
             }
+        }
+    }
+
+    private static void ValidateDimensionReferenceClear(
+        SemanticQueryPlan plan,
+        IReadOnlyDictionary<string, DbtSemanticModel> modelsByName,
+        string rawCol,
+        bool isFilter)
+    {
+        var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(rawCol);
+        DbtSemanticModel? ownerModel = null;
+        string physExpr;
+
+        if (SemanticTimeGrainHelper.TryParseDimensionRef(rawCol, plan.InvolvedModels, out var timeRef) && timeRef is not null)
+        {
+            var ownerName = timeRef.IsMetricTime
+                ? plan.AnchorModel.Name
+                : plan.DimensionToModel.TryGetValue(rawCol, out var qm) && modelsByName.ContainsKey(qm)
+                    ? qm
+                    : plan.DimensionToModel.TryGetValue(timeRef.BaseDimensionName, out var bm) && modelsByName.ContainsKey(bm)
+                        ? bm
+                        : plan.AnchorModel.Name;
+            ownerModel = modelsByName.TryGetValue(ownerName, out var mdl) ? mdl : plan.AnchorModel;
+            var timeDim = timeRef.IsMetricTime
+                ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(ownerModel)
+                : ownerModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+            physExpr = timeDim?.ColumnExpr ?? SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, timeRef.BaseDimensionName);
+            leaf = timeRef.BaseDimensionName;
+        }
+        else
+        {
+            if (plan.DimensionToModel.TryGetValue(rawCol, out var qm) && modelsByName.TryGetValue(qm, out var qMdl))
+            {
+                ownerModel = qMdl;
+            }
+            else if (plan.DimensionToModel.TryGetValue(leaf, out var lm) && modelsByName.TryGetValue(lm, out var lMdl))
+            {
+                ownerModel = lMdl;
+            }
+            else
+            {
+                ownerModel = isFilter ? FindModelOwningColumn(plan, leaf) : plan.AnchorModel;
+            }
+
+            if (ownerModel is null)
+            {
+                return;
+            }
+
+            physExpr = SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, leaf);
+        }
+
+        if (!plan.ResolvedTables.TryGetValue(ownerModel.Name, out var tbl) ||
+            !plan.TableDecisions.TryGetValue(ownerModel.Name, out var dec))
+        {
+            return;
+        }
+
+        if (tbl.HasColumn(physExpr))
+        {
+            EnsureColumnClear(dec, tbl, physExpr, isFilter);
+            return;
+        }
+
+        var physicalCols = SemanticSqlColumnQualifier.IsPlainIdentifier(physExpr)
+            ? [physExpr.Trim()]
+            : SemanticSqlColumnQualifier.ExtractColumnIdentifiers(physExpr);
+        bool checkedAny = false;
+        foreach (var col in physicalCols)
+        {
+            if (tbl.HasColumn(col))
+            {
+                EnsureColumnClear(dec, tbl, col, isFilter);
+                checkedAny = true;
+            }
+        }
+
+        if (!checkedAny && tbl.HasColumn(leaf))
+        {
+            EnsureColumnClear(dec, tbl, leaf, isFilter);
         }
     }
 

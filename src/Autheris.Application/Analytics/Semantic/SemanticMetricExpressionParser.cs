@@ -1,6 +1,7 @@
 namespace Autheris.Application.Analytics.Semantic;
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -34,7 +35,12 @@ public sealed class SemanticMetricExpressionException : InvalidOperationExceptio
 /// </summary>
 public static class SemanticMetricExpressionParser
 {
+    public const int MaxExpressionLength = 8192;
+    public const int MaxTokenCount = 1024;
+    public const int MaxAstNodes = 1024;
     private const int MaxAstDepth = 64;
+    private const int MaxCachedExpressions = 1024;
+    private static readonly ConcurrentDictionary<string, ExprNode> ParsedAstCache = new(StringComparer.Ordinal);
 
     public abstract record ExprNode;
     public sealed record LiteralNode(object? Value) : ExprNode;
@@ -53,6 +59,18 @@ public static class SemanticMetricExpressionParser
             throw new SemanticMetricExpressionException(SemanticMetricExpressionException.SyntaxInvalidCode, "Metric expression must not be empty.");
         }
 
+        if (expression.Length > MaxExpressionLength)
+        {
+            throw new SemanticMetricExpressionException(
+                SemanticMetricExpressionException.SyntaxInvalidCode,
+                $"Metric expression exceeds maximum length of {MaxExpressionLength} characters.");
+        }
+
+        if (ParsedAstCache.TryGetValue(expression, out var cached))
+        {
+            return cached;
+        }
+
         var tokens = Tokenize(expression);
         var parser = new Parser(tokens);
         var node = parser.ParseOr(0);
@@ -63,64 +81,88 @@ public static class SemanticMetricExpressionParser
                 $"Unexpected token '{parser.Current.Text}' in metric expression.");
         }
 
+        if (ParsedAstCache.Count < MaxCachedExpressions)
+        {
+            ParsedAstCache.TryAdd(expression, node);
+        }
+
         return node;
     }
 
     public static HashSet<string> CollectIdentifiers(ExprNode node)
     {
+        ArgumentNullException.ThrowIfNull(node);
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Collect(node, ids);
-        return ids;
+        var stack = new Stack<ExprNode>();
+        stack.Push(node);
 
-        static void Collect(ExprNode n, HashSet<string> target)
+        while (stack.Count > 0)
         {
-            switch (n)
+            switch (stack.Pop())
             {
                 case IdentifierNode id:
-                    target.Add(id.Name);
+                    ids.Add(id.Name);
                     break;
                 case UnaryNode u:
-                    Collect(u.Operand, target);
+                    stack.Push(u.Operand);
                     break;
                 case BinaryNode b:
-                    Collect(b.Left, target);
-                    Collect(b.Right, target);
+                    stack.Push(b.Right);
+                    stack.Push(b.Left);
                     break;
                 case IsNullNode isn:
-                    Collect(isn.Operand, target);
+                    stack.Push(isn.Operand);
                     break;
                 case FunctionNode fn:
-                    foreach (var arg in fn.Arguments) Collect(arg, target);
-                    break;
-                case CaseNode cs:
-                    if (cs.Operand is not null) Collect(cs.Operand, target);
-                    foreach (var br in cs.Branches)
+                    for (int i = fn.Arguments.Count - 1; i >= 0; i--)
                     {
-                        Collect(br.Condition, target);
-                        Collect(br.Result, target);
+                        stack.Push(fn.Arguments[i]);
                     }
 
-                    if (cs.ElseResult is not null) Collect(cs.ElseResult, target);
+                    break;
+                case CaseNode cs:
+                    if (cs.ElseResult is not null) stack.Push(cs.ElseResult);
+                    for (int i = cs.Branches.Count - 1; i >= 0; i--)
+                    {
+                        stack.Push(cs.Branches[i].Result);
+                        stack.Push(cs.Branches[i].Condition);
+                    }
+
+                    if (cs.Operand is not null) stack.Push(cs.Operand);
                     break;
             }
         }
+
+        return ids;
     }
 
-    public static decimal? EvaluateDecimal(string expression, IReadOnlyDictionary<string, object?> values)
+    public static decimal? EvaluateDecimal(string expression, IReadOnlyDictionary<string, object?> values) =>
+        EvaluateDecimal(Parse(expression), values);
+
+    public static decimal? EvaluateDecimal(ExprNode ast, IReadOnlyDictionary<string, object?> values)
     {
-        var ast = Parse(expression);
-        var raw = Evaluate(ast, values);
-        if (raw is null)
+        ArgumentNullException.ThrowIfNull(ast);
+        ArgumentNullException.ThrowIfNull(values);
+
+        try
+        {
+            var raw = Evaluate(ast, values);
+            if (raw is null)
+            {
+                return null;
+            }
+
+            if (raw is bool b)
+            {
+                return b ? 1m : 0m;
+            }
+
+            return Math.Round(DecimalConversions.ToDecimal(raw), 6);
+        }
+        catch (OverflowException)
         {
             return null;
         }
-
-        if (raw is bool b)
-        {
-            return b ? 1m : 0m;
-        }
-
-        return Math.Round(DecimalConversions.ToDecimal(raw), 6);
     }
 
     public static object? Evaluate(ExprNode node, IReadOnlyDictionary<string, object?> values)
@@ -167,43 +209,78 @@ public static class SemanticMetricExpressionParser
 
     private static object? EvaluateBinary(BinaryNode b, IReadOnlyDictionary<string, object?> values)
     {
-        if (b.Op == "AND")
+        if (b.Op is "AND" or "OR")
         {
-            var l = ToNullableBool(Evaluate(b.Left, values));
-            var r = ToNullableBool(Evaluate(b.Right, values));
-            if (l == false || r == false) return false;
-            if (l == true && r == true) return true;
-            return null;
+            var boolOp = b.Op;
+            var boolRights = new Stack<ExprNode>();
+            ExprNode boolCur = b;
+            while (boolCur is BinaryNode bn && bn.Op == boolOp)
+            {
+                boolRights.Push(bn.Right);
+                boolCur = bn.Left;
+            }
+
+            var accBool = ToNullableBool(Evaluate(boolCur, values));
+            while (boolRights.Count > 0)
+            {
+                var rBool = ToNullableBool(Evaluate(boolRights.Pop(), values));
+                accBool = boolOp == "AND"
+                    ? (accBool == false || rBool == false ? false : (accBool == true && rBool == true ? true : null))
+                    : (accBool == true || rBool == true ? true : (accBool == false && rBool == false ? false : null));
+            }
+
+            return accBool;
         }
 
-        if (b.Op == "OR")
+        if (b.Op is "+" or "-" or "*" or "/")
         {
-            var l = ToNullableBool(Evaluate(b.Left, values));
-            var r = ToNullableBool(Evaluate(b.Right, values));
-            if (l == true || r == true) return true;
-            if (l == false && r == false) return false;
-            return null;
+            var arithRights = new Stack<(string Op, ExprNode Right)>();
+            ExprNode arithCur = b;
+            while (arithCur is BinaryNode bn && bn.Op is "+" or "-" or "*" or "/")
+            {
+                arithRights.Push((bn.Op, bn.Right));
+                arithCur = bn.Left;
+            }
+
+            var acc = Evaluate(arithCur, values);
+            while (arithRights.Count > 0)
+            {
+                var (op, rightNode) = arithRights.Pop();
+                var right = Evaluate(rightNode, values);
+                if (acc is null || right is null)
+                {
+                    acc = null;
+                    continue;
+                }
+
+                acc = op switch
+                {
+                    "+" => DecimalConversions.ToDecimal(acc) + DecimalConversions.ToDecimal(right),
+                    "-" => DecimalConversions.ToDecimal(acc) - DecimalConversions.ToDecimal(right),
+                    "*" => DecimalConversions.ToDecimal(acc) * DecimalConversions.ToDecimal(right),
+                    "/" => DivideSafe(DecimalConversions.ToDecimal(acc), DecimalConversions.ToDecimal(right)),
+                    _ => throw new SemanticMetricExpressionException(SemanticMetricExpressionException.FunctionUnsupportedCode, $"Unsupported binary operator '{op}'.")
+                };
+            }
+
+            return acc;
         }
 
         var left = Evaluate(b.Left, values);
-        var right = Evaluate(b.Right, values);
-        if (left is null || right is null)
+        var rightVal = Evaluate(b.Right, values);
+        if (left is null || rightVal is null)
         {
             return null;
         }
 
         return b.Op switch
         {
-            "+" => DecimalConversions.ToDecimal(left) + DecimalConversions.ToDecimal(right),
-            "-" => DecimalConversions.ToDecimal(left) - DecimalConversions.ToDecimal(right),
-            "*" => DecimalConversions.ToDecimal(left) * DecimalConversions.ToDecimal(right),
-            "/" => DivideSafe(DecimalConversions.ToDecimal(left), DecimalConversions.ToDecimal(right)),
-            "=" => CompareValues(left, right) == 0,
-            "<>" => CompareValues(left, right) != 0,
-            "<" => CompareValues(left, right) < 0,
-            "<=" => CompareValues(left, right) <= 0,
-            ">" => CompareValues(left, right) > 0,
-            ">=" => CompareValues(left, right) >= 0,
+            "=" => CompareValues(left, rightVal) == 0,
+            "<>" => CompareValues(left, rightVal) != 0,
+            "<" => CompareValues(left, rightVal) < 0,
+            "<=" => CompareValues(left, rightVal) <= 0,
+            ">" => CompareValues(left, rightVal) > 0,
+            ">=" => CompareValues(left, rightVal) >= 0,
             _ => throw new SemanticMetricExpressionException(SemanticMetricExpressionException.FunctionUnsupportedCode, $"Unsupported binary operator '{b.Op}'.")
         };
     }
@@ -360,6 +437,18 @@ public static class SemanticMetricExpressionParser
     private static List<Token> Tokenize(string text)
     {
         var tokens = new List<Token>();
+        void AddToken(TokenKind kind, string tokText)
+        {
+            if (tokens.Count >= MaxTokenCount)
+            {
+                throw new SemanticMetricExpressionException(
+                    SemanticMetricExpressionException.SyntaxInvalidCode,
+                    $"Metric expression exceeds maximum token count of {MaxTokenCount}.");
+            }
+
+            tokens.Add(new Token(kind, tokText));
+        }
+
         int i = 0;
         while (i < text.Length)
         {
@@ -399,7 +488,7 @@ public static class SemanticMetricExpressionParser
                     throw new SemanticMetricExpressionException(SemanticMetricExpressionException.SyntaxInvalidCode, "Unterminated string literal in metric expression.");
                 }
 
-                tokens.Add(new Token(TokenKind.String, sb.ToString()));
+                AddToken(TokenKind.String, sb.ToString());
                 continue;
             }
 
@@ -413,7 +502,7 @@ public static class SemanticMetricExpressionParser
                     i++;
                 }
 
-                tokens.Add(new Token(TokenKind.Number, text[start..i]));
+                AddToken(TokenKind.Number, text[start..i]);
                 continue;
             }
 
@@ -425,24 +514,24 @@ public static class SemanticMetricExpressionParser
                     i++;
                 }
 
-                tokens.Add(new Token(TokenKind.Identifier, text[start..i]));
+                AddToken(TokenKind.Identifier, text[start..i]);
                 continue;
             }
 
             switch (c)
             {
-                case '+': tokens.Add(new Token(TokenKind.Plus, "+")); i++; break;
-                case '-': tokens.Add(new Token(TokenKind.Minus, "-")); i++; break;
-                case '*': tokens.Add(new Token(TokenKind.Star, "*")); i++; break;
-                case '/': tokens.Add(new Token(TokenKind.Slash, "/")); i++; break;
-                case '(': tokens.Add(new Token(TokenKind.LParen, "(")); i++; break;
-                case ')': tokens.Add(new Token(TokenKind.RParen, ")")); i++; break;
-                case ',': tokens.Add(new Token(TokenKind.Comma, ",")); i++; break;
-                case '=': tokens.Add(new Token(TokenKind.Eq, "=")); i++; break;
+                case '+': AddToken(TokenKind.Plus, "+"); i++; break;
+                case '-': AddToken(TokenKind.Minus, "-"); i++; break;
+                case '*': AddToken(TokenKind.Star, "*"); i++; break;
+                case '/': AddToken(TokenKind.Slash, "/"); i++; break;
+                case '(': AddToken(TokenKind.LParen, "("); i++; break;
+                case ')': AddToken(TokenKind.RParen, ")"); i++; break;
+                case ',': AddToken(TokenKind.Comma, ","); i++; break;
+                case '=': AddToken(TokenKind.Eq, "="); i++; break;
                 case '!':
                     if (i + 1 < text.Length && text[i + 1] == '=')
                     {
-                        tokens.Add(new Token(TokenKind.Neq, "!="));
+                        AddToken(TokenKind.Neq, "!=");
                         i += 2;
                         break;
                     }
@@ -451,17 +540,17 @@ public static class SemanticMetricExpressionParser
                 case '<':
                     if (i + 1 < text.Length && text[i + 1] == '=')
                     {
-                        tokens.Add(new Token(TokenKind.Lte, "<="));
+                        AddToken(TokenKind.Lte, "<=");
                         i += 2;
                     }
                     else if (i + 1 < text.Length && text[i + 1] == '>')
                     {
-                        tokens.Add(new Token(TokenKind.Neq, "<>"));
+                        AddToken(TokenKind.Neq, "<>");
                         i += 2;
                     }
                     else
                     {
-                        tokens.Add(new Token(TokenKind.Lt, "<"));
+                        AddToken(TokenKind.Lt, "<");
                         i++;
                     }
 
@@ -469,12 +558,12 @@ public static class SemanticMetricExpressionParser
                 case '>':
                     if (i + 1 < text.Length && text[i + 1] == '=')
                     {
-                        tokens.Add(new Token(TokenKind.Gte, ">="));
+                        AddToken(TokenKind.Gte, ">=");
                         i += 2;
                     }
                     else
                     {
-                        tokens.Add(new Token(TokenKind.Gt, ">"));
+                        AddToken(TokenKind.Gt, ">");
                         i++;
                     }
 
@@ -494,9 +583,22 @@ public static class SemanticMetricExpressionParser
     {
         private readonly List<Token> _tokens = tokens;
         private int _pos = 0;
+        private int _nodeCount = 0;
 
         public readonly Token Current => _tokens[_pos];
         public readonly bool IsAtEnd => _tokens[_pos].Kind == TokenKind.End;
+
+        private T TrackNode<T>(T node) where T : ExprNode
+        {
+            if (++_nodeCount > MaxAstNodes)
+            {
+                throw new SemanticMetricExpressionException(
+                    SemanticMetricExpressionException.SyntaxInvalidCode,
+                    $"Metric expression exceeds maximum AST node count of {MaxAstNodes}.");
+            }
+
+            return node;
+        }
 
         private Token Advance() => _tokens[_pos++];
 
@@ -531,7 +633,7 @@ public static class SemanticMetricExpressionParser
             while (MatchKeyword("OR"))
             {
                 var right = ParseAnd(depth + 1);
-                left = new BinaryNode("OR", left, right);
+                left = TrackNode(new BinaryNode("OR", left, right));
             }
 
             return left;
@@ -539,11 +641,12 @@ public static class SemanticMetricExpressionParser
 
         private ExprNode ParseAnd(int depth)
         {
+            GuardDepth(depth);
             var left = ParseNot(depth + 1);
             while (MatchKeyword("AND"))
             {
                 var right = ParseNot(depth + 1);
-                left = new BinaryNode("AND", left, right);
+                left = TrackNode(new BinaryNode("AND", left, right));
             }
 
             return left;
@@ -551,9 +654,10 @@ public static class SemanticMetricExpressionParser
 
         private ExprNode ParseNot(int depth)
         {
+            GuardDepth(depth);
             if (MatchKeyword("NOT"))
             {
-                return new UnaryNode("NOT", ParseNot(depth + 1));
+                return TrackNode(new UnaryNode("NOT", ParseNot(depth + 1)));
             }
 
             return ParseComparison(depth + 1);
@@ -561,12 +665,13 @@ public static class SemanticMetricExpressionParser
 
         private ExprNode ParseComparison(int depth)
         {
+            GuardDepth(depth);
             var left = ParseAdditive(depth + 1);
             if (MatchKeyword("IS"))
             {
                 bool negated = MatchKeyword("NOT");
                 ExpectKeyword("NULL");
-                return new IsNullNode(left, negated);
+                return TrackNode(new IsNullNode(left, negated));
             }
 
             string? op = Current.Kind switch
@@ -584,7 +689,7 @@ public static class SemanticMetricExpressionParser
             {
                 Advance();
                 var right = ParseAdditive(depth + 1);
-                return new BinaryNode(op, left, right);
+                return TrackNode(new BinaryNode(op, left, right));
             }
 
             return left;
@@ -592,12 +697,13 @@ public static class SemanticMetricExpressionParser
 
         private ExprNode ParseAdditive(int depth)
         {
+            GuardDepth(depth);
             var left = ParseMultiplicative(depth + 1);
             while (Current.Kind is TokenKind.Plus or TokenKind.Minus)
             {
                 var op = Advance().Text;
                 var right = ParseMultiplicative(depth + 1);
-                left = new BinaryNode(op, left, right);
+                left = TrackNode(new BinaryNode(op, left, right));
             }
 
             return left;
@@ -605,12 +711,13 @@ public static class SemanticMetricExpressionParser
 
         private ExprNode ParseMultiplicative(int depth)
         {
+            GuardDepth(depth);
             var left = ParseUnary(depth + 1);
             while (Current.Kind is TokenKind.Star or TokenKind.Slash)
             {
                 var op = Advance().Text;
                 var right = ParseUnary(depth + 1);
-                left = new BinaryNode(op, left, right);
+                left = TrackNode(new BinaryNode(op, left, right));
             }
 
             return left;
@@ -618,16 +725,17 @@ public static class SemanticMetricExpressionParser
 
         private ExprNode ParseUnary(int depth)
         {
+            GuardDepth(depth);
             if (Current.Kind == TokenKind.Plus)
             {
                 Advance();
-                return new UnaryNode("+", ParseUnary(depth + 1));
+                return TrackNode(new UnaryNode("+", ParseUnary(depth + 1)));
             }
 
             if (Current.Kind == TokenKind.Minus)
             {
                 Advance();
-                return new UnaryNode("-", ParseUnary(depth + 1));
+                return TrackNode(new UnaryNode("-", ParseUnary(depth + 1)));
             }
 
             return ParsePrimary(depth + 1);
@@ -660,12 +768,12 @@ public static class SemanticMetricExpressionParser
                         throw new SemanticMetricExpressionException(SemanticMetricExpressionException.SyntaxInvalidCode, $"Invalid numeric literal '{tok.Text}'.");
                     }
 
-                    return new LiteralNode(num);
+                    return TrackNode(new LiteralNode(num));
                 }
 
                 case TokenKind.String:
                     Advance();
-                    return new LiteralNode(tok.Text);
+                    return TrackNode(new LiteralNode(tok.Text));
 
                 case TokenKind.Identifier:
                     return ParseIdentifierOrKeyword(depth);
@@ -682,9 +790,9 @@ public static class SemanticMetricExpressionParser
             var ident = Advance().Text;
             var lower = ident.ToLowerInvariant();
 
-            if (lower == "null") return new LiteralNode(null);
-            if (lower == "true") return new LiteralNode(true);
-            if (lower == "false") return new LiteralNode(false);
+            if (lower == "null") return TrackNode(new LiteralNode(null));
+            if (lower == "true") return TrackNode(new LiteralNode(true));
+            if (lower == "false") return TrackNode(new LiteralNode(false));
             if (lower == "case") return ParseCase(depth + 1);
 
             // Function call: ident(arg1, arg2, ...)
@@ -709,7 +817,7 @@ public static class SemanticMetricExpressionParser
 
                 Advance();
                 ValidateFunction(lower, args.Count);
-                return new FunctionNode(lower, args);
+                return TrackNode(new FunctionNode(lower, args));
             }
 
             if (lower is "when" or "then" or "else" or "end" or "and" or "or" or "not" or "is")
@@ -717,7 +825,7 @@ public static class SemanticMetricExpressionParser
                 throw new SemanticMetricExpressionException(SemanticMetricExpressionException.SyntaxInvalidCode, $"Unexpected keyword '{ident}' in metric expression.");
             }
 
-            return new IdentifierNode(ident);
+            return TrackNode(new IdentifierNode(ident));
         }
 
         private ExprNode ParseCase(int depth)
@@ -750,7 +858,7 @@ public static class SemanticMetricExpressionParser
             }
 
             ExpectKeyword("END");
-            return new CaseNode(operand, branches, elseResult);
+            return TrackNode(new CaseNode(operand, branches, elseResult));
         }
 
         private static void ValidateFunction(string lowerName, int argCount)

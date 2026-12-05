@@ -119,7 +119,7 @@ public static class SemanticMetricUnitPlanner
         var explicitModel = ResolveExplicitModel(metric, allModels);
         if (metric.Measures.Count > 0)
         {
-            return ResolveNamedMeasure(metric.Measures[0], explicitModel, allModels);
+            return ResolveNamedMeasure(metric.Name, metric.Measures[0], explicitModel, allModels);
         }
 
         throw new ArgumentException($"Requested metrics '{metric.Name}' do not reference any resolvable measure.");
@@ -141,6 +141,7 @@ public static class SemanticMetricUnitPlanner
     }
 
     private static (DbtSemanticModel Model, DbtMeasure Measure) ResolveNamedMeasure(
+        string metricName,
         string measureName,
         DbtSemanticModel? explicitModel,
         IReadOnlyList<DbtSemanticModel> allModels)
@@ -163,8 +164,7 @@ public static class SemanticMetricUnitPlanner
             }
         }
 
-        var fallbackModel = explicitModel ?? allModels[0];
-        return (fallbackModel, new DbtMeasure(measureName, "sum", measureName, null));
+        throw new ArgumentException($"Metric '{metricName}' references unknown measure '{measureName}'.");
     }
 
     private sealed class PlanBuilder(
@@ -387,8 +387,7 @@ public static class SemanticMetricUnitPlanner
                 return ResolveMetric(fallbackMetric, effectiveFilters, isTopLevel: false);
             }
 
-            var fallbackModel = explicitModel ?? allModels[0];
-            return RegisterAtomicUnit(fallbackModel, new DbtMeasure(refName, "sum", refName, null), sourceMetric: null, effectiveFilters);
+            throw new ArgumentException($"Metric '{parentMetric.Name}' references unknown measure or metric '{refName}'.");
         }
 
         private string RegisterAtomicUnit(
