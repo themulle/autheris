@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog;
 using Autheris.Application.Catalog.Services;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Security;
 using Autheris.Domain.Audit;
@@ -57,14 +58,25 @@ public sealed partial class HttpApiSyncService(
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();
 
-    private sealed record PlannedWork(HttpApiSyncItem Item, TableMetadata? WritePayload, string ExistingStateDigest);
+    private sealed record PlannedWork(
+        HttpApiSyncItem Item,
+        TableMetadata? WritePayload,
+        string ExistingStateDigest,
+        TableMetadata? PreviousState = null,
+        TableMetadata? CommitHeadPayload = null)
+    {
+        /// <summary>Payload persisted on apply: the content write, or the meta-only commit head advance for unchanged items.</summary>
+        public TableMetadata? EffectivePayload => WritePayload ?? CommitHeadPayload;
+    }
 
     private sealed record BuildOutcome(
         IReadOnlyList<PlannedWork> Work,
         IReadOnlyList<string> Warnings,
         string PlanHash,
         int DeactivationCount,
-        bool HasExplicitRemovalInstructions);
+        bool HasExplicitRemovalInstructions,
+        IReadOnlyCollection<string> CommitScopes,
+        IReadOnlyDictionary<string, PersistedGitCommitInfo> PersistedCommitByScope);
 
     /// <summary>Returns true when <paramref name="path"/> has a declarative HTTP/REST API sync extension.</summary>
     public static bool IsHttpApiSyncFile(string? path) =>
@@ -90,44 +102,111 @@ public sealed partial class HttpApiSyncService(
     /// <summary>Validates and applies the commit idempotently, upserting declared endpoints and soft-deactivating removed ones.</summary>
     public async Task<HttpApiSyncResult> ApplyAsync(HttpApiSyncRequest request, CancellationToken ct = default)
     {
+        var applyOutcome = await ApplyInternalAsync(request, ct).ConfigureAwait(false);
+        return applyOutcome.Result;
+    }
+
+    private async Task<HttpApiSyncApplyOutcome> ApplyInternalAsync(HttpApiSyncRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        IAsyncDisposable? tenantLock = null;
+        if (request.Caller is not null && !string.IsNullOrWhiteSpace(request.Caller.Tenant.Value))
+        {
+            tenantLock = await GitSyncTenantLock.Shared.AcquireAsync(request.Caller.Tenant.Value, ct).ConfigureAwait(false);
+        }
+
+        await using var _ = tenantLock;
+
         var outcome = await BuildAsync(request, includeSuggestions: false, ct).ConfigureAwait(false);
         await VerifyPlanHashForApplyAsync(request, outcome, ct).ConfigureAwait(false);
 
-        var pendingWrites = outcome.Work
-            .Where(static w => w.WritePayload is not null && w.Item.Action is HttpApiSyncAction.Create or HttpApiSyncAction.Update or HttpApiSyncAction.Deactivate)
-            .Select(static w => w.WritePayload!)
+        var pendingWork = outcome.Work
+            .Where(static w => w.EffectivePayload is not null && w.Item.Action is HttpApiSyncAction.Create or HttpApiSyncAction.Update or HttpApiSyncAction.Deactivate or HttpApiSyncAction.Unchanged)
             .ToList();
 
-        if (pendingWrites.Count > 0)
+        var appliedWorks = new List<PlannedWork>(pendingWork.Count);
+        try
         {
-            await using var writeScope = CatalogWriteScopeFactoryExtensions.BeginOrNoop(_catalogWriteScopes, "http-api-git-sync");
-            await _metadataRepository.UpsertBatchWithFallbackAsync(pendingWrites, ct).ConfigureAwait(false);
-        }
-
-        var result = new HttpApiSyncResult(
-            request.Commit,
-            Applied: true,
-            outcome.Work.Select(static w => w.Item).ToList(),
-            outcome.Warnings,
-            outcome.PlanHash);
-
-        await AuditAsync(
-            AuditEventTypes.HttpApiSyncApplied,
-            request,
-            "ALLOW",
-            new
+            if (pendingWork.Count > 0)
             {
-                planHash = outcome.PlanHash,
-                created = result.Count(HttpApiSyncAction.Create),
-                updated = result.Count(HttpApiSyncAction.Update),
-                unchanged = result.Count(HttpApiSyncAction.Unchanged),
-                deactivated = result.Count(HttpApiSyncAction.Deactivate),
-                drift = result.Count(HttpApiSyncAction.Drift),
-                syncOriginated = true
-            },
-            ct).ConfigureAwait(false);
+                await using var writeScope = CatalogWriteScopeFactoryExtensions.BeginOrNoop(_catalogWriteScopes, "http-api-git-sync");
+                var payloads = pendingWork.Select(static w => w.EffectivePayload!).ToList();
+                var batchResults = await _metadataRepository.UpsertTableMetadataBatchAsync(payloads, ct).ConfigureAwait(false);
+                if (batchResults is { Count: var count } && count == payloads.Count)
+                {
+                    appliedWorks.AddRange(pendingWork);
+                }
+                else
+                {
+                    // A short or missing batch result gives no prefix guarantee: treat every pending item as possibly applied.
+                    appliedWorks.AddRange(pendingWork);
 
-        return result;
+                    async Task RunFallbackUpsertsAsync(CancellationToken loopCt)
+                    {
+                        foreach (var w in pendingWork)
+                        {
+                            await _metadataRepository.UpsertTableMetadataAsync(w.EffectivePayload!, loopCt).ConfigureAwait(false);
+                        }
+                    }
+
+                    var txEntered = false;
+                    await _metadataRepository.ExecuteInTransactionAsync(innerCt =>
+                    {
+                        txEntered = true;
+                        return RunFallbackUpsertsAsync(innerCt);
+                    }, ct).ConfigureAwait(false);
+                    if (!txEntered)
+                    {
+                        await RunFallbackUpsertsAsync(ct).ConfigureAwait(false);
+                    }
+                }
+            }
+
+            var result = new HttpApiSyncResult(
+                request.Commit,
+                Applied: true,
+                outcome.Work.Select(static w => w.Item).ToList(),
+                outcome.Warnings,
+                outcome.PlanHash);
+
+            await AuditAsync(
+                AuditEventTypes.HttpApiSyncApplied,
+                request,
+                "ALLOW",
+                new
+                {
+                    planHash = outcome.PlanHash,
+                    created = result.Count(HttpApiSyncAction.Create),
+                    updated = result.Count(HttpApiSyncAction.Update),
+                    unchanged = result.Count(HttpApiSyncAction.Unchanged),
+                    deactivated = result.Count(HttpApiSyncAction.Deactivate),
+                    drift = result.Count(HttpApiSyncAction.Drift),
+                    syncOriginated = true
+                },
+                ct).ConfigureAwait(false);
+
+            var rollbackItems = appliedWorks
+                .Select(static w => new HttpApiSyncRollbackItem(w.Item, w.EffectivePayload!.Identifier, w.PreviousState))
+                .ToList();
+            return new HttpApiSyncApplyOutcome(result, rollbackItems);
+        }
+        catch (Exception ex)
+        {
+            var compensation = appliedWorks.Count > 0
+                ? await CompensateWorkItemsAsync(appliedWorks, CancellationToken.None).ConfigureAwait(false)
+                : new HttpApiSyncCompensationOutcome(0, [], []);
+
+            if (ex is not OperationCanceledException)
+            {
+                await TryAuditApplyFailureAsync(
+                    request,
+                    phase: "apply",
+                    code: ex.GetType().Name,
+                    compensationFailed: compensation.FailedCount).ConfigureAwait(false);
+            }
+
+            throw;
+        }
     }
 
     private async Task VerifyPlanHashForApplyAsync(HttpApiSyncRequest request, BuildOutcome outcome, CancellationToken ct)
@@ -289,6 +368,10 @@ public sealed partial class HttpApiSyncService(
             }
         }
 
+        var persistedByScope = CollectPersistedCommitByScope(existingById.Values);
+        var initialCommitScopes = ResolveCommitScopes(normalizedRepo, declaredEntriesBySource);
+        ValidateCommitOrderOrThrow(initialCommitScopes, request, persistedByScope);
+
         // Empty-schema spec guard: never let a truncated/schemaless OpenAPI spec wipe active tables unless removeAll: true is set.
         foreach (var (sourceName, (entry, extractedCount)) in declaredEntriesBySource)
         {
@@ -337,10 +420,18 @@ public sealed partial class HttpApiSyncService(
             var existingDigest = ComputeExistingStateDigest(existing);
             if (existing is null)
             {
+                var createPayload = EnrichCommitSourceMeta(
+                    incoming,
+                    normalizedRepo,
+                    sourceName,
+                    request.Commit,
+                    request.CommitTimestamp,
+                    persistedByScope);
                 work.Add(new PlannedWork(
                     new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Create),
-                    incoming,
-                    existingDigest));
+                    createPayload,
+                    existingDigest,
+                    PreviousState: null));
                 continue;
             }
 
@@ -349,7 +440,8 @@ public sealed partial class HttpApiSyncService(
                 work.Add(new PlannedWork(
                     new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, "NOT_GIT_MANAGED"),
                     null,
-                    existingDigest));
+                    existingDigest,
+                    existing));
                 continue;
             }
 
@@ -358,7 +450,8 @@ public sealed partial class HttpApiSyncService(
                 work.Add(new PlannedWork(
                     new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, RepositoryDiffersDriftReason),
                     null,
-                    existingDigest));
+                    existingDigest,
+                    existing));
                 continue;
             }
 
@@ -367,7 +460,8 @@ public sealed partial class HttpApiSyncService(
                 work.Add(new PlannedWork(
                     new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, DeactivatedByAdminDriftReason),
                     null,
-                    existingDigest));
+                    existingDigest,
+                    existing));
                 continue;
             }
 
@@ -377,10 +471,32 @@ public sealed partial class HttpApiSyncService(
                 warnings.Add($"Table '{incoming.Identifier}': suppressed {suppressedRelaxations.Count} required filter column group relaxation(s).");
             }
             var action = AreEquivalent(existing, merged) ? HttpApiSyncAction.Unchanged : HttpApiSyncAction.Update;
+            // Unchanged content still advances the persisted commit head (meta-only write).
+            var commitHeadPayload = action == HttpApiSyncAction.Unchanged &&
+                !string.Equals(TryGetMetaValue(existing, GitCommitMetaKey), request.Commit.Trim(), StringComparison.OrdinalIgnoreCase)
+                ? EnrichCommitSourceMeta(
+                    existing,
+                    normalizedRepo,
+                    sourceName,
+                    request.Commit,
+                    request.CommitTimestamp,
+                    persistedByScope)
+                : null;
+            var updatePayload = action == HttpApiSyncAction.Update
+                ? EnrichCommitSourceMeta(
+                    merged,
+                    normalizedRepo,
+                    sourceName,
+                    request.Commit,
+                    request.CommitTimestamp,
+                    persistedByScope)
+                : null;
             work.Add(new PlannedWork(
                 new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, action),
-                action == HttpApiSyncAction.Update ? merged : null,
-                existingDigest));
+                updatePayload,
+                existingDigest,
+                existing,
+                commitHeadPayload));
         }
 
         // Soft-deactivate Git-managed HTTP declarative endpoints scoped strictly to declared sources or explicit retire targets.
@@ -452,10 +568,18 @@ public sealed partial class HttpApiSyncService(
             };
 
             var sourceName = existingSource ?? existing.Identifier.Schema;
+            var enrichedDeactivated = EnrichCommitSourceMeta(
+                deactivated,
+                normalizedRepo,
+                sourceName,
+                request.Commit,
+                request.CommitTimestamp,
+                persistedByScope);
             deactivations.Add(new PlannedWork(
                 new HttpApiSyncItem(existing.Identifier.Domain, existing.Identifier.Schema, existing.Identifier.TableName, sourceName, HttpApiSyncAction.Deactivate),
-                deactivated,
-                ComputeExistingStateDigest(existing)));
+                enrichedDeactivated,
+                ComputeExistingStateDigest(existing),
+                existing));
         }
 
         foreach (var retireToken in retireTargets.OrderBy(static x => x, StringComparer.OrdinalIgnoreCase))
@@ -471,10 +595,17 @@ public sealed partial class HttpApiSyncService(
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.TooManyDeactivations);
         }
 
+        var finalCommitScopes = ResolveCommitScopes(normalizedRepo, declaredEntriesBySource, deactivations);
+        if (finalCommitScopes.Count != initialCommitScopes.Count ||
+            !finalCommitScopes.All(initialCommitScopes.Contains))
+        {
+            ValidateCommitOrderOrThrow(finalCommitScopes, request, persistedByScope);
+        }
+
         work.AddRange(deactivations);
         var planHash = ComputePlanHash(caller.Tenant, request.Commit, normalizedRepo, request.AllowEmpty, retireTargets, work);
         var hasExplicitRemovals = retireTargets.Count > 0 || entries.Any(static e => e.RemoveAll);
-        return new BuildOutcome(work, warnings, planHash, deactivations.Count, hasExplicitRemovals);
+        return new BuildOutcome(work, warnings, planHash, deactivations.Count, hasExplicitRemovals, finalCommitScopes, persistedByScope);
     }
 
     private static void ValidateEntrySecretRefNamespace(ParsedHttpApiEntry entry, string domain)
@@ -558,10 +689,13 @@ public sealed partial class HttpApiSyncService(
         {
             var schemaName = resolved.SchemaName;
             var tableName = schemaName.ToLowerInvariant();
-            if (!TableIdentifier.TryCreate(domain, schema, tableName, out var tableId))
+            if (!HttpApiSyncFileParser.IsValidTableName(tableName) ||
+                !TableIdentifier.TryCreate(domain, schema, tableName, out var tableId))
             {
-                warnings.Add($"Schema '{schemaName}' in source '{entry.SourceName}' produced an invalid table identifier '{domain}.{schema}.{tableName}'. Skipped.");
-                continue;
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.TableNameInvalid,
+                    entry.OpenApiFileIndex,
+                    $"OpenAPI schema '{HttpApiSyncFileParser.SanitizeSchemaKeyForDetail(schemaName)}' yields an invalid table name; derived table names must match ^[a-z][a-z0-9_]{{0,62}}$.");
             }
 
             ParsedHttpApiTableOverride? tableOverride = null;
@@ -729,146 +863,6 @@ public sealed partial class HttpApiSyncService(
                 HttpEndpoint = endpoint
             }
         };
-    }
-
-    private static bool AreEquivalent(TableMetadata existing, TableMetadata candidate)
-    {
-        var a = existing.Table;
-        var b = candidate.Table;
-
-        if (a.IsActive != b.IsActive ||
-            (a.IsActive && IsDeactivatedBySync(existing)) ||
-            !string.Equals(a.DisplayName, b.DisplayName, StringComparison.Ordinal) ||
-            !string.Equals(a.Description, b.Description, StringComparison.Ordinal) ||
-            !string.Equals(a.LongDescription, b.LongDescription, StringComparison.Ordinal) ||
-            !string.Equals(TryGetMetaValue(existing, ApiSourceMetaKey), TryGetMetaValue(candidate, ApiSourceMetaKey), StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(TryGetMetaValue(existing, GitRepositoryMetaKey), TryGetMetaValue(candidate, GitRepositoryMetaKey), StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (!TagsEqual(a.Tags, b.Tags) || !EndpointsEqual(a.HttpEndpoint, b.HttpEndpoint))
-        {
-            return false;
-        }
-
-        if (!ColumnsEqual(existing.Columns, candidate.Columns))
-        {
-            return false;
-        }
-
-        return ClassificationsEqual(existing.ColumnClassifications, candidate.ColumnClassifications);
-    }
-
-    private static bool TagsEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
-    {
-        var l = left ?? Array.Empty<string>();
-        var r = right ?? Array.Empty<string>();
-        if (l.Count != r.Count)
-        {
-            return false;
-        }
-
-        var set = new HashSet<string>(l, StringComparer.OrdinalIgnoreCase);
-        return r.All(set.Contains);
-    }
-
-    private static bool EndpointsEqual(HttpEndpointDescriptor? left, HttpEndpointDescriptor? right)
-    {
-        if (ReferenceEquals(left, right))
-        {
-            return true;
-        }
-
-        if (left is null || right is null)
-        {
-            return false;
-        }
-
-        return string.Equals(left.Name, right.Name, StringComparison.Ordinal) &&
-               string.Equals(left.BaseUrl, right.BaseUrl, StringComparison.Ordinal) &&
-               string.Equals(left.PathTemplate, right.PathTemplate, StringComparison.Ordinal) &&
-               string.Equals(left.Method, right.Method, StringComparison.OrdinalIgnoreCase) &&
-               left.AuthMode == right.AuthMode &&
-               string.Equals(left.ApiKeyHeaderName, right.ApiKeyHeaderName, StringComparison.Ordinal) &&
-               string.Equals(left.ApiKeySecretName, right.ApiKeySecretName, StringComparison.Ordinal) &&
-               Equals(left.OAuth2, right.OAuth2) &&
-               string.Equals(left.JsonRootPath, right.JsonRootPath, StringComparison.Ordinal) &&
-               Equals(left.Pagination, right.Pagination) &&
-               ParametersEqual(left.Parameters, right.Parameters);
-    }
-
-    private static bool ParametersEqual(
-        IReadOnlyList<HttpEndpointParameter>? left,
-        IReadOnlyList<HttpEndpointParameter>? right)
-    {
-        var l = left ?? [];
-        var r = right ?? [];
-        if (l.Count != r.Count)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < l.Count; i++)
-        {
-            if (l[i] != r[i])
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool ColumnsEqual(IReadOnlyList<TableColumn> left, IReadOnlyList<TableColumn> right)
-    {
-        if (left.Count != right.Count)
-        {
-            return false;
-        }
-
-        var map = new Dictionary<string, TableColumn>(StringComparer.OrdinalIgnoreCase);
-        foreach (var col in left)
-        {
-            map[col.ColumnName] = col;
-        }
-
-        foreach (var col in right)
-        {
-            if (!map.TryGetValue(col.ColumnName, out var ex))
-            {
-                return false;
-            }
-
-            if (!string.Equals(ex.DataType, col.DataType, StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(ex.Description, col.Description, StringComparison.Ordinal) ||
-                !string.Equals(ex.LongDescription, col.LongDescription, StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool ClassificationsEqual(
-        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> left,
-        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> right)
-    {
-        if (left.Count != right.Count)
-        {
-            return false;
-        }
-
-        foreach (var (key, list) in left)
-        {
-            if (!right.TryGetValue(key, out var other) || list.Count != other.Count)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private Task AuditAsync(string eventType, HttpApiSyncRequest request, string decision, object details, CancellationToken ct) =>

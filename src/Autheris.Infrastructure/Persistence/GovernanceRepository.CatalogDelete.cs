@@ -1,0 +1,124 @@
+namespace Autheris.Infrastructure.Persistence;
+
+using System;
+using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Domain.Common;
+
+public partial class GovernanceRepository
+{
+    private const string DeleteClassificationsPgSql =
+        "DELETE FROM COLUMN_CLASSIFICATIONS WHERE table_column_id IN (SELECT id FROM TABLE_COLUMNS WHERE table_id = @tid)";
+    private const string DeleteClassificationsSqlServerSql =
+        "DELETE FROM dbo.COLUMN_CLASSIFICATIONS WHERE table_column_id IN (SELECT id FROM dbo.TABLE_COLUMNS WHERE table_id = @tid)";
+
+    private const string DeleteMaskOverridesPgSql =
+        "DELETE FROM COLUMN_MASK_OVERRIDES WHERE table_column_id IN (SELECT id FROM TABLE_COLUMNS WHERE table_id = @tid)";
+    private const string DeleteMaskOverridesSqlServerSql =
+        "DELETE FROM dbo.COLUMN_MASK_OVERRIDES WHERE table_column_id IN (SELECT id FROM dbo.TABLE_COLUMNS WHERE table_id = @tid)";
+
+    private const string DeleteColumnsPgSql = "DELETE FROM TABLE_COLUMNS WHERE table_id = @tid";
+    private const string DeleteColumnsSqlServerSql = "DELETE FROM dbo.TABLE_COLUMNS WHERE table_id = @tid";
+
+    private const string DeleteIndexColumnsPgSql =
+        "DELETE FROM TABLE_INDEX_COLUMNS WHERE index_id IN (SELECT id FROM TABLE_INDEXES WHERE table_id = @tid)";
+    private const string DeleteIndexColumnsSqlServerSql =
+        "DELETE FROM dbo.TABLE_INDEX_COLUMNS WHERE index_id IN (SELECT id FROM dbo.TABLE_INDEXES WHERE table_id = @tid)";
+
+    private const string DeleteIndexesPgSql = "DELETE FROM TABLE_INDEXES WHERE table_id = @tid";
+    private const string DeleteIndexesSqlServerSql = "DELETE FROM dbo.TABLE_INDEXES WHERE table_id = @tid";
+
+    private const string DeletePrimaryKeyPgSql = "DELETE FROM TABLE_PRIMARY_KEY_COLUMNS WHERE table_id = @tid";
+    private const string DeletePrimaryKeySqlServerSql = "DELETE FROM dbo.TABLE_PRIMARY_KEY_COLUMNS WHERE table_id = @tid";
+
+    private const string DeletePolicyEpochsPgSql = "DELETE FROM POLICY_EPOCHS WHERE table_id = @tid";
+    private const string DeletePolicyEpochsSqlServerSql = "DELETE FROM dbo.POLICY_EPOCHS WHERE table_id = @tid";
+
+    private const string DeleteTablePgSql = "DELETE FROM TABLES WHERE id = @tid";
+    private const string DeleteTableSqlServerSql = "DELETE FROM dbo.TABLES WHERE id = @tid";
+
+    public async Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default)
+    {
+        var deleted = false;
+        var isSqlServer = KeyDialect.Prefix.Length > 0;
+        Autheris.Application.Catalog.CatalogVersion? newVersion = null;
+        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
+        {
+            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+            try
+            {
+                Guid? tableId = null;
+                await using (var lookupCmd = conn.CreateCommand())
+                {
+                    lookupCmd.Transaction = tx;
+                    lookupCmd.CommandText = KeyDialect.TableLookupSql;
+                    lookupCmd.AddBound("@domain", table.Domain);
+                    lookupCmd.AddBound("@schema", table.Schema);
+                    lookupCmd.AddBound("@table", table.TableName);
+                    var rawId = await ExecuteScalarAsync(lookupCmd, "Governance.Catalog.LookupForDelete", ct).ConfigureAwait(false);
+                    if (rawId is not null && rawId != DBNull.Value && Guid.TryParse(rawId.ToString(), out var parsedId))
+                    {
+                        tableId = parsedId;
+                    }
+                }
+
+                if (!tableId.HasValue)
+                {
+                    await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+                    return false;
+                }
+
+                var tableIdStr = tableId.Value.ToString("D");
+                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteClassificationsSqlServerSql : DeleteClassificationsPgSql, tableIdStr, ct).ConfigureAwait(false);
+                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteMaskOverridesSqlServerSql : DeleteMaskOverridesPgSql, tableIdStr, ct).ConfigureAwait(false);
+                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteColumnsSqlServerSql : DeleteColumnsPgSql, tableIdStr, ct).ConfigureAwait(false);
+
+                if (await CatalogKeyDefinitionStore.TablesExistAsync(conn, tx, KeyDialect, ct, KeyTableProbe).ConfigureAwait(false))
+                {
+                    await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteIndexColumnsSqlServerSql : DeleteIndexColumnsPgSql, tableIdStr, ct).ConfigureAwait(false);
+                    await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteIndexesSqlServerSql : DeleteIndexesPgSql, tableIdStr, ct).ConfigureAwait(false);
+                    await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeletePrimaryKeySqlServerSql : DeletePrimaryKeyPgSql, tableIdStr, ct).ConfigureAwait(false);
+                }
+
+                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeletePolicyEpochsSqlServerSql : DeletePolicyEpochsPgSql, tableIdStr, ct).ConfigureAwait(false);
+                await ExecuteDeleteByTableIdAsync(conn, tx, isSqlServer ? DeleteTableSqlServerSql : DeleteTablePgSql, tableIdStr, ct).ConfigureAwait(false);
+
+                newVersion = await BumpCatalogVersionInternalAsync(conn, tx, 1, 0, ct).ConfigureAwait(false);
+                await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+                deleted = true;
+            }
+            catch
+            {
+                await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        if (deleted)
+        {
+            InvalidateTableMetadata(table.ToString().ToLowerInvariant());
+            await InvalidateTableEpochAsync(table, ct).ConfigureAwait(false);
+            if (newVersion.HasValue)
+            {
+                await PublishCatalogChangedEventAsync(newVersion.Value, ct).ConfigureAwait(false);
+            }
+        }
+
+        return deleted;
+    }
+
+    private async Task ExecuteDeleteByTableIdAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        string sql,
+        string tableId,
+        CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        cmd.AddBound("@tid", tableId);
+        await ExecuteNonQueryAsync(cmd, "Governance.Catalog.DeleteChildRows", ct).ConfigureAwait(false);
+    }
+}

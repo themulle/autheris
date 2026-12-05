@@ -45,7 +45,7 @@ public sealed partial class HttpApiSyncTests
         var customerApplied = applied.Items.Single(i => i.Name == "customer");
         customerApplied.Action.ShouldBe(HttpApiSyncAction.Drift);
         customerApplied.Reason.ShouldBe(HttpApiSyncService.DeactivatedByAdminDriftReason);
-        repo.UpsertCount.ShouldBe(writesBefore);
+        repo.UpsertCount.ShouldBe(writesBefore + 1); // only the unchanged order endpoint advances its commit head
         repo.Tables[customerId].Table.IsActive.ShouldBeFalse();
     }
 
@@ -104,10 +104,12 @@ public sealed partial class HttpApiSyncTests
         repo.Tables[orderId].Table.SourceMeta![HttpApiSyncService.DeactivatedByMetaKey].ShouldBe(HttpApiSyncService.DeactivatedBySyncValue);
 
         // Re-adding the sync-deactivated endpoint in Git reactivates it and clears the deactivation marker.
-        var plan = await service.PlanAsync(new HttpApiSyncRequest(DefaultCaller(), ValidCommit, fullFiles));
+        const string reactivateCommit = "ccc3333333333333333333333333333333333333";
+        const string adminDeactivateCommit = "ddd4444444444444444444444444444444444444";
+        var plan = await service.PlanAsync(new HttpApiSyncRequest(DefaultCaller(), reactivateCommit, fullFiles));
         plan.Items.Single(i => i.Name == "order").Action.ShouldBe(HttpApiSyncAction.Update);
 
-        var reactivated = await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), ValidCommit, fullFiles));
+        var reactivated = await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), reactivateCommit, fullFiles));
         reactivated.Items.Single(i => i.Name == "order").Action.ShouldBe(HttpApiSyncAction.Update);
         repo.Tables[orderId].Table.IsActive.ShouldBeTrue();
         (repo.Tables[orderId].Table.SourceMeta?.ContainsKey(HttpApiSyncService.DeactivatedByMetaKey) ?? false).ShouldBeFalse();
@@ -117,7 +119,7 @@ public sealed partial class HttpApiSyncTests
         {
             Table = repo.Tables[orderId].Table with { IsActive = false }
         };
-        var afterAdminDeactivate = await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), NextCommit, fullFiles));
+        var afterAdminDeactivate = await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), adminDeactivateCommit, fullFiles));
         afterAdminDeactivate.Items.Single(i => i.Name == "order").Action.ShouldBe(HttpApiSyncAction.Drift);
         afterAdminDeactivate.Items.Single(i => i.Name == "order").Reason.ShouldBe(HttpApiSyncService.DeactivatedByAdminDriftReason);
         repo.Tables[orderId].Table.IsActive.ShouldBeFalse();

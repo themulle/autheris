@@ -124,8 +124,16 @@ internal sealed class RecordingAuditWriter : IAuditWriter
 {
     public List<AuditLogEntry> Entries { get; } = [];
 
+    /// <summary>When set, recording an entry of this event type throws (nothing is recorded).</summary>
+    public string? FailOnEventType { get; set; }
+
     public Task RecordRequiredAsync(AuditLogEntry entry, CancellationToken ct = default)
     {
+        if (FailOnEventType is not null && entry.EventType == FailOnEventType)
+        {
+            throw new InvalidOperationException("Simulated audit outage.");
+        }
+
         Entries.Add(entry);
         return Task.CompletedTask;
     }

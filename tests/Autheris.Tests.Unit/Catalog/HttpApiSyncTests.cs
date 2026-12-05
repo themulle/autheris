@@ -177,11 +177,11 @@ public sealed partial class HttpApiSyncTests
         customer.Table.HttpEndpoint.Pagination!.Strategy.ShouldBe(HttpPaginationStrategy.OffsetLimit);
         customer.Table.Tags.ShouldBe(["crm", "external"]);
 
-        // Re-running with identical definitions under a new commit SHA is idempotent (Unchanged, zero writes).
+        // Re-running with identical definitions under a new commit SHA is idempotent (Unchanged, one meta-only commit head write per item).
         var writesBefore = repo.UpsertCount;
         var second = await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), NextCommit, files));
         second.Count(HttpApiSyncAction.Unchanged).ShouldBe(2);
-        repo.UpsertCount.ShouldBe(writesBefore);
+        repo.UpsertCount.ShouldBe(writesBefore + 2);
 
         // Updating the baseUrl produces Update on both endpoints.
         var updatedYaml = ValidApiYaml

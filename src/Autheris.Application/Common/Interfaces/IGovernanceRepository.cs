@@ -172,6 +172,23 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
 
         return results;
     }
+
+    /// <summary>
+    /// Compensating deletion for an uncommitted newly created table during failed sync or batch rollback.
+    /// Returns <see langword="false"/> when the table did not exist or deletion is unsupported by the store.
+    /// </summary>
+    Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default)
+        => Task.FromResult(false);
+
+    /// <summary>
+    /// Runs <paramref name="operation"/> inside a store-level transaction when supported, rolling back all mutations on failure.
+    /// </summary>
+    Task ExecuteInTransactionAsync(Func<CancellationToken, Task> operation, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return operation(ct);
+    }
+
     Task<Autheris.Application.Catalog.CatalogVersion> GetCatalogVersionAsync(CancellationToken ct = default)
         => Task.FromResult(new Autheris.Application.Catalog.CatalogVersion(1, 1));
 
@@ -814,8 +831,22 @@ public static partial class TableMetadataRepositoryExtensions
         var results = await repository.UpsertTableMetadataBatchAsync(batch, ct).ConfigureAwait(false);
         if (results is { Count: var count } && count == batch.Count) return results;
         var fallback = new Autheris.Application.Catalog.CatalogTableUpsertResult[batch.Count];
-        for (var i = 0; i < batch.Count; i++)
-            fallback[i] = new(await repository.UpsertTableMetadataAsync(batch[i], ct).ConfigureAwait(false), Autheris.Application.Catalog.CatalogUpsertKind.Updated, Autheris.Application.Catalog.CatalogWriteClassification.Restrictive);
+        var txEntered = false;
+        async Task RunFallbackLoopAsync(CancellationToken loopCt)
+        {
+            for (var i = 0; i < batch.Count; i++)
+                fallback[i] = new(await repository.UpsertTableMetadataAsync(batch[i], loopCt).ConfigureAwait(false), Autheris.Application.Catalog.CatalogUpsertKind.Updated, Autheris.Application.Catalog.CatalogWriteClassification.Restrictive);
+        }
+
+        await repository.ExecuteInTransactionAsync(innerCt =>
+        {
+            txEntered = true;
+            return RunFallbackLoopAsync(innerCt);
+        }, ct).ConfigureAwait(false);
+        if (!txEntered)
+        {
+            await RunFallbackLoopAsync(ct).ConfigureAwait(false);
+        }
         return fallback;
     }
 }
