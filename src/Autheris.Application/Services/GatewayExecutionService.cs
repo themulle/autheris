@@ -258,11 +258,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         }
         var rowLimit = Math.Clamp(first ?? 50, 1, maxRows);
 
-        var execArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["limit"] = rowLimit,
-            ["offset"] = after ?? 0
-        };
+        var execArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (queryArguments != null)
         {
             foreach (var (k, v) in queryArguments)

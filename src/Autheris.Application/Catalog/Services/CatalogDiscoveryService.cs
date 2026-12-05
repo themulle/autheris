@@ -214,7 +214,10 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             PrimaryKeyDirections: KeyDirections.AnyDescending(keys.PrimaryKeyDirections) ? KeyDirections.ToWire(keys.PrimaryKeyDirections) : null,
             Size: DatasetSizeClassifier.Resolve(metadata), Kind: metadata.Table.ObjectKind.ToWireName(),
             SourceDescription: Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeSourceDescription(metadata.Table.SourceDescription),
-            SourceMeta: Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeSourceMeta(metadata.Table.SourceMeta)));
+            SourceMeta: Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeSourceMeta(metadata.Table.SourceMeta),
+            Warnings: Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(metadata)
+                ? [McpDatasetDescription.UnpagedHttpNotice]
+                : null));
     }
 
     private async Task<string> ResolveTableSensitivityLabelAsync(TenantId tenant, TableMetadata table, CancellationToken ct)
@@ -838,150 +841,29 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         };
     }
 
-    public async Task<DatasourceRegistrationResult> RegisterDatasourceAsync(DatasourceRegistrationRequest request, RequestContext context, CancellationToken ct = default)
+    private async Task<string> FetchRemoteOpenApiSpecAsync(Uri specUri, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(context);
-        ct.ThrowIfCancellationRequested();
-
-        if (_openApiIngestionService == null)
+        if (_httpClientFactory != null)
         {
-            throw new InvalidOperationException("OpenApiIngestionService is not available.");
+            using var httpClient = _httpClientFactory.CreateClient("OpenApiIngestion");
+            httpClient.Timeout = TimeSpan.FromSeconds(30);
+            using var specRequest = new HttpRequestMessage(HttpMethod.Get, specUri);
+            using var specResponse = await httpClient.SendAsync(specRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            specResponse.EnsureSuccessStatusCode();
+            return await BoundedHttpContentReader.ReadStringAsync(specResponse.Content, _maxSpecDownloadBytes, ct).ConfigureAwait(false);
         }
 
-        var specContent = request.SpecContent;
-        if (string.IsNullOrWhiteSpace(specContent) && !string.IsNullOrWhiteSpace(request.SpecUrl))
-        {
-            if (!Uri.TryCreate(request.SpecUrl, UriKind.Absolute, out var specUri))
-            {
-                throw new ArgumentException($"Invalid spec URL: {request.SpecUrl}", nameof(request));
-            }
+        using var handler = SecureOutboundHttp.CreatePrimaryHandler(
+            isDevelopment: false,
+            allowlist: EgressAllowlist.Create(null, null),
+            allowUntrustedCertificates: false,
+            resolver: SecureOutboundHttp.DefaultResolver);
 
-            await EgressUrlPolicy.ValidateResolvedAsync(specUri, isDev: false, ct).ConfigureAwait(false);
-
-            if (_httpClientFactory != null)
-            {
-                using var httpClient = _httpClientFactory.CreateClient("OpenApiIngestion");
-                httpClient.Timeout = TimeSpan.FromSeconds(30);
-                using var specRequest = new HttpRequestMessage(HttpMethod.Get, specUri);
-                using var specResponse = await httpClient.SendAsync(specRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                specResponse.EnsureSuccessStatusCode();
-                specContent = await BoundedHttpContentReader.ReadStringAsync(specResponse.Content, _maxSpecDownloadBytes, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                using var handler = SecureOutboundHttp.CreatePrimaryHandler(
-                    isDevelopment: false,
-                    allowlist: EgressAllowlist.Create(null, null),
-                    allowUntrustedCertificates: false,
-                    resolver: SecureOutboundHttp.DefaultResolver);
-
-                using var httpClient = new HttpClient(handler);
-                httpClient.Timeout = TimeSpan.FromSeconds(30);
-                using var specRequest = new HttpRequestMessage(HttpMethod.Get, specUri);
-                using var specResponse = await httpClient.SendAsync(specRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                specResponse.EnsureSuccessStatusCode();
-                specContent = await BoundedHttpContentReader.ReadStringAsync(specResponse.Content, _maxSpecDownloadBytes, ct).ConfigureAwait(false);
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(specContent))
-        {
-            throw new ArgumentException("Either SpecContent or SpecUrl must be provided.", nameof(request));
-        }
-
-        // SR-H-03: a client-supplied SecretRef is never trusted as vault key; it must lie inside the datasource's own namespace.
-        // GHSA-v5c2: the namespace carries the owning tenant, so a ref can never address another tenant's secret.
-        var secretNamespace = $"{DatasourceSecretRefPolicy.DomainPrefix(request.Domain)}{context.TenantId.Value.ToLowerInvariant()}:{request.Name.ToLowerInvariant()}:";
-        DatasourceSecretRefPolicy.ValidateClientRef(request.Auth?.SecretRef, secretNamespace);
-
-        var isConfigured = request.Auth != null &&
-            (!string.IsNullOrEmpty(request.Auth.Value) ||
-             !string.IsNullOrEmpty(request.Auth.ClientSecret) ||
-             !string.IsNullOrEmpty(request.Auth.SecretRef));
-
-        var datasourceId = $"ds-{Guid.NewGuid():N}";
-
-        var resolvedConn = Autheris.Application.Sql.Services.SqlDataSourceResolver.ResolveConnectionOptions(_gatewayOptions, request.Domain)
-            ?? Autheris.Application.Sql.Services.SqlDataSourceResolver.ResolveConnectionOptions(_gatewayOptions, request.Name);
-        if (resolvedConn is { EnforcementMode: EnforcementMode.Delegated })
-        {
-            var effectiveDefault = ProtectionClass.Confidential;
-            var probeSchema = string.IsNullOrWhiteSpace(resolvedConn.DefaultSchema) ? "default" : resolvedConn.DefaultSchema;
-            if (_protectionProvider is not null &&
-                TableIdentifier.TryCreate(request.Domain, probeSchema, request.Name, out var candidateTable))
-            {
-                var snap = await _protectionProvider.GetAsync(context.TenantId, candidateTable, ct).ConfigureAwait(false);
-                Autheris.Application.Governance.Protection.DelegatedProtectionValidator.Validate(resolvedConn.EnforcementMode, request.Name, snap);
-            }
-            else
-            {
-                Autheris.Application.Governance.Protection.DelegatedProtectionValidator.Validate(resolvedConn.EnforcementMode, request.Name, effectiveDefault, null);
-            }
-        }
-
-        if (!request.DryRun)
-        {
-            // Write-ahead: the required record exists before the secret is stored and the spec is ingested.
-            // SEC REVIEW G5 / R-55: Never leak raw secrets in AuditLog
-            var auditEntry = new AuditLogEntry
-            {
-                TenantId = context.TenantId,
-                ActorSid = context.SubjectId,
-                EventType = AuditEventTypes.DatasourceRegistered,
-                TargetTable = $"{request.Domain}.*",
-                Decision = "ALLOW",
-                TraceId = context.CorrelationId ?? Guid.NewGuid().ToString("N"),
-                DetailsJson = JsonSerializer.Serialize(new
-                {
-                    DatasourceId = datasourceId,
-                    DatasourceName = request.Name,
-                    Domain = request.Domain,
-                    IsConfigured = isConfigured,
-                    AuthType = request.Auth?.Type
-                })
-            };
-
-            await _auditWriter.RecordRequiredAsync(auditEntry, ct).ConfigureAwait(false);
-        }
-
-        // R-55 / SEC REVIEW G5: Securely vault credentials in IKeyVaultSecretProvider and strip plaintext
-        var effectiveAuth = request.Auth;
-        if (!request.DryRun && request.Auth != null && _secretProvider != null)
-        {
-            var rawSecret = request.Auth.Value ?? request.Auth.ClientSecret;
-            if (!string.IsNullOrEmpty(rawSecret))
-            {
-                var secretRef = request.Auth.SecretRef ?? $"{secretNamespace}secret";
-                DatasourceSecretRefPolicy.ThrowIfExists(_secretProvider, secretRef);
-
-                _secretProvider.SetSecret(secretRef, System.Text.Encoding.UTF8.GetBytes(rawSecret));
-                effectiveAuth = request.Auth with { SecretRef = secretRef, Value = null, ClientSecret = null };
-            }
-        }
-
-        // Forward to OpenApiIngestionService with stripped credentials
-        var ingestionResult = await _openApiIngestionService.IngestOpenApiJsonAsync(
-            openApiJson: specContent,
-            domain: request.Domain,
-            defaultBaseUrl: request.BaseUrl,
-            auth: effectiveAuth,
-            dryRun: request.DryRun,
-            ct: ct
-        ).ConfigureAwait(false);
-
-        return new DatasourceRegistrationResult(
-            DatasourceId: datasourceId,
-            Name: request.Name,
-            Domain: request.Domain,
-            Success: ingestionResult.Success,
-            DryRun: request.DryRun,
-            CreatedDatasetsCount: ingestionResult.IngestedTablesCount,
-            CreatedDatasets: ingestionResult.IngestedTableNames,
-            SkippedDatasets: ingestionResult.SkippedTableNames ?? [],
-            Warnings: ingestionResult.Warnings,
-            IsConfigured: isConfigured,
-            ErrorMessage: ingestionResult.ErrorMessage
-        );
+        using var fallbackClient = new HttpClient(handler);
+        fallbackClient.Timeout = TimeSpan.FromSeconds(30);
+        using var fallbackRequest = new HttpRequestMessage(HttpMethod.Get, specUri);
+        using var fallbackResponse = await fallbackClient.SendAsync(fallbackRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        fallbackResponse.EnsureSuccessStatusCode();
+        return await BoundedHttpContentReader.ReadStringAsync(fallbackResponse.Content, _maxSpecDownloadBytes, ct).ConfigureAwait(false);
     }
 }

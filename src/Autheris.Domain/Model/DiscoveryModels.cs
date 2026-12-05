@@ -162,6 +162,10 @@ public sealed record DiscoveryObject(
     /// <summary>Semantic layer backend, row-rule enforcement, metrics, and dimensions for semantic objects and metric views.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DiscoverySemanticInfo? Semantic { get; init; }
+
+    /// <summary>Catalog warnings applicable to querying this object (e.g. unpaged HTTP endpoints reading only one upstream page); null when none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Warnings { get; init; }
 }
 
 /// <summary>

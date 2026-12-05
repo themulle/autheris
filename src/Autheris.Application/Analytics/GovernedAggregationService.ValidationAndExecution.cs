@@ -312,11 +312,7 @@ public sealed partial class GovernedAggregationService
                 Metadata: metadata,
                 Principal: principal,
                 AccessDecision: decision,
-                Arguments: new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["limit"] = InMemoryAggregationRowCap,
-                    ["offset"] = 0
-                },
+                Arguments: new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase),
                 RequestedFields: authorizedColumns,
                 RequestHeaders: null,
                 Limit: InMemoryAggregationRowCap,

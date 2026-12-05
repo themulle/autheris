@@ -827,6 +827,11 @@ public static partial class CatalogApiEndpoints
             ApiProblems.LogFailure(httpContext, ex, ApiErrorCodes.InvalidSecretRef);
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidSecretRef, "The secret reference is invalid.", httpContext);
         }
+        catch (ArgumentException ex)
+        {
+            ApiProblems.LogFailure(httpContext, ex, ApiErrorCodes.BadRequest);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The datasource registration request is invalid.", httpContext);
+        }
     }
 
     internal static string ApplyCatalogLanguageAndVary(HttpContext httpContext)

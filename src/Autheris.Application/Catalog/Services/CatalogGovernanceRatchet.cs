@@ -56,7 +56,7 @@ public static class CatalogGovernanceRatchet
             EnforcementMode = exTable.EnforcementMode != Autheris.Domain.Options.EnforcementMode.AutherisEnforced ? exTable.EnforcementMode : inTable.EnforcementMode,
             PhysicalDatabaseName = !string.IsNullOrWhiteSpace(exTable.PhysicalDatabaseName) ? exTable.PhysicalDatabaseName : inTable.PhysicalDatabaseName,
             Location = !string.IsNullOrWhiteSpace(exTable.Location) ? exTable.Location : inTable.Location,
-            HttpEndpoint = exTable.DataSourceType != DataSourceType.Sql ? (exTable.HttpEndpoint ?? inTable.HttpEndpoint) : exTable.HttpEndpoint,
+            HttpEndpoint = MergeHttpEndpoint(exTable, inTable),
             PluginName = !string.IsNullOrWhiteSpace(exTable.PluginName) ? exTable.PluginName : inTable.PluginName,
             Tags = exTable.Tags,
             RlsExpression = !string.IsNullOrWhiteSpace(exTable.RlsExpression) ? exTable.RlsExpression : inTable.RlsExpression,
@@ -417,5 +417,55 @@ public static class CatalogGovernanceRatchet
         }
 
         return baseMeta;
+    }
+
+    private static HttpEndpointDescriptor? MergeHttpEndpoint(Table exTable, Table inTable)
+    {
+        if (exTable.DataSourceType == DataSourceType.Sql)
+        {
+            return exTable.HttpEndpoint;
+        }
+
+        if (exTable.HttpEndpoint is null)
+        {
+            return inTable.HttpEndpoint;
+        }
+
+        if (inTable.HttpEndpoint is null)
+        {
+            return exTable.HttpEndpoint;
+        }
+
+        var mergedJsonRootPath = exTable.HttpEndpoint.JsonRootPath ?? inTable.HttpEndpoint.JsonRootPath;
+        var mergedPagination = exTable.HttpEndpoint.Pagination ?? inTable.HttpEndpoint.Pagination;
+        if (string.Equals(mergedJsonRootPath, exTable.HttpEndpoint.JsonRootPath, StringComparison.Ordinal) &&
+            Equals(mergedPagination, exTable.HttpEndpoint.Pagination))
+        {
+            return exTable.HttpEndpoint;
+        }
+
+        return new HttpEndpointDescriptor
+        {
+            Id = exTable.HttpEndpoint.Id,
+            Name = exTable.HttpEndpoint.Name,
+            BaseUrl = exTable.HttpEndpoint.BaseUrl,
+            PathTemplate = exTable.HttpEndpoint.PathTemplate,
+            Method = exTable.HttpEndpoint.Method,
+            AuthMode = exTable.HttpEndpoint.AuthMode,
+            ApiKeyHeaderName = exTable.HttpEndpoint.ApiKeyHeaderName,
+            ApiKeySecretName = exTable.HttpEndpoint.ApiKeySecretName,
+            OAuth2 = exTable.HttpEndpoint.OAuth2,
+            ForwardHeaders = exTable.HttpEndpoint.ForwardHeaders,
+            TenantIdQueryParam = exTable.HttpEndpoint.TenantIdQueryParam,
+            TenantIdHeaderName = exTable.HttpEndpoint.TenantIdHeaderName,
+            BatchType = exTable.HttpEndpoint.BatchType,
+            BatchParamName = exTable.HttpEndpoint.BatchParamName,
+            MaxConcurrentRequests = exTable.HttpEndpoint.MaxConcurrentRequests,
+            Timeout = exTable.HttpEndpoint.Timeout,
+            JsonRootPath = mergedJsonRootPath,
+            PrimaryKeyField = exTable.HttpEndpoint.PrimaryKeyField,
+            CompleteResponse = exTable.HttpEndpoint.CompleteResponse,
+            Pagination = mergedPagination
+        };
     }
 }

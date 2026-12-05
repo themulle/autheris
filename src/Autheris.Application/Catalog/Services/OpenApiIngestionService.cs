@@ -72,12 +72,22 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
         return await IngestOpenApiJsonAsync(openApiJson, domain, defaultBaseUrl, auth: null, dryRun: false, ct: ct).ConfigureAwait(false);
     }
 
-    public async Task<OpenApiIngestionResult> IngestOpenApiJsonAsync(
+    public Task<OpenApiIngestionResult> IngestOpenApiJsonAsync(
         string openApiJson,
         string domain,
         string? defaultBaseUrl,
         DatasourceAuthDto? auth,
         bool dryRun = false,
+        CancellationToken ct = default) =>
+        IngestOpenApiJsonAsync(openApiJson, domain, defaultBaseUrl, auth, dryRun, httpOptions: null, ct);
+
+    public async Task<OpenApiIngestionResult> IngestOpenApiJsonAsync(
+        string openApiJson,
+        string domain,
+        string? defaultBaseUrl,
+        DatasourceAuthDto? auth,
+        bool dryRun,
+        OpenApiIngestionHttpOptions? httpOptions,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(openApiJson);
@@ -161,6 +171,18 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
         var ingestedTableNames = new List<string>();
         var skippedTableNames = new List<string>();
         var totalColumns = 0;
+
+        if (!HttpEndpointConfigRules.TryValidateHttpOptions(httpOptions, out var defaultJsonRootPath, out var defaultPagination, out var tableOverrides, out var httpOptionsError))
+        {
+            return new OpenApiIngestionResult(
+                Success: false,
+                ServiceTitle: title,
+                IngestedTablesCount: 0,
+                IngestedColumnsCount: 0,
+                IngestedTableNames: [],
+                Warnings: [httpOptionsError!],
+                ErrorMessage: httpOptionsError);
+        }
 
         // Handle Auth and Secret Storage in IKeyVaultSecretProvider
         var effectiveAuthMode = HttpAuthMode.None;
@@ -284,6 +306,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
         if (resolution.SchemasFound)
         {
             var pendingUpserts = new List<TableMetadata>();
+            var usedOverrideKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var resolved in resolution.ResolvedSchemas)
             {
                 ct.ThrowIfCancellationRequested();
@@ -300,6 +323,33 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                     warnings.Add($"Schema '{schemaName}': skipped due to invalid table identifier '{domain}.api.{tableName}'.");
                     skippedTableNames.Add(tableName);
                     continue;
+                }
+
+                OpenApiHttpTableOverride? tableOverride = null;
+                if (tableOverrides is not null)
+                {
+                    if (tableOverrides.TryGetValue(tableName, out var byTable))
+                    {
+                        tableOverride = byTable;
+                        usedOverrideKeys.Add(tableName);
+                    }
+                    else if (tableOverrides.TryGetValue(schemaName, out var bySchema))
+                    {
+                        tableOverride = bySchema;
+                        usedOverrideKeys.Add(schemaName);
+                    }
+                }
+
+                var effectiveJsonRootPath = tableOverride?.JsonRootPath ?? resolved.JsonRootPath ?? defaultJsonRootPath;
+                var effectivePagination = tableOverride?.Pagination is not null
+                    ? HttpEndpointConfigRules.NormalizeEffectivePagination(tableOverride.Pagination)
+                    : (resolved.HasExplicitPagination
+                        ? resolved.Pagination
+                        : HttpEndpointConfigRules.NormalizeEffectivePagination(defaultPagination));
+
+                if (dryRun && effectivePagination is null && resolved.SuggestedPaginationHint is not null)
+                {
+                    warnings.Add(resolved.SuggestedPaginationHint);
                 }
 
                 // New tables are created with IsActive = false so they must be reviewed/activated.
@@ -354,7 +404,9 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                             AuthMode = effectiveAuthMode,
                             ApiKeyHeaderName = apiKeyHeaderName,
                             ApiKeySecretName = apiKeySecretName,
-                            OAuth2 = oauth2Config
+                            OAuth2 = oauth2Config,
+                            JsonRootPath = effectiveJsonRootPath,
+                            Pagination = effectivePagination
                         }
                     },
                     Columns = effectiveColumns,
@@ -394,6 +446,17 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
 
                 ingestedTableNames.Add(tableName);
                 totalColumns += effectiveColumns.Count;
+            }
+
+            if (tableOverrides is not null)
+            {
+                foreach (var key in tableOverrides.Keys)
+                {
+                    if (!usedOverrideKeys.Contains(key))
+                    {
+                        warnings.Add($"HTTP table override '{key}' did not match any resolved OpenAPI table.");
+                    }
+                }
             }
 
             if (!dryRun && pendingUpserts.Count > 0)

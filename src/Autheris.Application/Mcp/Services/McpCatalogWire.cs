@@ -60,7 +60,8 @@ public static class McpCatalogWire
                 ? McpDatasetDescription.SourceMetadataUntrustedNotice
                 : null,
             description.Parameters,
-            description.Outputs);
+            description.Outputs,
+            description.Warnings);
     }
 
     /// <summary>Id, display name (when it differs from the table name), first-sentence description, sensitivity and access status.</summary>
@@ -130,7 +131,9 @@ public sealed record McpBriefDatasetDescription(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<McpProcedureParameterInfo>? Parameters = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<McpProcedureOutputInfo>? Outputs = null);
+    IReadOnlyList<McpProcedureOutputInfo>? Outputs = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? Warnings = null);
 
 /// <summary>Issue #799: one entry of <c>list_datasets(format: "compact")</c>.</summary>
 public sealed record McpCompactDatasetSummary(

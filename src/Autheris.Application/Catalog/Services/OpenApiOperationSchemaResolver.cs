@@ -14,7 +14,11 @@ internal sealed record ResolvedOpenApiSchema(
     string? Description,
     string? LongDescription,
     IReadOnlyList<TableColumn> Columns,
-    IReadOnlyList<TableColumn> FlaggedColumns);
+    IReadOnlyList<TableColumn> FlaggedColumns,
+    string? JsonRootPath = null,
+    HttpPaginationConfig? Pagination = null,
+    bool HasExplicitPagination = false,
+    string? SuggestedPaginationHint = null);
 
 internal sealed record SkippedOpenApiSchema(
     string SchemaName,
@@ -69,6 +73,7 @@ internal static partial class OpenApiOperationSchemaResolver
 
         var schemaToGetPaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var legacySegmentToGetPaths = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var getMetadataByPath = new Dictionary<string, OpenApiGetOperationMetadata>(StringComparer.Ordinal);
         var usableGetMappingsCount = 0;
 
         if (root.TryGetProperty("paths", out var paths) && paths.ValueKind == JsonValueKind.Object)
@@ -103,6 +108,14 @@ internal static partial class OpenApiOperationSchemaResolver
                     }
 
                     hasGet = true;
+                    getMetadataByPath[pathStr] = ReadGetOperationMetadata(
+                        root,
+                        pathProp.Value,
+                        op.Value,
+                        pathStr,
+                        sourceLabel,
+                        warnings);
+
                     if (!schemasFound)
                     {
                         continue;
@@ -248,6 +261,7 @@ internal static partial class OpenApiOperationSchemaResolver
                 ? longDescProp.GetString()
                 : null;
 
+            getMetadataByPath.TryGetValue(resolvedPath, out var getMeta);
             resolvedSchemas.Add(new ResolvedOpenApiSchema(
                 SchemaName: schemaName,
                 SchemaElement: schemaObj,
@@ -255,7 +269,11 @@ internal static partial class OpenApiOperationSchemaResolver
                 Description: schemaDesc,
                 LongDescription: schemaLongDesc,
                 Columns: columns,
-                FlaggedColumns: flaggedColumns));
+                FlaggedColumns: flaggedColumns,
+                JsonRootPath: getMeta?.JsonRootPath,
+                Pagination: HttpEndpointConfigRules.NormalizeEffectivePagination(getMeta?.Pagination),
+                HasExplicitPagination: getMeta?.HasPaginationExtension ?? false,
+                SuggestedPaginationHint: FormatPaginationSuggestion(getMeta, schemaName, sourceLabel)));
         }
 
         return new OpenApiDocumentResolution(

@@ -216,7 +216,9 @@ public sealed class HttpPaginationExecutionTests
 
         var fakeHandler = new FakeHttpMessageHandler(req =>
         {
-            var json = "{\"items\": [{\"val\": 42}]}";
+            var query = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query);
+            var page = query["page"] ?? "1";
+            var json = $"{{\"items\": [{{\"val\": {page}}}]}}";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
         });
 
