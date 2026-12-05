@@ -76,11 +76,13 @@ jobs:
         run: dotnet test Autheris.sln -c Release --no-restore -p:AutherisIncludeTestAuth=true --filter "Category!=Spark&Category!=NightlyGate&Category!=Metamorphic&Category!=Fuzz&Category!=Mutant&Category!=Parity&FullyQualifiedName!~Autheris.Tests.Integration." --verbosity normal
 
       - name: Derive version
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           if [[ "$GITHUB_REF" =~ ^refs/tags/v ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="0.0.0-dev+${GITHUB_SHA::7}"
+            VERSION="0.0.0-dev+${HEAD_SHA::7}"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
@@ -149,7 +151,7 @@ jobs:
           INPUT_TAG: ${{ github.event.inputs.tag }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           VERSION: ${{ env.VERSION }}
         run: |
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
@@ -436,8 +438,10 @@ jobs:
         run: dotnet restore Autheris.sln --locked-mode
 
       - name: Derive version
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
-          VERSION="0.0.0-dev+${GITHUB_SHA::7}"
+          VERSION="0.0.0-dev+${HEAD_SHA::7}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Publish Autheris

@@ -90,14 +90,15 @@ public sealed class PluginManager : IPluginManager, IDisposable
         TimeProvider timeProvider,
         TimeSpan actionTimeout,
         int maxConcurrencyPerPlugin,
-        int maxAbandonedCallsPerPlugin)
+        int maxAbandonedCallsPerPlugin,
+        TimeSpan? circuitCooldown = null)
     {
         _logger = logger;
         _serviceProvider = serviceProvider;
         _options = options;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _actionTimeout = actionTimeout;
-        _actionBulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, maxAbandonedCallsPerPlugin);
+        _actionBulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, maxAbandonedCallsPerPlugin, circuitCooldown, _timeProvider);
     }
 
     public IReadOnlyCollection<IHttpDataSourcePlugin> GetAllPlugins() =>
@@ -167,7 +168,7 @@ public sealed class PluginManager : IPluginManager, IDisposable
             return PluginActionResult.Failed("Plugin manager is shutting down.");
         }
 
-        if (!_actionBulkhead.TryEnter(actionName, out var slot, out var circuitOpen))
+        if (!_actionBulkhead.TryEnter(actionName, out var slot, out var circuitOpen, out var isHalfOpenProbe))
         {
             if (circuitOpen)
             {
@@ -188,7 +189,8 @@ public sealed class PluginManager : IPluginManager, IDisposable
                 _timeProvider,
                 token => new ValueTask<PluginActionResult>(entry.Handler.ExecuteActionAsync(context, token)),
                 ct,
-                onFinally: () => Interlocked.Decrement(ref _inFlightActions)).ConfigureAwait(false);
+                onFinally: () => Interlocked.Decrement(ref _inFlightActions),
+                isHalfOpenProbe: isHalfOpenProbe).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

@@ -95,7 +95,8 @@ public sealed class DuckDbCoreSecurityTests
                     AllowedDataSources = ["sales"],
                     TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
                     {
-                        ["tenant-a"] = ["sales"]
+                        ["tenant-a"] = ["sales"],
+                        ["tenant-b"] = ["sales"]
                     }
                 },
                 DuckDbOlap = olapOptions

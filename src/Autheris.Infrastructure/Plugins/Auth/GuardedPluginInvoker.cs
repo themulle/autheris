@@ -28,11 +28,12 @@ public sealed class GuardedPluginInvoker : IDisposable
         TimeProvider? timeProvider,
         ILogger<GuardedPluginInvoker>? logger,
         int maxConcurrencyPerPlugin,
-        int maxAbandonedCallsPerPlugin)
+        int maxAbandonedCallsPerPlugin,
+        TimeSpan? circuitCooldown = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<GuardedPluginInvoker>.Instance;
-        _bulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, maxAbandonedCallsPerPlugin);
+        _bulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, maxAbandonedCallsPerPlugin, circuitCooldown, _timeProvider);
     }
 
     public async ValueTask<TResult> InvokeAsync<TResult>(
@@ -62,7 +63,7 @@ public sealed class GuardedPluginInvoker : IDisposable
         long startTimestamp = _timeProvider.GetTimestamp();
         string outcome = "success";
 
-        if (!_bulkhead.TryEnter(pluginName, out var slot, out var circuitOpen))
+        if (!_bulkhead.TryEnter(pluginName, out var slot, out var circuitOpen, out var isHalfOpenProbe))
         {
             outcome = circuitOpen ? "circuit_open" : "bulkhead";
             if (circuitOpen)
@@ -96,7 +97,8 @@ public sealed class GuardedPluginInvoker : IDisposable
                 timeout,
                 _timeProvider,
                 invocation,
-                callerCt).ConfigureAwait(false);
+                callerCt,
+                isHalfOpenProbe: isHalfOpenProbe).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

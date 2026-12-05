@@ -355,53 +355,88 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
             return true;
         }
 
-        if (string.IsNullOrEmpty(tenantId.Value))
+        if (!Enum.IsDefined(webSqlOptions.TenantDataSourceAllowlistMode))
         {
-            logger?.LogWarning(
-                "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries), but the request tenant id is empty; allowing globally permitted data source {DataSource}.",
-                tenantAllowlist.Count,
-                dataSourceName);
-            return true;
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(tenantId.Value))
+        {
+            if (webSqlOptions.TenantDataSourceAllowlistMode == TenantDataSourceAllowlistMode.AllowGlobalForUnlisted)
+            {
+                logger?.LogWarning(
+                    "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries) with AllowGlobalForUnlisted, and the request tenant id is empty; allowing globally permitted data source {DataSource}.",
+                    tenantAllowlist.Count,
+                    dataSourceName);
+                return true;
+            }
+
+            return false;
         }
 
         bool matchedTenant = false;
+        bool hasWildcard = false;
+        List<string>? wildcardEntry = null;
         foreach (var entry in tenantAllowlist)
         {
+            if (string.Equals(entry.Key, "*", StringComparison.Ordinal))
+            {
+                hasWildcard = true;
+                wildcardEntry = entry.Value;
+                continue;
+            }
+
             if (!string.Equals(entry.Key, tenantId.Value, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
             matchedTenant = true;
-            bool listed = false;
-            if (entry.Value != null)
-            {
-                foreach (var candidate in entry.Value)
-                {
-                    if (string.Equals(candidate, dataSourceName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        listed = true;
-                        break;
-                    }
-                }
-            }
-
-            if (!listed)
+            if (!ContainsDataSourceName(entry.Value, dataSourceName))
             {
                 return false;
             }
         }
 
-        if (!matchedTenant)
+        if (matchedTenant)
+        {
+            return true;
+        }
+
+        if (hasWildcard)
+        {
+            return ContainsDataSourceName(wildcardEntry, dataSourceName);
+        }
+
+        if (webSqlOptions.TenantDataSourceAllowlistMode == TenantDataSourceAllowlistMode.AllowGlobalForUnlisted)
         {
             logger?.LogWarning(
-                "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries), but tenant {TenantId} is unlisted; allowing globally permitted data source {DataSource}.",
+                "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries) with AllowGlobalForUnlisted, and tenant {TenantId} is unlisted; allowing globally permitted data source {DataSource}.",
                 tenantAllowlist.Count,
                 tenantId.Value,
                 dataSourceName);
+            return true;
         }
 
-        return true;
+        return false;
+    }
+
+    private static bool ContainsDataSourceName(List<string>? candidates, string dataSourceName)
+    {
+        if (candidates == null)
+        {
+            return false;
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (string.Equals(candidate, dataSourceName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static bool IsDataSourceQueryable(WebSqlOptions webSqlOptions, TenantId tenantId, string dataSourceName)

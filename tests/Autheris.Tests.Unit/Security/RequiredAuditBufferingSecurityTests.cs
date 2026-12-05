@@ -183,7 +183,11 @@ public sealed class RequiredAuditBufferingSecurityTests
         meterListener.Start();
 
         var context = CreateContext(AuditLevel.Full, out var auditContext, out var innerBody);
-        var auditWriter = new ObservingRequiredAuditWriter(() => { });
+        long? lengthDuringFirstAudit = null;
+        var auditWriter = new ObservingRequiredAuditWriter(() =>
+        {
+            lengthDuringFirstAudit ??= innerBody.Length;
+        });
         var totalSize = (16 * 1024 * 1024) + 1024;
         var chunk = new byte[1024 * 1024];
 
@@ -205,7 +209,10 @@ public sealed class RequiredAuditBufferingSecurityTests
         await middleware.InvokeAsync(context, auditWriter, auditContext);
 
         innerBody.Length.ShouldBe(totalSize);
-        auditWriter.Entries.Count.ShouldBe(1);
+        lengthDuringFirstAudit.ShouldBe(0);
+        auditWriter.Entries.Count.ShouldBe(2);
+        auditWriter.Entries[0].Decision.ShouldBe(AuditDecisions.Pending);
+        auditWriter.Entries[1].Decision.ShouldBe(AuditDecisions.Allow);
         observedAlreadyStartedMetric.ShouldBeGreaterThanOrEqualTo(1);
     }
 }

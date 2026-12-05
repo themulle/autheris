@@ -32,7 +32,13 @@ public sealed class TenantCollisionGuard
     {
         var forwardAuth = options.Authentication.ForwardAuth;
         foreach (var id in forwardAuth.AllowedTenantIds) yield return id;
-        foreach (var id in options.WebSql.TenantDataSourceAllowlist.Keys) yield return id;
+        foreach (var id in options.WebSql.TenantDataSourceAllowlist.Keys)
+        {
+            if (!string.Equals(id, "*", StringComparison.Ordinal))
+            {
+                yield return id;
+            }
+        }
         yield return options.OpenMetadata.DefaultTenantId;
         foreach (var id in options.OpenMetadata.ServiceDatabaseToTenantMap.Values) yield return id;
     }

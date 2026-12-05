@@ -34,8 +34,18 @@ internal sealed class BufferedAuditResponseBodyFeature : IHttpResponseBodyFeatur
         _inner.DisableBuffering();
     }
 
-    public Task StartAsync(CancellationToken cancellationToken = default) =>
-        _buffer.IsPassThrough ? _inner.StartAsync(cancellationToken) : Task.CompletedTask;
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_buffer.IsPassThrough && _buffer.ShouldStartPassThroughForResponse())
+        {
+            await _buffer.SwitchToPassThroughAsync("StreamingContentType", cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_buffer.IsPassThrough)
+        {
+            await _inner.StartAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     public async Task CompleteAsync()
     {

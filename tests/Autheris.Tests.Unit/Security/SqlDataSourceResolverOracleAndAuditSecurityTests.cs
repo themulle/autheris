@@ -131,8 +131,17 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
     public void SqlDataSourceResolver_NonEmptyTenantAllowlist_UnlistedOrEmptyTenant_AllowsWithWarning()
     {
         var logger = new CapturingLogger();
+        var baseOpts = CreateWebSqlOptions();
+        var optIn = new WebSqlOptions
+        {
+            Enabled = baseOpts.Enabled,
+            DefaultDataSourceName = baseOpts.DefaultDataSourceName,
+            AllowedDataSources = baseOpts.AllowedDataSources,
+            TenantDataSourceAllowlist = baseOpts.TenantDataSourceAllowlist,
+            TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted
+        };
         var resolver = new SqlDataSourceResolver(
-            Options.Create(new GatewayOptions { WebSql = CreateWebSqlOptions() }),
+            Options.Create(new GatewayOptions { WebSql = optIn }),
             logger);
 
         resolver.ResolveAllowedDataSource("sales", new TenantId("tenant-a")).ShouldBe("sales");
@@ -143,6 +152,48 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
 
         logger.Entries.Count.ShouldBe(2);
         logger.Entries.ShouldAllBe(e => e.Level == LogLevel.Warning && e.Message.Contains("TenantDataSourceAllowlist", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SqlDataSourceResolver_NonEmptyTenantAllowlist_DefaultDenyUnlisted_DeniesUnlistedAndEmptyTenant()
+    {
+        var resolver = new SqlDataSourceResolver(
+            Options.Create(new GatewayOptions { WebSql = CreateWebSqlOptions() }));
+
+        resolver.ResolveAllowedDataSource("sales", new TenantId("tenant-a")).ShouldBe("sales");
+
+        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("sales", new TenantId("tenant-unlisted")))
+            .Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
+        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("sales", default(TenantId)))
+            .Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
+    }
+
+    [Fact]
+    public void SqlDataSourceResolver_NonEmptyTenantAllowlist_WildcardKey_AllowsOnlyWildcardSourcesForUnlistedTenant()
+    {
+        var webSql = new WebSqlOptions
+        {
+            Enabled = true,
+            DefaultDataSourceName = "sales",
+            AllowedDataSources = ["sales", "restricted_ds"],
+            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["tenant-a"] = ["sales"],
+                ["*"] = ["restricted_ds"]
+            }
+        };
+        var resolver = new SqlDataSourceResolver(Options.Create(new GatewayOptions { WebSql = webSql }));
+
+        // Unlisted tenant matches wildcard "*" -> only restricted_ds allowed, not sales
+        resolver.ResolveAllowedDataSource("restricted_ds", new TenantId("tenant-unlisted")).ShouldBe("restricted_ds");
+        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("sales", new TenantId("tenant-unlisted")));
+
+        // Explicit tenant entry overrides wildcard "*" -> tenant-a keeps sales, remains denied restricted_ds
+        resolver.ResolveAllowedDataSource("sales", new TenantId("tenant-a")).ShouldBe("sales");
+        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("restricted_ds", new TenantId("tenant-a")));
+
+        // Empty tenant still denied under DenyUnlisted
+        Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("restricted_ds", default(TenantId)));
     }
 
     // Helper types placed after all [Fact]/[Theory] methods so SecurityTestInventoryTests records outer class FQN cleanly.

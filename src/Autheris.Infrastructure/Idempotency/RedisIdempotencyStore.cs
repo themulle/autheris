@@ -1,9 +1,11 @@
+using System.Diagnostics.Metrics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using System.Diagnostics.Metrics;
 using StackExchange.Redis;
 
 namespace Autheris.Infrastructure.Idempotency;
@@ -38,6 +40,9 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
             new KeyValuePair<string, object?>("autheris.redis.component", "idempotency"),
             new KeyValuePair<string, object?>("autheris.redis.operation", operation));
 
+    private static string HashKey(string? key) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key ?? string.Empty)))[..16];
+
     public async Task<T?> GetAsync<T>(string key, CancellationToken ct = default) where T : class
     {
         try
@@ -53,7 +58,7 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
         catch (Exception ex)
         {
             RecordRedisFailure("get");
-            _logger.LogError(ex, "Failed to fetch idempotency key {Key} from Redis", key);
+            _logger.LogError(ex, "Failed to fetch idempotency key {KeyHash} from Redis", HashKey(key));
         }
         return null;
     }
@@ -70,7 +75,7 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
         catch (Exception ex)
         {
             RecordRedisFailure("set");
-            _logger.LogError(ex, "Failed to set idempotency key {Key} in Redis", key);
+            _logger.LogError(ex, "Failed to set idempotency key {KeyHash} in Redis", HashKey(key));
             return false;
         }
     }
@@ -87,7 +92,8 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
         catch (Exception ex)
         {
             RecordRedisFailure("set");
-            _logger.LogError(ex, "Failed to update idempotency key {Key} in Redis", key);
+            _logger.LogError(ex, "Failed to update idempotency key {KeyHash} in Redis", HashKey(key));
+            throw;
         }
     }
 
@@ -102,7 +108,8 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
         catch (Exception ex)
         {
             RecordRedisFailure("delete");
-            _logger.LogError(ex, "Failed to remove idempotency key {Key} from Redis", key);
+            _logger.LogError(ex, "Failed to remove idempotency key {KeyHash} from Redis", HashKey(key));
+            throw;
         }
     }
 }

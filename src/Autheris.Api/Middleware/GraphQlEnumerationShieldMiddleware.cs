@@ -631,13 +631,18 @@ public sealed class GraphQlEnumerationShieldMiddleware
             else
             {
                 var claimTenant = TenantClaimReader.Read(caller);
-                if (claimTenant.Kind == ClaimTenantKind.Invalid)
+                if (claimTenant.Kind != ClaimTenantKind.Valid)
                 {
                     return false;
                 }
 
-                tenantId = claimTenant.Kind == ClaimTenantKind.Valid ? claimTenant.Tenant : default;
+                tenantId = claimTenant.Tenant;
             }
+        }
+
+        if (string.IsNullOrWhiteSpace(tenantId.Value))
+        {
+            return false;
         }
 
         if (context.RequestServices.GetService<IProcedureRegistry>() is { } registry
@@ -645,7 +650,10 @@ public sealed class GraphQlEnumerationShieldMiddleware
         {
             foreach (var name in procedureNames)
             {
-                if (!registry.TryGet(name, out var registered) || registered is null)
+                if (!registry.TryGet(tenantId, name, out var registered)
+                    || registered is null
+                    || (registered.Definition.TenantId is { } procTenant
+                        && !string.Equals(procTenant, tenantId.Value, StringComparison.OrdinalIgnoreCase)))
                 {
                     return false;
                 }
