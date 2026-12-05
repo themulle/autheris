@@ -97,7 +97,9 @@ public sealed record ExternalCatalogListQuery(
 
 public sealed record ExternalCatalogOwnerDto(
     string DisplayName,
-    string? Email);
+    string? Email,
+    string? Id = null,
+    string? Kind = null);
 
 public sealed record ExternalCatalogCallerStateDto(
     string Access,

@@ -102,6 +102,7 @@ public sealed partial class ExternalCatalogReader
                     var owners = fetched.TryGetValue(table.Identifier, out var list) ? list : Array.Empty<ContainerOwnerEntry>();
                     if (!owners.Any(ow => ow.IsActive && (
                         string.Equals(ow.DisplayName, ownerFilter, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(ow.AdSid.Value, ownerFilter, StringComparison.OrdinalIgnoreCase)
                         || string.Equals(ow.Email, ownerFilter, StringComparison.OrdinalIgnoreCase))))
                     {
                         continue;
@@ -202,6 +203,7 @@ public sealed partial class ExternalCatalogReader
             {
                 if (ownerFilter is not null && !obj.Owners.Any(ow =>
                     string.Equals(ow.DisplayName, ownerFilter, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(ow.Id, ownerFilter, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(ow.Email, ownerFilter, StringComparison.OrdinalIgnoreCase)))
                 {
                     return false;

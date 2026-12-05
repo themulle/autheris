@@ -259,6 +259,8 @@ type DiscoveryDocumentRef {
 type DiscoveryOwner {
   displayName: String!
   email: String
+  id: String
+  kind: String
 }
 
 type DiscoveryTableStatistics {

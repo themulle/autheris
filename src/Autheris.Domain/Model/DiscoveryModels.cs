@@ -30,7 +30,7 @@ public enum DiscoveryAccessState { None, Requested, Granted, Expired }
 public enum DiscoveryRowScope { Full, RowRestricted }
 public enum DiscoveryColumnState { NoAccess, Masked, Clear }
 
-public sealed record DiscoveryOwner(string DisplayName, string? Email);
+public sealed record DiscoveryOwner(string DisplayName, string? Email, string? Id = null, string? Kind = null);
 
 public sealed record DiscoveryProcedureParameter(
     string Name,
