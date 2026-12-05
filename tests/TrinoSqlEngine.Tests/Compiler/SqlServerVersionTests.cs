@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Generators;
 using TrinoSqlEngine.Ast.Nodes;
@@ -73,15 +72,15 @@ public class SqlServerVersionTests
         Assert.Equal(a.Parameters.Select(ConformanceStore.Describe), b.Parameters.Select(ConformanceStore.Describe));
     }
 
+    // The conformance matrix runs with the row policy expression allowlist off (it checks emission, not the allowlist); the DML
+    // fixtures (for example an arithmetic SET) are only accepted that way, so the replay must run in the same mode.
     [Fact]
     [Trait("Category", "Security")]
+    [RowPolicyGuardOff]
     public void Sql2019_WholeSqlServerConformanceCorpus_ByteIdenticalTo2017()
     {
-        // The DML groups are excluded: they go through the governed compile, whose outcome for some entries depends on process-wide state
-        // shared with other test classes; the version cannot influence them (only the distinct predicate of a read differs by version).
-        var cases = ConformanceStore.Load("SqlServer").Cases
-            .Where(x => x.Outcome == "ok" && x.Expected != null && !x.Group.StartsWith("dml", StringComparison.Ordinal)).ToList();
-        Assert.True(cases.Count >= 200);
+        var cases = ConformanceStore.Load("SqlServer").Cases.Where(x => x.Outcome == "ok" && x.Expected != null).ToList();
+        Assert.True(cases.Count >= ConformanceDialects.MinCasesPerDialect);
         var mismatches = new List<string>();
         int compared = 0;
         foreach (var fixture in cases)
@@ -93,6 +92,11 @@ public class SqlServerVersionTests
                 compared++;
             }
 
+            if (ConformanceVerifier.Mismatch(fixture, v2019) is not null)
+            {
+                mismatches.Add($"{fixture.Id} differs from the fixture");
+            }
+
             if (portable.Outcome != v2019.Outcome || portable.Sql != v2019.Sql || portable.ExceptionType != v2019.ExceptionType
                 || !portable.Parameters.SequenceEqual(v2019.Parameters))
             {
@@ -100,7 +104,7 @@ public class SqlServerVersionTests
             }
         }
 
-        Assert.True(compared >= 200, "too few corpus statements compiled: " + compared);
+        Assert.True(compared >= ConformanceDialects.MinCasesPerDialect, "too few corpus statements compiled: " + compared);
         Assert.True(mismatches.Count == 0, "2019 output differs from the portable 2017 SQL for: " + string.Join(", ", mismatches));
     }
 
@@ -273,7 +277,8 @@ public class SqlServerVersionTests
     [Trait("Category", "Security")]
     public void OtherGetGeneratorCallers_NeverReceiveTheVersionedGenerator()
     {
-        // only the governed compiler passes a version; every renderer, writer and filter compiler keeps the portable overload.
+        // only the governed compiler passes a version; every renderer, writer and filter compiler keeps the portable overload,
+        // and only the factory (and the class itself) constructs a SQL Server generator.
         string dir = AppContext.BaseDirectory;
         while (dir is not null && !File.Exists(Path.Combine(dir, "Autheris.sln")))
         {
@@ -281,12 +286,39 @@ public class SqlServerVersionTests
         }
 
         Assert.NotNull(dir);
-        var versioned = new Regex(@"SqlDialectGeneratorFactory\s*\.\s*GetGenerator\s*\([^;)]*,", RegexOptions.None, TimeSpan.FromSeconds(5));
-        var offenders = Directory.EnumerateFiles(Path.Combine(dir, "src"), "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.EndsWith("SqlDialectGeneratorFactory.cs", StringComparison.Ordinal))
-            .Where(f => versioned.IsMatch(File.ReadAllText(f)))
-            .Select(Path.GetFileName)
+        var sources = Directory.EnumerateFiles(Path.Combine(dir, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .Select(f => (Name: Path.GetFileName(f), Text: File.ReadAllText(f)))
             .ToList();
-        Assert.Equal(new[] { "GovernedSqlCompiler.cs" }, offenders);
+        Assert.True(sources.Count > 100);
+
+        var versionedCallers = sources
+            .Where(f => f.Name != "SqlDialectGeneratorFactory.cs" && GetGeneratorArguments(f.Text).Any(a => a.Contains("SqlServerVersion", StringComparison.Ordinal) || a.Contains(".Sql20", StringComparison.Ordinal)))
+            .Select(f => f.Name)
+            .ToList();
+        Assert.Equal(new[] { "GovernedSqlCompiler.cs" }, versionedCallers);
+
+        var constructors = sources.Where(f => f.Text.Contains("new SqlServerDialectGenerator(", StringComparison.Ordinal)).Select(f => f.Name).Order().ToList();
+        Assert.Equal(new[] { "SqlDialectGeneratorFactory.cs" }, constructors);
+    }
+
+    /// <summary>The argument text of every <c>GetGenerator(...)</c> call, with nested parentheses balanced.</summary>
+    private static IEnumerable<string> GetGeneratorArguments(string text)
+    {
+        const string Marker = "GetGenerator(";
+        int index = 0;
+        while ((index = text.IndexOf(Marker, index, StringComparison.Ordinal)) >= 0)
+        {
+            int start = index + Marker.Length;
+            int depth = 1;
+            int i = start;
+            for (; i < text.Length && depth > 0; i++)
+            {
+                depth += text[i] == '(' ? 1 : text[i] == ')' ? -1 : 0;
+            }
+
+            yield return text[start..(i - 1)];
+            index = i;
+        }
     }
 }

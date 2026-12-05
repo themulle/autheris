@@ -167,9 +167,21 @@ public sealed partial class AstCompilerSqlServerExecutionTests
 
         _sqlServerVersion = SqlServerVersion.Sql2017;
         var portable = Ids(await RunAsync(sql, "acme"));
+
+        // the native predicate is a syntax error before SQL Server 2022; the portable form above runs on every version
+        if (await ProductMajorVersionAsync() < 16) return;
         _sqlServerVersion = SqlServerVersion.Sql2022;
         var native = Ids(await RunAsync(sql, "acme"));
 
         native.ShouldBe(portable);
+    }
+
+    private async Task<int> ProductMajorVersionAsync()
+    {
+        await using var conn = new Microsoft.Data.SqlClient.SqlConnection(_db.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int)";
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync());
     }
 }
