@@ -135,6 +135,8 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
         var customers = await RegisterAsync(repo, CustomersA, "Customers of tenant A", hidden: false, "id", "segment");
         var invoices = await RegisterAsync(repo, InvoicesB, "Invoices of tenant B", hidden: false, "id", "order_ref");
         var secret = await RegisterAsync(repo, SecretA, "Hidden table of tenant A", hidden: true, "id");
+        // The discovery flag lives in the catalog settings overlay and replaces the structural value on every read, so it must be set there.
+        (await repo.SetDatasetDiscoveryAsync(SecretA, true, null, null, new Sid("S-A-SEED"))).ShouldNotBeNull();
 
         await ConsentAsync(repo, orders, "S-A-USER", TenantA, Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
         await ConsentAsync(repo, customers, "S-A-USER", TenantA, Clear("id"), Clear("segment"));
