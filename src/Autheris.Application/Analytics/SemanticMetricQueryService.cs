@@ -356,9 +356,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                     tableDecisions[m.Name],
                     resolvedTables[m.Name]))
                 .ToList();
-            var metricsKey = string.Join(",", request.Metrics.OrderBy(static m => m, StringComparer.OrdinalIgnoreCase));
-            var groupsKey = request.GroupBy is { Count: > 0 } ? string.Join(",", request.GroupBy) : "";
-            var payload = $"{metricsKey}|{groupsKey}|{request.TimeGranularity}|{request.Limit}";
+            var payload = BuildStepUpPayload(request, preferredBackend);
             await _hitlStepUpEnforcer.EnforceAsync(
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:metrics",

@@ -43,6 +43,7 @@ public sealed partial class SemanticMetricQueryService
         var groupByDims = request.GroupBy ?? Array.Empty<string>();
         bool singleFilterGroup = filterGroupPlans.Count == 1;
         var prepared = new List<PreparedFilterGroup>(filterGroupPlans.Count);
+        var mvDiscoveryCache = new MetricViewDiscoveryCache();
 
         foreach (var (fg, fgJoin) in filterGroupPlans)
         {
@@ -89,6 +90,7 @@ public sealed partial class SemanticMetricQueryService
                 resolvedTables,
                 tableDecisions,
                 preferredBackend,
+                mvDiscoveryCache,
                 ct).ConfigureAwait(false);
 
             var modelCatalogMetrics = CollectCatalogMetricsForModel(fgJoin.AnchorModel, fgRequestedMetrics, allCatalogMetrics);

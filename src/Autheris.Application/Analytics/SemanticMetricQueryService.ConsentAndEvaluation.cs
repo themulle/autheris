@@ -51,22 +51,18 @@ public sealed partial class SemanticMetricQueryService
         var secCtx = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
         var tableDecision = await _pdp.DecideReadAsync(tableMetadata, secCtx, AccessTransport.Analytics, requestedColumns: null, _logger, ct).ConfigureAwait(false);
 
-        if (tableDecision is { IsAllowed: true })
+        // Any non-ConsentMissing denial on the backing table (DENY consent, contract, virtual filter, plugin, profile source)
+        // is final; the kind is typed, never matched on reason text.
+        if (!tableDecision.IsAllowed && tableDecision is not { DenialKind: TableAccessDenialKind.ConsentMissing })
         {
             return (tableDecision, false);
         }
 
-        // A metric or semantic-object consent can only cure a missing table consent. Any other denial (DENY consent, contract,
-        // virtual filter, plugin, profile source) is final; the kind is typed, never matched on reason text.
-        if (tableDecision is not { DenialKind: TableAccessDenialKind.ConsentMissing })
-        {
-            return (tableDecision, false);
-        }
-
-        // 2. Check metric-scoped consents ("metric:<metricName>") or semantic-object consents ("semantic.<tenant>.<model>")
+        // 2. Check metric-scoped consents ("metric:<metricName>") and semantic-object consents ("semantic.<tenant>.<model>").
+        // Explicit Deny on any involved semantic object or metric always overrides a permissive table-level Allow (fail closed).
         if (_consentRepository != null)
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = _timeProvider.GetUtcNow();
             var allSubjectConsents = (await _consentRepository.GetAllActiveConsentsForSubjectsAsync(subjects, roles, now, tenantId, ct).ConfigureAwait(false))
                 .Where(c => c.TenantId == tenantId && c.IsActive(now))
                 .ToList();
@@ -99,7 +95,7 @@ public sealed partial class SemanticMetricQueryService
 
                 if (semanticObjectConsents.Any(c => c.Effect == ConsentEffect.Deny))
                 {
-                    return (TableAccessDecision.Denied(table, $"Explicit Deny consent for semantic object '{semanticModelName}'."), false);
+                    return (TableAccessDecision.Denied(table, $"Explicit Deny consent for semantic object '{semanticModelName}'.") with { DenialKind = TableAccessDenialKind.ConsentDeny }, false);
                 }
             }
 
@@ -132,16 +128,27 @@ public sealed partial class SemanticMetricQueryService
 
                 if (metricConsents.Any(c => c.Effect == ConsentEffect.Deny))
                 {
-                    return (TableAccessDecision.Denied(table, $"Explicit Deny consent for metric '{metric.Name}'."), false);
+                    return (TableAccessDecision.Denied(table, $"Explicit Deny consent for metric '{metric.Name}'.") with { DenialKind = TableAccessDenialKind.ConsentDeny }, false);
+                }
+
+                if (tableDecision.IsAllowed)
+                {
+                    continue;
                 }
 
                 if (!metricConsents.Any(c => c.Effect == ConsentEffect.Allow) && !hasSemanticObjectAllow)
                 {
                     allMetricsPermitted = false;
-                    break;
+                    // Continue scanning remaining metrics so an explicit ConsentEffect.Deny is never skipped.
+                    continue;
                 }
 
                 matchedMetricConsents.AddRange(metricConsents);
+            }
+
+            if (tableDecision.IsAllowed)
+            {
+                return (tableDecision, false);
             }
 
             if (hasSemanticObjectAllow)
@@ -209,6 +216,7 @@ public sealed partial class SemanticMetricQueryService
     private static IEnumerable<TableIdentifier> CandidateMetricIdentifiers(TableIdentifier baseTable, string metricName)
     {
         yield return new TableIdentifier(baseTable.Domain, baseTable.Schema, $"metric:{metricName}");
+        yield return new TableIdentifier("metric", "default", $"metric:{metricName}");
         yield return new TableIdentifier("metric", "default", metricName);
         yield return new TableIdentifier("default", "metric", metricName);
         yield return new TableIdentifier("default", "default", $"metric:{metricName}");
