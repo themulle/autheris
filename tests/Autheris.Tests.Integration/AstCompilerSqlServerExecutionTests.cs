@@ -89,6 +89,10 @@ public sealed class AstCompilerSqlServerFixture : IAsyncLifetime
                 (1, N'acme',  1), (2, N'other', 2), (3, N'acme', 6), (4, N'ACME', 3);
             CREATE TABLE dbo.Org (Id int NOT NULL PRIMARY KEY, TenantId nvarchar(64) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL, ParentId int NULL);
             INSERT dbo.Org VALUES (1, N'acme', NULL), (2, N'acme', 1), (3, N'acme', 1), (4, N'acme', 2), (5, N'other', NULL), (6, N'other', 5);
+            CREATE TABLE dbo.MaskSamples (Id int NOT NULL PRIMARY KEY, TenantId nvarchar(64) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL, Secret nvarchar(200) NULL);
+            INSERT dbo.MaskSamples VALUES
+                (1, N'acme', N'ab'), (2, N'acme', N'abcdef'), (3, N'acme', N'abcdefg'), (4, N'acme', N''), (5, N'acme', NULL),
+                (6, N'acme', REPLICATE(NCHAR(55357) + NCHAR(56832), 7));
             CREATE TABLE dbo.Cyc (Id int NOT NULL PRIMARY KEY, TenantId nvarchar(64) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL, ParentId int NULL);
             INSERT dbo.Cyc VALUES (1, N'acme', 2), (2, N'acme', 1);
             """;
@@ -103,12 +107,13 @@ public sealed class AstCompilerSqlServerFixture : IAsyncLifetime
     }
 }
 
-public sealed class AstCompilerSqlServerExecutionTests : IClassFixture<AstCompilerSqlServerFixture>
+public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<AstCompilerSqlServerFixture>
 {
     private static readonly TableIdentity Orders = new("dbo", "Orders");
     private static readonly TableIdentity Entitlements = new("dbo", "Entitlements");
     private static readonly TableIdentity Org = new("dbo", "Org");
     private static readonly TableIdentity Cyc = new("dbo", "Cyc");
+    private static readonly TableIdentity MaskSamples = new("dbo", "MaskSamples");
 
     private readonly SqlServerTestDatabase _db;
     private readonly AstCompilerSqlServerFixture _fixture;
@@ -135,6 +140,8 @@ public sealed class AstCompilerSqlServerExecutionTests : IClassFixture<AstCompil
             "TenantId", 1),
         new TableCatalogEntry(Org, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), "TenantId", 1),
+        new TableCatalogEntry(MaskSamples, ImmutableArray.Create(
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Secret", "nvarchar(200)")), "TenantId", 1),
         new TableCatalogEntry(Cyc, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("ParentId", "int")), "TenantId", 1)
     }, "dbo");

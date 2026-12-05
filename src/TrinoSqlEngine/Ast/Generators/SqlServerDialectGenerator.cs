@@ -313,6 +313,8 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
         }
     }
 
+    protected override bool GreatestLeastAsPureCase => true;
+
     /// <summary>
     /// Trino function names with a different T-SQL name or argument order. Everything else passes through unchanged, so the
     /// database rejects what it does not know. Backend semantics are kept (LEN ignores trailing spaces: a semantic note).
@@ -340,6 +342,9 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
                         Arguments = new[] { fn.Arguments[0], fn.Arguments[1], new LiteralExpression(string.Empty, LiteralType.String) }
                     }, ref builder, context);
                     return;
+                case "ltrim" or "rtrim" or "trim" when fn.Arguments.Count == 2:
+                    // LTRIM/RTRIM with a character set exist only from SQL Server 2022 and T-SQL TRIM has no second argument.
+                    throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, $"{fn.Name.Parts[0].Value.ToLowerInvariant()} with two arguments on SQL Server");
                 case "format" or "lpad" or "rpad" or "octet_length":
                     // No exact T-SQL equivalent: format differs between Trino printf and SQL Server .NET format strings; LPAD/RPAD truncate and repeat.
                     throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, $"{fn.Name.Parts[0].Value.ToLowerInvariant()} on SQL Server");
@@ -437,24 +442,31 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
 
             case Governance.MaskKind.PartialMask:
             {
-                // GREATEST(n, 0): a negative count would make LEFT/RIGHT throw at runtime (Msg 536) or skew the prefix + suffix length check.
-                string prefix = "GREATEST(CAST(" + context.BindPolicy(args.KeepPrefix ?? throw MissingArgument(mask, "KeepPrefix")) + " AS int), ";
-                string suffix = "GREATEST(CAST(" + context.BindPolicy(args.KeepSuffix ?? throw MissingArgument(mask, "KeepSuffix")) + " AS int), ";
+                // Clamp with a CASE instead of GREATEST so the mask also runs on SQL Server before 2022. A count above zero is kept, zero and
+                // negative counts (LEFT/RIGHT would throw with Msg 536) become 0; the result equals GREATEST(n, 0) for every input.
+                string prefixMarker = "CAST(" + context.BindPolicy(args.KeepPrefix ?? throw MissingArgument(mask, "KeepPrefix")) + " AS int)";
+                string suffixMarker = "CAST(" + context.BindPolicy(args.KeepSuffix ?? throw MissingArgument(mask, "KeepSuffix")) + " AS int)";
                 string maskChar = context.BindPolicy(args.MaskChar ?? throw MissingArgument(mask, "MaskChar"));
 
-                void Clamped(ref ValueStringBuilder b, string head)
+                void Clamped(ref ValueStringBuilder b, string marker)
                 {
-                    b.Append(head);
+                    b.Append("CASE WHEN ");
+                    b.Append(marker);
+                    b.Append(" > ");
                     AppendInlineInteger(ref b, 0, context);
-                    b.Append(')');
+                    b.Append(" THEN ");
+                    b.Append(marker);
+                    b.Append(" ELSE ");
+                    AppendInlineInteger(ref b, 0, context);
+                    b.Append(" END");
                 }
 
                 void Keep(ref ValueStringBuilder b)
                 {
                     b.Append('(');
-                    Clamped(ref b, prefix);
+                    Clamped(ref b, prefixMarker);
                     b.Append(" + ");
-                    Clamped(ref b, suffix);
+                    Clamped(ref b, suffixMarker);
                     b.Append(')');
                 }
 
@@ -463,7 +475,7 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
                 Put(ref builder, " THEN REPLICATE(", maskChar, ", ");
                 AppendInlineInteger(ref builder, 5, context);
                 Put(ref builder, ") ELSE CONCAT(LEFT(", column, ", ");
-                Clamped(ref builder, prefix);
+                Clamped(ref builder, prefixMarker);
                 Put(ref builder, "), REPLICATE(", maskChar, ", CASE WHEN LEN(", column, ") > ");
                 Keep(ref builder);
                 Put(ref builder, " THEN LEN(", column, ") - ");
@@ -471,7 +483,7 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
                 Put(ref builder, " ELSE ");
                 AppendInlineInteger(ref builder, 5, context);
                 Put(ref builder, " END), RIGHT(", column, ", ");
-                Clamped(ref builder, suffix);
+                Clamped(ref builder, suffixMarker);
                 builder.Append(")) END");
                 break;
             }
