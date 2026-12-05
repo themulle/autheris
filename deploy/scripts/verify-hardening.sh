@@ -192,7 +192,7 @@ if command -v helm >/dev/null 2>&1; then
     expect_failure "extraEnv AUTHERIS_ALLOW_DEV_IN_CONTAINER denied" "reserved environment variable name" "${BASE[@]}" "${ENTRA[@]}" \
         --set 'extraEnv[0].name=AUTHERIS_ALLOW_DEV_IN_CONTAINER' --set-string 'extraEnv[0].value=true'
     expect_failure "extraEnv Gateway__DataMasking__ prefix denied" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
-        --set 'extraEnv[0].name=Gateway__DataMasking__Mode' --set 'extraEnv[0].value=None'
+        --set 'extraEnv[0].name=Gateway__DataMasking__PreventInDbHmacKeyExposure' --set 'extraEnv[0].value=false'
     expect_failure "extraEnv duplicate of a chart variable denied" "duplicates an environment variable the chart renders" "${BASE[@]}" "${ENTRA[@]}" \
         --set 'extraEnv[0].name=Gateway__State__StateDirectory' --set 'extraEnv[0].value=/tmp/state'
     expect_failure "anchor path on emptyDir denied" "must not be inside /app/data or /tmp" "${BASE[@]}" "${ENTRA[@]}" \
