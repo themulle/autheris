@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - WebSQL per-request `resultCache` object options `{ "maxAgeSeconds": <int >= 0>, "store": <bool> }` on `POST /api/v1/sql`: `maxAgeSeconds` bounds acceptable cached entry age (clamped to the data source's `ResultCacheTtlSeconds`, with `0` forcing a fresh read and replacement), and `store: false` allows reading existing entries without storing results, reserving memory, mutating LRU, or writing tombstones (combining `maxAgeSeconds: 0` with `store: false` neither reads nor writes).
 - Fixed result cache reason codes `max_age` (when an existing entry exceeds the requested `maxAgeSeconds`) and `store_disabled` (when `store: false` misses and nothing is stored), plus numeric/boolean audit fields `resultCacheMaxAgeSeconds` and `resultCacheStore`.
+- External catalog API: `GET /api/v1/catalog/objects/{id}` returns `relations` (outgoing relations with ordered column pairs, plus `outgoingCount`/`incomingCount`), and the new `GET /api/v1/catalog/objects/{id}/relations` pages both directions with `q`, `groupBy=target` and signed cursors; relations, counts and `totalCount` cover only tables and columns the caller can see (#1541).
 
 ### Deprecated
 - WebSQL `resultCache: "bypass"` string form is deprecated as an alias for `{ "maxAgeSeconds": 0 }` (kept for backward compatibility).

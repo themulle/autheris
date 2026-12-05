@@ -3,6 +3,7 @@ namespace Autheris.Modules.Dbt.Tests;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -41,55 +42,46 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
         return ctx;
     }
 
-    [Fact]
-    public async Task Endpoint_DefaultSync_DisablesLegacyProtectionPrefixes_AndAuditsFalse()
+    private static DbtSyncResult ResultWithDeprecations() =>
+        new(true, 1, 0, 0, ["dbt table 'warehouse.erp.orders': Legacy protection class '2_internal' is deprecated."])
+        {
+            DeprecationWarnings =
+            [
+                "dbt table 'warehouse.erp.orders': Legacy protection class '2_internal' is deprecated and mapped to INTERNAL (canonical 'Internal').",
+                "dbt table 'warehouse.erp.orders.secret_col': Legacy protection class '4_secret' is deprecated and mapped to SECRET (canonical 'Secret')."
+            ],
+            DeprecationWarningsCount = 2,
+            DeprecationWarningsTruncated = false
+        };
+
+    private static async Task<(int Status, string Body, string Audit, DbtGovernanceImportCaller? Caller)> RunAsync(string role, string query)
     {
-        var recording = new RecordingSyncService();
-        var ctx = HttpCtx("DbtAdmin");
+        var recording = new RecordingSyncService { NextResult = ResultWithDeprecations() };
+        var ctx = HttpCtx(role, query);
 
         var result = await DbtEndpoints.HandleSyncAsync(ctx, new ModuleRequestContext(), recording);
         await result.ExecuteAsync(ctx);
 
-        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        recording.Calls.ShouldBe(1);
-        recording.LastCaller.ShouldNotBeNull();
-        recording.LastCaller.AllowLegacyProtectionPrefixes.ShouldBeFalse();
-
-        var details = ctx.Features.Get<AuditContext>()!.AdditionalDetails;
-        details["allow_legacy_protection_prefixes"].ShouldBe(false);
-        details["deprecation_warnings_count"].ShouldBe(0);
-        details["deprecation_warnings_truncated"].ShouldBe(false);
-        ((string[])details["legacy_protection_tokens"]!).ShouldBeEmpty();
+        ctx.Response.Body.Position = 0;
+        var body = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
+        var audit = JsonSerializer.Serialize(ctx.Features.Get<AuditContext>()!.AdditionalDetails.OrderBy(static kv => kv.Key, StringComparer.Ordinal).ToDictionary(static kv => kv.Key, static kv => kv.Value));
+        return (ctx.Response.StatusCode, body, audit, recording.LastCaller);
     }
 
     [Theory]
     [InlineData("DbtAdmin")]
     [InlineData("GovernanceAdmin")]
     [InlineData("ClusterAdmin")]
-    public async Task Endpoint_AllowLegacyProtectionPrefixesTrue_ThreadsOptIn_ReturnsDeprecationWarnings_AndAuditsTokens(string role)
+    public async Task Endpoint_Sync_ReturnsDeprecationWarnings_AndAuditsTokens_WithoutAnyOption(string role)
     {
-        var recording = new RecordingSyncService
-        {
-            NextResult = new DbtSyncResult(true, 1, 0, 0, ["dbt table 'warehouse.erp.orders': Legacy protection class '2_internal' is deprecated."])
-            {
-                DeprecationWarnings =
-                [
-                    "dbt table 'warehouse.erp.orders': Legacy protection class '2_internal' is deprecated and mapped to INTERNAL (canonical 'Internal').",
-                    "dbt table 'warehouse.erp.orders.secret_col': Legacy protection class '4_secret' is deprecated and mapped to SECRET (canonical 'Secret')."
-                ],
-                DeprecationWarningsCount = 2,
-                DeprecationWarningsTruncated = false
-            }
-        };
-        var ctx = HttpCtx(role, "?allowLegacyProtectionPrefixes=true");
+        var recording = new RecordingSyncService { NextResult = ResultWithDeprecations() };
+        var ctx = HttpCtx(role);
 
         var result = await DbtEndpoints.HandleSyncAsync(ctx, new ModuleRequestContext(), recording);
         await result.ExecuteAsync(ctx);
 
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         recording.Calls.ShouldBe(1);
-        recording.LastCaller.ShouldNotBeNull();
-        recording.LastCaller.AllowLegacyProtectionPrefixes.ShouldBeTrue();
 
         ctx.Response.Body.Position = 0;
         using var bodyDoc = await JsonDocument.ParseAsync(ctx.Response.Body);
@@ -97,7 +89,7 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
         bodyDoc.RootElement.GetProperty("deprecationWarnings").GetArrayLength().ShouldBe(2);
 
         var details = ctx.Features.Get<AuditContext>()!.AdditionalDetails;
-        details["allow_legacy_protection_prefixes"].ShouldBe(true);
+        details.Keys.ShouldNotContain("allow_legacy_protection_prefixes");
         details["deprecation_warnings_count"].ShouldBe(2);
         details["deprecation_warnings_truncated"].ShouldBe(false);
         ((string[])details["legacy_protection_tokens"]!).ShouldBe(["2_internal", "4_secret"]);
@@ -106,19 +98,23 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
     }
 
     [Fact]
-    public async Task Endpoint_AllowLegacyProtectionPrefixesFalse_ExplicitlyDisablesOptIn()
+    [Trait("Category", "Security")]
+    public async Task SEC_1468_07_Endpoint_AllowLegacyProtectionPrefixes_IsADeprecatedNoOp_TrueFalseAndAbsentGiveIdenticalResults()
     {
-        var recording = new RecordingSyncService();
-        var ctx = HttpCtx("ClusterAdmin", "?allowLegacyProtectionPrefixes=false");
+        var absent = await RunAsync("ClusterAdmin", "");
+        var explicitTrue = await RunAsync("ClusterAdmin", "?allowLegacyProtectionPrefixes=true");
+        var explicitFalse = await RunAsync("ClusterAdmin", "?allowLegacyProtectionPrefixes=false");
 
-        var result = await DbtEndpoints.HandleSyncAsync(ctx, new ModuleRequestContext(), recording);
-        await result.ExecuteAsync(ctx);
-
-        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        recording.Calls.ShouldBe(1);
-        recording.LastCaller.ShouldNotBeNull();
-        recording.LastCaller.AllowLegacyProtectionPrefixes.ShouldBeFalse();
-        ctx.Features.Get<AuditContext>()!.AdditionalDetails["allow_legacy_protection_prefixes"].ShouldBe(false);
+        absent.Status.ShouldBe(StatusCodes.Status200OK);
+        explicitTrue.Status.ShouldBe(absent.Status);
+        explicitFalse.Status.ShouldBe(absent.Status);
+        explicitTrue.Body.ShouldBe(absent.Body);
+        explicitFalse.Body.ShouldBe(absent.Body);
+        explicitTrue.Audit.ShouldBe(absent.Audit);
+        explicitFalse.Audit.ShouldBe(absent.Audit);
+        explicitTrue.Caller.ShouldNotBeNull();
+        explicitTrue.Caller.IsClusterAdmin.ShouldBe(absent.Caller!.IsClusterAdmin);
+        explicitFalse.Caller!.RebindOrphaned.ShouldBe(absent.Caller.RebindOrphaned);
     }
 
     [Theory]

@@ -47,7 +47,7 @@ internal static class SharedDatabaseServers
         string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AUTHERIS_TEST_POSTGRES")) ? PostgreSqlTls.Value.CaFilePath : null;
 
     private static readonly Lazy<Task<MsSqlContainer>> SqlServer =
-        new(() => StartAsync(new MsSqlBuilder(TestImages.SqlServer)
+        new(() => StartAsync(new MsSqlBuilder(TestImages.ResolveSqlServer())
             .WithReuse(Reuse)
             .WithLabel("autheris.tests", "shared-sqlserver")
             .Build()));

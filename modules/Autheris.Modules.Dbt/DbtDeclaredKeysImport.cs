@@ -31,6 +31,8 @@ internal static class DbtDeclaredKeysImport
 
         var tableDisplay = DbtIdentifierSanitizer.ForLog(metadata.Identifier.ToString());
 
+        // Intended: each key declaration is validated on its own. An invalid one is skipped with a coded warning in the import result and the other valid keys stay.
+        // A model that declares no key at all clears its stored keys (the manifest replaces the stored definition); meta.indexes is the explicit override and wins.
         if (declared.Invalid)
         {
             var rule = declared.InvalidRule ?? "INVALID_KEY_DEFINITION";

@@ -18,7 +18,7 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
     // Trino functions that the dialect generator rewrites (documentation of the rule; the generator performs the rewrite).
     private static readonly IReadOnlyDictionary<string, string> SqlServerRewrites = new Dictionary<string, string>
     {
-        ["length"] = "LEN", ["char_length"] = "LEN", ["character_length"] = "LEN", ["ceil"] = "CEILING", ["strpos"] = "CHARINDEX"
+        ["length"] = "LEN", ["char_length"] = "LEN", ["character_length"] = "LEN", ["ceil"] = "CEILING", ["strpos"] = "CHARINDEX", ["ln"] = "LOG"
     };
 
     private static readonly IReadOnlyDictionary<string, string> OracleRewrites = new Dictionary<string, string> { ["strpos"] = "INSTR" };

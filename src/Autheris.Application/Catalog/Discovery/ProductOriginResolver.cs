@@ -15,7 +15,8 @@ internal sealed record ResolvedProductOrigin(
     IReadOnlyList<DiscoveryObjectOrigin>? Origins,
     IReadOnlyList<string>? ReferencedTables,
     DataProduct? Product,
-    (string Domain, string Schema) FacetBucket);
+    (string Domain, string Schema) FacetBucket,
+    ProcedureDefinition? Definition = null);
 
 /// <summary>
 /// Resolves physical origin metadata and facet buckets for procedure and view data products while
@@ -31,6 +32,7 @@ internal static class ProductOriginResolver
         TenantId tenant,
         IProcedureRegistry? registry,
         IDataProductRepository? productRepository,
+        OriginVisibility originVisibility,
         CancellationToken ct)
     {
         if (tables.Count == 0 || (registry is null && productRepository is null))
@@ -88,11 +90,10 @@ internal static class ProductOriginResolver
                 }
 
                 var origin = ProcedureProductMetadataResolver.BuildProcedureOrigin(def, product);
-                var referencedTables = ProcedureProductMetadataResolver.BuildReferencedTables(def);
                 var bucket = origin is not null
                     ? (origin.Domain, origin.Schema)
                     : (table.Identifier.Domain, table.Identifier.Schema);
-                resolved[table.Identifier] = new ResolvedProductOrigin(origin, Origins: null, referencedTables, product, bucket);
+                resolved[table.Identifier] = new ResolvedProductOrigin(origin, Origins: null, ReferencedTables: null, product, bucket, def);
             }
             else
             {
@@ -112,7 +113,20 @@ internal static class ProductOriginResolver
             }
         }
 
-        return resolved;
+        var candidates = new HashSet<TableIdentifier>();
+        foreach (var r in resolved.Values)
+        {
+            OriginRedaction.CollectCandidates(r, candidates);
+        }
+
+        var visible = await originVisibility.FilterVisibleAsync(candidates, ct).ConfigureAwait(false);
+        var redacted = new Dictionary<TableIdentifier, ResolvedProductOrigin>(resolved.Count);
+        foreach (var (id, r) in resolved)
+        {
+            redacted[id] = OriginRedaction.Redact(id, r, visible);
+        }
+
+        return redacted;
     }
 
     public static async ValueTask<ResolvedProductOrigin?> ResolveSingleAsync(
@@ -120,6 +134,7 @@ internal static class ProductOriginResolver
         TenantId tenant,
         IProcedureRegistry? registry,
         IDataProductRepository? productRepository,
+        OriginVisibility originVisibility,
         CancellationToken ct)
     {
         if (!ProductSource.IsProductSource(table.Identifier.Domain) || (registry is null && productRepository is null))
@@ -127,7 +142,7 @@ internal static class ProductOriginResolver
             return null;
         }
 
-        var map = await ResolveBatchAsync([table], tenant, registry, productRepository, ct).ConfigureAwait(false);
+        var map = await ResolveBatchAsync([table], tenant, registry, productRepository, originVisibility, ct).ConfigureAwait(false);
         return map.GetValueOrDefault(table.Identifier);
     }
 

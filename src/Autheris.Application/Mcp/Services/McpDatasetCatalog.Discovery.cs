@@ -297,6 +297,12 @@ public sealed partial class McpDatasetCatalog
             RequestedLanguage: requestedLanguage);
     }
 
+    internal static string OwnerLabel(DiscoveryOwner o)
+    {
+        var name = string.IsNullOrWhiteSpace(o.DisplayName) ? (o.Id ?? o.Email ?? string.Empty) : o.DisplayName;
+        return !string.IsNullOrWhiteSpace(o.Email) && !string.Equals(name, o.Email, StringComparison.Ordinal) ? $"{name} <{o.Email}>" : name;
+    }
+
     private async Task<McpDatasetDescription> DescribeDatasetWithDiscoveryAsync(
         ClaimsPrincipal principal,
         string dataset,
@@ -330,7 +336,7 @@ public sealed partial class McpDatasetCatalog
 
         var linked = McpLinkedDocuments.From(obj);
         var ownerLabels = obj.Owners
-            .Select(static o => !string.IsNullOrWhiteSpace(o.Email) ? $"{o.DisplayName} <{o.Email}>" : o.DisplayName)
+            .Select(static o => OwnerLabel(o))
             .ToList();
         var dataOwner = ownerLabels.FirstOrDefault();
         var delegates = ownerLabels.Count > 1 ? ownerLabels.Skip(1).ToList() : null;

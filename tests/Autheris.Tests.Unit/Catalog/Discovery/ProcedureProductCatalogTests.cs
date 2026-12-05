@@ -37,7 +37,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
-public sealed class ProcedureProductCatalogTests
+public sealed partial class ProcedureProductCatalogTests
 {
     private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid ProductOwnerGroup = new("S-1-5-21-900-100-512");
@@ -308,7 +308,9 @@ public sealed class ProcedureProductCatalogTests
         var procMeta = ProductCatalogProjector.Project(procProduct, null, Now, procDef);
         var tableMeta = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: TenantA.Value);
 
-        var tables = MakeTables(procMeta, tableMeta);
+        var originMeta = DiscoveryTestBuilder.MakeTable("erp", "usp_GetOrders", ownerTenantId: TenantA.Value);
+        var referencedMeta = DiscoveryTestBuilder.MakeTable("erp", "orders", ownerTenantId: TenantA.Value);
+        var tables = MakeTables(procMeta, tableMeta, originMeta, referencedMeta);
 
         var registry = new InMemoryProcedureRegistry();
         registry.Register(procDef);
@@ -382,13 +384,14 @@ public sealed class ProcedureProductCatalogTests
 
         var onlyTables = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "table"));
         onlyTables.IsSuccess.ShouldBeTrue();
-        onlyTables.Value!.Items.Select(static i => i.ObjectId).ShouldBe([tableMeta.Identifier.ToString()]);
+        onlyTables.Value!.Items.Select(static i => i.ObjectId).OrderBy(static x => x).ShouldBe(
+            new[] { tableMeta.Identifier.ToString(), originMeta.Identifier.ToString(), referencedMeta.Identifier.ToString() }.OrderBy(static x => x).ToArray());
 
         // Facets group the procedure product under its origin domain and schema.
         var facets = await reader.GetFacetsAsync(caller, TenantA);
         facets.IsSuccess.ShouldBeTrue();
-        facets.Value!.TotalCount.ShouldBe(2);
-        facets.Value.Domains.ShouldContain(d => d.Domain == "erp" && d.Count == 1 && d.Schemas.Any(s => s.Schema == "dbo" && s.Count == 1));
+        facets.Value!.TotalCount.ShouldBe(4);
+        facets.Value.Domains.ShouldContain(d => d.Domain == "erp" && d.Count == 3 && d.Schemas.Any(s => s.Schema == "dbo" && s.Count == 3));
         facets.Value.Domains.ShouldNotContain(d => d.Domain == ProductSource.Name);
 
         item.Origin.ShouldBe(new ExternalCatalogOriginDto("erp", "dbo", "usp_GetOrders"));

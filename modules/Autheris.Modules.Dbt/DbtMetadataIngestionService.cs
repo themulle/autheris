@@ -217,14 +217,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         return string.Equals(id.Domain, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 
-    public Task<DbtSyncResult> IngestManifestStreamAsync(Stream manifestStream, bool dryRun = false, TenantId? tenant = null, CancellationToken ct = default) =>
-        IngestManifestStreamAsync(manifestStream, dryRun, tenant, allowLegacyProtectionPrefixes: false, ct);
-
     public Task<DbtSyncResult> IngestManifestStreamAsync(
         Stream manifestStream,
-        bool dryRun,
-        TenantId? tenant,
-        bool allowLegacyProtectionPrefixes,
+        bool dryRun = false,
+        TenantId? tenant = null,
         CancellationToken ct = default)
     {
         // DT-A-9: a tenant-less sync runs for the configured default tenant; without one it is refused (no legacy fallback).
@@ -235,23 +231,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             new DbtGovernanceImportCaller(
                 new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null),
                 resolved,
-                IsClusterAdmin: tenant == null,
-                AllowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes),
-            dryRun,
-            ct);
-    }
-
-    public Task<DbtSyncResult> IngestManifestStreamAsync(
-        Stream manifestStream,
-        DbtGovernanceImportCaller caller,
-        bool dryRun,
-        bool allowLegacyProtectionPrefixes,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(caller);
-        return IngestManifestStreamAsync(
-            manifestStream,
-            caller with { AllowLegacyProtectionPrefixes = caller.AllowLegacyProtectionPrefixes || allowLegacyProtectionPrefixes },
+                IsClusterAdmin: tenant == null),
             dryRun,
             ct);
     }
@@ -265,8 +245,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         {
             throw new GatewayForbiddenException("Orphaned dbt_unique_id rebinding requires canonical ClusterAdmin privileges.");
         }
-
-        var allowLegacyProtectionPrefixes = caller.AllowLegacyProtectionPrefixes;
 
         // One catalog version bump and one catalog:changed event per sync chunk instead of one per table (and per relation).
         await using var catalogWriteScope = Autheris.Application.Catalog.CatalogWriteScopeFactoryExtensions.BeginOrNoop(_catalogWriteScopes, "dbt-manifest-sync");
@@ -749,7 +727,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         dryRun: dryRun,
                         callerSid: caller.Actor?.Sid,
                         activeCodes: activeCodes,
-                        allowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes,
                         allowClassificationRelaxation: caller.IsClusterAdmin).ConfigureAwait(false);
 
                     var resolvedSourceType = existingMeta.Table.SourceType;
@@ -804,8 +781,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             _logger,
                             removedColMeta,
                             allowClassificationRelaxation: caller.IsClusterAdmin,
-                            classificationRanks: codeRanks,
-                            allowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes);
+                            classificationRanks: codeRanks);
                         foreach (var removedKey in removedColMeta)
                         {
                             removedColumnMetaKeys.Add(new DbtRemovedColumnMetaKey(existingMeta.Identifier, c.ColumnName, removedKey));
@@ -842,8 +818,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         Columns = updatedColumns
                     };
 
-                    // Issue #94 (D-8): primary_key / unique constraints, unique tests, and meta.indexes replace the stored definition;
-                    // when a model in the manifest declares no valid keys, any previously stored definition is cleared.
+                    // Intended: the manifest is the source of truth for keys. primary_key / unique constraints, unique tests and meta.indexes replace the stored definition,
+                    // and a model that declares no valid key clears it (reported as a warning). Conditional or non-blocking key tests are skipped with a reason.
                     var updatedMetadataWithKeys = DbtDeclaredKeysImport.Apply(updatedMetadata, model.DeclaredKeys, _logger, warnings);
                     if (updatedMetadataWithKeys.ReplaceKeyDefinition &&
                         updatedMetadataWithKeys.PrimaryKeyColumns.Count == 0 &&
@@ -861,7 +837,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                     var upsertMetadata = !IsTableMetadataUnchanged(existingMeta, updatedMetadata);
                     var syncClassifications = createdInThisRun || upsertMetadata || (_classificationRepository is not null && existingMeta.Columns.Count > 0);
-                    var syncProtection = _governanceDomainRepository is not null || allowLegacyProtectionPrefixes;
+                    // Protection classes are always evaluated: deprecated numbered prefixes are mapped and reported on every import, with or without a governance repository.
+                    var syncProtection = true;
                     if (!dryRun)
                     {
                         var importTags = createdInThisRun || model.Tags.Count > 0 || existingMeta.CatalogTags.Count > 0;
@@ -946,7 +923,6 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             suppressedRelaxations,
             caller.IsClusterAdmin,
             codeRanks,
-            allowLegacyProtectionPrefixes,
             deprecationCollector,
             ct).ConfigureAwait(false);
         pendingModelUpdates.Clear();
@@ -960,8 +936,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 caller.IsClusterAdmin,
                 codeRanks,
                 dryRun: true,
-                allowLegacyProtectionPrefixes,
-                ct).ConfigureAwait(false);
+                    ct).ConfigureAwait(false);
             dryRunClassificationBatch.Clear();
         }
         if (dryRun && dryRunProtectionBatch.Count > 0)
@@ -971,8 +946,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 caller.Tenant,
                 warnings,
                 dryRun: true,
-                allowLegacyProtectionPrefixes,
-                deprecationCollector,
+                    deprecationCollector,
                 ct).ConfigureAwait(false);
             dryRunProtectionBatch.Clear();
         }

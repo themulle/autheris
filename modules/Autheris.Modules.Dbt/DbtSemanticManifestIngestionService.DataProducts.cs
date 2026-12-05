@@ -199,6 +199,8 @@ public sealed partial class DbtSemanticManifestIngestionService
         Sid ownerSid,
         CancellationToken ct)
     {
+        // Intended: product creation is authorized through ProductAuthorityService. DbtAdmin alone may not set or change product_owner, so the model stays hidden (OWNER_NOT_AUTHORIZED);
+        // a re-import still enforces that the owner differs from the caller (OWNER_MUST_DIFFER).
         if (authority is not null)
         {
             return await authority.AuthorizeCreationAsync(caller, DataProductKind.SemanticModel, baseObjects, ownerSid, ct).ConfigureAwait(false);

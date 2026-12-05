@@ -1506,7 +1506,7 @@
       "Group": "operator",
       "Sql": "SELECT GREATEST(a, b) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT GREATEST([a], [b]) AS [r] FROM [t]",
+      "Expected": "SELECT CASE WHEN ([a]) IS NULL OR ([b]) IS NULL THEN NULL WHEN ([a]) >= ([b]) THEN ([a]) ELSE ([b]) END AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -1514,7 +1514,7 @@
       "Group": "operator",
       "Sql": "SELECT LEAST(a, b, c) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT LEAST([a], [b], [c]) AS [r] FROM [t]",
+      "Expected": "SELECT CASE WHEN ([a]) IS NULL OR ([b]) IS NULL OR ([c]) IS NULL THEN NULL WHEN ([a]) <= ([b]) AND ([a]) <= ([c]) THEN ([a]) WHEN ([b]) <= ([c]) THEN ([b]) ELSE ([c]) END AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -7316,7 +7316,7 @@
       "Group": "ast",
       "Sql": "@mask-partial",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN [email] IS NULL THEN NULL WHEN LEN([email]) <= (GREATEST(CAST(@p0 AS int), 0) + GREATEST(CAST(@p1 AS int), 0)) THEN REPLICATE(@p2, 5) ELSE CONCAT(LEFT([email], GREATEST(CAST(@p0 AS int), 0)), REPLICATE(@p2, CASE WHEN LEN([email]) > (GREATEST(CAST(@p0 AS int), 0) + GREATEST(CAST(@p1 AS int), 0)) THEN LEN([email]) - (GREATEST(CAST(@p0 AS int), 0) + GREATEST(CAST(@p1 AS int), 0)) ELSE 5 END), RIGHT([email], GREATEST(CAST(@p1 AS int), 0))) END AS [r] FROM [s].[t]",
+      "Expected": "SELECT CASE WHEN [email] IS NULL THEN NULL WHEN LEN([email]) <= (CASE WHEN CAST(@p0 AS int) > 0 THEN CAST(@p0 AS int) ELSE 0 END + CASE WHEN CAST(@p1 AS int) > 0 THEN CAST(@p1 AS int) ELSE 0 END) THEN REPLICATE(@p2, 5) ELSE CONCAT(LEFT([email], CASE WHEN CAST(@p0 AS int) > 0 THEN CAST(@p0 AS int) ELSE 0 END), REPLICATE(@p2, CASE WHEN LEN([email]) > (CASE WHEN CAST(@p0 AS int) > 0 THEN CAST(@p0 AS int) ELSE 0 END + CASE WHEN CAST(@p1 AS int) > 0 THEN CAST(@p1 AS int) ELSE 0 END) THEN LEN([email]) - (CASE WHEN CAST(@p0 AS int) > 0 THEN CAST(@p0 AS int) ELSE 0 END + CASE WHEN CAST(@p1 AS int) > 0 THEN CAST(@p1 AS int) ELSE 0 END) ELSE 5 END), RIGHT([email], CASE WHEN CAST(@p1 AS int) > 0 THEN CAST(@p1 AS int) ELSE 0 END)) END AS [r] FROM [s].[t]",
       "Parameters": [
         {
           "Marker": "@p0",

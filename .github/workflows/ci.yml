@@ -280,6 +280,59 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Compiler SQL Server execution tests also run against SQL Server 2019 (the main shards use 2022), so constructs that only exist from 2022
+  # fail here. TestImages.SqlServer2019 is accepted through AUTHERIS_TEST_SQLSERVER_IMAGE only; with CI=true a missing container fails the tests.
+  sqlserver-2019-compiler-tests:
+    name: SQL Server 2019 compiler execution tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TESTCONTAINERS_RYUK_CONTAINER_IMAGE: testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
+      AUTHERIS_TEST_SQLSERVER_IMAGE: mcr.microsoft.com/mssql/server:2019-CU32-ubuntu-20.04@sha256:7a879e9af3557e81a3b3ad14acd071e3638788387f394d27a9d3404b28e954ce
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore with Locked Mode
+        run: dotnet restore Autheris.sln --locked-mode
+
+      - name: Pull pinned SQL Server 2019 image
+        run: docker pull "$AUTHERIS_TEST_SQLSERVER_IMAGE"
+
+      - name: Test SQL Server 2019 compiler execution
+        timeout-minutes: 30
+        run: dotnet test tests/Autheris.Tests.Integration -c Release --no-restore -p:AutherisIncludeTestAuth=true --filter "FullyQualifiedName~AstCompilerSqlServerExecutionTests" --logger "trx" --results-directory ${{ runner.temp }}/test-results --blame-hang-timeout 5m --blame-hang-dump-type mini --blame-crash
+
+      - name: Upload SQL Server 2019 test results (TRX)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-sqlserver-2019
+          path: ${{ runner.temp }}/test-results
+          if-no-files-found: ignore
+
+      - name: Upload SQL Server 2019 crash/hang diagnostics
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-sqlserver-2019
+          path: |
+            **/Sequence_*.xml
+            **/*.dmp
+          retention-days: 7
+          if-no-files-found: ignore
+
   # WP-TS-03: run Databricks/Spark proxy execution tests in a dedicated parallel job so the main test job does not wait on the Spark container.
   spark-integration-tests:
     name: Spark Integration Tests

@@ -125,4 +125,26 @@ public interface IDiscoveryService
             : throw new NotSupportedException("Search-filtered facets are not supported by this discovery service.");
     ValueTask<DiscoveryObject?> GetAsync(TableIdentifier id, CatalogCaller caller, CancellationToken ct = default);
     ValueTask<IReadOnlyList<DiscoveryObject>> SearchAsync(string text, DiscoverySearchOptions options, CatalogCaller caller, CancellationToken ct = default);
+
+    /// <summary>
+    /// The subset of <paramref name="candidates"/> the caller may discover (tenant, consent, container visibility, hidden flag).
+    /// Fails closed: the default implementation returns an empty set.
+    /// </summary>
+    ValueTask<IReadOnlySet<TableIdentifier>> FilterDiscoverableAsync(
+        IReadOnlyCollection<TableIdentifier> candidates,
+        CatalogCaller caller,
+        CancellationToken ct = default)
+        => ValueTask.FromResult<IReadOnlySet<TableIdentifier>>(new HashSet<TableIdentifier>());
+
+    /// <summary>
+    /// The column names the caller sees on each of the <paramref name="candidates"/> the caller may discover: columns in state Clear or
+    /// Masked only, without hidden columns unless the caller may view them. A candidate that is not discoverable is absent.
+    /// Fails closed: the default implementation returns an empty dictionary.
+    /// </summary>
+    ValueTask<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> ResolveVisibleColumnsAsync(
+        IReadOnlyCollection<TableIdentifier> candidates,
+        CatalogCaller caller,
+        CancellationToken ct = default)
+        => ValueTask.FromResult<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>>(
+            new Dictionary<TableIdentifier, IReadOnlySet<string>>());
 }

@@ -415,7 +415,7 @@ public sealed partial class DiscoveryService
             ? null
             : await _artifactStore.GetAllForTablesAsync(uncachedTables.Select(static t => t.Table.Id).ToList(), ct).ConfigureAwait(false);
         var originsByTable = await ProductOriginResolver
-            .ResolveBatchAsync(uncachedTables, caller.Tenant, _procedureRegistry, _productRepository, ct)
+            .ResolveBatchAsync(uncachedTables, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
             .ConfigureAwait(false);
 
         for (var i = 0; i < uncached.Count; i++)
@@ -465,7 +465,7 @@ public sealed partial class DiscoveryService
                 table,
                 caller.Tenant,
                 _procedureRegistry,
-                resolvedOrigin?.Product);
+                resolvedOrigin);
 
             if (docLinks.TryGetValue(table.Identifier, out var linkView))
             {
