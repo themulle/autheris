@@ -559,7 +559,8 @@ public sealed partial class ExternalCatalogReader(
         OriginVisibility.FromProbe(async (candidates, t) =>
         {
             var allTables = await LoadActiveTablesAsync(t).ConfigureAwait(false);
-            var wanted = allTables.Where(x => candidates.Contains(x.Identifier)).ToList();
+            var candidateSet = new HashSet<TableIdentifier>(candidates);
+            var wanted = allTables.Where(x => candidateSet.Contains(x.Identifier)).ToList();
             if (wanted.Count == 0)
             {
                 return (IReadOnlySet<TableIdentifier>)new HashSet<TableIdentifier>();

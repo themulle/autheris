@@ -85,5 +85,5 @@ public sealed class OriginVisibility
         return result;
     }
 
-    private static readonly IReadOnlySet<TableIdentifier> EmptySet = new HashSet<TableIdentifier>();
+    private static readonly IReadOnlySet<TableIdentifier> EmptySet = System.Collections.Frozen.FrozenSet<TableIdentifier>.Empty;
 }

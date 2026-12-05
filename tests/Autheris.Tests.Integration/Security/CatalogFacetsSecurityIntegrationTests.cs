@@ -98,7 +98,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     }
 
     [Fact]
-    public async Task Facets_ViewOverRestrictedContainerBase_DoesNotBucketOrFilterBaseDomain()
+    public async Task Facets_ViewOverDiscoveryHiddenBase_DoesNotBucketOrFilterBaseDomain()
     {
         await SeedOriginViewAsync();
         var client = Client("S-FACET-O", TenantOrigin);
@@ -120,6 +120,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         var listed = await client.GetAsync("/api/v1/catalog/objects?pageSize=100");
         listed.StatusCode.ShouldBe(HttpStatusCode.OK);
         var listedBody = await listed.Content.ReadAsStringAsync();
+        listedBody.ShouldContain("origin_view");
         listedBody.ShouldNotContain(HiddenBase.Domain);
         listedBody.ShouldNotContain(HiddenBase.TableName);
     }
