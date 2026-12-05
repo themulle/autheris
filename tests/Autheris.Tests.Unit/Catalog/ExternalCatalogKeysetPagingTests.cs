@@ -115,6 +115,7 @@ public sealed class ExternalCatalogKeysetPagingTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
     public async Task OwnerFilter_MatchesOwnerSidAndExposesIdAndKind()
     {
         await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: SigningKey);
