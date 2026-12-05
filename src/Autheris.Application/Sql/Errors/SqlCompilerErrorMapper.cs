@@ -20,7 +20,7 @@ using TrinoSqlEngine.Governance;
 /// The result of <see cref="SqlCompilerErrorMapper.TryMap"/>: HTTP status, stable code and the fixed client message. <c>Limit</c> is
 /// the <see cref="SqlLimitKind"/> name of a limit error and never a count.
 /// </summary>
-public readonly record struct SqlErrorMapping(int Status, string Code, string Title, string? Limit = null, int? Line = null, int? Column = null, string? Hint = null, SqlErrorSubject? Subject = null);
+public readonly record struct SqlErrorMapping(int Status, string Code, string Title, string? Limit = null, int? Line = null, int? Column = null, string? Hint = null, SqlErrorSubject? Subject = null, string? Reason = null);
 
 /// <summary>
 /// The sanitized name a rejection may echo: <c>Kind</c> is the response extension key (<c>function</c>, <c>construct</c> or
@@ -263,7 +263,8 @@ public static class SqlCompilerErrorMapper
             Line = fn.Line is not null && fn.Column is not null ? fn.Line : null,
             Column = fn.Line is not null && fn.Column is not null ? fn.Column : null,
             Hint = $"The function '{name}' is not permitted for this data source. Remove it or use a permitted function.",
-            Subject = new SqlErrorSubject(SqlErrorSubject.Function, name)
+            Subject = new SqlErrorSubject(SqlErrorSubject.Function, name),
+            Reason = fn.Reason == FunctionNotPermittedException.FederatedReason ? fn.Reason : null
         };
     }
 

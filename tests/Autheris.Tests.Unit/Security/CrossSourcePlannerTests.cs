@@ -16,6 +16,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Shouldly;
 using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Security;
 using TrinoSqlEngine.Analysis;
 using Xunit;
 
@@ -221,7 +222,7 @@ public sealed class CrossSourcePlannerTests
 
         var planner = new CrossSourcePlanner(Engine);
 
-        var ex = Should.Throw<WebSqlPolicyException>(() =>
+        var ex = Should.Throw<FunctionNotPermittedException>(() =>
             planner.Plan(sql, metadata, [tOrders, tShipments], decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant));
 
         ex.Message.ShouldContain("read_csv");

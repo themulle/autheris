@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Unit.Mcp;
 
+using TrinoSqlEngine.Ast.Security;
 using System.Security;
 using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Exceptions;
@@ -87,5 +88,29 @@ public sealed class McpToolErrorMappingTests
     public void QueryDataset_UnknownException_NotMapped()
     {
         McpToolError.TryMapQueryDatasetFailure(new InvalidOperationException("password=p"), out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void FromSql_FunctionRefusal_ExposesOnlyFunctionAndFixedReason()
+    {
+        var federated = new FunctionNotPermittedException("DateAdd", 1, 8, FunctionNotPermittedException.FederatedReason);
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(federated, out var mapped).ShouldBeTrue();
+        var json = McpToolError.Serialize(McpToolError.FromSql(federated, mapped));
+
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var error = doc.RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().ShouldBe("SQL_FUNCTION_NOT_PERMITTED");
+        error.GetProperty("function").GetString().ShouldBe("dateadd");
+        error.GetProperty("reason").GetString().ShouldBe("federated");
+
+        var plain = new FunctionNotPermittedException("count_if", 1, 8);
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(plain, out var plainMapped).ShouldBeTrue();
+        using var plainDoc = System.Text.Json.JsonDocument.Parse(McpToolError.Serialize(McpToolError.FromSql(plain, plainMapped)));
+        plainDoc.RootElement.GetProperty("error").TryGetProperty("reason", out _).ShouldBeFalse();
+        plainDoc.RootElement.GetProperty("error").GetProperty("function").GetString().ShouldBe("count_if");
+
+        var other = new McpToolErrorBody("SQL_POLICY_DENIED", "x") { Function = "count_if", Reason = "federated" };
+        McpToolError.Serialize(other).ShouldNotContain("\"function\":");
     }
 }

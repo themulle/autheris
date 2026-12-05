@@ -1,5 +1,6 @@
 namespace Autheris.Application.Sql.Services;
 
+using Autheris.Application.Sql.Federation;
 using Autheris.Application.Common;
 using System;
 using System.Collections.Generic;
@@ -369,7 +370,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             {
                 if (!SqlFunctionPolicy.IsFunctionAllowed(functionName, allowedFunctions, additionalDeniedFunctions: null))
                 {
-                    throw new WebSqlPolicyException($"Function '{functionName}' is not permitted in WebSQL.");
+                    throw FederatedFunctionRefusal.For(metadata, functionName);
                 }
             }
         }
