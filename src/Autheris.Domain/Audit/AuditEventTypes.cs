@@ -108,6 +108,7 @@ public static class AuditEventTypes
     public const string ProductCreated = "PRODUCT_CREATED";
     public const string ProductDefinitionChanged = "PRODUCT_DEFINITION_CHANGED";
     public const string ProductRetired = "PRODUCT_RETIRED";
+    public const string ProductOwnerGrantReconciliationFailed = "PRODUCT_OWNER_GRANT_RECONCILIATION_FAILED";
     public const string ProductSettingsChanged = "PRODUCT_SETTINGS_CHANGED";
     public const string ProductColumnClassificationChanged = "PRODUCT_COLUMN_CLASSIFICATION_CHANGED";
     public const string ProductAccessDenied = "PRODUCT_ACCESS_DENIED";

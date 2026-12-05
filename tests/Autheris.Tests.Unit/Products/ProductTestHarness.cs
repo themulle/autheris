@@ -94,8 +94,16 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
         return Task.FromResult(true);
     }
 
+    /// <summary>Makes every revert throw, simulating a store outage during a compensating rollback.</summary>
+    public bool FailReverts { get; set; }
+
     public Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default)
     {
+        if (FailReverts)
+        {
+            throw new InvalidOperationException("product store down");
+        }
+
         var key = (tenant.Value, previous.Schema, previous.Name);
         if (!_products.TryGetValue(key, out var current) || current.Id != previous.Id || current.Version != expectedVersion)
         {

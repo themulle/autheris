@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Caching;
 using Autheris.Application.Governance.Domains;
 using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Ownership;
@@ -24,6 +25,7 @@ using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Products;
 using Autheris.Tests.Unit.TestDoubles;
 using Autheris.Tests.Unit.TestSupport;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -33,7 +35,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.Governance.Grants;
 
 [Trait("Category", "Security")]
-public sealed class OwnerGrantSynchronizerTests
+public sealed partial class OwnerGrantSynchronizerTests
 {
     private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid GovAdminSid = new("S-1-5-21-1001-2002-3003-10");
@@ -424,13 +426,16 @@ public sealed class OwnerGrantSynchronizerTests
         InMemoryDataProductRepository Products,
         InMemoryTableMetadataRepository Tables,
         FakeOwnerConsentRepository Consents,
-        AccessDecisionPoint Pdp) BuildProductHarness()
+        AccessDecisionPoint Pdp) BuildProductHarness(
+        IGovernanceWriteInvalidator? writeInvalidator = null,
+        IAuditWriter? auditWriter = null,
+        ILogger<DataProductService>? logger = null)
     {
         var time = new FakeTimeProvider(T0);
         var products = new InMemoryDataProductRepository();
         var tables = new InMemoryTableMetadataRepository();
         var consents = new FakeOwnerConsentRepository(time);
-        var audit = new InMemoryAuditWriter();
+        var audit = auditWriter ?? new InMemoryAuditWriter();
         var ownership = new InMemoryContainerOwnership();
         var authority = new ProductAuthorityService(ownership, products, time);
         RegisterTable(tables, Guid.NewGuid(), "crm", "public", "customers", ("id", null), ("email", "PII"));
@@ -445,7 +450,9 @@ public sealed class OwnerGrantSynchronizerTests
             audit,
             timeProvider: time,
             catalogStore: catalogStore,
-            ownerGrants: new OwnerGrantSynchronizer(consents, tables, timeProvider: time));
+            ownerGrants: new OwnerGrantSynchronizer(consents, tables, timeProvider: time),
+            writeInvalidator: writeInvalidator,
+            logger: logger);
         var pdp = new AccessDecisionPoint(
             Options.Create(new GatewayOptions()),
             resolutionService: new ConsentResolutionService(),
@@ -559,11 +566,23 @@ public sealed class OwnerGrantSynchronizerTests
     {
         private readonly List<Consent> _consents = [];
 
+        /// <summary>The next N revokes throw, simulating a consent store outage.</summary>
+        public int FailNextRevokes;
+
+        /// <summary>The next N creates throw, simulating a consent store outage.</summary>
+        public int FailNextCreates;
+
         public IReadOnlyList<Consent> All => _consents;
         public IReadOnlyList<Consent> Active => _consents.Where(c => !c.IsRevoked).ToList();
 
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default)
         {
+            if (FailNextCreates > 0)
+            {
+                FailNextCreates--;
+                throw new InvalidOperationException("consent store down");
+            }
+
             _consents.Add(consent);
             return Task.FromResult(consent);
         }
@@ -599,6 +618,12 @@ public sealed class OwnerGrantSynchronizerTests
         public Task<bool> RevokeSystemConsentByIdAsync(
             TenantId tenantId, Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
         {
+            if (FailNextRevokes > 0)
+            {
+                FailNextRevokes--;
+                throw new InvalidOperationException("consent store down");
+            }
+
             var idx = _consents.FindIndex(c => c.Id == consentId && c.TenantId == tenantId && !c.IsRevoked);
             if (idx < 0)
             {

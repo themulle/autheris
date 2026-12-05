@@ -119,6 +119,24 @@ public sealed class ProductAuthorityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task SetOwnerGroup_CatalogPersistFailure_RevertsOwner()
+    {
+        _h.Owned[ProductHarness.Alice.Value] = [ProductHarness.Orders, ProductHarness.Customers];
+        await _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.Alice), ProductHarness.CustomerOrders));
+        var admin = _h.Caller(ProductHarness.Admin, admin: true);
+
+        _h.CatalogObjects.Fail = true;
+        var failure = await Should.ThrowAsync<ProductException>(() => _h.Service.SetOwnerGroupAsync(admin, "sales", "orders_view", ProductHarness.Bob));
+        failure.Code.ShouldBe(ProductErrorCodes.CatalogPersistFailed);
+        _h.CatalogObjects.Fail = false;
+
+        var stored = await _h.Service.GetAsync(admin, "sales", "orders_view");
+        stored.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
+        _h.Audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.OwnerGroupAssigned);
+    }
+
+    [Fact]
     public async Task Product_owner_cannot_change_definition_or_classification()
     {
         // Bob owns the product (assigned by an admin) but holds no authority over the base objects.

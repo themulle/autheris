@@ -222,19 +222,21 @@ public sealed partial class DataProductService(
 
         var now = _time.GetUtcNow();
         var retired = await ReplaceAsync(product with { Status = DataProductStatus.Retired, UpdatedAt = now, Version = product.Version + 1 }, product.Version, ct).ConfigureAwait(false);
+        var grantSyncAttempted = false;
         try
         {
             await PersistCatalogAsync(retired, ct).ConfigureAwait(false);
+            if (_ownerGrants is not null && retired.OwnerGroupSid is { } retiredOwner)
+            {
+                grantSyncAttempted = true;
+                await _ownerGrants.SyncProductOwnerChangeAsync(
+                    caller.Tenant, retired, previousOwner: retiredOwner, newOwner: null, caller.Sid, OwnerGrantSynchronizer.ProductRetiredReason, ct).ConfigureAwait(false);
+            }
         }
-        catch
+        catch (Exception ex)
         {
-            await CompensatePutFailureAsync(product, retired, definitionChanged: false, catalogPersisted: false, procedure: null).ConfigureAwait(false);
+            await CompensateOwnerChangeAsync(product, retired, caller.Sid, grantSyncAttempted, ownerChanged: false, ex).ConfigureAwait(false);
             throw;
-        }
-        if (_ownerGrants is not null && retired.OwnerGroupSid is { } retiredOwner)
-        {
-            await _ownerGrants.SyncProductOwnerChangeAsync(
-                caller.Tenant, retired, previousOwner: retiredOwner, newOwner: null, caller.Sid, OwnerGrantSynchronizer.ProductRetiredReason, ct).ConfigureAwait(false);
         }
 
         await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
@@ -263,11 +265,22 @@ public sealed partial class DataProductService(
         var updated = await ReplaceAsync(
             product with { OwnerGroupSid = decision.OwnerGroupSid, UpdatedAt = now, Version = product.Version + 1 },
             product.Version, ct).ConfigureAwait(false);
-        await PersistCatalogAsync(updated, ct).ConfigureAwait(false);
-        if (_ownerGrants is not null && !OwnerGrantSynchronizer.SameOwner(product.OwnerGroupSid, updated.OwnerGroupSid))
+        var ownerChanged = !OwnerGrantSynchronizer.SameOwner(product.OwnerGroupSid, updated.OwnerGroupSid);
+        var grantSyncAttempted = false;
+        try
         {
-            await _ownerGrants.SyncProductOwnerChangeAsync(
-                caller.Tenant, updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
+            await PersistCatalogAsync(updated, ct).ConfigureAwait(false);
+            if (_ownerGrants is not null && ownerChanged)
+            {
+                grantSyncAttempted = true;
+                await _ownerGrants.SyncProductOwnerChangeAsync(
+                    caller.Tenant, updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            await CompensateOwnerChangeAsync(product, updated, caller.Sid, grantSyncAttempted, ownerChanged, ex).ConfigureAwait(false);
+            throw;
         }
 
         await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);

@@ -92,13 +92,13 @@ public sealed partial class DataProductService
                     await _catalogStore.PersistAsync(existing, null, procedure: null, CancellationToken.None).ConfigureAwait(false);
                 }
             }
-
-            await _writeInvalidator.InvalidateWideAsync(stored.Tenant, ct: CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger?.LogWarning("Compensating rollback for a failed data product write did not complete ({ExceptionType}).", ex.GetType().Name);
         }
+
+        await InvalidateAfterCompensationAsync(stored.Tenant).ConfigureAwait(false);
     }
 
     internal async Task RollbackCreatedAsync(DataProduct created, int currentVersion, Sid actorSid, ProcedureDefinition? procedure = null)
@@ -116,23 +116,30 @@ public sealed partial class DataProductService
             {
                 await _catalogStore.PersistAsync(created with { Status = DataProductStatus.Retired }, null, procedure, CancellationToken.None).ConfigureAwait(false);
             }
-
-            await _writeInvalidator.InvalidateWideAsync(created.Tenant, ct: CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger?.LogWarning("Compensating rollback for a created data product did not complete ({ExceptionType}).", ex.GetType().Name);
         }
+
+        await InvalidateAfterCompensationAsync(created.Tenant).ConfigureAwait(false);
     }
 
-    internal async Task RollbackReplacedAsync(
+    /// <summary>
+    /// Reverts the product, then the catalog object, then the owner grants. When <paramref name="revokeOwnerGrantOf"/> is set the
+    /// grant of that (new) owner is revoked and the previous owner's grant ensured. The cache invalidation always runs, also after a
+    /// failed revert. Returns whether every step completed.
+    /// </summary>
+    internal async Task<bool> RollbackReplacedAsync(
         DataProduct previous,
         int currentVersion,
         int? removeVersion,
         Sid actorSid,
         ProcedureDefinition? previousProcedure = null,
-        bool restoreOwnerGrant = false)
+        bool restoreOwnerGrant = false,
+        Sid? revokeOwnerGrantOf = null)
     {
+        var completed = false;
         try
         {
             await _products.RevertReplacedProductAsync(previous.Tenant, previous, currentVersion, removeVersion, CancellationToken.None).ConfigureAwait(false);
@@ -141,17 +148,118 @@ public sealed partial class DataProductService
                 await _catalogStore.PersistAsync(previous, null, previousProcedure, CancellationToken.None).ConfigureAwait(false);
             }
 
-            if (restoreOwnerGrant && _ownerGrants is not null && previous.OwnerGroupSid is { } owner)
+            if (_ownerGrants is not null)
             {
-                await _ownerGrants.SyncProductOwnerChangeAsync(
-                    previous.Tenant, previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.None).ConfigureAwait(false);
+                if (revokeOwnerGrantOf is { } staleOwner)
+                {
+                    await _ownerGrants.SyncProductOwnerChangeAsync(
+                        previous.Tenant, previous, previousOwner: staleOwner, newOwner: previous.OwnerGroupSid, actorSid, ct: CancellationToken.None).ConfigureAwait(false);
+                }
+                else if (restoreOwnerGrant && previous.OwnerGroupSid is { } owner)
+                {
+                    await _ownerGrants.SyncProductOwnerChangeAsync(
+                        previous.Tenant, previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.None).ConfigureAwait(false);
+                }
             }
 
-            await _writeInvalidator.InvalidateWideAsync(previous.Tenant, ct: CancellationToken.None).ConfigureAwait(false);
+            completed = true;
         }
         catch (Exception ex)
         {
             _logger?.LogWarning("Compensating rollback for a replaced data product did not complete ({ExceptionType}).", ex.GetType().Name);
+        }
+
+        await InvalidateAfterCompensationAsync(previous.Tenant).ConfigureAwait(false);
+        return completed;
+    }
+
+    /// <summary>Compensation for a failed retire or owner change after the product was replaced; reports a retained grant when the rollback fails too.</summary>
+    private async Task CompensateOwnerChangeAsync(
+        DataProduct previous,
+        DataProduct current,
+        Sid actorSid,
+        bool grantSyncAttempted,
+        bool ownerChanged,
+        Exception forwardFailure)
+    {
+        var restored = await RollbackReplacedAsync(
+            previous,
+            current.Version,
+            removeVersion: null,
+            actorSid,
+            previousProcedure: null,
+            restoreOwnerGrant: true,
+            revokeOwnerGrantOf: ownerChanged ? current.OwnerGroupSid : null).ConfigureAwait(false);
+        if (!restored && grantSyncAttempted)
+        {
+            await ReportOwnerGrantReconciliationFailedAsync(previous, current, actorSid, forwardFailure).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Forward grant sync and rollback both failed: a retired product or replaced owner may keep an active owner grant. Logged
+    /// critically and audited; this method never throws.
+    /// </summary>
+    private async Task ReportOwnerGrantReconciliationFailedAsync(DataProduct previous, DataProduct current, Sid actorSid, Exception forwardFailure)
+    {
+        try
+        {
+            _logger?.LogCritical(
+                "Owner grant reconciliation failed after a data product rollback failure (tenant {TenantId}, product {ProductId}, previous owner {PreviousOwner}, current owner {CurrentOwner}, status {Status}, {ExceptionType}).",
+                previous.Tenant,
+                previous.Id,
+                previous.OwnerGroupSid?.Value,
+                current.OwnerGroupSid?.Value,
+                current.Status,
+                forwardFailure.GetType().Name);
+        }
+        catch (Exception)
+        {
+            // Logging must never mask the original failure.
+        }
+
+        try
+        {
+            await _audit.RecordBestEffortAsync(new AuditLogEntry
+            {
+                EventType = AuditEventTypes.ProductOwnerGrantReconciliationFailed,
+                TenantId = previous.Tenant,
+                ActorSid = actorSid,
+                TargetTable = $"products.{previous.Schema}.{previous.Name}",
+                Decision = "ERROR",
+                DetailsJson = JsonSerializer.Serialize(new
+                {
+                    productId = previous.Id,
+                    previousOwnerGroupSid = previous.OwnerGroupSid?.Value,
+                    currentOwnerGroupSid = current.OwnerGroupSid?.Value,
+                    status = current.Status.ToString(),
+                    exceptionType = forwardFailure.GetType().Name
+                }),
+                OccurredAt = _time.GetUtcNow()
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                _logger?.LogError("The owner grant reconciliation failure of a data product could not be audited ({ExceptionType}).", ex.GetType().Name);
+            }
+            catch (Exception)
+            {
+                // Nothing left to report; the critical log above already carries the identifiers.
+            }
+        }
+    }
+
+    private async Task InvalidateAfterCompensationAsync(TenantId tenant)
+    {
+        try
+        {
+            await _writeInvalidator.InvalidateWideAsync(tenant, ct: CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning("Cache invalidation after a data product compensation failed ({ExceptionType}).", ex.GetType().Name);
         }
     }
 
