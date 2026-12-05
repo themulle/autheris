@@ -21,6 +21,7 @@ using Shouldly;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Visitors;
+using TrinoSqlEngine.Functions;
 using Xunit;
 
 public sealed class QueryLanguageReferenceTests
@@ -396,5 +397,54 @@ public sealed class QueryLanguageReferenceTests
         reference.ShouldContain("max_age");
         reference.ShouldContain("store_disabled");
         reference.ShouldContain("(no `resultCache`)");
+    }
+
+    private static readonly string[] DeniedNames = ["pg_sleep", "dblink", "lo_import", "xp_cmdshell", "load_extension", "sys_eval", "read_csv", "timezone"];
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void GeneratedText_ContainsNoInstanceNamesSourceNamesOrDeniedNames()
+    {
+        var reference = McpQueryGuideBuilder.BuildWebSqlReference("v1.0.0");
+        var guide = McpQueryGuideBuilder.Build(ReadPathSwitches.From(new GatewayOptions()), new GraphQLOptions(), webSqlOptions: new WebSqlOptions { Enabled = true });
+
+        foreach (var text in new[] { reference, guide })
+        {
+            foreach (var denied in DeniedNames)
+            {
+                System.Text.RegularExpressions.Regex.IsMatch(text, @"\b" + denied + @"\b").ShouldBeFalse(denied);
+            }
+
+            text.ShouldNotContain("AdditionalAllowedFunctions");
+        }
+    }
+
+    [Fact]
+    public void WebSqlReference_FunctionSections_AreGeneratedFromCatalogCoreSet()
+    {
+        var reference = McpQueryGuideBuilder.BuildWebSqlReference("v1.0.0");
+        var admitted = SqlDialectMapper.AdmittedDialects
+            .Select(static d => SqlDialectMapper.TryToTargetDialect(d, out var t) ? t : (TargetSqlDialect?)null)
+            .Where(static t => t.HasValue).Select(static t => t!.Value).Distinct().ToArray();
+        var set = SqlFunctionScopeResolver.Resolve(new SqlFunctionContext.CoreOnly(), admitted, null, timeZoneConversionAvailable: false);
+        var core = set.Functions.Where(static f => f.Scope == SqlFunctionScope.Core).ToArray();
+
+        core.ShouldNotBeEmpty();
+        foreach (var f in core)
+        {
+            reference.ShouldContain("| `" + f.Name + "` |");
+            foreach (var s in f.Signatures)
+            {
+                reference.ShouldContain(f.Name + "(" + string.Join(", ", s.Args) + ") -> " + s.Returns);
+            }
+        }
+
+        foreach (var c in set.Constructs)
+        {
+            reference.ShouldContain(c.Syntax);
+        }
+
+        reference.ShouldContain("`reason: federated`");
+        reference.ShouldNotContain("Only functions on the gateway's dialect allowlist");
     }
 }

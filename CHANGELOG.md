@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - A function that is not permitted now always answers `403 SQL_FUNCTION_NOT_PERMITTED` with `function` (REST and MCP), including in federated statements and metric-view statements that previously answered `SQL_POLICY_VIOLATION`; in federated statements a fixed `reason: "federated"` is added when the function is permitted on a single source (#1543).
 
+### Changed
+- The agent query guide and the generated `websql-reference.md` now list the WebSQL functions from the function catalog: the guide names the core functions and points to `SHOW FUNCTIONS FROM <source>`, the reference carries a core table (signatures, descriptions), the source-only names per dialect and the syntax constructs, and both document `reason: federated` on `SQL_FUNCTION_NOT_PERMITTED` (#1543).
+- A function that is not permitted now always answers `403 SQL_FUNCTION_NOT_PERMITTED` with `function` (REST and MCP), including in federated statements and metric-view statements that previously answered `SQL_POLICY_VIOLATION`; in federated statements a fixed `reason: "federated"` is added when the function is permitted on a single source (#1543).
+
 ### Deprecated
 - WebSQL `resultCache: "bypass"` string form is deprecated as an alias for `{ "maxAgeSeconds": 0 }` (kept for backward compatibility).
 
