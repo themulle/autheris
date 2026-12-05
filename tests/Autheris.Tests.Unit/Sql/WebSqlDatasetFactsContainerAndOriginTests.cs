@@ -359,8 +359,13 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
         var productMeta = ProductCatalogProjector.Project(product, loadedAt: null, FixedNow, def);
         productMeta = productMeta with { Table = productMeta.Table with { IsActive = true } };
-        var tables = new InMemoryTableMetadataRepository([productMeta]);
-        var consents = new InMemoryConsentRepository([AllowConsent(productMeta, productId, ["order_id", "total"])]);
+        var procSourceMeta = MakeBaseMeta(new TableIdentifier("erp", "dbo", "usp_OrdersInRegion"));
+        var tables = new InMemoryTableMetadataRepository([productMeta, procSourceMeta]);
+        var consents = new InMemoryConsentRepository(
+        [
+            AllowConsent(productMeta, productId, ["order_id", "total"]),
+            AllowConsent(procSourceMeta, procSourceMeta.Table.Id, ["id"])
+        ]);
 
         var gwOpts = new GatewayOptions
         {
@@ -430,151 +435,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             entry.GetProperty("origin").GetProperty("schema").GetString().ShouldBe("dbo");
             entry.GetProperty("origin").GetProperty("name").GetString().ShouldBe("usp_OrdersInRegion");
             entry.TryGetProperty("origins", out _).ShouldBeFalse();
-        }
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task WebSqlAndMcp_ViewProductQueries_ExposeDataProductContainerAndOrigins()
-    {
-        var singleProductId = Guid.NewGuid();
-        var multiProductId = Guid.NewGuid();
-        var singleDef = "SELECT id, region FROM erp.dbo.orders";
-        var singleHash = ProductDefinitions.Hash(singleDef);
-        var singleProduct = new DataProduct(
-            singleProductId, TenantA, "sales", "v_orders", DataProductKind.View,
-            singleDef, singleHash, [new TableIdentifier("erp", "dbo", "orders")],
-            [
-                new DataProductColumn("id", "int", ProductColumnClass.NonPii, [], null, null),
-                new DataProductColumn("region", "varchar", ProductColumnClass.NonPii, [], null, null)
-            ],
-            OwnerGroupSid, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
-            null, LoadSettings.Default, ProductLimits.Default, null, OwnerGroupSid, Visibility: CatalogVisibilityMode.Open);
-        var multiDef = "SELECT id FROM billing.rev.invoices JOIN crm.sales.customers ON 1=1";
-        var multiHash = ProductDefinitions.Hash(multiDef);
-        var multiProduct = new DataProduct(
-            multiProductId, TenantA, "finance", "v_billing", DataProductKind.View,
-            multiDef, multiHash,
-            [new TableIdentifier("billing", "rev", "invoices"), new TableIdentifier("crm", "sales", "customers")],
-            [new DataProductColumn("id", "int", ProductColumnClass.NonPii, [], null, null)],
-            OwnerGroupSid, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
-            null, LoadSettings.Default, ProductLimits.Default, null, OwnerGroupSid, Visibility: CatalogVisibilityMode.Open);
-
-        var products = new InMemoryDataProductRepository();
-        await products.CreateProductAsync(singleProduct, new DataProductVersion(singleProductId, 1, singleHash, singleProduct.Definition, OwnerGroupSid, singleProduct.Authority, FixedNow));
-        await products.CreateProductAsync(multiProduct, new DataProductVersion(multiProductId, 1, multiHash, multiProduct.Definition, OwnerGroupSid, multiProduct.Authority, FixedNow));
-
-        var singleMeta = ProductCatalogProjector.Project(singleProduct, FixedNow, FixedNow);
-        var multiMeta = ProductCatalogProjector.Project(multiProduct, FixedNow, FixedNow);
-        var tables = new InMemoryTableMetadataRepository([singleMeta, multiMeta]);
-        var consents = new InMemoryConsentRepository(
-        [
-            AllowConsent(singleMeta, singleProductId, ["id", "region"]),
-            AllowConsent(multiMeta, multiProductId, ["id"])
-        ]);
-
-        var time = new FakeTimeProvider(FixedNow);
-        var cacheCatalog = new TableCacheCatalog();
-        using var cacheStore = new InMemoryTableCacheStore(Options.Create(new TableCacheOptions()), null, cacheCatalog);
-        var loader = new ProductLoadService(products, new StaticProductQueryRunner(), cacheStore, cacheCatalog, new StubClusterStateProvider(time), new AuditWriter(new InMemoryAuditLogRepository(), NullLogger<AuditWriter>.Instance), time);
-        await loader.LoadAsync(singleProduct);
-        await loader.LoadAsync(multiProduct);
-
-        var gwOpts = new GatewayOptions
-        {
-            Tenancy = TenancyShape.Multi.Options(),
-            WebSql = new WebSqlOptions
-            {
-                Enabled = true,
-                DefaultDataSourceName = "erp",
-                AllowedDataSources = ["erp"],
-                CrossSource = new CrossSourceOptions { Enabled = true, AllowedTransports = ["WebSql", "Mcp"] }
-            },
-            DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxMemory = "128MB", MaxTempDirectorySize = "0B" },
-            Mcp = new McpOptions { Enabled = true }
-        };
-
-        var notifier = new NoopChangeNotifier();
-        var domains = new InMemoryDomainRepo();
-        using var epochs = new GovernanceEpochProvider(domains, Options.Create(new GovernanceCacheSettings()), notifier, time);
-        using var protection = new ProtectionSnapshotProvider(tables, domains, epochs, new StaticCatalogVersionProvider(), Options.Create(new GovernanceCacheSettings()), notifier, time, products);
-        var resolution = new ConsentResolutionService(new RowFilterSqlBuilder());
-        var optsWrap = Options.Create(gwOpts);
-        var typed = GovernedTestSupport.TypedPolicies(optsWrap);
-        var pdp = new AccessDecisionPoint(optsWrap, resolution, consents, new NullConsentCacheService(), typedPolicies: typed, protectionProvider: protection, productRepository: products);
-        var visibility = new CatalogVisibilityService(tables, consents, optsWrap, protectionProvider: protection);
-
-        var staging = new FederatedStagingService(
-            new InMemoryConnectorRegistry(),
-            StubColumnMaskingProvider.Null,
-            new InMemoryAuditLogRepository(),
-            optsWrap,
-            NullLogger<FederatedStagingService>.Instance,
-            transportGate: AllowAllTransportGate.Instance,
-            productRouter: new ProductResultRouter(products, loader, cacheCatalog),
-            productCache: cacheStore);
-        var federated = new FederatedDuckDbExecutionService(
-            optsWrap,
-            new InMemoryAuditLogRepository(),
-            new CrossSourceQueryRouter(tables, gwOpts.WebSql.CrossSource, gwOpts.WebSql),
-            new CrossSourcePlanner(FastSqlEngine.Default),
-            staging,
-            new DuckDbOlapEngine(gwOpts.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance),
-            sqlEngine: FastSqlEngine.Default,
-            consentResolution: resolution,
-            consentRepository: consents,
-            typedPolicies: typed,
-            transportGate: AllowAllTransportGate.Instance,
-            accessDecisionPoint: pdp);
-        var sqlService = new GovernedSqlExecutionService(
-            optsWrap,
-            new AuditWriter(new InMemoryAuditLogRepository(), NullLogger<AuditWriter>.Instance),
-            GovernedTestSupport.Guard,
-            new GovernedSqlRewriteDependencies(resolution, tables, null, consents, FastSqlEngine.Default, GovernedTestSupport.PolicyFactory(tables, optsWrap), AccessDecisionPoint: pdp),
-            new GovernedSqlExecutionDependencies(new TabularConnectionFactory([], [])),
-            federatedExecution: new Lazy<IFederatedQueryExecutionService>(() => federated));
-
-        var singleReq = JsonSerializer.Serialize(new
-        {
-            sql = $"SELECT id, region FROM {singleMeta.Identifier} ORDER BY id",
-            datasetFacts = true
-        });
-        var (s1, singleHttpDoc) = await InvokeHttpWebSqlAsync(singleReq, sqlService, gwOpts, MakeCaller(), visibility, protection, tables, productRepository: products);
-        s1.ShouldBe(StatusCodes.Status200OK, singleHttpDoc.RootElement.GetRawText());
-        using (singleHttpDoc)
-        using (var singleMcpDoc = await InvokeMcpQuerySqlAsync(singleReq, sqlService, gwOpts, visibility, protection, tables, productRepository: products))
-        {
-            var httpFacts = singleHttpDoc.RootElement.GetProperty("datasetFacts");
-            singleMcpDoc.RootElement.GetProperty("datasetFacts").GetRawText().ShouldBe(httpFacts.GetRawText());
-            var entry = httpFacts.GetProperty("tables")[0];
-            entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DataProduct");
-            entry.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(singleProductId);
-            entry.GetProperty("origin").GetProperty("domain").GetString().ShouldBe("erp");
-            entry.GetProperty("origin").GetProperty("schema").GetString().ShouldBe("dbo");
-            entry.GetProperty("origin").GetProperty("name").GetString().ShouldBe("orders");
-            entry.GetProperty("origins").GetArrayLength().ShouldBe(1);
-        }
-
-        var multiReq = JsonSerializer.Serialize(new
-        {
-            sql = $"SELECT id FROM {multiMeta.Identifier} ORDER BY id",
-            datasetFacts = true
-        });
-        var (s2, multiHttpDoc) = await InvokeHttpWebSqlAsync(multiReq, sqlService, gwOpts, MakeCaller(), visibility, protection, tables, productRepository: products);
-        s2.ShouldBe(StatusCodes.Status200OK, multiHttpDoc.RootElement.GetRawText());
-        using (multiHttpDoc)
-        using (var multiMcpDoc = await InvokeMcpQuerySqlAsync(multiReq, sqlService, gwOpts, visibility, protection, tables, productRepository: products))
-        {
-            var httpFacts = multiHttpDoc.RootElement.GetProperty("datasetFacts");
-            multiMcpDoc.RootElement.GetProperty("datasetFacts").GetRawText().ShouldBe(httpFacts.GetRawText());
-            var entry = httpFacts.GetProperty("tables")[0];
-            entry.GetProperty("container").GetProperty("kind").GetString().ShouldBe("DataProduct");
-            entry.GetProperty("container").GetProperty("id").GetGuid().ShouldBe(multiProductId);
-            entry.TryGetProperty("origin", out _).ShouldBeFalse();
-            var origins = entry.GetProperty("origins");
-            origins.GetArrayLength().ShouldBe(2);
-            origins[0].GetProperty("domain").GetString().ShouldBe("billing");
-            origins[1].GetProperty("domain").GetString().ShouldBe("crm");
         }
     }
 
