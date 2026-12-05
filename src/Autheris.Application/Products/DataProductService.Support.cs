@@ -21,6 +21,15 @@ using TrinoSqlEngine.Ast.Builder;
 using TrinoSqlEngine.Ast.Nodes;
 
 /// <summary>The definition hash that ties a load to one immutable revision.</summary>
+/// <summary>A compensating rollback of a product write did not complete; the message never carries product data.</summary>
+public sealed class ProductCompensationFailedException : Exception
+{
+    public ProductCompensationFailedException()
+        : base("The compensating rollback of a data product did not complete.")
+    {
+    }
+}
+
 public static class ProductDefinitions
 {
     public static string Hash(string definition)
@@ -171,6 +180,33 @@ public sealed partial class DataProductService
 
         await InvalidateAfterCompensationAsync(previous.Tenant).ConfigureAwait(false);
         return completed;
+    }
+
+    /// <summary>
+    /// Rollback entry point for compensation chains that count thrown failures: an incomplete rollback throws
+    /// <see cref="ProductCompensationFailedException"/> and, when owner grants were involved, is reported like a failed owner change.
+    /// </summary>
+    internal async Task RollbackReplacedOrThrowAsync(
+        DataProduct previous,
+        int currentVersion,
+        int? removeVersion,
+        Sid actorSid,
+        ProcedureDefinition? previousProcedure = null,
+        bool restoreOwnerGrant = false,
+        DataProduct? current = null)
+    {
+        if (await RollbackReplacedAsync(previous, currentVersion, removeVersion, actorSid, previousProcedure, restoreOwnerGrant).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var failure = new ProductCompensationFailedException();
+        if (restoreOwnerGrant)
+        {
+            await ReportOwnerGrantReconciliationFailedAsync(previous, current ?? previous, actorSid, failure).ConfigureAwait(false);
+        }
+
+        throw failure;
     }
 
     /// <summary>Compensation for a failed retire or owner change after the product was replaced; reports a retained grant when the rollback fails too.</summary>

@@ -177,6 +177,13 @@ internal sealed class RecordingCatalogStore : IProductCatalogStore
 
     public bool Fail { get; set; }
 
+    /// <summary>When set, persists beyond this many successful ones throw.</summary>
+    public int? FailAfterPersists { get; set; }
+
+    private int _persists;
+
+    public int Persists => _persists;
+
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UnixEpoch;
 
     public Task PersistAsync(DataProduct product, CancellationToken ct = default) => PersistAsync(product, null, null, ct);
@@ -186,10 +193,12 @@ internal sealed class RecordingCatalogStore : IProductCatalogStore
 
     public Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, ProcedureDefinition? procedure, CancellationToken ct = default)
     {
-        if (Fail)
+        if (Fail || (FailAfterPersists is { } limit && _persists >= limit))
         {
             throw new InvalidOperationException("catalog down");
         }
+
+        _persists++;
 
         var projected = ProductCatalogProjector.Project(product, loadedAt, Now(), procedure);
         Objects[projected.Identifier] = projected;

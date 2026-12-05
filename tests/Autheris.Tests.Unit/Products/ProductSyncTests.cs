@@ -1,5 +1,6 @@
 using Autheris.Application.Products;
 using Autheris.Application.Products.Sync;
+using Autheris.Domain.Audit;
 using Shouldly;
 using Xunit;
 
@@ -114,5 +115,28 @@ public sealed class ProductSyncTests
             Repository: "repo-a",
             RemoveAll: true)))).Reason.ShouldBe(ProductSyncReasons.TooManyRetirements);
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "p0"))!.Status.ShouldBe(DataProductStatus.Active);
+    }
+
+    [Fact]
+    public async Task ProductSync_RetireRollbackFails_CountsCompensationFailureAndEmitsReconciliationAudit()
+    {
+        var caller = _h.Caller(ProductHarness.SyncIdentity, viaSync: true);
+        for (var i = 0; i < 2; i++)
+        {
+            await _h.Service.PutAsync(_h.Put(caller, "SELECT id FROM crm.public.orders", ProductHarness.Alice, name: $"p{i}") with
+            {
+                SourceMeta = new Dictionary<string, string> { [ProductSyncService.GitRepositoryMetaKey] = "repo-a" }
+            });
+        }
+
+        // The first retire succeeds, the second fails at the catalog, and the unwind of the first fails at the product store.
+        var retire = new ProductSyncRequest(caller, "abcdef0123", [], AllowEmpty: true, Repository: "repo-a", RemoveAll: true);
+        var plan = await _sync.PlanAsync(retire);
+        _h.CatalogObjects.FailAfterPersists = _h.CatalogObjects.Persists + 1;
+        _h.Store.FailReverts = true;
+        await Should.ThrowAsync<ProductException>(() => _sync.ApplyAsync(retire with { PlanHash = plan.PlanHash }));
+
+        _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductOwnerGrantReconciliationFailed);
+        _h.Audit.Entries.Single(e => e.EventType == AuditEventTypes.ProductSyncRejected).DetailsJson.ShouldContain("\"compensation_failed\":1");
     }
 }
