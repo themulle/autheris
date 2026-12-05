@@ -17,7 +17,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task Log_BaseFirst_MatchesTrino()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT log(2, 8) FROM orders WHERE id = 1", "acme");
+        var rows = await RunAsync("SELECT log(2, 8) FROM nums", "acme");
         Convert.ToDouble(rows.Single()[0]).ShouldBe(3d, 1e-9);
     }
 
@@ -26,8 +26,17 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task Ln_ReturnsNaturalLog()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT ln(10) FROM orders WHERE id = 1", "acme");
+        var rows = await RunAsync("SELECT ln(10) FROM nums", "acme");
         Convert.ToDouble(rows.Single()[0]).ShouldBe(Math.Log(10), 1e-9);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Log_OnTenantScopedTable_IsRejectedByTheRowPolicyExpressionGuard()
+    {
+        if (!_db.IsAvailable) return;
+        await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.RowPolicyExpressionRejectedException>(
+            () => RunAsync("SELECT log(2, 8) FROM orders", "acme"));
     }
 
     [Fact]
