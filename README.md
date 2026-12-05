@@ -73,10 +73,10 @@ dotnet test Autheris.sln -c Release -p:AutherisIncludeTestAuth=true
 
 ### Run with Docker Compose
 
-The compose stack starts PostgreSQL for the governance store alongside the gateway:
+The base file `docker-compose.yml` is Production mode and starts only the gateway. It needs your own PostgreSQL with TLS (`SSL Mode=VerifyFull`) via `Gateway__GovernanceDb__ConnectionString`. The development override additionally starts a local PostgreSQL (no published port, dev-only credentials) as the governance store:
 
 ```bash
-# Production-mode base stack with local development override (loopback only)
+# Local evaluation: Development mode plus local PostgreSQL (loopback only)
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 

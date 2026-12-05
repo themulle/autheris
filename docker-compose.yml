@@ -6,6 +6,11 @@
 # (e.g. Gateway__DataMasking__HmacSecretKeyVaultRef, IdP/Audience, AllowedHosts).
 # Keep the pinned release image digest updated via releases / Dependabot.
 #
+# Governance store: PostgreSQL only (SQLite is rejected in every environment).
+# This base file ships no database credentials. Provide your own PostgreSQL with
+# TLS via Gateway__GovernanceDb__ConnectionString (use SSL Mode=VerifyFull);
+# startup fails closed until it is set.
+#
 # Local evaluation ("Getting Started", insecure dev defaults, demo data):
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 # ==============================================================================
@@ -34,7 +39,9 @@ services:
       - Gateway__Hosting__AllowedHosts__0=localhost
       - Gateway__Hosting__AllowedHosts__1=127.0.0.1
       - Gateway__State__StateDirectory=/app/data
-      - Gateway__GovernanceDb__ConnectionString=Data Source=/app/data/governance.db
+      - Gateway__GovernanceDb__Provider=PostgreSql
+      # The root filesystem is read-only; keep the SQL endpoint files on the data volume.
+      - Gateway__SqlEndpoints__Directory=/app/data/queries
     volumes:
       - autheris-data:/app/data
     healthcheck:
