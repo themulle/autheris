@@ -642,6 +642,37 @@ public sealed class GovernedSqlExecutionService : IGovernedSqlExecutionService, 
     }
 
     /// <summary>
+    /// Inverse of <see cref="GatewayParameterAlias"/>: resolves an internal alias (<c>gw_tf_N</c>) back to its unaliased
+    /// gateway parameter name (<c>__gql_tf_N</c>) so keyset capture can read values from <see cref="GovernedSqlQueryRequest.TokenBoundParameters"/>.
+    /// </summary>
+    internal static bool TryGetGatewaySourceParameterName(string alias, out string sourceName)
+    {
+        sourceName = string.Empty;
+        if (!alias.StartsWith(GatewayParameterAliasPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var suffix = alias.AsSpan(GatewayParameterAliasPrefix.Length);
+        if (suffix.Length is 0 or > MaxGatewayParameterDigits)
+        {
+            return false;
+        }
+
+        foreach (var c in suffix)
+        {
+            if (!char.IsAsciiDigit(c))
+            {
+                return false;
+            }
+        }
+
+        var tfPrefix = Autheris.Application.Sql.Tree.TreeFilterClauseBuilder.ParameterPrefix.AsSpan(1);
+        sourceName = string.Concat(tfPrefix, suffix);
+        return true;
+    }
+
+    /// <summary>
     /// The aliases of the validated gateway parameters of a planned read: the only parameters that may be a SQL Server LIKE pattern
     /// (<c>CompileRequest.GatewayLikePatternParameters</c>). Empty without a gateway map; throws for an invalid name like the alias itself.
     /// </summary>

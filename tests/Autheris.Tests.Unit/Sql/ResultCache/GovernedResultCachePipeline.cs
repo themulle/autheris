@@ -71,7 +71,9 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         bool withEpochServices = true,
         ITableReadConcurrencyGate? gate = null,
         IReadOnlyList<string>? primaryKey = null,
-        IReadOnlyList<TableIndexDefinition>? indexes = null)
+        IReadOnlyList<TableIndexDefinition>? indexes = null,
+        IReadOnlyList<TableColumn>? columns = null,
+        string provider = "PostgreSQL")
     {
         Rows = rows;
         Options = new GatewayOptions
@@ -95,7 +97,7 @@ internal sealed class GovernedResultCachePipeline : IDisposable
                 {
                     ["crm"] = new DataSourceConnectionOptions
                     {
-                        Provider = "PostgreSQL",
+                        Provider = provider,
                         ConnectionString = "Server=localhost;Database=crm;User Id=postgres;Password=postgres;",
                         ResultCacheTtlSeconds = sourceTtl,
                     },
@@ -109,7 +111,10 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         Spy = new CountingCache(Cache);
         Source = () => ResultCacheFixtures.Rows(Rows);
 
-        var repo = new InMemoryTableMetadataRepository(CustomersTable("crm", primaryKey, indexes), CustomersTable("dbo", primaryKey, indexes), CustomersTable("public", primaryKey, indexes));
+        var repo = new InMemoryTableMetadataRepository(
+            CustomersTable("crm", primaryKey, indexes, columns, provider),
+            CustomersTable("dbo", primaryKey, indexes, columns, provider),
+            CustomersTable("public", primaryKey, indexes, columns, provider));
         Repo = repo;
         var consents = new InMemoryConsentRepository();
         var resolution = Consent;
@@ -123,7 +128,9 @@ internal sealed class GovernedResultCachePipeline : IDisposable
             Interlocked.Increment(ref _opens);
             return new FakeDbConnection(() =>
             {
-                var command = new FakeDbCommand();
+                var command = string.Equals(provider, "Oracle", StringComparison.OrdinalIgnoreCase)
+                    ? new FakeBindByNameCommand()
+                    : new FakeDbCommand();
                 command.OnExecuteReader = (_, _) =>
                 {
                     if (command.CommandText.Contains("customers", StringComparison.OrdinalIgnoreCase))
@@ -241,6 +248,9 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         IReadOnlyDictionary<string, object?>? parameters = null,
         int? maxAgeSeconds = null,
         bool store = true,
+        IReadOnlyDictionary<string, object?>? gatewayParameters = null,
+        bool structuredViewRead = false,
+        bool plannedTableRead = false,
         CancellationToken ct = default)
     {
         var run = new CachePipelineRun();
@@ -251,8 +261,11 @@ internal sealed class GovernedResultCachePipeline : IDisposable
             Page: page,
             NextToken: nextToken,
             Parameters: parameters,
+            PlannedTableRead: plannedTableRead,
             OnPageOutcome: outcome => run.Page = outcome)
         {
+            GatewayParameters = gatewayParameters,
+            StructuredViewRead = structuredViewRead,
             ResultCache = participate ? new WebSqlResultCacheRequest(mode, format, outcome => run.Outcomes.Add(outcome), maxAgeSeconds, store) : null,
         };
         await Service.ExecuteGovernedQueryAsync(
@@ -287,13 +300,15 @@ internal sealed class GovernedResultCachePipeline : IDisposable
     internal static TableMetadata CustomersTable(
         string schema,
         IReadOnlyList<string>? primaryKey = null,
-        IReadOnlyList<TableIndexDefinition>? indexes = null) => new()
+        IReadOnlyList<TableIndexDefinition>? indexes = null,
+        IReadOnlyList<TableColumn>? columns = null,
+        string provider = "PostgreSQL") => new()
     {
         PrimaryKeyColumns = primaryKey ?? [],
         Indexes = indexes ?? [],
         Identifier = new TableIdentifier("crm", schema, "customers"),
-        Table = new Table { TableName = "customers", SchemaName = schema, SourceName = "crm", SourceType = "PostgreSQL", IsActive = true, DataSourceType = DataSourceType.Sql },
-        Columns =
+        Table = new Table { TableName = "customers", SchemaName = schema, SourceName = "crm", SourceType = provider, IsActive = true, DataSourceType = DataSourceType.Sql },
+        Columns = columns ??
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
             new TableColumn { ColumnName = "name", DataType = "varchar" },

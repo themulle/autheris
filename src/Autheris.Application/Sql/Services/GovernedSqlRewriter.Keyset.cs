@@ -128,11 +128,36 @@ public sealed partial class GovernedSqlRewriter
         return true;
     }
 
-    private static bool IsColumnDeclaredNullable(TableColumn column) =>
-        column.Meta is not null
-        && column.Meta.TryGetValue("nullable", out var raw)
-        && !string.IsNullOrWhiteSpace(raw)
-        && (string.Equals(raw.Trim(), "true", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw.Trim(), "1", StringComparison.Ordinal)
-            || string.Equals(raw.Trim(), "yes", StringComparison.OrdinalIgnoreCase));
+    private static bool IsColumnDeclaredNullable(TableColumn column)
+    {
+        if (column.Meta is null || !TryGetMetaValue(column.Meta, "nullable", out var raw) || string.IsNullOrWhiteSpace(raw))
+        {
+            return true;
+        }
+
+        var trimmed = raw.Trim();
+        return !(string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "0", StringComparison.Ordinal)
+            || string.Equals(trimmed, "no", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool TryGetMetaValue(IReadOnlyDictionary<string, string> meta, string key, out string? value)
+    {
+        if (meta.TryGetValue(key, out value))
+        {
+            return true;
+        }
+
+        foreach (var entry in meta)
+        {
+            if (string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                value = entry.Value;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
 }

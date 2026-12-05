@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Data.Common;
 using System.Globalization;
 using System.Security.Claims;
+using System.Text.Json;
 using Autheris.Application.Security;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
@@ -21,14 +22,14 @@ public sealed partial class GovernedSqlExecutor
     /// next token. Null when the request is not a page that reports an outcome, the statement has no keyset shape, an ordinal does not exist,
     /// or a leading CASE switch cannot be deterministically resolved against the request's bound parameters.
     /// </summary>
-    private static KeysetCaptureReader? KeysetCaptureFor(GovernedSqlQueryRequest request, GovernedRewrite rewrite, DbDataReader inner)
+    internal static KeysetCaptureReader? KeysetCaptureFor(GovernedSqlQueryRequest request, GovernedRewrite rewrite, DbDataReader inner)
     {
         if (request.Page is null || request.OnPageOutcome is null || rewrite.Compiled.KeysetKey is not { } key)
         {
             return null;
         }
 
-        var resolvedOrdinals = ResolveEffectiveKeysetOrdinals(key, request.Parameters, rewrite.Compiled.Dialect, inner.FieldCount);
+        var resolvedOrdinals = ResolveEffectiveKeysetOrdinals(key, request.TokenBoundParameters, rewrite.Compiled.Dialect, inner.FieldCount);
         if (resolvedOrdinals.IsDefault)
         {
             return null;
@@ -102,10 +103,15 @@ public sealed partial class GovernedSqlExecutor
     {
         foreach (var branch in caseSwitch.Branches)
         {
-            if (!TryGetNormalizedParameter(parameters, branch.ParameterName, out var paramValue)
-                || paramValue is null or DBNull)
+            if (!TryGetNormalizedParameter(parameters, branch.ParameterName, out var paramValue))
             {
-                // SQL NULL never equals a WHEN literal; continue to subsequent branches / ELSE.
+                resolvedOrdinal = -1;
+                return false;
+            }
+
+            if (paramValue is null or DBNull)
+            {
+                // Explicit SQL NULL never equals a WHEN literal; continue to subsequent branches / ELSE.
                 continue;
             }
 
@@ -141,12 +147,34 @@ public sealed partial class GovernedSqlExecutor
         {
             if (string.Equals(key.TrimStart('@'), name, StringComparison.OrdinalIgnoreCase))
             {
-                normalized = WebSqlParameterValues.Normalize(value);
-                return true;
+                return TryNormalizeScalarParameter(value, out normalized);
+            }
+        }
+
+        if (GovernedSqlExecutionService.TryGetGatewaySourceParameterName(name, out var gatewaySourceName))
+        {
+            foreach (var (key, value) in parameters)
+            {
+                if (string.Equals(key.TrimStart('@'), gatewaySourceName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return TryNormalizeScalarParameter(value, out normalized);
+                }
             }
         }
 
         return false;
+    }
+
+    private static bool TryNormalizeScalarParameter(object? value, out object? normalized)
+    {
+        if (value is JsonElement { ValueKind: JsonValueKind.Array or JsonValueKind.Object })
+        {
+            normalized = null;
+            return false;
+        }
+
+        normalized = WebSqlParameterValues.Normalize(value);
+        return true;
     }
 
     private static bool TryCompareCaseBranch(
@@ -172,9 +200,11 @@ public sealed partial class GovernedSqlExecutor
                     return true;
                 }
 
-                // On SQL Server, default collation is case-insensitive while CS collations are case-sensitive;
-                // fail closed if a value differs only by letter case so keyset capture cannot disagree with the database.
-                if (dialect == TargetSqlDialect.SqlServer && string.Equals(paramStr, litStr, StringComparison.OrdinalIgnoreCase))
+                // On SQL Server and Oracle, collations and blank-padding semantics can match values differing by
+                // letter case, trailing whitespace, diacritics, or character width; fail closed so keyset capture
+                // cannot disagree with the database.
+                if (dialect is TargetSqlDialect.SqlServer or TargetSqlDialect.Oracle
+                    && IsCollationAmbiguousMatch(paramStr, litStr))
                 {
                     return false;
                 }
@@ -211,6 +241,19 @@ public sealed partial class GovernedSqlExecutor
             default:
                 return false;
         }
+    }
+
+    private static bool IsCollationAmbiguousMatch(string paramStr, string litStr)
+    {
+        var paramTrimmed = paramStr.TrimEnd();
+        var litTrimmed = litStr.TrimEnd();
+
+        return string.Equals(paramTrimmed, litTrimmed, StringComparison.Ordinal)
+            || string.Equals(paramTrimmed, litTrimmed, StringComparison.OrdinalIgnoreCase)
+            || CultureInfo.InvariantCulture.CompareInfo.Compare(
+                paramTrimmed,
+                litTrimmed,
+                CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreWidth) == 0;
     }
 
     private static bool TryAsExactInt64(object value, out long result)
