@@ -99,6 +99,31 @@
         }
       }
     },
+    "/api/v1/catalog/objects/{id}/relations": {
+      "get": {
+        "operationId": "listCatalogObjectRelations",
+        "summary": "Page the table relations of a catalog object that the caller can see",
+        "description": "Lists relations of a table or view in one direction. A relation is returned only when the other table and every key column on both sides are visible to the caller; totalCount counts only those. When relations cannot be resolved the page is empty and totalCount is 0. An unknown or invisible id answers exactly like getCatalogObjectById.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "direction", "in": "query", "schema": { "type": "string", "enum": ["outgoing", "incoming"], "default": "outgoing" } },
+          { "name": "q", "in": "query", "schema": { "type": "string" }, "description": "Case-insensitive substring of the target name, target display name or a key column." },
+          { "name": "groupBy", "in": "query", "schema": { "type": "string", "enum": ["target"] }, "description": "One row per target table; keySets lists every key set." },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of relations",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExternalCatalogRelationPageDto" } } }
+          },
+          "400": { "description": "Invalid query or cursor", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
+          "404": { "description": "Not Found", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } }
+        }
+      }
+    },
     "/api/v1/catalog/changes": {
       "get": {
         "operationId": "getCatalogChanges",
@@ -809,7 +834,64 @@
           "semantic": {
             "type": "object",
             "nullable": true
+          },
+          "relations": {
+            "allOf": [ { "$ref": "#/components/schemas/ExternalCatalogRelationsDto" } ],
+            "nullable": true,
+            "description": "Present for tables and views, null otherwise. Outgoing relations (at most 200) and the counts of both directions, computed after the caller's visibility filter."
           }
+        }
+      },
+      "ExternalCatalogRelationTargetDto": {
+        "type": "object",
+        "required": ["objectId", "domain", "schema", "name"],
+        "properties": {
+          "objectId": { "type": "string" },
+          "domain": { "type": "string" },
+          "schema": { "type": "string" },
+          "name": { "type": "string" },
+          "displayName": { "type": "string", "nullable": true }
+        }
+      },
+      "ExternalCatalogRelationColumnPairDto": {
+        "type": "object",
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string", "description": "Column of the requested object." },
+          "to": { "type": "string", "description": "Matching column of the target." }
+        }
+      },
+      "ExternalCatalogRelationDto": {
+        "type": "object",
+        "required": ["target", "kind", "columns"],
+        "properties": {
+          "target": { "$ref": "#/components/schemas/ExternalCatalogRelationTargetDto" },
+          "kind": { "type": "string", "enum": ["foreign_key", "inferred"] },
+          "columns": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogRelationColumnPairDto" } },
+          "keySets": {
+            "type": "array",
+            "nullable": true,
+            "description": "Set with groupBy=target: every key set of the target in relation order; columns is the first one.",
+            "items": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogRelationColumnPairDto" } }
+          }
+        }
+      },
+      "ExternalCatalogRelationsDto": {
+        "type": "object",
+        "required": ["outgoing", "outgoingCount", "incomingCount"],
+        "properties": {
+          "outgoing": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogRelationDto" } },
+          "outgoingCount": { "type": "integer", "description": "Visible outgoing relations; both counts are 0 when relations cannot be resolved." },
+          "incomingCount": { "type": "integer" }
+        }
+      },
+      "ExternalCatalogRelationPageDto": {
+        "type": "object",
+        "required": ["items", "totalCount"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogRelationDto" } },
+          "nextCursor": { "type": "string", "nullable": true },
+          "totalCount": { "type": "integer", "description": "Visible relations after filtering and grouping." }
         }
       },
       "ExternalCatalogOriginDto": {

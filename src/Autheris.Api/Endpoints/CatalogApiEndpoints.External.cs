@@ -47,6 +47,10 @@ public static class ExternalCatalogApiEndpoints
             .RequireAuthorization(GatewayPolicies.CatalogRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
+        catalogGroup.MapGet("/objects/{id}/relations", ListRelationsAsync)
+            .RequireAuthorization(GatewayPolicies.CatalogRead)
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+
         catalogGroup.MapGet("/changes", GetChangesAsync)
             .RequireAuthorization(GatewayPolicies.CatalogRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -155,6 +159,27 @@ public static class ExternalCatalogApiEndpoints
         }
 
         var result = await reader.GetObjectAsync(context.User, tenantId, id, ct).ConfigureAwait(false);
+        return ToJsonOrProblemResult(context, result);
+    }
+
+    internal static async Task<IResult> ListRelationsAsync(
+        string id,
+        HttpContext context,
+        ExternalCatalogReader reader,
+        string? direction = null,
+        string? q = null,
+        string? cursor = null,
+        int? pageSize = null,
+        string? groupBy = null,
+        CancellationToken ct = default)
+    {
+        if (!TryResolveTenant(context, out var tenantId, out var denied))
+        {
+            return denied!;
+        }
+
+        var query = new ExternalCatalogRelationQuery(direction, q, cursor, pageSize ?? ExternalCatalogReader.DefaultPageSize, groupBy);
+        var result = await reader.ListRelationsAsync(context.User, tenantId, id, query, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
 

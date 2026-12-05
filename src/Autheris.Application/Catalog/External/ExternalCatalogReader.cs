@@ -25,6 +25,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -50,7 +51,8 @@ public sealed partial class ExternalCatalogReader(
     IContainerVisibilitySnapshotProvider? containerVisibility = null,
     Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
     Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
-    Autheris.Application.Products.IDataProductRepository? productRepository = null)
+    Autheris.Application.Products.IDataProductRepository? productRepository = null,
+    ILogger<ExternalCatalogReader>? logger = null)
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
@@ -80,6 +82,7 @@ public sealed partial class ExternalCatalogReader(
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry = procedureRegistry;
     private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog = semanticCatalog;
     private readonly Autheris.Application.Products.IDataProductRepository? _productRepository = productRepository;
+    private readonly ILogger<ExternalCatalogReader>? _logger = logger;
     private readonly ICatalogVisibilityEvaluator _visibilityEvaluator =
         visibilityEvaluator ?? new CatalogVisibilityEvaluator(
             gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions)),
@@ -217,7 +220,7 @@ public sealed partial class ExternalCatalogReader(
         return false;
     }
 
-    public async Task<ExternalCatalogResult<ExternalCatalogObjectDto>> GetObjectAsync(
+    private async Task<ExternalCatalogResult<ExternalCatalogObjectDto>> GetObjectWithoutRelationsAsync(
         ClaimsPrincipal user,
         TenantId tenantId,
         string rawId,

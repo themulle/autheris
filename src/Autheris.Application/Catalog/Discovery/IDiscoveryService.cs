@@ -135,4 +135,16 @@ public interface IDiscoveryService
         CatalogCaller caller,
         CancellationToken ct = default)
         => ValueTask.FromResult<IReadOnlySet<TableIdentifier>>(new HashSet<TableIdentifier>());
+
+    /// <summary>
+    /// The column names the caller sees on each of the <paramref name="candidates"/> the caller may discover: columns in state Clear or
+    /// Masked only, without hidden columns unless the caller may view them. A candidate that is not discoverable is absent.
+    /// Fails closed: the default implementation returns an empty dictionary.
+    /// </summary>
+    ValueTask<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> ResolveVisibleColumnsAsync(
+        IReadOnlyCollection<TableIdentifier> candidates,
+        CatalogCaller caller,
+        CancellationToken ct = default)
+        => ValueTask.FromResult<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>>(
+            new Dictionary<TableIdentifier, IReadOnlySet<string>>());
 }
