@@ -260,7 +260,7 @@ public sealed class DbtSourceMetadataTests
                 tableMeta: new Dictionary<string, object?>
                 {
                     ["required_filter_columns"] = new[] { "country" },
-                    ["required_filter_column_groups"] = new[] { new[] { "segment" } },
+                    ["required_filter_column_groups"] = new[] { new[] { "region", "segment" } },
                     ["autheris.min_group_size"] = 5,
                     ["autheris.non_personal"] = true
                 })
@@ -277,6 +277,40 @@ public sealed class DbtSourceMetadataTests
         stored.Table.NonPersonal.ShouldBeFalse();
         stored.Table.RequiredFilterColumns.ShouldBe(["tenant_id", "country"]);
         stored.Table.RequiredFilterColumnGroups.Length.ShouldBe(2);
+        stored.Table.RequiredFilterColumnGroups[0].ShouldBe(["region"]);
+        stored.Table.RequiredFilterColumnGroups[1].ShouldBe(["region", "segment"]);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task IngestSource_SuppressesWeakerTableFilterGroup_UnderneathSourceMeta()
+    {
+        var manifest = BuildManifest(new Dictionary<string, object?>
+        {
+            [SourceUniqueId] = SourceNode(
+                name: "customers",
+                sourceName: "crm_source",
+                sourceDescription: "CRM source prose",
+                sourceMeta: new Dictionary<string, object?>
+                {
+                    ["required_filter_column_groups"] = new[] { new[] { "region", "country" } }
+                },
+                tableMeta: new Dictionary<string, object?>
+                {
+                    ["required_filter_column_groups"] = new[] { new[] { "region" }, new[] { "segment" } }
+                })
+        });
+
+        var tableRepo = new InMemoryTableMetadataRepository();
+        var service = CreateService(tableRepo, new InMemoryDbtProposalRepository());
+
+        using var stream = new MemoryStream(manifest);
+        var result = await service.IngestManifestStreamAsClusterAdminAsync(stream, dryRun: false);
+
+        var stored = tableRepo.Peek(CustomersId).ShouldNotBeNull();
+        stored.Table.RequiredFilterColumnGroups.Length.ShouldBe(1);
+        stored.Table.RequiredFilterColumnGroups[0].ShouldBe(["region", "country"]);
+        result.Warnings.ShouldContain(w => w.Contains("SOURCE_FILTER_GROUP_RELAXATION_SUPPRESSED", StringComparison.Ordinal));
     }
 
     [Fact]

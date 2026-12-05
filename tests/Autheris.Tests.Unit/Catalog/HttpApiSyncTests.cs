@@ -203,6 +203,44 @@ public sealed partial class HttpApiSyncTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task SEC_ApplyAsync_PreservesStoredRequiredFilterColumnGroups_AcrossUpdates()
+    {
+        var (service, repo, _) = CreateHarness();
+        var files = new[]
+        {
+            new HttpApiSyncFile("apis/crm.api.yaml", ValidApiYaml),
+            new HttpApiSyncFile("apis/crm.openapi.json", SampleOpenApiJson)
+        };
+
+        await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), ValidCommit, files));
+
+        var customerId = new TableIdentifier("acme", "crm", "customer");
+        repo.Tables[customerId] = repo.Tables[customerId] with
+        {
+            Table = repo.Tables[customerId].Table with
+            {
+                RequiredFilterColumnGroups = [["id", "email"]]
+            }
+        };
+
+        var updatedYaml = ValidApiYaml
+            .Replace("https://crm.example.com", "https://crm-v2.example.com", StringComparison.Ordinal);
+        var updated = await service.ApplyAsync(new HttpApiSyncRequest(
+            DefaultCaller(),
+            NextCommit,
+            [
+                new HttpApiSyncFile("apis/crm.api.yaml", updatedYaml),
+                new HttpApiSyncFile("apis/crm.openapi.json", SampleOpenApiJson)
+            ]));
+
+        updated.Count(HttpApiSyncAction.Update).ShouldBe(2);
+        var persisted = repo.Tables[customerId];
+        persisted.RequiredFilterColumnGroups.Length.ShouldBe(1);
+        persisted.RequiredFilterColumnGroups[0].ShouldBe(["id", "email"]);
+    }
+
+    [Fact]
     public async Task ApplyAsync_SupportsOpenApiYamlSpec()
     {
         var (service, repo, _) = CreateHarness();

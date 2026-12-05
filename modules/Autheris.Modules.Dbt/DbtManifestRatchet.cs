@@ -64,11 +64,14 @@ internal static class DbtManifestRatchet
             return stored.IsDefault ? ImmutableArray<ImmutableArray<string>>.Empty : stored;
         }
 
-        var union = CatalogGovernanceRatchet.UnionRequiredFilterColumnGroups(stored, incoming.Value);
-        var s = stored.IsDefault ? ImmutableArray<ImmutableArray<string>>.Empty : stored;
-        var inc = incoming.Value.IsDefault ? ImmutableArray<ImmutableArray<string>>.Empty : incoming.Value;
+        var union = CatalogGovernanceRatchet.UnionRequiredFilterColumnGroups(
+            stored,
+            incoming.Value,
+            out var suppressedGroups);
+        var storedCount = CountDistinctNonEmptyGroups(stored);
+        var incomingCount = CountDistinctNonEmptyGroups(incoming.Value);
 
-        if (s.Length > 0 && inc.Length < s.Length)
+        if (suppressedGroups.Count > 0 || (storedCount > 0 && incomingCount < storedCount))
         {
             logger?.LogWarning("Table {Table}: manifest sync attempted to relax RequiredFilterColumnGroups; stored groups preserved.", tableId);
             suppressedRelaxations.Add(new DbtSuppressedRelaxation(
@@ -78,6 +81,31 @@ internal static class DbtManifestRatchet
         }
 
         return union;
+    }
+
+    private static int CountDistinctNonEmptyGroups(ImmutableArray<ImmutableArray<string>> groups)
+    {
+        if (groups.IsDefaultOrEmpty)
+        {
+            return 0;
+        }
+
+        var seen = new List<HashSet<string>>();
+        foreach (var group in groups)
+        {
+            if (group.IsDefaultOrEmpty)
+            {
+                continue;
+            }
+
+            var set = new HashSet<string>(group.Where(static c => !string.IsNullOrWhiteSpace(c)), StringComparer.OrdinalIgnoreCase);
+            if (set.Count > 0 && !seen.Any(existing => existing.SetEquals(set)))
+            {
+                seen.Add(set);
+            }
+        }
+
+        return seen.Count;
     }
 
     public static IReadOnlyDictionary<string, string> MergeColumnMeta(

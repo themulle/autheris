@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text.Json;
+using Autheris.Application.Catalog.Services;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -244,38 +245,8 @@ public sealed partial class DbtMetadataIngestionService
     /// missing from the incoming groups (also when only its columns changed), and, when groups are stored, an incoming group that
     /// is not at least as strict as (a superset of) a stored group, because it adds a weaker alternative.
     /// </summary>
-    private static List<string> RelaxedRequiredFilterColumnGroups(ImmutableArray<ImmutableArray<string>> stored, ImmutableArray<ImmutableArray<string>> incoming)
-    {
-        static List<(string Text, HashSet<string> Set)> ToSets(ImmutableArray<ImmutableArray<string>> groups) =>
-            (groups.IsDefault ? ImmutableArray<ImmutableArray<string>>.Empty : groups)
-                .Select(g => g.IsDefault ? ImmutableArray<string>.Empty : g)
-                .Select(g => (string.Join(", ", g), new HashSet<string>(g, StringComparer.OrdinalIgnoreCase)))
-                .ToList();
-
-        var storedSets = ToSets(stored);
-        var incomingSets = ToSets(incoming);
-        var result = new List<string>();
-        foreach (var (text, set) in storedSets)
-        {
-            if (!incomingSets.Any(i => i.Set.SetEquals(set)))
-            {
-                result.Add($"removing required filter column group [{text}]");
-            }
-        }
-
-        if (storedSets.Count > 0)
-        {
-            foreach (var (text, set) in incomingSets)
-            {
-                if (!storedSets.Any(s => set.IsSupersetOf(s.Set)))
-                {
-                    result.Add($"adding the weaker required filter column group [{text}]");
-                }
-            }
-        }
-
-        return result;
-    }
+    private static IReadOnlyList<string> RelaxedRequiredFilterColumnGroups(ImmutableArray<ImmutableArray<string>> stored, ImmutableArray<ImmutableArray<string>> incoming) =>
+        CatalogGovernanceRatchet.FindRequiredFilterColumnGroupRelaxations(stored, incoming);
 
     private static ImmutableArray<string>? ParseJsonRequiredFilterColumns(JsonElement item)
     {

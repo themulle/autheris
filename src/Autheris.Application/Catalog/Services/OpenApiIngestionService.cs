@@ -378,7 +378,12 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                         continue;
                     }
 
-                    tableMetadata = CatalogGovernanceRatchet.Merge(tableMetadata, existing);
+                    tableMetadata = CatalogGovernanceRatchet.Merge(tableMetadata, existing, out var suppressedRelaxations);
+                    if (suppressedRelaxations.Count > 0)
+                    {
+                        _logger.LogWarning("Schema '{Schema}': suppressed {Count} required filter column group relaxation(s) for table '{TableId}'.", schemaName, suppressedRelaxations.Count, tableId);
+                        warnings.Add($"Schema '{schemaName}': suppressed {suppressedRelaxations.Count} required filter column group relaxation(s) for table '{tableId}'.");
+                    }
                     if (existing.Table.HttpEndpoint != null &&
                         (!string.Equals(existing.Table.HttpEndpoint.BaseUrl, serverUrl, StringComparison.OrdinalIgnoreCase) ||
                          !string.Equals(existing.Table.HttpEndpoint.PathTemplate, resolvedPath, StringComparison.Ordinal)))

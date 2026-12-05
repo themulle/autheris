@@ -17,11 +17,18 @@ using Autheris.Domain.Model;
 /// </summary>
 public static class CatalogGovernanceRatchet
 {
-    public static TableMetadata Merge(TableMetadata incoming, TableMetadata? existing)
+    public static TableMetadata Merge(TableMetadata incoming, TableMetadata? existing) =>
+        Merge(incoming, existing, out _);
+
+    public static TableMetadata Merge(
+        TableMetadata incoming,
+        TableMetadata? existing,
+        out IReadOnlyList<string> suppressedRelaxations)
     {
         ArgumentNullException.ThrowIfNull(incoming);
         if (existing == null)
         {
+            suppressedRelaxations = Array.Empty<string>();
             return incoming;
         }
 
@@ -64,7 +71,10 @@ public static class CatalogGovernanceRatchet
             NonPersonal = exTable.NonPersonal,
             SmallGroupStrategy = exTable.SmallGroupStrategy ?? inTable.SmallGroupStrategy,
             RequiredFilterColumns = UnionRequiredFilterColumns(exTable.RequiredFilterColumns, inTable.RequiredFilterColumns),
-            RequiredFilterColumnGroups = UnionRequiredFilterColumnGroups(exTable.RequiredFilterColumnGroups, inTable.RequiredFilterColumnGroups),
+            RequiredFilterColumnGroups = UnionRequiredFilterColumnGroups(
+                exTable.RequiredFilterColumnGroups,
+                inTable.RequiredFilterColumnGroups,
+                out suppressedRelaxations),
             ExpectedRows = inTable.ExpectedRows ?? exTable.ExpectedRows,
             DiscoveryHidden = exTable.DiscoveryHidden || inTable.DiscoveryHidden,
             SamplesDisabled = exTable.SamplesDisabled || inTable.SamplesDisabled,
@@ -190,39 +200,150 @@ public static class CatalogGovernanceRatchet
         return builder.ToImmutable();
     }
 
+    /// <summary>
+    /// Unions stored and incoming required filter column groups without weakening existing protections.
+    /// Required filter column groups are alternatives (any satisfied group satisfies the requirement):
+    /// when <paramref name="stored"/> already defines groups, an incoming group is added only if it is
+    /// a superset of at least one stored group.
+    /// </summary>
     public static ImmutableArray<ImmutableArray<string>> UnionRequiredFilterColumnGroups(
+        ImmutableArray<ImmutableArray<string>> stored,
+        ImmutableArray<ImmutableArray<string>> incoming) =>
+        UnionRequiredFilterColumnGroups(stored, incoming, out _);
+
+    /// <summary>
+    /// Unions stored and incoming required filter column groups and outputs descriptions for any
+    /// incoming groups suppressed because they would introduce a weaker or unanchored alternative.
+    /// </summary>
+    public static ImmutableArray<ImmutableArray<string>> UnionRequiredFilterColumnGroups(
+        ImmutableArray<ImmutableArray<string>> stored,
+        ImmutableArray<ImmutableArray<string>> incoming,
+        out IReadOnlyList<string> suppressedRelaxations)
+    {
+        if (incoming.IsDefaultOrEmpty)
+        {
+            suppressedRelaxations = Array.Empty<string>();
+            return stored.IsDefault ? ImmutableArray<ImmutableArray<string>>.Empty : stored;
+        }
+
+        var evaluation = EvaluateRequiredFilterColumnGroups(stored, incoming);
+        suppressedRelaxations = evaluation.WeakerIncomingGroups;
+        return evaluation.Union;
+    }
+
+    /// <summary>
+    /// Computes all required filter column group relaxations when replacing <paramref name="stored"/> with
+    /// <paramref name="incoming"/>: any stored group removed by replacement, plus any incoming group that is
+    /// not a superset of at least one stored group (weaker alternative).
+    /// </summary>
+    public static IReadOnlyList<string> FindRequiredFilterColumnGroupRelaxations(
         ImmutableArray<ImmutableArray<string>> stored,
         ImmutableArray<ImmutableArray<string>> incoming)
     {
-        if (incoming.IsDefaultOrEmpty) return stored;
-        if (stored.IsDefaultOrEmpty) return incoming;
-
-        var builder = ImmutableArray.CreateBuilder<ImmutableArray<string>>();
-        var seenKeySets = new List<HashSet<string>>();
-
-        foreach (var g in stored)
+        var evaluation = EvaluateRequiredFilterColumnGroups(stored, incoming);
+        if (evaluation.RemovedGroups.Count == 0 && evaluation.WeakerIncomingGroups.Count == 0)
         {
-            if (g.IsDefaultOrEmpty) continue;
-            var set = new HashSet<string>(g, StringComparer.OrdinalIgnoreCase);
-            if (set.Count > 0 && !seenKeySets.Any(existing => existing.SetEquals(set)))
+            return Array.Empty<string>();
+        }
+
+        var result = new List<string>(evaluation.RemovedGroups.Count + evaluation.WeakerIncomingGroups.Count);
+        foreach (var removed in evaluation.RemovedGroups)
+        {
+            result.Add($"removing required filter column group [{removed}]");
+        }
+
+        foreach (var weaker in evaluation.WeakerIncomingGroups)
+        {
+            result.Add($"adding the weaker required filter column group [{weaker}]");
+        }
+
+        return result;
+    }
+
+    private readonly record struct FilterGroupEvaluation(
+        ImmutableArray<ImmutableArray<string>> Union,
+        List<string> RemovedGroups,
+        List<string> WeakerIncomingGroups);
+
+    private static FilterGroupEvaluation EvaluateRequiredFilterColumnGroups(
+        ImmutableArray<ImmutableArray<string>> stored,
+        ImmutableArray<ImmutableArray<string>> incoming)
+    {
+        var storedList = stored.IsDefault ? ImmutableArray<ImmutableArray<string>>.Empty : stored;
+        var incomingList = incoming.IsDefault ? ImmutableArray<ImmutableArray<string>>.Empty : incoming;
+
+        var unionBuilder = ImmutableArray.CreateBuilder<ImmutableArray<string>>();
+        var storedEntries = new List<(string Text, HashSet<string> Set)>();
+        var incomingEntries = new List<(ImmutableArray<string> Group, string Text, HashSet<string> Set)>();
+
+        foreach (var g in storedList)
+        {
+            var group = g.IsDefault ? ImmutableArray<string>.Empty : g;
+            var columns = group.Where(static c => !string.IsNullOrWhiteSpace(c)).ToArray();
+            var set = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
+            if (set.Count == 0)
             {
-                seenKeySets.Add(set);
-                builder.Add(g);
+                continue;
+            }
+
+            if (!storedEntries.Any(existing => existing.Set.SetEquals(set)))
+            {
+                storedEntries.Add((string.Join(", ", columns), set));
+                unionBuilder.Add(group);
             }
         }
 
-        foreach (var g in incoming)
+        foreach (var g in incomingList)
         {
-            if (g.IsDefaultOrEmpty) continue;
-            var set = new HashSet<string>(g, StringComparer.OrdinalIgnoreCase);
-            if (set.Count > 0 && !seenKeySets.Any(existing => existing.SetEquals(set)))
+            var group = g.IsDefault ? ImmutableArray<string>.Empty : g;
+            var columns = group.Where(static c => !string.IsNullOrWhiteSpace(c)).ToArray();
+            var set = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
+            incomingEntries.Add((group, string.Join(", ", columns), set));
+        }
+
+        var removedGroups = new List<string>();
+        foreach (var (text, set) in storedEntries)
+        {
+            if (!incomingEntries.Any(i => i.Set.SetEquals(set)))
             {
-                seenKeySets.Add(set);
-                builder.Add(g);
+                removedGroups.Add(text);
             }
         }
 
-        return builder.ToImmutable();
+        var seenKeySets = storedEntries.Select(static s => s.Set).ToList();
+        var weakerIncomingGroups = new List<string>();
+        var seenWeakerSets = new List<HashSet<string>>();
+
+        foreach (var (group, text, set) in incomingEntries)
+        {
+            if (set.Count == 0)
+            {
+                if (storedEntries.Count > 0 && !seenWeakerSets.Any(static w => w.Count == 0))
+                {
+                    seenWeakerSets.Add(set);
+                    weakerIncomingGroups.Add(text);
+                }
+                continue;
+            }
+
+            if (storedEntries.Count > 0 && !storedEntries.Any(s => set.IsSupersetOf(s.Set)))
+            {
+                if (!seenWeakerSets.Any(w => w.SetEquals(set)))
+                {
+                    seenWeakerSets.Add(set);
+                    weakerIncomingGroups.Add(text);
+                }
+                continue;
+            }
+
+            if (!seenKeySets.Any(existing => existing.SetEquals(set)))
+            {
+                seenKeySets.Add(set);
+                unionBuilder.Add(group);
+            }
+        }
+
+        return new FilterGroupEvaluation(unionBuilder.ToImmutable(), removedGroups, weakerIncomingGroups);
     }
 
     public static IReadOnlyList<string> UnionTags(IEnumerable<string>? existing, IEnumerable<string>? incoming)

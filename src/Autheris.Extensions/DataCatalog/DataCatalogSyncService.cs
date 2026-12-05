@@ -235,7 +235,12 @@ public sealed class DataCatalogSyncService : IDataCatalogSyncService
                 tableAsset.PrimaryKeyColumns.Count > 0 ? tableAsset.PrimaryKeyDirections : null);
 
             // SEC M-32: merge with the persisted state – security flags can only be tightened by a catalog sync.
-            metadata = CatalogGovernanceRatchet.Merge(metadata, existing);
+            metadata = CatalogGovernanceRatchet.Merge(metadata, existing, out var suppressedRelaxations);
+            if (suppressedRelaxations.Count > 0)
+            {
+                _logger.LogWarning("Table '{Table}': suppressed {Count} required filter column group relaxation(s).", tableAsset.Identifier, suppressedRelaxations.Count);
+                warnings.Add($"Table '{tableAsset.Identifier}': suppressed {suppressedRelaxations.Count} required filter column group relaxation(s).");
+            }
 
             if (!dryRun)
             {
