@@ -308,7 +308,11 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
         var consentRepo = new InMemoryConsentRepo(scenario.Consents);
         var profileRepo = new InMemoryAccessProfileRepo(scenario.AccessProfiles);
         var auditRepo = new NoOpAuditRepo();
-        var options = Options.Create(new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "default" } });
+        var options = Options.Create(new GatewayOptions
+        {
+            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "default" },
+            HitLStepUp = new HitLStepUpOptions { Enabled = false }
+        });
         var resolution = new ConsentResolutionService(new RowFilterSqlBuilder());
         var mandatoryResolver = scenario.VirtualFilters.Filters.Count > 0 || scenario.VirtualFilters.Profiles.Count > 0
             ? new MandatoryRowFilterResolver(new FixedVirtualFilterSnapshot(scenario.VirtualFilters), new StructuredFilterSqlBuilder(options))
