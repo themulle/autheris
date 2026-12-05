@@ -139,7 +139,9 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
 
         // SG-11: Validate serverUrl against URI format and outbound egress security policy
         if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var parsedServerUri) ||
-            (parsedServerUri.Scheme != Uri.UriSchemeHttp && parsedServerUri.Scheme != Uri.UriSchemeHttps))
+            (parsedServerUri.Scheme != Uri.UriSchemeHttp && parsedServerUri.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(parsedServerUri.UserInfo) ||
+            !string.IsNullOrEmpty(parsedServerUri.Fragment))
         {
             return new OpenApiIngestionResult(
                 Success: false,
@@ -147,7 +149,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                 IngestedTablesCount: 0,
                 IngestedColumnsCount: 0,
                 IngestedTableNames: [],
-                Warnings: [$"Invalid server URL '{serverUrl}'. Must be an absolute HTTP or HTTPS URL."]
+                Warnings: ["Invalid server URL. Must be an absolute HTTP or HTTPS URL without userinfo or fragment."]
             );
         }
 
@@ -163,7 +165,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                 IngestedTablesCount: 0,
                 IngestedColumnsCount: 0,
                 IngestedTableNames: [],
-                Warnings: [$"Server URL '{serverUrl}' violates outbound egress security policy: {ex.Message}"]
+                Warnings: [$"Server URL violates outbound egress security policy: {ex.Message}"]
             );
         }
 

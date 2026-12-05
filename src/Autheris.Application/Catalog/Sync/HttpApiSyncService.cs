@@ -486,15 +486,15 @@ public sealed partial class HttpApiSyncService(
 
         try
         {
-            var domainPrefix = DatasourceSecretRefPolicy.DomainPrefix(domain);
-            DatasourceSecretRefPolicy.ValidateClientRef(entry.Auth.SecretRef, domainPrefix);
+            var sourcePrefix = DatasourceSecretRefPolicy.GitSyncSourcePrefix(domain, entry.SourceName);
+            DatasourceSecretRefPolicy.ValidateClientRef(entry.Auth.SecretRef, sourcePrefix);
         }
         catch (ArgumentException)
         {
             throw new HttpApiSyncRejectedException(
                 HttpApiSyncReasons.SecretRefInvalid,
                 entry.MetadataFileIndex,
-                "secretRef must be inside the target domain's datasource secret namespace.");
+                "secretRef must be inside the source's Git-sync secret namespace (datasource:{domain}:_gitsync:{sourceName}:).");
         }
     }
 

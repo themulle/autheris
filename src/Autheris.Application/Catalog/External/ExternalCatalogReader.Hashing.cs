@@ -15,6 +15,13 @@ public sealed partial class ExternalCatalogReader
     [ThreadStatic]
     private static ArrayBufferWriter<byte>? t_hashBuffer;
 
+    /// <summary>Computes the admin representation hash of a catalog object.</summary>
+    /// <remarks>
+    /// The hash is the change-detection key of the external catalog change feed (CatalogChangeIndexerHostedService),
+    /// not a concurrency token. It covers exactly the fields emitted by ExternalCatalogObjectDto; fields not emitted
+    /// there (long description, localized texts, source description/meta) are intentionally excluded and must be added
+    /// here when the DTO starts emitting them.
+    /// </remarks>
     public static string ComputeAdminRepresentationHash(
         TableMetadata table,
         IReadOnlyList<ContainerOwnerEntry> owners,

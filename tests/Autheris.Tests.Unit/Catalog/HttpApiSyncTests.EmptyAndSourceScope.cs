@@ -33,7 +33,7 @@ public sealed partial class HttpApiSyncTests
         auth:
           type: apiKey
           headerName: X-Api-Key
-          secretRef: datasource:acme:billing:api_key
+          secretRef: datasource:acme:_gitsync:billing:api_key
         """;
 
     [Fact]
