@@ -43,6 +43,8 @@ public static class CatalogKeyDefinitionImport
 
         public IReadOnlyList<TableIndexDefinition>? Indexes => Invalid ? null : _indexes;
 
+        public int IndexCount => _indexes.Count;
+
         public bool HasDeclaration => !Invalid && (_primaryKey is { Count: > 0 } || _indexes.Count > 0);
 
         public void AddPrimaryKey(IReadOnlyList<string>? columns, IReadOnlyList<KeyColumnDirection>? directions = null)
@@ -53,7 +55,7 @@ public static class CatalogKeyDefinitionImport
                 return;
             }
 
-            if (!CapsHold(columns) || !HasDistinctColumns(columns!) || !DirectionsMatch(columns!, directions))
+            if (!TryValidatePrimaryKeyCandidate(columns, directions, out _))
             {
                 MarkInvalid("INVALID_PRIMARY_KEY");
                 return;
@@ -68,30 +70,96 @@ public static class CatalogKeyDefinitionImport
 
         public void AddIndex(IReadOnlyList<string>? columns, bool isUnique, string? name = null, IReadOnlyList<KeyColumnDirection>? directions = null)
         {
-            if (_indexes.Count >= TableKeyDefinitionValidator.MaxIndexesPerTable)
+            if (!TryAddIndexCore(columns, isUnique, name, directions, out var ruleCode))
             {
-                MarkInvalid("INDEXES_TOO_MANY");
-                return;
+                MarkInvalid(ruleCode!);
+            }
+        }
+
+        /// <summary>
+        /// Validates and adds a single unnamed unique constraint without marking the whole <see cref="Collector"/>
+        /// invalid when this declaration fails.
+        /// </summary>
+        public bool TryAddUnique(
+            IReadOnlyList<string>? columns,
+            IReadOnlyList<KeyColumnDirection>? directions,
+            out string? errorRule)
+        {
+            if (Invalid)
+            {
+                errorRule = InvalidRule ?? "INVALID_KEY_DEFINITION";
+                return false;
             }
 
-            if (!CapsHold(columns) || !HasDistinctColumns(columns!) || !DirectionsMatch(columns!, directions))
+            return TryAddIndexCore(columns, isUnique: true, name: null, directions, out errorRule);
+        }
+
+        public static bool TryValidatePrimaryKeyCandidate(
+            IReadOnlyList<string>? columns,
+            IReadOnlyList<KeyColumnDirection>? directions,
+            out string? errorRule)
+        {
+            if (!CapsHold(columns) || !HasDistinctColumns(columns!))
             {
-                MarkInvalid("INVALID_INDEX_COLUMNS");
-                return;
+                errorRule = "INVALID_PRIMARY_KEY";
+                return false;
+            }
+
+            if (!DirectionsMatch(columns!, directions) || !AllDefinedDirections(directions))
+            {
+                errorRule = "INVALID_KEY_DIRECTIONS";
+                return false;
+            }
+
+            errorRule = null;
+            return true;
+        }
+
+        public static bool TryValidateIndexCandidate(
+            IReadOnlyList<string>? columns,
+            IReadOnlyList<KeyColumnDirection>? directions,
+            out string? errorRule)
+        {
+            if (!CapsHold(columns) || !HasDistinctColumns(columns!))
+            {
+                errorRule = "INVALID_INDEX_COLUMNS";
+                return false;
+            }
+
+            if (!DirectionsMatch(columns!, directions) || !AllDefinedDirections(directions))
+            {
+                errorRule = "INVALID_INDEX_DIRECTIONS";
+                return false;
+            }
+
+            errorRule = null;
+            return true;
+        }
+
+        private bool TryAddIndexCore(
+            IReadOnlyList<string>? columns,
+            bool isUnique,
+            string? name,
+            IReadOnlyList<KeyColumnDirection>? directions,
+            out string? errorRule)
+        {
+            if (!TryValidateIndexCandidate(columns, directions, out errorRule))
+            {
+                return false;
             }
 
             if (name is not null)
             {
                 if (!TableKeyDefinitionValidator.IsValidIndexName(name))
                 {
-                    MarkInvalid("INVALID_INDEX_NAME");
-                    return;
+                    errorRule = "INVALID_INDEX_NAME";
+                    return false;
                 }
 
                 if (_indexNames.Contains(name))
                 {
-                    MarkInvalid("DUPLICATE_INDEX_NAME");
-                    return;
+                    errorRule = "DUPLICATE_INDEX_NAME";
+                    return false;
                 }
             }
 
@@ -102,19 +170,29 @@ public static class CatalogKeyDefinitionImport
                                       i.Columns.SequenceEqual(columns!, StringComparer.OrdinalIgnoreCase) &&
                                       KeyDirectionsEqual(i.Directions, canonicalDirections)))
                 {
-                    return;
+                    errorRule = null;
+                    return true;
                 }
 
                 if (isUnique && _primaryKey is not null && _primaryKey.SequenceEqual(columns!, StringComparer.OrdinalIgnoreCase) &&
                     KeyDirectionsEqual(_primaryKeyDirections, canonicalDirections))
                 {
-                    return;
+                    errorRule = null;
+                    return true;
                 }
+            }
+
+            if (_indexes.Count >= TableKeyDefinitionValidator.MaxIndexesPerTable)
+            {
+                errorRule = "INDEXES_TOO_MANY";
+                return false;
             }
 
             var effectiveName = name ?? NextGeneratedName(isUnique);
             _indexNames.Add(effectiveName);
             _indexes.Add(new TableIndexDefinition(effectiveName, columns!.ToArray(), isUnique, canonicalDirections));
+            errorRule = null;
+            return true;
         }
 
         private string NextGeneratedName(bool isUnique)
@@ -154,24 +232,49 @@ public static class CatalogKeyDefinitionImport
         private static bool DirectionsMatch(IReadOnlyList<string> columns, IReadOnlyList<KeyColumnDirection>? directions) =>
             directions is null || directions.Count == columns.Count;
 
+        private static bool AllDefinedDirections(IReadOnlyList<KeyColumnDirection>? directions)
+        {
+            if (directions is null)
+            {
+                return true;
+            }
+
+            for (var i = 0; i < directions.Count; i++)
+            {
+                if (!Enum.IsDefined(directions[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private static bool CapsHold(IReadOnlyList<string>? columns) =>
             columns is { Count: > 0 and <= TableKeyDefinitionValidator.MaxColumnsPerKey };
     }
 
     /// <summary>Applies a <see cref="Collector"/>: nothing declared leaves the table unchanged; an invalid declaration is dropped with a warning.</summary>
-    public static TableMetadata Apply(TableMetadata metadata, Collector collector, ILogger logger, string source)
+    public static TableMetadata Apply(TableMetadata metadata, Collector collector, ILogger logger, string source) =>
+        TryApply(metadata, collector, logger, source, out _);
+
+    /// <summary>
+    /// Applies a <see cref="Collector"/> and outputs <paramref name="failureRule"/> when the declared key definition was invalid and dropped.
+    /// </summary>
+    public static TableMetadata TryApply(TableMetadata metadata, Collector collector, ILogger logger, string source, out string? failureRule)
     {
         ArgumentNullException.ThrowIfNull(collector);
         ArgumentNullException.ThrowIfNull(logger);
         if (collector.Invalid)
         {
+            failureRule = collector.InvalidRule ?? "INVALID_KEY_DEFINITION";
             logger.LogWarning(
                 "{Source} declared an invalid key definition for table {Table} ({Rule}); the definition was dropped and the stored one kept.",
-                source, metadata.Identifier, collector.InvalidRule ?? "INVALID_KEY_DEFINITION");
+                source, metadata.Identifier, failureRule);
             return metadata;
         }
 
-        return Apply(metadata, collector.PrimaryKey, collector.Indexes, logger, source, collector.PrimaryKeyDirections);
+        return TryApply(metadata, collector.PrimaryKey, collector.Indexes, logger, source, out failureRule, collector.PrimaryKeyDirections);
     }
 
     /// <summary>Name of the n-th (1-based) unnamed unique constraint of a source, e.g. OpenMetadata <c>UNIQUE</c> or dbt <c>unique</c>.</summary>
@@ -190,10 +293,21 @@ public static class CatalogKeyDefinitionImport
         IReadOnlyList<TableIndexDefinition>? indexes,
         ILogger logger,
         string source,
+        IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null) =>
+        TryApply(metadata, primaryKey, indexes, logger, source, out _, primaryKeyDirections);
+
+    private static TableMetadata TryApply(
+        TableMetadata metadata,
+        IReadOnlyList<string>? primaryKey,
+        IReadOnlyList<TableIndexDefinition>? indexes,
+        ILogger logger,
+        string source,
+        out string? failureRule,
         IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(logger);
+        failureRule = null;
 
         var hasKey = primaryKey is { Count: > 0 };
         var hasIndexes = indexes is { Count: > 0 };
@@ -219,6 +333,7 @@ public static class CatalogKeyDefinitionImport
         }
         catch (TableDefinitionException ex)
         {
+            failureRule = ex.RuleCode;
             logger.LogWarning(
                 "{Source} declared an invalid key definition for table {Table}; the definition was dropped and the stored one kept: {Rule}",
                 source, metadata.Identifier, ex.RuleCode);

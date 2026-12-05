@@ -211,6 +211,8 @@ internal static partial class DbtEndpoints
     }
 
     private const int MaxAuditedCreatedTables = 100;
+    private const int MaxAuditedWarnings = 50;
+    private const int MaxAuditedWarningLength = 512;
     private const int LargeSyncCompactionThreshold = 500;
     internal static readonly TimeSpan CompactionCooldown = TimeSpan.FromMinutes(5);
     private static long _lastCompactionTickMs = long.MinValue;
@@ -288,6 +290,25 @@ internal static partial class DbtEndpoints
         return tokens?.ToArray() ?? [];
     }
 
+    private static string SanitizeAuditWarning(string? warning)
+    {
+        if (string.IsNullOrEmpty(warning))
+        {
+            return string.Empty;
+        }
+
+        var length = Math.Min(warning.Length, MaxAuditedWarningLength);
+        var sanitized = string.Create(length, warning, static (span, source) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+            {
+                var c = source[i];
+                span[i] = char.IsControl(c) || c is '\u2028' or '\u2029' ? '_' : c;
+            }
+        });
+        return warning.Length > MaxAuditedWarningLength ? sanitized + "..." : sanitized;
+    }
+
     /// <summary>Issue #282: the created table names (capped) and counts go into the audit entry; never columns or secrets.</summary>
     internal static void WriteSyncAudit(
         HttpContext context,
@@ -303,6 +324,7 @@ internal static partial class DbtEndpoints
 
         var created = result?.CreatedTables ?? [];
         var rebound = result?.Rebound ?? [];
+        var warnings = result?.Warnings ?? [];
         var deprecationWarnings = result?.DeprecationWarnings ?? [];
         auditContext.AdditionalDetails["dry_run"] = dryRun;
         auditContext.AdditionalDetails["created_tables_count"] = created.Count;
@@ -320,6 +342,11 @@ internal static partial class DbtEndpoints
             : rebound.Select(static r => r.Table).ToArray();
         auditContext.AdditionalDetails["rebound_truncated"] = result?.ReboundTruncated ?? false;
         auditContext.AdditionalDetails["allow_legacy_protection_prefixes"] = allowLegacyProtectionPrefixes;
+        auditContext.AdditionalDetails["warnings_count"] = warnings.Count;
+        auditContext.AdditionalDetails["warnings"] = warnings.Count > MaxAuditedWarnings
+            ? warnings.Take(MaxAuditedWarnings).Select(SanitizeAuditWarning).ToArray()
+            : warnings.Select(SanitizeAuditWarning).ToArray();
+        auditContext.AdditionalDetails["warnings_truncated"] = warnings.Count > MaxAuditedWarnings;
         auditContext.AdditionalDetails["deprecation_warnings_count"] = result?.DeprecationWarningsCount ?? deprecationWarnings.Count;
         auditContext.AdditionalDetails["deprecation_warnings_truncated"] =
             result?.DeprecationWarningsTruncated ?? deprecationWarnings.Count > MaxAuditedCreatedTables;

@@ -58,7 +58,7 @@ public static partial class DbtArtifactStreamingParser
         string? metadataProjectName,
         bool metadataSeen,
         RelationCollector relations,
-        Dictionary<string, CatalogKeyDefinitionImport.Collector> keyBuilders,
+        Dictionary<string, DbtKeyParseBuilder> keyBuilders,
         Dictionary<string, IReadOnlyList<string>> testToModels,
         CancellationToken ct)
     {
@@ -464,7 +464,7 @@ public static partial class DbtArtifactStreamingParser
         string uniqueId,
         DbtManifestReferenceResolver resolver,
         RelationCollector relations,
-        Dictionary<string, CatalogKeyDefinitionImport.Collector> keyBuilders,
+        Dictionary<string, DbtKeyParseBuilder> keyBuilders,
         Dictionary<string, CatalogKeyDefinitionImport.Collector> metaIndexBuilders,
         List<DbtModelDefinition> models,
         CancellationToken ct)
@@ -733,7 +733,7 @@ public static partial class DbtArtifactStreamingParser
             var physicalName = !string.IsNullOrWhiteSpace(alias) ? alias : name;
             var meta = ReadMetaDictionaryFromElement(metaDoc?.RootElement);
 
-            var modelKeys = GetBuilder(keyBuilders, uniqueId);
+            var modelKeys = GetKeyBuilder(keyBuilders, uniqueId);
             var ownDependsOn = FilterEligibleDependsOn(rawDependsOn);
 
             if (constraintsDoc is not null)
@@ -741,7 +741,7 @@ public static partial class DbtArtifactStreamingParser
                 var fkIndex = 0;
                 foreach (var con in constraintsDoc.RootElement.EnumerateArray())
                 {
-                    CollectKeyConstraint(modelKeys, con, columnName: null);
+                    CollectKeyConstraint(modelKeys, con, uniqueId, relations, columnName: null);
                     if (con.TryGetProperty("type", out var typeProp) &&
                         string.Equals(typeProp.GetString(), "foreign_key", StringComparison.OrdinalIgnoreCase))
                     {
@@ -782,7 +782,7 @@ public static partial class DbtArtifactStreamingParser
                 {
                     foreach (var con in colConsDoc.RootElement.EnumerateArray())
                     {
-                        CollectKeyConstraint(modelKeys, con, columnName: colName, columnLevelPrimaryKey);
+                        CollectKeyConstraint(modelKeys, con, uniqueId, relations, columnName: colName, columnLevelPrimaryKey);
                         if (con.TryGetProperty("type", out var typeProp) &&
                             string.Equals(typeProp.GetString(), "foreign_key", StringComparison.OrdinalIgnoreCase))
                         {
@@ -829,7 +829,7 @@ public static partial class DbtArtifactStreamingParser
 
             if (columnLevelPrimaryKey.Count > 0)
             {
-                modelKeys.AddPrimaryKey(columnLevelPrimaryKey);
+                modelKeys.AddPrimaryKey(columnLevelPrimaryKey, directions: null, uniqueId, relations);
             }
 
             JsonElement? configMetaElem = configMetaDoc?.RootElement;

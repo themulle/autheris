@@ -23,7 +23,11 @@ public sealed record DbtDeclaredKeys(
     IReadOnlyList<KeyColumnDirection>? PrimaryKeyDirections = null,
     IReadOnlyList<IReadOnlyList<KeyColumnDirection>?>? UniqueDirections = null,
     IReadOnlyList<TableIndexDefinition>? DeclaredIndexes = null,
-    string? InvalidRule = null);
+    string? InvalidRule = null,
+    IReadOnlyList<string?>? UniqueSources = null,
+    bool IsMetaIndexes = false,
+    int SkippedInvalidCount = 0,
+    bool HasParseWarning = false);
 
 public sealed record DbtModelDefinition(
     string UniqueId,
@@ -265,6 +269,12 @@ public static class DbtSyncReasonCodes
     public const string KeyTestConditionalWhere = "KEY_TEST_CONDITIONAL_WHERE";
     public const string KeyTestSeverityWarn = "KEY_TEST_SEVERITY_WARN";
     public const string KeyDefinitionCleared = "KEY_DEFINITION_CLEARED";
+    public const string KeyInvalidColumns = "KEY_INVALID_COLUMNS";
+    public const string KeyUnknownColumn = "KEY_UNKNOWN_COLUMN";
+    public const string KeyInvalidDirection = "KEY_INVALID_DIRECTION";
+    public const string KeyInvalidName = "KEY_INVALID_NAME";
+    public const string KeyDuplicateIndex = "KEY_DUPLICATE_INDEX";
+    public const string KeyTooManyIndexes = "KEY_TOO_MANY_INDEXES";
     public const string RelationTestDisabled = "RELATION_TEST_DISABLED";
     public const string RelationVanishedFromManifest = "VANISHED_FROM_MANIFEST";
 }
