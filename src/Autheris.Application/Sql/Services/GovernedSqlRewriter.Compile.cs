@@ -108,7 +108,8 @@ public sealed partial class GovernedSqlRewriter
         long? pageOffset = null,
         long maxOffset = 1_000_000,
         TrinoSqlEngine.KeysetCandidate? keyset = null,
-        TrinoSqlEngine.KeysetSeek? keysetSeek = null)
+        TrinoSqlEngine.KeysetSeek? keysetSeek = null,
+        string? sqlServerVersion = null)
     {
         // A table that stage 3 admitted but the assembly dropped (no typed policy, catalog load failure, missing column)
         // is denied here with the same exception as every other "table not usable" cause, before the compiler could answer differently.
@@ -125,7 +126,8 @@ public sealed partial class GovernedSqlRewriter
             clientNulls: clientNulls,
             timeZoneConversionAvailable: _timeZoneState?.IsAvailable(targetSqlDialect) ?? false,
             translateDateFunctions: true, gatewayLikePatternParameters: gatewayLikePatternParameters,
-            bindPageOffset: bindPageOffset, pageOffset: pageOffset, maxOffset: maxOffset, keyset: keyset, keysetSeek: keysetSeek);
+            bindPageOffset: bindPageOffset, pageOffset: pageOffset, maxOffset: maxOffset, keyset: keyset, keysetSeek: keysetSeek,
+            sqlServerVersion: sqlServerVersion);
     }
 
     internal CompiledSql CompileStatement(string rawSql, CompileRequest request, CancellationToken ct, bool textIsClientText = true)

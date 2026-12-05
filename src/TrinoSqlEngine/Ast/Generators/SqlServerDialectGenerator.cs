@@ -15,6 +15,19 @@ using TrinoSqlEngine.Ast.Nodes;
 /// </summary>
 public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
 {
+    private readonly bool _nativeIsDistinctFrom;
+
+    /// <summary>Creates the generator for a SQL Server version; the default is the portable 2017 SQL.</summary>
+    public SqlServerDialectGenerator(SqlServerVersion version = SqlServerVersion.Sql2017)
+    {
+        if (!Enum.IsDefined(version))
+        {
+            throw new ArgumentOutOfRangeException(nameof(version), "Unsupported SQL Server version.");
+        }
+
+        _nativeIsDistinctFrom = version >= SqlServerVersion.Sql2022;
+    }
+
     public override TargetSqlDialect TargetDialect => TargetSqlDialect.SqlServer;
 
     // every inline structural position of this generator is registered with the emitter context.
@@ -71,9 +84,18 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
         context.RegisterStatementTerminator(start);
     }
 
-    /// <summary>Wunsch 4: IS [NOT] DISTINCT FROM needs SQL Server 2022; INTERSECT compares NULLs as equal on every version.</summary>
+    /// <summary>
+    /// IS [NOT] DISTINCT FROM needs SQL Server 2022 and is emitted natively only for it; every other version uses the INTERSECT form,
+    /// which compares NULLs as equal on every version and returns the same true/false result.
+    /// </summary>
     protected override void FormatIsDistinctFrom(ref ValueStringBuilder builder, IsDistinctFromExpression dist, SqlEmitterContext context)
     {
+        if (_nativeIsDistinctFrom)
+        {
+            base.FormatIsDistinctFrom(ref builder, dist, context);
+            return;
+        }
+
         builder.Append(dist.IsNotDistinctFrom ? "EXISTS (SELECT " : "NOT EXISTS (SELECT ");
         GenerateExpression(dist.Left, ref builder, context);
         builder.Append(" INTERSECT SELECT ");

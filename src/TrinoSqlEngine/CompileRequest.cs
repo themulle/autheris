@@ -120,6 +120,13 @@ public sealed record CompileRequest
     public int MaxRecursionDepth { get; init; } = CompileLimits.DefaultMaxRecursionDepth;
 
     /// <summary>
+    /// SQL Server engine version of the target; selects syntax only. The default is the portable 2017 SQL. Any other value is valid
+    /// only for <see cref="TargetSqlDialect.SqlServer"/>. Part of the cache key like every public property, so a template compiled for
+    /// one version is never served to another.
+    /// </summary>
+    public SqlServerVersion SqlServerVersion { get; init; } = SqlServerVersion.Sql2017;
+
+    /// <summary>
     /// When true, the root pagination offset is emitted as a bind slot (ParameterOrigin.PageOffset)
     /// instead of an inline literal or absent clause. Part of the value-free template cache key.
     /// </summary>
@@ -188,6 +195,17 @@ public static class CompileLimits
         {
             // a zero, negative or oversized bound would disable or widen the runaway guard; a configuration error, fail closed.
             throw new SqlCompileConfigurationException("The governed SQL compiler requires a valid recursion depth bound.");
+        }
+
+        if (!Enum.IsDefined(request.SqlServerVersion))
+        {
+            throw new SqlCompileConfigurationException("The governed SQL compiler requires a supported SQL Server version.");
+        }
+
+        if (request.TargetDialect != TargetSqlDialect.SqlServer && request.SqlServerVersion != SqlServerVersion.Sql2017)
+        {
+            // a version on another dialect is a wiring bug; it must not alter output or fragment the cache keys of that dialect.
+            throw new SqlCompileConfigurationException("A SQL Server version is valid only for the SQL Server dialect.");
         }
 
         var timeout = request.CompileTimeout > MaxCompileTimeout ? MaxCompileTimeout : request.CompileTimeout;
