@@ -165,4 +165,38 @@ public sealed class StepUpPayloadCanonicalizerTests
 
         Should.NotThrow(() => StepUpPayloadCanonicalizer.AppendTaggedValue(new StringBuilder(), ok));
     }
+
+    private sealed class Unknown(string text)
+    {
+        public override string ToString() => text;
+    }
+
+    [Fact]
+    public void AppendTaggedValue_UnknownType_ThrowsInsteadOfCollapsing()
+    {
+        var ex = Should.Throw<InvalidOperationException>(() =>
+            StepUpPayloadCanonicalizer.AppendTaggedValue(new StringBuilder(), new Unknown("SECRET-1")));
+        ex.Message.ShouldNotContain("SECRET-1");
+    }
+
+    [Fact]
+    public void AppendTaggedValue_NewlyTaggedTypes_AreInjective()
+    {
+        Render('a').ShouldNotBe(Render("a"));
+        Render('a').ShouldNotBe(Render('b'));
+        Render(new System.Numerics.BigInteger(5)).ShouldNotBe(Render(5));
+        Render(Int128.One).ShouldNotBe(Render(UInt128.One));
+        Render(DBNull.Value).ShouldNotBe(Render(null));
+        Render(System.Text.Json.JsonDocument.Parse("1").RootElement).ShouldNotBe(Render(System.Text.Json.JsonDocument.Parse("\"1\"").RootElement));
+        Render(System.Text.Json.JsonDocument.Parse("1").RootElement).ShouldNotBe(Render(System.Text.Json.JsonDocument.Parse("2").RootElement));
+        Render(new Dictionary<string, object?> { ["a"] = 1 }).ShouldNotBe(Render(new Dictionary<string, object?> { ["a"] = "1" }));
+        Render(new Dictionary<string, object?> { ["a"] = 1, ["b"] = 2 }).ShouldBe(Render(new Dictionary<string, object?> { ["b"] = 2, ["a"] = 1 }));
+
+        static string Render(object? value)
+        {
+            var sb = new StringBuilder();
+            StepUpPayloadCanonicalizer.AppendTaggedValue(sb, value);
+            return sb.ToString();
+        }
+    }
 }

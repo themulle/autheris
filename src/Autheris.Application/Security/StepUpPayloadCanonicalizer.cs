@@ -217,6 +217,53 @@ internal static class StepUpPayloadCanonicalizer
                 AppendLengthPrefixed(sb, e.GetType().FullName ?? e.GetType().Name);
                 sb.Append(':').Append(e.ToString("D"));
                 break;
+            case char ch:
+                sb.Append("chr:").Append(((int)ch).ToString(CultureInfo.InvariantCulture));
+                break;
+            case Int128 i128:
+                sb.Append("i128:").Append(i128.ToString(CultureInfo.InvariantCulture));
+                break;
+            case UInt128 u128:
+                sb.Append("u128:").Append(u128.ToString(CultureInfo.InvariantCulture));
+                break;
+            case System.Numerics.BigInteger big:
+                sb.Append("big:").Append(big.ToString(CultureInfo.InvariantCulture));
+                break;
+            case DBNull:
+                sb.Append("dbnull");
+                break;
+            case System.Text.Json.JsonElement je:
+                sb.Append("json:").Append(je.ValueKind.ToString()).Append(':');
+                AppendLengthPrefixed(sb, je.GetRawText());
+                break;
+            case IDictionary dict:
+                var entries = new List<(string Key, object? Value)>(dict.Count);
+                foreach (DictionaryEntry entry in dict)
+                {
+                    if (entry.Key is not string key)
+                    {
+                        throw new InvalidOperationException("Step-up parameter value type is not supported for canonicalization.");
+                    }
+
+                    entries.Add((key, entry.Value));
+                }
+
+                entries.Sort(static (x, y) =>
+                {
+                    var c = StringComparer.OrdinalIgnoreCase.Compare(x.Key, y.Key);
+                    return c != 0 ? c : StringComparer.Ordinal.Compare(x.Key, y.Key);
+                });
+                sb.Append("map(").Append(entries.Count.ToString(CultureInfo.InvariantCulture)).Append(':');
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    AppendLengthPrefixed(sb, entries[i].Key);
+                    sb.Append('=');
+                    AppendTaggedValue(sb, entries[i].Value, depth + 1);
+                }
+
+                sb.Append(')');
+                break;
             case IEnumerable seq:
                 var items = new List<object?>();
                 foreach (var item in seq)
@@ -234,13 +281,8 @@ internal static class StepUpPayloadCanonicalizer
                 sb.Append(')');
                 break;
             default:
-                var typeName = value.GetType().FullName ?? value.GetType().Name;
-                var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
-                sb.Append("obj:");
-                AppendLengthPrefixed(sb, typeName);
-                sb.Append(':');
-                AppendLengthPrefixed(sb, text);
-                break;
+                // Fail closed: a type without an explicit, injective tag must never be rendered through a lossy text conversion.
+                throw new InvalidOperationException("Step-up parameter value type is not supported for canonicalization.");
         }
     }
 

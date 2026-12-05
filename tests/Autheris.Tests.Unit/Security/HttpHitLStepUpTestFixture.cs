@@ -86,6 +86,10 @@ internal sealed class HitLHttpTestFixture
     private readonly InMemoryConsentCacheService _consentCache = new();
     private readonly IConsentResolutionService _consentResolution = new ConsentResolutionService(new RowFilterSqlBuilder());
 
+    public Autheris.Tests.Common.CapturingLogger<HitLStepUpEnforcer> EnforcerLogger { get; } = new();
+
+    public Autheris.Tests.Common.CapturingLogger<HitLStepUpApprovalService> ApprovalLogger { get; } = new();
+
     public HitLHttpTestFixture(GatewayOptions? customOptions = null)
     {
         var opts = customOptions ?? new GatewayOptions
@@ -129,7 +133,7 @@ internal sealed class HitLHttpTestFixture
         AuditWriter = new InMemoryAuditWriter();
         ApprovalService = new HitLStepUpApprovalService(
             Options,
-            NullLogger<HitLStepUpApprovalService>.Instance,
+            ApprovalLogger,
             environment: new TestHostEnvironment("Production"),
             secretProvider: VaultSecrets,
             timeProvider: TimeProvider);
@@ -176,7 +180,7 @@ internal sealed class HitLHttpTestFixture
     public IHitLStepUpApprovalService? ApprovalServiceOverride { get; set; }
 
     public HitLStepUpEnforcer CreateEnforcer(IHitLStepUpTicketContext ticketContext) =>
-        new(Options, ApprovalServiceOverride ?? ApprovalService, RestrictedScopePolicy.Default, ProtectionProvider, MetadataRepo, ticketContext, AuditWriter, NullLogger<HitLStepUpEnforcer>.Instance);
+        new(Options, ApprovalServiceOverride ?? ApprovalService, RestrictedScopePolicy.Default, ProtectionProvider, MetadataRepo, ticketContext, AuditWriter, EnforcerLogger);
 
     public GovernedSqlExecutionService CreateSqlService(IHitLStepUpTicketContext ticketContext)
     {

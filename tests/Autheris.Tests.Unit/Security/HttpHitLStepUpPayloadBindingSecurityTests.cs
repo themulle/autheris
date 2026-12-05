@@ -70,6 +70,8 @@ public sealed class HttpHitLStepUpPayloadBindingSecurityTests
         challenge.Message.ShouldNotContain(secretValue);
         JsonSerializer.Serialize(fx.AuditRepo.Entries).ShouldNotContain(secretValue);
         JsonSerializer.Serialize(fx.ApprovalService.GetPendingTickets()).ShouldNotContain(secretValue);
+        fx.EnforcerLogger.Lines.ShouldNotContain(static l => l.Contains(secretValue, StringComparison.Ordinal));
+        fx.ApprovalLogger.Lines.ShouldNotContain(static l => l.Contains(secretValue, StringComparison.Ordinal));
     }
 
     [Fact]
