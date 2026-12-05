@@ -1,0 +1,1313 @@
+{
+  "version": 1,
+  "functions": [
+    {
+      "name": "abs",
+      "kind": "scalar",
+      "description": "Absolute value.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" },
+        { "args": ["decimal"], "returns": "decimal" },
+        { "args": ["bigint"], "returns": "bigint" }
+      ],
+      "example": "abs(amount)"
+    },
+    {
+      "name": "add_months",
+      "kind": "scalar",
+      "description": "Adds a number of months to a date.",
+      "signatures": [
+        { "args": ["date", "bigint"], "returns": "date" }
+      ],
+      "example": "add_months(created_at, 1)"
+    },
+    {
+      "name": "age",
+      "kind": "scalar",
+      "description": "Interval between two timestamps, or between now and a timestamp."
+    },
+    {
+      "name": "any_value",
+      "kind": "aggregate",
+      "description": "Returns an arbitrary non-null value of the group.",
+      "example": "any_value(name)"
+    },
+    {
+      "name": "approx_count_distinct",
+      "kind": "aggregate",
+      "description": "Approximate number of distinct values.",
+      "example": "approx_count_distinct(name)"
+    },
+    {
+      "name": "array_agg",
+      "kind": "aggregate",
+      "description": "Collects the values of a group into an array."
+    },
+    {
+      "name": "avg",
+      "kind": "aggregate",
+      "description": "Average of the non-null values.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" },
+        { "args": ["decimal"], "returns": "decimal" }
+      ],
+      "example": "avg(amount)"
+    },
+    {
+      "name": "bit_length",
+      "kind": "scalar",
+      "description": "Number of bits of a string.",
+      "example": "bit_length(name)"
+    },
+    {
+      "name": "bool_and",
+      "kind": "aggregate",
+      "description": "True if all values of the group are true."
+    },
+    {
+      "name": "bool_or",
+      "kind": "aggregate",
+      "description": "True if at least one value of the group is true."
+    },
+    {
+      "name": "btrim",
+      "kind": "scalar",
+      "description": "Removes the given characters (default spaces) from both ends of a string.",
+      "example": "btrim(name)"
+    },
+    {
+      "name": "cast",
+      "kind": "scalar",
+      "description": "Converts a value to another type (written CAST(x AS type)).",
+      "signatures": [
+        { "args": ["T"], "returns": "T" }
+      ],
+      "example": "cast(amount AS varchar)"
+    },
+    {
+      "name": "cbrt",
+      "kind": "scalar",
+      "description": "Cube root.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "cbrt(amount)"
+    },
+    {
+      "name": "ceil",
+      "kind": "scalar",
+      "description": "Smallest integer not less than the argument.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "ceil(amount)"
+    },
+    {
+      "name": "ceiling",
+      "kind": "scalar",
+      "description": "Smallest integer not less than the argument.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "ceiling(amount)"
+    },
+    {
+      "name": "char_length",
+      "kind": "scalar",
+      "description": "Number of characters of a string.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "bigint" }
+      ],
+      "example": "char_length(name)"
+    },
+    {
+      "name": "character_length",
+      "kind": "scalar",
+      "description": "Number of characters of a string.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "bigint" }
+      ],
+      "example": "character_length(name)"
+    },
+    {
+      "name": "charindex",
+      "kind": "scalar",
+      "description": "1-based position of a substring in a string, 0 if absent.",
+      "signatures": [
+        { "args": ["varchar", "varchar"], "returns": "bigint" }
+      ],
+      "example": "charindex('a', name)"
+    },
+    {
+      "name": "choose",
+      "kind": "scalar",
+      "description": "Returns the argument at the given 1-based index."
+    },
+    {
+      "name": "coalesce",
+      "kind": "scalar",
+      "description": "First argument that is not null.",
+      "signatures": [
+        { "args": ["T", "T"], "returns": "T" }
+      ],
+      "example": "coalesce(name, 'n/a')"
+    },
+    {
+      "name": "concat",
+      "kind": "scalar",
+      "description": "Joins strings.",
+      "signatures": [
+        { "args": ["varchar", "varchar"], "returns": "varchar" }
+      ],
+      "example": "concat(name, '-', name)"
+    },
+    {
+      "name": "concat_ws",
+      "kind": "scalar",
+      "description": "Joins strings with a separator, skipping nulls.",
+      "signatures": [
+        { "args": ["varchar", "varchar"], "returns": "varchar" }
+      ],
+      "example": "concat_ws('-', name, name)"
+    },
+    {
+      "name": "contains",
+      "kind": "scalar",
+      "description": "True if a string contains a substring."
+    },
+    {
+      "name": "convert",
+      "kind": "scalar",
+      "description": "Converts a value to another type (T-SQL style)."
+    },
+    {
+      "name": "convert_timezone",
+      "kind": "scalar",
+      "description": "Converts a timestamp between time zones; only checked zone names are accepted and not every source supports it.",
+      "signatures": [
+        { "args": ["varchar", "varchar", "timestamp"], "returns": "timestamp" }
+      ],
+      "example": "convert_timezone('UTC', 'Europe/Berlin', TIMESTAMP '2026-01-01 00:00:00')"
+    },
+    {
+      "name": "count",
+      "kind": "aggregate",
+      "description": "Counts rows, or the non-null values of an expression.",
+      "signatures": [
+        { "args": ["T"], "returns": "bigint" }
+      ],
+      "example": "count(*)"
+    },
+    {
+      "name": "count_big",
+      "kind": "aggregate",
+      "description": "Counts rows or non-null values and returns a 64-bit number.",
+      "signatures": [
+        { "args": ["T"], "returns": "bigint" }
+      ],
+      "example": "count_big(*)"
+    },
+    {
+      "name": "cume_dist",
+      "kind": "window",
+      "description": "Cumulative distribution: the share of rows up to and including the current row.",
+      "signatures": [
+        { "args": [], "returns": "double" }
+      ],
+      "example": "cume_dist() OVER (ORDER BY amount)"
+    },
+    {
+      "name": "current_date",
+      "kind": "scalar",
+      "description": "Current date (written without parentheses).",
+      "signatures": [
+        { "args": [], "returns": "date" }
+      ],
+      "example": "current_date"
+    },
+    {
+      "name": "current_timestamp",
+      "kind": "scalar",
+      "description": "Current date and time (written without parentheses).",
+      "signatures": [
+        { "args": [], "returns": "timestamp" }
+      ],
+      "example": "current_timestamp"
+    },
+    {
+      "name": "datalength",
+      "kind": "scalar",
+      "description": "Number of bytes of a value.",
+      "example": "datalength(name)"
+    },
+    {
+      "name": "date_add",
+      "kind": "scalar",
+      "description": "Adds an amount of time to a date or timestamp; the arguments depend on the source (unit, amount, value or value, days)."
+    },
+    {
+      "name": "date_bin",
+      "kind": "scalar",
+      "description": "Bins a timestamp into intervals of a given width."
+    },
+    {
+      "name": "date_format",
+      "kind": "scalar",
+      "description": "Formats a date or timestamp with a format pattern; the pattern syntax depends on the source."
+    },
+    {
+      "name": "date_part",
+      "kind": "scalar",
+      "description": "Extracts a field of a date or timestamp by name, for example date_part('year', x).",
+      "signatures": [
+        { "args": ["varchar", "timestamp"], "returns": "bigint" }
+      ],
+      "example": "date_part('year', created_at)"
+    },
+    {
+      "name": "date_sub",
+      "kind": "scalar",
+      "description": "Subtracts days or an interval from a date."
+    },
+    {
+      "name": "date_trunc",
+      "kind": "scalar",
+      "description": "Truncates a date or timestamp to a unit such as month or day.",
+      "signatures": [
+        { "args": ["varchar", "timestamp"], "returns": "timestamp" },
+        { "args": ["varchar", "date"], "returns": "date" }
+      ],
+      "example": "date_trunc('month', created_at)"
+    },
+    {
+      "name": "dateadd",
+      "kind": "scalar",
+      "description": "Adds a number of date parts (unit, number, date) to a date or timestamp.",
+      "example": "dateadd(day, 1, created_at)"
+    },
+    {
+      "name": "datediff",
+      "kind": "scalar",
+      "description": "Difference between two dates in units; argument order and unit handling depend on the source."
+    },
+    {
+      "name": "datediff_big",
+      "kind": "scalar",
+      "description": "Difference between two dates in units as a 64-bit number.",
+      "example": "datediff_big(day, created_at, created_at)"
+    },
+    {
+      "name": "datefromparts",
+      "kind": "scalar",
+      "description": "Builds a date from year, month and day.",
+      "signatures": [
+        { "args": ["bigint", "bigint", "bigint"], "returns": "date" }
+      ],
+      "example": "datefromparts(2026, 1, 31)"
+    },
+    {
+      "name": "datename",
+      "kind": "scalar",
+      "description": "Name of a date part as text.",
+      "example": "datename(month, created_at)"
+    },
+    {
+      "name": "datepart",
+      "kind": "scalar",
+      "description": "A date part of a date or timestamp as number.",
+      "example": "datepart(month, created_at)"
+    },
+    {
+      "name": "datetimefromparts",
+      "kind": "scalar",
+      "description": "Builds a timestamp from its parts."
+    },
+    {
+      "name": "day",
+      "kind": "scalar",
+      "description": "Day of the month of a date or timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "dayofmonth",
+      "kind": "scalar",
+      "description": "Day of the month of a date or timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "dayofweek",
+      "kind": "scalar",
+      "description": "Day of the week of a date or timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "dayofyear",
+      "kind": "scalar",
+      "description": "Day of the year of a date or timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "decode",
+      "kind": "scalar",
+      "description": "Compares a value with search values and returns the matching result (Oracle style)."
+    },
+    {
+      "name": "degrees",
+      "kind": "scalar",
+      "description": "Converts radians to degrees.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "degrees(amount)"
+    },
+    {
+      "name": "dense_rank",
+      "kind": "window",
+      "description": "Rank of the row within its partition, without gaps after ties.",
+      "signatures": [
+        { "args": [], "returns": "bigint" }
+      ],
+      "example": "dense_rank() OVER (ORDER BY amount DESC)"
+    },
+    {
+      "name": "div",
+      "kind": "scalar",
+      "description": "Integer division.",
+      "example": "div(x, 3)"
+    },
+    {
+      "name": "dump",
+      "kind": "scalar",
+      "description": "Describes the internal representation of a value (Oracle)."
+    },
+    {
+      "name": "endswith",
+      "kind": "scalar",
+      "description": "True if a string ends with a suffix."
+    },
+    {
+      "name": "eomonth",
+      "kind": "scalar",
+      "description": "Last day of the month of a date.",
+      "example": "eomonth(created_at)"
+    },
+    {
+      "name": "every",
+      "kind": "aggregate",
+      "description": "True if all values of the group are true."
+    },
+    {
+      "name": "exp",
+      "kind": "scalar",
+      "description": "Euler number raised to the argument.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "exp(amount)"
+    },
+    {
+      "name": "extract",
+      "kind": "scalar",
+      "description": "Extracts a field (year, month, day, hour, ...) from a date or timestamp (written EXTRACT(field FROM x)).",
+      "signatures": [
+        { "args": ["date"], "returns": "bigint" },
+        { "args": ["timestamp"], "returns": "bigint" }
+      ],
+      "example": "extract(year FROM created_at)"
+    },
+    {
+      "name": "first_value",
+      "kind": "window",
+      "description": "Value of an expression at the first row of the window frame.",
+      "signatures": [
+        { "args": ["T"], "returns": "T" }
+      ],
+      "example": "first_value(amount) OVER (ORDER BY created_at)"
+    },
+    {
+      "name": "floor",
+      "kind": "scalar",
+      "description": "Largest integer not greater than the argument.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "floor(amount)"
+    },
+    {
+      "name": "getdate",
+      "kind": "scalar",
+      "description": "Current date and time of the database server.",
+      "signatures": [
+        { "args": [], "returns": "timestamp" }
+      ],
+      "example": "getdate()"
+    },
+    {
+      "name": "getutcdate",
+      "kind": "scalar",
+      "description": "Current UTC date and time of the database server.",
+      "signatures": [
+        { "args": [], "returns": "timestamp" }
+      ],
+      "example": "getutcdate()"
+    },
+    {
+      "name": "greatest",
+      "kind": "scalar",
+      "description": "Largest of the arguments.",
+      "signatures": [
+        { "args": ["T", "T"], "returns": "T" }
+      ],
+      "example": "greatest(amount, 0)"
+    },
+    {
+      "name": "hour",
+      "kind": "scalar",
+      "description": "Hour of a timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "ifnull",
+      "kind": "scalar",
+      "description": "Second argument if the first one is null.",
+      "signatures": [
+        { "args": ["T", "T"], "returns": "T" }
+      ]
+    },
+    {
+      "name": "iif",
+      "kind": "scalar",
+      "description": "Returns the second argument if the condition is true, otherwise the third.",
+      "signatures": [
+        { "args": ["boolean", "T", "T"], "returns": "T" }
+      ],
+      "example": "iif(amount > 0, 1, 0)"
+    },
+    {
+      "name": "initcap",
+      "kind": "scalar",
+      "description": "Upper-cases the first letter of every word.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "varchar" }
+      ],
+      "example": "initcap(name)"
+    },
+    {
+      "name": "instr",
+      "kind": "scalar",
+      "description": "1-based position of a substring in a string, 0 if absent; the argument order depends on the source."
+    },
+    {
+      "name": "isnull",
+      "kind": "scalar",
+      "description": "Replaces a null value with the second argument (T-SQL).",
+      "example": "isnull(name, 'n/a')"
+    },
+    {
+      "name": "isnumeric",
+      "kind": "scalar",
+      "description": "1 if a value can be converted to a number, otherwise 0.",
+      "example": "isnumeric(name)"
+    },
+    {
+      "name": "justify_days",
+      "kind": "scalar",
+      "description": "Normalizes an interval so that 30-day parts become months."
+    },
+    {
+      "name": "justify_hours",
+      "kind": "scalar",
+      "description": "Normalizes an interval so that 24-hour parts become days."
+    },
+    {
+      "name": "justify_interval",
+      "kind": "scalar",
+      "description": "Normalizes an interval using justify_days and justify_hours."
+    },
+    {
+      "name": "lag",
+      "kind": "window",
+      "description": "Value of an expression from a row before the current row in the partition.",
+      "signatures": [
+        { "args": ["T"], "returns": "T" },
+        { "args": ["T", "bigint"], "returns": "T" },
+        { "args": ["T", "bigint", "T"], "returns": "T" }
+      ],
+      "example": "lag(amount, 1) OVER (ORDER BY created_at)"
+    },
+    {
+      "name": "last_day",
+      "kind": "scalar",
+      "description": "Last day of the month of a date.",
+      "signatures": [
+        { "args": ["date"], "returns": "date" }
+      ]
+    },
+    {
+      "name": "last_value",
+      "kind": "window",
+      "description": "Value of an expression at the last row of the window frame.",
+      "signatures": [
+        { "args": ["T"], "returns": "T" }
+      ],
+      "example": "last_value(amount) OVER (ORDER BY created_at)"
+    },
+    {
+      "name": "lead",
+      "kind": "window",
+      "description": "Value of an expression from a row after the current row in the partition.",
+      "signatures": [
+        { "args": ["T"], "returns": "T" },
+        { "args": ["T", "bigint"], "returns": "T" },
+        { "args": ["T", "bigint", "T"], "returns": "T" }
+      ],
+      "example": "lead(amount, 1) OVER (ORDER BY created_at)"
+    },
+    {
+      "name": "least",
+      "kind": "scalar",
+      "description": "Smallest of the arguments.",
+      "signatures": [
+        { "args": ["T", "T"], "returns": "T" }
+      ],
+      "example": "least(amount, 0)"
+    },
+    {
+      "name": "len",
+      "kind": "scalar",
+      "description": "Number of characters of a string, ignoring trailing spaces (T-SQL).",
+      "signatures": [
+        { "args": ["varchar"], "returns": "bigint" }
+      ],
+      "example": "len(name)"
+    },
+    {
+      "name": "length",
+      "kind": "scalar",
+      "description": "Number of characters of a string.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "bigint" }
+      ],
+      "example": "length(name)"
+    },
+    {
+      "name": "listagg",
+      "kind": "aggregate",
+      "description": "Concatenates the values of a group with a separator (Oracle)."
+    },
+    {
+      "name": "ln",
+      "kind": "scalar",
+      "description": "Natural logarithm.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "ln(amount)"
+    },
+    {
+      "name": "localtimestamp",
+      "kind": "scalar",
+      "description": "Current local date and time (written without parentheses).",
+      "signatures": [
+        { "args": [], "returns": "timestamp" }
+      ]
+    },
+    {
+      "name": "locate",
+      "kind": "scalar",
+      "description": "1-based position of a substring in a string, 0 if absent.",
+      "example": "locate('a', name)"
+    },
+    {
+      "name": "log",
+      "kind": "scalar",
+      "description": "Logarithm of a value to a base. Argument order and arity differ between sources, so prefer ln or log10 where possible.",
+      "signatures": [
+        { "args": ["double", "double"], "returns": "double" }
+      ],
+      "example": "log(10, amount)"
+    },
+    {
+      "name": "log10",
+      "kind": "scalar",
+      "description": "Base-10 logarithm.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "log10(amount)"
+    },
+    {
+      "name": "lower",
+      "kind": "scalar",
+      "description": "Converts a string to lower case.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "varchar" }
+      ],
+      "example": "lower(name)"
+    },
+    {
+      "name": "lpad",
+      "kind": "scalar",
+      "description": "Pads a string on the left to the given length.",
+      "signatures": [
+        { "args": ["varchar", "bigint", "varchar"], "returns": "varchar" }
+      ],
+      "example": "lpad(name, 10, ' ')"
+    },
+    {
+      "name": "ltrim",
+      "kind": "scalar",
+      "description": "Removes leading spaces.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "varchar" }
+      ],
+      "example": "ltrim(name)"
+    },
+    {
+      "name": "make_date",
+      "kind": "scalar",
+      "description": "Builds a date from year, month and day.",
+      "signatures": [
+        { "args": ["bigint", "bigint", "bigint"], "returns": "date" }
+      ],
+      "example": "make_date(2026, 1, 31)"
+    },
+    {
+      "name": "make_interval",
+      "kind": "scalar",
+      "description": "Builds an interval from its parts."
+    },
+    {
+      "name": "make_time",
+      "kind": "scalar",
+      "description": "Builds a time from hour, minute and seconds."
+    },
+    {
+      "name": "make_timestamp",
+      "kind": "scalar",
+      "description": "Builds a timestamp from its parts."
+    },
+    {
+      "name": "max",
+      "kind": "aggregate",
+      "description": "Largest non-null value.",
+      "signatures": [
+        { "args": ["T"], "returns": "T" }
+      ],
+      "example": "max(amount)"
+    },
+    {
+      "name": "median",
+      "kind": "aggregate",
+      "description": "Median of the values.",
+      "example": "median(amount)"
+    },
+    {
+      "name": "min",
+      "kind": "aggregate",
+      "description": "Smallest non-null value.",
+      "signatures": [
+        { "args": ["T"], "returns": "T" }
+      ],
+      "example": "min(created_at)"
+    },
+    {
+      "name": "minute",
+      "kind": "scalar",
+      "description": "Minute of a timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "mod",
+      "kind": "scalar",
+      "description": "Remainder of a division.",
+      "signatures": [
+        { "args": ["bigint", "bigint"], "returns": "bigint" },
+        { "args": ["double", "double"], "returns": "double" }
+      ],
+      "example": "mod(x, 3)"
+    },
+    {
+      "name": "mode",
+      "kind": "aggregate",
+      "description": "Most frequent value of the group (ordered-set aggregate)."
+    },
+    {
+      "name": "month",
+      "kind": "scalar",
+      "description": "Month of a date or timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "months_between",
+      "kind": "scalar",
+      "description": "Number of months between two dates.",
+      "example": "months_between(created_at, created_at)"
+    },
+    {
+      "name": "nanvl",
+      "kind": "scalar",
+      "description": "Returns the second argument if the first one is NaN (Oracle)."
+    },
+    {
+      "name": "next_day",
+      "kind": "scalar",
+      "description": "Date of the next given weekday after a date."
+    },
+    {
+      "name": "now",
+      "kind": "scalar",
+      "description": "Current date and time.",
+      "signatures": [
+        { "args": [], "returns": "timestamp" }
+      ],
+      "example": "now()"
+    },
+    {
+      "name": "nth_value",
+      "kind": "window",
+      "description": "Value of an expression at the n-th row of the window frame.",
+      "signatures": [
+        { "args": ["T", "bigint"], "returns": "T" }
+      ],
+      "example": "nth_value(amount, 2) OVER (ORDER BY created_at)"
+    },
+    {
+      "name": "ntile",
+      "kind": "window",
+      "description": "Distributes the rows of the partition into the given number of buckets and returns the bucket number.",
+      "signatures": [
+        { "args": ["bigint"], "returns": "bigint" }
+      ],
+      "example": "ntile(4) OVER (ORDER BY amount)"
+    },
+    {
+      "name": "nullif",
+      "kind": "scalar",
+      "description": "Null if both arguments are equal, otherwise the first argument.",
+      "signatures": [
+        { "args": ["T", "T"], "returns": "T" }
+      ],
+      "example": "nullif(amount, 0)"
+    },
+    {
+      "name": "nvl",
+      "kind": "scalar",
+      "description": "Second argument if the first one is null.",
+      "signatures": [
+        { "args": ["T", "T"], "returns": "T" }
+      ],
+      "example": "nvl(name, 'n/a')"
+    },
+    {
+      "name": "nvl2",
+      "kind": "scalar",
+      "description": "Second argument if the first one is not null, otherwise the third.",
+      "signatures": [
+        { "args": ["T", "T", "T"], "returns": "T" }
+      ],
+      "example": "nvl2(name, 1, 0)"
+    },
+    {
+      "name": "octet_length",
+      "kind": "scalar",
+      "description": "Number of bytes of a string.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "bigint" }
+      ],
+      "example": "octet_length(name)"
+    },
+    {
+      "name": "patindex",
+      "kind": "scalar",
+      "description": "Position of the first match of a pattern in a string (T-SQL)."
+    },
+    {
+      "name": "percent_rank",
+      "kind": "window",
+      "description": "Relative rank of the row: (rank - 1) / (rows - 1).",
+      "signatures": [
+        { "args": [], "returns": "double" }
+      ],
+      "example": "percent_rank() OVER (ORDER BY amount)"
+    },
+    {
+      "name": "percentile_cont",
+      "kind": "aggregate",
+      "description": "Continuous percentile of a group (ordered-set aggregate)."
+    },
+    {
+      "name": "percentile_disc",
+      "kind": "aggregate",
+      "description": "Discrete percentile of a group (ordered-set aggregate)."
+    },
+    {
+      "name": "pi",
+      "kind": "scalar",
+      "description": "The constant pi.",
+      "signatures": [
+        { "args": [], "returns": "double" }
+      ],
+      "example": "pi()"
+    },
+    {
+      "name": "position",
+      "kind": "scalar",
+      "description": "1-based position of a substring in a string, 0 if absent (written POSITION(sub IN str)).",
+      "signatures": [
+        { "args": ["varchar", "varchar"], "returns": "bigint" }
+      ],
+      "example": "position('a' IN name)"
+    },
+    {
+      "name": "power",
+      "kind": "scalar",
+      "description": "First argument raised to the power of the second.",
+      "signatures": [
+        { "args": ["double", "double"], "returns": "double" }
+      ],
+      "example": "power(amount, 2)"
+    },
+    {
+      "name": "quarter",
+      "kind": "scalar",
+      "description": "Quarter of the year of a date or timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "radians",
+      "kind": "scalar",
+      "description": "Converts degrees to radians.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "radians(amount)"
+    },
+    {
+      "name": "rank",
+      "kind": "window",
+      "description": "Rank of the row within its partition, with gaps after ties.",
+      "signatures": [
+        { "args": [], "returns": "bigint" }
+      ],
+      "example": "rank() OVER (ORDER BY amount DESC)"
+    },
+    {
+      "name": "regexp_replace",
+      "kind": "scalar",
+      "description": "Replaces the parts of a string that match a regular expression; only restricted patterns are accepted on some sources."
+    },
+    {
+      "name": "replace",
+      "kind": "scalar",
+      "description": "Replaces every occurrence of a substring.",
+      "signatures": [
+        { "args": ["varchar", "varchar", "varchar"], "returns": "varchar" }
+      ],
+      "example": "replace(name, 'a', 'b')"
+    },
+    {
+      "name": "replicate",
+      "kind": "scalar",
+      "description": "Repeats a string a number of times.",
+      "example": "replicate(name, 2)"
+    },
+    {
+      "name": "reverse",
+      "kind": "scalar",
+      "description": "Reverses the characters of a string.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "varchar" }
+      ],
+      "example": "reverse(name)"
+    },
+    {
+      "name": "round",
+      "kind": "scalar",
+      "description": "Rounds to the nearest integer or to the given number of decimals.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" },
+        { "args": ["double", "bigint"], "returns": "double" },
+        { "args": ["decimal", "bigint"], "returns": "decimal" }
+      ],
+      "example": "round(amount, 2)"
+    },
+    {
+      "name": "row_number",
+      "kind": "window",
+      "description": "Sequential number of the row within its partition, starting at 1.",
+      "signatures": [
+        { "args": [], "returns": "bigint" }
+      ],
+      "example": "row_number() OVER (ORDER BY created_at)"
+    },
+    {
+      "name": "rpad",
+      "kind": "scalar",
+      "description": "Pads a string on the right to the given length.",
+      "signatures": [
+        { "args": ["varchar", "bigint", "varchar"], "returns": "varchar" }
+      ],
+      "example": "rpad(name, 10, ' ')"
+    },
+    {
+      "name": "rtrim",
+      "kind": "scalar",
+      "description": "Removes trailing spaces.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "varchar" }
+      ],
+      "example": "rtrim(name)"
+    },
+    {
+      "name": "second",
+      "kind": "scalar",
+      "description": "Second of a timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "sign",
+      "kind": "scalar",
+      "description": "Sign of a number: -1, 0 or 1.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "sign(amount)"
+    },
+    {
+      "name": "split_part",
+      "kind": "scalar",
+      "description": "The n-th part of a string split by a delimiter.",
+      "example": "split_part(name, ',', 1)"
+    },
+    {
+      "name": "sqrt",
+      "kind": "scalar",
+      "description": "Square root.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "sqrt(amount)"
+    },
+    {
+      "name": "square",
+      "kind": "scalar",
+      "description": "Square of a number.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "square(amount)"
+    },
+    {
+      "name": "starts_with",
+      "kind": "scalar",
+      "description": "True if a string starts with a prefix."
+    },
+    {
+      "name": "startswith",
+      "kind": "scalar",
+      "description": "True if a string starts with a prefix."
+    },
+    {
+      "name": "stddev",
+      "kind": "aggregate",
+      "description": "Sample standard deviation (same as stddev_samp).",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "stddev(amount)"
+    },
+    {
+      "name": "stddev_pop",
+      "kind": "aggregate",
+      "description": "Population standard deviation.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "stddev_pop(amount)"
+    },
+    {
+      "name": "stddev_samp",
+      "kind": "aggregate",
+      "description": "Sample standard deviation.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "stddev_samp(amount)"
+    },
+    {
+      "name": "stdev",
+      "kind": "aggregate",
+      "description": "Sample standard deviation (T-SQL).",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "stdev(amount)"
+    },
+    {
+      "name": "stdevp",
+      "kind": "aggregate",
+      "description": "Population standard deviation (T-SQL).",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "stdevp(amount)"
+    },
+    {
+      "name": "str",
+      "kind": "scalar",
+      "description": "Converts a number to a string (T-SQL).",
+      "example": "str(amount)"
+    },
+    {
+      "name": "string_agg",
+      "kind": "aggregate",
+      "description": "Concatenates the values of a group with a separator."
+    },
+    {
+      "name": "strpos",
+      "kind": "scalar",
+      "description": "1-based position of a substring in a string, 0 if absent.",
+      "signatures": [
+        { "args": ["varchar", "varchar"], "returns": "bigint" }
+      ],
+      "example": "strpos(name, 'a')"
+    },
+    {
+      "name": "stuff",
+      "kind": "scalar",
+      "description": "Replaces part of a string with another string (T-SQL)."
+    },
+    {
+      "name": "substr",
+      "kind": "scalar",
+      "description": "Part of a string from a 1-based start position, optionally limited to a length.",
+      "signatures": [
+        { "args": ["varchar", "bigint"], "returns": "varchar" },
+        { "args": ["varchar", "bigint", "bigint"], "returns": "varchar" }
+      ],
+      "example": "substr(name, 1, 3)"
+    },
+    {
+      "name": "substring",
+      "kind": "scalar",
+      "description": "Part of a string from a 1-based start position, optionally limited to a length (also SUBSTRING(x FROM n FOR m)).",
+      "signatures": [
+        { "args": ["varchar", "bigint"], "returns": "varchar" },
+        { "args": ["varchar", "bigint", "bigint"], "returns": "varchar" }
+      ],
+      "example": "substring(name, 1, 3)"
+    },
+    {
+      "name": "sum",
+      "kind": "aggregate",
+      "description": "Sum of the non-null values.",
+      "signatures": [
+        { "args": ["bigint"], "returns": "bigint" },
+        { "args": ["double"], "returns": "double" },
+        { "args": ["decimal"], "returns": "decimal" }
+      ],
+      "example": "sum(amount)"
+    },
+    {
+      "name": "sysdate",
+      "kind": "scalar",
+      "description": "Current date and time of the database server (Oracle).",
+      "signatures": [
+        { "args": [], "returns": "timestamp" }
+      ]
+    },
+    {
+      "name": "sysdatetime",
+      "kind": "scalar",
+      "description": "Current date and time of the database server.",
+      "signatures": [
+        { "args": [], "returns": "timestamp" }
+      ],
+      "example": "sysdatetime()"
+    },
+    {
+      "name": "sysdatetimeoffset",
+      "kind": "scalar",
+      "description": "Current date and time of the database server with time zone offset."
+    },
+    {
+      "name": "systimestamp",
+      "kind": "scalar",
+      "description": "Current timestamp of the database server with time zone (Oracle)."
+    },
+    {
+      "name": "sysutcdatetime",
+      "kind": "scalar",
+      "description": "Current UTC date and time of the database server.",
+      "signatures": [
+        { "args": [], "returns": "timestamp" }
+      ],
+      "example": "sysutcdatetime()"
+    },
+    {
+      "name": "to_char",
+      "kind": "scalar",
+      "description": "Formats a date, timestamp or number as text; the format pattern syntax depends on the source."
+    },
+    {
+      "name": "to_date",
+      "kind": "scalar",
+      "description": "Converts text to a date; the format pattern syntax depends on the source."
+    },
+    {
+      "name": "to_number",
+      "kind": "scalar",
+      "description": "Converts text to a number; the format pattern syntax depends on the source."
+    },
+    {
+      "name": "to_timestamp",
+      "kind": "scalar",
+      "description": "Converts text or a number to a timestamp; the format pattern syntax depends on the source."
+    },
+    {
+      "name": "translate",
+      "kind": "scalar",
+      "description": "Replaces each character found in the second argument by the character at the same position of the third argument.",
+      "signatures": [
+        { "args": ["varchar", "varchar", "varchar"], "returns": "varchar" }
+      ],
+      "example": "translate(name, 'abc', 'xyz')"
+    },
+    {
+      "name": "trim",
+      "kind": "scalar",
+      "description": "Removes leading and trailing spaces (see the TRIM construct for other characters).",
+      "signatures": [
+        { "args": ["varchar"], "returns": "varchar" }
+      ],
+      "example": "trim(name)"
+    },
+    {
+      "name": "trunc",
+      "kind": "scalar",
+      "description": "Truncates a number or a date; the meaning of the arguments depends on the source."
+    },
+    {
+      "name": "try_cast",
+      "kind": "scalar",
+      "description": "Converts a value to another type and returns null on failure.",
+      "example": "try_cast(name AS bigint)"
+    },
+    {
+      "name": "try_convert",
+      "kind": "scalar",
+      "description": "Converts a value to another type and returns null on failure (T-SQL)."
+    },
+    {
+      "name": "upper",
+      "kind": "scalar",
+      "description": "Converts a string to upper case.",
+      "signatures": [
+        { "args": ["varchar"], "returns": "varchar" }
+      ],
+      "example": "upper(name)"
+    },
+    {
+      "name": "var",
+      "kind": "aggregate",
+      "description": "Sample variance (T-SQL).",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "var(amount)"
+    },
+    {
+      "name": "var_pop",
+      "kind": "aggregate",
+      "description": "Population variance.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "var_pop(amount)"
+    },
+    {
+      "name": "var_samp",
+      "kind": "aggregate",
+      "description": "Sample variance.",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "var_samp(amount)"
+    },
+    {
+      "name": "variance",
+      "kind": "aggregate",
+      "description": "Sample variance (same as var_samp).",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "variance(amount)"
+    },
+    {
+      "name": "varp",
+      "kind": "aggregate",
+      "description": "Population variance (T-SQL).",
+      "signatures": [
+        { "args": ["double"], "returns": "double" }
+      ],
+      "example": "varp(amount)"
+    },
+    {
+      "name": "vsize",
+      "kind": "scalar",
+      "description": "Number of bytes of a value (Oracle)."
+    },
+    {
+      "name": "weekofyear",
+      "kind": "scalar",
+      "description": "Week of the year of a date or timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    },
+    {
+      "name": "width_bucket",
+      "kind": "scalar",
+      "description": "Number of the histogram bucket a value falls into."
+    },
+    {
+      "name": "year",
+      "kind": "scalar",
+      "description": "Year of a date or timestamp.",
+      "signatures": [
+        { "args": ["timestamp"], "returns": "bigint" }
+      ]
+    }
+  ],
+  "constructs": [
+    { "name": "CAST", "syntax": "CAST(<expr> AS <type>)", "description": "Converts a value to the given type." },
+    { "name": "EXTRACT", "syntax": "EXTRACT(<field> FROM <date or timestamp>)", "description": "Extracts a field such as year, month, day or hour." },
+    { "name": "CASE", "syntax": "CASE WHEN <condition> THEN <result> [ELSE <result>] END", "description": "Conditional expression; also available in the form CASE <expr> WHEN <value> THEN <result> ... END." },
+    { "name": "TRIM(... FROM ...)", "syntax": "TRIM([LEADING|TRAILING|BOTH] [<chars>] FROM <string>)", "description": "Removes the given characters (default spaces) from the start, the end or both ends of a string." },
+    { "name": "SUBSTRING(... FROM ...)", "syntax": "SUBSTRING(<string> FROM <start> [FOR <length>])", "description": "Part of a string from a 1-based start position." },
+    { "name": "POSITION(... IN ...)", "syntax": "POSITION(<substring> IN <string>)", "description": "1-based position of a substring in a string, 0 if absent." },
+    { "name": "CURRENT_DATE", "syntax": "CURRENT_DATE", "description": "Current date; written without parentheses." },
+    { "name": "CURRENT_TIMESTAMP", "syntax": "CURRENT_TIMESTAMP", "description": "Current date and time; written without parentheses." },
+    { "name": "@name", "syntax": "@<name>", "description": "Named parameter; the value is passed separately from the statement text." },
+    { "name": "IN (@list)", "syntax": "<expr> IN (@<list>)", "description": "Named list parameter; the list values are passed separately and expand into the IN list." }
+  ]
+}

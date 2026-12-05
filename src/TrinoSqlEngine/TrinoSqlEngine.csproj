@@ -35,6 +35,7 @@
   <ItemGroup>
     <!-- REQ-SQL-130: the closed time zone set is data, embedded and hash-checked (BC-130-6). No runtime download, no file path. -->
     <EmbeddedResource Include="TimeZones\iana-windows-zones.txt" LogicalName="TrinoSqlEngine.TimeZones.iana-windows-zones.txt" />
+    <EmbeddedResource Include="Functions\function-catalog.json" LogicalName="TrinoSqlEngine.Functions.function-catalog.json" />
   </ItemGroup>
 
   <ItemGroup>

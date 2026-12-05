@@ -1,0 +1,33 @@
+namespace TrinoSqlEngine;
+
+using System;
+using System.Collections.Frozen;
+using System.Collections.Generic;
+using System.Linq;
+
+/// <summary>Read-only views of the allowlists for the function reference (what a WebSQL statement is really allowed to call).</summary>
+public static partial class SqlFunctionAllowlists
+{
+    /// <summary>
+    /// The names a single-source WebSQL statement on <paramref name="dialect"/> may call: the default allowlist plus the configured
+    /// additional names plus the translated date functions (WebSQL always translates them), narrowed to the names that have a rule in
+    /// the compiler map of the dialect. A configured name without a compiler rule is not effective and is not listed.
+    /// </summary>
+    public static IReadOnlySet<string> EffectiveWebSql(TargetSqlDialect dialect, IEnumerable<string>? additionalAllowedFunctions)
+    {
+        var compiler = CompilerNames(dialect);
+        return WithDateTranslation(Build(dialect, additionalAllowedFunctions))
+            .Where(compiler.Contains)
+            .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The list of the federated planner (step 1): additional names and date translation do not apply to it.</summary>
+    public static IReadOnlySet<string> Federated => DuckDb;
+
+    /// <summary>Names that the compiler rewrites into another form (date functions and the governed time zone conversion).</summary>
+    public static IReadOnlySet<string> TranslatedFunctionNames => TranslatedNames.Value;
+
+    // Lazy: static initializers of a partial class run in an undefined file order and the name arrays live in the other part.
+    private static readonly Lazy<FrozenSet<string>> TranslatedNames = new(static () =>
+        TrinoDateFunctions.Concat(TrinoDatePartFunctions).Concat(GovernedOnlyFunctions).ToFrozenSet(StringComparer.OrdinalIgnoreCase));
+}
