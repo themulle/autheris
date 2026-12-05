@@ -11,7 +11,7 @@ public sealed partial class HitLStepUpApprovalService
 {
     // Markers this node's in-flight batches currently hold. A concurrent attempt that loses on such a marker must not
     // burn the shared local entry, otherwise it would invalidate the batch that legitimately holds the claim.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _batchClaimsInFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> _batchClaimsInFlight = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly record struct BatchItem(HitLTicketConsumeRequest Request, TicketEntry Entry);
 
@@ -71,18 +71,31 @@ public sealed partial class HitLStepUpApprovalService
         }
 
         var written = new List<string>(items.Length);
+        var flagged = new List<string>(items.Length);
+        var token = new object();
         var success = false;
         try
         {
             foreach (var item in items)
             {
                 var canonicalId = item.Entry.Ticket.ApprovalId;
+
+                // Flag before the write so a concurrent loser can never observe the marker without the flag.
+                if (_batchClaimsInFlight.TryAdd(canonicalId, token))
+                {
+                    flagged.Add(canonicalId);
+                }
+
                 var (claimed, alreadyConsumedInCluster, markerWritten) =
                     await TryClaimClusterConsumedCoreAsync(canonicalId, ct).ConfigureAwait(false);
                 if (markerWritten)
                 {
                     written.Add(canonicalId);
-                    _batchClaimsInFlight[canonicalId] = 0;
+                }
+                else if (flagged.Remove(canonicalId))
+                {
+                    // We do not hold this marker, so our own flag must not shield it.
+                    RemoveInFlightFlag(canonicalId, token);
                 }
 
                 if (!claimed)
@@ -115,13 +128,17 @@ public sealed partial class HitLStepUpApprovalService
             }
             finally
             {
-                foreach (var id in written)
+                foreach (var id in flagged)
                 {
-                    _batchClaimsInFlight.TryRemove(id, out _);
+                    RemoveInFlightFlag(id, token);
                 }
             }
         }
     }
+
+    // Removes the flag only when it still belongs to this call.
+    private void RemoveInFlightFlag(string id, object token) =>
+        ((ICollection<KeyValuePair<string, object>>)_batchClaimsInFlight).Remove(new KeyValuePair<string, object>(id, token));
 
     // Takes all entry locks in the (already sorted) item order. No await happens while the locks are held.
     private bool ValidateBatchLocked(BatchItem[] items, bool commit)

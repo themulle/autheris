@@ -283,6 +283,53 @@ public sealed class HitLBatchConsumeTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Batch_SameNodeLoserWhileClaimInFlight_DoesNotBurnLocalEntry()
+    {
+        var h = new Harness();
+        var svc = h.CreateNode();
+        var (first, second) = await h.IssueOrderedPairAsync(svc);
+        var reachedSecondClaim = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.ClaimHook = async (n, _) =>
+        {
+            if (n == 2)
+            {
+                reachedSecondClaim.SetResult();
+                await release.Task;
+            }
+        };
+
+        var winner = Task.Run(() => svc.TryConsumeApprovedTicketsAsync([first, second]));
+        await reachedSecondClaim.Task.WaitAsync(Timeout);
+
+        // The winner holds the first marker in flight; this attempt loses on it and must not burn the shared entry.
+        (await svc.TryConsumeApprovedTicketsAsync([first, second])).ShouldBeFalse();
+
+        release.SetResult();
+        (await winner.WaitAsync(Timeout)).ShouldBeTrue();
+        (await Single(svc, first)).ShouldBeFalse();
+        (await Single(svc, second)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Batch_ForeignClusterMarkerWithoutInFlightClaim_BurnsLocalEntry()
+    {
+        var h = new Harness();
+        var svc = h.CreateNode();
+        var (first, second) = await h.IssueOrderedPairAsync(svc);
+        (await h.Store.SetIfNotExistsAsync<object?>(MarkerPrefix + first.ApprovalId, true, TimeSpan.FromMinutes(5))).ShouldBeTrue();
+
+        (await svc.TryConsumeApprovedTicketsAsync([first, second])).ShouldBeFalse();
+
+        // Even after the foreign marker disappears, the local copy stays burned; the other ticket is untouched.
+        (await h.Store.RemoveAsync(MarkerPrefix + first.ApprovalId)).ShouldBeTrue();
+        (await Single(svc, first)).ShouldBeFalse();
+        (await Single(svc, second)).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Batch_DuplicateApprovalIds_ReturnsFalse()
     {
         var h = new Harness();
