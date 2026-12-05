@@ -375,6 +375,8 @@ public static class GraphQlTreeBuilder
 
         int executionLimit = isRoot ? Math.Min(limit + 1, maxAllowedLimit + 1) : limit;
 
+        var operationArguments = ExtractOperationArguments(currentSelection, currentTable, whereFilter, context);
+
         return new TreeQueryNode(currentTable.Identifier, columns.ToList())
         {
             Relations = relations,
@@ -382,8 +384,70 @@ public static class GraphQlTreeBuilder
             OrderBy = orderByList,
             Limit = limit,
             Offset = offset,
-            ExecutionLimit = executionLimit
+            ExecutionLimit = executionLimit,
+            OperationArguments = operationArguments
         };
+    }
+
+    private static IReadOnlyDictionary<string, object?>? ExtractOperationArguments(
+        Selection selection,
+        CatalogTableType table,
+        TreeFilter? whereFilter,
+        IResolverContext context)
+    {
+        if (table.OperationParameters.Count == 0)
+        {
+            return null;
+        }
+
+        var args = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in table.OperationParameters)
+        {
+            if (selection.Arguments.TryGetValue(param.ArgumentName, out var selArg) && selArg?.ValueLiteral != null)
+            {
+                var value = ResolveValue(selArg.ValueLiteral, context);
+                if (value is not null)
+                {
+                    args[param.ParameterName] = value;
+                }
+            }
+        }
+
+        if (whereFilter != null)
+        {
+            CollectTopLevelEqualityArguments(whereFilter, table.OperationParameters, args);
+        }
+
+        return args.Count > 0 ? args : null;
+    }
+
+    private static void CollectTopLevelEqualityArguments(
+        TreeFilter filter,
+        IReadOnlyList<CatalogHttpParameter> parameters,
+        Dictionary<string, object?> args)
+    {
+        switch (filter)
+        {
+            case TreeAndFilter andFilter:
+                foreach (var item in andFilter.Items)
+                {
+                    CollectTopLevelEqualityArguments(item, parameters, args);
+                }
+                break;
+
+            case TreeComparison { Operator: TreeFilterOperator.Eq, Value: not null } comp:
+                foreach (var param in parameters)
+                {
+                    if ((string.Equals(comp.Column, param.ParameterName, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(comp.Column, param.ArgumentName, StringComparison.OrdinalIgnoreCase)) &&
+                        !args.ContainsKey(param.ParameterName))
+                    {
+                        args[param.ParameterName] = comp.Value;
+                        break;
+                    }
+                }
+                break;
+        }
     }
 
     internal static TreeFilter? ParseWhereArgument(

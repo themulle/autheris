@@ -666,7 +666,8 @@ public sealed partial class ExternalCatalogReader(
             Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(baseObj.Outputs),
             Origin: ProcedureProductMetadataResolver.ToExternalOrigin(baseObj.Origin),
             Origins: ProcedureProductMetadataResolver.ToExternalOrigins(baseObj.Origins),
-            ReferencedTables: baseObj.ReferencedTables);
+            ReferencedTables: baseObj.ReferencedTables,
+            OperationArguments: ToExternalOperationArguments(baseObj.OperationArguments));
     }
 
     private static ExternalCatalogObjectDto MapUserObject(
@@ -715,8 +716,15 @@ public sealed partial class ExternalCatalogReader(
             Origin: ProcedureProductMetadataResolver.ToExternalOrigin(obj.Origin) ?? origin,
             Origins: ProcedureProductMetadataResolver.ToExternalOrigins(obj.Origins),
             ReferencedTables: obj.ReferencedTables,
-            Semantic: semantic);
+            Semantic: semantic,
+            OperationArguments: ToExternalOperationArguments(obj.OperationArguments));
     }
+
+    private static IReadOnlyList<ExternalCatalogOperationArgumentDto>? ToExternalOperationArguments(
+        IReadOnlyList<DiscoveryOperationArgument>? args) =>
+        args is { Count: > 0 }
+            ? args.Select(static a => new ExternalCatalogOperationArgumentDto(a.Name, a.Location, a.Type, a.Format, a.Required, a.Description)).ToArray()
+            : null;
 
     private static string ResolveTableProtectionClass(string? fallbackSensitivity, EffectiveProtection? protection)
     {

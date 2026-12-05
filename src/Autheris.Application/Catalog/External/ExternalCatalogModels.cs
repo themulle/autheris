@@ -134,6 +134,14 @@ public sealed record ExternalCatalogProcedureParameterDto(
     bool Required,
     string? Description = null);
 
+public sealed record ExternalCatalogOperationArgumentDto(
+    string Name,
+    string Location,
+    string Type,
+    string? Format,
+    bool Required,
+    string? Description = null);
+
 public sealed record ExternalCatalogOriginDto(
     string Domain,
     string Schema,
@@ -173,6 +181,7 @@ public sealed record ExternalCatalogObjectDto(
     IReadOnlyList<ExternalCatalogOriginDto>? Origins = null,
     IReadOnlyList<string>? ReferencedTables = null,
     DiscoverySemanticInfo? Semantic = null,
+    IReadOnlyList<ExternalCatalogOperationArgumentDto>? OperationArguments = null,
     ExternalCatalogRelationsDto? Relations = null);
 
 public sealed record ExternalCatalogPageDto(

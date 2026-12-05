@@ -24,6 +24,8 @@ namespace Autheris.GraphQL.Types;
 
 public sealed partial class Query
 {
+    public sealed record TableQueryArgumentInput(string Name, string? Value);
+
     public async Task<TableRecordPayload> GetTableAsync(
         string domain,
         string name,
@@ -34,6 +36,7 @@ public sealed partial class Query
         [Service] IHttpContextAccessor httpContextAccessor = default!,
         [Service] IOptions<GatewayOptions>? gatewayOptions = null,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
+        IReadOnlyList<TableQueryArgumentInput>? arguments = null,
         CancellationToken ct = default)
     {
         // SR-M-17: bound the offset like the tree path does (GraphQL.MaxAllowedOffset).
@@ -63,6 +66,24 @@ public sealed partial class Query
             throw InvalidTableArgument();
         }
 
+        IReadOnlyDictionary<string, object?>? queryArguments = null;
+        if (arguments is { Count: > 0 })
+        {
+            var dict = new Dictionary<string, object?>(arguments.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var arg in arguments)
+            {
+                if (string.IsNullOrWhiteSpace(arg.Name) || !dict.TryAdd(arg.Name.Trim(), arg.Value))
+                {
+                    throw new GraphQLException(ErrorBuilder.New()
+                        .SetCode("INVALID_QUERY")
+                        .SetMessage("Invalid or duplicate operation argument.")
+                        .Build());
+                }
+            }
+
+            queryArguments = dict;
+        }
+
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows;
         TableAccessDecision decision;
         long? totalCount = null;
@@ -76,7 +97,8 @@ public sealed partial class Query
                     After: after,
                     IncludeTotalCount: true,
                     RequestHeaders: headers,
-                    RequireTotalCount: false),
+                    RequireTotalCount: false,
+                    QueryArguments: queryArguments),
                 ct).ConfigureAwait(false);
             if (page is not null)
             {
@@ -85,14 +107,14 @@ public sealed partial class Query
             else
             {
                 (rows, decision) = await executionService.ExecuteTableQueryAsync(
-                    principal, tableId, first, after, queryArguments: null, requestedFields: null, requestHeaders: headers, ct: ct)
+                    principal, tableId, first, after, queryArguments: queryArguments, requestedFields: null, requestHeaders: headers, ct: ct)
                     .ConfigureAwait(false);
             }
         }
         catch (NotSupportedException)
         {
             (rows, decision) = await executionService.ExecuteTableQueryAsync(
-                principal, tableId, first, after, queryArguments: null, requestedFields: null, requestHeaders: headers, ct: ct)
+                principal, tableId, first, after, queryArguments: queryArguments, requestedFields: null, requestHeaders: headers, ct: ct)
                 .ConfigureAwait(false);
         }
 

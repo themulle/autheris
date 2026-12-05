@@ -31,6 +31,12 @@ public static partial class McpToolError
             return true;
         }
 
+        if (ex is HttpRequiredArgumentMissingException)
+        {
+            envelope = Serialize(McpErrorCodes.HttpRequiredArgumentMissing, string.Empty);
+            return true;
+        }
+
         if (SqlCompilerErrorMapper.TryMap(ex, out var mapped))
         {
             SqlCompilerErrorMapper.RecordOutcome(mapped);

@@ -225,6 +225,9 @@ public static class SqlCompilerErrorMapper
         e => e is WebSqlPolicyException { Code: GovernedSqlErrorCodes.EndpointDisabled } ? Of(403, GovernedSqlErrorCodes.EndpointDisabled) : null,
         e => e is WebSqlPolicyException { Code: GovernedSqlErrorCodes.StatementNotPermitted } ? Of(403, GovernedSqlErrorCodes.StatementNotPermitted) : null,
         e => e is RequiredFilterColumnMissingException ? Of(400, GovernedSqlErrorCodes.RequiredFilterColumnMissing) : null,
+        e => e is Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException
+            ? new SqlErrorMapping(400, Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing, "A required operation argument is missing.")
+            : null,
         e => e is WebSqlPolicyException { Code: GovernedSqlErrorCodes.InvalidIdentifierQualification } ? Of(400, GovernedSqlErrorCodes.InvalidIdentifierQualification) : null,
         e => e is WebSqlPolicyException { Code: Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.ViewGroupingNotSupportedCode }
             ? new SqlErrorMapping(400, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.ViewGroupingNotSupportedCode, "view.groupBy and view.aggregates are not supported over semantic layer queries. Specify the desired grain directly in the semantic query GROUP BY.")
@@ -319,6 +322,7 @@ public static class SqlCompilerErrorMapper
         GovernedSqlErrorCodes.PagingUnsupported => Of(400, code),
         GovernedSqlErrorCodes.PagingTokenInvalid => Of(400, code),
         GovernedSqlErrorCodes.RequiredFilterColumnMissing => Of(400, code),
+        Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing => new SqlErrorMapping(400, code, "A required operation argument is missing."),
         GovernedSqlErrorCodes.InvalidIdentifierQualification => Of(400, code),
         GovernedSqlErrorCodes.CheckOptionViolation => Of(403, code),
         GovernedSqlErrorCodes.FilterOnMaskedColumn => Of(403, code),

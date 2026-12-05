@@ -69,8 +69,15 @@ public static class CatalogDiscoveryProjection
             Kind: obj.Kind.ToWireName(),
             SourceDescription: obj.SourceDescription,
             SourceMeta: obj.SourceMeta,
-            Warnings: obj.Warnings);
+            Warnings: obj.Warnings,
+            OperationArguments: MapOperationArguments(obj.OperationArguments));
     }
+
+    internal static IReadOnlyList<CatalogOperationArgumentDto>? MapOperationArguments(
+        IReadOnlyList<DiscoveryOperationArgument>? args) =>
+        args is { Count: > 0 }
+            ? args.Select(static a => new CatalogOperationArgumentDto(a.Name, a.Location, a.Type, a.Format, a.Required, a.Description)).ToList()
+            : null;
 
     public static CatalogSearchHit ToSearchHit(DiscoveryObject obj, string? effectiveMode, string? language) =>
         new(

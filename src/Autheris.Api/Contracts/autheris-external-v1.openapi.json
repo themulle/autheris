@@ -835,6 +835,22 @@
             "type": "object",
             "nullable": true
           },
+          "operationArguments": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "required": ["name", "location", "type", "required"],
+              "properties": {
+                "name": { "type": "string" },
+                "location": { "type": "string", "enum": ["path", "query"] },
+                "type": { "type": "string" },
+                "format": { "type": "string", "nullable": true },
+                "required": { "type": "boolean" },
+                "description": { "type": "string", "nullable": true }
+              }
+            }
+          },
           "relations": {
             "allOf": [ { "$ref": "#/components/schemas/ExternalCatalogRelationsDto" } ],
             "nullable": true,

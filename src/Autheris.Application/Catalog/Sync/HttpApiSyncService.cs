@@ -630,7 +630,12 @@ public sealed partial class HttpApiSyncService(
                         ApiKeySecretName = entry.Auth.SecretRef,
                         OAuth2 = entry.Auth.OAuth2,
                         JsonRootPath = effectiveJsonRootPath,
-                        Pagination = effectivePagination
+                        Pagination = effectivePagination,
+                        Parameters = HttpEndpointConfigRules.FilterOperationParameters(
+                            resolved.Parameters,
+                            resolved.PathTemplate,
+                            effectivePagination,
+                            apiKeyHeaderName: entry.Auth.ApiKeyHeaderName)
                     }
                 },
                 Columns = resolved.Columns,
@@ -708,7 +713,8 @@ public sealed partial class HttpApiSyncService(
                 JsonRootPath = endpoint.JsonRootPath,
                 PrimaryKeyField = endpoint.PrimaryKeyField,
                 CompleteResponse = endpoint.CompleteResponse,
-                Pagination = endpoint.Pagination
+                Pagination = endpoint.Pagination,
+                Parameters = endpoint.Parameters
             };
         }
 
@@ -788,7 +794,30 @@ public sealed partial class HttpApiSyncService(
                string.Equals(left.ApiKeySecretName, right.ApiKeySecretName, StringComparison.Ordinal) &&
                Equals(left.OAuth2, right.OAuth2) &&
                string.Equals(left.JsonRootPath, right.JsonRootPath, StringComparison.Ordinal) &&
-               Equals(left.Pagination, right.Pagination);
+               Equals(left.Pagination, right.Pagination) &&
+               ParametersEqual(left.Parameters, right.Parameters);
+    }
+
+    private static bool ParametersEqual(
+        IReadOnlyList<HttpEndpointParameter>? left,
+        IReadOnlyList<HttpEndpointParameter>? right)
+    {
+        var l = left ?? [];
+        var r = right ?? [];
+        if (l.Count != r.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < l.Count; i++)
+        {
+            if (l[i] != r[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool ColumnsEqual(IReadOnlyList<TableColumn> left, IReadOnlyList<TableColumn> right)

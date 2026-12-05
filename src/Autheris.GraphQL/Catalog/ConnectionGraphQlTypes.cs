@@ -428,6 +428,10 @@ internal static class ConnectionGraphQlTypes
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage(GatewayPageRangeException.FixedMessage).SetCode("INVALID_QUERY").Build());
         }
+        catch (HttpRequiredArgumentMissingException)
+        {
+            throw new GraphQLException(ErrorBuilder.New().SetMessage("A required operation argument is missing.").SetCode(HttpEndpointErrorCodes.RequiredArgumentMissing).Build());
+        }
         catch (GatewayInvalidQueryException ex)
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode("INVALID_QUERY").Build());

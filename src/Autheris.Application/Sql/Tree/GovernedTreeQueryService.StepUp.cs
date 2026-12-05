@@ -66,7 +66,7 @@ public sealed partial class GovernedTreeQueryService
     {
         ArgumentNullException.ThrowIfNull(root);
         var sb = new StringBuilder(256);
-        sb.Append("v2|");
+        sb.Append("v3|");
         AppendTreeSignature(sb, root);
         return sb.ToString();
     }
@@ -96,6 +96,9 @@ public sealed partial class GovernedTreeQueryService
         {
             StepUpPayloadCanonicalizer.AppendTreeFilter(sb, node.Where);
         }
+
+        sb.Append("|args=");
+        StepUpPayloadCanonicalizer.AppendSortedTaggedMap(sb, node.OperationArguments);
 
         sb.Append("|rels=").Append(node.Relations.Count.ToString(CultureInfo.InvariantCulture)).Append(':');
         foreach (var rel in node.Relations.OrderBy(static r => r.ResponseKey, StringComparer.Ordinal))

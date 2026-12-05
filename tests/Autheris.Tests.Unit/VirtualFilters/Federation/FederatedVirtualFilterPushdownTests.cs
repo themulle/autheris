@@ -131,4 +131,75 @@ public sealed class FederatedVirtualFilterPushdownTests
         ex.ErrorCode.ShouldBe("VF_PATH_TEMPLATE_UNFILLABLE");
         crm.UpstreamCalls.ShouldBe(0);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PathLookup_PointLookupOnThePlaceholderColumn_StaysAVirtualFilterLookup_NotAnOperationArgument()
+    {
+        // The path placeholder {id} is bound to the virtual-filter key; WHERE c.id = '1' must not be claimed as a table
+        // argument that then collides with the lookup argument.
+        var (crm, pipeline) = Setup(path: true);
+
+        var rows = await pipeline.RunAsync(Join + " WHERE c.id = '1'");
+
+        rows.Select(r => (string)r["id"]!).ShouldBe(["1"]);
+        crm.UpstreamCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PathLookup_PointLookupOfAnUnauthorizedKey_IsZeroRows_ConnectorNeverCalled()
+    {
+        var (crm, pipeline) = Setup(path: true);
+
+        var rows = await pipeline.RunAsync(Join + " WHERE c.id = '2'");
+
+        rows.ShouldBeEmpty();
+        crm.UpstreamCalls.ShouldBe(0);
+    }
+
+    private static (StubTableConnector Crm, Pipeline Pipeline) SetupQueryParameterTable(params string[] columns)
+    {
+        var table = WithEndpoint(
+            HttpTable("crm_api", "public", "customers", columns),
+            new HttpEndpointDescriptor
+            {
+                BaseUrl = "https://api.example.internal",
+                PathTemplate = "/customers",
+                BatchType = HttpBatchType.QueryParameterList,
+                BatchParamName = "ids",
+                PrimaryKeyField = "id",
+                CompleteResponse = true,
+                Parameters =
+                [
+                    new HttpEndpointParameter("ids", HttpParameterLocation.Query),
+                    new HttpEndpointParameter("region", HttpParameterLocation.Query)
+                ]
+            });
+        var crm = new StubTableConnector("crm_api",
+            [
+                Row(("id", "1"), ("name", "A"), ("ids", "x")), Row(("id", "2"), ("name", "B"), ("ids", "x")),
+                Row(("id", "3"), ("name", "C"), ("ids", "y")), Row(("id", "4"), ("name", "D"), ("ids", "x"))
+            ]);
+        var erp = new StubTableConnector("erp", [Row(("id", "10"), ("customer_id", "1")), Row(("id", "11"), ("customer_id", "3"))]);
+        var pipeline = Build(
+            [(table, crm), (Erp, erp)],
+            Consents(Allow(table.Identifier), Allow(Erp.Identifier)),
+            AliceSnapshot("crm_api.*.*", "crm_api.public.customers"),
+            new FakeKeySetProvider().With("vf_customers", ["1"], ["3"]));
+        return (crm, pipeline);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task OperationArgumentNotBoundByTheVirtualFilter_StillReachesTheConnectorAlongsideTheKeys()
+    {
+        var (crm, pipeline) = SetupQueryParameterTable("id", "name");
+
+        var rows = await pipeline.RunAsync(Join + " WHERE c.region = 'eu'");
+
+        rows.Select(r => (string)r["id"]!).OrderBy(i => i, StringComparer.Ordinal).ShouldBe(["1", "3"]);
+        crm.LastSession!.Arguments["region"].ShouldBe("eu");
+        ((IEnumerable<object>)crm.LastSession.Arguments["ids"]!).Cast<string>().ShouldBe(["1", "3"]);
+    }
 }
