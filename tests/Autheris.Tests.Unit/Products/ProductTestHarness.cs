@@ -94,8 +94,16 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
         return Task.FromResult(true);
     }
 
+    /// <summary>Makes every revert throw, simulating a store outage during a compensating rollback.</summary>
+    public bool FailReverts { get; set; }
+
     public Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default)
     {
+        if (FailReverts)
+        {
+            throw new InvalidOperationException("product store down");
+        }
+
         var key = (tenant.Value, previous.Schema, previous.Name);
         if (!_products.TryGetValue(key, out var current) || current.Id != previous.Id || current.Version != expectedVersion)
         {
@@ -169,6 +177,13 @@ internal sealed class RecordingCatalogStore : IProductCatalogStore
 
     public bool Fail { get; set; }
 
+    /// <summary>When set, persists beyond this many successful ones throw.</summary>
+    public int? FailAfterPersists { get; set; }
+
+    private int _persists;
+
+    public int Persists => _persists;
+
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UnixEpoch;
 
     public Task PersistAsync(DataProduct product, CancellationToken ct = default) => PersistAsync(product, null, null, ct);
@@ -178,10 +193,12 @@ internal sealed class RecordingCatalogStore : IProductCatalogStore
 
     public Task PersistAsync(DataProduct product, DateTimeOffset? loadedAt, ProcedureDefinition? procedure, CancellationToken ct = default)
     {
-        if (Fail)
+        if (Fail || (FailAfterPersists is { } limit && _persists >= limit))
         {
             throw new InvalidOperationException("catalog down");
         }
+
+        _persists++;
 
         var projected = ProductCatalogProjector.Project(product, loadedAt, Now(), procedure);
         Objects[projected.Identifier] = projected;

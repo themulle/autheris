@@ -91,6 +91,7 @@ public static class AuditPolicyTable
         [AuditEventTypes.ProductCreated] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ProductDefinitionChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ProductRetired] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.ProductOwnerGrantReconciliationFailed] = AuditFailurePolicy.BestEffort,
         [AuditEventTypes.ProductSettingsChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ProductColumnClassificationChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ProductAccessDenied] = AuditFailurePolicy.BestEffort,

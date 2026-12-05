@@ -49,18 +49,42 @@ public sealed class CdcResyncRequiredException : Exception
 /// Node-local shared tail reader (99 D-A13, D-B7): one reader per stream with at least one local listener, started at the
 /// head, decrypting each event once and fanning the immutable <see cref="CdcStreamDelivery"/> out to bounded per-subscriber buffers.
 /// A full buffer completes that subscriber with <see cref="CdcResyncRequiredException"/>; it never blocks the reader or other
-/// subscribers. Readers wake on <see cref="ICdcStreamSignal"/> and also poll, so a lost signal only adds latency. Transient decode/
-/// decryption failures retry in place up to <see cref="MaxConsecutiveDecodeFailures"/> attempts on the same offset; persistent
-/// failures emit an explicit poison gap delivery and advance past the poisoned record so healthy subsequent offsets continue flowing.
+/// subscribers. Readers wake on <see cref="ICdcStreamSignal"/> and also poll, so a lost signal only adds latency. Transient failures (keyring, IO)
+/// retry with capped exponential backoff and never advance; deterministic decode failures retry up to <see cref="MaxConsecutiveDecodeFailures"/> attempts on the same offset and
+/// then
+/// (malformed payload, failed integrity check) emit an explicit poison gap delivery and advance past the poisoned record so healthy subsequent offsets continue flowing.
 /// </summary>
 public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
 {
     private const int ReadPageSize = 100;
     internal const int MaxConsecutiveDecodeFailures = 5;
 
+    /// <summary>Only malformed payloads and failed integrity checks are deterministic; every other failure may heal and must never skip an event.</summary>
+    internal static bool IsDeterministicDecodeFailure(Exception ex) =>
+        ex is CdcPayloadCodecException or CdcStreamKeyUnavailableException { IsIntegrityFailure: true };
+
+    /// <summary>Exponential backoff <c>poll * 2^(failures-1)</c> capped at 30 s; the shift is bounded so large counts cannot overflow.</summary>
+    internal static TimeSpan RetryDelay(TimeSpan poll, int failures)
+    {
+        if (failures <= 1 || poll >= MaxRetryDelay)
+        {
+            return poll;
+        }
+
+        var shift = failures - 1;
+        if (shift >= 31 || poll.Ticks > (MaxRetryDelay.Ticks >> shift))
+        {
+            return MaxRetryDelay;
+        }
+
+        return TimeSpan.FromTicks(poll.Ticks << shift);
+    }
+
     private static readonly Counter<long> PoisonedEvents = GatewayDiagnostics.Meter.CreateCounter<long>(
         "autheris_cdc_stream_poisoned_events_total",
-        description: "CDC stream records skipped with an explicit gap marker after consecutive decode failures");
+        description: "CDC stream records skipped with an explicit gap marker after deterministic decode failures");
+
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
 
     private readonly ICdcStreamStore _store;
     private readonly ICdcStreamCrypto _crypto;
@@ -248,10 +272,57 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
                         throw new CdcResyncRequiredException(record.Offset - 1);
                     }
 
-                    var delivery = await DecodeAsync(record, table, ct).ConfigureAwait(false);
+                    CdcStreamDelivery? delivery = null;
+                    var poisoned = false;
+                    var transientFailures = 0;
+                    while (delivery is null && !poisoned)
+                    {
+                        try
+                        {
+                            delivery = await DecodeAsync(record, table, ct).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            if (IsDeterministicDecodeFailure(ex))
+                            {
+                                poisoned = true;
+                                _logger.LogWarning(
+                                    "CDC catch-up skipped poisoned record on stream {StreamId} at offset {Offset} ({ErrorType}).",
+                                    id.Value,
+                                    record.Offset,
+                                    ex.GetType().Name);
+                                PoisonedEvents.Add(
+                                    1,
+                                    new KeyValuePair<string, object?>("stream", id.Value),
+                                    new KeyValuePair<string, object?>("phase", "catchup"));
+                            }
+                            else
+                            {
+                                transientFailures = Math.Min(transientFailures + 1, 64);
+                                _logger.LogWarning(
+                                    "CDC catch-up of stream {StreamId} is waiting at offset {Offset}: {ErrorType}.",
+                                    id.Value,
+                                    record.Offset,
+                                    ex.GetType().Name);
+                            }
+                        }
+
+                        if (delivery is null && !poisoned)
+                        {
+                            var poll = TimeSpan.FromMilliseconds(Math.Max(1, Opt.TailPollIntervalMilliseconds));
+                            await Task.Delay(RetryDelay(poll, transientFailures), _time, ct).ConfigureAwait(false);
+                            if (_time.GetUtcNow() - record.ProducedAt > window)
+                            {
+                                throw new CdcResyncRequiredException(record.Offset - 1);
+                            }
+                        }
+                    }
+
                     subscriber.LastOffset = record.Offset;
                     next = record.Offset + 1;
-                    yield return delivery;
+                    yield return poisoned
+                        ? GapDelivery(id, table, record.Offset, record.Offset + 1, "poison")
+                        : delivery!;
                 }
             }
         }
@@ -409,6 +480,7 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
         private async Task RunAsync(CancellationToken ct)
         {
             var failureLogged = false;
+            var transientFailures = 0;
             try
             {
                 while (!ct.IsCancellationRequested)
@@ -418,9 +490,11 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
                     {
                         progressed = await PumpOnceAsync(ct).ConfigureAwait(false);
                         failureLogged = false;
+                        transientFailures = 0;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
+                        transientFailures = IsDeterministicDecodeFailure(ex) ? 0 : Math.Min(transientFailures + 1, 64);
                         if (!failureLogged)
                         {
                             _hub._logger.LogWarning("CDC tail reader of stream {StreamId} is waiting: {Code}.", _id.Value, ex is CdcStreamKeyUnavailableException ? ex.Message : ex.GetType().Name);
@@ -447,7 +521,8 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
                     }
 
                     using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    var delay = Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, _hub.Opt.TailPollIntervalMilliseconds)), _hub._time, delayCts.Token);
+                    var poll = TimeSpan.FromMilliseconds(Math.Max(1, _hub.Opt.TailPollIntervalMilliseconds));
+                    var delay = Task.Delay(RetryDelay(poll, transientFailures), _hub._time, delayCts.Token);
                     await Task.WhenAny(tcs.Task, delay).ConfigureAwait(false);
                     await delayCts.CancelAsync().ConfigureAwait(false);
                     lock (_gate)
@@ -498,7 +573,7 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
                     _failedOffset = -1;
                     _consecutiveDecodeFailures = 0;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException && IsDeterministicDecodeFailure(ex))
                 {
                     if (_failedOffset == record.Offset)
                     {
@@ -518,7 +593,10 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
                             record.Offset,
                             _consecutiveDecodeFailures,
                             ex.GetType().Name);
-                        PoisonedEvents.Add(1, new KeyValuePair<string, object?>("stream", _id.Value));
+                        PoisonedEvents.Add(
+                            1,
+                            new KeyValuePair<string, object?>("stream", _id.Value),
+                            new KeyValuePair<string, object?>("phase", "live"));
                         _failedOffset = -1;
                         _consecutiveDecodeFailures = 0;
                         Publish(GapDelivery(_id, _table, record.Offset, record.Offset + 1, "poison"), record.Offset);

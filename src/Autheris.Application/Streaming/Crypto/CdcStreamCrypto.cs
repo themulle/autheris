@@ -120,7 +120,7 @@ public sealed class CdcStreamCrypto : ICdcStreamCrypto
         if (blob?.Data is null || blob.Data.Length < NonceSize + TagSize)
         {
             RecordIntegrityFailure(id, offset);
-            throw new CdcStreamKeyUnavailableException();
+            throw new CdcStreamKeyUnavailableException(integrityFailure: true);
         }
 
         var key = await _keyring.GetDekAsync(id, blob.DekId, ct).ConfigureAwait(false);
@@ -135,7 +135,7 @@ public sealed class CdcStreamCrypto : ICdcStreamCrypto
         {
             CryptographicOperations.ZeroMemory(plaintext);
             RecordIntegrityFailure(id, offset);
-            throw new CdcStreamKeyUnavailableException();
+            throw new CdcStreamKeyUnavailableException(integrityFailure: true);
         }
         finally
         {

@@ -8,6 +8,7 @@ using Autheris.Domain.Audit;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -22,7 +23,7 @@ public sealed class AuthFailureAggregatorTests
 
     public AuthFailureAggregatorTests()
     {
-        _auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(e => _recorded.Add(e)), Arg.Any<CancellationToken>())
+        _auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(e => { lock (_recorded) { _recorded.Add(e); } }), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
     }
 
@@ -78,5 +79,116 @@ public sealed class AuthFailureAggregatorTests
         var bruteForceEvents = _recorded.FindAll(e => e.EventType == AuditEventTypes.AuthBruteForceDetected);
         bruteForceEvents.Count.ShouldBe(1);
         bruteForceEvents[0].DetailsJson.ShouldContain("10.0.0.99");
+    }
+
+    private const int Contenders = 64;
+
+    private AuthFailureAggregator CreateAggregator(int threshold = 20, TimeProvider? time = null) =>
+        new(_auditRepo, Microsoft.Extensions.Options.Options.Create(new GatewayOptions()), NullLogger<AuthFailureAggregator>.Instance, threshold, time);
+
+    private static async Task RunConcurrentlyAsync(Func<Task> action)
+    {
+        using var gate = new ManualResetEventSlim(false);
+        var tasks = new Task[Contenders];
+        for (var i = 0; i < tasks.Length; i++)
+        {
+            tasks[i] = Task.Run(async () =>
+            {
+                gate.Wait();
+                await action();
+            });
+        }
+
+        gate.Set();
+        await Task.WhenAll(tasks);
+    }
+
+    private static AuditLogEntry ForbiddenEntry() => new()
+    {
+        TenantId = new TenantId("tenant-alpha"),
+        EventType = AuditEventTypes.AuthzEndpointDenied,
+        ActorSid = new Sid("S-1-5-21-A"),
+        TargetTable = "/api/v1/admin",
+        Decision = "DENY",
+        TraceId = "trace-1",
+        DetailsJson = "{}"
+    };
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RecordForbiddenAsync_ConcurrentSameKey_WritesOneImmediateRecord_AndFlushReportsTotalN()
+    {
+        var aggregator = CreateAggregator(time: new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 14, 10, 0, TimeSpan.Zero)));
+
+        await RunConcurrentlyAsync(() => aggregator.RecordForbiddenAsync(ForbiddenEntry(), "/api/v1/admin"));
+
+        _recorded.Count.ShouldBe(1);
+
+        await aggregator.FlushAsync();
+
+        _recorded.Count.ShouldBe(2);
+        _recorded[1].DetailsJson.ShouldContain($"\"totalDenialsInWindow\":{Contenders}");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RecordFailureAsync_ConcurrentSameKey_WritesOneImmediateRecord()
+    {
+        var aggregator = CreateAggregator(threshold: int.MaxValue);
+
+        await RunConcurrentlyAsync(() => aggregator.RecordFailureAsync("10.0.0.5", "BAD_PASSWORD", "admin", "tenant1"));
+
+        _recorded.Count.ShouldBe(1);
+        _recorded[0].EventType.ShouldBe(AuditEventTypes.AuthFailed);
+
+        await aggregator.FlushAsync();
+
+        _recorded.Count.ShouldBe(2);
+        _recorded[1].DetailsJson.ShouldContain($"\"totalFailuresInWindow\":{Contenders}");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RecordRateLimitAsync_ConcurrentSameKey_WritesOneImmediateRecord()
+    {
+        var aggregator = CreateAggregator();
+
+        await RunConcurrentlyAsync(() => aggregator.RecordRateLimitAsync("10.0.0.6", "S-1-5-21-A", "tenant1"));
+
+        _recorded.Count.ShouldBe(1);
+        _recorded[0].EventType.ShouldBe(AuditEventTypes.RateLimitExceeded);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RecordFailureAsync_ConcurrentBeyondThreshold_EmitsBruteForceOnce()
+    {
+        var aggregator = CreateAggregator(threshold: 5);
+
+        await RunConcurrentlyAsync(() => aggregator.RecordFailureAsync("10.0.0.7", "BAD_PASSWORD", "admin", "tenant1"));
+
+        _recorded.FindAll(e => e.EventType == AuditEventTypes.AuthBruteForceDetected).Count.ShouldBe(1);
+        _recorded.FindAll(e => e.EventType == AuditEventTypes.AuthFailed).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FlushAsync_RecordAfterFlush_StartsNewWindowWithImmediateRecord()
+    {
+        var aggregator = CreateAggregator(threshold: int.MaxValue);
+
+        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin", "tenant1");
+        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin", "tenant1");
+        await aggregator.FlushAsync();
+        var beforeNewWindow = _recorded.Count;
+
+        await aggregator.RecordFailureAsync("10.0.0.8", "BAD_PASSWORD", "admin", "tenant1");
+
+        _recorded.Count.ShouldBe(beforeNewWindow + 1);
+        _recorded[^1].DetailsJson.ShouldContain("\"count\":1");
+
+        await aggregator.FlushAsync();
+
+        _recorded.Count.ShouldBe(beforeNewWindow + 1);
     }
 }

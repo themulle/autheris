@@ -533,7 +533,7 @@ public sealed partial class ProductSyncService(
             }
             else
             {
-                compensations.Add(() => _products.RollbackReplacedAsync(existing, latestVersion, definitionChanged ? putVersion : null, caller.Sid, previousRegistered?.Definition));
+                compensations.Add(() => _products.RollbackReplacedOrThrowAsync(existing, latestVersion, definitionChanged ? putVersion : null, caller.Sid, previousRegistered?.Definition));
             }
 
             foreach (var c in w.Classify)
@@ -758,7 +758,7 @@ public sealed partial class ProductSyncService(
         var retired = await _products.RetireAsync(caller, w.Item.Schema, w.Item.Name, ct).ConfigureAwait(false);
         if (beforeRetire is not null)
         {
-            compensations.Add(() => _products.RollbackReplacedAsync(beforeRetire, retired.Version, removeVersion: null, caller.Sid, previousRegistered?.Definition, restoreOwnerGrant: true));
+            compensations.Add(() => _products.RollbackReplacedOrThrowAsync(beforeRetire, retired.Version, removeVersion: null, caller.Sid, previousRegistered?.Definition, restoreOwnerGrant: true, current: retired));
         }
 
         if (w.IsRetiredProcedure)

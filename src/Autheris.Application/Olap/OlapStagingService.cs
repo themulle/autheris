@@ -340,7 +340,7 @@ public sealed class OlapStagingService(
                             TenantId: tenantId.Value,
                             RequesterSid: actorSid.Value,
                             Tables: targets,
-                            CanonicalPayload: command.Sql),
+                            CanonicalPayload: BuildOlapStepUpPayload(command)),
                         token).ConfigureAwait(false);
                 }
 
@@ -598,6 +598,16 @@ public sealed class OlapStagingService(
             sqlLength,
             traceId
         };
+    }
+
+    internal static string BuildOlapStepUpPayload(OlapQueryCommand command)
+    {
+        var sb = new System.Text.StringBuilder(command.Sql.Length + 32);
+        sb.Append("v2|sql=");
+        Autheris.Application.Security.StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, command.Sql);
+        sb.Append("|limit=");
+        Autheris.Application.Security.StepUpPayloadCanonicalizer.AppendIntOrNull(sb, command.Limit);
+        return sb.ToString();
     }
 
     private static bool HasCode(Exception ex, string code) =>

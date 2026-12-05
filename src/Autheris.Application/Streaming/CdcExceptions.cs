@@ -86,6 +86,12 @@ public sealed class CdcStreamKeyUnavailableException : Exception
     {
     }
 
+    public CdcStreamKeyUnavailableException(bool integrityFailure)
+        : base(Autheris.Domain.Model.CdcActivationCodes.KeyUnavailable)
+    {
+        IsIntegrityFailure = integrityFailure;
+    }
+
     public CdcStreamKeyUnavailableException(string message)
         : base(message)
     {
@@ -95,6 +101,12 @@ public sealed class CdcStreamKeyUnavailableException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>
+    /// True only when the stored blob is malformed or fails authentication (deterministic tamper or corruption). Keyring, IO and
+    /// sealing failures are transient or operational and leave this false, so they are never poison-skipped.
+    /// </summary>
+    public bool IsIntegrityFailure { get; }
 }
 
 /// <summary>

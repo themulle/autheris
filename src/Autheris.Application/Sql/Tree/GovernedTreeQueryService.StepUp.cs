@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Claims;
 using System.Text;
@@ -61,66 +62,53 @@ public sealed partial class GovernedTreeQueryService
             ct).ConfigureAwait(false);
     }
 
-    private static string BuildTreeStepUpPayload(TreeQueryNode root)
+    internal static string BuildTreeStepUpPayload(TreeQueryNode root)
     {
-        var sb = new StringBuilder();
+        ArgumentNullException.ThrowIfNull(root);
+        var sb = new StringBuilder(256);
+        sb.Append("v2|");
         AppendTreeSignature(sb, root);
         return sb.ToString();
     }
 
     private static void AppendTreeSignature(StringBuilder sb, TreeQueryNode node)
     {
-        sb.Append(node.Table).Append('[');
-        if (node.Columns.Count > 0)
+        sb.Append("t=");
+        StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, node.Table.ToString());
+        sb.Append("|cols=");
+        StepUpPayloadCanonicalizer.AppendLengthPrefixedList(sb, node.Columns, sorted: true);
+        sb.Append("|l=").Append(node.Limit.ToString(CultureInfo.InvariantCulture))
+            .Append("|off=").Append(node.Offset.ToString(CultureInfo.InvariantCulture));
+        sb.Append("|o=").Append(node.OrderBy.Count.ToString(CultureInfo.InvariantCulture)).Append(':');
+        for (int i = 0; i < node.OrderBy.Count; i++)
         {
-            sb.Append(string.Join(",", node.Columns.OrderBy(static c => c, StringComparer.OrdinalIgnoreCase)));
+            if (i > 0) sb.Append(',');
+            StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, node.OrderBy[i].Column);
+            sb.Append(':').Append(node.OrderBy[i].Descending ? "DESC" : "ASC");
         }
-        sb.Append("]|l=").Append(node.Limit).Append("|o=").Append(node.Offset);
-        if (node.Where is not null)
+
+        sb.Append("|w=");
+        if (node.Where is null)
         {
-            sb.Append("|w=");
-            AppendFilterSignature(sb, node.Where);
+            sb.Append("none");
         }
+        else
+        {
+            StepUpPayloadCanonicalizer.AppendTreeFilter(sb, node.Where);
+        }
+
+        sb.Append("|rels=").Append(node.Relations.Count.ToString(CultureInfo.InvariantCulture)).Append(':');
         foreach (var rel in node.Relations.OrderBy(static r => r.ResponseKey, StringComparer.Ordinal))
         {
-            sb.Append("|r=").Append(rel.ResponseKey).Append(':');
+            sb.Append("[k=");
+            StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, rel.ResponseKey);
+            sb.Append("|p=");
+            StepUpPayloadCanonicalizer.AppendLengthPrefixedList(sb, rel.ParentColumns, sorted: false);
+            sb.Append("|c=");
+            StepUpPayloadCanonicalizer.AppendLengthPrefixedList(sb, rel.ChildColumns, sorted: false);
+            sb.Append("|list=").Append(rel.IsList ? '1' : '0').Append('|');
             AppendTreeSignature(sb, rel.Child);
-        }
-    }
-
-    private static void AppendFilterSignature(StringBuilder sb, TreeFilter filter)
-    {
-        switch (filter)
-        {
-            case TreeAndFilter and:
-                sb.Append("AND(");
-                for (int i = 0; i < and.Items.Count; i++)
-                {
-                    if (i > 0) sb.Append(',');
-                    AppendFilterSignature(sb, and.Items[i]);
-                }
-                sb.Append(')');
-                break;
-            case TreeOrFilter or:
-                sb.Append("OR(");
-                for (int i = 0; i < or.Items.Count; i++)
-                {
-                    if (i > 0) sb.Append(',');
-                    AppendFilterSignature(sb, or.Items[i]);
-                }
-                sb.Append(')');
-                break;
-            case TreeNotFilter not:
-                sb.Append("NOT(");
-                AppendFilterSignature(sb, not.Item);
-                sb.Append(')');
-                break;
-            case TreeComparison cmp:
-                sb.Append(cmp.Column).Append(':').Append(cmp.Operator).Append(':').Append(cmp.Value);
-                break;
-            default:
-                sb.Append(filter.GetType().Name);
-                break;
+            sb.Append(']');
         }
     }
 }
