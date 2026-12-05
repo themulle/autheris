@@ -30,7 +30,7 @@ public sealed class SqlDataSourceOptions
     /// <summary>
     /// Per-source connection settings keyed by data source name (case-insensitive). Supports <c>ResultCacheTtlSeconds</c>
     /// (<c>0..3600</c>; default <c>0</c>) for WebSQL result cache lifetime per source — a per-request <c>resultCache.maxAgeSeconds</c>
-    /// can shorten it, never extend it.
+    /// can shorten it, never extend it. Also supports <c>SqlServerVersion</c> (SQL Server: 2017|2019|2022; default 2017).
     /// </summary>
     public Dictionary<string, DataSourceConnectionOptions> Connections { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -137,6 +137,14 @@ public sealed class DataSourceConnectionOptions
     public bool AllowTcp { get; init; }
 
     /// <summary>
+    /// SQL Server only: engine major version 2017, 2019 or 2022 of this source; unset = 2017 (portable SQL). Selects syntax only
+    /// (2022: native IS [NOT] DISTINCT FROM); masks and row filters keep identical semantics. Any other value, or the setting on
+    /// another provider, fails startup. Kept as text on purpose: the configuration binder silently drops a dictionary entry whose
+    /// numeric value does not parse, so a numeric type would hide a typo instead of failing startup.
+    /// </summary>
+    public string? SqlServerVersion { get; init; }
+
+    /// <summary>
     /// WP-X0b: default schema pinned on every connection rental. PostgreSQL: <c>search_path = pg_catalog, &lt;schema&gt;, pg_temp</c>;
     /// Oracle: <c>CURRENT_SCHEMA</c>. SQL Server ignores it. Validated against <see cref="DefaultSchemaPolicy"/>; the
     /// value is only ever passed as a bound parameter and quoted by the database (<c>format('%I')</c>,
@@ -186,6 +194,7 @@ public sealed class DataSourceConnectionOptions
             CallerAttributeDedicatedLogin = CallerAttributeDedicatedLogin,
             PasswordKeyVaultRef = PasswordKeyVaultRef,
             AllowTcp = AllowTcp,
+            SqlServerVersion = SqlServerVersion,
             DefaultSchema = DefaultSchema,
             RequireDefaultSchema = RequireDefaultSchema,
             Databricks = Databricks,

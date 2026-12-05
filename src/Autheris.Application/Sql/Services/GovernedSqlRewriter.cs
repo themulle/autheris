@@ -922,7 +922,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         };
 
         var policy = await policyFactory.CreateAsync(input, ct).ConfigureAwait(false);
-        var request = CreateCompileRequest(policy, decidedTargets, targetSqlDialect, webSqlOptions, isDml, enforcedMaxRows, allowedFunctions, clientLists, clientNulls, gatewayLikePatternParameters, bindPageOffset, pageOffsetVal, maxOffset, keyset, keysetSeek);
+        var request = CreateCompileRequest(policy, decidedTargets, targetSqlDialect, webSqlOptions, isDml, enforcedMaxRows, allowedFunctions, clientLists, clientNulls, gatewayLikePatternParameters, bindPageOffset, pageOffsetVal, maxOffset, keyset, keysetSeek,
+            _dataSourceResolver.ResolveConnectionOptions(effectiveDataSourceName)?.SqlServerVersion);
 
         // -------------------------------------------------------------
         // Stage 5: Compile (Security invariant 2). Engine exceptions propagate unwrapped: SqlCompilerErrorMapper maps them to

@@ -151,4 +151,25 @@ public sealed partial class AstCompilerSqlServerExecutionTests
         _policies.Predicates[Orders] = GreatestLeastPolicy("least");
         Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2 });
     }
+
+    [Theory]
+    [InlineData("email IS DISTINCT FROM CAST(NULL AS varchar(200))")]
+    [InlineData("email IS NOT DISTINCT FROM CAST(NULL AS varchar(200))")]
+    [InlineData("id IS DISTINCT FROM 1")]
+    [InlineData("id IS NOT DISTINCT FROM 1")]
+    [InlineData("CAST(NULL AS varchar(10)) IS NOT DISTINCT FROM CAST(NULL AS varchar(10))")]
+    [InlineData("CAST(NULL AS int) IS DISTINCT FROM id")]
+    [Trait("Category", "Security")]
+    public async Task IsDistinctFrom_Sql2022NativeAndPortable_ReturnSameRows(string predicate)
+    {
+        if (!_db.IsAvailable) return;
+        string sql = $"SELECT id FROM orders WHERE {predicate}";
+
+        _sqlServerVersion = SqlServerVersion.Sql2017;
+        var portable = Ids(await RunAsync(sql, "acme"));
+        _sqlServerVersion = SqlServerVersion.Sql2022;
+        var native = Ids(await RunAsync(sql, "acme"));
+
+        native.ShouldBe(portable);
+    }
 }

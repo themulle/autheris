@@ -26,9 +26,13 @@ internal static class CompilerTestHelpers
     public static CompiledSql Generate(TargetSqlDialect dialect, string sql, IDictionary<string, PolicyValue>? policyValues = null) =>
         Generate(dialect, Build(sql), policyValues);
 
-    public static CompiledSql Generate(TargetSqlDialect dialect, SqlStatement statement, IDictionary<string, PolicyValue>? policyValues = null)
+    public static CompiledSql GenerateSqlServer(SqlStatement statement, SqlServerVersion version, IDictionary<string, PolicyValue>? policyValues = null) =>
+        Generate(TargetSqlDialect.SqlServer, statement, policyValues, version);
+
+    public static CompiledSql Generate(TargetSqlDialect dialect, SqlStatement statement, IDictionary<string, PolicyValue>? policyValues = null,
+        SqlServerVersion version = SqlServerVersion.Sql2017)
     {
-        var generator = SqlDialectGeneratorFactory.GetGenerator(dialect);
+        var generator = SqlDialectGeneratorFactory.GetGenerator(dialect, version);
         var values = (policyValues ?? new Dictionary<string, PolicyValue>()).ToFrozenDictionary();
         return generator.Generate(statement, new ParameterSource(values, new Dictionary<string, object?>()), CancellationToken.None);
     }

@@ -73,6 +73,28 @@ public class CompileLimitsTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void Normalize_UndefinedSqlServerVersion_Throws()
+    {
+        Assert.Throws<SqlCompileConfigurationException>(() => CompileLimits.Normalize(Request() with { SqlServerVersion = (SqlServerVersion)2016 }));
+        Assert.Throws<SqlCompileConfigurationException>(() => Compile(Request() with { SqlServerVersion = (SqlServerVersion)0 }));
+    }
+
+    [Theory]
+    [InlineData(TargetSqlDialect.PostgreSql)]
+    [InlineData(TargetSqlDialect.DuckDb)]
+    [InlineData(TargetSqlDialect.Oracle)]
+    [InlineData(TargetSqlDialect.Databricks)]
+    [Trait("Category", "Security")]
+    public void Normalize_VersionOnNonSqlServerDialect_Throws(TargetSqlDialect dialect)
+    {
+        Assert.Throws<SqlCompileConfigurationException>(() => CompileLimits.Normalize(Request(dialect) with { SqlServerVersion = SqlServerVersion.Sql2022 }));
+        Assert.Throws<SqlCompileConfigurationException>(() => CompileLimits.Normalize(Request(dialect) with { SqlServerVersion = SqlServerVersion.Sql2019 }));
+        Assert.NotNull(CompileLimits.Normalize(Request(dialect)));
+        Assert.NotNull(CompileLimits.Normalize(Request() with { SqlServerVersion = SqlServerVersion.Sql2022 }));
+    }
+
+    [Fact]
     public void Timeout_AndExpansionFactor_AreClampedToTheMaximum()
     {
         var normalized = CompileLimits.Normalize(Request() with { CompileTimeout = TimeSpan.FromDays(1), MaxExpansionFactor = int.MaxValue });
