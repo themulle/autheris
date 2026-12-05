@@ -206,6 +206,7 @@ public sealed partial class DataProductService(
         var product = await LoadAsync(caller, schema, name, ct).ConfigureAwait(false);
         if (product.Status == DataProductStatus.Retired)
         {
+            await ReconcileRetiredProductGrantsAsync(caller, product, ct).ConfigureAwait(false);
             throw new ProductException(ProductFailure.Conflict, ProductErrorCodes.Retired);
         }
 
@@ -275,6 +276,11 @@ public sealed partial class DataProductService(
                 grantSyncAttempted = true;
                 await _ownerGrants.SyncProductOwnerChangeAsync(
                     caller.Tenant, updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
+            }
+            else if (_ownerGrants is not null)
+            {
+                grantSyncAttempted = true;
+                await _ownerGrants.ReconcileProductOwnerGrantsAsync(caller.Tenant, updated, caller.Sid, ct: ct).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
