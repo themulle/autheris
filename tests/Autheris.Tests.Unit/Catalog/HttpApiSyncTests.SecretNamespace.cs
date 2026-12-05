@@ -151,6 +151,8 @@ public sealed partial class HttpApiSyncTests
     [InlineData("datasource:acme:acme:warehouse:auth_secret")]
     [InlineData("datasource:acme:apikey:0123abcd")]
     [InlineData("datasource:acme:crm:api_key")]
+    [InlineData("datasource:acme:_gitsync:crm2:key")]
+    [InlineData("datasource:acme:_gitsync:crm-x:key")]
     public async Task SEC_GitSyncSecretRef_SiblingDatasourceAuthSecret_Rejected(string secretRef)
     {
         var (service, repo, _) = CreateHarness();
