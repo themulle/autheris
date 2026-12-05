@@ -32,8 +32,10 @@ public sealed class AccessAuditMiddleware
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger<AccessAuditMiddleware> _logger;
     private readonly IAuthFailureAggregator? _authFailureAggregator;
+    private readonly AuditBufferBudget _bufferBudget;
+    private readonly int _maxAuditResponseBufferBytes;
     private const int MaxTargetLength = 256;
-    private const int MaxAuditResponseBufferBytes = 16 * 1024 * 1024;
+    private const int DefaultMaxAuditResponseBufferBytes = 16 * 1024 * 1024;
     private const int UnroutedLogSampleInterval = 100;
     private static long _unroutedLogSequence;
 
@@ -42,11 +44,25 @@ public sealed class AccessAuditMiddleware
         IOptions<GatewayOptions> options,
         ILogger<AccessAuditMiddleware> logger,
         IAuthFailureAggregator? authFailureAggregator = null)
+        : this(next, options, logger, authFailureAggregator, AuditBufferBudget.Default, DefaultMaxAuditResponseBufferBytes)
+    {
+    }
+
+    internal AccessAuditMiddleware(
+        RequestDelegate next,
+        IOptions<GatewayOptions> options,
+        ILogger<AccessAuditMiddleware> logger,
+        IAuthFailureAggregator? authFailureAggregator,
+        AuditBufferBudget bufferBudget,
+        int maxAuditResponseBufferBytes = DefaultMaxAuditResponseBufferBytes)
     {
         _next = next ?? throw new ArgumentNullException(nameof(next));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _authFailureAggregator = authFailureAggregator;
+        _bufferBudget = bufferBudget ?? throw new ArgumentNullException(nameof(bufferBudget));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAuditResponseBufferBytes);
+        _maxAuditResponseBufferBytes = maxAuditResponseBufferBytes;
     }
 
     public async Task InvokeAsync(HttpContext context, IAuditWriter auditWriter, AuditContext auditContext)
@@ -69,6 +85,9 @@ public sealed class AccessAuditMiddleware
 
         if (ShouldBufferForRequiredAudit(context))
         {
+            ValueTask OnBeforePassThroughAsync(string reason, CancellationToken _) =>
+                new(RecordPassThroughIntentAuditAsync(context, auditWriter, auditContext, reason));
+
             originalBodyFeature = context.Features.Get<IHttpResponseBodyFeature>();
             if (originalBodyFeature is null)
             {
@@ -78,14 +97,24 @@ public sealed class AccessAuditMiddleware
 
             if (originalBodyFeature is not null)
             {
-                bufferStream = new BoundedResponseBufferStream(originalBodyFeature.Stream, MaxAuditResponseBufferBytes, context.Response);
+                bufferStream = new BoundedResponseBufferStream(
+                    originalBodyFeature.Stream,
+                    _maxAuditResponseBufferBytes,
+                    context.Response,
+                    OnBeforePassThroughAsync,
+                    _bufferBudget);
                 bufferedBodyFeature = new BufferedAuditResponseBodyFeature(originalBodyFeature, bufferStream);
                 context.Features.Set<IHttpResponseBodyFeature>(bufferedBodyFeature);
             }
             else
             {
                 originalBodyStream = context.Response.Body;
-                bufferStream = new BoundedResponseBufferStream(originalBodyStream, MaxAuditResponseBufferBytes, context.Response);
+                bufferStream = new BoundedResponseBufferStream(
+                    originalBodyStream,
+                    _maxAuditResponseBufferBytes,
+                    context.Response,
+                    OnBeforePassThroughAsync,
+                    _bufferBudget);
                 context.Response.Body = bufferStream;
             }
         }
@@ -95,6 +124,15 @@ public sealed class AccessAuditMiddleware
         try
         {
             await _next(context).ConfigureAwait(false);
+        }
+        catch (AuditUnavailableException) when (bufferStream is not null && bufferStream.IntentAuditFailed && !context.Response.HasStarted && !bufferStream.IsPassThrough)
+        {
+            bufferStream.DiscardBufferedBytes();
+            ResetResponseBodyHeadersForFailClosed(context.Response);
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            context.Response.Headers.RetryAfter = "5";
+            auditContext.MarkHandled();
+            exceptionOccurred = true;
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
@@ -120,7 +158,11 @@ public sealed class AccessAuditMiddleware
         {
             if (bufferedBodyFeature is not null)
             {
-                await bufferedBodyFeature.FlushWriterAsync(CancellationToken.None).ConfigureAwait(false);
+                if (bufferStream?.IntentAuditFailed != true)
+                {
+                    await bufferedBodyFeature.FlushWriterAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+
                 bufferedBodyFeature.Dispose();
                 context.Features.Set<IHttpResponseBodyFeature>(originalBodyFeature!);
             }
@@ -336,6 +378,57 @@ public sealed class AccessAuditMiddleware
         }
 
         return true;
+    }
+
+    private static Task RecordPassThroughIntentAuditAsync(
+        HttpContext context,
+        IAuditWriter auditWriter,
+        AuditContext auditContext,
+        string passThroughReason)
+    {
+        ResolveSecurityContext(context, auditContext);
+
+        var endpoint = context.GetEndpoint();
+        var policy = endpoint?.Metadata.GetMetadata<AuditPolicy>();
+        var statusCode = context.Response.StatusCode;
+        var eventType = auditContext.EventType ?? policy?.EventType ?? AuditEventTypes.TableQuery;
+        var rawTarget = string.IsNullOrWhiteSpace(auditContext.Target)
+            ? context.Request.Path.Value ?? "/"
+            : auditContext.Target;
+        var target = Truncate(rawTarget, MaxTargetLength);
+
+        var detailsBuilder = new AuditDetailsBuilder()
+            .WithField("channel", auditContext.Channel)
+            .WithField("sourceIp", auditContext.SourceIp)
+            .WithField("method", context.Request.Method)
+            .WithField("path", context.Request.Path.Value)
+            .WithField("statusCode", statusCode)
+            .WithField("intent", true)
+            .WithField("passThroughReason", passThroughReason);
+
+        if (!string.IsNullOrEmpty(auditContext.ReasonCode))
+        {
+            detailsBuilder.WithField("reasonCode", auditContext.ReasonCode);
+        }
+
+        foreach (var (k, v) in auditContext.AdditionalDetails)
+        {
+            detailsBuilder.WithField(k, v);
+        }
+
+        var auditTenant = auditContext.TenantId.Value is null ? TenantId.Platform : auditContext.TenantId;
+        var intentEntry = new AuditLogEntry
+        {
+            TenantId = auditTenant,
+            EventType = eventType,
+            ActorSid = auditContext.ActorSid,
+            TargetTable = target,
+            Decision = AuditDecisions.Pending,
+            TraceId = auditContext.TraceId,
+            DetailsJson = detailsBuilder.Build()
+        };
+
+        return auditWriter.RecordRequiredAsync(intentEntry, CancellationToken.None);
     }
 
     private static void ResetResponseBodyHeadersForFailClosed(HttpResponse response)

@@ -130,12 +130,20 @@ public sealed class WebSqlOptions
     public Dictionary<string, string> DataSourceMappings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// SEC C-03: Optional per-tenant data source allowlist (tenant id -&gt; data sources). If the tenant has an
-    /// entry, only these data sources are allowed, intersected with the global allowlist
-    /// (DefaultDataSourceName + AllowedDataSources). Tenants without an entry keep the global allowlist.
+    /// Optional per-tenant data source allowlist (tenant id -&gt; data sources, or <c>"*"</c> for an explicit fallback
+    /// entry for unlisted tenants). If a tenant has an entry, only those data sources are allowed, intersected with
+    /// the global allowlist (<c>DefaultDataSourceName</c> + <c>AllowedDataSources</c>). When non-empty,
+    /// unlisted and empty tenants follow <c>TenantDataSourceAllowlistMode</c> (default: fail-closed <c>DenyUnlisted</c>).
     /// Applies to WebSQL and SQL endpoints (both run through GovernedSqlExecutionService).
     /// </summary>
     public Dictionary<string, List<string>> TenantDataSourceAllowlist { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Controls how <c>TenantDataSourceAllowlist</c> handles unlisted or empty tenant identifiers when the
+    /// allowlist dictionary is non-empty. Defaults to <c>DenyUnlisted</c>
+    /// (fail-closed unless an explicit <c>"*"</c> fallback entry matches).
+    /// </summary>
+    public TenantDataSourceAllowlistMode TenantDataSourceAllowlistMode { get; init; } = TenantDataSourceAllowlistMode.DenyUnlisted;
 
     /// <summary>
     /// DML guardrail: maximum number of rows a single WebSQL DML statement may affect. The statement runs in a
@@ -397,4 +405,23 @@ public sealed class ProcedureEndpointsOptions
     /// missing environment names: required). A missing hash is then rejected; otherwise it only logs a warning on every (re)load.
     /// </summary>
     public bool? RequireDdlHashForDeclared { get; init; }
+}
+
+/// <summary>
+/// Policy applied when <see cref="WebSqlOptions.TenantDataSourceAllowlist"/> is non-empty and the request has an
+/// unlisted or empty tenant identifier.
+/// </summary>
+public enum TenantDataSourceAllowlistMode
+{
+    /// <summary>
+    /// Fail-closed default: deny empty/missing tenants and unlisted tenants unless an explicit <c>"*"</c> fallback
+    /// entry exists in <see cref="WebSqlOptions.TenantDataSourceAllowlist"/> and permits the requested data source.
+    /// </summary>
+    DenyUnlisted = 0,
+
+    /// <summary>
+    /// Explicit opt-in preserving legacy behavior: unlisted and empty tenants retain access to globally allowed
+    /// WebSQL data sources.
+    /// </summary>
+    AllowGlobalForUnlisted = 1
 }

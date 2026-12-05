@@ -590,14 +590,14 @@ public sealed class IntegrationGapCTests
     }
 
     [Fact]
-    public async Task C03_TenantWithoutEntry_KeepsGlobalAllowlist()
+    public async Task C03_TenantWithoutEntry_DeniedByDefault()
     {
         var service = CreateSqlService(
             ["analytics"],
             new Dictionary<string, List<string>> { ["tenant_b"] = ["default"] });
 
-        await Should.NotThrowAsync(() => ExecuteAsync(service, "analytics"));
-        await Should.NotThrowAsync(() => ExecuteAsync(service, null));
+        await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "analytics"));
+        await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, null));
         await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
     }
 
@@ -630,7 +630,16 @@ public sealed class IntegrationGapCTests
         GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_a"), "analytics").ShouldBeTrue();
         GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_a"), "default").ShouldBeFalse();
         GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_empty"), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_other"), "default").ShouldBeTrue();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_other"), "default").ShouldBeFalse();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, default(TenantId), "default").ShouldBeFalse();
         GovernedSqlExecutionService.IsDataSourceAllowedForTenant(new WebSqlOptions(), new TenantId("tenant_a"), "default").ShouldBeTrue();
+
+        var optIn = new WebSqlOptions
+        {
+            TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
+            TenantDataSourceAllowlist = options.TenantDataSourceAllowlist
+        };
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, new TenantId("tenant_other"), "default").ShouldBeTrue();
+        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, default(TenantId), "default").ShouldBeTrue();
     }
 }

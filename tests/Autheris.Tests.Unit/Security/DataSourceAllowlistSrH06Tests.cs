@@ -106,11 +106,61 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_CrossSource_OtherTenantWithoutEntry_KeepsGlobalAllowlist()
     {
-        var router = Router(TenantAllowlist("ds1"), Table("ds1", "a"), Table("ds2", "b"));
+        var web = new WebSqlOptions
+        {
+            DefaultDataSourceName = "default",
+            AllowedDataSources = ["ds1", "ds2"],
+            TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
+            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [TenantA] = ["ds1"]
+            }
+        };
+        var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
 
         var decision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId("tenant_b"), isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
+    }
+
+    [Fact]
+    public async Task SR_H_06_CrossSource_UnlistedAndEmptyTenant_DeniedByDefault()
+    {
+        var router = Router(TenantAllowlist("ds1"), Table("ds1", "a"), Table("ds2", "b"));
+
+        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId("tenant_b"), isDml: false));
+
+        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, default(TenantId), isDml: false));
+    }
+
+    [Fact]
+    public async Task SR_H_06_CrossSource_WildcardKey_AllowsListedSourcesForUnlistedTenant_WithoutWideningExplicitTenant()
+    {
+        var web = new WebSqlOptions
+        {
+            DefaultDataSourceName = "default",
+            AllowedDataSources = ["ds1", "ds2"],
+            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [TenantA] = ["ds1"],
+                ["*"] = ["ds1", "ds2"]
+            }
+        };
+        var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
+
+        // Unlisted tenant uses wildcard fallback
+        var unlistedDecision = await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId("tenant_b"), isDml: false);
+        unlistedDecision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
+
+        // Explicit tenant remains restricted to its own list (wildcard does not widen explicit entry)
+        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, new TenantId(TenantA), isDml: false));
+
+        // Empty tenant remains denied under DenyUnlisted even when wildcard is configured
+        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
+            await router.RouteAsync(Query(Target("ds1", "a"), Target("ds2", "b")), null, default(TenantId), isDml: false));
     }
 
     [Fact]

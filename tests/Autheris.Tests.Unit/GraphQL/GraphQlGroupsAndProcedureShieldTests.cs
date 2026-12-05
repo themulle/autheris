@@ -41,15 +41,19 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
     private static readonly TableIdentifier Employees = new("hr", "dbo", "employees");
     private static readonly TenantId TestTenant = new("T1");
 
-    private static ClaimsPrincipal Caller(string sid = "alice", bool visibleProcedure = false)
+    private static ClaimsPrincipal Caller(string sid = "alice", bool visibleProcedure = false, string? tenantId = "T1")
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
             new(ClaimTypes.Name, sid),
-            new("sub", sid),
-            new("tid", TestTenant.Value)
+            new("sub", sid)
         };
+        if (tenantId is not null)
+        {
+            claims.Add(new("tid", tenantId));
+        }
+
         if (visibleProcedure)
         {
             claims.Add(new Claim("proc_access", "payroll_export"));
@@ -114,7 +118,9 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
         IReadOnlyDictionary<string, ColumnAccessLevel>? employeeColumnLevels = null,
         ClaimsPrincipal? user = null,
         int maxAllowedCost = 5000,
-        int maxRootFields = 2)
+        int maxRootFields = 2,
+        Action<InMemoryProcedureRegistry>? configureRegistry = null,
+        StubProcedureExecutionService? customProcService = null)
     {
         IHostEnvironment env = new TestHostEnvironment(environmentName);
         var metadataRepo = new InMemoryTableMetadataRepository([CustomersMetadata(), EmployeesMetadata()]);
@@ -144,8 +150,9 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
             ResultColumns: procDef.DeclaredOutputs,
             ReferencedTables: procDef.ReferencedTables,
             ParameterSqlTypes: procDef.Parameters.ToDictionary(p => p.Name, p => p.SqlType, StringComparer.OrdinalIgnoreCase)));
+        configureRegistry?.Invoke(registry);
 
-        var procService = new StubProcedureExecutionService();
+        var procService = customProcService ?? new StubProcedureExecutionService();
 
         var services = new ServiceCollection();
         services.AddSingleton<ITableMetadataRepository>(metadataRepo);
@@ -340,8 +347,133 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
         proc.GetProperty("rows")[0].GetProperty("department").GetString().ShouldBe("Engineering");
     }
 
-    private sealed class StubProcedureExecutionService : IProcedureExecutionService
+    [Fact]
+    public async Task Production_TenantBOnlyProcedure_IsNotVisibleToTenantACallerInShield()
     {
+        var tenantBProc = PayrollProcedure() with
+        {
+            Name = "tenant_b_secret",
+            TenantId = "T2",
+            Summary = "Tenant B only procedure"
+        };
+        var execService = new StubProcedureExecutionService((_, _, _) => true);
+        var executor = await BuildExecutorAsync(
+            "Production",
+            user: Caller("alice", visibleProcedure: true, tenantId: "T1"),
+            maxRootFields: 2,
+            configureRegistry: registry =>
+            {
+                registry.Register(tenantBProc);
+                registry.TryMarkActive(tenantBProc, new ProcedureValidationResult(
+                    IsValid: true,
+                    Errors: [],
+                    ResultColumns: tenantBProc.DeclaredOutputs,
+                    ReferencedTables: tenantBProc.ReferencedTables,
+                    ParameterSqlTypes: tenantBProc.Parameters.ToDictionary(p => p.Name, p => p.SqlType, StringComparer.OrdinalIgnoreCase)));
+            },
+            customProcService: execService);
+
+        // Variable coercion error against tenant B's procedure must be shielded identically to an unknown procedure for tenant A.
+        const string tenantBQuery = "query($y: Int!) { procedure_tenant_b_secret(year: $y) { rowCount } }";
+        const string unknownQuery = "query($y: Int!) { procedure_unknown(year: $y) { rowCount } }";
+        var (tenantBJson, _) = await ExecuteAsync(executor, tenantBQuery, "{\"y\":2147483648}");
+        var (unknownJson, _) = await ExecuteAsync(executor, unknownQuery, "{\"y\":2147483648}");
+
+        tenantBJson.ShouldBe(ValidationBody);
+        tenantBJson.ShouldBe(unknownJson);
+        execService.ObservedVisibilityChecks.ShouldBeEmpty();
+
+        // Cost-over-limit query mixing allowed catalog table + tenant B's procedure must also be shielded as Denied (not QUERY_TOO_COMPLEX).
+        const string costQuery = "{ a: sales_dbo_customers(first: 1) { id } b: sales_dbo_customers(first: 1) { id } p: procedure_tenant_b_secret(year: 2026) { rowCount } }";
+        var (costJson, _) = await ExecuteAsync(executor, costQuery);
+        costJson.ShouldBe(ValidationBody);
+        costJson.ShouldNotContain("QUERY_TOO_COMPLEX");
+    }
+
+    [Fact]
+    public async Task Production_SameNameProceduresInTwoTenants_ResolveToCallersOwnProcedure()
+    {
+        var procT1 = PayrollProcedure() with
+        {
+            Name = "shared_report",
+            TenantId = "T1",
+            Summary = "T1-owned definition"
+        };
+        var procT2 = PayrollProcedure() with
+        {
+            Name = "shared_report",
+            TenantId = "T2",
+            Summary = "T2-owned definition"
+        };
+
+        void Configure(InMemoryProcedureRegistry registry)
+        {
+            foreach (var proc in new[] { procT1, procT2 })
+            {
+                registry.Register(proc);
+                registry.TryMarkActive(proc, new ProcedureValidationResult(
+                    IsValid: true,
+                    Errors: [],
+                    ResultColumns: proc.DeclaredOutputs,
+                    ReferencedTables: proc.ReferencedTables,
+                    ParameterSqlTypes: proc.Parameters.ToDictionary(p => p.Name, p => p.SqlType, StringComparer.OrdinalIgnoreCase)));
+            }
+        }
+
+        // Tenant T1 caller sees T1's definition (IsVisibleAsync returns true for T1-owned definition -> variable coercion error is disclosed).
+        var execT1 = new StubProcedureExecutionService((proc, _, tid) =>
+            string.Equals(proc.Definition.TenantId, "T1", StringComparison.Ordinal) &&
+            string.Equals(tid.Value, "T1", StringComparison.Ordinal));
+        var executorT1 = await BuildExecutorAsync(
+            "Production",
+            user: Caller("alice-t1", tenantId: "T1"),
+            configureRegistry: Configure,
+            customProcService: execT1);
+
+        const string coercionQuery = "query($y: Int!) { procedure_shared_report(year: $y) { rowCount } }";
+        var (t1Json, _) = await ExecuteAsync(executorT1, coercionQuery, "{\"y\":2147483648}");
+        t1Json.ShouldNotBe(ValidationBody);
+        t1Json.ShouldContain("GRAPHQL_VARIABLE_INVALID");
+        var observedT1 = execT1.ObservedVisibilityChecks.ShouldHaveSingleItem();
+        observedT1.DefinitionTenantId.ShouldBe("T1");
+        observedT1.Summary.ShouldBe("T1-owned definition");
+
+        // Tenant T2 caller resolves T2's definition (here denied for T2 -> shielded byte-identical to ValidationBody).
+        var execT2 = new StubProcedureExecutionService((_, _, _) => false);
+        var executorT2 = await BuildExecutorAsync(
+            "Production",
+            user: Caller("bob-t2", tenantId: "T2"),
+            configureRegistry: Configure,
+            customProcService: execT2);
+
+        var (t2Json, _) = await ExecuteAsync(executorT2, coercionQuery, "{\"y\":2147483648}");
+        t2Json.ShouldBe(ValidationBody);
+        var observedT2 = execT2.ObservedVisibilityChecks.ShouldHaveSingleItem();
+        observedT2.DefinitionTenantId.ShouldBe("T2");
+        observedT2.Summary.ShouldBe("T2-owned definition");
+    }
+
+    [Fact]
+    public async Task Production_UnresolvedTenantCaller_FailsClosedInProcedureShield()
+    {
+        var execService = new StubProcedureExecutionService((_, _, _) => true);
+        var executor = await BuildExecutorAsync(
+            "Production",
+            user: Caller("unresolved-user", visibleProcedure: true, tenantId: null),
+            customProcService: execService);
+
+        const string coercionQuery = "query($y: Int!) { procedure_payroll_export(year: $y) { rowCount } }";
+        var (json, _) = await ExecuteAsync(executor, coercionQuery, "{\"y\":2147483648}");
+
+        json.ShouldBe(ValidationBody);
+        execService.ObservedVisibilityChecks.ShouldBeEmpty();
+    }
+
+    private sealed class StubProcedureExecutionService(
+        Func<RegisteredProcedure, ClaimsPrincipal, TenantId, bool>? isVisibleOverride = null) : IProcedureExecutionService
+    {
+        public List<(string Name, string? DefinitionTenantId, string Summary, string? CallerTenantId)> ObservedVisibilityChecks { get; } = [];
+
         public Task<GovernedProcedureResult> ExecuteAsync(
             string name,
             IReadOnlyDictionary<string, object?>? rawInputs,
@@ -362,8 +494,14 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
                 ElapsedMilliseconds: 1));
         }
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
-            Task.FromResult(procedure.State == ProcedureState.Active && user.HasClaim("proc_access", procedure.Definition.Name));
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        {
+            ObservedVisibilityChecks.Add((procedure.Definition.Name, procedure.Definition.TenantId, procedure.Definition.Summary, tenantId.Value));
+            var visible = isVisibleOverride is not null
+                ? isVisibleOverride(procedure, user, tenantId)
+                : procedure.State == ProcedureState.Active && user.HasClaim("proc_access", procedure.Definition.Name);
+            return Task.FromResult(visible);
+        }
     }
 
     private sealed class StubTreeService : IGovernedTreeQueryService

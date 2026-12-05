@@ -4,32 +4,106 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Audit;
 using Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// SEC M-04: Response body stream used by <see cref="GatewayExtensibilityMiddleware"/> for egress interception.
-/// Buffers at most <c>maxBufferBytes</c>. As soon as the limit would be exceeded, or the response turns out to be
-/// a streaming response (text/event-stream, multipart/*, ndjson), the buffered prefix is flushed to the inner
-/// stream and all further writes pass through unbuffered. The full response is therefore never collected in memory.
+/// Tracks an atomic process-wide byte budget for buffered required-audit responses so concurrent
+/// large responses switch to pass-through before exhausting memory.
+/// </summary>
+internal sealed class AuditBufferBudget
+{
+    public const long DefaultGlobalMaxBytes = 128L * 1024 * 1024;
+    public static AuditBufferBudget Default { get; } = new(DefaultGlobalMaxBytes);
+
+    private readonly long _maxBytes;
+    private long _usedBytes;
+
+    public AuditBufferBudget(long maxBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        _maxBytes = maxBytes;
+    }
+
+    public long MaxBytes => _maxBytes;
+    public long UsedBytes => Volatile.Read(ref _usedBytes);
+
+    public bool TryReserve(long bytes)
+    {
+        if (bytes <= 0)
+        {
+            return true;
+        }
+
+        while (true)
+        {
+            var current = Volatile.Read(ref _usedBytes);
+            if (bytes > _maxBytes - current)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref _usedBytes, current + bytes, current) == current)
+            {
+                return true;
+            }
+        }
+    }
+
+    public void Release(long bytes)
+    {
+        if (bytes <= 0)
+        {
+            return;
+        }
+
+        var remaining = Interlocked.Add(ref _usedBytes, -bytes);
+        if (remaining < 0)
+        {
+            Interlocked.CompareExchange(ref _usedBytes, 0, remaining);
+        }
+    }
+}
+
+/// <summary>
+/// Response body stream used by <see cref="AccessAuditMiddleware"/> and <see cref="GatewayExtensibilityMiddleware"/>.
+/// Buffers at most <c>maxBufferBytes</c> (and within any configured global budget). When the limit would be exceeded
+/// or the response turns out to be streaming (text/event-stream, multipart/*, ndjson), any registered pre-pass-through
+/// intent audit callback runs BEFORE switching to pass-through or writing any bytes to the inner stream.
 /// </summary>
 internal sealed class BoundedResponseBufferStream : Stream
 {
     private readonly Stream _inner;
     private readonly HttpResponse? _response;
     private readonly long _maxBufferBytes;
+    private readonly Func<string, CancellationToken, ValueTask>? _onBeforePassThroughAsync;
+    private readonly AuditBufferBudget? _globalBudget;
     private readonly MemoryStream _buffer = new();
+    private long _reservedGlobalBytes;
+    private bool _intentAudited;
+    private bool _discarded;
 
-    public BoundedResponseBufferStream(Stream inner, long maxBufferBytes, HttpResponse? response = null)
+    public BoundedResponseBufferStream(
+        Stream inner,
+        long maxBufferBytes,
+        HttpResponse? response = null,
+        Func<string, CancellationToken, ValueTask>? onBeforePassThroughAsync = null,
+        AuditBufferBudget? globalBudget = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBufferBytes);
         _inner = inner;
         _maxBufferBytes = maxBufferBytes;
         _response = response;
+        _onBeforePassThroughAsync = onBeforePassThroughAsync;
+        _globalBudget = globalBudget;
     }
 
     /// <summary>True when buffering was abandoned and the response is streamed directly to the client.</summary>
     public bool IsPassThrough { get; private set; }
+
+    /// <summary>True when the pre-pass-through audit callback failed; no bytes were written to the inner stream.</summary>
+    public bool IntentAuditFailed { get; private set; }
 
     /// <summary>Reason why pass-through mode was entered (for logging).</summary>
     public string? PassThroughReason { get; private set; }
@@ -37,7 +111,7 @@ internal sealed class BoundedResponseBufferStream : Stream
     public long BufferedLength => _buffer.Length;
 
     /// <summary>
-    /// Zero-copy view over the underlying buffer via<see cref="MemoryStream.TryGetBuffer"/>.
+    /// Zero-copy view over the underlying buffer via <see cref="MemoryStream.TryGetBuffer"/>.
     /// Avoids allocating a second <c>byte[]</c> when no egress interceptor mutates the response body.
     /// </summary>
     public ReadOnlyMemory<byte> WrittenMemory =>
@@ -70,12 +144,26 @@ internal sealed class BoundedResponseBufferStream : Stream
 
     public override void Write(ReadOnlySpan<byte> buffer)
     {
-        if (!IsPassThrough && ShouldSwitchToPassThrough(buffer.Length))
+        if (_discarded)
         {
-            EnterPassThrough();
-            _buffer.Position = 0;
-            _buffer.CopyTo(_inner);
-            _buffer.SetLength(0);
+            return;
+        }
+
+        if (IntentAuditFailed)
+        {
+            throw new AuditUnavailableException("Required pre-pass-through audit failed (fail-closed).");
+        }
+
+        if (!IsPassThrough && ShouldSwitchToPassThrough(buffer.Length, out var reason))
+        {
+            InvokeBeforePassThroughSync(reason);
+            EnterPassThrough(reason);
+            if (_buffer.Length > 0)
+            {
+                _buffer.Position = 0;
+                _buffer.CopyTo(_inner);
+            }
+            ClearAndReleaseBuffer();
         }
 
         if (IsPassThrough)
@@ -96,14 +184,25 @@ internal sealed class BoundedResponseBufferStream : Stream
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        if (!IsPassThrough && ShouldSwitchToPassThrough(buffer.Length))
+        if (_discarded)
         {
-            EnterPassThrough();
+            return;
+        }
+
+        if (IntentAuditFailed)
+        {
+            throw new AuditUnavailableException("Required pre-pass-through audit failed (fail-closed).");
+        }
+
+        if (!IsPassThrough && ShouldSwitchToPassThrough(buffer.Length, out var reason))
+        {
+            await InvokeBeforePassThroughAsync(reason, cancellationToken).ConfigureAwait(false);
+            EnterPassThrough(reason);
             if (_buffer.Length > 0)
             {
                 await _inner.WriteAsync(WrittenMemory, cancellationToken).ConfigureAwait(false);
             }
-            _buffer.SetLength(0);
+            ClearAndReleaseBuffer();
         }
 
         if (IsPassThrough)
@@ -118,6 +217,11 @@ internal sealed class BoundedResponseBufferStream : Stream
 
     public override void Flush()
     {
+        if (_discarded || IntentAuditFailed)
+        {
+            return;
+        }
+
         if (IsPassThrough)
         {
             _inner.Flush();
@@ -126,6 +230,11 @@ internal sealed class BoundedResponseBufferStream : Stream
 
     public override Task FlushAsync(CancellationToken cancellationToken)
     {
+        if (_discarded || IntentAuditFailed)
+        {
+            return Task.CompletedTask;
+        }
+
         // While buffering, flushes are deferred until the egress phase writes the final body.
         return IsPassThrough ? _inner.FlushAsync(cancellationToken) : Task.CompletedTask;
     }
@@ -134,72 +243,186 @@ internal sealed class BoundedResponseBufferStream : Stream
     {
         if (disposing)
         {
+            ReleaseGlobalBudget();
             _buffer.Dispose();
         }
         base.Dispose(disposing);
     }
 
-    private bool ShouldSwitchToPassThrough(int incomingBytes)
+    internal bool ShouldStartPassThroughForResponse() =>
+        _response != null && IsStreamingContentType(_response.ContentType);
+
+    private bool ShouldSwitchToPassThrough(int incomingBytes, out string reason)
     {
         if (_buffer.Length + incomingBytes > _maxBufferBytes)
         {
-            PassThroughReason = "BufferLimitExceeded";
+            reason = "BufferLimitExceeded";
             return true;
         }
 
         if (_response != null && IsStreamingContentType(_response.ContentType))
         {
-            PassThroughReason = "StreamingContentType";
+            reason = "StreamingContentType";
             return true;
         }
 
+        if (_globalBudget != null)
+        {
+            if (!_globalBudget.TryReserve(incomingBytes))
+            {
+                reason = "GlobalBufferBudgetExceeded";
+                return true;
+            }
+
+            _reservedGlobalBytes += incomingBytes;
+        }
+
+        reason = string.Empty;
         return false;
     }
 
-    private void EnterPassThrough()
+    private void EnterPassThrough(string reason)
     {
+        PassThroughReason = reason;
         IsPassThrough = true;
     }
 
     public void DiscardBufferedBytes()
     {
+        _discarded = true;
         if (!IsPassThrough)
         {
-            _buffer.SetLength(0);
-            _buffer.Position = 0;
+            ClearAndReleaseBuffer();
         }
     }
 
     public void SwitchToPassThrough(string reason)
     {
+        if (_discarded)
+        {
+            return;
+        }
+
+        if (IntentAuditFailed)
+        {
+            throw new AuditUnavailableException("Required pre-pass-through audit failed (fail-closed).");
+        }
+
         if (IsPassThrough)
         {
             return;
         }
 
-        PassThroughReason = reason;
-        EnterPassThrough();
+        InvokeBeforePassThroughSync(reason);
+        EnterPassThrough(reason);
         if (_buffer.Length > 0)
         {
             _buffer.Position = 0;
             _buffer.CopyTo(_inner);
-            _buffer.SetLength(0);
         }
+        ClearAndReleaseBuffer();
     }
 
     public async ValueTask SwitchToPassThroughAsync(string reason, CancellationToken cancellationToken = default)
     {
+        if (_discarded)
+        {
+            return;
+        }
+
+        if (IntentAuditFailed)
+        {
+            throw new AuditUnavailableException("Required pre-pass-through audit failed (fail-closed).");
+        }
+
         if (IsPassThrough)
         {
             return;
         }
 
-        PassThroughReason = reason;
-        EnterPassThrough();
+        await InvokeBeforePassThroughAsync(reason, cancellationToken).ConfigureAwait(false);
+        EnterPassThrough(reason);
         if (_buffer.Length > 0)
         {
             await _inner.WriteAsync(WrittenMemory, cancellationToken).ConfigureAwait(false);
-            _buffer.SetLength(0);
+        }
+        ClearAndReleaseBuffer();
+    }
+
+    private async ValueTask InvokeBeforePassThroughAsync(string reason, CancellationToken cancellationToken)
+    {
+        if (_onBeforePassThroughAsync is null || _intentAudited)
+        {
+            return;
+        }
+
+        PassThroughReason = reason;
+        try
+        {
+            await _onBeforePassThroughAsync(reason, cancellationToken).ConfigureAwait(false);
+            _intentAudited = true;
+        }
+        catch
+        {
+            IntentAuditFailed = true;
+            ClearAndReleaseBuffer();
+            throw;
+        }
+    }
+
+    private void InvokeBeforePassThroughSync(string reason)
+    {
+        if (_onBeforePassThroughAsync is null || _intentAudited)
+        {
+            return;
+        }
+
+        PassThroughReason = reason;
+        try
+        {
+            var previousContext = SynchronizationContext.Current;
+            if (previousContext is not null)
+            {
+                SynchronizationContext.SetSynchronizationContext(null);
+            }
+
+            try
+            {
+                _onBeforePassThroughAsync(reason, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            }
+            finally
+            {
+                if (previousContext is not null)
+                {
+                    SynchronizationContext.SetSynchronizationContext(previousContext);
+                }
+            }
+
+            _intentAudited = true;
+        }
+        catch
+        {
+            IntentAuditFailed = true;
+            ClearAndReleaseBuffer();
+            throw;
+        }
+    }
+
+    private void ClearAndReleaseBuffer()
+    {
+        _buffer.SetLength(0);
+        _buffer.Position = 0;
+        _buffer.Capacity = 0;
+        ReleaseGlobalBudget();
+    }
+
+    private void ReleaseGlobalBudget()
+    {
+        if (_globalBudget != null && _reservedGlobalBytes > 0)
+        {
+            var toRelease = _reservedGlobalBytes;
+            _reservedGlobalBytes = 0;
+            _globalBudget.Release(toRelease);
         }
     }
 

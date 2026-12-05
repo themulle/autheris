@@ -83,3 +83,4 @@ Gateway:Totp:EncryptSecretsAtRest=False
 Gateway:WebSql:AllowDml=False
 Gateway:WebSql:AllowRecursiveCte=False
 Gateway:WebSql:CrossSource:AllowNonEquiJoins=False
+Gateway:WebSql:TenantDataSourceAllowlistMode=DenyUnlisted

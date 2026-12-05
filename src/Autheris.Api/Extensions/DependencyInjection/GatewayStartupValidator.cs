@@ -810,11 +810,28 @@ public static class GatewayStartupValidator
             }
         }
 
+        if (!Enum.IsDefined(options.WebSql.TenantDataSourceAllowlistMode))
+        {
+            throw new ValidationException(
+                $"Gateway:WebSql:TenantDataSourceAllowlistMode has invalid value '{options.WebSql.TenantDataSourceAllowlistMode}'.");
+        }
+
         if (options.WebSql.TenantDataSourceAllowlist.Count > 0)
         {
-            logger?.LogWarning(
-                "Gateway:WebSql:TenantDataSourceAllowlist configures {TenantCount} tenant entry/entries; unlisted or empty tenants retain access to globally allowed WebSQL data sources.",
-                options.WebSql.TenantDataSourceAllowlist.Count);
+            if (options.WebSql.TenantDataSourceAllowlistMode == TenantDataSourceAllowlistMode.AllowGlobalForUnlisted)
+            {
+                logger?.LogWarning(
+                    "Gateway:WebSql:TenantDataSourceAllowlist configures {TenantCount} tenant entry/entries with TenantDataSourceAllowlistMode=AllowGlobalForUnlisted; unlisted or empty tenants retain access to globally allowed WebSQL data sources.",
+                    options.WebSql.TenantDataSourceAllowlist.Count);
+            }
+            else
+            {
+                bool hasWildcard = options.WebSql.TenantDataSourceAllowlist.ContainsKey("*");
+                logger?.LogInformation(
+                    "Gateway:WebSql:TenantDataSourceAllowlist configures {TenantCount} entry/entries in fail-closed DenyUnlisted mode (WildcardFallback={HasWildcard}).",
+                    options.WebSql.TenantDataSourceAllowlist.Count,
+                    hasWildcard);
+            }
         }
     }
 
