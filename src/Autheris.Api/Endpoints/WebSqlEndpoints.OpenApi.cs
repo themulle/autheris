@@ -330,6 +330,8 @@ public static partial class WebSqlEndpoints
                         ("helpfulIndexColumns", Obj(("type", "array"), ("items", Prim("string")))))))))))));
 
         // Members: the problem fields plus the allow-listed extension members (see ApiProblems). Optional members are not required.
+        AddFunctionSchemas(schemas);
+
         schemas["Problem"] = Obj(
             ("type", "object"),
             ("description", "RFC 9457 problem details. Branch on code, never on detail."),
@@ -347,6 +349,8 @@ public static partial class WebSqlEndpoints
                 ("line", Prim("integer", "Optional: line of a syntax error.")),
                 ("column", Prim("integer", "Optional: column of a syntax error.")),
                 ("hint", Prim("string", "Optional: remediation hint.")),
+                ("function", Prim("string", "Optional: the function name of an SQL_FUNCTION_NOT_PERMITTED refusal.")),
+                ("reason", Prim("string", "Optional on SQL_FUNCTION_NOT_PERMITTED: federated when the function is permitted on a single source but not in a statement over several sources.")),
                 ("retryAfterSeconds", Prim("integer", "Optional: seconds to wait before a retry (429).")))));
 
         return schemas;
@@ -412,7 +416,7 @@ public static partial class WebSqlEndpoints
                 ,
                 ("400", ProblemResponse("Invalid request. Codes include SQL_SYNTAX_ERROR, SQL_PARAMETER_MISSING, SQL_LIST_PARAM_*, SQL_PAGING_TOKEN_INVALID, SQL_PAGING_UNSUPPORTED, SQL_VIEW_INVALID, BAD_REQUEST.")),
                 ("401", Obj(("description", "Not authenticated"))),
-                ("403", ProblemResponse("Rejected by the security policy. Codes include SQL_POLICY_DENIED, SQL_POLICY_VIOLATION, FILTER_ON_MASKED_COLUMN, AGGREGATION_ON_MASKED_COLUMN, SQL_VIEW_NOT_ALLOWED.")),
+                ("403", ProblemResponse("Rejected by the security policy. Codes include SQL_POLICY_DENIED, SQL_POLICY_VIOLATION, SQL_FUNCTION_NOT_PERMITTED (with reason federated when the function is only permitted on a single source), FILTER_ON_MASKED_COLUMN, AGGREGATION_ON_MASKED_COLUMN, SQL_VIEW_NOT_ALLOWED. A SHOW FUNCTIONS statement lists the permitted functions.")),
                 ("406", Obj(("description", "The Accept header names no supported format (no body)."))),
                 ("409", ProblemResponse("Conflict (DML only).")),
                 ("413", ProblemResponse("Request body too large.")),
@@ -428,7 +432,7 @@ public static partial class WebSqlEndpoints
         return Obj(
             ("openapi", "3.0.3"),
             ("info", Obj(("title", "Autheris WebSQL (ad-hoc SQL)"), ("version", "v1"))),
-            ("paths", Obj(("/api/v1/sql", Obj(("post", post))))),
+            ("paths", Obj(("/api/v1/sql", Obj(("post", post))), ("/api/v1/sql/functions", Obj(("get", BuildFunctionsOperation()))))),
             ("components", Obj(
                 ("securitySchemes", Obj(("basicAuth", Obj(("type", "http"), ("scheme", "basic"))))),
                 ("schemas", BuildSchemas(webSql)))));

@@ -148,6 +148,7 @@ src/Autheris.Api/Endpoints/VirtualFilterEndpoints.cs|/effective-filters
 src/Autheris.Api/Endpoints/VirtualFilterEndpoints.cs|/virtual-filters
 src/Autheris.Api/Endpoints/VirtualFilterEndpoints.cs|/virtual-filters/sync/status
 src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/sql/statements/{statementId}
+src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/v1/sql/functions
 src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/v1/sql/materializations/{handle}
 src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/v1/sql/openapi.json
 src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/v1/sql/statements/{statementId}
