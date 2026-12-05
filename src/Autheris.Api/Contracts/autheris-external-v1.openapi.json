@@ -744,7 +744,7 @@
           "domain": { "type": "string" },
           "schema": { "type": "string" },
           "name": { "type": "string" },
-          "displayName": { "type": "string", "nullable": true },
+          "displayName": { "type": "string", "nullable": true, "description": "Human-readable label for display only. It is not an identifier: never use it to build SQL; use callName for WebSQL CALL." },
           "description": { "type": "string", "nullable": true },
           "tags": { "type": "array", "items": { "type": "string" } },
           "protectionClass": { "type": "string" },
@@ -805,6 +805,11 @@
             "type": "array",
             "nullable": true,
             "items": { "type": "string" }
+          },
+          "callName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Exact identifier that WebSQL CALL resolves for this procedure. Present only on procedure objects whose definition resolves in the caller tenant; absent otherwise. displayName is a label only and must never be used to build SQL."
           },
           "semantic": {
             "type": "object",

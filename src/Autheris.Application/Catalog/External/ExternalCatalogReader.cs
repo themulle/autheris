@@ -631,7 +631,8 @@ public sealed partial class ExternalCatalogReader(
             Origin: ProcedureProductMetadataResolver.ToExternalOrigin(baseObj.Origin),
             Origins: ProcedureProductMetadataResolver.ToExternalOrigins(baseObj.Origins),
             ReferencedTables: baseObj.ReferencedTables,
-            OperationArguments: ToExternalOperationArguments(baseObj.OperationArguments));
+            OperationArguments: ToExternalOperationArguments(baseObj.OperationArguments),
+            CallName: baseObj.CallName);
     }
 
     private static ExternalCatalogObjectDto MapUserObject(
@@ -681,7 +682,8 @@ public sealed partial class ExternalCatalogReader(
             Origins: ProcedureProductMetadataResolver.ToExternalOrigins(obj.Origins),
             ReferencedTables: obj.ReferencedTables,
             Semantic: semantic,
-            OperationArguments: ToExternalOperationArguments(obj.OperationArguments));
+            OperationArguments: ToExternalOperationArguments(obj.OperationArguments),
+            CallName: obj.CallName);
     }
 
     private static IReadOnlyList<ExternalCatalogOperationArgumentDto>? ToExternalOperationArguments(
