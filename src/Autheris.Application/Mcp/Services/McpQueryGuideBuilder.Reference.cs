@@ -243,7 +243,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine($"- **Masked Columns (`columns[].masked: true`):** Values are returned masked. Masked columns cannot appear in `WHERE`, `JOIN ... ON`, `HAVING`, or `ORDER BY` (403 `{GovernedSqlErrorCodes.FilterOnMaskedColumn}`), in `GROUP BY` or aggregates (403 `{GovernedSqlErrorCodes.AggregationOnMaskedColumn}`), or in `convert_timezone` (422 `{GovernedSqlErrorCodes.TimeZoneArgument}`).");
         sb.AppendLine($"- **Restricted Scopes (`{McpDatasetTools.DescribeMyAccess}`):** Calling `{McpDatasetTools.DescribeMyAccess}` for a dataset reports `restrictedScope: true` when the token carries a restricted scope and lists `scopeClearRequiredColumns` (columns masked only for the restricted scope that the same caller reads according to the base rule, so no access request is needed).");
         sb.AppendLine($"- **Comments:** Line comments (`-- ...`) and non-nested block comments (`/* ... */`) are accepted and stripped before execution (optimizer hints are not forwarded). Nested block comments (`/* ... /* ... */`) are rejected (400 `{GovernedSqlErrorCodes.CommentNotPermitted}`).");
-        sb.AppendLine($"- **Functions:** Only functions on the gateway's dialect allowlist are permitted; disallowed functions fail with 403 `{GovernedSqlErrorCodes.FunctionNotPermitted}`.");
+        AppendWebSqlFunctionReference(sb);
         sb.AppendLine();
     }
 
@@ -281,7 +281,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("- `" + GovernedSqlErrorCodes.PolicyViolation + "` (403): Statement rejected by gateway security policy (including reserved `__` parameter names).");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.StatementNotPermitted + "` (403): Statement class (e.g. DDL or disabled DML) is not permitted.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.EndpointDisabled + "` (403): WebSQL endpoint is disabled by configuration.");
-        sb.AppendLine("- `" + GovernedSqlErrorCodes.FunctionNotPermitted + "` (403): Function not on the data source allowlist (`function`, `hint`).");
+        sb.AppendLine("- `" + GovernedSqlErrorCodes.FunctionNotPermitted + "` (403): Function not permitted (`function`, `hint`; `reason: federated` when the function is permitted only on a single data source).");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.FilterOnMaskedColumn + "` (403): Masked column used in filter, join, or ordering.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.AggregationOnMaskedColumn + "` (403): Masked column used in grouping or aggregation.");
         sb.AppendLine("- `" + WebSqlViewException.ViewNotAllowedCode + "` (403): Structured `view` is disabled for the caller's token scope.");

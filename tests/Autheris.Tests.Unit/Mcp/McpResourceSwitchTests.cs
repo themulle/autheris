@@ -392,4 +392,16 @@ public sealed class McpResourceSwitchTests
         texts["instructions"].Contains(McpResourceProvider.QueryGuideDocUri, StringComparison.Ordinal).ShouldBe(guideEnabled, label);
         texts.Keys.Any(k => k == "resource " + McpResourceProvider.QueryGuideDocUri).ShouldBe(guideEnabled, label);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void QuerySqlDisabled_GuideHasNoShowFunctionsAndNoDisabledToolName()
+    {
+        var effective = McpEffectiveToolSet.Create(["query_graphql"], SwitchesOf(), session: null, isAuthBypassed: false);
+        var guide = McpQueryGuideBuilder.Build(effective, new GraphQLOptions(), webSqlOptions: new WebSqlOptions { Enabled = true });
+
+        guide.ShouldNotContain("SHOW FUNCTIONS");
+        guide.ShouldNotContain("query_sql");
+        guide.ShouldNotContain("Write core WebSQL");
+    }
 }
