@@ -322,7 +322,7 @@ internal sealed class GovernedSqlCompiler
 
         // 9. emit (+ bind limit and emitted-text checker inside)
         Pass("emit");
-        var generator = SqlDialectGeneratorFactory.GetGenerator(request.TargetDialect);
+        var generator = SqlDialectGeneratorFactory.GetGenerator(request.TargetDialect, request.SqlServerVersion);
         var parameterSource = new ParameterSource(typed.PolicyValues, ClientNoValues);
         var compiled = (generator is SqlDialectGeneratorBase capabilityAware
                 ? capabilityAware.Generate(secured, parameterSource, caps, token, timeZoneCallsValidated: timeZoneCallsValidated, maxRecursionDepth: request.MaxRecursionDepth)

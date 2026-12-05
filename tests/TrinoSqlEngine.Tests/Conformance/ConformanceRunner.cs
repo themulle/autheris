@@ -23,7 +23,7 @@ internal static class ConformanceRunner
     private static readonly FastSqlEngine Engine = new();
 
     /// <summary>All DML permissions, strict token guards, the shared policy fixture catalog and a bound tenant (<c>acme</c>), no row or mask policies.</summary>
-    private static CompileRequest DmlRequest(TargetSqlDialect dialect)
+    private static CompileRequest DmlRequest(TargetSqlDialect dialect, SqlServerVersion version)
     {
         var filters = new DictPolicyProvider();
         filters.NoPolicy.Add(PolicyFixtures.Orders);
@@ -32,6 +32,7 @@ internal static class ConformanceRunner
         return new CompileRequest
         {
             TargetDialect = dialect,
+            SqlServerVersion = version,
             AllowRecursiveCte = true,
             AllowExperimentalDialect = true,
             TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -72,7 +73,7 @@ internal static class ConformanceRunner
     }
 
     /// <summary>Generates SQL for the dialect and records the outcome (DML goes through the governed Compile pipeline).</summary>
-    public static ConformanceObservation Run(string input, string group, TargetSqlDialect dialect)
+    public static ConformanceObservation Run(string input, string group, TargetSqlDialect dialect, SqlServerVersion version = SqlServerVersion.Sql2017)
     {
         SqlStatement? statement = null;
         try
@@ -90,7 +91,7 @@ internal static class ConformanceRunner
             {
                 // DML cannot be emitted without its injected security predicates: it goes through the governed Compile pipeline.
                 try { statement = Prepare(input, group, dialect); } catch (Exception) { /* the compile below reports it */ }
-                var compiledDml = Engine.Compile(input.AsMemory(), DmlRequest(dialect).WithTestWritePermit(input), CancellationToken.None);
+                var compiledDml = Engine.Compile(input.AsMemory(), DmlRequest(dialect, version).WithTestWritePermit(input), CancellationToken.None);
                 return new ConformanceObservation(statement, "ok", compiledDml.Sql,
                     compiledDml.Parameters.Select(ConformanceStore.Describe).ToImmutableArray(), null);
             }
@@ -99,7 +100,7 @@ internal static class ConformanceRunner
                 statement = Prepare(input, group, dialect);
             }
 
-            var generator = SqlDialectGeneratorFactory.GetGenerator(dialect);
+            var generator = SqlDialectGeneratorFactory.GetGenerator(dialect, version);
             var compiled = generator.Generate(statement, new ParameterSource(policy.ToFrozenDictionary(), client), CancellationToken.None);
             return new ConformanceObservation(statement, "ok", compiled.Sql,
                 compiled.Parameters.Select(ConformanceStore.Describe).ToImmutableArray(), null);

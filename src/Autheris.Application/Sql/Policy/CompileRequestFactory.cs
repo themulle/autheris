@@ -28,6 +28,7 @@ public static class CompileRequestFactory
     /// <param name="gatewayLikePatternParameters">Aliases of the gateway-owned parameters of a planned read; the only non-literal SQL Server LIKE patterns admitted.</param>
     /// <param name="isDml">The statement is DML: the DML statement classes are permitted (the dialect capability entry still decides).</param>
     /// <param name="translateDateFunctions">governed WebSQL only; date_trunc, date_add, now and the date part functions become dialect-neutral date nodes (the caller widens<paramref name="allowedFunctions"/> with <c>SqlFunctionAllowlists.WithDateTranslation</c>).</param>
+    /// <param name="sqlServerVersion">The configured SQL Server version of the source (2017, 2019 or 2022); unset is 2017. Ignored for other dialects.</param>
     /// <exception cref="SecurityException">The row policies of <paramref name="policy"/> were assembled for another dialect.</exception>
     /// <exception cref="SqlCompileConfigurationException">The policy carries DML guards other than <see cref="DmlGuardOptions.Strict"/>.</exception>
     public static CompileRequest Create(
@@ -46,7 +47,8 @@ public static class CompileRequestFactory
         IReadOnlySet<string>? gatewayLikePatternParameters = null,
         TrinoSqlEngine.Ast.Emit.ClientNullShapes? clientNulls = null,
         TrinoSqlEngine.KeysetCandidate? keyset = null,
-        TrinoSqlEngine.KeysetSeek? keysetSeek = null)
+        TrinoSqlEngine.KeysetSeek? keysetSeek = null,
+        string? sqlServerVersion = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(options);
@@ -90,7 +92,18 @@ public static class CompileRequestFactory
             MaxAllowedOffset = maxOffset,
             Keyset = keyset,
             KeysetSeek = keysetSeek,
-            GatewayLikePatternParameters = gatewayLikePatternParameters ?? FrozenSet<string>.Empty
+            GatewayLikePatternParameters = gatewayLikePatternParameters ?? FrozenSet<string>.Empty,
+            SqlServerVersion = dialect == TargetSqlDialect.SqlServer ? ToSqlServerVersion(sqlServerVersion) : SqlServerVersion.Sql2017
         };
     }
+
+    /// <summary>Maps the configured version; defence in depth behind the options validator, never upgrades an unknown value.</summary>
+    internal static SqlServerVersion ToSqlServerVersion(string? version) => version switch
+    {
+        null => SqlServerVersion.Sql2017,
+        "2017" => SqlServerVersion.Sql2017,
+        "2019" => SqlServerVersion.Sql2019,
+        "2022" => SqlServerVersion.Sql2022,
+        _ => throw new SqlCompileConfigurationException()
+    };
 }

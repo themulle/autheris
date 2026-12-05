@@ -151,4 +151,37 @@ public sealed partial class AstCompilerSqlServerExecutionTests
         _policies.Predicates[Orders] = GreatestLeastPolicy("least");
         Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2 });
     }
+
+    [Theory]
+    [InlineData("email IS DISTINCT FROM CAST(NULL AS varchar(200))")]
+    [InlineData("email IS NOT DISTINCT FROM CAST(NULL AS varchar(200))")]
+    [InlineData("id IS DISTINCT FROM 1")]
+    [InlineData("id IS NOT DISTINCT FROM 1")]
+    [InlineData("CAST(NULL AS varchar(10)) IS NOT DISTINCT FROM CAST(NULL AS varchar(10))")]
+    [InlineData("CAST(NULL AS int) IS DISTINCT FROM id")]
+    [Trait("Category", "Security")]
+    public async Task IsDistinctFrom_Sql2022NativeAndPortable_ReturnSameRows(string predicate)
+    {
+        if (!_db.IsAvailable) return;
+        string sql = $"SELECT id FROM orders WHERE {predicate}";
+
+        _sqlServerVersion = SqlServerVersion.Sql2017;
+        var portable = Ids(await RunAsync(sql, "acme"));
+
+        // the native predicate is a syntax error before SQL Server 2022; the portable form above runs on every version
+        if (await ProductMajorVersionAsync() < 16) return;
+        _sqlServerVersion = SqlServerVersion.Sql2022;
+        var native = Ids(await RunAsync(sql, "acme"));
+
+        native.ShouldBe(portable);
+    }
+
+    private async Task<int> ProductMajorVersionAsync()
+    {
+        await using var conn = new Microsoft.Data.SqlClient.SqlConnection(_db.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int)";
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync());
+    }
 }
