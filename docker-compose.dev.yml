@@ -14,9 +14,40 @@
 #
 # SEC C-04: Running Development inside a container requires explicit opt-in via
 # AUTHERIS_ALLOW_DEV_IN_CONTAINER=true, otherwise the gateway aborts startup.
+#
+# This override starts a local PostgreSQL (internal network only, no published
+# port) as the governance store. Its credentials and non-TLS connection string
+# are valid for Development only.
 # ==============================================================================
 services:
   gql-gateway:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - AUTHERIS_ALLOW_DEV_IN_CONTAINER=true
+      # DEV ONLY - never reuse. No TLS: allowed in Development only.
+      - Gateway__GovernanceDb__ConnectionString=Host=postgres;Port=5432;Database=autheris;Username=autheris;Password=${AUTHERIS_DEV_PG_PASSWORD:-autheris-dev-only}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+    container_name: autheris-postgres
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      - POSTGRES_USER=autheris
+      - POSTGRES_DB=autheris
+      # DEV ONLY - never reuse
+      - POSTGRES_PASSWORD=${AUTHERIS_DEV_PG_PASSWORD:-autheris-dev-only}
+    volumes:
+      - autheris-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autheris -d autheris"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  autheris-pgdata:
