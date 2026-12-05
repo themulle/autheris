@@ -223,17 +223,27 @@ public sealed partial class DefaultEnvironmentSecretProvider
             return false;
         }
 
+        // The BCL exposes no file type for a path, so the tar header is used: the writer classifies the entry with lstat (regular file,
+        // FIFO, socket, device) and does not open FIFOs or devices. For a regular file it also copies the content (at most 16 KiB, checked
+        // above) into this buffer, which is therefore zeroed afterwards.
         using var buffer = new MemoryStream();
-        using (var writer = new System.Formats.Tar.TarWriter(buffer, leaveOpen: true))
+        try
         {
-            writer.WriteEntry(target.FullName, "entry");
-        }
+            using (var writer = new System.Formats.Tar.TarWriter(buffer, leaveOpen: true))
+            {
+                writer.WriteEntry(target.FullName, "entry");
+            }
 
-        buffer.Position = 0;
-        using var reader = new System.Formats.Tar.TarReader(buffer);
-        var entry = reader.GetNextEntry();
-        return entry is not null &&
-               entry.EntryType is System.Formats.Tar.TarEntryType.RegularFile or System.Formats.Tar.TarEntryType.V7RegularFile;
+            buffer.Position = 0;
+            using var reader = new System.Formats.Tar.TarReader(buffer, leaveOpen: true);
+            var entry = reader.GetNextEntry();
+            return entry is not null &&
+                   entry.EntryType is System.Formats.Tar.TarEntryType.RegularFile or System.Formats.Tar.TarEntryType.V7RegularFile;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+        }
     }
 
     private static string ExtractDomain(string canonical)
