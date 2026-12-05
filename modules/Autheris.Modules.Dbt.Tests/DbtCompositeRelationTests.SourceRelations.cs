@@ -144,9 +144,9 @@ public sealed partial class DbtCompositeRelationTests
     }
 
     [Fact]
-    public async Task Ingest_CombinationWithoutName_SamePairAsSingleColumn_SkipsDuplicateRelation()
+    public async Task Ingest_CombinationWithoutName_DifferentChildColumns_ImportsBothWithDistinctDerivedNames()
     {
-        // Without relation_name both tests get the default name and collide: fail closed.
+        // Issue #1501: unnamed tests to the same parent with different child columns derive <parent>_by_<child_columns> and both import.
         var h = new Harness();
         var json = JsonSerializer.Serialize(new Dictionary<string, object>
         {
@@ -171,7 +171,50 @@ public sealed partial class DbtCompositeRelationTests
 
         var result = await h.Service.IngestManifestStreamAsClusterAdminAsync(stream);
 
+        result.ImportedRelationsCount.ShouldBe(2);
+        result.Warnings.ShouldNotContain(w => w.Contains("DUPLICATE_RELATION", StringComparison.Ordinal));
+        h.Written.Count.ShouldBe(2);
+        h.Written.ShouldContain(r => r.RelationName == "customers_by_customer_id" && r.JoinKeysChild.SequenceEqual(new[] { "customer_id" }));
+        h.Written.ShouldContain(r => r.RelationName == "customers_by_customer_id_tenant_id" && r.JoinKeysChild.SequenceEqual(new[] { "customer_id", "tenant_id" }));
+    }
+
+    [Fact]
+    public async Task Ingest_CombinationWithSameExplicitName_ConflictingKeys_SkipsDuplicateRelation()
+    {
+        // Explicit relation_name shared across differing key sets fails closed as DUPLICATE_RELATION.
+        var h = new Harness();
+        var json = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["metadata"] = new Dictionary<string, object> { ["project_name"] = "shop" },
+            ["nodes"] = new Dictionary<string, object>
+            {
+                ["test.shop.c1"] = RelTest("relationships_combination", new()
+                {
+                    ["columns"] = new[] { "customer_id" },
+                    ["to"] = "source('crm', 'customers')",
+                    ["fields"] = new[] { "customer_id" },
+                    ["relation_name"] = "cust_fk"
+                }),
+                ["test.shop.c2"] = RelTest("relationships_combination", new()
+                {
+                    ["columns"] = new[] { "customer_id", "tenant_id" },
+                    ["to"] = "source('crm', 'customers')",
+                    ["fields"] = new[] { "customer_id", "tenant_id" },
+                    ["relation_name"] = "cust_fk"
+                })
+            },
+            ["sources"] = new Dictionary<string, object>
+            {
+                ["source.shop.crm.customers"] = SourceNode("crm", "customers", "db_a"),
+                ["source.shop.crm.orders"] = SourceNode("crm", "orders", "db_a")
+            }
+        });
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+
+        var result = await h.Service.IngestManifestStreamAsClusterAdminAsync(stream);
+
         h.Written.ShouldBeEmpty();
+        result.ImportedRelationsCount.ShouldBe(0);
         result.Warnings.ShouldContain(w => w.EndsWith("skipped: DUPLICATE_RELATION", StringComparison.Ordinal));
     }
 

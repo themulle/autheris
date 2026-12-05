@@ -2,6 +2,7 @@ namespace Autheris.Modules.Dbt;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using Autheris.Domain.Model;
 
@@ -26,8 +27,14 @@ internal static class DbtRelationImport
     {
         var isSingle = string.Equals(testName, "relationships", StringComparison.OrdinalIgnoreCase);
         var isCombination = string.Equals(testName, "relationships_combination", StringComparison.OrdinalIgnoreCase);
-        if ((!isSingle && !isCombination) || kwargs.ValueKind != JsonValueKind.Object)
+        if (!isSingle && !isCombination)
         {
+            return;
+        }
+
+        if (kwargs.ValueKind != JsonValueKind.Object)
+        {
+            relations.Skip(Unresolved, Unresolved, Unresolved, "UNSUPPORTED_FORM");
             return;
         }
 
@@ -36,8 +43,15 @@ internal static class DbtRelationImport
             var childColumn = ReadString(kwargs, "column_name");
             var to = ReadString(kwargs, "to");
             var parentColumn = ReadString(kwargs, "field");
-            if (string.IsNullOrWhiteSpace(to) || string.IsNullOrWhiteSpace(childColumn))
+            if (string.IsNullOrWhiteSpace(to))
             {
+                relations.Skip(Unresolved, Unresolved, Unresolved, "MISSING_TARGET");
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(childColumn))
+            {
+                relations.Skip(Unresolved, Unresolved, Unresolved, "MISSING_CHILD_COLUMN");
                 return;
             }
 
@@ -80,16 +94,32 @@ internal static class DbtRelationImport
             requiredNamespace = namespaceValue;
         }
 
-        var relationName = kwargs.TryGetProperty("relation_name", out var rn) ? rn : default;
+        if (!namespaceOk)
+        {
+            relations.Skip(Unresolved, Unresolved, Unresolved, "UNSUPPORTED_FORM");
+            return;
+        }
+
         var to2 = ReadString(kwargs, "to");
-        if (!namespaceOk || string.IsNullOrWhiteSpace(to2) ||
-            !kwargs.TryGetProperty("columns", out var cols) || cols.ValueKind != JsonValueKind.Array ||
-            !kwargs.TryGetProperty("fields", out var fields) || fields.ValueKind != JsonValueKind.Array ||
+        if (string.IsNullOrWhiteSpace(to2))
+        {
+            relations.Skip(Unresolved, Unresolved, Unresolved, "MISSING_TARGET");
+            return;
+        }
+
+        var hasRelationName = DbtArtifactStreamingParser.TryGetKwargProperty(kwargs, "relation_name", out var rn);
+        var relationName = hasRelationName ? rn : default;
+        if (!DbtArtifactStreamingParser.TryGetKwargProperty(kwargs, "columns", out var cols) || cols.ValueKind != JsonValueKind.Array ||
+            !DbtArtifactStreamingParser.TryGetKwargProperty(kwargs, "fields", out var fields) || fields.ValueKind != JsonValueKind.Array ||
             relationName.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.String))
         {
             relations.Skip(Unresolved, Unresolved, Unresolved, "UNSUPPORTED_FORM");
             return;
         }
+
+        var parentColumns = DbtArtifactStreamingParser.ReadKeyArrayValue(fields);
+        var childColumns = DbtArtifactStreamingParser.ReadKeyArrayValue(cols);
+        var explicitName = relationName.ValueKind == JsonValueKind.String ? relationName.GetString() : null;
 
         relations.TryEnqueuePending(
             testUniqueId,
@@ -99,9 +129,9 @@ internal static class DbtRelationImport
                 to2,
                 attached,
                 eligibleDependsOn,
-                DbtArtifactStreamingParser.ReadKeyArray(kwargs, "fields"),
-                DbtArtifactStreamingParser.ReadKeyArray(kwargs, "columns"),
-                relationName.ValueKind == JsonValueKind.String ? relationName.GetString() : null,
+                parentColumns,
+                childColumns,
+                explicitName,
                 null,
                 Unresolved,
                 RequiredNamespace: requiredNamespace,
@@ -114,30 +144,104 @@ internal static class DbtRelationImport
         DbtManifestReferenceResolver resolver,
         string? metadataProjectName = null)
     {
-        foreach (var p in relations.DrainPendingSorted())
+        var pending = relations.DrainPendingSorted();
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        var resolvedEntries = new List<(DbtPendingRelation Pending, DbtRelationResolution Resolution, bool ForeignNamespace)>(pending.Count);
+        var unnamedChildColumnSets = new Dictionary<(string ParentId, string ChildId), HashSet<string>>();
+
+        foreach (var p in pending)
         {
             if (p.RequiredNamespace is not null)
             {
                 var ownPackage = metadataProjectName ?? p.FallbackPackageName;
                 if (!string.Equals(p.RequiredNamespace, ownPackage, StringComparison.OrdinalIgnoreCase))
                 {
-                    relations.Skip(Unresolved, Unresolved, Unresolved, "UNSUPPORTED_FORM", reserved: true);
+                    resolvedEntries.Add((p, default, true));
                     continue;
                 }
             }
 
             var r = DbtRelationReferenceResolution.Resolve(p, resolver);
-            var name = p.RelationName ?? RelationNameDefaults.ForParent(r.ParentName);
+            resolvedEntries.Add((p, r, false));
+
+            if (r.ErrorCode is null && r.ParentUniqueId is not null && r.ChildUniqueId is not null &&
+                p.OwnerUniqueId is null && p.RelationName is null && IsValidRelationCandidate(p, r))
+            {
+                var pair = (r.ParentUniqueId, r.ChildUniqueId);
+                if (!unnamedChildColumnSets.TryGetValue(pair, out var childKeySets))
+                {
+                    childKeySets = new HashSet<string>(StringComparer.Ordinal);
+                    unnamedChildColumnSets[pair] = childKeySets;
+                }
+
+                childKeySets.Add(NormalizeColumnTupleKey(p.ChildColumns));
+            }
+        }
+
+        foreach (var (p, r, foreignNamespace) in resolvedEntries)
+        {
+            if (foreignNamespace)
+            {
+                relations.Skip(Unresolved, Unresolved, Unresolved, "UNSUPPORTED_FORM", reserved: true);
+                continue;
+            }
+
             if (r.ErrorCode is not null || r.ParentUniqueId is null || r.ChildUniqueId is null)
             {
-                relations.Skip(name, r.ChildName, r.ParentName, r.ErrorCode ?? "UNKNOWN_MODEL", reserved: true);
+                var skipName = p.RelationName ?? RelationNameDefaults.ForParent(r.ParentName);
+                relations.Skip(skipName, r.ChildName, r.ParentName, r.ErrorCode ?? "UNKNOWN_MODEL", reserved: true);
                 continue;
+            }
+
+            string name;
+            if (p.RelationName is not null)
+            {
+                name = p.RelationName;
+            }
+            else if (p.OwnerUniqueId is null &&
+                     unnamedChildColumnSets.TryGetValue((r.ParentUniqueId, r.ChildUniqueId), out var childKeySets) &&
+                     childKeySets.Count > 1)
+            {
+                name = RelationNameDefaults.ForParentAndChildColumns(r.ParentName, p.ChildColumns);
+            }
+            else
+            {
+                name = RelationNameDefaults.ForParent(r.ParentName);
             }
 
             relations.TryAdd(name, r.ParentName, r.ChildName, p.ParentColumns, p.ChildColumns, reserved: true, r.ParentUniqueId, r.ChildUniqueId);
         }
     }
 
+    private static bool IsValidRelationCandidate(DbtPendingRelation p, DbtRelationResolution r) =>
+        DbtIdentifierSanitizer.IsValidIdentifier(r.ParentName) &&
+        DbtIdentifierSanitizer.IsValidIdentifier(r.ChildName) &&
+        AllIdentifiersValid(p.ParentColumns) &&
+        AllIdentifiersValid(p.ChildColumns) &&
+        RelationKeyRules.Validate(p.ParentColumns, p.ChildColumns) is null;
+
+    private static bool AllIdentifiersValid(IReadOnlyList<string> columns)
+    {
+        foreach (var c in columns)
+        {
+            if (!DbtIdentifierSanitizer.IsValidIdentifier(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string NormalizeColumnTupleKey(IReadOnlyList<string> columns) =>
+        string.Join('\u0002', columns.Select(static c => c.ToUpperInvariant()));
+
     private static string? ReadString(JsonElement owner, string property) =>
-        owner.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        DbtArtifactStreamingParser.TryGetKwargProperty(owner, property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 }
