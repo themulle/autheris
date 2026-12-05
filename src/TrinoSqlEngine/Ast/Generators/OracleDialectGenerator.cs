@@ -107,6 +107,9 @@ public sealed class OracleDialectGenerator : SqlDialectGeneratorBase
                         new SubstringExpression(fn.Arguments[0], fn.Arguments[1], count == 3 ? fn.Arguments[2] : null),
                         context);
                     return;
+                case "ceiling" when count == 1:
+                    base.GenerateFunctionCall(fn with { Name = new SqlQualifiedName("CEIL") }, ref builder, context);
+                    return;
                 case "octet_length" when count == 1:
                     base.GenerateFunctionCall(fn with { Name = new SqlQualifiedName("LENGTHB") }, ref builder, context);
                     return;

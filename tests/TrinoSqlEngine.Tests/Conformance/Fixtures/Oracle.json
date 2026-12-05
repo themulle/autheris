@@ -2488,7 +2488,7 @@
       "Group": "fn-math",
       "Sql": "SELECT ceiling(a) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CEILING(\"A\") AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CEIL(\"A\") AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {

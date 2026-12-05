@@ -14,7 +14,7 @@ using System.Collections.Generic;
 /// Syntax constructs such as CAST, EXTRACT, CASE, TRIM(... FROM ...), SUBSTRING(... FROM ...), POSITION and
 /// CURRENT_DATE/CURRENT_TIMESTAMP are grammar elements and need no allowlist entry.
 /// </summary>
-public static class SqlFunctionAllowlists
+public static partial class SqlFunctionAllowlists
 {
     private static readonly string[] CommonFunctions =
     [

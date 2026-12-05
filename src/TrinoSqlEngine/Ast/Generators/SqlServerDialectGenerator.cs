@@ -343,6 +343,30 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
     /// </summary>
     protected override void GenerateFunctionCall(FunctionCallExpression fn, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
+        if (fn.Name.Parts.Count == 1 && !fn.Name.Parts[0].IsQuoted)
+        {
+            // Pure renames keep DISTINCT, FILTER and OVER as they are (the aggregates are also used as window functions).
+            string? renamed = fn.Name.Parts[0].Value.ToLowerInvariant() switch
+            {
+                "stddev" or "stddev_samp" => "STDEV",
+                "stddev_pop" => "STDEVP",
+                "variance" or "var_samp" => "VAR",
+                "var_pop" => "VARP",
+                _ => null
+            };
+            if (renamed is not null)
+            {
+                base.GenerateFunctionCall(fn with { Name = new SqlQualifiedName(renamed) }, ref builder, context);
+                return;
+            }
+
+            if (fn.Name.Parts[0].Value.Equals("nth_value", StringComparison.OrdinalIgnoreCase))
+            {
+                // T-SQL has no NTH_VALUE.
+                throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "nth_value on SQL Server");
+            }
+        }
+
         if (fn.Name.Parts.Count == 1 && !fn.Name.Parts[0].IsQuoted && fn.Window == null && fn.Filter == null)
         {
             switch (fn.Name.Parts[0].Value.ToLowerInvariant())
@@ -363,6 +387,20 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
                     {
                         Arguments = new[] { fn.Arguments[0], fn.Arguments[1], new LiteralExpression(string.Empty, LiteralType.String) }
                     }, ref builder, context);
+                    return;
+                case "mod" when fn.Arguments.Count == 2 && !fn.Distinct:
+                    // T-SQL has no MOD; % keeps the sign of the dividend like Trino mod (integer and decimal operands only).
+                    builder.Append("((");
+                    GenerateExpression(fn.Arguments[0], ref builder, context);
+                    builder.Append(") % (");
+                    GenerateExpression(fn.Arguments[1], ref builder, context);
+                    builder.Append("))");
+                    return;
+                case "round" when fn.Arguments.Count == 1 && !fn.Distinct:
+                    // T-SQL ROUND needs the number of decimals.
+                    builder.Append("ROUND(");
+                    GenerateExpression(fn.Arguments[0], ref builder, context);
+                    AppendStructural(ref builder, context, ", 0)");
                     return;
                 case "ltrim" or "rtrim" or "trim" when fn.Arguments.Count == 2:
                     // LTRIM/RTRIM with a character set exist only from SQL Server 2022 and T-SQL TRIM has no second argument.

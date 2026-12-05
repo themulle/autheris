@@ -48,6 +48,9 @@ public static class SqlFunctionVolatility
         return SqlFunctionAllowlists.CompilerNames(dialect).Contains(name);
     }
 
+    /// <summary>True when <paramref name="name"/> is a volatile function (time, randomness, session state); the check ignores case.</summary>
+    internal static bool IsVolatile(string name) => VolatileFunctions.Contains(name);
+
     /// <summary>
     /// Whole-word, case-insensitive scan of compiled SQL for a volatile function name. It catches functions that policy injection added
     /// to the statement. A match inside a quoted identifier is a false positive, which only costs a cache miss.
