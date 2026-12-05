@@ -38,6 +38,15 @@ public sealed record CatalogRelationField(
     IReadOnlyList<string> ChildColumns,
     RelationCardinality Cardinality = RelationCardinality.OneToMany);
 
+/// <summary>An operation argument (path placeholder or GET query parameter) exposed on a declarative HTTP GraphQL table field.</summary>
+public sealed record CatalogHttpParameter(
+    string ArgumentName,
+    string ParameterName,
+    HttpParameterLocation Location,
+    string ScalarName,
+    bool Required,
+    string? Description = null);
+
 public sealed record CatalogTableType(
     TableIdentifier Identifier,
     string TypeName,
@@ -46,7 +55,10 @@ public sealed record CatalogTableType(
     string OrderByTypeName,
     TableMetadata Metadata,
     IReadOnlyList<CatalogColumnField> Columns,
-    IReadOnlyList<CatalogRelationField> Relations);
+    IReadOnlyList<CatalogRelationField> Relations)
+{
+    public IReadOnlyList<CatalogHttpParameter> OperationParameters { get; init; } = [];
+}
 
 /// <summary>Feature attached to every catalog root field on <c>Query</c> so request middleware can inspect table and column references.</summary>
 public sealed record CatalogRootFieldFeature(CatalogTableType Table, CatalogSchemaModel SchemaModel);
@@ -118,7 +130,14 @@ public sealed partial class CatalogSchemaModel
               .Append('(').Append(string.Join(',', r.ParentColumns)).Append('=').Append(string.Join(',', r.ChildColumns)).Append(')');
         }
 
-        sb.Append("];");
+        sb.Append(']').Append('(');
+        foreach (var p in t.OperationParameters)
+        {
+            sb.Append(p.ArgumentName).Append(':').Append(p.ParameterName).Append(':').Append(p.Location).Append(':')
+              .Append(p.ScalarName).Append(':').Append(p.Required ? '1' : '0').Append(',');
+        }
+
+        sb.Append(");");
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
@@ -445,6 +464,7 @@ internal sealed class CatalogTableFingerprintCache
         string TypeName,
         IReadOnlyList<CatalogColumnField> Columns,
         IReadOnlyList<CatalogRelationField> Relations,
+        IReadOnlyList<CatalogHttpParameter> OperationParameters,
         string Hash);
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<TableIdentifier, CachedEntry> _entries = new();
@@ -499,6 +519,7 @@ internal sealed class CatalogTableFingerprintCache
                 t.TypeName,
                 t.Columns,
                 t.Relations,
+                t.OperationParameters,
                 hash);
             perTableHashes[i] = hash;
             rehashes++;
@@ -533,7 +554,33 @@ internal sealed class CatalogTableFingerprintCache
         }
 
         return ColumnsMatch(cached.Columns, current.Columns) &&
-               RelationsMatch(cached.Relations, current.Relations);
+               RelationsMatch(cached.Relations, current.Relations) &&
+               OperationParametersMatch(cached.OperationParameters, current.OperationParameters);
+    }
+
+    private static bool OperationParametersMatch(
+        IReadOnlyList<CatalogHttpParameter> left,
+        IReadOnlyList<CatalogHttpParameter> right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < left.Count; i++)
+        {
+            if (left[i] != right[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool ColumnsMatch(IReadOnlyList<CatalogColumnField> left, IReadOnlyList<CatalogColumnField> right)

@@ -58,6 +58,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "CROSS_SOURCE_RELATION_NOT_ENABLED",
         // #306: stable column-scoped code for a missing required filter column.
         "REQUIRED_FILTER_COLUMN_MISSING",
+        "HTTP_REQUIRED_ARGUMENT_MISSING",
         "AGGREGATION_ON_MASKED_COLUMN",
         // #294/#314: fixed-message codes for engine validation, coercion and request-body errors.
         "GRAPHQL_VALIDATION_FAILED",
@@ -176,6 +177,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["INVALID_JSON"] = InvalidJsonMessage,
         ["MISSING_REQUIRED_FIELD"] = MissingFieldMessage,
         ["REQUIRED_FILTER_COLUMN_MISSING"] = "A required filter column is missing.",
+        ["HTTP_REQUIRED_ARGUMENT_MISSING"] = "A required operation argument is missing.",
         ["AGGREGATION_ALIAS_INVALID"] = "The aggregate alias is not valid.",
         ["AGGREGATION_ARGUMENT_INVALID"] = "The aggregation arguments are not valid.",
         ["AGGREGATION_INVALID_FUNCTION_FOR_TYPE"] = "The aggregate function is not valid for the column type.",
@@ -322,6 +324,11 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         {
             gatewayOutcome = true;
             error = MapGatewayOutcome(error, Autheris.Domain.Exceptions.GatewayPageRangeException.FixedMessage, "INVALID_QUERY_OPTION");
+        }
+        else if (error.Exception is Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException)
+        {
+            gatewayOutcome = true;
+            error = MapGatewayOutcome(error, "A required operation argument is missing.", Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing);
         }
         else if (error.Exception is Autheris.Domain.Exceptions.GatewayInvalidQueryException)
         {

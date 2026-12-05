@@ -175,10 +175,39 @@ public static class DiscoveryAccessMapper
             HiddenTextColumns = hiddenTextColumns ?? (IReadOnlySet<string>)new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             SourceDescription = sourceDescription,
             SourceMeta = sourceMeta,
+            OperationArguments = BuildOperationArguments(table),
             Warnings = accessState == DiscoveryAccessState.Granted && IsUnpagedHttpTable(table)
                 ? [McpDatasetDescription.UnpagedHttpNotice]
                 : null
         };
+    }
+
+    internal static IReadOnlyList<DiscoveryOperationArgument>? BuildOperationArguments(TableMetadata table)
+    {
+        if (table.Table.DataSourceType != DataSourceType.HttpDeclarative || table.Table.HttpEndpoint is null)
+        {
+            return null;
+        }
+
+        var effective = HttpEndpointParameterRules.ResolveEffectiveParameters(table.Table.HttpEndpoint);
+        if (effective.Count == 0)
+        {
+            return null;
+        }
+
+        var result = new List<DiscoveryOperationArgument>(effective.Count);
+        foreach (var p in effective)
+        {
+            result.Add(new DiscoveryOperationArgument(
+                Name: p.Name,
+                Location: p.Location == HttpParameterLocation.Path ? "path" : "query",
+                Type: p.Type,
+                Format: p.Format,
+                Required: p.Required,
+                Description: DiscoveryTextSanitizer.SanitizeText(p.Description, DiscoveryTextSanitizer.MaxDescriptionRunes)));
+        }
+
+        return result;
     }
 
     internal static bool IsUnpagedHttpTable(TableMetadata table) =>

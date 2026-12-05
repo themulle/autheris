@@ -340,6 +340,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
         // PARITY-GAP-018: the staged projection comes from the AST (21..24), never from the text of the select list.
         var statementColumns = StatementColumnReferences.Collect(statement);
+        Dictionary<ColumnReference, SqlNode>? nonColumnHttpReplacements = null;
 
         // Process remaining single tables
         foreach (var t in partitionResult.RemainingSingleTables)
@@ -471,6 +472,30 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                 }
             }
 
+            var httpPushdown = HttpOperationArgumentPushdownExtractor.Extract(
+                statement, t, dec, tables, parameters?.ClientValues);
+            if (httpPushdown.OperationArguments is { Count: > 0 })
+            {
+                foreach (var argName in httpPushdown.OperationArguments.Keys)
+                {
+                    var matchingCol = t.Metadata.GetColumn(argName);
+                    if (matchingCol != null &&
+                        dec.GetEffectiveColumnAccess(matchingCol.ColumnName, t.Metadata) == ColumnAccessLevel.Clear)
+                    {
+                        projected.Add(matchingCol.ColumnName);
+                    }
+                }
+            }
+
+            if (httpPushdown.NonColumnParameterReplacements is { Count: > 0 })
+            {
+                nonColumnHttpReplacements ??= new Dictionary<ColumnReference, SqlNode>(ReferenceEqualityComparer.Instance);
+                foreach (var (colNode, replacementNode) in httpPushdown.NonColumnParameterReplacements)
+                {
+                    nonColumnHttpReplacements[colNode] = replacementNode;
+                }
+            }
+
             stagingRequests.Add(new StagingTableRequest(
                 t.Target,
                 t.Metadata,
@@ -480,7 +505,8 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                 PushdownFilter: pushdownFilter,
                 VirtualFilterPlan: vfPlan,
                 ParameterAudit: paramAudit,
-                KeySetPlan: keySetPlanInfo));
+                KeySetPlan: keySetPlanInfo,
+                HttpOperationArguments: httpPushdown.OperationArguments));
         }
 
         // 5. AST rewrite to target s0, s1, etc. (the user query is not touched for Virtual Filters)
@@ -491,7 +517,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             _timeZoneState?.IsAvailable(TargetSqlDialect.DuckDb) ?? false,
             (qualifier, column) => IsMaskedOrDenied(qualifier, column, tables, tableDecisions));
 
-        var rewriter = new FederationAstRewriter(targetToStaging, targetToAlias, tables, subtreePlans);
+        var rewriter = new FederationAstRewriter(targetToStaging, targetToAlias, tables, subtreePlans, nonColumnHttpReplacements);
         var rewrittenAst = (SqlStatement)rewriter.Visit(statement);
 
         if (parameters?.ListShapes is { IsEmpty: false } listShapes)
@@ -591,17 +617,20 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         private readonly IReadOnlyList<ResolvedSourceTable> _tables;
         private readonly Stack<HashSet<string>> _cteScopeStack = new();
         private readonly IReadOnlyList<SubtreeExecutionPlan>? _subtrees;
+        private readonly IReadOnlyDictionary<ColumnReference, SqlNode>? _nonColumnHttpReplacements;
 
         public FederationAstRewriter(
             Dictionary<string, string> targetToStaging,
             Dictionary<string, string> targetToAlias,
             IReadOnlyList<ResolvedSourceTable> tables,
-            IReadOnlyList<SubtreeExecutionPlan>? subtrees = null)
+            IReadOnlyList<SubtreeExecutionPlan>? subtrees = null,
+            IReadOnlyDictionary<ColumnReference, SqlNode>? nonColumnHttpReplacements = null)
         {
             _targetToStaging = targetToStaging;
             _targetToAlias = targetToAlias;
             _tables = tables;
             _subtrees = subtrees;
+            _nonColumnHttpReplacements = nonColumnHttpReplacements;
             _cteScopeStack.Push(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         }
 
@@ -785,6 +814,11 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
         public override SqlNode VisitColumnReference(ColumnReference node)
         {
+            if (_nonColumnHttpReplacements != null && _nonColumnHttpReplacements.TryGetValue(node, out var httpReplacement))
+            {
+                return httpReplacement;
+            }
+
             if (node.Name.Parts.Count <= 1)
             {
                 return node;

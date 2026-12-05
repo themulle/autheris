@@ -689,9 +689,9 @@ public sealed class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncD
                 .Select(static r => new GraphQlRelationMapping(r.FieldName, r.TargetTableIdentifier, r.IsList, r.ParentColumns, r.ChildColumns))
                 .ToArray(),
             CatalogRootFieldSignatures.ListArguments(entry),
-            // The schema builder adds the aggregate field whenever aggregation is enabled, which production always does.
-            CatalogRootFieldSignatures.Aggregate(entry),
-            CatalogRootFieldSignatures.Connection(entry),
+            // The schema builder adds the aggregate field whenever aggregation is enabled, which production always does (SQL tables only).
+            entry.Metadata.DataSourceType == DataSourceType.Sql ? CatalogRootFieldSignatures.Aggregate(entry) : null,
+            entry.Metadata.DataSourceType == DataSourceType.Sql ? CatalogRootFieldSignatures.Connection(entry) : null,
             Autheris.Application.DataSources.Services.BulkStreamKey.TryResolve(entry.Metadata)?.Columns ?? []);
     }
 

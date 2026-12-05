@@ -285,7 +285,20 @@ public sealed record McpDatasetDescription(
     /// <summary>Catalog warnings applicable to querying this dataset (for example, an unpaged HTTP endpoint reading only one upstream page); null when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Warnings { get; init; }
+
+    /// <summary>Declared operation arguments (path placeholders and GET query parameters) for declarative HTTP datasets; null otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<McpOperationArgumentInfo>? OperationArguments { get; init; }
 }
+
+/// <summary>Operation argument exposed by a declarative HTTP dataset for <c>describe_dataset</c>.</summary>
+public sealed record McpOperationArgumentInfo(
+    string Name,
+    string Location,
+    string Type,
+    string? Format,
+    bool Required,
+    string? Description = null);
 
 /// <summary>Issue #390: one primary key column in key order with its declared sort direction (<c>ASC</c> or <c>DESC</c>).</summary>
 public sealed record McpKeyColumn(string Column, string Direction);

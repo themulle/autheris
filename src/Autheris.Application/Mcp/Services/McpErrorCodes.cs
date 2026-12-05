@@ -55,6 +55,7 @@ public static class McpErrorCodes
 
     /// <summary>A filter column that the dataset requires was not constrained.</summary>
     public const string RequiredFilterColumnMissing = "REQUIRED_FILTER_COLUMN_MISSING";
+    public const string HttpRequiredArgumentMissing = "HTTP_REQUIRED_ARGUMENT_MISSING";
 
     /// <summary>The metric is unknown or not visible (one answer for both).</summary>
     public const string MetricNotFound = "METRIC_NOT_FOUND";
@@ -134,6 +135,7 @@ public static class McpErrorCodes
         AdminOperationRejected => "The admin operation was rejected.",
         InvalidQuery => "The query parameters are invalid.",
         RequiredFilterColumnMissing => "A required filter column was not constrained by the query.",
+        HttpRequiredArgumentMissing => "A required operation argument for this HTTP dataset is missing.",
         MetricNotFound => "One or more requested metrics were not found in the semantic catalog.",
         InvalidMetricQuery => "The semantic metric query parameters are invalid.",
         ResourceNotFound => "Procedure endpoint not found.",
@@ -189,6 +191,7 @@ public static class McpErrorCodes
         (GovernedSqlErrorCodes.QueryCostExceeded, "Narrow the statement (add a LIMIT, a filter, or fewer joins)."),
         (InvalidQuery, "Fix the filter, select or orderBy and call again."),
         (RequiredFilterColumnMissing, "Add a filter on the required column."),
+        (HttpRequiredArgumentMissing, "Provide the required operation argument(s) of this dataset, or filter on a column with the same name."),
         (MetricNotFound, "Use a metric name returned by the semantic catalog."),
         (TokenBudgetExceeded, "Narrow the request (fewer columns, a filter or a smaller limit)."),
         (QueryTimeout, "Narrow the request or retry later."),

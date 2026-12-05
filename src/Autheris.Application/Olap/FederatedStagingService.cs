@@ -156,12 +156,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 req.Metadata.HttpEndpoint != null)
             {
                 var desc = req.Metadata.HttpEndpoint;
-                var isPaged = desc.Pagination != null && desc.Pagination.Strategy != HttpPaginationStrategy.None;
-                if (!desc.CompleteResponse && !isPaged)
-                {
-                    _logger.LogWarning("Federated staging rejected HTTP table {Table}: CompleteResponse is false.", req.Metadata.Identifier);
-                    throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' does not declare CompleteResponse=true and cannot be federated.", "INCOMPLETE_HTTP_RESPONSE");
-                }
 
                 // ForwardBearerToken is never federated (stable code), even if an operator lists it in the allowlist.
                 if (desc.AuthMode == HttpAuthMode.ForwardBearerToken)
@@ -176,6 +170,15 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 {
                     _logger.LogWarning("Federated staging rejected HTTP table {Table}: auth mode {AuthMode} is not in CrossSource:AllowedHttpAuthModes.", req.Metadata.Identifier, desc.AuthMode);
                     throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' uses an authentication mode that is not permitted in cross-source federation.", "HTTP_AUTH_MODE_DENIED");
+                }
+
+                ValidateRequiredHttpOperationArguments(req, desc);
+
+                var isPaged = desc.Pagination != null && desc.Pagination.Strategy != HttpPaginationStrategy.None;
+                if (!desc.CompleteResponse && !isPaged)
+                {
+                    _logger.LogWarning("Federated staging rejected HTTP table {Table}: CompleteResponse is false.", req.Metadata.Identifier);
+                    throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' does not declare CompleteResponse=true and cannot be federated.", "INCOMPLETE_HTTP_RESPONSE");
                 }
             }
         }
@@ -360,12 +363,32 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 throw new GatewaySecurityException($"No active connector available for table '{req.Metadata.Identifier}'.", "CONNECTOR_UNAVAILABLE");
             }
 
+            var vfPlan = req.VirtualFilterPlan;
+            var pathLookup = vfPlan is { SkipUpstream: false } ? vfPlan.PathLookup : null;
+
+            // The path placeholder the virtual filter binds for a point lookup stays owned by the
+            // virtual filter: the queried key is restricted to the authorized keys there, so the table-argument copy of the
+            // same equality predicate is dropped instead of colliding with it. Only a catalog column qualifies: its equality
+            // predicate stays as a residual filter over the staged rows. A non-column argument has no residual predicate,
+            // so a collision with it stays fail-closed.
             var sessionArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            if (req.HttpOperationArguments is { Count: > 0 })
+            {
+                foreach (var (name, value) in req.HttpOperationArguments)
+                {
+                    if (req.Metadata.GetColumn(name) != null && IsBoundByVirtualFilter(pathLookup, name))
+                    {
+                        continue;
+                    }
+
+                    EnsureNoArgumentConflict(sessionArgs, name, req.Metadata);
+                    sessionArgs[name] = value;
+                }
+            }
+
             // F-GOV-14 (AC-8.5): the pushdown restricts what is fetched; it can never overwrite a gateway argument. A path
             // lookup does not pass its key list to the connector (the executor would fan out and concatenate the answers);
             // the lookup reader below sends one request per key and restricts and de-duplicates the answers (CR-01).
-            var vfPlan = req.VirtualFilterPlan;
-            var pathLookup = vfPlan is { SkipUpstream: false } ? vfPlan.PathLookup : null;
             if (pathLookup != null)
             {
                 EnsureNoArgumentConflict(sessionArgs, pathLookup.Argument, req.Metadata);
@@ -551,6 +574,13 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 rowsBeforeVf = readResult.RowsBeforeVirtualFilter;
             }
 
+            if (req.Metadata.Table.DataSourceType == DataSourceType.HttpDeclarative &&
+                req.HttpOperationArguments is { Count: > 0 } &&
+                rows.Count > 0)
+            {
+                rows = EnrichOmittedHttpOperationColumns(rows, req.HttpOperationArguments, req.Metadata, req.Decision);
+            }
+
             totalStagedRows += rows.Count;
             if (totalStagedRows > budget.MaxTotalStagedRows)
             {
@@ -705,6 +735,9 @@ public sealed class FederatedStagingService : IFederatedStagingService
         return stagedSources;
     }
 
+    private static bool IsBoundByVirtualFilter(VirtualFilterPathLookup? pathLookup, string name) =>
+        pathLookup != null && string.Equals(pathLookup.Argument, name, StringComparison.OrdinalIgnoreCase);
+
     private void EnsureNoArgumentConflict(Dictionary<string, object?> sessionArgs, string name, TableMetadata metadata)
     {
         bool conflictsWithGatewayReserved =
@@ -776,5 +809,124 @@ public sealed class FederatedStagingService : IFederatedStagingService
         }
 
         return null;
+    }
+
+    private static void ValidateRequiredHttpOperationArguments(StagingTableRequest req, HttpEndpointDescriptor desc)
+    {
+        if (req.HttpOperationArguments is { Count: > 0 })
+        {
+            foreach (var (name, value) in req.HttpOperationArguments)
+            {
+                if (value is not null)
+                {
+                    DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(
+                        name,
+                        DeclarativeHttpDataSourceExecutor.FormatArgumentValue(value));
+                }
+            }
+        }
+
+        if (req.VirtualFilterPlan is { SkipUpstream: true })
+        {
+            return;
+        }
+
+        bool IsSatisfied(string paramName, bool isPath)
+        {
+            if (req.HttpOperationArguments is { Count: > 0 })
+            {
+                foreach (var (argKey, argVal) in req.HttpOperationArguments)
+                {
+                    if (string.Equals(argKey, paramName, StringComparison.OrdinalIgnoreCase) && argVal is not null)
+                    {
+                        var formatted = DeclarativeHttpDataSourceExecutor.FormatArgumentValue(argVal);
+                        if (!string.IsNullOrWhiteSpace(formatted))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            if (isPath && req.VirtualFilterPlan?.PathLookup is { } pathLookup &&
+                string.Equals(pathLookup.Argument, paramName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (isPath && desc.BatchType == HttpBatchType.ParallelSingleRequests &&
+                string.Equals(desc.PrimaryKeyField ?? "id", paramName, StringComparison.OrdinalIgnoreCase) &&
+                req.VirtualFilterPlan?.PushdownArguments is { Count: > 0 })
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        foreach (var placeholder in HttpEndpointParameterRules.ExtractPathPlaceholders(desc.PathTemplate))
+        {
+            if (!IsSatisfied(placeholder, isPath: true))
+            {
+                throw new HttpRequiredArgumentMissingException(
+                    $"Required path argument '{placeholder}' for HTTP table '{req.Metadata.Identifier}' is missing.");
+            }
+        }
+
+        foreach (var param in HttpEndpointParameterRules.ResolveEffectiveParameters(desc))
+        {
+            if (param.Required && !IsSatisfied(param.Name, param.Location == HttpParameterLocation.Path))
+            {
+                throw new HttpRequiredArgumentMissingException(
+                    $"Required {(param.Location == HttpParameterLocation.Path ? "path" : "query")} argument '{param.Name}' for HTTP table '{req.Metadata.Identifier}' is missing.");
+            }
+        }
+    }
+
+    private static IReadOnlyList<IReadOnlyDictionary<string, object?>> EnrichOmittedHttpOperationColumns(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
+        IReadOnlyDictionary<string, object?> operationArguments,
+        TableMetadata metadata,
+        TableAccessDecision decision)
+    {
+        var clearArgColumns = new List<(string ColumnName, object? Value)>();
+        foreach (var (argName, argVal) in operationArguments)
+        {
+            if (argVal is null)
+            {
+                continue;
+            }
+
+            var col = metadata.GetColumn(argName);
+            if (col != null && decision.GetEffectiveColumnAccess(col.ColumnName, metadata) == ColumnAccessLevel.Clear)
+            {
+                clearArgColumns.Add((col.ColumnName, argVal));
+            }
+        }
+
+        if (clearArgColumns.Count == 0)
+        {
+            return rows;
+        }
+
+        var result = new List<IReadOnlyDictionary<string, object?>>(rows.Count);
+        foreach (var row in rows)
+        {
+            Dictionary<string, object?>? copy = null;
+            foreach (var (colName, value) in clearArgColumns)
+            {
+                bool exists = row.ContainsKey(colName) ||
+                              row.Keys.Any(k => string.Equals(k, colName, StringComparison.OrdinalIgnoreCase));
+                if (!exists)
+                {
+                    copy ??= new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase);
+                    copy[colName] = value;
+                }
+            }
+
+            result.Add(copy ?? row);
+        }
+
+        return result;
     }
 }

@@ -48,6 +48,21 @@ public interface IGatewayExecutionService
         bool recordAudit = true,
         CancellationToken ct = default) =>
         CheckTableAccessAsync(principal, metadata.Identifier, ct);
+
+    /// <summary>
+    /// Executes a governed declarative HTTP data-source read using an already-resolved access decision,
+    /// enforcing transport policy and in-memory row-filter enforceability before invoking the HTTP executor.
+    /// </summary>
+    Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteDeclarativeHttpReadAsync(
+        TableMetadata table,
+        ClaimsPrincipal principal,
+        TableAccessDecision decision,
+        IReadOnlyDictionary<string, object?>? queryArguments = null,
+        IReadOnlyList<string>? requestedFields = null,
+        IReadOnlyDictionary<string, string[]>? requestHeaders = null,
+        CancellationToken ct = default) =>
+        throw new Autheris.Domain.Exceptions.GatewayNotImplementedException(
+            $"Declarative HTTP read execution is not supported by {GetType().Name}.");
 }
 
 /// <summary>A column to order by (4a.3).</summary>
@@ -122,7 +137,8 @@ public sealed record TablePageRequest(
     bool IncludeTotalCount = false,
     IReadOnlyDictionary<string, string[]>? RequestHeaders = null,
     bool RequireTotalCount = true,
-    bool IncludeProbeRow = false);
+    bool IncludeProbeRow = false,
+    IReadOnlyDictionary<string, object?>? QueryArguments = null);
 
 /// <summary>
 /// Rows of the page, the access decision and (when requested) the total row count. <paramref name="Unordered"/> is true when no

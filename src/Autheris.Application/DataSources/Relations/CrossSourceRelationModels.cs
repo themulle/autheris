@@ -61,7 +61,8 @@ public sealed record CrossSourceRelationRequest(
     IReadOnlyList<string>? SortByTargetColumns = null,
     int? PerParentLimit = null,
     string? ClientIp = null,
-    TableAccessDecision? ParentDecision = null);
+    TableAccessDecision? ParentDecision = null,
+    IReadOnlyDictionary<string, object?>? OperationArguments = null);
 
 /// <summary>
 /// Result of resolving a cross-source relation for a page of parent rows (#75).

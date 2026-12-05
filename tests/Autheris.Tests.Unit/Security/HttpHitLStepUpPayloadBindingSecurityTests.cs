@@ -173,4 +173,91 @@ public sealed class HttpHitLStepUpPayloadBindingSecurityTests
     }
 
     private static string TicketOf(HitLStepUpRequiredException ex) => ex.TicketId;
+
+    private static TreeQueryNode TreeWithArgs(params (string Name, object? Value)[] args) =>
+        new(Table, ["id"])
+        {
+            OperationArguments = args.Length == 0 ? null : args.ToDictionary(static a => a.Name, static a => a.Value, StringComparer.OrdinalIgnoreCase)
+        };
+
+    [Fact]
+    public async Task SEC_TreeStepUp_TicketForOperationArgumentsA_RejectedForArgumentsB()
+    {
+        var fx = new HitLHttpTestFixture();
+        var rootA = new TreeQueryNode(HitLHttpTestFixture.SecretTable, ["salary"])
+        {
+            OperationArguments = new Dictionary<string, object?> { ["region"] = "A" }
+        };
+        var rootB = new TreeQueryNode(HitLHttpTestFixture.SecretTable, ["salary"])
+        {
+            OperationArguments = new Dictionary<string, object?> { ["region"] = "B" }
+        };
+
+        var challenge = await Should.ThrowAsync<HitLStepUpRequiredException>(() =>
+            fx.InvokeGraphQlTreeAsync(fx.AgentAlice, rootA, opId: "op-a1"));
+        await fx.ApproveAsync(challenge.TicketId, approverSid: "sec-approver");
+
+        // The approved ticket does not carry over to other operation arguments.
+        await Should.ThrowAsync<GatewayForbiddenException>(() =>
+            fx.InvokeGraphQlTreeAsync(fx.AgentAlice, rootB, opId: "op-b1", ticketId: challenge.TicketId));
+
+        // Without a ticket the changed arguments are challenged again with a distinct ticket.
+        var again = await Should.ThrowAsync<HitLStepUpRequiredException>(() =>
+            fx.InvokeGraphQlTreeAsync(fx.AgentAlice, rootB, opId: "op-b2"));
+        again.TicketId.ShouldNotBe(challenge.TicketId);
+    }
+
+    [Fact]
+    public async Task SEC_TreeStepUp_TicketForOperationArguments_IsAcceptedForIdenticalArguments()
+    {
+        var fx = new HitLHttpTestFixture();
+        TreeQueryNode Root() => new(HitLHttpTestFixture.SecretTable, ["salary"])
+        {
+            OperationArguments = new Dictionary<string, object?> { ["region"] = "A" }
+        };
+
+        var challenge = await Should.ThrowAsync<HitLStepUpRequiredException>(() =>
+            fx.InvokeGraphQlTreeAsync(fx.AgentAlice, Root(), opId: "op-s1"));
+        await fx.ApproveAsync(challenge.TicketId, approverSid: "sec-approver");
+
+        // A ticket is bound to the approved payload; replaying the same arguments must not be refused as a payload mismatch.
+        var ex = await Record.ExceptionAsync(() => fx.InvokeGraphQlTreeAsync(fx.AgentAlice, Root(), opId: "op-s2", ticketId: challenge.TicketId));
+        (ex is GatewayForbiddenException { Message: var m } && m.Contains("ticket", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void BuildTreeStepUpPayload_OperationArguments_AreOrderIndependent_AndValueAndPresenceSensitive()
+    {
+        var ab = GovernedTreeQueryService.BuildTreeStepUpPayload(TreeWithArgs(("a", "1"), ("b", "2")));
+        var ba = GovernedTreeQueryService.BuildTreeStepUpPayload(TreeWithArgs(("b", "2"), ("a", "1")));
+        var otherValue = GovernedTreeQueryService.BuildTreeStepUpPayload(TreeWithArgs(("a", "1"), ("b", "3")));
+        var extra = GovernedTreeQueryService.BuildTreeStepUpPayload(TreeWithArgs(("a", "1"), ("b", "2"), ("c", "3")));
+        var none = GovernedTreeQueryService.BuildTreeStepUpPayload(TreeWithArgs());
+        var nullValue = GovernedTreeQueryService.BuildTreeStepUpPayload(TreeWithArgs(("a", null)));
+        var emptyValue = GovernedTreeQueryService.BuildTreeStepUpPayload(TreeWithArgs(("a", "")));
+
+        ba.ShouldBe(ab);
+        otherValue.ShouldNotBe(ab);
+        extra.ShouldNotBe(ab);
+        none.ShouldNotBe(ab);
+        nullValue.ShouldNotBe(emptyValue);
+    }
+
+    [Fact]
+    public void BuildTreeStepUpPayload_ChildOperationArguments_ChangePayload()
+    {
+        TreeQueryNode Root(string value) => new(Table, ["id"])
+        {
+            Relations =
+            [
+                new TreeRelationNode("child", ["id"], ["parent_id"], true,
+                    new TreeQueryNode(new TableIdentifier("pg", "hr", "kids"), ["id"])
+                    {
+                        OperationArguments = new Dictionary<string, object?> { ["k"] = value }
+                    })
+            ]
+        };
+
+        GovernedTreeQueryService.BuildTreeStepUpPayload(Root("x")).ShouldNotBe(GovernedTreeQueryService.BuildTreeStepUpPayload(Root("y")));
+    }
 }
