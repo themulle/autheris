@@ -145,6 +145,9 @@ public sealed class McpSessionStoreTests
             Interlocked.Exchange(ref _nextSetCompleted, null)?.TrySetResult();
         }
 
+        public ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) =>
+            value is McpSessionContext session ? new(_entries.TryAdd(key, session)) : new(false);
+
         public ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _removeCalls);

@@ -151,8 +151,10 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
 
         string? firstAttack = null;
         var withheld = 0;
-        var inspected = 0;
+        var inspectedValues = 0;
+        var inspectedDistinctKeys = 0;
         Dictionary<string, string>? redactedKeys = null;
+        Dictionary<string, (string RewrittenKey, bool IsWithheld)>? inspectedPropertyNames = null;
 
         string GetRedactedKey(string originalKey)
         {
@@ -166,18 +168,60 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
             return placeholder;
         }
 
-        string Inspect(string value, bool isPropertyName)
+        string InspectPropertyName(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return key;
+            }
+
+            inspectedPropertyNames ??= new Dictionary<string, (string RewrittenKey, bool IsWithheld)>(StringComparer.Ordinal);
+            if (inspectedPropertyNames.TryGetValue(key, out var cached))
+            {
+                if (cached.IsWithheld)
+                {
+                    withheld++;
+                }
+
+                return cached.RewrittenKey;
+            }
+
+            // Inspect each distinct key at most once per document; repeated row keys never consume the value budget.
+            inspectedDistinctKeys += key.Length;
+            if (inspectedDistinctKeys > MaxInspectedChars)
+            {
+                withheld++;
+                var redacted = GetRedactedKey(key);
+                inspectedPropertyNames[key] = (redacted, true);
+                return redacted;
+            }
+
+            var evaluation = EvaluateText(toolName, NormalizeForInspection(key), forOutput: true);
+            if (evaluation.IsAllowed)
+            {
+                inspectedPropertyNames[key] = (key, false);
+                return key;
+            }
+
+            withheld++;
+            firstAttack ??= evaluation.AttackType;
+            var withheldKey = GetRedactedKey(key);
+            inspectedPropertyNames[key] = (withheldKey, true);
+            return withheldKey;
+        }
+
+        string InspectStringValue(string value)
         {
             if (string.IsNullOrEmpty(value))
             {
                 return value;
             }
 
-            inspected += value.Length;
-            if (inspected > MaxInspectedChars)
+            inspectedValues += value.Length;
+            if (inspectedValues > MaxInspectedChars)
             {
                 withheld++;
-                return isPropertyName ? GetRedactedKey(value) : OversizeMarker;
+                return OversizeMarker;
             }
 
             var evaluation = EvaluateText(toolName, NormalizeForInspection(value), forOutput: true);
@@ -188,8 +232,11 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
 
             withheld++;
             firstAttack ??= evaluation.AttackType;
-            return isPropertyName ? GetRedactedKey(value) : WithheldMarker;
+            return WithheldMarker;
         }
+
+        string Inspect(string value, bool isPropertyName) =>
+            isPropertyName ? InspectPropertyName(value) : InspectStringValue(value);
 
         string result;
         try
@@ -201,10 +248,12 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
             // Not JSON (Markdown resources, plain text): inspect line by line, so only the offending lines are withheld.
             // The failed JSON attempt may already have counted values; start over.
             withheld = 0;
-            inspected = 0;
+            inspectedValues = 0;
+            inspectedDistinctKeys = 0;
             firstAttack = null;
             redactedKeys = null;
-            result = RewriteLines(resultJson, line => Inspect(line, false));
+            inspectedPropertyNames = null;
+            result = RewriteLines(resultJson, InspectStringValue);
         }
 
         withheldCount = withheld;

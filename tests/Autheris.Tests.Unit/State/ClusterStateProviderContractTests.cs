@@ -37,6 +37,19 @@ public abstract class ClusterStateProviderContractTests
     }
 
     [Fact]
+    public async Task SetIfNotExists_ConcurrentCallers_ExactlyOneSucceeds()
+    {
+        var provider = CreateProvider();
+        const string key = "contract:cas:once";
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ =>
+            Task.Run(async () => await provider.SetIfNotExistsAsync(key, true, TimeSpan.FromMinutes(1)))));
+
+        results.Count(static r => r).ShouldBe(1);
+        (await provider.GetAsync<bool>(key)).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task GetOrUnavailable_Distinguishes_Found_And_Absent()
     {
         var provider = CreateProvider();

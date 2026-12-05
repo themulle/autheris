@@ -32,7 +32,7 @@ public sealed partial class AiDataGuardrailService
         CancellationToken cancellationToken)
     {
         var rawArgsJson = request.ArgumentsJson ?? "{}";
-        if (!_options.Value.HitLStepUp.Enabled || _stepUpApprovalService is null)
+        if (!_options.Value.HitLStepUp.Enabled)
         {
             return new StepUpEvaluationOutcome(null, rawArgsJson);
         }

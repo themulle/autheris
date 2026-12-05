@@ -152,72 +152,141 @@ public sealed partial class HitLStepUpApprovalService
             return false;
         }
 
-        if (_clusterState != null)
-        {
-            try
-            {
-                var alreadyConsumedRemotely = await _clusterState.GetAsync<bool>(ClusterConsumedPrefix + approvalId, ct).ConfigureAwait(false);
-                if (alreadyConsumedRemotely)
-                {
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Cluster consumed-state check failed for HitL ticket '{ApprovalId}'.", SanitizeForLog(approvalId));
-                if (_options.Value.HitLStepUp.FailClosedOnClusterPartition)
-                {
-                    return false;
-                }
-            }
-        }
-
         var now = _timeProvider.GetUtcNow();
-        bool consumedNow;
-        lock (entry.Lock)
+        if (_clusterState == null)
         {
-            ExpireIfPastDue(entry, now);
-            var ticket = entry.Ticket;
-            if (entry.Consumed ||
-                ticket.Status != HitLApprovalStatus.Approved ||
-                ticket.ExpiresAt <= now ||
-                !MatchesChallengeBinding(ticket, toolName, tenantId, requesterSid, targetTable, justification) ||
-                !PassesFourEyesInvariant(ticket, requesterSid) ||
-                !VerifyTicketSignature(_hmacKey, ticket))
+            lock (entry.Lock)
             {
-                consumedNow = false;
-            }
-            else
-            {
+                if (!CanConsumeLocked(entry, now, toolName, tenantId, requesterSid, targetTable, justification))
+                {
+                    return false;
+                }
+
                 entry.Consumed = true;
                 entry.CompletedAt ??= now;
-                consumedNow = true;
+                return true;
             }
         }
 
-        if (consumedNow && _clusterState != null)
+        lock (entry.Lock)
         {
-            try
+            if (!CanConsumeLocked(entry, now, toolName, tenantId, requesterSid, targetTable, justification))
             {
-                await _clusterState.SetAsync(ClusterConsumedPrefix + approvalId, true, CompletedTicketRetention, ct).ConfigureAwait(false);
+                return false;
             }
-            catch (Exception ex)
+        }
+
+        var (claimed, alreadyConsumedInCluster) = await TryClaimClusterConsumedAsync(approvalId, ct).ConfigureAwait(false);
+        if (!claimed)
+        {
+            if (alreadyConsumedInCluster)
             {
-                _logger.LogWarning(ex, "Failed to persist consumed marker for HitL ticket '{ApprovalId}'.", SanitizeForLog(approvalId));
-                if (_options.Value.HitLStepUp.FailClosedOnClusterPartition)
+                lock (entry.Lock)
                 {
-                    return false;
+                    entry.Consumed = true;
+                    entry.CompletedAt ??= _timeProvider.GetUtcNow();
                 }
             }
+
+            return false;
         }
 
-        return consumedNow;
+        var consumeNow = _timeProvider.GetUtcNow();
+        lock (entry.Lock)
+        {
+            if (!CanConsumeLocked(entry, consumeNow, toolName, tenantId, requesterSid, targetTable, justification))
+            {
+                return false;
+            }
+
+            entry.Consumed = true;
+            entry.CompletedAt ??= consumeNow;
+            return true;
+        }
+    }
+
+    internal async Task<(bool Claimed, bool AlreadyConsumedInCluster)> TryClaimClusterConsumedAsync(
+        string approvalId,
+        CancellationToken ct = default)
+    {
+        if (_clusterState == null)
+        {
+            return (true, false);
+        }
+
+        try
+        {
+            var claimed = await _clusterState
+                .SetIfNotExistsAsync(ClusterConsumedPrefix + approvalId, true, CompletedTicketRetention, ct)
+                .ConfigureAwait(false);
+            return (claimed, !claimed);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Cluster consumed-state check failed for HitL ticket '{ApprovalId}'.", SanitizeForLog(approvalId));
+            if (_options.Value.HitLStepUp.FailClosedOnClusterPartition)
+            {
+                return (false, false);
+            }
+
+            return (true, false);
+        }
+    }
+
+    private bool CanConsumeLocked(
+        TicketEntry entry,
+        DateTimeOffset now,
+        string toolName,
+        string tenantId,
+        string requesterSid,
+        TableIdentifier targetTable,
+        string? justification)
+    {
+        ExpireIfPastDue(entry, now);
+        var ticket = entry.Ticket;
+        return !entry.Consumed &&
+               ticket.Status == HitLApprovalStatus.Approved &&
+               ticket.ExpiresAt > now &&
+               MatchesChallengeBinding(ticket, toolName, tenantId, requesterSid, targetTable, justification) &&
+               PassesFourEyesInvariant(ticket, requesterSid) &&
+               VerifyTicketSignature(_hmacKey, ticket);
     }
 
     private async Task<TicketEntry?> GetOrLoadEntryAsync(string approvalId, CancellationToken ct)
     {
         if (_tickets.TryGetValue(approvalId, out var existing))
         {
+            HitLApprovalStatus localStatus;
+            lock (existing.Lock)
+            {
+                localStatus = existing.Ticket.Status;
+            }
+
+            if (localStatus == HitLApprovalStatus.Pending && _clusterState != null)
+            {
+                try
+                {
+                    var remoteUpdate = await _clusterState.GetAsync<HitLApprovalTicket>($"hitl:ticket:{approvalId}", ct).ConfigureAwait(false);
+                    if (remoteUpdate != null &&
+                        remoteUpdate.Status != HitLApprovalStatus.Pending &&
+                        VerifyTicketSignature(_hmacKey, remoteUpdate))
+                    {
+                        lock (existing.Lock)
+                        {
+                            if (existing.Ticket.Status == HitLApprovalStatus.Pending)
+                            {
+                                existing.Ticket = remoteUpdate;
+                                existing.CompletedAt ??= _timeProvider.GetUtcNow();
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Failed to refresh pending HitL ticket '{ApprovalId}' from cluster state.", SanitizeForLog(approvalId));
+                }
+            }
+
             return existing;
         }
 
@@ -236,7 +305,7 @@ public sealed partial class HitLStepUpApprovalService
 
             return _tickets.GetOrAdd(approvalId, _ => new TicketEntry(remote));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Failed to load remote HitL ticket '{ApprovalId}' for consumption.", SanitizeForLog(approvalId));
             return null;

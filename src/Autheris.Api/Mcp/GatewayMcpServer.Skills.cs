@@ -112,12 +112,17 @@ public static partial class GatewayMcpServer
             }
         }
 
-        var skill = await ResolveSkillForCallerAsync(request.Method, services, httpContext, ct).ConfigureAwait(false);
-        return new JsonObject
-        {
-            ["resultType"] = "complete",
-            ["skills"] = new JsonArray(SerializeSkill(skill))
-        };
+        return await ResolveSkillPayloadWithGuardrailAsync(
+            request.Method,
+            McpResourceProvider.QuerySkillUri,
+            services,
+            httpContext,
+            static skill => new JsonObject
+            {
+                ["resultType"] = "complete",
+                ["skills"] = new JsonArray(SerializeSkill(skill))
+            },
+            ct).ConfigureAwait(false);
     }
 
     private static async ValueTask<JsonNode?> HandleSkillsGetAsync(
@@ -135,18 +140,25 @@ public static partial class GatewayMcpServer
             throw new McpProtocolException("Skill not found.", McpErrorCode.InvalidParams);
         }
 
-        var skill = await ResolveSkillForCallerAsync(request.Method, services, httpContext, ct).ConfigureAwait(false);
-        return new JsonObject
-        {
-            ["resultType"] = "complete",
-            ["skill"] = SerializeSkill(skill)
-        };
+        return await ResolveSkillPayloadWithGuardrailAsync(
+            request.Method,
+            uri,
+            services,
+            httpContext,
+            static skill => new JsonObject
+            {
+                ["resultType"] = "complete",
+                ["skill"] = SerializeSkill(skill)
+            },
+            ct).ConfigureAwait(false);
     }
 
-    private static async Task<McpSkillDescriptor> ResolveSkillForCallerAsync(
+    private static async Task<JsonNode?> ResolveSkillPayloadWithGuardrailAsync(
         string method,
+        string skillUri,
         IServiceProvider services,
         HttpContext? httpContext,
+        Func<McpSkillDescriptor, JsonObject> buildPayload,
         CancellationToken ct)
     {
         var session = Caller(services, httpContext);
@@ -156,9 +168,33 @@ public static partial class GatewayMcpServer
             throw new McpProtocolException($"Method '{method}' is not available.", McpErrorCode.MethodNotFound);
         }
 
+        var targets = McpResourceProvider.GuardTargets(skillUri);
+        if (targets is null)
+        {
+            throw new McpProtocolException($"Method '{method}' is not available.", McpErrorCode.MethodNotFound);
+        }
+
         var provider = services.GetRequiredService<IMcpResourceProvider>();
-        return await provider.GetQuerySkillAsync(session, ct).ConfigureAwait(false)
-            ?? throw new McpProtocolException($"Method '{method}' is not available.", McpErrorCode.MethodNotFound);
+        var guardrail = services.GetRequiredService<IAiDataGuardrailService>();
+        var result = await guardrail.ReadResourceWithGuardrailAsync(
+            skillUri,
+            targets,
+            async token =>
+            {
+                var skill = await provider.GetQuerySkillAsync(session, token).ConfigureAwait(false)
+                    ?? throw new McpResourceNotFoundException(skillUri);
+                return buildPayload(skill).ToJsonString();
+            },
+            session,
+            applyTokenBudget: !McpResourceProvider.IsStaticDocumentation(skillUri),
+            ct).ConfigureAwait(false);
+
+        if (!result.IsSuccess)
+        {
+            throw new McpProtocolException($"Method '{method}' is not available.", McpErrorCode.MethodNotFound);
+        }
+
+        return JsonNode.Parse(result.ContentJson);
     }
 
     private static JsonObject SerializeSkill(McpSkillDescriptor skill)

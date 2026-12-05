@@ -56,7 +56,6 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly Autheris.Application.Docs.Interfaces.IDocIndexReadiness? _docIndexReadiness;
     private readonly Autheris.Application.Docs.Services.IDocLinkCallerView? _docLinkReader;
     private readonly Autheris.Application.Audit.IAuditWriter? _auditWriter;
-    private readonly IHitLStepUpApprovalService? _stepUpApprovalService;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer _stepUpEnforcer;
@@ -107,7 +106,6 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         _tableMetadataRepository = tableMetadataRepository;
         _promptGuardrail = promptGuardrail ?? new SemanticPromptGuardrail();
         _goldenQueryService = goldenQueryService;
-        _stepUpApprovalService = stepUpApprovalService;
         _graphQlCatalogMap = graphQlCatalogMap;
         _consentRepository = consentRepository;
         _accessPlanningService = accessPlanningService;
