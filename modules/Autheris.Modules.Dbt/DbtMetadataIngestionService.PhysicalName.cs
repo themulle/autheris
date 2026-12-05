@@ -91,6 +91,7 @@ public sealed partial class DbtMetadataIngestionService
             return false;
         }
 
+        // Intended: an explicit previous_unique_ids match is a deliberate rename declared in Git, so it is allowed for the sync caller. It must be unambiguous (one claim, one physical table).
         // Proposal 1: Explicit rebind via previous_unique_ids (exact ordinal match).
         if (model.PreviousUniqueIds.Contains(existingUniqueId, StringComparer.Ordinal))
         {
@@ -104,6 +105,7 @@ public sealed partial class DbtMetadataIngestionService
             return true;
         }
 
+        // Intended: taking over an entry nobody declares is a privileged operation, so it is limited to a canonical cluster administrator who asked for it.
         // Proposal 2: Orphaned entry takeover (canonical ClusterAdmin only, single manifest node per physical table).
         if (context.Caller.IsClusterAdmin &&
             context.Caller.RebindOrphaned &&

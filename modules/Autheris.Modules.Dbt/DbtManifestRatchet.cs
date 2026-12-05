@@ -8,11 +8,14 @@ using Autheris.Application.Catalog.Services;
 using Autheris.Application.Policy.Classification;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// EXT-05: Manifest ratchet semantics. The dbt manifest is an external mirror of model metadata,
-/// so security-relevant properties can only be tightened and never relaxed.
+/// Manifest ratchet semantics. Protected keys (PII flags, sensitivity, release_* keys, review state, data categories)
+/// can only be tightened through a manifest sync unless the caller is a cluster administrator.
+/// Intended exception: the protection class (axis 1) is owned by dbt, so a sync may lower or clear it below Secret.
+/// Only Secret is held back (see <c>MergeClassificationMeta</c>).
 /// </summary>
 internal static class DbtManifestRatchet
 {
@@ -64,6 +67,7 @@ internal static class DbtManifestRatchet
             return stored.IsDefault ? ImmutableArray<ImmutableArray<string>>.Empty : stored;
         }
 
+        // Intended: same rule as the governance import. A strict subset of a stored group is a weaker alternative, so it is not added and the attempt is reported as a suppressed relaxation.
         var union = CatalogGovernanceRatchet.UnionRequiredFilterColumnGroups(
             stored,
             incoming.Value,
@@ -243,6 +247,8 @@ internal static class DbtManifestRatchet
             classificationRanks,
             allowLegacyProtectionPrefixes);
 
+        // Intended: the manifest replaces every unprotected key, so a key it dropped is removed (and reported) instead of being re-applied on every sync.
+        // Protected keys are the exception and follow the rules above (axis-1 classes below Secret are not ratcheted, see MergeClassificationMeta).
         // 6. Copy non-protected keys from incoming manifest only (dropped keys are removed)
         foreach (var (k, v) in incoming)
         {
@@ -293,8 +299,22 @@ internal static class DbtManifestRatchet
             return;
         }
 
+        var ranks = classificationRanks ?? IngestionClassificationMapper.BuiltInCodeRanks;
+        var activeCodes = new HashSet<string>(ranks.Keys, StringComparer.OrdinalIgnoreCase);
+        var storedCodes = IngestionClassificationMapper.ResolveKnownDbtCodes(storedSubset, activeCodes, allowLegacyProtectionPrefixes);
+        var storedProt = IngestionClassificationMapper.MapDbtProtection(storedSubset, allowLegacyProtectionPrefixes, activeCodes).ProtectionClass;
+
+        // Intended: only data categories (axis 2) and the Secret protection class are ratcheted here. A protection class below Secret is owned by dbt,
+        // so a stored value that carries neither is not held back: dropping it or lowering it takes effect and the protection sync clears the override.
+        var storedIsRatcheted = storedCodes.Count > 0 || storedProt == ProtectionClass.Secret;
+
         if (!hasIncoming)
         {
+            if (!storedIsRatcheted)
+            {
+                return;
+            }
+
             CopyClassificationKeys(stored, result);
             logger?.LogWarning(
                 "Table {Table}.{Column}: manifest sync omitted classification metadata; stored classification preserved.",
@@ -306,18 +326,20 @@ internal static class DbtManifestRatchet
             return;
         }
 
-        var ranks = classificationRanks ?? IngestionClassificationMapper.BuiltInCodeRanks;
-        var activeCodes = new HashSet<string>(ranks.Keys, StringComparer.OrdinalIgnoreCase);
-        var (storedCodes, _) = IngestionClassificationMapper.MapDbtMeta(storedSubset, activeCodes, allowLegacyProtectionPrefixes);
         var (incomingCodes, incomingUnknown) = IngestionClassificationMapper.MapDbtMeta(incomingSubset, activeCodes, allowLegacyProtectionPrefixes);
-        var storedProtResult = IngestionClassificationMapper.MapDbtProtection(storedSubset, allowLegacyProtectionPrefixes, activeCodes);
         var incomingProtResult = IngestionClassificationMapper.MapDbtProtection(incomingSubset, allowLegacyProtectionPrefixes, activeCodes);
-        var storedProt = storedProtResult.ProtectionClass;
         var incomingProt = incomingProtResult.ProtectionClass;
         var incomingProtUnknown = incomingProtResult.Unknown;
 
         if (incomingUnknown.Count > 0 || incomingProtUnknown.Count > 0)
         {
+            if (!storedIsRatcheted)
+            {
+                // Intended: nothing ratcheted is stored, so the unknown token is let through and fails closed to Confidential with a warning during the sync.
+                CopyClassificationKeys(incoming, result);
+                return;
+            }
+
             CopyClassificationKeys(stored, result);
             logger?.LogWarning(
                 "Table {Table}.{Column}: manifest sync supplied unknown classification token(s); stored classification preserved.",
@@ -333,7 +355,7 @@ internal static class DbtManifestRatchet
             (incomingCodes.Count == 0 ||
              incomingCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks)) <
              storedCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks)));
-        var axis1Downgrade = storedProt is { } sp && (incomingProt is null || incomingProt.Value < sp);
+        var axis1Downgrade = storedProt == ProtectionClass.Secret && (incomingProt is null || incomingProt.Value < ProtectionClass.Secret);
         if (axis2Downgrade || axis1Downgrade)
         {
             CopyClassificationKeys(stored, result);

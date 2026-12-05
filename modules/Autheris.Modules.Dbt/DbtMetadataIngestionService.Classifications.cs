@@ -152,6 +152,8 @@ public sealed partial class DbtMetadataIngestionService
                 deprecationCollector.Record(metadata.Identifier.ToString(), tableProtResult.LegacyMappings);
             }
 
+            // Intended: an unknown token (including a numbered prefix without the legacy opt-in) fails closed to Confidential and is reported,
+            // never widened to Public or Internal. Without the opt-in a token such as 4_secret therefore becomes Confidential plus this warning.
             if (tableUnknown.Count > 0)
             {
                 var warning = $"dbt table '{metadata.Identifier}': unknown protection class(es) [{string.Join(", ", tableUnknown)}] rejected (fail-closed to CONFIDENTIAL).";
@@ -161,6 +163,8 @@ public sealed partial class DbtMetadataIngestionService
 
             if (incomingTableClass is { } targetTableClass)
             {
+                // Intended: dbt is the source of truth for protection classes, so a sync may lower a class below Secret without a cluster admin.
+                // Only leaving Secret is blocked (it needs Data Governance approval); this guard applies to every caller.
                 if (storedTable?.Class == ProtectionClass.Secret && targetTableClass < ProtectionClass.Secret)
                 {
                     var warning = $"dbt table '{metadata.Identifier}': cannot downgrade protection class from SECRET to {targetTableClass.ToCanonicalName()} via dbt sync; explicit Data Governance/Security approval required.";
@@ -210,6 +214,7 @@ public sealed partial class DbtMetadataIngestionService
 
                 if (incomingColClass is { } targetColClass)
                 {
+                    // Intended: same rule as the table class. Lowering below Secret is allowed for any caller, leaving Secret is not.
                     if (storedCol?.Class == ProtectionClass.Secret && targetColClass < ProtectionClass.Secret)
                     {
                         var warning = $"dbt table '{metadata.Identifier}.{col.ColumnName}': cannot downgrade protection class from SECRET to {targetColClass.ToCanonicalName()} via dbt sync; explicit Data Governance/Security approval required.";
@@ -230,7 +235,7 @@ public sealed partial class DbtMetadataIngestionService
                 }
                 else if (storedCol?.Class is { } existingColClass && existingColClass < ProtectionClass.Secret && !dryRun)
                 {
-                    // Dropped non-SECRET column protection override: dbt is SSoT, clear override so table/container default applies.
+                    // Intended: a column override the manifest no longer declares is cleared for any caller, so the table default applies again.
                     await _governanceDomainRepository.SetProtectionAsync(
                         tenant,
                         metadata.Table.Id,

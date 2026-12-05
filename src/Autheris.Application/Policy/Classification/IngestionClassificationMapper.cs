@@ -29,6 +29,7 @@ public static class IngestionClassificationMapper
         ["GDPR"] = ClassificationScopes.PiiCode, ["PERSONAL"] = ClassificationScopes.PiiCode,
         ["PERSONAL_DATA"] = ClassificationScopes.PiiCode, ["GDPR_ART9"] = ClassificationScopes.PiiSpecialCode,
         ["ART9"] = ClassificationScopes.PiiSpecialCode, ["SPECIAL_CATEGORY"] = ClassificationScopes.PiiSpecialCode,
+        // Intended: plain 'secret' is deliberately not a synonym. It is the Secret protection class (axis 1), never the CREDENTIALS data category (axis 2).
         ["SECRETS"] = ClassificationScopes.CredentialsCode,
         ["API_KEY"] = ClassificationScopes.CredentialsCode, ["RESTRICTED"] = ClassificationScopes.ConfidentialCode
     };
@@ -163,6 +164,7 @@ public static class IngestionClassificationMapper
             }
         }
 
+        // Intended: an unknown protection token fails closed to Confidential (never widened). It can raise a known lower class to Confidential, never lower it.
         if (unknown.Count > 0)
         {
             resolved = resolved is { } cur
@@ -227,6 +229,29 @@ public static class IngestionClassificationMapper
         bool allowLegacyProtectionPrefixes)
     {
         if (meta is null || meta.Count == 0) return ([], []);
+        var (codes, unknown) = ResolveDbtTokens(meta, activeCodes, allowLegacyProtectionPrefixes);
+        return FinalizeResolved(codes, unknown);
+    }
+
+    /// <summary>
+    /// Returns only the data-category codes that known tokens resolved to. Unlike <see cref="MapDbtMeta"/> it applies
+    /// no fail-closed Confidential fallback for unknown tokens and does not remove Public.
+    /// </summary>
+    public static IReadOnlyList<string> ResolveKnownDbtCodes(
+        IReadOnlyDictionary<string, string>? meta,
+        IReadOnlySet<string> activeCodes,
+        bool allowLegacyProtectionPrefixes)
+    {
+        if (meta is null || meta.Count == 0) return [];
+        var (codes, _) = ResolveDbtTokens(meta, activeCodes, allowLegacyProtectionPrefixes);
+        return codes.Order(StringComparer.Ordinal).ToList();
+    }
+
+    private static (HashSet<string> Codes, List<string> Unknown) ResolveDbtTokens(
+        IReadOnlyDictionary<string, string> meta,
+        IReadOnlySet<string> activeCodes,
+        bool allowLegacyProtectionPrefixes)
+    {
         var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unknown = new List<string>();
         if (IsTrue(meta, "pii") || IsTrue(meta, "is_pii")) codes.Add(ClassificationScopes.PiiCode);
@@ -247,7 +272,8 @@ public static class IngestionClassificationMapper
                 ResolveToken(tok, activeCodes, codes, unknown);
             }
         }
-        return FinalizeResolved(codes, unknown);
+
+        return (codes, unknown);
     }
 
     public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapOpenMetadataTags(
@@ -290,6 +316,8 @@ public static class IngestionClassificationMapper
         var targetCodes = new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
         var maxIncomingRank = codes.Count == 0 ? -1 : codes.Max(c => GetCodeRank(c, codeRanks));
         var publicRank = GetCodeRank(ClassificationScopes.PublicCode, codeRanks);
+        // Intended: INGESTION rows are mirrored from the manifest, so a row the manifest no longer yields is pruned, but only a cluster administrator (allowRelaxation) may lower or drop a stored category.
+        // For everyone else the removal is suppressed and reported, so a stored higher category is never lost silently; a cluster-admin sync cleans up stale rows.
         var preserveStoredForUnknown = !allowRelaxation && unknown.Count > 0 && existingIngestion.Any(r => GetCodeRank(r.Code, codeRanks) > publicRank);
 
         foreach (var row in existingIngestion)
@@ -358,6 +386,7 @@ public static class IngestionClassificationMapper
 
     private static (IReadOnlyList<string>, IReadOnlyList<string>) FinalizeResolved(HashSet<string> codes, List<string> unknown)
     {
+        // Intended: an unknown data-category token never leaves a column weaker than Confidential, and Public is dropped when any token is unknown.
         if (unknown.Count > 0) { codes.Remove(ClassificationScopes.PublicCode); if (codes.Count == 0) codes.Add(ClassificationScopes.ConfidentialCode); }
         return (codes.Order(StringComparer.Ordinal).ToList(), unknown);
     }

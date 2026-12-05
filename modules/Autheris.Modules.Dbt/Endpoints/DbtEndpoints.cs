@@ -230,6 +230,8 @@ internal static partial class DbtEndpoints
     {
         var gate = limiter ?? IngestionConcurrencyLimiter;
         var timeout = waitTimeout ?? IngestionAcquireTimeout;
+        // Intended: the concurrency cap is process-wide, not per tenant. A busy gateway answers 429 instead of queueing manifests in memory.
+        // That one tenant can use the whole cap is an accepted limitation.
         if (!await gate.WaitAsync(timeout, context.RequestAborted).ConfigureAwait(false))
         {
             return requestContext.Problem(
@@ -555,6 +557,8 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        // Intended: the privilege gate above runs before this opt-in is parsed, so an unprivileged caller learns nothing from a 400. A non-boolean value is a 400.
+        // Without the opt-in a numbered prefix is an unknown token, which fails closed to Confidential with a warning (4_secret included).
         var allowLegacyProtectionPrefixes = false;
         if (context.Request.Query.TryGetValue("allowLegacyProtectionPrefixes", out var legacyPrefixesRaw) &&
             !string.IsNullOrWhiteSpace(legacyPrefixesRaw))
@@ -755,6 +759,8 @@ internal static partial class DbtEndpoints
                 LogFailure(context, ex, "FORBIDDEN");
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }
+            // Intended: only an invalid manifest or invalid JSON is a client error (400). Cancellation is rethrown and any other failure is reported as 503,
+            // so an infrastructure fault is never presented as bad input.
             catch (SemanticManifestInvalidException ex)
             {
                 LogFailure(context, ex, "DBT_MANIFEST_INVALID");

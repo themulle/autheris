@@ -29,7 +29,7 @@ public sealed class DbtManifestRatchetMetaTests
     {
         var stored = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["classification"] = "2_internal",
+            ["classification"] = "secret",
             ["classifications"] = "INTERNAL",
             ["custom_tag"] = "legacy",
             ["long_description"] = "Old long desc"
@@ -45,7 +45,7 @@ public sealed class DbtManifestRatchetMetaTests
             suppressed,
             NullLogger.Instance);
 
-        mergedNonEmpty["classification"].ShouldBe("2_internal");
+        mergedNonEmpty["classification"].ShouldBe("secret");
         mergedNonEmpty["classifications"].ShouldBe("INTERNAL");
         mergedNonEmpty.ContainsKey("custom_tag").ShouldBeFalse();
         mergedNonEmpty.ContainsKey("long_description").ShouldBeFalse();
@@ -107,7 +107,7 @@ public sealed class DbtManifestRatchetMetaTests
             ["release_allowed_values"] = "false",
             ["release_custom"] = "false",
             ["classification_review"] = "approved",
-            ["classification"] = "2_internal",
+            ["classification"] = "secret",
             ["obsolete_key"] = "drop_me"
         };
 
@@ -132,7 +132,7 @@ public sealed class DbtManifestRatchetMetaTests
         merged["release_allowed_values"].ShouldBe("false");
         merged["release_custom"].ShouldBe("false");
         merged["classification_review"].ShouldBe("approved");
-        merged["classification"].ShouldBe("2_internal");
+        merged["classification"].ShouldBe("secret");
         merged["schutzklasse"].ShouldBe("2_internal");
         merged.ContainsKey("obsolete_key").ShouldBeFalse();
         suppressed.ShouldContain(s => s.Field == "email.pii");
@@ -149,7 +149,7 @@ public sealed class DbtManifestRatchetMetaTests
             ["sensitivity"] = "SECRET",
             ["release_value_list"] = "false",
             ["classification_review"] = "reviewed",
-            ["classification"] = "2_internal"
+            ["classification"] = "secret"
         };
 
         var suppressed = new List<DbtSuppressedRelaxation>();
@@ -165,9 +165,110 @@ public sealed class DbtManifestRatchetMetaTests
         merged["sensitivity"].ShouldBe("SECRET");
         merged["release_value_list"].ShouldBe("false");
         merged["classification_review"].ShouldBe("reviewed");
-        merged["classification"].ShouldBe("2_internal");
+        merged["classification"].ShouldBe("secret");
         suppressed.ShouldContain(s => s.Field == "ssn.pii");
         suppressed.ShouldContain(s => s.Field == "ssn.classification");
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("internal")]
+    [InlineData("confidential")]
+    [InlineData("2_internal")]
+    public void MergeColumnMeta_DbtAdmin_DroppedNonSecretProtectionClass_IsRemovedWithoutSuppression(string storedClass)
+    {
+        // Intended: a protection class below Secret is owned by dbt, so a dropped key (or a stale unknown token) is removed for a non-admin too.
+        var stored = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = storedClass };
+        var suppressed = new List<DbtSuppressedRelaxation>();
+        var removed = new List<string>();
+
+        var merged = DbtManifestRatchet.MergeColumnMeta(
+            TableId, "email", stored, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), suppressed, NullLogger.Instance, removed);
+
+        merged.ContainsKey("classification").ShouldBeFalse();
+        suppressed.ShouldBeEmpty();
+        removed.ShouldContain("classification");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void MergeColumnMeta_DbtAdmin_LowersProtectionClassBelowSecret_ButNeverLeavesSecret()
+    {
+        var suppressed = new List<DbtSuppressedRelaxation>();
+        var lowered = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "confidential" },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "internal" },
+            suppressed,
+            NullLogger.Instance);
+
+        lowered["classification"].ShouldBe("internal");
+        suppressed.ShouldBeEmpty();
+
+        var kept = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "secret" },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "internal" },
+            suppressed,
+            NullLogger.Instance);
+
+        kept["classification"].ShouldBe("secret");
+        suppressed.ShouldContain(s => s.Field == "email.classification");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void MergeColumnMeta_DbtAdmin_UnknownIncomingToken_WithNoRatchetedStoredValue_IsLetThroughToFailClosed()
+    {
+        var suppressed = new List<DbtSuppressedRelaxation>();
+        var merged = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "internal" },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "foo" },
+            suppressed,
+            NullLogger.Instance);
+
+        merged["classification"].ShouldBe("foo");
+        suppressed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void MergeColumnMeta_DbtAdmin_StaleUnknownToken_IsReplacedByIncomingKnownProtectionClass()
+    {
+        var suppressed = new List<DbtSuppressedRelaxation>();
+        var merged = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "2_internal" },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "internal" },
+            suppressed,
+            NullLogger.Instance);
+
+        merged["classification"].ShouldBe("internal");
+        suppressed.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("RESTRICTED, foo")]
+    [InlineData("PII, foo")]
+    public void MergeColumnMeta_DbtAdmin_StoredRealCategoryWithUnknownToken_IsPreservedWhenKeyOmitted(string storedValue)
+    {
+        var suppressed = new List<DbtSuppressedRelaxation>();
+        var merged = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = storedValue },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            suppressed,
+            NullLogger.Instance);
+
+        merged["classification"].ShouldBe(storedValue);
+        suppressed.ShouldContain(s => s.Field == "email.classification");
     }
 
     [Fact]

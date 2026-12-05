@@ -45,6 +45,8 @@ internal static partial class DbtEndpoints
             return Results.Ok(health);
         }
 
+        // Intended: a caller that is not a global governance admin only sees its own request tenant. The tenant is forced on the single-table read, the list and the reset,
+        // so a DbtAdmin of one tenant cannot read or reset another tenant's health.
         var allStates = await circuitBreaker.GetAllHealthStatesAsync(context.RequestAborted);
         var visibleStates = new Dictionary<string, DbtHealthState>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, state) in allStates)
@@ -93,6 +95,7 @@ internal static partial class DbtEndpoints
             return Results.Ok(new { message = $"Table '{tableId}' health reset to healthy." });
         }
 
+        // Intended: reset-all has no tenant filter, so it needs a global governance admin; a tenant-scoped DbtAdmin can only reset a single table of its tenant.
         // Resetting all health states is a global action reserved to canonical ClusterAdmin.
         if (!isGlobalAdmin)
         {

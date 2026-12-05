@@ -50,6 +50,7 @@ internal static class DbtCatalogPrivacyMeta
         var (rawMinGroup, rawNonPersonal, hasMinGroupKey, hasNonPersonalKey) = ExtractRaw(model.Meta);
 
         // Security requirement: Require governance-admin or data-owner standing to set min_group_size or non_personal
+        // Intended: these keys relax privacy defaults, so they need governance-admin or data-owner standing. DbtAdmin alone may not set them.
         if (!hasStanding && (hasMinGroupKey || hasNonPersonalKey))
         {
             warnings.Add($"Table '{tableId}': setting autheris.min_group_size or autheris.non_personal requires GovernanceAdmin or DataOwner standing; keeping stored values.");
@@ -97,6 +98,8 @@ internal static class DbtCatalogPrivacyMeta
             }
         }
 
+        // Intended: non_personal=true is forced to false whenever any stored or incoming column is sensitive, including incoming classification / data_categories meta,
+        // so a manifest cannot mark a table non-personal and its columns sensitive in the same sync.
         // 4. Column personal data / PII / classification / protection gate:
         // reject non_personal=true when any stored or incoming column is sensitive, masked, pii,
         // carries non-public classification/data_categories, Confidential/Secret protection, or unknown tokens.
@@ -158,6 +161,7 @@ internal static class DbtCatalogPrivacyMeta
         }
 
         // 7. Audit CATALOG_MIN_GROUP_SIZE_CHANGED
+        // Intended: the audit actor is the calling principal whenever it is known; 'via' names the channel (dbt sync). The system actor is only a fallback.
         var actorSid = callerSid is { } sid && !string.IsNullOrWhiteSpace(sid.Value)
             ? sid
             : new Sid("system:dbt-sync");
