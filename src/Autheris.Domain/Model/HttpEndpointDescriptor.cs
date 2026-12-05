@@ -74,7 +74,28 @@ public sealed class HttpEndpointDescriptor
 
     // Pagination Configuration (R-56)
     public HttpPaginationConfig? Pagination { get; init; }
+
+    /// <summary>
+    /// Explicit operation arguments (path placeholders and GET query parameters) exposed by the declarative HTTP table.
+    /// </summary>
+    public IReadOnlyList<HttpEndpointParameter> Parameters { get; init; } = [];
 }
+
+/// <summary>Location of a declarative HTTP operation argument.</summary>
+public enum HttpParameterLocation
+{
+    Path,
+    Query
+}
+
+/// <summary>Declared path or query argument on a <see cref="HttpEndpointDescriptor"/>.</summary>
+public sealed record HttpEndpointParameter(
+    string Name,
+    HttpParameterLocation Location,
+    string Type = "string",
+    bool Required = false,
+    string? Format = null,
+    string? Description = null);
 
 public enum HttpPaginationStrategy
 {

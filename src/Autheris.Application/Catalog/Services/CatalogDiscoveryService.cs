@@ -217,7 +217,9 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             SourceMeta: Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeSourceMeta(metadata.Table.SourceMeta),
             Warnings: Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(metadata)
                 ? [McpDatasetDescription.UnpagedHttpNotice]
-                : null));
+                : null,
+            OperationArguments: Autheris.Application.Catalog.Discovery.CatalogDiscoveryProjection.MapOperationArguments(
+                Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.BuildOperationArguments(metadata))));
     }
 
     private async Task<string> ResolveTableSensitivityLabelAsync(TenantId tenant, TableMetadata table, CancellationToken ct)

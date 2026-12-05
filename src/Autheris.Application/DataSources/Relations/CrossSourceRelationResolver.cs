@@ -29,6 +29,7 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
     private readonly IAuditLogRepository _auditLogRepository;
     private readonly IParameterBudgetProvider? _parameterBudgetProvider;
     private readonly CrossSourceRelationOptions _options;
+    private readonly IGatewayExecutionService? _executionService;
 
     public CrossSourceRelationResolver(
         ITableMetadataRepository metadataRepository,
@@ -38,7 +39,8 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
         IAuditLogRepository auditLogRepository,
         IParameterBudgetProvider? parameterBudgetProvider = null,
         IOptions<CrossSourceRelationOptions>? options = null,
-        Microsoft.Extensions.Logging.ILogger<CrossSourceRelationResolver>? logger = null)
+        Microsoft.Extensions.Logging.ILogger<CrossSourceRelationResolver>? logger = null,
+        IGatewayExecutionService? executionService = null)
     {
         _logger = logger;
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
@@ -48,6 +50,7 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
         _auditLogRepository = auditLogRepository ?? throw new ArgumentNullException(nameof(auditLogRepository));
         _parameterBudgetProvider = parameterBudgetProvider;
         _options = options?.Value ?? new CrossSourceRelationOptions();
+        _executionService = executionService;
     }
 
     public bool IsCrossDataSource(TableMetadata parentTable, TableMetadata childTable)
@@ -182,6 +185,20 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
 
         var columnsToProject = ResolveProjectedColumns(request.SelectColumns, childMetadata, childDecision);
         var readColumns = ResolveReadColumns(columnsToProject, relation.JoinKeysChild, childMetadata, childDecision);
+        if (childMetadata.DataSourceType == DataSourceType.HttpDeclarative)
+        {
+            return await ResolveHttpRelationAsync(
+                request,
+                relation,
+                childMetadata,
+                childDecision,
+                parentKeysByIndex,
+                distinctKeys,
+                columnsToProject,
+                readColumns,
+                ct).ConfigureAwait(false);
+        }
+
         int batchSize = ResolveEffectiveBatchSize(childMetadata, relation.JoinKeysChild.Count);
 
         var groupedByTargetKey = new Dictionary<CompositeKey, List<IReadOnlyDictionary<string, object?>>>();

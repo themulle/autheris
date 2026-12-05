@@ -69,6 +69,7 @@ public sealed record TreeQueryNode(TableIdentifier Table, IReadOnlyList<string> 
     public int Limit { get; init; } = 100;
     public int Offset { get; init; }
     public int? ExecutionLimit { get; init; }
+    public IReadOnlyDictionary<string, object?>? OperationArguments { get; init; }
 }
 
 /// <summary>

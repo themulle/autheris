@@ -28,7 +28,8 @@ public sealed record StagingTableRequest(
     VirtualFilterTablePlan? VirtualFilterPlan = null,
     PushedParameterAudit? ParameterAudit = null,
     KeySetPlanInfo? KeySetPlan = null,
-    Autheris.Application.Sql.Federation.Subtrees.SubtreeExecutionPlan? Subtree = null);
+    Autheris.Application.Sql.Federation.Subtrees.SubtreeExecutionPlan? Subtree = null,
+    IReadOnlyDictionary<string, object?>? HttpOperationArguments = null);
 
 public sealed record FederationBudget(
     int MaxTableCount,

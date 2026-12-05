@@ -10,13 +10,31 @@ using Autheris.Domain.Model;
 /// </summary>
 internal static class CatalogRootFieldSignatures
 {
-    public static IReadOnlyList<McpGraphQlArgument> ListArguments(CatalogTableType t) =>
-    [
-        new("where", t.FilterTypeName),
-        new("orderBy", $"[{t.OrderByTypeName}!]"),
-        new("first", "Int"),
-        new("offset", "Int")
-    ];
+    public static IReadOnlyList<McpGraphQlArgument> ListArguments(CatalogTableType t)
+    {
+        if (t.OperationParameters.Count == 0)
+        {
+            return
+            [
+                new("where", t.FilterTypeName),
+                new("orderBy", $"[{t.OrderByTypeName}!]"),
+                new("first", "Int"),
+                new("offset", "Int")
+            ];
+        }
+
+        var args = new List<McpGraphQlArgument>(t.OperationParameters.Count + 4);
+        foreach (var p in t.OperationParameters)
+        {
+            args.Add(new McpGraphQlArgument(p.ArgumentName, p.ScalarName));
+        }
+
+        args.Add(new("where", t.FilterTypeName));
+        args.Add(new("orderBy", $"[{t.OrderByTypeName}!]"));
+        args.Add(new("first", "Int"));
+        args.Add(new("offset", "Int"));
+        return args;
+    }
 
     public static GraphQlRootFieldSignature Aggregate(CatalogTableType t)
     {

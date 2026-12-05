@@ -38,6 +38,14 @@ public sealed record DiscoveryProcedureParameter(
     bool Required,
     string? Description = null);
 
+public sealed record DiscoveryOperationArgument(
+    string Name,
+    string Location,
+    string Type,
+    string? Format,
+    bool Required,
+    string? Description = null);
+
 public sealed record DiscoveryObjectOrigin(
     string Domain,
     string Schema,
@@ -143,6 +151,10 @@ public sealed record DiscoveryObject(
 
     /// <summary>Declared input parameters of a procedure catalog object; null for non-procedures.</summary>
     public IReadOnlyList<DiscoveryProcedureParameter>? Parameters { get; init; }
+
+    /// <summary>Declared operation arguments (path placeholders and GET query parameters) for declarative HTTP tables; null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DiscoveryOperationArgument>? OperationArguments { get; init; }
 
     /// <summary>Declared output columns of a procedure catalog object; null for non-procedures.</summary>
     public IReadOnlyList<DiscoveryProcedureOutput>? Outputs { get; init; }

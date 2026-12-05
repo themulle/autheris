@@ -97,6 +97,23 @@ internal static partial class HttpEndpointConfigRules
         _ => (pageParamName, sizeParamName)
     };
 
+    internal static IReadOnlyList<HttpEndpointParameter> FilterOperationParameters(
+        IReadOnlyList<HttpEndpointParameter>? rawParameters,
+        string? pathTemplate,
+        HttpPaginationConfig? effectivePagination,
+        string? tenantIdQueryParam = null,
+        string? tenantIdHeaderName = null,
+        string? apiKeyHeaderName = null,
+        string? batchParamName = null) =>
+        HttpEndpointParameterRules.FilterParameters(
+            rawParameters,
+            pathTemplate,
+            NormalizeEffectivePagination(effectivePagination),
+            tenantIdQueryParam,
+            tenantIdHeaderName,
+            apiKeyHeaderName,
+            batchParamName);
+
     internal static HttpPaginationConfig? NormalizeEffectivePagination(HttpPaginationConfig? config) =>
         config is null || config.Strategy == HttpPaginationStrategy.None ? null : config;
 

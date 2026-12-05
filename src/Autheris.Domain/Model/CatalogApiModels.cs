@@ -60,7 +60,17 @@ public sealed record CatalogDatasetDetail(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyDictionary<string, string>? SourceMeta = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<string>? Warnings = null);
+    IReadOnlyList<string>? Warnings = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<CatalogOperationArgumentDto>? OperationArguments = null);
+
+public sealed record CatalogOperationArgumentDto(
+    string Name,
+    string Location,
+    string Type,
+    string? Format,
+    bool Required,
+    string? Description = null);
 
 public sealed record CatalogDatasourceSummary(
     string Id,

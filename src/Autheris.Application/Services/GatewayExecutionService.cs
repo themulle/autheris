@@ -156,7 +156,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     {
         ArgumentNullException.ThrowIfNull(request);
         return ExecutePageCoreAsync(
-            principal, table, request.First, request.After, queryArguments: null, request.RequestedFields, request.RequestHeaders,
+            principal, table, request.First, request.After, queryArguments: request.QueryArguments, request.RequestedFields, request.RequestHeaders,
             request.OrderBy, request.Filter, request.IncludeTotalCount, request.RequireTotalCount, ct, request.IncludeProbeRow);
     }
 
@@ -842,4 +842,49 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
 
     internal static MaskingRule CreateTenantScopedHmacRule(MaskingRule rule, string tenant, string? defaultKeyId) =>
         MaskingRule.CreateTenantScopedHmacRule(rule, tenant, defaultKeyId);
+
+    public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteDeclarativeHttpReadAsync(
+        TableMetadata table,
+        ClaimsPrincipal principal,
+        TableAccessDecision decision,
+        IReadOnlyDictionary<string, object?>? queryArguments = null,
+        IReadOnlyList<string>? requestedFields = null,
+        IReadOnlyDictionary<string, string[]>? requestHeaders = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(decision);
+
+        if (table.DataSourceType != DataSourceType.HttpDeclarative)
+        {
+            throw new GatewayNotImplementedException($"Table '{table.Identifier}' has data source type '{table.DataSourceType}', not HttpDeclarative.");
+        }
+
+        if (!decision.IsAllowed)
+        {
+            throw new UnauthorizedAccessException($"Access denied for '{table.Identifier}'.");
+        }
+
+        await _transportGate.EnsureCatalogSourceAsync(
+            Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table), ct).ConfigureAwait(false);
+        InMemoryRowFilterEvaluator.EnsureInMemoryFilterIsEnforceable(decision);
+
+        var executor = _dataSourceExecutors?.FirstOrDefault(static e => e.SupportedType == DataSourceType.HttpDeclarative)
+            ?? throw new GatewayNotImplementedException($"No executor is registered for DataSourceType '{DataSourceType.HttpDeclarative}'.");
+
+        var sourceName = string.IsNullOrWhiteSpace(table.Table.SourceName)
+            ? table.Identifier.Domain
+            : table.Table.SourceName;
+
+        var ctx = new DataSourceExecutionContext(
+            sourceName,
+            table,
+            principal,
+            decision,
+            queryArguments ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase),
+            requestedFields ?? Array.Empty<string>(),
+            requestHeaders);
+        return await executor.ExecuteAsync(ctx, ct).ConfigureAwait(false);
+    }
 }

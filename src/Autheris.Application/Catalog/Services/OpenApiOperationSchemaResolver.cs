@@ -18,7 +18,8 @@ internal sealed record ResolvedOpenApiSchema(
     string? JsonRootPath = null,
     HttpPaginationConfig? Pagination = null,
     bool HasExplicitPagination = false,
-    string? SuggestedPaginationHint = null);
+    string? SuggestedPaginationHint = null,
+    IReadOnlyList<HttpEndpointParameter>? Parameters = null);
 
 internal sealed record SkippedOpenApiSchema(
     string SchemaName,
@@ -262,6 +263,11 @@ internal static partial class OpenApiOperationSchemaResolver
                 : null;
 
             getMetadataByPath.TryGetValue(resolvedPath, out var getMeta);
+            var normalizedPagination = HttpEndpointConfigRules.NormalizeEffectivePagination(getMeta?.Pagination);
+            var filteredParameters = HttpEndpointConfigRules.FilterOperationParameters(
+                getMeta?.Parameters,
+                resolvedPath,
+                normalizedPagination);
             resolvedSchemas.Add(new ResolvedOpenApiSchema(
                 SchemaName: schemaName,
                 SchemaElement: schemaObj,
@@ -271,9 +277,10 @@ internal static partial class OpenApiOperationSchemaResolver
                 Columns: columns,
                 FlaggedColumns: flaggedColumns,
                 JsonRootPath: getMeta?.JsonRootPath,
-                Pagination: HttpEndpointConfigRules.NormalizeEffectivePagination(getMeta?.Pagination),
+                Pagination: normalizedPagination,
                 HasExplicitPagination: getMeta?.HasPaginationExtension ?? false,
-                SuggestedPaginationHint: FormatPaginationSuggestion(getMeta, schemaName, sourceLabel)));
+                SuggestedPaginationHint: FormatPaginationSuggestion(getMeta, schemaName, sourceLabel),
+                Parameters: filteredParameters));
         }
 
         return new OpenApiDocumentResolution(

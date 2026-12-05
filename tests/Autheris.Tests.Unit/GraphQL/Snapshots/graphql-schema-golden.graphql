@@ -10,6 +10,7 @@ type Query {
     schema: String! = "dbo"
     first: Int! = 50
     after: Int! = 0
+    arguments: [TableQueryArgumentInput!]
   ): TableRecordPayload! @cost(weight: "10")
   catalog(
     domain: String
@@ -458,6 +459,11 @@ input SetTableWritePolicyInput {
   maxRowsPerStatement: Long = 100
   writableColumns: [String!]
   serverStampedColumns: [ServerStampedColumnInput!]
+}
+
+input TableQueryArgumentInput {
+  name: String!
+  value: String
 }
 
 enum DiscoveryAccessState {
