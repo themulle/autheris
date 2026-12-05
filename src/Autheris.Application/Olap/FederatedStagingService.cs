@@ -366,15 +366,17 @@ public sealed class FederatedStagingService : IFederatedStagingService
             var vfPlan = req.VirtualFilterPlan;
             var pathLookup = vfPlan is { SkipUpstream: false } ? vfPlan.PathLookup : null;
 
-            // An argument the virtual filter binds (path-lookup placeholder or key pushdown parameter) stays owned by the
+            // The path placeholder the virtual filter binds for a point lookup stays owned by the
             // virtual filter: the queried key is restricted to the authorized keys there, so the table-argument copy of the
-            // same equality predicate is dropped instead of colliding with it.
+            // same equality predicate is dropped instead of colliding with it. Only a catalog column qualifies: its equality
+            // predicate stays as a residual filter over the staged rows. A non-column argument has no residual predicate,
+            // so a collision with it stays fail-closed.
             var sessionArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             if (req.HttpOperationArguments is { Count: > 0 })
             {
                 foreach (var (name, value) in req.HttpOperationArguments)
                 {
-                    if (IsBoundByVirtualFilter(vfPlan, pathLookup, name))
+                    if (req.Metadata.GetColumn(name) != null && IsBoundByVirtualFilter(pathLookup, name))
                     {
                         continue;
                     }
@@ -733,26 +735,8 @@ public sealed class FederatedStagingService : IFederatedStagingService
         return stagedSources;
     }
 
-    private static bool IsBoundByVirtualFilter(Autheris.Application.VirtualFilters.Federation.VirtualFilterTablePlan? plan, Autheris.Application.VirtualFilters.Federation.VirtualFilterPathLookup? pathLookup, string name)
-    {
-        if (pathLookup != null && string.Equals(pathLookup.Argument, name, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (plan is { SkipUpstream: false, PushdownArguments: { } pushdown })
-        {
-            foreach (var key in pushdown.Keys)
-            {
-                if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
+    private static bool IsBoundByVirtualFilter(VirtualFilterPathLookup? pathLookup, string name) =>
+        pathLookup != null && string.Equals(pathLookup.Argument, name, StringComparison.OrdinalIgnoreCase);
 
     private void EnsureNoArgumentConflict(Dictionary<string, object?> sessionArgs, string name, TableMetadata metadata)
     {
