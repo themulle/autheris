@@ -28,7 +28,7 @@ public sealed partial class TestImagesArchitectureTests
 
     private static List<(string Name, string Value)> Constants() =>
         ConstantRegex().Matches(RepositoryScan.ReadText(TestImagesPath)).Select(m => (m.Groups[1].Value, m.Groups[2].Value))
-            .Where(c => c.Item2.Contains('@', StringComparison.Ordinal)).ToList();
+            .Where(c => !c.Item1.EndsWith("EnvironmentVariable", StringComparison.Ordinal)).ToList();
 
     private static List<string> ReadList(string path) =>
         RepositoryScan.ReadText(path)
