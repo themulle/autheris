@@ -313,12 +313,12 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
         }
     }
 
+    protected override bool GreatestLeastAsPureCase => true;
+
     /// <summary>
     /// Trino function names with a different T-SQL name or argument order. Everything else passes through unchanged, so the
     /// database rejects what it does not know. Backend semantics are kept (LEN ignores trailing spaces: a semantic note).
     /// </summary>
-    protected override bool GreatestLeastAsPureCase => true;
-
     protected override void GenerateFunctionCall(FunctionCallExpression fn, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         if (fn.Name.Parts.Count == 1 && !fn.Name.Parts[0].IsQuoted && fn.Window == null && fn.Filter == null)

@@ -378,6 +378,11 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     {
         if (IsGreatestLeast(fn, out bool greatest))
         {
+            if (fn.Name.Parts.Count != 1)
+            {
+                throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "qualified greatest/least");
+            }
+
             if (GreatestLeastAsPureCase && (fn.Distinct || fn.Filter != null || fn.Window != null || fn.IsStar || fn.OrderWithin != null))
             {
                 throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "greatest/least with DISTINCT, FILTER, OVER or ORDER BY");

@@ -117,6 +117,10 @@ public class SqlServerPortableSqlTests
             Sql($"SELECT greatest({inner}, b2, b3, b4, b5, b6, b7, b8) AS r FROM t"));
         Assert.Equal(SqlCompileNotSupportedReason.Construct, ex.Reason);
 
+        // The inner call under another function still counts.
+        Assert.Throws<SqlCompileNotSupportedException>(() =>
+            Sql($"SELECT greatest(abs({inner}), b2, b3, b4, b5, b6, b7, b8) AS r FROM t"));
+
         // Guard form: seven nested levels give 2^7 = 128 copies.
         string deep = "a";
         for (int i = 0; i < 7; i++) deep = $"greatest({deep}, b)";
@@ -126,6 +130,46 @@ public class SqlServerPortableSqlTests
         var ok = Sql("SELECT greatest(greatest(a, b), c) AS r FROM t");
         Assert.DoesNotContain("GREATEST(", ok.Sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("ELSE ([c]) END", ok.Sql);
+    }
+
+    private static SelectStatement SelectOf(Expression expression) => new(null,
+        new QuerySpecification(false,
+            new SelectItem[] { new ColumnSelectItem(expression, new SqlIdentifier("r", true)) },
+            new NamedTableSource(new SqlQualifiedName(new[] { new SqlIdentifier("t", true) }), null),
+            null, null, null), null, null);
+
+    private static FunctionCallExpression Call(bool quoted, params string[] nameParts) => new(
+        new SqlQualifiedName(nameParts.Select((n, i) => new SqlIdentifier(n, quoted && i == nameParts.Length - 1)).ToArray()),
+        new Expression[] { Col("a"), Col("b") });
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void SqlServer_Greatest_QuotedOrQualifiedName_NeverEmitsNative()
+    {
+        // The AST builder already rejects delimited function names; the generator must not depend on that.
+        Assert.ThrowsAny<System.Security.SecurityException>(() => Sql("SELECT \"greatest\"(a, b) AS r FROM t"));
+
+        foreach (string name in new[] { "greatest", "LEAST" })
+        {
+            var quoted = CompilerTestHelpers.GenerateSqlServer(SelectOf(Call(true, name)));
+            Assert.DoesNotContain("GREATEST(", quoted.Sql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("LEAST(", quoted.Sql, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("IS NULL THEN NULL", quoted.Sql);
+
+            Assert.Throws<SqlCompileNotSupportedException>(() => CompilerTestHelpers.GenerateSqlServer(SelectOf(Call(false, "sys", name))));
+            Assert.Throws<SqlCompileNotSupportedException>(() => CompilerTestHelpers.GenerateSqlServer(SelectOf(Call(true, "dbo", name))));
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void OtherDialects_Greatest_QuotedName_EmitsNullGuard()
+    {
+        var sql = CompilerTestHelpers.Generate(TargetSqlDialect.PostgreSql, SelectOf(Call(true, "greatest"))).Sql;
+        Assert.Contains("IS NULL OR", sql);
+        Assert.Contains("THEN NULL ELSE", sql);
+        Assert.Throws<SqlCompileNotSupportedException>(() =>
+            CompilerTestHelpers.Generate(TargetSqlDialect.PostgreSql, SelectOf(Call(false, "pg_catalog", "greatest"))));
     }
 
     [Fact]

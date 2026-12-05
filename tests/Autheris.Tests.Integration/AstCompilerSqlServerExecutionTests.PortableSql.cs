@@ -87,6 +87,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
         var masked = await MaskedSamplesAsync();
         masked[3].ShouldBe("*******");
         masked[1].ShouldBe("**");
+        masked[4].ShouldBe("*****");   // empty string: the full-mask branch applies after the clamp
     }
 
     [Fact]

@@ -18,15 +18,18 @@ public abstract partial class SqlDialectGeneratorBase
     /// </summary>
     protected virtual bool GreatestLeastAsPureCase => false;
 
+    /// <summary>
+    /// Matches on the last name part, ignoring quoting, so a quoted or schema-qualified spelling cannot reach the native function.
+    /// </summary>
     private static bool IsGreatestLeast(FunctionCallExpression fn, out bool greatest)
     {
         greatest = false;
-        if (fn.Name.Parts.Count != 1 || fn.Name.Parts[0].IsQuoted)
+        if (fn.Name.Parts.Count == 0)
         {
             return false;
         }
 
-        string name = fn.Name.Parts[0].Value;
+        string name = fn.Name.Parts[^1].Value;
         if (name.Equals("greatest", StringComparison.OrdinalIgnoreCase))
         {
             greatest = true;
@@ -93,6 +96,11 @@ public abstract partial class SqlDialectGeneratorBase
 
     private void GenerateGreatestLeast(FunctionCallExpression fn, bool greatest, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
+        if (fn.Name.Parts.Count != 1)
+        {
+            throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "qualified greatest/least");
+        }
+
         int n = fn.Arguments.Count;
         if (n == 0 || n > MaxGreatestLeastArguments)
         {
