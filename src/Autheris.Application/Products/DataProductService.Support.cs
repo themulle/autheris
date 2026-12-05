@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.ConsentRequests.Events;
+using Autheris.Application.Governance.Grants;
 using Autheris.Application.Sql;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -207,6 +208,47 @@ public sealed partial class DataProductService
         }
 
         throw failure;
+    }
+
+    /// <summary>
+    /// Retry of a retire on an already retired product: authorized callers converge the owner grants to the stored state
+    /// (revoke-only) and invalidate the decision caches when anything was revoked. Unauthorized callers cause no side effect.
+    /// </summary>
+    private async Task ReconcileRetiredProductGrantsAsync(ProductCaller caller, DataProduct product, CancellationToken ct)
+    {
+        if (_ownerGrants is null)
+        {
+            return;
+        }
+
+        var isOwner = await _authority.IsProductOwnerAsync(caller, product, ct).ConfigureAwait(false);
+        if (product.ManagedBy is not null && !caller.ViaSyncPath && !isOwner)
+        {
+            return;
+        }
+
+        if (!isOwner && !await HasDefinitionAuthorityAsync(caller, product, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var progress = new OwnerGrantReconcileProgress();
+        try
+        {
+            await _ownerGrants.ReconcileProductOwnerGrantsAsync(caller.Tenant, product, caller.Sid, progress, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await ReportOwnerGrantReconciliationFailedAsync(product, product, caller.Sid, ex).ConfigureAwait(false);
+            throw;
+        }
+        finally
+        {
+            if (progress.Revoked > 0)
+            {
+                await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>Compensation for a failed retire or owner change after the product was replaced; reports a retained grant when the rollback fails too.</summary>
