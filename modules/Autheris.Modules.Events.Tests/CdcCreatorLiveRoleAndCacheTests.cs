@@ -53,9 +53,21 @@ public sealed class CdcCreatorLiveRoleAndCacheTests
         FakeTimeProvider time,
         IIdentityStoreRepository identityStore,
         IRoleResolver? roleResolver = null,
-        CdcWebhooksOptions? options = null)
+        CdcWebhooksOptions? options = null,
+        bool realmConfigured = true)
     {
         var services = new ServiceCollection();
+        if (realmConfigured)
+        {
+            var registry = new IdentityRealmRegistry();
+            registry.RegisterRealm(new IdentityRealm(
+                "default",
+                IdentityRealmKind.EntraWorkforce,
+                TenantBindingSpecification.Fixed(new TenantId("tenant-a")),
+                issuers: ["https://sts.example.test/"]));
+            services.AddSingleton<IIdentityRealmRegistry>(registry);
+        }
+
         services.AddScoped(_ => enforcer);
         services.AddScoped(_ => identityStore);
         if (roleResolver is not null)
@@ -195,6 +207,40 @@ public sealed class CdcCreatorLiveRoleAndCacheTests
         roleResolver.ResolveCalls.ShouldBe(3);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ProcessEvent_WhenCreatorRealmIsNotConfigured_DeliversWithZeroRolesInsteadOfDropping()
+    {
+        // Mirrors a host without configured realms: the real resolver reports "unknown" for every identity, which must not
+        // silence the webhook of an active creator; the snapshot roles are still never carried over.
+        const string creatorSid = "S-1-5-21-1-2-3-1004";
+        var time = new FakeTimeProvider(Now);
+        var store = new InMemoryCloudEventSubscriptionStore();
+        await store.RegisterSubscriptionAsync(Subscription(creatorSid, "PrivilegedAnalyst"));
+        var identityStore = new CountingIdentityStore();
+        identityStore.SetUser(
+            "tenant-a",
+            "default",
+            new ScimUser("user-4", null, "dave", "Dave", "dave@example.test", true, null, Now, Now, ObjectSid: creatorSid),
+            new HashSet<string>(StringComparer.Ordinal) { "S-1-5-21-1-2-3-5001" });
+        var degradedResolver = new MutableRoleResolver(["PrivilegedAnalyst"]) { Degraded = true };
+        var enforcer = new RoleAwareEnforcer("PrivilegedAnalyst");
+        var outbox = new RecordingOutbox();
+        var service = CreateService(store, enforcer, outbox, time, identityStore, degradedResolver, realmConfigured: false);
+
+        await service.ProcessEventAsync(OrderEvent("evt-no-realm"), CancellationToken.None);
+
+        degradedResolver.ResolveCalls.ShouldBe(0);
+        enforcer.ObservedPrincipals.ShouldContain(p => p.GetUserRoles().Count == 0);
+        outbox.Rows.ShouldBeEmpty(); // the enforcer denies the role-gated payload: least privilege, not the snapshot role
+
+        var openEnforcer = new RoleAwareEnforcer(requiredRole: string.Empty);
+        var openOutbox = new RecordingOutbox();
+        var openService = CreateService(store, openEnforcer, openOutbox, time, identityStore, degradedResolver, realmConfigured: false);
+        await openService.ProcessEventAsync(OrderEvent("evt-no-realm-open"), CancellationToken.None);
+        openOutbox.Rows.Count.ShouldBe(1);
+    }
+
     private sealed class RoleAwareEnforcer(string requiredRole) : IStreamRlsPolicyEnforcer
     {
         public List<ClaimsPrincipal> ObservedPrincipals { get; } = [];
@@ -202,7 +248,7 @@ public sealed class CdcCreatorLiveRoleAndCacheTests
         public ValueTask<StreamSecurityDecision> EvaluateAndMaskAsync(CdcEvent cdcEvent, ClaimsPrincipal subscriber, CancellationToken ct = default)
         {
             ObservedPrincipals.Add(subscriber);
-            if (!subscriber.GetUserRoles().Contains(requiredRole))
+            if (requiredRole.Length > 0 && !subscriber.GetUserRoles().Contains(requiredRole))
             {
                 return ValueTask.FromResult(StreamSecurityDecision.Denied("missing_required_role"));
             }

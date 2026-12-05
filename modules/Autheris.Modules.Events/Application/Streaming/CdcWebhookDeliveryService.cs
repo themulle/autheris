@@ -441,7 +441,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             }
 
             IReadOnlyList<string> liveRoles;
-            if (roleResolver is not null)
+            if (roleResolver is not null && activeRealmObj is not null)
             {
                 var resolvedIdentity = new Autheris.Domain.Identity.ResolvedIdentity(
                     userKey,
@@ -452,9 +452,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
                     activeRealm,
                     []);
 
-                var roleResolution = activeRealmObj is not null
-                    ? await roleResolver.ResolveAsync(resolvedIdentity, activeRealmObj, ct).ConfigureAwait(false)
-                    : await roleResolver.ResolveRolesAsync(resolvedIdentity, ct).ConfigureAwait(false);
+                var roleResolution = await roleResolver.ResolveAsync(resolvedIdentity, activeRealmObj, ct).ConfigureAwait(false);
 
                 if (roleResolution is null || roleResolution.IsDegraded)
                 {
@@ -466,7 +464,9 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             }
             else
             {
-                // Live identity resolution never preserves frozen snapshot roles when no role resolver is configured.
+                // Live identity resolution never preserves frozen snapshot roles. Without a role resolver, or when the creator's
+                // realm is not a configured realm (no provider can contribute roles), the delivery principal gets no roles
+                // (least privilege) instead of the delivery being dropped.
                 liveRoles = Array.Empty<string>();
             }
 
