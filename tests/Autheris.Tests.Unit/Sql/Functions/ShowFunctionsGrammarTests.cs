@@ -113,4 +113,14 @@ public sealed class ShowFunctionsGrammarTests
         result.Rows.ShouldAllBe(r => (string)r["Function"]! == "upper" && (string)r["Scope"]! == "core" && (string)r["Function Type"]! == "scalar");
         TrinoMetadataQueryHandler.ShowFunctionsResult("x", set, null, 3).Truncated.ShouldBeTrue();
     }
+
+    [Fact]
+    public void PreGuard_LargeNonShowStatement_ReturnsFalse_AndLeadingWhitespaceOrCommentStillMatches()
+    {
+        TrinoMetadataQueryHandler.IsShowFunctions("SELECT " + new string('x', 1_000_000)).ShouldBeFalse();
+        TrinoMetadataQueryHandler.IsShowFunctions("SHOW FUNCTIONS" + new string(' ', 9000)).ShouldBeFalse();
+        TrinoMetadataQueryHandler.IsShowFunctions("\r\n  \t SHOW FUNCTIONS").ShouldBeTrue();
+        TrinoMetadataQueryHandler.IsShowFunctions("-- note\nSHOW FUNCTIONS FROM a").ShouldBeTrue();
+        TrinoMetadataQueryHandler.IsShowFunctions("-- only a comment").ShouldBeFalse();
+    }
 }

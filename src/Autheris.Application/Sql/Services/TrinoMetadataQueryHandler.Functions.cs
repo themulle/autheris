@@ -26,7 +26,7 @@ public static partial class TrinoMetadataQueryHandler
     /// <summary>Longest source name accepted.</summary>
     public const int MaxFunctionSourceNameLength = 128;
 
-    private const int MaxFunctionLikeLength = 256;
+    private const int MaxShowFunctionsRawLength = 8192;
 
     /// <summary>The one message of every source refusal (unknown, invisible, malformed, over limit); never carries a source name.</summary>
     public const string FunctionSourceDeniedMessage = "Access to the data source is denied or the data source is not registered in the governance catalog.";
@@ -43,7 +43,36 @@ public static partial class TrinoMetadataQueryHandler
 
     /// <summary>True when <paramref name="sql"/> is exactly a <c>SHOW FUNCTIONS</c> statement.</summary>
     public static bool IsShowFunctions(string? sql) =>
-        !string.IsNullOrWhiteSpace(sql) && TryParseShowFunctions(NormalizeSql(sql), out _, out _);
+        sql is not null && StartsLikeShow(sql) && TryParseShowFunctions(NormalizeSql(sql), out _, out _);
+
+    /// <summary>Allocation-free pre-guard: bounded length and first token (after whitespace and <c>--</c> lines) is SHOW.</summary>
+    private static bool StartsLikeShow(string sql)
+    {
+        if (sql.Length > MaxShowFunctionsRawLength)
+        {
+            return false;
+        }
+
+        var span = sql.AsSpan();
+        while (true)
+        {
+            span = span.TrimStart();
+            if (!span.StartsWith("--", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            var newline = span.IndexOf('\n');
+            if (newline < 0)
+            {
+                return false;
+            }
+
+            span = span[(newline + 1)..];
+        }
+
+        return span.StartsWith("SHOW", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static string NormalizeForFunctions(string sql) => NormalizeSql(sql);
 
