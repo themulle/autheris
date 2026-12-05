@@ -14,7 +14,10 @@ public sealed partial class RejectionDetailsExposureArchitectureTests
     private static readonly string[] AllowedFiles =
     [
         "src/TrinoSqlEngine/GovernedSqlCompiler.cs",
-        "src/Autheris.Application/Sql/Security/TableQualificationValidator.cs"
+        "src/Autheris.Application/Sql/Security/TableQualificationValidator.cs",
+        // Both parse the client statement text (federated planning and the metric-view guard) to name a refused function.
+        "src/Autheris.Application/Sql/Security/MetricViewStatementGuard.cs",
+        "src/Autheris.Application/Sql/Services/CrossSourcePlanner.cs"
     ];
 
     [GeneratedRegex(@"\bExposeRejectionDetails\s*=(?!=)", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
