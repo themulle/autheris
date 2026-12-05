@@ -226,15 +226,9 @@ internal static class ProcedureProductMetadataResolver
             : $"{source.Schema.Trim()}.{table}.{column}";
     }
 
-    public static IReadOnlyList<string>? BuildReferencedTables(ProcedureDefinition? definition)
+    internal static IEnumerable<string> EnumerateReferencedTableKeys(ProcedureDefinition definition)
     {
-        if (definition is null)
-        {
-            return null;
-        }
-
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var result = new List<string>();
         if (definition.ReferencedTables is { Count: > 0 })
         {
             foreach (var rt in definition.ReferencedTables)
@@ -242,7 +236,7 @@ internal static class ProcedureProductMetadataResolver
                 var trimmed = rt?.Trim();
                 if (!string.IsNullOrWhiteSpace(trimmed) && seen.Add(trimmed))
                 {
-                    result.Add(trimmed);
+                    yield return trimmed;
                 }
             }
         }
@@ -252,52 +246,64 @@ internal static class ProcedureProductMetadataResolver
             var trimmedResult = definition.ResultTable.Trim();
             if (seen.Add(trimmedResult))
             {
-                result.Add(trimmedResult);
+                yield return trimmedResult;
+            }
+        }
+    }
+
+    /// <summary>Referenced tables of a procedure restricted to the ones the caller can see; unresolvable keys are dropped.</summary>
+    public static IReadOnlyList<string>? BuildReferencedTables(ProcedureDefinition? definition, IReadOnlySet<TableIdentifier> visible)
+    {
+        if (definition is null || visible.Count == 0)
+        {
+            return null;
+        }
+
+        List<string>? result = null;
+        foreach (var key in EnumerateReferencedTableKeys(definition))
+        {
+            if (definition.TryResolveTable(key, out var id) && visible.Contains(id))
+            {
+                (result ??= []).Add(key);
             }
         }
 
-        return result.Count > 0 ? result : null;
+        return result;
     }
 
     public static DiscoveryObject ApplyTo(DiscoveryObject obj, TableMetadata table, TenantId tenant, IProcedureRegistry? registry) =>
-        ApplyTo(obj, table, tenant, registry, product: null, includeHiddenColumns: false);
+        ApplyTo(obj, table, tenant, registry, resolved: null, includeHiddenColumns: false);
 
     public static DiscoveryObject ApplyTo(
         DiscoveryObject obj,
         TableMetadata table,
         TenantId tenant,
         IProcedureRegistry? registry,
-        DataProduct? product,
+        ResolvedProductOrigin? resolved,
         bool includeHiddenColumns = false)
     {
         if (obj.Kind == DiscoveryObjectKind.Procedure)
         {
             var def = TryResolve(registry, table, tenant);
             var description = obj.Description ?? DiscoveryTextSanitizer.SanitizeText(def?.Description ?? def?.Summary, DiscoveryTextSanitizer.MaxDescriptionRunes);
-            var origin = BuildProcedureOrigin(def, product);
-            var referencedTables = BuildReferencedTables(def);
             return obj with
             {
                 Description = description,
                 SamplesAvailable = false,
                 Parameters = BuildParameters(def),
                 Outputs = BuildOutputs(def, table, includeHiddenColumns, obj),
-                Origin = origin,
-                ReferencedTables = referencedTables
+                Origin = resolved?.Origin,
+                ReferencedTables = resolved?.ReferencedTables
             };
         }
 
-        if (product is { Kind: DataProductKind.View, BaseObjects.Count: > 0 })
+        if (resolved?.Origins is { Count: > 0 } origins)
         {
-            var origins = ProductOriginResolver.BuildViewOrigins(product);
-            if (origins.Count > 0)
+            return obj with
             {
-                return obj with
-                {
-                    Origin = origins.Count == 1 ? origins[0] : null,
-                    Origins = origins
-                };
-            }
+                Origin = origins.Count == 1 ? origins[0] : null,
+                Origins = origins
+            };
         }
 
         return obj;

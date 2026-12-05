@@ -359,7 +359,12 @@ public sealed class SqlDatasetFactsTests
         var singleMeta = ProductCatalogProjector.Project(singleViewProduct, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
         var multiMeta = ProductCatalogProjector.Project(multiViewProduct, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
 
-        var visibility = new VisibilityStub(procMeta, singleMeta, multiMeta);
+        var visibility = new VisibilityStub(
+            procMeta, singleMeta, multiMeta,
+            Meta(new TableIdentifier("erp", "dbo", "usp_OrdersInRegion")),
+            Meta(new TableIdentifier("erp", "dbo", "orders")),
+            Meta(new TableIdentifier("billing", "rev", "invoices")),
+            Meta(new TableIdentifier("crm", "sales", "customers")));
         var protection = new StubProtectionProvider(single: new Dictionary<TableIdentifier, EffectiveProtection>
         {
             [procObj] = ProtectionFor(ContainerKind.DataProduct, procProductId),
@@ -426,7 +431,7 @@ public sealed class SqlDatasetFactsTests
             }
         };
 
-        var visibility = new VisibilityStub(semMeta);
+        var visibility = new VisibilityStub(semMeta, Meta(new TableIdentifier("analytics", "public", "orders")));
         var protection = new StubProtectionProvider(single: new Dictionary<TableIdentifier, EffectiveProtection>
         {
             [semId] = ProtectionFor(ContainerKind.DataProduct, semProductId)

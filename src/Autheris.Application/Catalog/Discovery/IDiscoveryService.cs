@@ -125,4 +125,14 @@ public interface IDiscoveryService
             : throw new NotSupportedException("Search-filtered facets are not supported by this discovery service.");
     ValueTask<DiscoveryObject?> GetAsync(TableIdentifier id, CatalogCaller caller, CancellationToken ct = default);
     ValueTask<IReadOnlyList<DiscoveryObject>> SearchAsync(string text, DiscoverySearchOptions options, CatalogCaller caller, CancellationToken ct = default);
+
+    /// <summary>
+    /// The subset of <paramref name="candidates"/> the caller may discover (tenant, consent, container visibility, hidden flag).
+    /// Fails closed: the default implementation returns an empty set.
+    /// </summary>
+    ValueTask<IReadOnlySet<TableIdentifier>> FilterDiscoverableAsync(
+        IReadOnlyCollection<TableIdentifier> candidates,
+        CatalogCaller caller,
+        CancellationToken ct = default)
+        => ValueTask.FromResult<IReadOnlySet<TableIdentifier>>(new HashSet<TableIdentifier>());
 }

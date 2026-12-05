@@ -20,6 +20,7 @@ public static class SemanticOriginResolver
     public static async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>> ResolveBatchAsync(
         IReadOnlyList<TableMetadata> tables,
         TenantId tenantId,
+        OriginVisibility originVisibility,
         ISemanticCatalogService? semanticCatalog,
         ITableMetadataRepository? metadataRepository,
         IDataProductRepository? productRepository = null,
@@ -53,13 +54,26 @@ public static class SemanticOriginResolver
         var modelByName = models?.ToDictionary(static m => m.Name, StringComparer.OrdinalIgnoreCase);
         var resolver = metadataRepository is not null ? new SemanticBaseTableResolver(metadataRepository) : null;
 
+        var raw = new List<(TableIdentifier Id, IReadOnlyList<TableIdentifier> Bases)>(semanticTables.Count);
+        var candidates = new HashSet<TableIdentifier>();
         foreach (var table in semanticTables)
         {
             var resolved = await ResolveSingleAsync(
                 table, tenantId, modelByName, resolver, productRepository, ct).ConfigureAwait(false);
             if (resolved.Count > 0)
             {
-                result[table.Identifier] = resolved;
+                raw.Add((table.Identifier, resolved));
+                candidates.UnionWith(resolved);
+            }
+        }
+
+        var visible = await originVisibility.FilterVisibleAsync(candidates, ct).ConfigureAwait(false);
+        foreach (var (id, bases) in raw)
+        {
+            var kept = OriginRedaction.Redact(bases, visible);
+            if (kept.Count > 0)
+            {
+                result[id] = kept;
             }
         }
 
@@ -69,6 +83,7 @@ public static class SemanticOriginResolver
     public static async Task<IReadOnlyList<TableIdentifier>> ResolveSingleAsync(
         TableMetadata table,
         TenantId tenantId,
+        OriginVisibility originVisibility,
         ISemanticCatalogService? semanticCatalog,
         ITableMetadataRepository? metadataRepository,
         IDataProductRepository? productRepository = null,
@@ -95,7 +110,9 @@ public static class SemanticOriginResolver
         }
 
         var resolver = metadataRepository is not null ? new SemanticBaseTableResolver(metadataRepository) : null;
-        return await ResolveSingleAsync(table, tenantId, modelByName, resolver, productRepository, ct).ConfigureAwait(false);
+        var bases = await ResolveSingleAsync(table, tenantId, modelByName, resolver, productRepository, ct).ConfigureAwait(false);
+        var visible = await originVisibility.FilterVisibleAsync(new HashSet<TableIdentifier>(bases), ct).ConfigureAwait(false);
+        return OriginRedaction.Redact(bases, visible);
     }
 
     private static async Task<IReadOnlyList<TableIdentifier>> ResolveSingleAsync(

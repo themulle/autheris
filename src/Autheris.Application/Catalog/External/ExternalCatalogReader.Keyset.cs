@@ -40,12 +40,14 @@ public sealed partial class ExternalCatalogReader
 
         IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins = null;
         IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? semanticOrigins = null;
+        var appVisible = inScope.Where(t => !t.Table.DiscoveryHidden || CanViewHiddenTable(t, visibility)).ToList();
+        var appOriginVisibility = OriginVisibility.FromTables(appVisible);
         if ((!string.IsNullOrWhiteSpace(query.Domain) || !string.IsNullOrWhiteSpace(query.Schema)) && inScope.Count > 0)
         {
             productOrigins = await ProductOriginResolver
-                .ResolveBatchAsync(inScope, tenantId, _procedureRegistry, _productRepository, ct)
+                .ResolveBatchAsync(inScope, tenantId, _procedureRegistry, _productRepository, appOriginVisibility, ct)
                 .ConfigureAwait(false);
-            semanticOrigins = await ResolveBatchOriginsAsync(inScope, tenantId, ct).ConfigureAwait(false);
+            semanticOrigins = await ResolveBatchOriginsAsync(inScope, tenantId, appOriginVisibility, ct).ConfigureAwait(false);
         }
 
         var candidates = FilterAppCandidates(inScope, visibility, query, kindFilter, versions, protectionsByTable, productOrigins, semanticOrigins);
@@ -136,7 +138,7 @@ public sealed partial class ExternalCatalogReader
         if (pageTables.Count > 0)
         {
             productOrigins ??= await ProductOriginResolver
-                .ResolveBatchAsync(pageTables, tenantId, _procedureRegistry, _productRepository, ct)
+                .ResolveBatchAsync(pageTables, tenantId, _procedureRegistry, _productRepository, appOriginVisibility, ct)
                 .ConfigureAwait(false);
             versions ??= await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
             var artifactsByTable = _artifactStore is null
@@ -158,10 +160,10 @@ public sealed partial class ExternalCatalogReader
                     ver?.Seq,
                     CanViewHiddenColumns(table, visibility),
                     protectionsByTable.GetValueOrDefault(table.Identifier),
-                    resolvedOrigin?.Product));
+                    resolvedOrigin));
             }
 
-            await AttachAppOriginsAndCompactSemanticsAsync(dtos, pageTables, tenantId, ct, semanticOrigins).ConfigureAwait(false);
+            await AttachAppOriginsAndCompactSemanticsAsync(dtos, pageTables, tenantId, appOriginVisibility, ct, semanticOrigins).ConfigureAwait(false);
         }
 
         var nextCursor = hasMore && pageTables.Count > 0
@@ -266,7 +268,7 @@ public sealed partial class ExternalCatalogReader
             var batchProtections = _protectionProvider is null || missingProtections is not { Count: > 0 }
                 ? null
                 : await _protectionProvider.ResolveManyAsync(tenantId, missingProtections, ct).ConfigureAwait(false);
-            var originsByTable = await ResolveBatchOriginsAsync(pageTablesList, tenantId, ct).ConfigureAwait(false);
+            var originsByTable = await ResolveBatchOriginsAsync(pageTablesList, tenantId, CreateUserOriginVisibility(user, tenantId), ct).ConfigureAwait(false);
 
             foreach (var item in keysetPage.Items)
             {

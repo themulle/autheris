@@ -127,6 +127,9 @@ public sealed class ExternalCatalogProductOriginTests
         await using var harness = ExternalCatalogTestHarness.Create(procedureRegistry: registry, productRepository: products);
         var procMeta = ProductCatalogProjector.Project(procProduct, loadedAt: null, Now, procDef);
         harness.Tables.Tables.Add(procMeta);
+        harness.AddTable("erp", "usp_GetOrders", ownerTenantId: TenantA.Value);
+        harness.AddTable("erp", "orders", ownerTenantId: TenantA.Value);
+        harness.AddTable("erp", "customers", ownerTenantId: TenantA.Value);
 
         var reader = harness.GetReader();
         var fullReadReader = harness.CreateFullReadReader();
@@ -136,7 +139,7 @@ public sealed class ExternalCatalogProductOriginTests
         {
             var list = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
             list.IsSuccess.ShouldBeTrue();
-            var listItem = list.Value!.Items.Single();
+            var listItem = list.Value!.Items.Single(i => i.ObjectId == procMeta.Identifier.ToString());
 
             AssertProcedureDto(listItem, procMeta.Identifier, procProduct.Schema);
 
@@ -186,6 +189,9 @@ public sealed class ExternalCatalogProductOriginTests
         var multiMeta = ProductCatalogProjector.Project(multiOriginView, loadedAt: Now, Now);
         harness.Tables.Tables.Add(singleMeta);
         harness.Tables.Tables.Add(multiMeta);
+        harness.AddTable("erp", "orders", ownerTenantId: TenantA.Value);
+        harness.AddTable("billing", "invoices", ownerTenantId: TenantA.Value, schema: "rev");
+        harness.AddTable("crm", "customers", ownerTenantId: TenantA.Value, schema: "sales");
 
         var reader = harness.GetReader();
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
@@ -262,6 +268,9 @@ public sealed class ExternalCatalogProductOriginTests
             procedureRegistry: registry,
             productRepository: products);
         var physicalOrders = harness.AddTable("erp", "orders", ownerTenantId: TenantA.Value);
+        var procSource = harness.AddTable("erp", "usp_GetOrders", ownerTenantId: TenantA.Value);
+        var invoices = harness.AddTable("billing", "invoices", ownerTenantId: TenantA.Value, schema: "rev");
+        var customers = harness.AddTable("crm", "customers", ownerTenantId: TenantA.Value, schema: "sales");
         var procMeta = ProductCatalogProjector.Project(procProduct, loadedAt: null, Now, procDef);
         var erpViewMeta = ProductCatalogProjector.Project(erpView, loadedAt: Now, Now);
         var crossViewMeta = ProductCatalogProjector.Project(crossDomainView, loadedAt: Now, Now);
@@ -272,27 +281,28 @@ public sealed class ExternalCatalogProductOriginTests
         {
             var facets = await reader.GetFacetsAsync(caller, TenantA);
             facets.IsSuccess.ShouldBeTrue();
-            facets.Value!.TotalCount.ShouldBe(4);
-            facets.Value.Domains.Sum(static d => d.Count).ShouldBe(4);
-            facets.Value.Domains.SelectMany(static d => d.Schemas).Sum(static s => s.Count).ShouldBe(4);
+            facets.Value!.TotalCount.ShouldBe(7);
+            facets.Value.Domains.Sum(static d => d.Count).ShouldBe(7);
+            facets.Value.Domains.SelectMany(static d => d.Schemas).Sum(static s => s.Count).ShouldBe(7);
             facets.Value.Domains.ShouldNotContain(d => d.Domain == ProductSource.Name);
 
             var erpFacet = facets.Value.Domains.Single(d => d.Domain == "erp");
-            erpFacet.Count.ShouldBe(3);
-            erpFacet.Schemas.Single(s => s.Schema == "dbo").Count.ShouldBe(3);
+            erpFacet.Count.ShouldBe(4);
+            erpFacet.Schemas.Single(s => s.Schema == "dbo").Count.ShouldBe(4);
 
             var billingFacet = facets.Value.Domains.Single(d => d.Domain == "billing");
-            billingFacet.Count.ShouldBe(1);
-            billingFacet.Schemas.Single(s => s.Schema == "rev").Count.ShouldBe(1);
+            billingFacet.Count.ShouldBe(2);
+            billingFacet.Schemas.Single(s => s.Schema == "rev").Count.ShouldBe(2);
 
             var erpList = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Domain: "erp", Schema: "dbo"));
             erpList.IsSuccess.ShouldBeTrue();
             erpList.Value!.Items.Select(static i => i.ObjectId).OrderBy(static x => x).ShouldBe(
-                new[] { physicalOrders.Identifier.ToString(), procMeta.Identifier.ToString(), erpViewMeta.Identifier.ToString() }.OrderBy(static x => x).ToArray());
+                new[] { physicalOrders.Identifier.ToString(), procSource.Identifier.ToString(), procMeta.Identifier.ToString(), erpViewMeta.Identifier.ToString() }.OrderBy(static x => x).ToArray());
 
             var crmList = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Domain: "crm", Schema: "sales"));
             crmList.IsSuccess.ShouldBeTrue();
-            crmList.Value!.Items.Select(static i => i.ObjectId).ShouldBe([crossViewMeta.Identifier.ToString()]);
+            crmList.Value!.Items.Select(static i => i.ObjectId).OrderBy(static x => x).ShouldBe(
+                new[] { customers.Identifier.ToString(), crossViewMeta.Identifier.ToString() }.OrderBy(static x => x).ToArray());
 
             var mismatchedPair = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Domain: "billing", Schema: "sales"));
             mismatchedPair.IsSuccess.ShouldBeTrue();
@@ -308,7 +318,7 @@ public sealed class ExternalCatalogProductOriginTests
 
         // Verify user query without snapshot + search index still finds origin-filtered products.
         var tablesWithoutSnapshot = new FakeDiscoveryTableRepository();
-        tablesWithoutSnapshot.Tables.AddRange([physicalOrders, procMeta, erpViewMeta, crossViewMeta]);
+        tablesWithoutSnapshot.Tables.AddRange([physicalOrders, procSource, invoices, customers, procMeta, erpViewMeta, crossViewMeta]);
         var searchEngine = new CatalogSearchEngine(
             new Autheris.Infrastructure.AI.LocalDeterministicEmbeddingGenerator(),
             Options.Create(new CatalogSearchOptions()),
@@ -360,6 +370,7 @@ public sealed class ExternalCatalogProductOriginTests
         await using var harness = ExternalCatalogTestHarness.Create(productRepository: products);
         var procMeta = ProductCatalogProjector.Project(procProduct, loadedAt: null, Now, procedure: null);
         harness.Tables.Tables.Add(procMeta);
+        harness.AddTable("erp", "usp_Fallback", ownerTenantId: TenantA.Value);
 
         var dto = await harness.GetReader().GetObjectAsync(AppReader(), TenantA, procMeta.Identifier.ToString());
         dto.IsSuccess.ShouldBeTrue();

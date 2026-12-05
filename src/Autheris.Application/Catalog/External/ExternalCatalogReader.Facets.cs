@@ -82,9 +82,9 @@ public sealed partial class ExternalCatalogReader
                 .ToList();
 
             var productOrigins = await ProductOriginResolver
-                .ResolveBatchAsync(visible, tenantId, _procedureRegistry, _productRepository, ct)
+                .ResolveBatchAsync(visible, tenantId, _procedureRegistry, _productRepository, OriginVisibility.FromTables(visible), ct)
                 .ConfigureAwait(false);
-            var semanticOrigins = await ResolveBatchOriginsAsync(visible, tenantId, ct).ConfigureAwait(false);
+            var semanticOrigins = await ResolveBatchOriginsAsync(visible, tenantId, OriginVisibility.FromTables(visible), ct).ConfigureAwait(false);
             return ExternalCatalogResult.Ok(ToFacetsDto(DiscoveryService.BuildFacets(visible, productOrigins, semanticOrigins)));
         }
 
