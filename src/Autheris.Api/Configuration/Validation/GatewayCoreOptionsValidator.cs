@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
@@ -189,10 +190,35 @@ public sealed class GatewayCoreOptionsValidator : IValidateOptions<GatewayOption
         }
 
         ValidateCallerAttributes(opts, failures);
+        ValidateSqlServerVersions(opts, failures);
 
         return failures.Count > 0
             ? ValidateOptionsResult.Fail(failures)
             : ValidateOptionsResult.Success;
+    }
+
+    /// <summary>
+    /// The SQL Server version of a connection: only 2017, 2019 or 2022, and only on a SQL Server provider. Fail closed; messages
+    /// name the connection key and the allowed values, never connection details.
+    /// </summary>
+    private static void ValidateSqlServerVersions(GatewayOptions opts, List<string> failures)
+    {
+        foreach (var (key, c) in opts.DataSources.Connections)
+        {
+            if (c?.SqlServerVersion is not { } v)
+            {
+                continue;
+            }
+
+            if (!DataSourceProvider.TryResolveDialect(c.Provider, out var dialect) || dialect != DatabaseDialect.SqlServer)
+            {
+                failures.Add($"Gateway:DataSources:Connections:{key}:SqlServerVersion is only valid for Provider SqlServer.");
+            }
+            else if (v is not ("2017" or "2019" or "2022"))
+            {
+                failures.Add($"Gateway:DataSources:Connections:{key}:SqlServerVersion must be 2017, 2019 or 2022; SQL Server 2017 is the minimum supported version.");
+            }
+        }
     }
 
     /// <summary>

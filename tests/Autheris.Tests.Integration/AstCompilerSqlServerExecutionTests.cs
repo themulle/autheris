@@ -167,9 +167,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests : IClassFixture<A
         new BinaryExpression(Col("Region"), BinaryOperator.Equal, new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
         new Dictionary<string, PolicyValue> { ["__pol_region"] = new(region, SqlParameterType.String) });
 
+    private SqlServerVersion _sqlServerVersion = SqlServerVersion.Sql2017;
+
     private CompileRequest Request(string tenant) => new()
     {
         TargetDialect = TargetSqlDialect.SqlServer,
+        SqlServerVersion = _sqlServerVersion,
         AllowRecursiveCte = true,   // issue #277: the recursive CTE execution tests opt in; the default request rejects WITH RECURSIVE
         TokenGuards = SqlTokenSecurityOptions.Strict,
         Policy = new GovernancePolicy

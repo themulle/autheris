@@ -40,4 +40,22 @@ public sealed class CompileCacheKeyTests
         Key(new DmlWritePermit(DmlWriteOperation.Update, Set("id", "amount"), Set("amount"))).ShouldNotBe(baseline); // protected set
         Key(new DmlWritePermit(DmlWriteOperation.Update, Set(), Set())).ShouldNotBe(baseline);               // empty writable set
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Material_DiffersBySqlServerVersion()
+    {
+        string Material(SqlServerVersion version)
+        {
+            var env = new TestCompileEnv(TargetSqlDialect.SqlServer).Table("orders", "tenant_id", "id:int", "tenant_id:varchar");
+            var request = env.Request() with { SqlServerVersion = version };
+            return CompileCacheKey.Material(request, "SELECT id FROM orders", DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
+        }
+
+        string v2017 = Material(SqlServerVersion.Sql2017);
+        Material(SqlServerVersion.Sql2017).ShouldBe(v2017);
+        Material(SqlServerVersion.Sql2019).ShouldNotBe(v2017);
+        Material(SqlServerVersion.Sql2022).ShouldNotBe(v2017);
+        Material(SqlServerVersion.Sql2022).ShouldNotBe(Material(SqlServerVersion.Sql2019));
+    }
 }

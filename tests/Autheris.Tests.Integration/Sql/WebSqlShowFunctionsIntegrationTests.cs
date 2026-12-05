@@ -8,8 +8,10 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Tests.Common.Hosting;
@@ -43,6 +45,10 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
 
         public string ConnectionString { get; }
 
+        public SemaphoreSlim SeedLock { get; } = new(1, 1);
+
+        public bool Seeded { get; set; }
+
         protected override void ConfigureHostConfiguration(IConfigurationBuilder config)
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -61,6 +67,8 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
                 ["Gateway:WebSql:Enabled"] = "true",
                 ["Gateway:WebSql:DefaultDataSourceName"] = "alpha",
                 ["Gateway:WebSql:CrossSource:Enabled"] = "true",
+                // Every request of the host comes from one address; the default pre-auth budget would answer 429 mid-test.
+                ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "1000",
             });
         }
 
@@ -77,30 +85,63 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
     private HttpClient Client(string tenant = "tenant_alpha")
     {
         var client = _fixture.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-SHOWFN");
+        client.DefaultRequestHeaders.Add("X-Test-User-Sid", CallerSid);
         client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         return client;
     }
 
-    private async Task RegisterAsync(string source, string table, bool active = true)
+    private const string CallerSid = "S-1-5-21-SHOWFN";
+
+    // Catalog visibility (SHOW TABLES, discovery) is consent driven and ignores the consent bypass of the data path.
+    private async Task RegisterAsync(IGovernanceRepository repo, string source, string table, string consentTenant, bool active = true)
     {
-        using var scope = _fixture.Services.CreateScope();
-        var repo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
+        var id = new TableIdentifier(source, "public", table);
+        var tableId = Guid.NewGuid();
         await repo.UpsertTableMetadataAsync(new TableMetadata
         {
-            Table = new Table { Id = Guid.NewGuid(), DisplayName = table, TableName = table, SchemaName = "public", SourceName = source, SourceType = "PostgreSql", IsActive = active },
-            Identifier = new TableIdentifier(source, "public", table),
-            Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }, new TableColumn { ColumnName = "amount", DataType = "decimal" }],
+            Table = new Table { Id = tableId, DisplayName = table, TableName = table, SchemaName = "public", SourceName = source, SourceType = "PostgreSql", IsActive = active },
+            Identifier = id,
+            Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }, new TableColumn { ColumnName = "amount", DataType = "decimal" }, new TableColumn { ColumnName = "created_at", DataType = "timestamp with time zone" }],
             ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor(),
             ColumnMaskingRules = new Dictionary<string, MaskingRule>()
+        });
+        var meta = await repo.GetTableMetadataAsync(id);
+        await repo.CreateConsentAsync(new Consent
+        {
+            TableId = meta!.Table.Id,
+            TableIdentifier = id,
+            TenantId = new TenantId(consentTenant),
+            Effect = ConsentEffect.Allow,
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid(CallerSid),
+            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
+            ValidTo = DateTimeOffset.UtcNow.AddDays(1),
+            ColumnRules = meta.Columns.Select(c => new ConsentColumnRule { ColumnName = c.ColumnName, AccessLevel = ColumnAccessLevel.Clear }).ToList()
         });
     }
 
     private async Task SeedAsync()
     {
-        await RegisterAsync("alpha", "orders");
-        await RegisterAsync("beta", "orders");
-        await RegisterAsync("dormant", "orders", active: false);
+        await _fixture.SeedLock.WaitAsync();
+        try
+        {
+            if (_fixture.Seeded)
+            {
+                return;
+            }
+
+            using var scope = _fixture.Services.CreateScope();
+            var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
+            await RegisterAsync(repo, "alpha", "orders", "tenant_alpha");
+            await RegisterAsync(repo, "beta", "orders", "tenant_alpha");
+            await RegisterAsync(repo, "dormant", "orders", "tenant_alpha", active: false);
+            await RegisterAsync(repo, "other-tenant-source", "orders", "tenant_beta");
+            _fixture.Seeded = true;
+        }
+        finally
+        {
+            _fixture.SeedLock.Release();
+        }
     }
 
     private static async Task<(HttpStatusCode Status, string Body)> PostAsync(HttpClient client, string sql)
@@ -163,7 +204,9 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
     {
         await SeedAsync();
         var client = Client();
-        var etag = (await client.GetAsync("/api/v1/sql/functions?sources=alpha")).Headers.ETag!.ToString();
+        var seeded = await client.GetAsync("/api/v1/sql/functions?sources=alpha");
+        seeded.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var etag = seeded.Headers.ETag.ShouldNotBeNull().ToString();
 
         var bodies = new List<string>();
         foreach (var source in new[] { "nonexistent", "dormant", "other-tenant-source" })
