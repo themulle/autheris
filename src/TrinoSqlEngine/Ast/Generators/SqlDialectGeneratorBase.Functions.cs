@@ -376,6 +376,12 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
 
     protected virtual void GenerateFunctionCall(FunctionCallExpression fn, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
+        if (TimeZoneCallValidator.IsTimeZoneFunction(fn.Name))
+        {
+            GenerateTimeZoneCall(fn, ref builder, context);
+            return;
+        }
+
         if (IsGreatestLeast(fn, out bool greatest))
         {
             if (fn.Name.Parts.Count != 1)
@@ -393,12 +399,6 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 GenerateGreatestLeast(fn, greatest, ref builder, context);
                 return;
             }
-        }
-
-        if (TimeZoneCallValidator.IsTimeZoneFunction(fn.Name))
-        {
-            GenerateTimeZoneCall(fn, ref builder, context);
-            return;
         }
 
         FormatFunctionName(ref builder, fn.Name, context);
