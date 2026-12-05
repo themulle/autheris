@@ -113,6 +113,45 @@ public sealed class CdcStreamCryptoTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Unprotect_TamperedCiphertext_SetsIntegrityFailure()
+    {
+        var crypto = Crypto();
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, Plain);
+        blob.Data[^1] ^= 0x01;
+        var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () => await crypto.UnprotectEventAsync(Record(blob)));
+        ex.IsIntegrityFailure.ShouldBeTrue();
+        ex.Message.ShouldBe(CdcActivationCodes.KeyUnavailable);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Unprotect_ShortBlob_SetsIntegrityFailure()
+    {
+        var crypto = Crypto();
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, Plain);
+        var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
+            await crypto.UnprotectEventAsync(Record(new CdcProtectedBlob(blob.DekId, new byte[5]))));
+        ex.IsIntegrityFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Unprotect_MissingDek_IsNotIntegrityFailure()
+    {
+        var crypto = Crypto();
+        var blob = await crypto.ProtectEventAsync(Stream, 1, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, Plain);
+        var ex = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
+            await crypto.UnprotectEventAsync(Record(new CdcProtectedBlob(Guid.NewGuid().ToString("N"), blob.Data))));
+        ex.IsIntegrityFailure.ShouldBeFalse();
+
+        _store.FailReads = true;
+        var storeEx = await Should.ThrowAsync<CdcStreamKeyUnavailableException>(async () =>
+            await Crypto().UnprotectEventAsync(Record(blob)));
+        storeEx.IsIntegrityFailure.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Image_RoundTrips_AndIsBoundToStreamAndFingerprint()
     {
         var crypto = Crypto();

@@ -270,35 +270,9 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         (await NextAsync(e)).Record.Offset.ShouldBe(3);
     }
 
-    /// <summary>Test crypto that refuses one offset until released, counting the attempts.</summary>
-    private sealed class GatedCrypto(ICdcStreamCrypto inner, long blockedOffset) : ICdcStreamCrypto
-    {
-        public volatile bool Released;
-        public int BlockedAttempts;
-
-        public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? tenantId, string? priorTenantId, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default) =>
-            inner.ProtectEventAsync(id, offset, kind, scope, tenantId, priorTenantId, plaintext, ct);
-
-        public ValueTask<byte[]> UnprotectEventAsync(CdcStreamEventRecord record, CancellationToken ct = default)
-        {
-            if (record.Offset == blockedOffset && !Released)
-            {
-                Interlocked.Increment(ref BlockedAttempts);
-                throw new CdcStreamKeyUnavailableException();
-            }
-
-            return inner.UnprotectEventAsync(record, ct);
-        }
-
-        public ValueTask<CdcProtectedBlob> ProtectImageAsync(CdcStreamId id, byte[] fingerprint, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default) => inner.ProtectImageAsync(id, fingerprint, plaintext, ct);
-
-        public ValueTask<byte[]> UnprotectImageAsync(CdcStreamId id, CdcRowImageRecord image, CancellationToken ct = default) => inner.UnprotectImageAsync(id, image, ct);
-
-        public ValueTask<byte[]> FingerprintAsync(CdcStreamId id, IReadOnlyList<object?> keyValues, CancellationToken ct = default) => inner.FingerprintAsync(id, keyValues, ct);
-    }
-
     /// <summary>Fail closed: an undecryptable event is never skipped; delivery resumes in order once it is readable.</summary>
     [Fact]
+    [Trait("Category", "Security")]
     public async Task UndecryptableEvent_IsNeverSkipped_AndDeliveredOnceReadable()
     {
         var gated = new GatedCrypto(_crypto, blockedOffset: 2);
@@ -313,13 +287,13 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         (await next.WaitAsync(Guard)).ShouldBeTrue();
         e.Current.Record.Offset.ShouldBe(1);
         var blocked = e.MoveNextAsync().AsTask();
-        for (var i = 0; i < 200_000 && Volatile.Read(ref gated.BlockedAttempts) < 3; i++)
+        for (var i = 0; i < 200_000 && Volatile.Read(ref gated.BlockedAttempts) < 2 * CdcStreamTailHub.MaxConsecutiveDecodeFailures; i++)
         {
             _time.Advance(TimeSpan.FromMilliseconds(1000));
             await Task.Yield();
         }
 
-        gated.BlockedAttempts.ShouldBeGreaterThanOrEqualTo(3);
+        gated.BlockedAttempts.ShouldBeGreaterThanOrEqualTo(2 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
         blocked.IsCompleted.ShouldBeFalse(); // offset 3 was not delivered past the unreadable offset 2
 
         gated.Released = true;
@@ -431,5 +405,182 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         var third = await NextAsync(e);
         third.Record.Offset.ShouldBe(3);
         third.Change!.After!["Amount"].ShouldBe("three");
+    }
+
+    private async Task AppendTamperedAsync(long offset)
+    {
+        var payload = new CdcChangePayload(
+            new Dictionary<string, object?> { ["Id"] = (int)offset }, null, new Dictionary<string, object?> { ["Amount"] = "x" }, false, false);
+        var blob = await _crypto.ProtectEventAsync(Id, offset, CdcStreamEventKind.Change, CdcTenantScope.Row, "acme", null, CdcPayloadCodec.EncodeChange(payload));
+        var tampered = (byte[])blob.Data.Clone();
+        tampered[^1] ^= 0xFF;
+        _store.Add(new CdcStreamEventRecord(Id, offset, offset, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "acme", null,
+            new CdcProtectedBlob(blob.DekId, tampered), _time.GetUtcNow()));
+    }
+
+    private async Task AdvanceUntilAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 200_000 && !condition(); i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(1000));
+            await Task.Yield();
+        }
+
+        condition().ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task TransientKeyFailure_BeyondPoisonThreshold_NeverPublishesGap()
+    {
+        var gated = new GatedCrypto(_crypto, blockedOffset: 2);
+        _hub = new CdcStreamTailHub(_store, gated, _signal, _monitor, NullLogger<CdcStreamTailHub>.Instance, _time);
+        await using var e = _hub.AttachAsync(Id, null, CancellationToken.None).GetAsyncEnumerator();
+        var first = e.MoveNextAsync().AsTask();
+        await AppendAsync(1);
+        await AppendAsync(2);
+        await _signal.NotifyAdvancedAsync(Id, 2);
+        (await first.WaitAsync(Guard)).ShouldBeTrue();
+
+        var second = e.MoveNextAsync().AsTask();
+        await AdvanceUntilAsync(() => Volatile.Read(ref gated.BlockedAttempts) >= 4 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
+        second.IsCompleted.ShouldBeFalse();
+
+        gated.Released = true;
+        await _signal.NotifyAdvancedAsync(Id, 2);
+        (await second.WaitAsync(Guard)).ShouldBeTrue();
+        e.Current.Record.Kind.ShouldBe(CdcStreamEventKind.Change);
+        e.Current.Record.Offset.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void RetryDelay_GrowsExponentially_AndIsCapped()
+    {
+        var poll = TimeSpan.FromMilliseconds(250);
+        CdcStreamTailHub.RetryDelay(poll, 1).ShouldBe(poll);
+        CdcStreamTailHub.RetryDelay(poll, 2).ShouldBe(TimeSpan.FromMilliseconds(500));
+        CdcStreamTailHub.RetryDelay(poll, 4).ShouldBe(TimeSpan.FromMilliseconds(2000));
+        CdcStreamTailHub.RetryDelay(poll, 20).ShouldBe(TimeSpan.FromSeconds(30));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(31)]
+    [InlineData(32)]
+    [InlineData(64)]
+    [InlineData(int.MaxValue)]
+    public void RetryDelay_LargeFailureCount_DoesNotOverflow(int failures)
+    {
+        CdcStreamTailHub.RetryDelay(TimeSpan.FromMilliseconds(250), failures).ShouldBe(TimeSpan.FromSeconds(30));
+        CdcStreamTailHub.RetryDelay(TimeSpan.FromMilliseconds(int.MaxValue), failures).ShouldBe(TimeSpan.FromMilliseconds(int.MaxValue));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CatchUp_TamperedRecord_YieldsPoisonGap_AndContinues()
+    {
+        await AppendAsync(1, "one");
+        await AppendTamperedAsync(2);
+        await AppendAsync(3, "three");
+        await using var e = Hub().AttachAsync(Id, 1, CancellationToken.None).GetAsyncEnumerator();
+
+        (await NextAsync(e)).Record.Offset.ShouldBe(1);
+        var gap = await NextAsync(e);
+        gap.Record.Kind.ShouldBe(CdcStreamEventKind.Gap);
+        gap.Control!.Reason.ShouldBe("poison");
+        gap.Control.StoredVersion.ShouldBe(2);
+        gap.Control.MinValidVersion.ShouldBe(3);
+        var third = await NextAsync(e);
+        third.Record.Offset.ShouldBe(3);
+        third.Change!.After!["Amount"].ShouldBe("three");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CatchUp_TransientKeyFailure_RetriesWithoutAdvancing_ThenDelivers()
+    {
+        var gated = new GatedCrypto(_crypto, blockedOffset: 2);
+        _hub = new CdcStreamTailHub(_store, gated, _signal, _monitor, NullLogger<CdcStreamTailHub>.Instance, _time);
+        await AppendAsync(1, "one");
+        await AppendAsync(2, "two");
+        await AppendAsync(3, "three");
+        await using var e = _hub.AttachAsync(Id, 1, CancellationToken.None).GetAsyncEnumerator();
+
+        (await NextAsync(e)).Record.Offset.ShouldBe(1);
+        var blocked = e.MoveNextAsync().AsTask();
+        await AdvanceUntilAsync(() => Volatile.Read(ref gated.BlockedAttempts) >= 2 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
+        blocked.IsCompleted.ShouldBeFalse();
+
+        gated.Released = true;
+        await AdvanceUntilAsync(() => blocked.IsCompleted);
+        (await blocked.WaitAsync(Guard)).ShouldBeTrue();
+        e.Current.Record.Kind.ShouldBe(CdcStreamEventKind.Change);
+        e.Current.Record.Offset.ShouldBe(2);
+        (await NextAsync(e)).Record.Offset.ShouldBe(3);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task TransientKeyFailure_CancellationDuringBackoff_StopsWithoutAdvancing()
+    {
+        var gated = new GatedCrypto(_crypto, blockedOffset: 1);
+        _hub = new CdcStreamTailHub(_store, gated, _signal, _monitor, NullLogger<CdcStreamTailHub>.Instance, _time);
+        await AppendAsync(1, "one");
+        await AppendAsync(2, "two");
+        using var cts = new CancellationTokenSource();
+        await using var e = _hub.AttachAsync(Id, 1, cts.Token).GetAsyncEnumerator();
+
+        var pending = e.MoveNextAsync().AsTask();
+        using var guard = new CancellationTokenSource(Guard);
+        while (Volatile.Read(ref gated.BlockedAttempts) < 1)
+        {
+            guard.Token.ThrowIfCancellationRequested();
+            await Task.Yield();
+        }
+
+        await cts.CancelAsync();
+        var canceled = false;
+        try
+        {
+            await pending.WaitAsync(Guard);
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+        }
+
+        canceled.ShouldBeTrue();
+        var attempts = Volatile.Read(ref gated.BlockedAttempts);
+        _time.Advance(TimeSpan.FromMinutes(2));
+        await Task.Yield();
+        Volatile.Read(ref gated.BlockedAttempts).ShouldBe(attempts);
+    }
+
+    /// <summary>Test crypto that refuses one offset until released, counting the attempts.</summary>
+    private sealed class GatedCrypto(ICdcStreamCrypto inner, long blockedOffset) : ICdcStreamCrypto
+    {
+        public volatile bool Released;
+        public int BlockedAttempts;
+
+        public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? tenantId, string? priorTenantId, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default) =>
+            inner.ProtectEventAsync(id, offset, kind, scope, tenantId, priorTenantId, plaintext, ct);
+
+        public ValueTask<byte[]> UnprotectEventAsync(CdcStreamEventRecord record, CancellationToken ct = default)
+        {
+            if (record.Offset == blockedOffset && !Released)
+            {
+                Interlocked.Increment(ref BlockedAttempts);
+                throw new CdcStreamKeyUnavailableException();
+            }
+
+            return inner.UnprotectEventAsync(record, ct);
+        }
+
+        public ValueTask<CdcProtectedBlob> ProtectImageAsync(CdcStreamId id, byte[] fingerprint, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default) => inner.ProtectImageAsync(id, fingerprint, plaintext, ct);
+
+        public ValueTask<byte[]> UnprotectImageAsync(CdcStreamId id, CdcRowImageRecord image, CancellationToken ct = default) => inner.UnprotectImageAsync(id, image, ct);
+
+        public ValueTask<byte[]> FingerprintAsync(CdcStreamId id, IReadOnlyList<object?> keyValues, CancellationToken ct = default) => inner.FingerprintAsync(id, keyValues, ct);
     }
 }
