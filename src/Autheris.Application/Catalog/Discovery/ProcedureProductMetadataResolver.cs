@@ -293,7 +293,8 @@ internal static class ProcedureProductMetadataResolver
                 Parameters = BuildParameters(def),
                 Outputs = BuildOutputs(def, table, includeHiddenColumns, obj),
                 Origin = resolved?.Origin,
-                ReferencedTables = resolved?.ReferencedTables
+                ReferencedTables = resolved?.ReferencedTables,
+                CallName = def?.Name
             };
         }
 

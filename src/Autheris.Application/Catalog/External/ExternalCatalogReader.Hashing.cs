@@ -20,7 +20,7 @@ public sealed partial class ExternalCatalogReader
     /// The hash is the change-detection key of the external catalog change feed (CatalogChangeIndexerHostedService),
     /// not a concurrency token. It covers exactly the fields emitted by ExternalCatalogObjectDto; fields not emitted
     /// there (long description, localized texts, source description/meta) are intentionally excluded and must be added
-    /// here when the DTO starts emitting them.
+    /// here when the DTO starts emitting them. Registry-derived fields (callName, parameters, outputs) are not hashed.
     /// </remarks>
     public static string ComputeAdminRepresentationHash(
         TableMetadata table,

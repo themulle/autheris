@@ -171,6 +171,10 @@ public sealed record DiscoveryObject(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? ReferencedTables { get; init; }
 
+    /// <summary>Exact identifier that WebSQL <c>CALL</c> resolves for a procedure object; null for every other object kind. <see cref="DisplayName"/> is a label only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CallName { get; init; }
+
     /// <summary>Semantic layer backend, row-rule enforcement, metrics, and dimensions for semantic objects and metric views.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DiscoverySemanticInfo? Semantic { get; init; }

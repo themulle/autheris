@@ -335,7 +335,8 @@ internal static class DiscoveryProcedureResolver
             Parameters = ProcedureProductMetadataResolver.BuildParameters(def),
             Outputs = ProcedureProductMetadataResolver.BuildOutputs(def),
             Origin = ProcedureProductMetadataResolver.BuildProcedureOrigin(def) is { } origin && OriginRedaction.IsVisible(origin, visibleOrigins) ? origin : null,
-            ReferencedTables = ProcedureProductMetadataResolver.BuildReferencedTables(def, visibleOrigins)
+            ReferencedTables = ProcedureProductMetadataResolver.BuildReferencedTables(def, visibleOrigins),
+            CallName = def.Name
         };
     }
 

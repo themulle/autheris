@@ -184,7 +184,8 @@ public sealed record ExternalCatalogObjectDto(
     IReadOnlyList<string>? ReferencedTables = null,
     DiscoverySemanticInfo? Semantic = null,
     IReadOnlyList<ExternalCatalogOperationArgumentDto>? OperationArguments = null,
-    ExternalCatalogRelationsDto? Relations = null);
+    ExternalCatalogRelationsDto? Relations = null,
+    string? CallName = null);
 
 public sealed record ExternalCatalogPageDto(
     IReadOnlyList<ExternalCatalogObjectDto> Items,
