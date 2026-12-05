@@ -8,10 +8,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Services;
+using Autheris.Application.Policy.Classification;
 using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -20,6 +22,12 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 internal static class DbtCatalogPrivacyMeta
 {
+    private static readonly IReadOnlySet<string> DefaultActiveCodes =
+        new HashSet<string>(IngestionClassificationMapper.BuiltInCodeRanks.Keys, StringComparer.OrdinalIgnoreCase);
+
+    private static readonly string[] Art9TagNames = ["GDPR.Article9"];
+    private static readonly string[] PiiTagNames = ["PII"];
+
     public static async Task<(int? MinGroupSize, bool NonPersonal)> ApplyAsync(
         DbtModelDefinition model,
         TableMetadata? existingMetadata,
@@ -32,7 +40,11 @@ internal static class DbtCatalogPrivacyMeta
         List<string> warnings,
         ILogger logger,
         CancellationToken ct,
-        bool dryRun = false)
+        bool dryRun = false,
+        Sid? callerSid = null,
+        IReadOnlySet<string>? activeCodes = null,
+        bool allowLegacyProtectionPrefixes = false,
+        bool allowClassificationRelaxation = false)
     {
         // 1. Extract raw keys (flat or nested)
         var (rawMinGroup, rawNonPersonal, hasMinGroupKey, hasNonPersonalKey) = ExtractRaw(model.Meta);
@@ -85,10 +97,13 @@ internal static class DbtCatalogPrivacyMeta
             }
         }
 
-        // 4. Column personal data / PII gate: reject non_personal=true when any stored column is sensitive, masked or pii,
-        // or manifest has pii column.
+        // 4. Column personal data / PII / classification / protection gate:
+        // reject non_personal=true when any stored or incoming column is sensitive, masked, pii,
+        // carries non-public classification/data_categories, Confidential/Secret protection, or unknown tokens.
         if (targetNonPersonal)
         {
+            var resolvedActiveCodes = activeCodes ?? DefaultActiveCodes;
+
             if (existingMetadata != null)
             {
                 foreach (var col in existingMetadata.Columns)
@@ -99,21 +114,27 @@ internal static class DbtCatalogPrivacyMeta
                         warnings.Add($"Table '{tableId}': stored column '{col.ColumnName}' is sensitive; autheris.non_personal forced to false.");
                         break;
                     }
-
-                    if (col.Meta.TryGetValue("pii", out var piiVal) &&
-                        (string.Equals(piiVal, "true", StringComparison.OrdinalIgnoreCase) || string.Equals(piiVal, "1", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        targetNonPersonal = false;
-                        warnings.Add($"Table '{tableId}': stored column '{col.ColumnName}' has meta.pii=true; autheris.non_personal forced to false.");
-                        break;
-                    }
                 }
             }
 
-            if (targetNonPersonal && HasPiiColumn(model, out var piiCol, out var piiReason))
+            if (targetNonPersonal &&
+                HasSensitiveOrPersonalColumn(model, resolvedActiveCodes, allowLegacyProtectionPrefixes, out var sensitiveCol, out var sensitiveReason))
             {
                 targetNonPersonal = false;
-                warnings.Add($"Table '{tableId}': column '{piiCol}' contains personal data ({piiReason}); autheris.non_personal forced to false.");
+                warnings.Add($"Table '{tableId}': column '{sensitiveCol}' contains personal or sensitive data ({sensitiveReason}); autheris.non_personal forced to false.");
+            }
+
+            if (targetNonPersonal && existingMetadata != null)
+            {
+                foreach (var col in existingMetadata.Columns)
+                {
+                    if (IsStoredColumnMetaSensitive(col, model, resolvedActiveCodes, allowLegacyProtectionPrefixes, allowClassificationRelaxation, out var storedReason))
+                    {
+                        targetNonPersonal = false;
+                        warnings.Add($"Table '{tableId}': stored column '{col.ColumnName}' is sensitive ({storedReason}); autheris.non_personal forced to false.");
+                        break;
+                    }
+                }
             }
         }
 
@@ -137,18 +158,23 @@ internal static class DbtCatalogPrivacyMeta
         }
 
         // 7. Audit CATALOG_MIN_GROUP_SIZE_CHANGED
+        var actorSid = callerSid is { } sid && !string.IsNullOrWhiteSpace(sid.Value)
+            ? sid
+            : new Sid("system:dbt-sync");
+
         await auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
             TenantId = tenantId,
             EventType = AuditEventTypes.CatalogMinGroupSizeChanged,
-            ActorSid = new Sid("system:dbt-sync"),
+            ActorSid = actorSid,
             TargetTable = tableId.ToString(),
             Decision = "ALLOW",
             DetailsJson = JsonSerializer.Serialize(new
             {
                 before = new { minGroupSize = storedMinGroupSize, nonPersonal = storedNonPersonal },
                 after = new { minGroupSize = targetMinGroupSize, nonPersonal = targetNonPersonal },
-                source = "dbt"
+                source = "dbt",
+                via = "system:dbt-sync"
             })
         }, ct).ConfigureAwait(false);
 
@@ -219,23 +245,52 @@ internal static class DbtCatalogPrivacyMeta
         return (rawMinGroup, rawNonPersonal, hasMinGroup, hasNonPersonal);
     }
 
-    private static bool HasPiiColumn(DbtModelDefinition model, out string? columnName, out string? reason)
+    private static bool HasSensitiveOrPersonalColumn(
+        DbtModelDefinition model,
+        IReadOnlySet<string> activeCodes,
+        bool allowLegacyProtectionPrefixes,
+        out string? columnName,
+        out string? reason)
     {
+        Dictionary<string, string>? tagScratch = null;
+
         foreach (var (colName, colDef) in model.Columns)
         {
-            if (colDef.Meta.TryGetValue("pii", out var piiVal) &&
-                (string.Equals(piiVal, "true", StringComparison.OrdinalIgnoreCase) || string.Equals(piiVal, "1", StringComparison.OrdinalIgnoreCase)))
+            if (TryGetSensitiveColumnMetaReason(colDef.Meta, activeCodes, allowLegacyProtectionPrefixes, out var metaReason))
             {
                 columnName = colName;
-                reason = "meta.pii=true";
+                reason = metaReason;
                 return true;
             }
 
-            if (colDef.Tags.Any(t => t.Contains("email", StringComparison.OrdinalIgnoreCase)) ||
+            if (colDef.Tags.Any(static t => t.Contains("email", StringComparison.OrdinalIgnoreCase)) ||
                 colName.Contains("email", StringComparison.OrdinalIgnoreCase))
             {
                 columnName = colName;
                 reason = "email";
+                return true;
+            }
+
+            if (colDef.Tags.Any(static t => t.Contains("ssn", StringComparison.OrdinalIgnoreCase)) ||
+                colName.Contains("ssn", StringComparison.OrdinalIgnoreCase))
+            {
+                columnName = colName;
+                reason = "ssn";
+                return true;
+            }
+
+            if (colDef.Tags.Any(static t => t.Contains("pseudonym", StringComparison.OrdinalIgnoreCase)))
+            {
+                columnName = colName;
+                reason = "pseudonym";
+                return true;
+            }
+
+            if (colDef.Tags.Count > 0 &&
+                TryGetSensitiveColumnTagReason(colDef.Tags, activeCodes, allowLegacyProtectionPrefixes, ref tagScratch, out var tagReason))
+            {
+                columnName = colName;
+                reason = tagReason;
                 return true;
             }
         }
@@ -244,4 +299,199 @@ internal static class DbtCatalogPrivacyMeta
         reason = null;
         return false;
     }
+
+    private static bool IsStoredColumnMetaSensitive(
+        TableColumn col,
+        DbtModelDefinition model,
+        IReadOnlySet<string> activeCodes,
+        bool allowLegacyProtectionPrefixes,
+        bool allowClassificationRelaxation,
+        out string reason)
+    {
+        if (col.Meta.Count == 0)
+        {
+            reason = string.Empty;
+            return false;
+        }
+
+        // pii and is_pii flags remain permanently ratcheted even when classification relaxation is allowed.
+        if (IsExplicitPiiMeta(col.Meta))
+        {
+            reason = "meta.pii=true";
+            return true;
+        }
+
+        if (allowClassificationRelaxation && model.Columns.ContainsKey(col.ColumnName))
+        {
+            reason = string.Empty;
+            return false;
+        }
+
+        return TryGetSensitiveColumnMetaReason(col.Meta, activeCodes, allowLegacyProtectionPrefixes, out reason);
+    }
+
+    private static bool TryGetSensitiveColumnMetaReason(
+        IReadOnlyDictionary<string, string> meta,
+        IReadOnlySet<string> activeCodes,
+        bool allowLegacyProtectionPrefixes,
+        out string reason)
+    {
+        if (meta.Count == 0)
+        {
+            reason = string.Empty;
+            return false;
+        }
+
+        var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(meta, activeCodes, allowLegacyProtectionPrefixes);
+        if (unknown.Count > 0)
+        {
+            reason = $"unknown classification [{string.Join(", ", unknown)}]";
+            return true;
+        }
+
+        var nonPublicCodes = codes
+            .Where(static c => !string.Equals(c, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (nonPublicCodes.Count > 0)
+        {
+            if (nonPublicCodes.Count == 1 &&
+                string.Equals(nonPublicCodes[0], ClassificationScopes.PiiCode, StringComparison.OrdinalIgnoreCase) &&
+                IsExplicitPiiMeta(meta))
+            {
+                reason = "meta.pii=true";
+                return true;
+            }
+
+            reason = $"classification [{string.Join(", ", nonPublicCodes)}]";
+            return true;
+        }
+
+        var protResult = IngestionClassificationMapper.MapDbtProtection(meta, allowLegacyProtectionPrefixes);
+        if (protResult.Unknown.Count > 0)
+        {
+            reason = $"unknown protection class [{string.Join(", ", protResult.Unknown)}]";
+            return true;
+        }
+
+        if (protResult.ProtectionClass is { } protClass && protClass >= ProtectionClass.Confidential)
+        {
+            reason = $"protection_class={protClass.ToCanonicalName()}";
+            return true;
+        }
+
+        reason = string.Empty;
+        return false;
+    }
+
+    private static bool TryGetSensitiveColumnTagReason(
+        IReadOnlyList<string> tags,
+        IReadOnlySet<string> activeCodes,
+        bool allowLegacyProtectionPrefixes,
+        ref Dictionary<string, string>? tagScratch,
+        out string reason)
+    {
+        List<string>? prefixedTags = null;
+        List<string>? gdprPiiTags = null;
+
+        foreach (var rawTag in tags)
+        {
+            if (string.IsNullOrWhiteSpace(rawTag))
+            {
+                continue;
+            }
+
+            var tag = rawTag.Trim();
+            if (IsExplicitClassificationTag(tag))
+            {
+                prefixedTags ??= [];
+                prefixedTags.Add(tag);
+                if (tag.StartsWith("GDPR.", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(tag, "GDPR.Article9", StringComparison.OrdinalIgnoreCase))
+                {
+                    gdprPiiTags ??= [.. PiiTagNames];
+                    gdprPiiTags.Add(tag);
+                }
+                continue;
+            }
+
+            if (IngestionClassificationMapper.TryParseHouseProtectionClass(tag, out var houseProt))
+            {
+                if (houseProt >= ProtectionClass.Confidential)
+                {
+                    reason = $"tag protection_class={houseProt.ToCanonicalName()}";
+                    return true;
+                }
+                continue;
+            }
+
+            if (allowLegacyProtectionPrefixes &&
+                IngestionClassificationMapper.TryParseLegacyHouseProtectionClass(tag, out var legacyProt))
+            {
+                if (legacyProt >= ProtectionClass.Confidential)
+                {
+                    reason = $"tag protection_class={legacyProt.ToCanonicalName()}";
+                    return true;
+                }
+                continue;
+            }
+
+            tagScratch ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            tagScratch["data_categories"] = tag;
+            var (bareCodes, bareUnknown) = IngestionClassificationMapper.MapDbtMeta(tagScratch, activeCodes, allowLegacyProtectionPrefixes);
+            if (bareUnknown.Count == 0)
+            {
+                var nonPublicBare = bareCodes
+                    .Where(static c => !string.Equals(c, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (nonPublicBare.Count > 0)
+                {
+                    reason = $"tag classification [{string.Join(", ", nonPublicBare)}]";
+                    return true;
+                }
+            }
+        }
+
+        if (prefixedTags is { Count: > 0 })
+        {
+            var (tagCodes, tagUnknown) = IngestionClassificationMapper.MapOpenMetadataTags(
+                prefixedTags,
+                Art9TagNames,
+                gdprPiiTags is { Count: > 0 } ? gdprPiiTags : PiiTagNames,
+                activeCodes);
+            if (tagUnknown.Count > 0)
+            {
+                reason = $"unknown tag classification [{string.Join(", ", tagUnknown)}]";
+                return true;
+            }
+
+            var nonPublicTagCodes = tagCodes
+                .Where(static c => !string.Equals(c, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (nonPublicTagCodes.Count > 0)
+            {
+                reason = $"tag classification [{string.Join(", ", nonPublicTagCodes)}]";
+                return true;
+            }
+        }
+
+        reason = string.Empty;
+        return false;
+    }
+
+    private static bool IsExplicitClassificationTag(string tag) =>
+        string.Equals(tag, "PII", StringComparison.OrdinalIgnoreCase) ||
+        tag.StartsWith("PII.", StringComparison.OrdinalIgnoreCase) ||
+        tag.StartsWith("PersonalData.", StringComparison.OrdinalIgnoreCase) ||
+        tag.StartsWith("GDPR.", StringComparison.OrdinalIgnoreCase) ||
+        tag.StartsWith("Classification.", StringComparison.OrdinalIgnoreCase) ||
+        tag.StartsWith("DataClassification.", StringComparison.OrdinalIgnoreCase) ||
+        tag.StartsWith("Autheris.Classification.", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsExplicitPiiMeta(IReadOnlyDictionary<string, string> meta) =>
+        (meta.TryGetValue("pii", out var piiVal) && IsTrueValue(piiVal)) ||
+        (meta.TryGetValue("is_pii", out var isPiiVal) && IsTrueValue(isPiiVal));
+
+    private static bool IsTrueValue(string? value) =>
+        string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(value, "1", StringComparison.OrdinalIgnoreCase);
 }

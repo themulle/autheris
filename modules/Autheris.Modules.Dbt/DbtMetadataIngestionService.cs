@@ -494,6 +494,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var codeRanks = _classificationRepository is not null
             ? await Autheris.Application.Policy.Classification.IngestionClassificationMapper.LoadActiveCodeRanksAsync(_classificationRepository, ct).ConfigureAwait(false)
             : Autheris.Application.Policy.Classification.IngestionClassificationMapper.BuiltInCodeRanks;
+        var activeCodes = new HashSet<string>(codeRanks.Keys, StringComparer.OrdinalIgnoreCase);
 
         var pendingModelUpdates = new List<PendingModelUpdate>();
         var pendingGoldenQueries = new List<(TableMetadata Metadata, DbtGoldenQueryMeta Meta)>();
@@ -717,7 +718,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         ? new TenantId(owner)
                         : TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value?.Tenancy) ?? TenantId.Platform;
 
-                    bool isTableApprover = caller.Actor.Sid is { } actorSid && !string.IsNullOrWhiteSpace(actorSid.Value) &&
+                    bool isTableApprover = caller.Actor?.Sid is { } actorSid && !string.IsNullOrWhiteSpace(actorSid.Value) &&
                         _ownershipRepo != null && await _ownershipRepo.IsAuthorizedApproverForTableAsync(existingMeta.Identifier, actorSid, ct).ConfigureAwait(false);
                     bool hasStanding = caller.IsClusterAdmin || caller.IsGovernanceAdmin || isTableApprover;
 
@@ -733,7 +734,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         warnings,
                         _logger,
                         ct,
-                        dryRun: dryRun).ConfigureAwait(false);
+                        dryRun: dryRun,
+                        callerSid: caller.Actor?.Sid,
+                        activeCodes: activeCodes,
+                        allowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes,
+                        allowClassificationRelaxation: caller.IsClusterAdmin).ConfigureAwait(false);
 
                     var resolvedSourceType = existingMeta.Table.SourceType;
                     if (existingMeta.Table.DataSourceType == DataSourceType.Sql &&
