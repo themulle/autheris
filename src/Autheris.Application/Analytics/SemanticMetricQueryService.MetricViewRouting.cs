@@ -49,6 +49,40 @@ public sealed partial class SemanticMetricQueryService
             nameof(preferredBackend));
     }
 
+    private sealed class MetricViewDiscoveryCache
+    {
+        private readonly Dictionary<string, TableMetadata?> _declaredTargets = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<TableMetadata>> _discoveredByKey = new(StringComparer.OrdinalIgnoreCase);
+        private IReadOnlyList<TableMetadata>? _activeMetricViews;
+        private bool _activeMetricViewsLoaded;
+
+        public bool TryGetDeclaredTarget(string rawTarget, out TableMetadata? resolved) =>
+            _declaredTargets.TryGetValue(rawTarget, out resolved);
+
+        public void SetDeclaredTarget(string rawTarget, TableMetadata? resolved) =>
+            _declaredTargets[rawTarget] = resolved;
+
+        public bool TryGetDiscovered(string cacheKey, out List<TableMetadata>? tables) =>
+            _discoveredByKey.TryGetValue(cacheKey, out tables);
+
+        public void SetDiscovered(string cacheKey, List<TableMetadata> tables) =>
+            _discoveredByKey[cacheKey] = tables;
+
+        public async Task<IReadOnlyList<TableMetadata>> GetOrLoadActiveMetricViewsAsync(
+            ITableMetadataRepository repository,
+            CancellationToken ct)
+        {
+            if (_activeMetricViewsLoaded)
+            {
+                return _activeMetricViews!;
+            }
+
+            _activeMetricViews = await LoadAllActiveMetricViewsPagedAsync(repository, ct).ConfigureAwait(false);
+            _activeMetricViewsLoaded = true;
+            return _activeMetricViews;
+        }
+    }
+
     private async Task<IReadOnlyList<MetricViewCandidate>> ResolveMetricViewCandidatesAsync(
         ClaimsPrincipal principal,
         Sid userSid,
@@ -60,6 +94,7 @@ public sealed partial class SemanticMetricQueryService
         IReadOnlyDictionary<string, TableMetadata> resolvedTables,
         IReadOnlyDictionary<string, TableAccessDecision> tableDecisions,
         string? preferredBackend,
+        MetricViewDiscoveryCache? discoveryCache,
         CancellationToken ct)
     {
         if (string.Equals(preferredBackend, SemanticBackendKind.SqlEngine, StringComparison.OrdinalIgnoreCase))
@@ -74,7 +109,11 @@ public sealed partial class SemanticMetricQueryService
             return [];
         }
 
-        var candidateTables = await DiscoverCandidateMetricViewTablesAsync(joinPlan.AnchorModel, fgRequestedMetrics, ct).ConfigureAwait(false);
+        var candidateTables = await DiscoverCandidateMetricViewTablesAsync(
+            joinPlan.AnchorModel,
+            fgRequestedMetrics,
+            discoveryCache,
+            ct).ConfigureAwait(false);
         if (candidateTables.Count == 0)
         {
             return [];
@@ -120,41 +159,66 @@ public sealed partial class SemanticMetricQueryService
         return results;
     }
 
-    private async Task<List<TableMetadata>> DiscoverCandidateMetricViewTablesAsync(
+    private async Task<IReadOnlyList<TableMetadata>> DiscoverCandidateMetricViewTablesAsync(
         DbtSemanticModel anchorModel,
         IReadOnlyList<DbtMetric> requestedMetrics,
+        MetricViewDiscoveryCache? discoveryCache,
         CancellationToken ct)
     {
+        var declaredTargets = MetricViewConsistencyChecker.ExtractDeclaredMetricViewNames(anchorModel, requestedMetrics);
+        string? cacheKey = null;
+        if (discoveryCache is not null)
+        {
+            cacheKey = $"{anchorModel.Name}\u001f{string.Join('\u001e', declaredTargets)}";
+            if (discoveryCache.TryGetDiscovered(cacheKey, out var cached) && cached is not null)
+            {
+                return cached;
+            }
+        }
+
         var tables = new List<TableMetadata>();
         var seen = new HashSet<TableIdentifier>();
-        var declaredTargets = MetricViewConsistencyChecker.ExtractDeclaredMetricViewNames(anchorModel, requestedMetrics);
 
         foreach (var rawTarget in declaredTargets)
         {
             TableMetadata? resolved = null;
-            foreach (var candidateId in MetricViewConsistencyChecker.CandidateIdentifiers(rawTarget))
+            bool hadCachedTarget = discoveryCache is not null && discoveryCache.TryGetDeclaredTarget(rawTarget, out resolved);
+            if (!hadCachedTarget)
             {
-                var found = await _metadataRepository.GetTableMetadataAsync(candidateId, ct).ConfigureAwait(false);
-                if (found is not null)
+                var candidateIds = MetricViewConsistencyChecker.CandidateIdentifiers(rawTarget);
+                bool requireActiveMetricViewOnPointLookup = candidateIds.Count > 1;
+                foreach (var candidateId in candidateIds)
                 {
-                    resolved = found;
-                    break;
+                    var found = await _metadataRepository.GetTableMetadataAsync(candidateId, ct).ConfigureAwait(false);
+                    if (found is not null &&
+                        (!requireActiveMetricViewOnPointLookup || (found.Table.IsActive && found.Table.ObjectKind == DiscoveryObjectKind.MetricView)))
+                    {
+                        resolved = found;
+                        break;
+                    }
                 }
-            }
 
-            if (resolved is null)
-            {
-                var cleaned = rawTarget.Replace("\"", string.Empty, StringComparison.Ordinal)
-                    .Replace("`", string.Empty, StringComparison.Ordinal)
-                    .Trim();
-                var leaf = cleaned.Split('.').LastOrDefault()?.Trim();
-                if (!string.IsNullOrWhiteSpace(leaf) && leaf.Length <= CatalogTableQuery.MaxFilterLength)
+                if (resolved is null)
                 {
-                    var page = await _metadataRepository.QueryTablesAsync(
-                        new CatalogTableQuery(NamePrefix: leaf, Limit: CatalogTableQuery.MaxLimit),
-                        ct).ConfigureAwait(false);
-                    resolved = page.Items.FirstOrDefault(t => MetricViewConsistencyChecker.MatchesTableTarget(t.Identifier, rawTarget));
+                    var cleaned = rawTarget.Replace("\"", string.Empty, StringComparison.Ordinal)
+                        .Replace("`", string.Empty, StringComparison.Ordinal)
+                        .Trim();
+                    var leaf = cleaned.Split('.').LastOrDefault()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(leaf) &&
+                        leaf.Length <= CatalogTableQuery.MaxFilterLength &&
+                        leaf.AsSpan().IndexOfAny('\0', '\r', '\n') < 0)
+                    {
+                        resolved = await CatalogTablePageReader.FindFirstAsync(
+                            _metadataRepository,
+                            new CatalogTableQuery(NamePrefix: leaf, Limit: CatalogTableQuery.MaxLimit),
+                            t => t.Table.IsActive &&
+                                 t.Table.ObjectKind == DiscoveryObjectKind.MetricView &&
+                                 MetricViewConsistencyChecker.MatchesTableTarget(t.Identifier, rawTarget),
+                            ct: ct).ConfigureAwait(false);
+                    }
                 }
+
+                discoveryCache?.SetDeclaredTarget(rawTarget, resolved);
             }
 
             if (resolved is not null && seen.Add(resolved.Identifier))
@@ -166,10 +230,11 @@ public sealed partial class SemanticMetricQueryService
         // Also discover active metric views that declare semantic_model pointing to anchorModel (when no explicit manifest pointer matched).
         if (tables.Count == 0)
         {
-            var page = await _metadataRepository.QueryTablesAsync(
-                new CatalogTableQuery(Limit: CatalogTableQuery.MaxLimit),
-                ct).ConfigureAwait(false);
-            foreach (var item in page.Items)
+            var activeMetricViews = discoveryCache is not null
+                ? await discoveryCache.GetOrLoadActiveMetricViewsAsync(_metadataRepository, ct).ConfigureAwait(false)
+                : await LoadAllActiveMetricViewsPagedAsync(_metadataRepository, ct).ConfigureAwait(false);
+
+            foreach (var item in activeMetricViews)
             {
                 if (item.Table.IsActive &&
                     item.Table.ObjectKind == DiscoveryObjectKind.MetricView &&
@@ -182,7 +247,50 @@ public sealed partial class SemanticMetricQueryService
             }
         }
 
+        if (discoveryCache is not null && cacheKey is not null)
+        {
+            discoveryCache.SetDiscovered(cacheKey, tables);
+        }
+
         return tables;
+    }
+
+    private static async Task<IReadOnlyList<TableMetadata>> LoadAllActiveMetricViewsPagedAsync(
+        ITableMetadataRepository repository,
+        CancellationToken ct)
+    {
+        var metricViews = new List<TableMetadata>();
+        string? after = null;
+
+        for (int pageIndex = 0; pageIndex < CatalogTablePageReader.DefaultMaxPages; pageIndex++)
+        {
+            var page = await repository.QueryTablesAsync(
+                new CatalogTableQuery(After: after, Limit: CatalogTableQuery.MaxLimit),
+                ct).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Catalog repository returned a null page.");
+
+            foreach (var item in page.Items)
+            {
+                if (item.Table.IsActive && item.Table.ObjectKind == DiscoveryObjectKind.MetricView)
+                {
+                    metricViews.Add(item);
+                }
+            }
+
+            if (!page.HasMore || string.IsNullOrEmpty(page.NextAfter))
+            {
+                return metricViews;
+            }
+
+            if (string.Equals(after, page.NextAfter, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Catalog table keyset pagination failed to advance continuation cursor.");
+            }
+
+            after = page.NextAfter;
+        }
+
+        throw new InvalidOperationException($"Catalog table scan exceeded maximum page bound of {CatalogTablePageReader.DefaultMaxPages}.");
     }
 
     private async Task<TableAccessDecision> EvaluateMetricViewGovernanceAsync(
