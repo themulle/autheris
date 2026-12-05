@@ -204,8 +204,8 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         await products.CreateProductAsync(
             product,
             new DataProductVersion(product.Id, 1, product.DefinitionHash, product.Definition, owner, product.Authority, now));
+        await scope.ServiceProvider.GetRequiredService<IProductCatalogStore>().PersistAsync(product, now);
         var meta = ProductCatalogProjector.Project(product, now, now);
-        await repo.UpsertTableMetadataAsync(meta);
         var stored = await repo.GetTableMetadataAsync(meta.Identifier);
         await repo.CreateConsentAsync(new Consent
         {
