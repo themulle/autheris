@@ -1,0 +1,5 @@
+{
+  "ops": [
+    { "op": "addColumn", "table": "data_products", "column": { "name": "source_meta_json", "type": "TEXT", "family": "string", "nullable": true } }
+  ]
+}

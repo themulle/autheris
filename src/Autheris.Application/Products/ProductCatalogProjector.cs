@@ -32,6 +32,7 @@ public static class ProductCatalogProjector
             TableName = identifier.TableName,
             DisplayName = product.Name,
             Description = product.Description ?? (isProcedure ? procedure?.Description ?? procedure?.Summary : null),
+            SourceMeta = product.SourceMeta,
             IsActive = ProductFreshness.IsExposable(product, loadedAt, now),
             SamplesDisabled = isProcedure || isSemanticModel,
             ObjectKind = product.Kind switch

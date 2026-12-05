@@ -66,7 +66,8 @@ internal static partial class HttpApiSyncFileParser
         "secretRef",
         "tags",
         "defaultPagination",
-        "tables"
+        "tables",
+        "removeAll"
     };
 
     private static readonly HashSet<string> AllowedAuthKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -272,6 +273,7 @@ internal static partial class HttpApiSyncFileParser
         var tags = ParseTags(root, metaIndex);
         var defaultPagination = ParsePagination(root, metaIndex);
         var tables = ParseTableOverrides(root, metaIndex);
+        var removeAll = ReadOptionalBool(root, "removeAll", metaIndex) ?? false;
 
         return new ParsedHttpApiEntry(
             MetadataFileIndex: metaIndex,
@@ -284,7 +286,8 @@ internal static partial class HttpApiSyncFileParser
             Tags: tags,
             DefaultPagination: defaultPagination,
             OpenApiJson: openApiJson,
-            Tables: tables);
+            Tables: tables,
+            RemoveAll: removeAll);
     }
 
     private static ParsedHttpApiAuth ParseAuth(

@@ -13,14 +13,28 @@ public sealed record ProductSyncFile(string Path, string Content, bool IsSymlink
 /// The complete repository state of one commit. The caller carries the tenant (from the authenticated sync identity, never from a file)
 /// and has <c>ViaSyncPath</c> set.
 /// </summary>
-public sealed record ProductSyncRequest(ProductCaller Caller, string Commit, IReadOnlyList<ProductSyncFile> Files);
+public sealed record ProductSyncRequest(
+    ProductCaller Caller,
+    string Commit,
+    IReadOnlyList<ProductSyncFile> Files,
+    bool AllowEmpty = false,
+    string? Repository = null,
+    IReadOnlyList<string>? Retire = null,
+    string? PlanHash = null,
+    bool RemoveAll = false,
+    bool RequirePlanHash = false);
 
 public enum ProductSyncAction { Create, Change, Unchanged, Retire, Drift }
 
 public sealed record ProductSyncItem(string Schema, string Name, ProductSyncAction Action, string? Reason = null);
 
 /// <summary>The outcome of a plan or an apply: one item per product, the commit and whether anything was written.</summary>
-public sealed record ProductSyncResult(string Commit, bool Applied, IReadOnlyList<ProductSyncItem> Items)
+public sealed record ProductSyncResult(
+    string Commit,
+    bool Applied,
+    IReadOnlyList<ProductSyncItem> Items,
+    string? PlanHash = null,
+    IReadOnlyList<string>? Warnings = null)
 {
     public int Count(ProductSyncAction action) => Items.Count(i => i.Action == action);
 }
@@ -52,6 +66,11 @@ public static class ProductSyncReasons
 
     /// <summary>The drift and retirement scan hit its page limit: the tenant has more products than one scan covers, so the commit is refused instead of scanned partially.</summary>
     public const string TooManyProducts = "PRODUCT_SYNC_TOO_MANY_PRODUCTS";
+    public const string EmptyCommit = "EMPTY_COMMIT";
+    public const string RepositoryMismatch = "REPOSITORY_MISMATCH";
+    public const string RepositoryRequired = "REPOSITORY_REQUIRED";
+    public const string PlanHashRequired = "PLAN_HASH_REQUIRED";
+    public const string PlanHashMismatch = "PLAN_HASH_MISMATCH";
 }
 
 /// <summary>The whole commit is refused; nothing was written. <see cref="Reason"/> and <see cref="FileIndex"/> never echo file content.</summary>

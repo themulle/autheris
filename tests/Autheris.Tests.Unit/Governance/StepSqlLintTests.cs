@@ -247,7 +247,8 @@ public sealed class StepSqlLintTests
                 (55, "procedure_definitions"),
                 (56, "tables_object_kind_procedure"),
                 (57, "tables_object_kind_semantic_model"),
-                (58, "table_relations_source")
+                (58, "table_relations_source"),
+                (59, "data_product_source_meta")
             ]);
         }
     }

@@ -315,13 +315,22 @@ public sealed class OpenApiEntryPointParityTests
             baseUrl: https://devices.example.com
             """;
 
-        var result = await syncService.ApplyAsync(new HttpApiSyncRequest(
+        var plan = await syncService.PlanAsync(new HttpApiSyncRequest(
             new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), new TenantId("acme"), IsClusterAdmin: false, ViaSyncPath: true),
             NextCommit,
             [
                 new HttpApiSyncFile("apis/devices.api.yaml", apiYaml),
                 new HttpApiSyncFile("apis/devices.openapi.json", DevicesWithNestedSchemasSpec)
             ]));
+
+        var result = await syncService.ApplyAsync(new HttpApiSyncRequest(
+            new HttpApiSyncCaller(new Sid("S-1-5-21-SYNC"), new TenantId("acme"), IsClusterAdmin: false, ViaSyncPath: true),
+            NextCommit,
+            [
+                new HttpApiSyncFile("apis/devices.api.yaml", apiYaml),
+                new HttpApiSyncFile("apis/devices.openapi.json", DevicesWithNestedSchemasSpec)
+            ],
+            PlanHash: plan.PlanHash));
 
         result.Items.Single(i => i.Name == "addressdto").Action.ShouldBe(HttpApiSyncAction.Deactivate);
         repo.Peek(existingNestedId)!.Table.IsActive.ShouldBeFalse();

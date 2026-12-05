@@ -23,7 +23,13 @@ public sealed record HttpApiSyncFile(
 public sealed record HttpApiSyncRequest(
     HttpApiSyncCaller Caller,
     string Commit,
-    IReadOnlyList<HttpApiSyncFile> Files);
+    IReadOnlyList<HttpApiSyncFile> Files,
+    bool AllowEmpty = false,
+    string? Repository = null,
+    IReadOnlyList<string>? Retire = null,
+    string? PlanHash = null,
+    bool RequirePlanHash = false,
+    string? Domain = null);
 
 /// <summary>Planned or applied reconciliation action for one HTTP/REST API endpoint table.</summary>
 public enum HttpApiSyncAction
@@ -49,7 +55,8 @@ public sealed record HttpApiSyncResult(
     string Commit,
     bool Applied,
     IReadOnlyList<HttpApiSyncItem> Items,
-    IReadOnlyList<string> Warnings)
+    IReadOnlyList<string> Warnings,
+    string? PlanHash = null)
 {
     public int Count(HttpApiSyncAction action) => Items.Count(i => i.Action == action);
 }
@@ -82,6 +89,11 @@ public static class HttpApiSyncReasons
     public const string DuplicateEndpoint = "DUPLICATE_ENDPOINT";
     public const string TooManyTables = "TOO_MANY_TABLES";
     public const string TooManyDeactivations = "TOO_MANY_DEACTIVATIONS";
+    public const string EmptyCommit = "EMPTY_COMMIT";
+    public const string EmptySchemaSpec = "EMPTY_SCHEMA_SPEC";
+    public const string RepositoryMismatch = "REPOSITORY_MISMATCH";
+    public const string PlanHashRequired = "PLAN_HASH_REQUIRED";
+    public const string PlanHashMismatch = "PLAN_HASH_MISMATCH";
 }
 
 /// <summary>Thrown when a HTTP/REST API Git sync commit is rejected before any mutation.</summary>
@@ -124,4 +136,5 @@ internal sealed record ParsedHttpApiEntry(
     IReadOnlyList<string> Tags,
     HttpPaginationConfig? DefaultPagination,
     string OpenApiJson,
-    IReadOnlyDictionary<string, ParsedHttpApiTableOverride>? Tables = null);
+    IReadOnlyDictionary<string, ParsedHttpApiTableOverride>? Tables = null,
+    bool RemoveAll = false);

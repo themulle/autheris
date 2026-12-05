@@ -7,14 +7,16 @@ using System.Data.Common;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Autheris.Application.Catalog;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
+using Autheris.Infrastructure.Persistence.Catalog;
 
 /// <summary>Constant SQL of the data product store. Every statement carries the tenant predicate (the tenant is part of every key).</summary>
 internal static class DataProductStoreSql
 {
-    private const string Columns = "id, product_schema, product_name, kind, definition, definition_hash, base_objects_json, columns_json, created_by, authority, status, managed_by, load_json, limits_json, description, owner_group_sid, default_class, visibility, version, created_at, updated_at";
+    private const string Columns = "id, product_schema, product_name, kind, definition, definition_hash, base_objects_json, columns_json, created_by, authority, status, managed_by, load_json, limits_json, description, owner_group_sid, default_class, visibility, version, created_at, updated_at, source_meta_json";
 
     public const string GetSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND product_schema = @product_schema AND product_name = @product_name";
     public const string GetByIdSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND id = @id";
@@ -25,8 +27,8 @@ internal static class DataProductStoreSql
     public const string ListScheduledPgSql = "SELECT tenant_id, " + Columns + ScheduledWhere + " LIMIT @limit";
     public const string ListScheduledSsSql = "SELECT TOP (@limit) tenant_id, " + Columns + ScheduledWhere;
     public const string ExistsSql = "SELECT 1 FROM DATA_PRODUCTS WHERE tenant_id = @tenant_id AND product_schema = @product_schema AND product_name = @product_name";
-    public const string InsertSql = "INSERT INTO DATA_PRODUCTS (tenant_id, " + Columns + ") VALUES (@tenant_id, @id, @product_schema, @product_name, @kind, @definition, @definition_hash, @base_objects_json, @columns_json, @created_by, @authority, @status, @managed_by, @load_json, @limits_json, @description, @owner_group_sid, @default_class, @visibility, @version, @created_at, @updated_at)";
-    public const string UpdateSql = "UPDATE DATA_PRODUCTS SET definition = @definition, definition_hash = @definition_hash, base_objects_json = @base_objects_json, columns_json = @columns_json, status = @status, managed_by = @managed_by, load_json = @load_json, limits_json = @limits_json, description = @description, owner_group_sid = @owner_group_sid, default_class = @default_class, visibility = @visibility, version = @version, updated_at = @updated_at WHERE tenant_id = @tenant_id AND id = @id AND product_schema = @product_schema AND product_name = @product_name AND version = @expected_version";
+    public const string InsertSql = "INSERT INTO DATA_PRODUCTS (tenant_id, " + Columns + ") VALUES (@tenant_id, @id, @product_schema, @product_name, @kind, @definition, @definition_hash, @base_objects_json, @columns_json, @created_by, @authority, @status, @managed_by, @load_json, @limits_json, @description, @owner_group_sid, @default_class, @visibility, @version, @created_at, @updated_at, @source_meta_json)";
+    public const string UpdateSql = "UPDATE DATA_PRODUCTS SET definition = @definition, definition_hash = @definition_hash, base_objects_json = @base_objects_json, columns_json = @columns_json, status = @status, managed_by = @managed_by, load_json = @load_json, limits_json = @limits_json, description = @description, owner_group_sid = @owner_group_sid, default_class = @default_class, visibility = @visibility, version = @version, updated_at = @updated_at, source_meta_json = @source_meta_json WHERE tenant_id = @tenant_id AND id = @id AND product_schema = @product_schema AND product_name = @product_name AND version = @expected_version";
 
     public const string InsertVersionSql = "INSERT INTO DATA_PRODUCT_VERSIONS (tenant_id, product_id, version, definition_hash, definition, author, authority, created_at) VALUES (@tenant_id, @product_id, @version, @definition_hash, @definition, @author, @authority, @created_at)";
     public const string SelectVersionsSql = "SELECT product_id, version, definition_hash, definition, author, authority, created_at FROM DATA_PRODUCT_VERSIONS WHERE tenant_id = @tenant_id AND product_id = @product_id ORDER BY version";
@@ -71,6 +73,7 @@ internal static class DataProductStoreSql
         cmd.AddBound("@version", p.Version, DbType.Int32);
         cmd.AddBound("@created_at", p.CreatedAt.ToUniversalTime(), DbType.DateTimeOffset);
         cmd.AddBound("@updated_at", p.UpdatedAt.ToUniversalTime(), DbType.DateTimeOffset);
+        cmd.AddBound("@source_meta_json", (object?)CatalogTablePersistedProjection.SerializeSourceMeta(p.SourceMeta) ?? DBNull.Value, DbType.String);
     }
 
     public static void BindVersion(DbCommand cmd, TenantId tenant, DataProductVersion v)
@@ -107,7 +110,19 @@ internal static class DataProductStoreSql
         CatalogVisibilityModeExtensions.ParseOrOnRequest(r.IsDBNull(17 + o) ? null : r.GetString(17 + o)),
         r.GetInt32(18 + o),
         r.GetFieldValue<DateTimeOffset>(19 + o),
-        r.GetFieldValue<DateTimeOffset>(20 + o));
+        r.GetFieldValue<DateTimeOffset>(20 + o),
+        ReadSourceMeta(r, 21 + o));
+
+    private static IReadOnlyDictionary<string, string>? ReadSourceMeta(DbDataReader r, int ordinal)
+    {
+        if (r.FieldCount <= ordinal || r.IsDBNull(ordinal))
+        {
+            return null;
+        }
+
+        var parsed = CatalogRowHydrator.ParseColumnMetaJson(r.GetString(ordinal));
+        return parsed.Count > 0 ? parsed : null;
+    }
 
     public static DataProductVersion ReadVersion(DbDataReader r) => new(
         Guid.Parse(r.GetString(0)), r.GetInt32(1), r.GetString(2), r.GetString(3), new Sid(r.GetString(4)),

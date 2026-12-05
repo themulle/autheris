@@ -82,13 +82,22 @@ public sealed partial class HttpApiSyncTests
             }
             """;
 
-        var deactivated = await service.ApplyAsync(new HttpApiSyncRequest(
+        var deactivatePlan = await service.PlanAsync(new HttpApiSyncRequest(
             DefaultCaller(),
             NextCommit,
             [
                 new HttpApiSyncFile("apis/crm.api.yaml", ValidApiYaml),
                 new HttpApiSyncFile("apis/crm.openapi.json", customerOnlySpec)
             ]));
+
+        var deactivated = await service.ApplyAsync(new HttpApiSyncRequest(
+            DefaultCaller(),
+            NextCommit,
+            [
+                new HttpApiSyncFile("apis/crm.api.yaml", ValidApiYaml),
+                new HttpApiSyncFile("apis/crm.openapi.json", customerOnlySpec)
+            ],
+            PlanHash: deactivatePlan.PlanHash));
         deactivated.Items.Single(i => i.Name == "order").Action.ShouldBe(HttpApiSyncAction.Deactivate);
         repo.Tables[orderId].Table.IsActive.ShouldBeFalse();
         repo.Tables[orderId].Table.SourceMeta.ShouldNotBeNull();

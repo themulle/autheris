@@ -236,12 +236,13 @@ public sealed class ProductSyncWebhookTests
         await _sync.ApplyAsync(Request(File("p.product.yaml", ViewFile)));
         var created = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
 
-        var plan = await _sync.PlanAsync(Request());
+        var retireReq = Request() with { Retire = ["sales.orders_view"] };
+        var plan = await _sync.PlanAsync(retireReq);
         plan.Applied.ShouldBeFalse();
         plan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Retire);
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active, "a plan writes nothing");
 
-        var result = await _sync.ApplyAsync(Request());
+        var result = await _sync.ApplyAsync(retireReq with { PlanHash = plan.PlanHash });
 
         result.Count(ProductSyncAction.Retire).ShouldBe(1);
         var retired = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
@@ -371,12 +372,12 @@ public sealed class ProductSyncWebhookTests
         }
 
         var limited = new ProductSyncService(_h.Service, _h.Store, _h.Audit) { ScanPageSize = 2, ScanMaxPages = 1 };
-        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() => limited.PlanAsync(Request()));
+        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() => limited.PlanAsync(Request() with { AllowEmpty = true }));
         ex.Reason.ShouldBe(ProductSyncReasons.TooManyProducts);
         ProductSyncReasons.TooManyProducts.ShouldBe("PRODUCT_SYNC_TOO_MANY_PRODUCTS");
 
         var wide = new ProductSyncService(_h.Service, _h.Store, _h.Audit) { ScanPageSize = 2, ScanMaxPages = 2 };
-        (await wide.PlanAsync(Request())).Applied.ShouldBeFalse("a scan that reaches the end of the list is complete");
+        (await wide.PlanAsync(Request() with { AllowEmpty = true })).Applied.ShouldBeFalse("a scan that reaches the end of the list is complete");
     }
 
     [Fact]
