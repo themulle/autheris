@@ -345,6 +345,20 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
                 case "ltrim" or "rtrim" or "trim" when fn.Arguments.Count == 2:
                     // LTRIM/RTRIM with a character set exist only from SQL Server 2022 and T-SQL TRIM has no second argument.
                     throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, $"{fn.Name.Parts[0].Value.ToLowerInvariant()} with two arguments on SQL Server");
+                case "ln" when fn.Arguments.Count == 1 && !fn.Distinct:
+                    // T-SQL has no LN; LOG(x) is the natural logarithm.
+                    builder.Append("LOG(");
+                    GenerateExpression(fn.Arguments[0], ref builder, context);
+                    builder.Append(')');
+                    return;
+                case "log" when fn.Arguments.Count == 2 && !fn.Distinct:
+                    // Trino log(base, x); T-SQL LOG(x, base) takes the base second.
+                    builder.Append("LOG(");
+                    GenerateExpression(fn.Arguments[1], ref builder, context);
+                    builder.Append(", ");
+                    GenerateExpression(fn.Arguments[0], ref builder, context);
+                    builder.Append(')');
+                    return;
                 case "format" or "lpad" or "rpad" or "octet_length":
                     // No exact T-SQL equivalent: format differs between Trino printf and SQL Server .NET format strings; LPAD/RPAD truncate and repeat.
                     throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, $"{fn.Name.Parts[0].Value.ToLowerInvariant()} on SQL Server");
