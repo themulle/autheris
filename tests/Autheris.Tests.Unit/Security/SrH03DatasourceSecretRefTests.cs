@@ -143,6 +143,42 @@ public sealed class SrH03DatasourceSecretRefTests
     }
 
     [Fact]
+    public async Task CatalogDiscovery_GitSyncSecretRef_Rejected()
+    {
+        var ingestion = Substitute.For<IOpenApiIngestionService>();
+        var service = Discovery(new InMemoryKeyVaultSecretProvider(), ingestion);
+        var request = new DatasourceRegistrationRequest("Crane", "telemetry", SpecContent: Spec,
+            Auth: new DatasourceAuthDto("apiKey", Name: "X-K", SecretRef: "datasource:telemetry:_gitsync:crane:api-key"));
+
+        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, Ctx()));
+        await ingestion.DidNotReceiveWithAnyArgs().IngestOpenApiJsonAsync(default!, default!, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task OpenApiIngestion_GitSyncSecretRef_Rejected()
+    {
+        var secrets = new InMemoryKeyVaultSecretProvider();
+        var service = new OpenApiIngestionService(new InMemoryTableMetadataRepository(),
+            NullLogger<OpenApiIngestionService>.Instance, secretProvider: secrets);
+        var auth = new DatasourceAuthDto("apiKey", Value: "v", SecretRef: "datasource:telemetry:_GitSync:crane:api-key");
+
+        await Should.ThrowAsync<ArgumentException>(() =>
+            service.IngestOpenApiJsonAsync(Spec, "telemetry", defaultBaseUrl: null, auth: auth, dryRun: false));
+        secrets.ContainsSecret("datasource:telemetry:_GitSync:crane:api-key").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AccessPlanning_GitSyncSecretRef_Rejected()
+    {
+        var service = new AccessPlanningService(global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), new InMemoryTableMetadataRepository(),
+            new InMemoryConsentRepository(), new TotpVerificationService(), new InMemoryTotpSecretStore());
+        var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
+            Auth: new DatasourceAuthDto("apiKey", SecretRef: "datasource:telemetry:_gitsync:crane:api-key"));
+
+        await Should.ThrowAsync<ArgumentException>(() => service.RegisterDatasourceAsync(request, "S-1-5-21-1-500", isClusterAdmin: true));
+    }
+
+    [Fact]
     public async Task SR_H_03_AccessPlanning_OwnNamespaceRef_IsAccepted()
     {
         var service = new AccessPlanningService(global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), new InMemoryTableMetadataRepository(),

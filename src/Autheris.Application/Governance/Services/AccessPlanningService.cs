@@ -641,7 +641,7 @@ public class AccessPlanningService : IAccessPlanningService
         var domainPrefix = DatasourceSecretRefPolicy.DomainPrefix(request.Domain.ToLowerInvariant());
 
         // SR-H-03: a client-supplied SecretRef must lie inside this domain's datasource namespace.
-        DatasourceSecretRefPolicy.ValidateClientRef(request.Auth?.SecretRef, domainPrefix);
+        DatasourceSecretRefPolicy.ValidateApiClientRef(request.Auth?.SecretRef, domainPrefix);
 
         if (!string.IsNullOrWhiteSpace(request.BaseUrl))
         {

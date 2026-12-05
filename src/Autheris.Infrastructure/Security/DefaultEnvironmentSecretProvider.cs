@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Security;
@@ -11,21 +12,27 @@ using Microsoft.Extensions.Logging;
 
 namespace Autheris.Infrastructure.Security;
 
-public sealed class DefaultEnvironmentSecretProvider : IKeyVaultSecretProvider
+public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretProvider
 {
     private readonly IConfiguration? _configuration;
     private readonly IHostEnvironment? _environment;
     private readonly Microsoft.Extensions.Logging.ILogger<DefaultEnvironmentSecretProvider>? _logger;
 
     private readonly string _secretsDirectory;
+    private readonly IDatasourceSecretStore? _datasourceStore;
+    private readonly TimeProvider _timeProvider;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _inMemorySecrets = new(StringComparer.OrdinalIgnoreCase);
 
     public DefaultEnvironmentSecretProvider(
         IConfiguration? configuration = null,
         IHostEnvironment? environment = null,
         Microsoft.Extensions.Logging.ILogger<DefaultEnvironmentSecretProvider>? logger = null,
-        string? secretsDirectory = null)
+        string? secretsDirectory = null,
+        IDatasourceSecretStore? datasourceStore = null,
+        TimeProvider? timeProvider = null)
     {
+        _datasourceStore = datasourceStore;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _configuration = configuration;
         _environment = environment;
         _logger = logger;
@@ -44,23 +51,18 @@ public sealed class DefaultEnvironmentSecretProvider : IKeyVaultSecretProvider
             throw new ArgumentException("Secrets can only be set inside the 'datasource:' namespace.", nameof(secretRef));
         }
 
-        _inMemorySecrets[secretRef] = secretBytes;
+        SetDatasourceSecret(secretRef, secretBytes);
     }
 
     public byte[] GetSecretBytes(string secretRef)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(secretRef);
 
-        // INF-11: datasource: references resolve strictly from the server-managed store (_inMemorySecrets).
-        // If not found in the managed store, fail closed immediately without applying URI, alias, config, env, or file fallbacks.
-        if (DatasourceSecretRefPolicy.IsInDatasourceNamespace(secretRef))
+        // INF-11: datasource: references resolve strictly from the server-managed store (encrypted rows in the governance database)
+        // or, for the reserved Git-sync namespace, from operator-mounted files. They never fall back to URI, alias, config or env lookups.
+        if (secretRef.StartsWith(DatasourceSecretRefPolicy.Namespace, StringComparison.OrdinalIgnoreCase))
         {
-            if (_inMemorySecrets.TryGetValue(secretRef, out var memorySecret))
-            {
-                return memorySecret;
-            }
-
-            throw new KeyNotFoundException("datasource secret not found");
+            return GetDatasourceSecret(secretRef);
         }
 
         if (_inMemorySecrets.TryGetValue(secretRef, out var nonDatasourceMemorySecret))
@@ -79,43 +81,7 @@ public sealed class DefaultEnvironmentSecretProvider : IKeyVaultSecretProvider
 
             var fullPath = Path.GetFullPath(filePath);
             var allowedDir = _secretsDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-            // Path-traversal and allowlist check
-            if (!fullPath.StartsWith(allowedDir + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
-                !string.Equals(fullPath, allowedDir, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException($"Security error: Secret file reference ({DescribeReference(secretRef)}) is outside the allowed directory '{allowedDir}'.");
-            }
-
-            if (!File.Exists(fullPath))
-            {
-                throw new InvalidOperationException($"Security error: Secret file ({DescribeReference(secretRef)}) does not exist.");
-            }
-
-            // Symlink check: ensure link target (if any) also stays inside allowlist
-            var fileInfo = new FileInfo(fullPath);
-            if (fileInfo.LinkTarget != null)
-            {
-                var target = fileInfo.ResolveLinkTarget(true);
-                if (target == null || (!target.FullName.StartsWith(allowedDir + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !string.Equals(target.FullName, allowedDir, StringComparison.Ordinal)))
-                {
-                    throw new InvalidOperationException($"Security error: Secret file reference ({DescribeReference(secretRef)}) is a symlink resolving outside the allowed directory.");
-                }
-            }
-
-            var fileBytes = File.ReadAllBytes(fullPath);
-
-            // Trim trailing newlines (\r, \n) and trailing spaces
-            int length = fileBytes.Length;
-            while (length > 0 && (fileBytes[length - 1] == (byte)'\n' || fileBytes[length - 1] == (byte)'\r' || fileBytes[length - 1] == (byte)' '))
-            {
-                length--;
-            }
-
-            if (length < fileBytes.Length)
-            {
-                fileBytes = fileBytes[..length];
-            }
+            var fileBytes = ReadSecretFile(fullPath, allowedDir, secretRef, null);
 
             ValidateSecretLength(fileBytes, secretRef);
             return fileBytes;
@@ -213,6 +179,79 @@ public sealed class DefaultEnvironmentSecretProvider : IKeyVaultSecretProvider
 
         // Fail-fast in non-development if secret cannot be resolved from Key Vault
         throw new InvalidOperationException($"Security error: The secret ({DescribeReference(secretRef)}) could not be resolved via Azure Key Vault / configuration or environment variables.");
+    }
+
+    /// <summary>
+    /// Reads a mounted secret file after the allowlist and symlink checks. Every link on the path below the allowed directory must resolve
+    /// inside it (this keeps the Kubernetes <c>..data</c> layout working). Trailing CR, LF and spaces are trimmed.
+    /// </summary>
+    private static byte[] ReadSecretFile(string fullPath, string allowedDir, string secretRef, int? maxBytes)
+    {
+        var prefix = allowedDir + Path.DirectorySeparatorChar;
+
+        // Path-traversal and allowlist check
+        if (!fullPath.StartsWith(prefix, StringComparison.Ordinal) && !string.Equals(fullPath, allowedDir, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Security error: Secret file reference ({DescribeReference(secretRef)}) is outside the allowed directory '{allowedDir}'.");
+        }
+
+        if (!File.Exists(fullPath))
+        {
+            throw new InvalidOperationException($"Security error: Secret file ({DescribeReference(secretRef)}) does not exist.");
+        }
+
+        // Symlink check: every link between the allowed directory and the file (including the file itself) must stay inside the allowlist.
+        var current = allowedDir;
+        foreach (var part in fullPath[Math.Min(fullPath.Length, prefix.Length)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+            if (info.LinkTarget is null)
+            {
+                continue;
+            }
+
+            var target = info.ResolveLinkTarget(true);
+            if (target is null || (!target.FullName.StartsWith(prefix, StringComparison.Ordinal) && !string.Equals(target.FullName, allowedDir, StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException($"Security error: Secret file reference ({DescribeReference(secretRef)}) is a symlink resolving outside the allowed directory.");
+            }
+        }
+
+        byte[] fileBytes;
+        if (maxBytes is { } limit)
+        {
+            using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
+            var buffer = new byte[limit + 1];
+            var read = 0;
+            int n;
+            while (read < buffer.Length && (n = stream.Read(buffer, read, buffer.Length - read)) > 0)
+            {
+                read += n;
+            }
+
+            if (read > limit)
+            {
+                CryptographicOperations.ZeroMemory(buffer);
+                throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
+            }
+
+            fileBytes = buffer[..read];
+            CryptographicOperations.ZeroMemory(buffer);
+        }
+        else
+        {
+            fileBytes = File.ReadAllBytes(fullPath);
+        }
+
+        // Trim trailing newlines (\r, \n) and trailing spaces
+        var length = fileBytes.Length;
+        while (length > 0 && (fileBytes[length - 1] == (byte)'\n' || fileBytes[length - 1] == (byte)'\r' || fileBytes[length - 1] == (byte)' '))
+        {
+            length--;
+        }
+
+        return length < fileBytes.Length ? fileBytes[..length] : fileBytes;
     }
 
     /// <summary>

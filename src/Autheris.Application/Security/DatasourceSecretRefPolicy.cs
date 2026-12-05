@@ -51,6 +51,66 @@ public static class DatasourceSecretRefPolicy
         return $"{DomainPrefix(domain)}{GitSyncSegment}:{sourceName}:";
     }
 
+    /// <summary>Maximum length of a persisted secret reference (bounded by the primary-key size of the secret store).</summary>
+    public const int MaxRefLength = 450;
+
+    /// <summary>
+    /// Canonical form of a datasource reference: ASCII only, at most <see cref="MaxRefLength"/> characters, no control or whitespace
+    /// characters, lower-cased. Non-ASCII references are refused because invariant lower-casing maps some of them (for example the Kelvin sign)
+    /// onto ASCII letters and would alias another reference.
+    /// </summary>
+    public static bool TryCanonicalize(string? secretRef, out string canonical)
+    {
+        canonical = string.Empty;
+        if (string.IsNullOrEmpty(secretRef) || secretRef.Length > MaxRefLength)
+        {
+            return false;
+        }
+
+        foreach (var c in secretRef)
+        {
+            if (c > 0x7E || c <= 0x20)
+            {
+                return false;
+            }
+        }
+
+        canonical = secretRef.ToLowerInvariant();
+        return true;
+    }
+
+    /// <summary>True when the third segment of a <c>datasource:{domain}:{segment}:...</c> reference is the reserved Git-sync segment.</summary>
+    public static bool IsGitSyncRef(string? secretRef)
+    {
+        if (string.IsNullOrEmpty(secretRef))
+        {
+            return false;
+        }
+
+        var parts = secretRef.Split(':', 4);
+        return parts.Length >= 3 &&
+               string.Equals(parts[0], "datasource", StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(parts[2], GitSyncSegment, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// <see cref="ValidateClientRef"/> for the API registration paths: additionally refuses non-canonical references and anything inside the
+    /// operator-provisioned Git-sync namespace, so a tenant can never bind such a secret to an API-registered descriptor.
+    /// </summary>
+    public static void ValidateApiClientRef(string? secretRef, string requiredPrefix)
+    {
+        ValidateClientRef(secretRef, requiredPrefix);
+        if (string.IsNullOrWhiteSpace(secretRef))
+        {
+            return;
+        }
+
+        if (!TryCanonicalize(secretRef, out var canonical) || IsGitSyncRef(canonical))
+        {
+            throw new ArgumentException("Auth.SecretRef must be empty or inside the datasource's own secret namespace.", nameof(secretRef));
+        }
+    }
+
     private static readonly string[] OperatorConfigRoots =
     [
         "Gateway:",
@@ -106,7 +166,7 @@ public static class DatasourceSecretRefPolicy
 
     /// <summary>
     /// GHSA-v5c2: the single fail-closed place that refuses to replace an existing secret. Only a definite "not found" counts as absent;
-    /// any other provider failure is treated as existing. The check-then-set gap is accepted (no atomic set-if-absent in the provider).
+    /// any other provider failure is treated as existing. The provider's own write is an atomic insert-if-absent, so the check-then-set gap cannot overwrite.
     /// </summary>
     public static void ThrowIfExists(Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider provider, string secretRef)
     {
