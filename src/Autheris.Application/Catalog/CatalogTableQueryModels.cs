@@ -176,6 +176,42 @@ public static class CatalogTablePageReader
         return results;
     }
 
+    /// <summary>
+    /// Reads every active table of one data source across bounded keyset pages. Unlike <see cref="ReadAllAsync"/> it cannot be
+    /// unscoped: a blank <paramref name="dataSource"/> is refused.
+    /// </summary>
+    public static async Task<IReadOnlyList<TableMetadata>> ReadDataSourceAsync(
+        ITableMetadataRepository repository,
+        string dataSource,
+        int maxPages = DefaultMaxPages,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataSource);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPages);
+
+        var results = new List<TableMetadata>();
+        await ScanPagesAsync(
+            repository,
+            new CatalogTableQuery(DataSource: dataSource, IncludeInactive: false),
+            maxPages,
+            page =>
+            {
+                foreach (var item in page.Items)
+                {
+                    if (item.Table.IsActive)
+                    {
+                        results.Add(item);
+                    }
+                }
+
+                return false;
+            },
+            ct).ConfigureAwait(false);
+
+        return results;
+    }
+
     /// <summary>Returns the first matching table across bounded keyset pages, or <see langword="null"/>.</summary>
     public static async Task<TableMetadata?> FindFirstAsync(
         ITableMetadataRepository repository,

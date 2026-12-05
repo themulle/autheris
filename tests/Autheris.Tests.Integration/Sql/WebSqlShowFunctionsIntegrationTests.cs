@@ -69,6 +69,11 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
                 ["Gateway:WebSql:CrossSource:Enabled"] = "true",
                 // Every request of the host comes from one address; the default pre-auth budget would answer 429 mid-test.
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "1000",
+                // Federated statements are costed by the shared token bucket of the caller's tier; the default would run dry mid-class.
+                ["Gateway:RateLimiting:PostAuthSidRateLimit:TokenBucketCapacity"] = "100000",
+                ["Gateway:RateLimiting:PostAuthSidRateLimit:TokensPerSecond"] = "10000",
+                ["Gateway:RateLimiting:ClientTiers:TierLimits:Standard:MaxTokensCapacity"] = "100000",
+                ["Gateway:RateLimiting:ClientTiers:TierLimits:Standard:MaxCostPerQuery"] = "10000",
             });
         }
 
@@ -212,7 +217,7 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
         foreach (var source in new[] { "nonexistent", "dormant", "other-tenant-source" })
         {
             var post = await PostAsync(client, $"SHOW FUNCTIONS FROM {source}");
-            post.Status.ShouldBe(HttpStatusCode.Forbidden);
+            post.Status.ShouldBe(HttpStatusCode.Forbidden, post.Body);
             bodies.Add(Normalize(post.Body));
 
             using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/sql/functions?sources={source}");
@@ -239,12 +244,12 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
         var dialectOnly = await PostAsync(client, "SELECT getdate() AS v FROM alpha.public.orders a JOIN beta.public.orders b ON a.id = b.id");
         var unknown = await PostAsync(client, "SELECT count_if(a.id > 0) AS v FROM alpha.public.orders a JOIN beta.public.orders b ON a.id = b.id");
 
-        dialectOnly.Status.ShouldBe(HttpStatusCode.Forbidden);
+        dialectOnly.Status.ShouldBe(HttpStatusCode.Forbidden, dialectOnly.Body);
         var dialectBody = JsonNode.Parse(dialectOnly.Body)!;
         dialectBody["code"]!.GetValue<string>().ShouldBe("SQL_FUNCTION_NOT_PERMITTED");
         dialectBody["reason"]!.GetValue<string>().ShouldBe("federated");
 
-        unknown.Status.ShouldBe(HttpStatusCode.Forbidden);
+        unknown.Status.ShouldBe(HttpStatusCode.Forbidden, unknown.Body);
         var unknownBody = JsonNode.Parse(unknown.Body)!;
         unknownBody["code"]!.GetValue<string>().ShouldBe("SQL_FUNCTION_NOT_PERMITTED");
         unknownBody["function"]!.GetValue<string>().ShouldBe("count_if");
@@ -260,7 +265,7 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
         var run = await PostAsync(client, "SELECT date_trunc('day', created_at) AS d FROM alpha.public.orders");
         var listed = JsonNode.Parse(await client.GetStringAsync("/api/v1/sql/functions?sources=alpha"))!["functions"]!.AsArray();
 
-        run.Status.ShouldBe(HttpStatusCode.OK);
+        run.Status.ShouldBe(HttpStatusCode.OK, run.Body);
         listed.ShouldContain(f => f!["name"]!.GetValue<string>() == "date_trunc");
     }
 }

@@ -124,8 +124,13 @@ public static partial class TrinoMetadataQueryHandler
 
         var sw = Stopwatch.StartNew();
         var catalogQuery = BuildCatalogQuery(showSchemasMatch, showTablesMatch);
+        var activeTables = await CatalogTablePageReader.ReadAllAsync(
+            metadataRepository,
+            catalogQuery,
+            static t => t.Table.IsActive,
+            ct: ct).ConfigureAwait(false);
         var (visibleTables, discovered) = await LoadVisibleTablesAsync(
-            catalogQuery, user, tenantId, metadataRepository, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
+            activeTables, user, tenantId, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
 
         if (showCatalogsMatch.Success)
         {
@@ -335,24 +340,18 @@ public static partial class TrinoMetadataQueryHandler
     }
 
     /// <summary>
-    /// The caller's visible active tables for <paramref name="catalogQuery"/> (consent visibility, discovery intersection, ambiguity drop)
+    /// The caller's visible tables among <paramref name="activeTables"/> (consent visibility, discovery intersection, ambiguity drop)
     /// and the discovery objects they were matched against.
     /// </summary>
     private static async Task<(List<TableMetadata> VisibleTables, Dictionary<string, DiscoveryObject> Discovered)> LoadVisibleTablesAsync(
-        CatalogTableQuery catalogQuery,
+        IReadOnlyList<TableMetadata> activeTables,
         ClaimsPrincipal user,
         TenantId tenantId,
-        ITableMetadataRepository metadataRepository,
         IConsentRepository? consentRepository,
         GatewayOptions? gatewayOptions,
         TrinoMetadataVisibility visibility,
         CancellationToken ct)
     {
-        var activeTables = await CatalogTablePageReader.ReadAllAsync(
-            metadataRepository,
-            catalogQuery,
-            static t => t.Table.IsActive,
-            ct: ct).ConfigureAwait(false);
         var (_, ambiguousMetadata) = IndexActiveMetadata(activeTables);
         var visibleTables = await CatalogVisibility.VisibleTablesAsync(activeTables, user, tenantId, consentRepository, contract: null, Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(gatewayOptions?.Tenancy), gatewayOptions?.Catalog.SharedTables, ct).ConfigureAwait(false);
 

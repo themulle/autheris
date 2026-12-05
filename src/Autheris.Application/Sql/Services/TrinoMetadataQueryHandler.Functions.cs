@@ -161,9 +161,9 @@ public static partial class TrinoMetadataQueryHandler
 
         foreach (var name in names)
         {
+            var sourceTables = await CatalogTablePageReader.ReadDataSourceAsync(metadataRepository, name, ct: ct).ConfigureAwait(false);
             var (visible, _) = await LoadVisibleTablesAsync(
-                new CatalogTableQuery(DataSource: name, IncludeInactive: false),
-                user, tenantId, metadataRepository, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
+                sourceTables, user, tenantId, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
 
             var dialects = new HashSet<TargetSqlDialect>();
             var hasOther = false;
