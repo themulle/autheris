@@ -203,6 +203,12 @@ if command -v helm >/dev/null 2>&1; then
         --set 'extraEnv[0].name=HTTP_PROXY' --set 'extraEnv[0].value=http://proxy.example:3128'
     expect_success "anchor persistent volume claim only" "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ENTRA[@]}" \
         --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-pvc
+    expect_failure "extraEnv Authentication__ prefix denied" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Authentication__Realms__Realms__x__Kind' --set 'extraEnv[0].value=ForwardAuth'
+    expect_failure "extraEnv Gateway__Audit__ChainAnchorPath denied" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Gateway__Audit__ChainAnchorPath' --set 'extraEnv[0].value=/tmp/anchor'
+    expect_failure "extraEnv ConfigMap key lower-cased denied" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=gateway__datasources__requiretenantcolumn' --set-string 'extraEnv[0].value=false'
     # With enforcement off, no denylist applies.
     expect_success "extraEnv ASPNETCORE_ENVIRONMENT accepted without enforcement" \
         --set 'extraEnv[0].name=ASPNETCORE_ENVIRONMENT' --set 'extraEnv[0].value=Development'
@@ -229,6 +235,40 @@ if command -v helm >/dev/null 2>&1; then
         grep -q 'mountPath: /app/data$' <<<"${WIRED}" || { echo "ERROR: /app/data emptyDir is not mounted" >&2; FAILURES=$((FAILURES + 1)); }
         grep -q 'mountPath: /etc/db-ca$' <<<"${WIRED}" || { echo "ERROR: extraVolumeMounts are not rendered" >&2; FAILURES=$((FAILURES + 1)); }
         grep -q 'readOnlyRootFilesystem: true' <<<"${WIRED}" || { echo "ERROR: readOnlyRootFilesystem was weakened" >&2; FAILURES=$((FAILURES + 1)); }
+    fi
+
+    # Migration job startup (#1576): the job runs the full host startup, so it needs the audit anchor settings, but never the
+    # persistent volume claim (the job never relies on a persisted anchor).
+    job_block() { awk '/^kind: Job$/{flag=1} /^---$/{flag=0} flag' <<<"$1"; }
+    if ! JOBSIG="$(render "${BASE[@]}" "${ENTRA[@]}" --set governanceMigrationJob.enabled=true)"; then
+        echo "ERROR: production Helm render with migration job and signer failed: ${JOBSIG}" >&2
+        FAILURES=$((FAILURES + 1))
+    else
+        JOB_BLOCK="$(job_block "${JOBSIG}")"
+        grep -A3 'name: AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY$' <<<"${JOB_BLOCK}" | grep -q 'secretKeyRef:' || { echo "ERROR: migration job lacks the anchor signer secretKeyRef" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'name: Gateway__Audit__ChainAnchorSignerKeyVaultRef$' <<<"${JOB_BLOCK}" || { echo "ERROR: migration job lacks the anchor signer reference" >&2; FAILURES=$((FAILURES + 1)); }
+        if grep -q 'ChainAnchorPath' <<<"${JOB_BLOCK}"; then echo "ERROR: migration job must not set ChainAnchorPath when a signer is configured" >&2; FAILURES=$((FAILURES + 1)); fi
+    fi
+    if ! JOBPVC="$(render "${BASE_CORE[@]}" "${BULK_KEY[@]}" "${GRANT_KEY[@]}" "${ENTRA[@]}" --set governanceMigrationJob.enabled=true \
+            --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=audit-pvc)"; then
+        echo "ERROR: production Helm render with migration job and PVC anchor failed: ${JOBPVC}" >&2
+        FAILURES=$((FAILURES + 1))
+    else
+        JOB_BLOCK="$(job_block "${JOBPVC}")"
+        grep -q 'value: "/app/data/audit-chain.anchor"' <<<"${JOB_BLOCK}" || { echo "ERROR: migration job lacks the job-local ChainAnchorPath" >&2; FAILURES=$((FAILURES + 1)); }
+        if grep -q 'persistentVolumeClaim' <<<"${JOB_BLOCK}" || grep -q 'AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY' <<<"${JOB_BLOCK}"; then
+            echo "ERROR: migration job must not mount the anchor volume claim" >&2
+            FAILURES=$((FAILURES + 1))
+        fi
+    fi
+    if ! JOBKRB="$(render "${BASE[@]}" "${REALM_KRB[@]}" "${KERB_TAB[@]}" --set gateway.authentication.kerberos.enabled=true --set governanceMigrationJob.enabled=true)"; then
+        echo "ERROR: production Helm render with migration job and kerberos failed: ${JOBKRB}" >&2
+        FAILURES=$((FAILURES + 1))
+    else
+        JOB_BLOCK="$(job_block "${JOBKRB}")"
+        grep -A3 'mountPath: /etc/autheris/krb5$' <<<"${JOB_BLOCK}" | grep -q 'readOnly: true' || { echo "ERROR: migration job keytab mount missing or not read-only" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'defaultMode: 0400' <<<"${JOB_BLOCK}" || { echo "ERROR: migration job keytab volume does not use mode 0400" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'value: "FILE:/etc/autheris/krb5/krb5.keytab"' <<<"${JOB_BLOCK}" || { echo "ERROR: migration job KRB5_KTNAME missing" >&2; FAILURES=$((FAILURES + 1)); }
     fi
 
     # Admin API exposure (issue #281, SEC-281-6): the default ingress must deny /api/admin; exposeAdmin=true must remove the rule.

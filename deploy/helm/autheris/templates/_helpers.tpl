@@ -96,6 +96,13 @@ Rendered as the entries of a ConfigMap "data" block.
 */}}
 {{- define "autheris.configData" -}}
 {{- include "autheris.requiredSettingsGuards" . -}}
+{{- include "autheris.configDataEntries" . -}}
+{{- end }}
+
+{{/*
+The entries of the gateway ConfigMap without the render guards (the guards read these keys to protect them from extraEnv).
+*/}}
+{{- define "autheris.configDataEntries" -}}
 Gateway__GovernanceDb__Provider: {{ .Values.gateway.governanceDb.provider | quote }}
 Gateway__Authentication__ForwardAuth__RequireTrustedProxy: "true"
 {{- $allowedHosts := .Values.gateway.allowedHosts }}
@@ -342,12 +349,10 @@ NF-HA-01 wiring (ARCH-MNT-06-FU-04): renders the four Gateway__HighAvailability_
 {{- end }}
 
 {{/*
-Environment variables that only the application container needs: audit chain anchor and the Kerberos keytab location.
-Rendered as the entries of a container "env" list (appended after the shared gatewayEnv).
+Audit chain anchor signer environment (secretKeyRef or Key Vault reference). Used by the application container and the migration job.
 */}}
-{{- define "autheris.appEnv" -}}
-{{- $anchor := .Values.gateway.audit.anchor }}
-{{- $signer := $anchor.signerKey | default dict }}
+{{- define "autheris.auditSignerEnv" -}}
+{{- $signer := .Values.gateway.audit.anchor.signerKey | default dict }}
 {{- $signerKeyVaultRef := $signer.keyVaultRef | default "" | toString | trim }}
 {{- $signerSecret := $signer.existingSecret | default "" | toString | trim }}
 {{- if $signerKeyVaultRef }}
@@ -362,16 +367,46 @@ Rendered as the entries of a container "env" list (appended after the shared gat
 - name: Gateway__Audit__ChainAnchorSignerKeyVaultRef
   value: "AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY"
 {{- end }}
-{{- $pvc := $anchor.persistentVolumeClaim | default dict }}
-{{- if ($pvc.existingClaim | default "" | toString | trim) }}
-- name: Gateway__Audit__ChainAnchorPath
-  value: {{ printf "%s/%s" (clean ($pvc.mountPath | default "" | toString | trim)) ($pvc.fileName | default "" | toString | trim) | quote }}
 {{- end }}
+
+{{/*
+KRB5_KTNAME for the mounted keytab (only when kerberos is enabled and a keytab Secret is set). Used by the application container and the migration job.
+*/}}
+{{- define "autheris.kerberosKeytabEnv" -}}
 {{- $keytab := .Values.gateway.authentication.kerberos.keytab | default dict }}
 {{- if and .Values.gateway.authentication.kerberos.enabled ($keytab.existingSecret | default "" | toString | trim) }}
 - name: KRB5_KTNAME
   value: {{ printf "FILE:%s/%s" (clean ($keytab.mountPath | default "/etc/autheris/krb5" | toString | trim)) ($keytab.key | default "krb5.keytab") | quote }}
 {{- end }}
+{{- end }}
+
+{{/*
+Environment variables that only the application container needs: audit chain anchor (signer and/or persistent volume claim file)
+and the Kerberos keytab location. Rendered as the entries of a container "env" list (appended after the shared gatewayEnv).
+*/}}
+{{- define "autheris.appEnv" -}}
+{{- include "autheris.auditSignerEnv" . }}
+{{- $pvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict }}
+{{- if ($pvc.existingClaim | default "" | toString | trim) }}
+- name: Gateway__Audit__ChainAnchorPath
+  value: {{ printf "%s/%s" (clean ($pvc.mountPath | default "" | toString | trim)) ($pvc.fileName | default "" | toString | trim) | quote }}
+{{- end }}
+{{- include "autheris.kerberosKeytabEnv" . }}
+{{- end }}
+
+{{/*
+Environment variables of the governance migration job beyond the shared gatewayEnv. The job starts the full host configuration, so the
+audit anchor startup check applies: it gets the signer when one is configured, otherwise a job-local anchor file on the /app/data emptyDir
+(the job never relies on a persisted anchor and never mounts the persistent volume claim). The keytab location matches the application.
+*/}}
+{{- define "autheris.jobEnv" -}}
+{{- $signer := .Values.gateway.audit.anchor.signerKey | default dict }}
+{{- include "autheris.auditSignerEnv" . }}
+{{- if not (or ($signer.keyVaultRef | default "" | toString | trim) ($signer.existingSecret | default "" | toString | trim)) }}
+- name: Gateway__Audit__ChainAnchorPath
+  value: "/app/data/audit-chain.anchor"
+{{- end }}
+{{- include "autheris.kerberosKeytabEnv" . }}
 {{- end }}
 
 {{/*
@@ -419,9 +454,11 @@ An empty or whitespace-only string counts as missing. Renders nothing.
 {{- fail "gateway.authentication.kerberos.keytab.existingSecret, .key and .mountPath are required when kerberos is enabled and gateway.production.enforceRequiredSettings is true" -}}
 {{- end -}}
 {{- end -}}
-{{- $chartEnv := printf "%s\n%s\n%s\n" (include "autheris.gatewayEnv" .) (include "autheris.highAvailabilityEnv" .) (include "autheris.appEnv" .) | lower -}}
+{{- $chartEnv := printf "%s\n%s\n%s\n%s\n" (include "autheris.gatewayEnv" .) (include "autheris.highAvailabilityEnv" .) (include "autheris.appEnv" .) (include "autheris.jobEnv" .) | lower -}}
+{{- /* Explicit env beats envFrom, so every ConfigMap key is protected as well. */ -}}
+{{- $configKeys := printf "\n%s\n" (include "autheris.configDataEntries" .) | lower -}}
 {{- $reserved := list "aspnetcore_environment" "dotnet_environment" "autheris_allow_dev_in_container" "gateway__governancedb__migrations__mode" -}}
-{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" -}}
+{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" "authentication__" "gateway__audit__" "gateway__tenancy__" "gateway__datasources__" "gateway__governancedb__" -}}
 {{- range $i, $entry := .Values.extraEnv -}}
 {{- $name := required (printf "extraEnv[%d].name is required" $i) $entry.name | toString | trim | lower -}}
 {{- if has $name $reserved -}}
@@ -432,7 +469,7 @@ An empty or whitespace-only string counts as missing. Renders nothing.
 {{- fail (printf "extraEnv[%d] uses a reserved environment variable prefix; it cannot be set while gateway.production.enforceRequiredSettings is true" $i) -}}
 {{- end -}}
 {{- end -}}
-{{- if contains (printf "- name: %s\n" $name) $chartEnv -}}
+{{- if or (contains (printf "- name: %s\n" $name) $chartEnv) (contains (printf "\n%s:" $name) $configKeys) -}}
 {{- fail (printf "extraEnv[%d] duplicates an environment variable the chart renders; it cannot be set while gateway.production.enforceRequiredSettings is true" $i) -}}
 {{- end -}}
 {{- end -}}

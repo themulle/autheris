@@ -269,6 +269,12 @@ public sealed class HelmValuesTests
             .ShouldBeTrue("the keytab volume must be limited to the configured key with mode 0400");
         ChartText("templates/_helpers.tpl").ShouldContain("KRB5_KTNAME");
 
+        // The migration job mounts the keytab under the same rules and never mounts the anchor volume claim.
+        var job = ChartText("templates/governance-migration-job.yaml");
+        Regex.IsMatch(job, @"- name: krb5-keytab\r?\n\s+mountPath:[^\r\n]*\r?\n\s+readOnly: true").ShouldBeTrue("the job keytab must be mounted read-only");
+        job.ShouldContain("defaultMode: 0400");
+        job.ShouldNotContain("persistentVolumeClaim");
+
         // The container hardening is not weakened by the writable data volume.
         var values = ChartText("values.yaml");
         values.ShouldContain("readOnlyRootFilesystem: true");

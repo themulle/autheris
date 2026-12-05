@@ -258,6 +258,7 @@ gateway:
     enforceRequiredSettings: true
   allowedHosts:
     - localhost
+    - 127.0.0.1
   redis:
     enabled: false
   tenancy:

@@ -41,7 +41,8 @@ tmpVolume:
 
 # Writable /app/data emptyDir. The root filesystem is read-only, so the gateway state directory (Gateway:State:StateDirectory) and
 # the SQL endpoint definition directory (Gateway:SqlEndpoints:Directory) live below it. The volume is ephemeral: never place the
-# audit anchor here (use gateway.audit.anchor). To ship endpoint definitions, mount a ConfigMap through extraVolumes/extraVolumeMounts
+# audit anchor here (use gateway.audit.anchor). The mount hides the image's /app/data/gss (SQL Server Windows/GSS state): with SQL Server
+# Windows authentication redirect that state via extraEnv/extraVolumeMounts. To ship endpoint definitions, mount a ConfigMap through extraVolumes/extraVolumeMounts
 # and point Gateway__SqlEndpoints__Directory at it with extraEnv.
 dataVolume:
   sizeLimit: "1Gi"
@@ -49,8 +50,9 @@ dataVolume:
 # Generic extension points, rendered verbatim after the chart's own entries (deployment and, for env/envFrom/volumes,
 # the governance migration job). Typical use: mount a private CA for the governance database TLS connection
 # (Root Certificate=... in the connection string) or add custom endpoint definitions.
-# With gateway.production.enforceRequiredSettings=true, extraEnv entries named like a chart-managed variable, ASPNETCORE_ENVIRONMENT,
-# DOTNET_ENVIRONMENT, AUTHERIS_ALLOW_DEV_IN_CONTAINER or Gateway__DataMasking__*, Gateway__Hosting__*, Gateway__Authentication__* fail the render.
+# With gateway.production.enforceRequiredSettings=true, extraEnv entries named like a chart-managed variable or ConfigMap key,
+# ASPNETCORE_ENVIRONMENT, DOTNET_ENVIRONMENT, AUTHERIS_ALLOW_DEV_IN_CONTAINER or starting with Gateway__DataMasking__, Gateway__Hosting__,
+# Gateway__Authentication__, Authentication__, Gateway__Audit__, Gateway__Tenancy__, Gateway__DataSources__, Gateway__GovernanceDb__ fail the render.
 # extraEnvFrom cannot be inspected and is operator-trusted: only reference Secrets/ConfigMaps you control.
 extraEnv: []
 extraEnvFrom: []
