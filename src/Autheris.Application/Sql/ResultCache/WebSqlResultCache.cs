@@ -22,7 +22,11 @@ public interface IWebSqlResultCache
     /// <summary>The current caps; <see cref="ResultCacheLimits.Off"/> when the gate is closed.</summary>
     ResultCacheLimits Limits { get; }
 
-    ValueTask<WebSqlResultCacheLookup> LookupAsync(WebSqlResultCacheKey key, bool bypass, TimeSpan followerWait, CancellationToken ct);
+    ValueTask<WebSqlResultCacheLookup> LookupAsync(WebSqlResultCacheKey key, bool bypass, TimeSpan followerWait, CancellationToken ct) =>
+        LookupAsync(key, bypass ? TimeSpan.Zero : null, store: true, followerWait, ct);
+
+    ValueTask<WebSqlResultCacheLookup> LookupAsync(
+        WebSqlResultCacheKey key, TimeSpan? maxAge, bool store, TimeSpan followerWait, CancellationToken ct);
 
     bool IsMarkedTooLarge(string hash);
 
@@ -72,8 +76,12 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
 
     public ResultCacheLimits Limits => _limits;
 
+    public ValueTask<WebSqlResultCacheLookup> LookupAsync(
+        WebSqlResultCacheKey key, bool bypass, TimeSpan followerWait, CancellationToken ct) =>
+        LookupAsync(key, bypass ? TimeSpan.Zero : null, store: true, followerWait, ct);
+
     public async ValueTask<WebSqlResultCacheLookup> LookupAsync(
-        WebSqlResultCacheKey key, bool bypass, TimeSpan followerWait, CancellationToken ct)
+        WebSqlResultCacheKey key, TimeSpan? maxAge, bool store, TimeSpan followerWait, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(key);
         if (!Limits.Enabled)
@@ -87,32 +95,57 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
             return Unavailable();
         }
 
-        if (!bypass && TryServe(key, snapshot) is { } hit)
+        var zeroAge = maxAge is { } requestedAge && requestedAge <= TimeSpan.Zero;
+        if (zeroAge && !store)
+        {
+            return WebSqlResultCacheLookup.ForUncached(WebSqlResultCacheStatus.Miss, WebSqlResultCacheReasons.StoreDisabled, snapshot);
+        }
+
+        string? missReason = null;
+        if (!zeroAge && TryServe(key, snapshot, maxAge, store, out missReason) is { } hit)
         {
             return WebSqlResultCacheLookup.ForHit(hit, snapshot);
         }
 
         Flight? follow = null;
         Flight? mine = null;
+        var now = _time.GetUtcNow();
         lock (_gate)
         {
             if (_flights.TryGetValue(key.Hash, out var running))
             {
-                follow = bypass ? null : running;
+                if (!zeroAge && (maxAge is not { } limit || (now - running.StartedAt) <= limit))
+                {
+                    follow = running;
+                }
             }
-            else
+            else if (store)
             {
-                mine = new Flight();
+                mine = new Flight(now);
                 _flights[key.Hash] = mine;
             }
         }
 
         if (follow is not null)
         {
-            return await FollowAsync(key, follow, followerWait, ct).ConfigureAwait(false);
+            return await FollowAsync(key, follow, followerWait, maxAge, store, missReason, ct).ConfigureAwait(false);
         }
 
-        return WebSqlResultCacheLookup.ForLeader(key, bypass, snapshot, mine is null ? null : () => Complete(key.Hash, mine));
+        if (!store)
+        {
+            return WebSqlResultCacheLookup.ForUncached(
+                WebSqlResultCacheStatus.Miss,
+                missReason ?? WebSqlResultCacheReasons.StoreDisabled,
+                snapshot);
+        }
+
+        var bypass = zeroAge && store;
+        return WebSqlResultCacheLookup.ForLeader(
+            key,
+            bypass,
+            snapshot,
+            mine is null ? null : () => Complete(key.Hash, mine),
+            bypass ? null : missReason);
     }
 
     public bool IsMarkedTooLarge(string hash) => Limits.Enabled && _store.IsMarkedTooLarge(hash);
@@ -233,9 +266,15 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
     private ValueTask<ResultCacheEpochSnapshot?> CaptureAsync(WebSqlResultCacheKey key, CancellationToken ct) =>
         ResultCacheEpochSnapshot.TryCaptureAsync(_governance, _epochs, key.Tenant, key.Tables, ct);
 
-    private WebSqlResultCacheHit? TryServe(WebSqlResultCacheKey key, ResultCacheEpochSnapshot current)
+    private WebSqlResultCacheHit? TryServe(
+        WebSqlResultCacheKey key,
+        ResultCacheEpochSnapshot current,
+        TimeSpan? maxAge,
+        bool store,
+        out string? missReason)
     {
-        var entry = _store.TryGet(key.Hash, key.Tenant, key.UserSid);
+        missReason = null;
+        var entry = _store.TryGet(key.Hash, key.Tenant, key.UserSid, touchLru: false);
         if (entry is null)
         {
             return null;
@@ -247,12 +286,37 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
             return null;
         }
 
-        var age = (int)Math.Clamp((_time.GetUtcNow() - entry.StoredAt).TotalSeconds, 0, int.MaxValue);
+        var now = _time.GetUtcNow();
+        if (now >= entry.ExpiresAt)
+        {
+            _store.Invalidate(entry, WebSqlResultCacheInvalidationReasons.Ttl);
+            return null;
+        }
+
+        var elapsed = now - entry.StoredAt;
+        if (maxAge is { } limit && (limit <= TimeSpan.Zero || elapsed > limit))
+        {
+            missReason = WebSqlResultCacheReasons.MaxAge;
+            return null;
+        }
+
+        if (store)
+        {
+            _store.Touch(entry);
+        }
+
+        var age = (int)Math.Clamp(elapsed.TotalSeconds, 0, int.MaxValue);
         return new WebSqlResultCacheHit(entry.Result, age, entry.TraceId);
     }
 
     private async ValueTask<WebSqlResultCacheLookup> FollowAsync(
-        WebSqlResultCacheKey key, Flight leader, TimeSpan wait, CancellationToken ct)
+        WebSqlResultCacheKey key,
+        Flight leader,
+        TimeSpan wait,
+        TimeSpan? maxAge,
+        bool store,
+        string? initialMissReason,
+        CancellationToken ct)
     {
         try
         {
@@ -260,7 +324,9 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
         }
         catch (TimeoutException)
         {
-            return WebSqlResultCacheLookup.ForUncached(WebSqlResultCacheStatus.Miss, null);
+            return WebSqlResultCacheLookup.ForUncached(
+                WebSqlResultCacheStatus.Miss,
+                store ? initialMissReason : (initialMissReason ?? WebSqlResultCacheReasons.StoreDisabled));
         }
 
         var snapshot = await CaptureAsync(key, ct).ConfigureAwait(false);
@@ -269,9 +335,13 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
             return Unavailable();
         }
 
-        return TryServe(key, snapshot) is { } hit
-            ? WebSqlResultCacheLookup.ForHit(hit, snapshot)
-            : WebSqlResultCacheLookup.ForUncached(WebSqlResultCacheStatus.Miss, null, snapshot);
+        if (TryServe(key, snapshot, maxAge, store, out var missReason) is { } hit)
+        {
+            return WebSqlResultCacheLookup.ForHit(hit, snapshot);
+        }
+
+        var effectiveReason = missReason ?? (store ? null : WebSqlResultCacheReasons.StoreDisabled);
+        return WebSqlResultCacheLookup.ForUncached(WebSqlResultCacheStatus.Miss, effectiveReason, snapshot);
     }
 
     private void Complete(string hash, Flight flight)
@@ -293,8 +363,10 @@ public sealed partial class WebSqlResultCache : IWebSqlResultCache, IDisposable
     [LoggerMessage(Level = LogLevel.Debug, Message = "Result cache commit failed: {ExceptionType}")]
     private static partial void LogCommitFailed(ILogger logger, string exceptionType);
 
-    private sealed class Flight
+    private sealed class Flight(DateTimeOffset startedAt)
     {
+        public DateTimeOffset StartedAt { get; } = startedAt;
+
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

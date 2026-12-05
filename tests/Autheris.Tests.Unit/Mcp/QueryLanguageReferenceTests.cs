@@ -384,4 +384,17 @@ public sealed class QueryLanguageReferenceTests
 
         bytes.ShouldNotContain((byte)'\r');
     }
+
+    [Fact]
+    public void WebSqlReference_DocumentsResultCacheMaxAgeAndStore_WhileMcpKeepsNoResultCache()
+    {
+        var reference = McpQueryGuideBuilder.BuildWebSqlReference("v2.5.0");
+
+        reference.ShouldContain("maxAgeSeconds");
+        reference.ShouldContain("store");
+        reference.ShouldContain("deprecated `\"bypass\"`");
+        reference.ShouldContain("max_age");
+        reference.ShouldContain("store_disabled");
+        reference.ShouldContain("(no `resultCache`)");
+    }
 }

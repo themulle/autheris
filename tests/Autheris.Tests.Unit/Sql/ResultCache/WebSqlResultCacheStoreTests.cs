@@ -263,4 +263,30 @@ public sealed class WebSqlResultCacheStoreTests
         reservation.TryGrow(100).ShouldBeFalse();
         store.ReservedBytes.ShouldBe(0);
     }
+
+    [Fact]
+    public void TryGet_without_touching_lru_leaves_global_and_user_eviction_order_unchanged()
+    {
+        using var globalStore = Store(ResultCacheFixtures.Limits(total: 300));
+        globalStore.TryPut(Entry("a", "S-1", 100)).ShouldBeTrue();
+        globalStore.TryPut(Entry("b", "S-2", 100)).ShouldBeTrue();
+        globalStore.TryPut(Entry("c", "S-3", 100)).ShouldBeTrue();
+
+        globalStore.TryGet("a", T1, "S-1", touchLru: false).ShouldNotBeNull();
+        globalStore.TryPut(Entry("d", "S-4", 100)).ShouldBeTrue();
+
+        globalStore.TryGet("a", T1, "S-1", touchLru: false).ShouldBeNull();
+        globalStore.TryGet("b", T1, "S-2", touchLru: false).ShouldNotBeNull();
+
+        using var userStore = Store(ResultCacheFixtures.Limits(perUser: 2));
+        userStore.TryPut(Entry("u1", "S-1", 10)).ShouldBeTrue();
+        userStore.TryPut(Entry("u2", "S-1", 10)).ShouldBeTrue();
+
+        userStore.TryGet("u1", T1, "S-1", touchLru: false).ShouldNotBeNull();
+        userStore.TryPut(Entry("u3", "S-1", 10)).ShouldBeTrue();
+
+        userStore.TryGet("u1", T1, "S-1", touchLru: false).ShouldBeNull();
+        userStore.TryGet("u2", T1, "S-1", touchLru: false).ShouldNotBeNull();
+        userStore.TryGet("u3", T1, "S-1", touchLru: false).ShouldNotBeNull();
+    }
 }

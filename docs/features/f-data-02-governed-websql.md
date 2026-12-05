@@ -220,8 +220,8 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 #### 4.5.1 Entry points
 
-- HTTP: `POST /api/v1/sql` with a JSON body `{ "sql", "parameters", "dataSource", "view", "page", "next", "resultCache" }`, or the statement alone as `text/plain` or `application/sql`.
-- MCP: `query_sql` takes `query` and optional `limit` and `cursor`; it takes no `parameters`. While `hasMore` is true, call it again with the returned `cursor`. `list_datasets` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).
+- HTTP: `POST /api/v1/sql` with a JSON body `{ "sql", "parameters", "dataSource", "view", "page", "next", "resultCache" }`, or the statement alone as `text/plain` or `application/sql`. Optional `resultCache` accepts `{ "maxAgeSeconds"?: <int >= 0>, "store"?: <bool> }`, `"default"`, or deprecated `"bypass"` (alias for `{ "maxAgeSeconds": 0 }`).
+- MCP: `query_sql` takes `query` and optional `limit` and `cursor`; it takes no `parameters` and has no `resultCache`. While `hasMore` is true, call it again with the returned `cursor`. `list_datasets` returns each table's `sqlName` (`<catalog>.<schema>.<table>`).
 
 #### 4.5.2 Dialect and names
 
@@ -260,7 +260,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 - Statements up to `MaxQueryLength` characters (64000 by default); request bodies up to 2 MB. Execution stops after `ExecutionTimeoutSeconds` (30 by default; 504 `SQL_TIMEOUT`).
 - Without `LIMIT` at most `DefaultMaxRows` rows (1000 by default); a `LIMIT` above `MaxAllowedRows` (10000 by default) is capped. `truncated: true` (and the header `X-Autheris-Truncated: true`) means that more rows existed.
-- Response: `columns` (`name`, `type` as a Trino type name, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` and `indexHints`. `indexHints` lists tables read without a usable index (`reason: NO_USABLE_INDEX`) and the columns an index would help with.
+- Response: `columns` (`name`, `type` as a Trino type name, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` (`{ "status": "hit" | "miss" | "store" | "bypass" | "ineligible", "ageSeconds"?: <int>, "reason"?: <string> }`, see section 4.5.12) and `indexHints`. `indexHints` lists tables read without a usable index (`reason: NO_USABLE_INDEX`) and the columns an index would help with.
 
 #### 4.5.8 Errors
 
@@ -347,6 +347,27 @@ When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manif
 - **Per-metric filter isolation and fan-out protection**: Metrics with distinct filters are evaluated per filter set and merged by group key so filters never leak across sibling metrics or ratio/derived inputs. Joins follow declared `primary`/`unique` entity relationships; one-to-many joins from a primary/unique entity to a foreign entity that would duplicate measure rows are refused.
 - **Certification, post-processing, and `view`**: Direct metric and dimension projections are reported as `certified: true`; ad-hoc arithmetic and post-processing window functions (`RANK`, `DENSE_RANK`, `ROW_NUMBER`, `SUM(...) OVER (...)`) are marked `certified: false` with `uncertifiedColumns`. Structured `view.filter`, `view.orderBy`, and ungrouped `view.totalCount` work over `semantic.*`; `view.groupBy` and `view.aggregates` are refused with `400 SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED` (specify the desired grain directly in the semantic query's `GROUP BY`).
 - **Governance**: Every involved backing model enforces tenant isolation, table or metric-scoped consent, caller RLS row filters, masked-column aggregation refusal (`403 AGGREGATION_ON_MASKED_COLUMN`), minimum group size suppression, and audit logging.
+
+### 4.5.12 Result Cache (`resultCache`)
+
+When the gateway result cache (`Gateway:WebSql:ResultCacheMaxMegabytes > 0`) and the target data source (`DataSources:Connections:<name>:ResultCacheTtlSeconds > 0`, hard max 3600 s) are both enabled, plain JSON and Parquet requests on `POST /api/v1/sql` participate in the node-local result cache. Every cached hit still executes authentication, SQL AST rewriting, row-filter and column-masking governance, cost admission, rate limiting, and a fail-closed `ALLOW` audit log before the first row; only source execution is skipped.
+
+- **Client options (`resultCache`):**
+  - Omitted, `null`, `"default"`, or `{}`: default behavior (`store: true`, source TTL ceiling). Serves an unexpired, same-epoch entry and stores a complete result on a miss.
+  - `{ "maxAgeSeconds": <int >= 0>, "store": <bool> }`: both fields are optional. `maxAgeSeconds` caps the maximum age of an entry the caller accepts; `store` (default `true`) controls whether a fresh result may be stored.
+  - `"bypass"` (deprecated alias): equivalent to `{ "maxAgeSeconds": 0 }` (`store: true`). Kept for backward compatibility; prefer `{ "maxAgeSeconds": 0 }` (or `{ "maxAgeSeconds": 0, "store": false }` when refreshing without storing).
+  - **Validation:** Negative, floating-point, overflowing, `null`, or non-numeric `maxAgeSeconds`, non-boolean `store`, unknown object properties, duplicate property names, unrecognized strings, or non-string/non-object JSON values answer `400 BAD_REQUEST` without echoing the supplied value.
+- **Clamping by source TTL:** The effective maximum age is `min(maxAgeSeconds, source TTL)`. A request can shorten the maximum freshness window for its own read, never extend it. A `maxAgeSeconds` above the source TTL is clamped to the source TTL (never rejected) and never serves an entry past its TTL or across a governance/table epoch change.
+- **Age check and single-flight:**
+  - An existing valid entry is served as a `hit` only when its age (`now - storedAt`) is at most the effective maximum age. When an existing entry is older than `maxAgeSeconds` (while still within the source TTL), it is left untouched on `miss` (`reason: "max_age"`), the statement re-executes, and a fresh complete result replaces the entry when `store: true`.
+  - `maxAgeSeconds: 0` never serves from the cache and never joins a running single-flight fill. For `maxAgeSeconds > 0`, a request joins an in-flight fill only when that fill started within `now - maxAgeSeconds`.
+- **`store: false`:** Never reserves memory, never registers a single-flight fill, never commits an entry, and never writes a too-large tombstone. Lookup still honours `maxAgeSeconds` (`{ "store": false }` alone may serve a young entry without touching the global or per-user LRU; `{ "maxAgeSeconds": 0, "store": false }` neither reads nor writes, leaving the caller's entries and caps untouched).
+- **Paged requests:** `maxAgeSeconds` applies to the cached full result from which pages are sliced. With `store: false`, a hit cuts the requested page window from the cached full result, while a miss executes only the requested page uncached without collecting the full result. Keyset `next` pages remain outside the cache.
+- **Response `resultCache` object:** Present only on JSON responses when the cache is enabled and participated:
+  - `status`: `"hit"`, `"miss"`, `"store"`, `"bypass"`, or `"ineligible"`.
+  - `ageSeconds`: present on `"hit"` so clients can display data freshness.
+  - `reason`: fixed code when nothing was served/stored, including `"max_age"` (existing entry exceeded `maxAgeSeconds`), `"store_disabled"` (`store: false` and no entry stored), `"too_large"`, `"incomplete"`, `"source_disabled"`, `"volatile_function"`, `"governance_changed"`, and `"keyset_page"`.
+- **MCP `query_sql`:** Keeps having no `resultCache` parameter.
 
 ---
 

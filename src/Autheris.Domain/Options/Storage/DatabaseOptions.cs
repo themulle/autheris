@@ -27,6 +27,11 @@ public sealed class SqlDataSourceOptions
     /// </summary>
     [Range(0, 10000)] public int TableReadWaitTimeoutMs { get; init; } = 2000;
 
+    /// <summary>
+    /// Per-source connection settings keyed by data source name (case-insensitive). Supports <c>ResultCacheTtlSeconds</c>
+    /// (<c>0..3600</c>; default <c>0</c>) for WebSQL result cache lifetime per source — a per-request <c>resultCache.maxAgeSeconds</c>
+    /// can shorten it, never extend it.
+    /// </summary>
     public Dictionary<string, DataSourceConnectionOptions> Connections { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -47,6 +52,7 @@ public sealed class DataSourceConnectionOptions
     /// <summary>
     /// WebSQL result cache: time to live in seconds of cached results of this data source (0..3600). 0 (default) switches the cache off
     /// for the source. Needs <c>WebSql:ResultCacheMaxMegabytes</c> greater than 0 and <c>EnforcementMode</c> AutherisEnforced.
+    /// A per-request <c>resultCache.maxAgeSeconds</c> can shorten this TTL, never extend it.
     /// </summary>
     public int ResultCacheTtlSeconds { get; init; } = 0;
 

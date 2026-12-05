@@ -40,7 +40,7 @@ public static partial class McpQueryGuideBuilder
     private static void AppendSqlEntryPoints(StringBuilder sb, IReadPathSwitches? switches)
     {
         sb.AppendLine("### Entry Points");
-        sb.AppendLine("- **HTTP:** `POST /api/v1/sql` with a JSON body `{ \"sql\", \"parameters\", \"dataSource\", \"view\", \"page\", \"next\", \"resultCache\" }`, or the statement alone as `text/plain` or `application/sql`. The OpenAPI document is `GET /api/v1/sql/openapi.json`.");
+        sb.AppendLine("- **HTTP:** `POST /api/v1/sql` with a JSON body `{ \"sql\", \"parameters\", \"dataSource\", \"view\", \"page\", \"next\", \"resultCache\" }` (`resultCache` accepts `{ \"maxAgeSeconds\"?: <int >= 0>, \"store\"?: <bool> }`, `\"default\"`, or deprecated `\"bypass\"` alias for `{ \"maxAgeSeconds\": 0 }`), or the statement alone as `text/plain` or `application/sql`. The OpenAPI document is `GET /api/v1/sql/openapi.json`.");
         if (Tool(switches, McpDatasetTools.QuerySql))
         {
             sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes the same fields as the HTTP body (`sql`, `parameters`, `dataSource`, `page.size`, `next`; no `resultCache`) and returns the same body. While a `next` is returned, call it again with that `next` and the same statement and parameters.");
@@ -134,7 +134,7 @@ public static partial class McpQueryGuideBuilder
             $"- Statements up to {webSql.MaxQueryLength} characters; request bodies up to 2 MB. Execution stops after {webSql.ExecutionTimeoutSeconds} s (504 `SQL_TIMEOUT`).");
         sb.AppendLine(CultureInfo.InvariantCulture,
             $"- Without `LIMIT` at most {webSql.DefaultMaxRows} rows; a `LIMIT` above {webSql.MaxAllowedRows} is capped. `truncated: true` (and the header `X-Autheris-Truncated: true`) means that more rows existed.");
-        sb.AppendLine("- Response: `columns` (`name`, `type` as a Trino type name such as `integer`, `varchar`, `decimal(12,2)` or `timestamp(3) with time zone`, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` and `indexHints`. `indexHints` lists tables read without a usable index (`reason: NO_USABLE_INDEX`) and the columns an index would help with.");
+        sb.AppendLine("- Response: `columns` (`name`, `type` as a Trino type name such as `integer`, `varchar`, `decimal(12,2)` or `timestamp(3) with time zone`, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` (`status`, `ageSeconds`, `reason` including `max_age` and `store_disabled`) and `indexHints`. `indexHints` lists tables read without a usable index (`reason: NO_USABLE_INDEX`) and the columns an index would help with.");
         sb.AppendLine();
     }
 

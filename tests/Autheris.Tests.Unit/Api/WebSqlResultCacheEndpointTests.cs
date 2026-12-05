@@ -272,6 +272,136 @@ public sealed class WebSqlResultCacheEndpointTests
         doc.RootElement.GetProperty("truncated").GetBoolean().ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task Object_option_empty_parses_as_default_and_null_parses_as_default()
+    {
+        foreach (var raw in new[] { """{"sql":"SELECT id FROM t","resultCache":{}}""", """{"sql":"SELECT id FROM t","resultCache":null}""" })
+        {
+            var service = new FakeGovernedSqlService(null);
+            var context = CreateContext(raw);
+
+            await RunAsync(context, service, CacheOn());
+
+            context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+            service.LastRequest!.ResultCache!.Mode.ShouldBe(WebSqlResultCacheMode.Default);
+            service.LastRequest.ResultCache.MaxAgeSeconds.ShouldBeNull();
+            service.LastRequest.ResultCache.EffectiveMaxAgeSeconds.ShouldBeNull();
+            service.LastRequest.ResultCache.Store.ShouldBeTrue();
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"maxAgeSeconds":60}""", WebSqlResultCacheMode.Default, 60, true)]
+    [InlineData("""{"maxAgeSeconds":0}""", WebSqlResultCacheMode.Bypass, 0, true)]
+    [InlineData("""{"maxAgeSeconds":0,"store":true}""", WebSqlResultCacheMode.Bypass, 0, true)]
+    [InlineData("""{"store":false}""", WebSqlResultCacheMode.Default, null, false)]
+    [InlineData("""{"maxAgeSeconds":30,"store":false}""", WebSqlResultCacheMode.Default, 30, false)]
+    [InlineData("""{"maxAgeSeconds":0,"store":false}""", WebSqlResultCacheMode.Default, 0, false)]
+    public async Task Object_option_sets_maxAgeSeconds_and_store_flags(
+        string resultCacheJson, WebSqlResultCacheMode expectedMode, int? expectedMaxAge, bool expectedStore)
+    {
+        var service = new FakeGovernedSqlService(null);
+        var context = CreateContext($$"""{"sql":"SELECT id FROM t","resultCache":{{resultCacheJson}}}""");
+
+        await RunAsync(context, service, CacheOn());
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        var rc = service.LastRequest!.ResultCache.ShouldNotBeNull();
+        rc.Mode.ShouldBe(expectedMode);
+        rc.MaxAgeSeconds.ShouldBe(expectedMaxAge);
+        rc.EffectiveMaxAgeSeconds.ShouldBe(expectedMaxAge);
+        rc.Store.ShouldBe(expectedStore);
+    }
+
+    [Fact]
+    public async Task String_bypass_is_alias_for_maxAgeSeconds_zero_with_store_true()
+    {
+        var service = new FakeGovernedSqlService(null);
+        var context = CreateContext(Body("bypass"));
+
+        await RunAsync(context, service, CacheOn());
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        var rc = service.LastRequest!.ResultCache.ShouldNotBeNull();
+        rc.Mode.ShouldBe(WebSqlResultCacheMode.Bypass);
+        rc.MaxAgeSeconds.ShouldBe(0);
+        rc.EffectiveMaxAgeSeconds.ShouldBe(0);
+        rc.Store.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Parquet_path_forwards_maxAgeSeconds_and_store_options()
+    {
+        var service = new FakeGovernedSqlService(new WebSqlResultCacheOutcome(WebSqlResultCacheStatus.Miss, null, WebSqlResultCacheReasons.StoreDisabled));
+        var context = CreateContext("""{"sql":"SELECT id FROM t","resultCache":{"maxAgeSeconds":15,"store":false}}""", "?format=parquet", withParquet: true);
+
+        await RunAsync(context, service, CacheOn());
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        var rc = service.LastRequest!.ResultCache.ShouldNotBeNull();
+        rc.Format.ShouldBe("parquet");
+        rc.MaxAgeSeconds.ShouldBe(15);
+        rc.Store.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(WebSqlResultCacheReasons.MaxAge)]
+    [InlineData(WebSqlResultCacheReasons.StoreDisabled)]
+    public async Task Response_field_serializes_max_age_and_store_disabled_reasons(string reason)
+    {
+        var service = new FakeGovernedSqlService(new WebSqlResultCacheOutcome(WebSqlResultCacheStatus.Miss, null, reason));
+        var context = CreateContext(Body());
+
+        await RunAsync(context, service, CacheOn());
+
+        using var doc = ReadJson(context);
+        var field = doc.RootElement.GetProperty("resultCache");
+        field.GetProperty("status").GetString().ShouldBe("miss");
+        field.GetProperty("reason").GetString().ShouldBe(reason);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("123")]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("[]")]
+    [InlineData(""" "" """)]
+    [InlineData(""" "off" """)]
+    [InlineData("""{"maxAgeSeconds":-1}""")]
+    [InlineData("""{"maxAgeSeconds":1.5}""")]
+    [InlineData("""{"maxAgeSeconds":1.0}""")]
+    [InlineData("""{"maxAgeSeconds":null}""")]
+    [InlineData("""{"maxAgeSeconds":"10"}""")]
+    [InlineData("""{"maxAgeSeconds":"zz-evil-marker-zz"}""")]
+    [InlineData("""{"maxAgeSeconds":true}""")]
+    [InlineData("""{"maxAgeSeconds":2147483648}""")]
+    [InlineData("""{"store":"false"}""")]
+    [InlineData("""{"store":"zz-evil-marker-zz"}""")]
+    [InlineData("""{"store":0}""")]
+    [InlineData("""{"store":null}""")]
+    [InlineData("""{"unknownProp":"zz-evil-marker-zz"}""")]
+    [InlineData("""{"store":true,"Store":false}""")]
+    [InlineData("""{"store":true,"store":false}""")]
+    [InlineData("""{"maxAgeSeconds":10,"MaxAgeSeconds":20}""")]
+    [InlineData("""{"maxAgeSeconds":10,"maxAgeSeconds":20}""")]
+    public async Task Invalid_resultCache_shapes_answer_400_without_echo_SECRC18(string rawOption)
+    {
+        var service = new FakeGovernedSqlService(null);
+        var context = CreateContext($$"""{"sql":"SELECT id FROM t","resultCache":{{rawOption}}}""");
+
+        await RunAsync(context, service, CacheOn());
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        service.Calls.ShouldBe(0);
+        var body = Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray());
+        using var doc = JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
+        body.ShouldNotContain("zz-evil-marker-zz", Case.Insensitive);
+        body.ShouldNotContain("unknownProp", Case.Insensitive);
+        body.ShouldNotContain("MaxAgeSeconds", Case.Sensitive);
+    }
+
     private sealed class FakeGovernedSqlService(WebSqlResultCacheOutcome? outcome, bool probeHasMore = false) : IGovernedSqlExecutionService
     {
         public GovernedSqlQueryRequest? LastRequest { get; private set; }

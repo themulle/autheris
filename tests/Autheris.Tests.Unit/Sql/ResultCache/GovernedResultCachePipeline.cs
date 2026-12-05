@@ -239,6 +239,8 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         bool participate = true,
         Func<DbDataReader, CancellationToken, Task>? writer = null,
         IReadOnlyDictionary<string, object?>? parameters = null,
+        int? maxAgeSeconds = null,
+        bool store = true,
         CancellationToken ct = default)
     {
         var run = new CachePipelineRun();
@@ -251,7 +253,7 @@ internal sealed class GovernedResultCachePipeline : IDisposable
             Parameters: parameters,
             OnPageOutcome: outcome => run.Page = outcome)
         {
-            ResultCache = participate ? new WebSqlResultCacheRequest(mode, format, outcome => run.Outcomes.Add(outcome)) : null,
+            ResultCache = participate ? new WebSqlResultCacheRequest(mode, format, outcome => run.Outcomes.Add(outcome), maxAgeSeconds, store) : null,
         };
         await Service.ExecuteGovernedQueryAsync(
             request,
@@ -331,7 +333,18 @@ internal sealed class CountingCache(IWebSqlResultCache inner) : IWebSqlResultCac
 
     public ResultCacheLimits Limits => inner.Limits;
 
-    public ValueTask<WebSqlResultCacheLookup> LookupAsync(WebSqlResultCacheKey key, bool bypass, TimeSpan followerWait, CancellationToken ct)
+    public int Reservations => Volatile.Read(ref _reservations);
+
+    public int Marks => Volatile.Read(ref _marks);
+
+    private int _reservations;
+    private int _marks;
+
+    public ValueTask<WebSqlResultCacheLookup> LookupAsync(WebSqlResultCacheKey key, bool bypass, TimeSpan followerWait, CancellationToken ct) =>
+        LookupAsync(key, bypass ? TimeSpan.Zero : null, store: true, followerWait, ct);
+
+    public ValueTask<WebSqlResultCacheLookup> LookupAsync(
+        WebSqlResultCacheKey key, TimeSpan? maxAge, bool store, TimeSpan followerWait, CancellationToken ct)
     {
         Interlocked.Increment(ref _lookups);
         lock (Hashes)
@@ -339,7 +352,7 @@ internal sealed class CountingCache(IWebSqlResultCache inner) : IWebSqlResultCac
             Hashes.Add(key.Hash);
         }
 
-        return inner.LookupAsync(key, bypass, followerWait, ct);
+        return inner.LookupAsync(key, maxAge, store, followerWait, ct);
     }
 
     public bool IsMarkedTooLarge(string hash) => inner.IsMarkedTooLarge(hash);
@@ -349,9 +362,17 @@ internal sealed class CountingCache(IWebSqlResultCache inner) : IWebSqlResultCac
         IResultCacheReservation? reservation = null) =>
         inner.TryCommitAsync(fill, result, ttl, dataSource, traceId, ct, reservation);
 
-    public void MarkTooLarge(WebSqlResultCacheLookup fill, TimeSpan ttl) => inner.MarkTooLarge(fill, ttl);
+    public void MarkTooLarge(WebSqlResultCacheLookup fill, TimeSpan ttl)
+    {
+        Interlocked.Increment(ref _marks);
+        inner.MarkTooLarge(fill, ttl);
+    }
 
-    public IResultCacheReservation? TryReserve(WebSqlResultCacheKey key) => inner.TryReserve(key);
+    public IResultCacheReservation? TryReserve(WebSqlResultCacheKey key)
+    {
+        Interlocked.Increment(ref _reservations);
+        return inner.TryReserve(key);
+    }
 }
 
 /// <summary>A read concurrency gate that can be switched to refuse and that counts the leases still held.</summary>

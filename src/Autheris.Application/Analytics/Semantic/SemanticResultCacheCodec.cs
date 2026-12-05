@@ -67,7 +67,9 @@ internal static partial class SemanticResultCacheCodec
 
         public string? IneligibleReason { get; set; }
 
-        public bool Bypass => Request.Mode == WebSqlResultCacheMode.Bypass;
+        public bool Bypass => Request.IsBypassBehavior;
+
+        public TimeSpan? EffectiveMaxAge => Request.ResolveEffectiveMaxAge(Ttl);
     }
 
     internal static SemanticCachePlan? Plan(

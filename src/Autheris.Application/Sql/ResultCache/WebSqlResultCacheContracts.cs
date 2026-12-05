@@ -32,4 +32,23 @@ public sealed record WebSqlResultCacheOutcome(WebSqlResultCacheStatus Status, in
 public sealed record WebSqlResultCacheRequest(
     WebSqlResultCacheMode Mode,
     string Format,
-    Action<WebSqlResultCacheOutcome>? OnOutcome);
+    Action<WebSqlResultCacheOutcome>? OnOutcome,
+    int? MaxAgeSeconds = null,
+    bool Store = true)
+{
+    /// <summary>Effective maximum age requested by the caller in seconds; <c>0</c> when <see cref="Mode"/> is <see cref="WebSqlResultCacheMode.Bypass"/>.</summary>
+    public int? EffectiveMaxAgeSeconds => Mode == WebSqlResultCacheMode.Bypass ? 0 : MaxAgeSeconds;
+
+    internal bool IsBypassBehavior => EffectiveMaxAgeSeconds == 0 && Store;
+
+    internal TimeSpan? ResolveEffectiveMaxAge(TimeSpan sourceTtl)
+    {
+        if (EffectiveMaxAgeSeconds is not { } seconds)
+        {
+            return null;
+        }
+
+        var requested = TimeSpan.FromSeconds(seconds);
+        return requested < sourceTtl ? requested : sourceTtl;
+    }
+}

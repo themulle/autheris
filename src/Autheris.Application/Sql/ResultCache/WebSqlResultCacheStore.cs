@@ -151,7 +151,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     }
 
     /// <summary>The entry for the hash, only when tenant and user match and it has not expired. A hit does not extend its lifetime.</summary>
-    public ResultCacheEntry? TryGet(string hash, TenantId tenant, string userSid)
+    public ResultCacheEntry? TryGet(string hash, TenantId tenant, string userSid, bool touchLru = true)
     {
         lock (_gate)
         {
@@ -172,13 +172,33 @@ internal sealed class WebSqlResultCacheStore : IDisposable
                 return null;
             }
 
-            _lru.Remove(entry.GlobalNode!);
-            _lru.AddFirst(entry.GlobalNode!);
-            var user = _users[(entry.Tenant.Value, entry.UserSid)];
-            user.Lru.Remove(entry.UserNode!);
-            user.Lru.AddFirst(entry.UserNode!);
+            if (touchLru)
+            {
+                Promote(entry);
+            }
+
             return entry;
         }
+    }
+
+    public void Touch(ResultCacheEntry entry)
+    {
+        lock (_gate)
+        {
+            if (_limits.Enabled && _entries.TryGetValue(entry.Hash, out var current) && ReferenceEquals(current, entry))
+            {
+                Promote(entry);
+            }
+        }
+    }
+
+    private void Promote(ResultCacheEntry entry)
+    {
+        _lru.Remove(entry.GlobalNode!);
+        _lru.AddFirst(entry.GlobalNode!);
+        var user = _users[(entry.Tenant.Value, entry.UserSid)];
+        user.Lru.Remove(entry.UserNode!);
+        user.Lru.AddFirst(entry.UserNode!);
     }
 
     public void Invalidate(ResultCacheEntry entry, string reason)

@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Unit.Sql.ResultCache;
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -139,5 +140,71 @@ public sealed class GovernedSqlExecutorResultCachePagingTests
         first.Outcomes[0].Status.ShouldBe(WebSqlResultCacheStatus.Miss);
         other.Outcomes[0].Status.ShouldBe(WebSqlResultCacheStatus.Miss);
         pipeline.Executions.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Paged_maxAgeSeconds_applies_to_cached_full_result_and_replaces_when_too_old()
+    {
+        using var pipeline = new GovernedResultCachePipeline(rows: 4);
+        var page1 = await pipeline.RunAsync(page: new SqlPageWindow(0, 2, 1));
+        page1.Outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
+
+        pipeline.Time.Advance(TimeSpan.FromSeconds(5));
+        var page2 = await pipeline.RunAsync(nextToken: page1.Page!.NextToken, maxAgeSeconds: 10);
+        page2.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        page2.Rows.ShouldBe(["2:name2", "3:name3"]);
+        pipeline.Executions.ShouldBe(1);
+
+        pipeline.Source = () => ResultCacheFixtures.Rows(4, i => $"fresh{i}");
+        pipeline.Time.Advance(TimeSpan.FromSeconds(10)); // age = 15s > 10s
+        var refreshedPage1 = await pipeline.RunAsync(page: new SqlPageWindow(0, 2, 1), maxAgeSeconds: 10);
+        refreshedPage1.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        refreshedPage1.Outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.MaxAge);
+        refreshedPage1.Rows.ShouldBe(["0:fresh0", "1:fresh1"]);
+        pipeline.Executions.ShouldBe(2);
+
+        var refreshedPage2 = await pipeline.RunAsync(nextToken: refreshedPage1.Page!.NextToken, maxAgeSeconds: 10);
+        refreshedPage2.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        refreshedPage2.Rows.ShouldBe(["2:fresh2", "3:fresh3"]);
+        pipeline.Executions.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Paged_store_false_hits_cached_full_result_and_misses_run_single_page_uncached()
+    {
+        using var pipeline = new GovernedResultCachePipeline(rows: 5, maxRowsPerEntry: 3);
+
+        // Miss with store: false runs only the single page without collecting full rows or writing a TooLarge tombstone.
+        var miss = await pipeline.RunAsync(page: new SqlPageWindow(0, 2, 1), store: false);
+        miss.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        miss.Outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
+        miss.Rows.ShouldBe(["0:name0", "1:name1"]);
+        miss.Page!.NextToken.ShouldNotBeNull();
+        pipeline.Spy.Reservations.ShouldBe(0);
+        pipeline.Spy.Marks.ShouldBe(0);
+        pipeline.Cache.EntryCount.ShouldBe(0);
+        pipeline.Commands[^1].Sql.ShouldContain("3"); // page.Size + 1 probe, not full statement
+        pipeline.Commands[^1].Sql.ShouldNotContain("11001");
+
+        // Now test hit path on a cacheable 4-row result.
+        using var cacheable = new GovernedResultCachePipeline(rows: 4);
+        var fill = await cacheable.RunAsync(page: new SqlPageWindow(0, 2, 1), store: true);
+        var hitPage2 = await cacheable.RunAsync(nextToken: fill.Page!.NextToken, store: false);
+        hitPage2.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        hitPage2.Rows.ShouldBe(["2:name2", "3:name3"]);
+        cacheable.Executions.ShouldBe(1);
+
+        // maxAgeSeconds: 0 + store: false runs single page uncached and keeps cached full result intact.
+        cacheable.Source = () => ResultCacheFixtures.Rows(4, i => $"alt{i}");
+        var bypassNoStore = await cacheable.RunAsync(page: new SqlPageWindow(0, 2, 1), maxAgeSeconds: 0, store: false);
+        bypassNoStore.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        bypassNoStore.Outcomes[0].Reason.ShouldBe(WebSqlResultCacheReasons.StoreDisabled);
+        bypassNoStore.Rows.ShouldBe(["0:alt0", "1:alt1"]);
+        cacheable.Executions.ShouldBe(2);
+
+        var stillOriginalPage2 = await cacheable.RunAsync(nextToken: fill.Page!.NextToken);
+        stillOriginalPage2.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        stillOriginalPage2.Rows.ShouldBe(["2:name2", "3:name3"]);
+        cacheable.Executions.ShouldBe(2);
     }
 }

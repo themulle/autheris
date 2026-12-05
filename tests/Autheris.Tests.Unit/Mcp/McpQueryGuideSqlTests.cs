@@ -317,4 +317,17 @@ public sealed class McpQueryGuideSqlTests
         enabled.ShouldContain("param => @p1");
         enabled.ShouldContain("CALL <procedure_name>()");
     }
+
+    [Fact]
+    public void Issue1492_SqlSection_DocumentsHttpResultCacheMaxAgeAndStore_WhileMcpKeepsNoResultCache()
+    {
+        var guide = Build(Enabled());
+
+        guide.ShouldContain("maxAgeSeconds");
+        guide.ShouldContain("store");
+        guide.ShouldContain("deprecated `\"bypass\"`");
+        guide.ShouldContain("max_age");
+        guide.ShouldContain("store_disabled");
+        guide.ShouldContain("no `resultCache`");
+    }
 }

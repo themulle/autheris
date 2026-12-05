@@ -55,7 +55,9 @@ public sealed partial class GovernedSqlExecutor
 
         public bool Paged => FullRewrite is not null;
 
-        public bool Bypass => Request.Mode == WebSqlResultCacheMode.Bypass;
+        public bool Bypass => Request.IsBypassBehavior;
+
+        public TimeSpan? EffectiveMaxAge => Request.ResolveEffectiveMaxAge(Ttl);
     }
 
     /// <summary>The lookup of one request together with the recording state of a fill leader. Dispose releases the flight and the reservation.</summary>
@@ -161,10 +163,11 @@ public sealed partial class GovernedSqlExecutor
             return Ineligible(plan, dsName, reason);
         }
 
+        var skipCacheIo = !plan.Request.Store && plan.Request.EffectiveMaxAgeSeconds == 0;
         var keyRewrite = rewrite;
         GovernedRewrite? full = null;
         SqlRowLimit? fullLimit = null;
-        if (paged)
+        if (paged && !skipCacheIo)
         {
             var webSql = _options.Value.WebSql;
             long maxOffset = webSql.Paging?.MaxOffset ?? 10_000;
@@ -194,25 +197,28 @@ public sealed partial class GovernedSqlExecutor
             keyRewrite = full;
         }
 
-        if (!TryBuildResultCacheKey(plan, request, user, tenantId, keyRewrite, clientValues, connOptions, paged, out var key))
+        if (!TryBuildResultCacheKey(plan, request, user, tenantId, keyRewrite, clientValues, connOptions, paged && !skipCacheIo, out var key, stripPageOffset: paged && skipCacheIo))
         {
             return Ineligible(plan, dsName, WebSqlResultCacheReasons.UnkeyableValue);
         }
 
-        if (paged)
+        if (paged && !skipCacheIo)
         {
             if (cache.IsMarkedTooLarge(key.Hash))
             {
                 return Ineligible(plan, dsName, WebSqlResultCacheReasons.TooLarge);
             }
 
-            try
+            if (plan.Request.Store)
             {
-                plan.Admission = await AdmitCostAsync(request with { RowLimit = fullLimit }, user, full!.Metadata, rewrite.IndexHints, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                return Ineligible(plan, dsName, WebSqlResultCacheReasons.PagingUnavailable);
+                try
+                {
+                    plan.Admission = await AdmitCostAsync(request with { RowLimit = fullLimit }, user, full!.Metadata, rewrite.IndexHints, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                {
+                    return Ineligible(plan, dsName, WebSqlResultCacheReasons.PagingUnavailable);
+                }
             }
 
             var page = request.Page!;
@@ -280,7 +286,8 @@ public sealed partial class GovernedSqlExecutor
         IReadOnlyDictionary<string, object?> clientValues,
         DataSourceConnectionOptions connOptions,
         bool paged,
-        out WebSqlResultCacheKey key)
+        out WebSqlResultCacheKey key,
+        bool stripPageOffset = false)
     {
         key = null!;
         try
@@ -292,6 +299,9 @@ public sealed partial class GovernedSqlExecutor
             }
 
             var compiled = rewrite.Compiled;
+            IReadOnlyList<BoundParameter> parameters = stripPageOffset
+                ? compiled.Parameters.Where(static p => p.Origin != ParameterOrigin.PageOffset).ToArray()
+                : compiled.Parameters;
             var input = new WebSqlResultCacheKeyInput(
                 tenantId,
                 user.GetUserSid()?.Value,
@@ -308,7 +318,7 @@ public sealed partial class GovernedSqlExecutor
                 plan.Request.Format,
                 request.Transport,
                 compiled.OutputColumnMasks,
-                compiled.Parameters,
+                parameters,
                 clientValues,
                 rewrite.MetricViewMinGroupSize,
                 rewrite.MetricViewHiddenCountAlias,
@@ -355,7 +365,7 @@ public sealed partial class GovernedSqlExecutor
         try
         {
             var followerWait = TimeSpan.FromSeconds(Math.Clamp(_options.Value.WebSql.ExecutionTimeoutSeconds, 1, 30));
-            lookup = await cache.LookupAsync(key, plan.Bypass, followerWait, ct).ConfigureAwait(false);
+            lookup = await cache.LookupAsync(key, plan.EffectiveMaxAge, plan.Request.Store, followerWait, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -374,7 +384,7 @@ public sealed partial class GovernedSqlExecutor
         }
         else
         {
-            ReportResultCache(plan, dsName, plan.Bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, null, recordMetric: true);
+            ReportResultCache(plan, dsName, plan.Bypass ? WebSqlResultCacheStatus.Bypass : WebSqlResultCacheStatus.Miss, null, lookup.Reason, recordMetric: true);
         }
 
         return fill;
@@ -389,6 +399,12 @@ public sealed partial class GovernedSqlExecutor
         if (plan is null)
         {
             return;
+        }
+
+        fields["resultCacheStore"] = plan.Request.Store;
+        if (plan.Request.EffectiveMaxAgeSeconds is { } maxAgeSeconds)
+        {
+            fields["resultCacheMaxAgeSeconds"] = maxAgeSeconds;
         }
 
         if (fill?.Lookup is not { } lookup)
@@ -560,7 +576,7 @@ public sealed partial class GovernedSqlExecutor
 
         if (await cache.TryCommitAsync(fill.Lookup, result, plan.Ttl, dsName, TraceContextResolver.GetCurrentTraceId(), ct, fill.Reservation).ConfigureAwait(false))
         {
-            if (!plan.Bypass)
+            if (!plan.Bypass && !string.Equals(fill.Lookup.Reason, WebSqlResultCacheReasons.MaxAge, StringComparison.Ordinal))
             {
                 ReportResultCache(plan, dsName, WebSqlResultCacheStatus.Store, null, null, recordMetric: false);
             }
