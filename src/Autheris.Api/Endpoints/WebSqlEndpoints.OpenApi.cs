@@ -83,6 +83,49 @@ public static partial class WebSqlEndpoints
         return Obj(("oneOf", one));
     }
 
+    private static Dictionary<string, object> DatasetOriginSchema() =>
+        Obj(
+            ("type", "object"),
+            ("required", new[] { "domain", "schema", "name" }),
+            ("properties", Obj(
+                ("domain", Prim("string")),
+                ("schema", Prim("string")),
+                ("name", Prim("string")))));
+
+    private static Dictionary<string, object> DatasetFactsSchema()
+    {
+        var tableItemProperties = Obj(
+            ("dataset", Prim("string", "Dataset id domain.schema.table.")),
+            ("tags", Obj(("type", "array"), ("items", Prim("string")))),
+            ("rowFilterApplied", Prim("boolean")),
+            ("rowFilters", Obj(("type", "array"), ("items", Obj(
+                ("type", "object"),
+                ("properties", Obj(("description", Prim("string")))))))),
+            ("container", Obj(
+                ("type", "object"),
+                ("description", "Optional governance container of the dataset; omitted when unassigned."),
+                ("required", new[] { "kind", "id" }),
+                ("properties", Obj(
+                    ("kind", Obj(("type", "string"), ("enum", new[] { "Domain", "DataProduct" }))),
+                    ("id", Obj(("type", "string"), ("format", "uuid"))))))),
+            ("origin", DatasetOriginSchema()),
+            ("origins", Obj(("type", "array"), ("items", DatasetOriginSchema()))));
+
+        return Obj(
+            ("type", "object"),
+            ("description",
+                "Present only when the request set datasetFacts: true. One entry per table the statement reads that you can see in the catalog (others are left out). " +
+                "rowFilterApplied means a row filter defined by the data owner or by consent applies to you, not that all rows are returned; tenant isolation, virtual and mandatory filters are not reported. " +
+                "Descriptions are fixed texts, never SQL or values."),
+            ("required", new[] { "truncated", "tables" }),
+            ("properties", Obj(
+                ("truncated", Prim("boolean", "True when the result was cut by a governed limit.")),
+                ("tables", Obj(("type", "array"), ("items", Obj(
+                    ("type", "object"),
+                    ("required", new[] { "dataset", "tags", "rowFilterApplied", "rowFilters" }),
+                    ("properties", tableItemProperties))))))));
+    }
+
     /// <summary>Paging schemas of the request and the result. The only place that describes paging in this document.</summary>
     private static void AddPagingSchemas(Dictionary<string, object> schemas, WebSqlOptions webSql)
     {
@@ -277,25 +320,7 @@ public static partial class WebSqlEndpoints
                         ("status", Obj(("type", "string"), ("enum", new[] { "hit", "miss", "store", "bypass", "ineligible" }))),
                         ("ageSeconds", Prim("integer", "Age in seconds of the served entry on a hit.")),
                         ("reason", Prim("string", "Fixed reason code such as max_age, store_disabled, incomplete, too_large, source_disabled, volatile_function or governance_changed.")))))),
-                ("datasetFacts", Obj(
-                    ("type", "object"),
-                    ("description",
-                        "Present only when the request set datasetFacts: true. One entry per table the statement reads that you can see in the catalog (others are left out). " +
-                        "rowFilterApplied means a row filter defined by the data owner or by consent applies to you, not that all rows are returned; tenant isolation, virtual and mandatory filters are not reported. " +
-                        "Descriptions are fixed texts, never SQL or values."),
-                    ("required", new[] { "truncated", "tables" }),
-                    ("properties", Obj(
-                        ("truncated", Prim("boolean", "True when the result was cut by a governed limit.")),
-                        ("tables", Obj(("type", "array"), ("items", Obj(
-                            ("type", "object"),
-                            ("required", new[] { "dataset", "tags", "rowFilterApplied", "rowFilters" }),
-                            ("properties", Obj(
-                                ("dataset", Prim("string", "Dataset id domain.schema.table.")),
-                                ("tags", Obj(("type", "array"), ("items", Prim("string")))),
-                                ("rowFilterApplied", Prim("boolean")),
-                                ("rowFilters", Obj(("type", "array"), ("items", Obj(
-                                    ("type", "object"),
-                                    ("properties", Obj(("description", Prim("string")))))))))))))))))),
+                ("datasetFacts", DatasetFactsSchema()),
                 ("indexHints", Obj(("type", "array"), ("items", Obj(
                     ("type", "object"),
                     ("required", new[] { "table", "reason", "helpfulIndexColumns" }),

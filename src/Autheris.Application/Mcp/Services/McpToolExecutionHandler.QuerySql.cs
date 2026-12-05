@@ -18,6 +18,14 @@ using TrinoSqlEngine.Ast.Emit;
 
 public sealed partial class McpToolExecutionHandler
 {
+    private Autheris.Application.Sql.Tree.SqlDatasetFactsContext BuildDatasetFactsContext() =>
+        new(
+            ProtectionProvider: _protectionProvider,
+            ProcedureRegistry: _procedureRegistry,
+            ProductRepository: _productRepository,
+            SemanticCatalog: _semanticCatalog,
+            MetadataRepository: _metadataRepo);
+
     private async Task<string> ExecuteQuerySqlAsync(
         McpToolDefinition tool,
         JsonElement root,
@@ -246,6 +254,7 @@ public sealed partial class McpToolExecutionHandler
                     _catalogVisibility,
                     new Autheris.Application.Catalog.Interfaces.CatalogCaller(userPrincipal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
                     accessFacts,
+                    BuildDatasetFactsContext(),
                     ct).ConfigureAwait(false);
                 factsResponse = Autheris.Application.Sql.Tree.SqlDatasetFacts.ToResponse(tables, sqlResult.Truncated);
             }
@@ -415,6 +424,7 @@ public sealed partial class McpToolExecutionHandler
                     _catalogVisibility,
                     new Autheris.Application.Catalog.Interfaces.CatalogCaller(userPrincipal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp),
                     result.DatasetFacts,
+                    BuildDatasetFactsContext(),
                     ct).ConfigureAwait(false);
             }
 

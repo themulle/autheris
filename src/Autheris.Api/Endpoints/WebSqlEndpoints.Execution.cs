@@ -688,6 +688,7 @@ public static partial class WebSqlEndpoints
                     httpContext.RequestServices?.GetService<Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService>(),
                     new Autheris.Application.Catalog.Interfaces.CatalogCaller(user, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.Rest),
                     accessFacts,
+                    BuildDatasetFactsContext(httpContext.RequestServices),
                     ct);
                 WebSqlResultJson.WriteDatasetFacts(writer, tables, truncated);
             }
@@ -755,6 +756,16 @@ public static partial class WebSqlEndpoints
 
         writer.WriteEndObject();
     }
+
+    internal static Autheris.Application.Sql.Tree.SqlDatasetFactsContext BuildDatasetFactsContext(IServiceProvider? services) =>
+        services is null
+            ? new Autheris.Application.Sql.Tree.SqlDatasetFactsContext()
+            : new Autheris.Application.Sql.Tree.SqlDatasetFactsContext(
+                ProtectionProvider: services.GetService<Autheris.Application.Common.Interfaces.IProtectionSnapshotProvider>(),
+                ProcedureRegistry: services.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
+                ProductRepository: services.GetService<Autheris.Application.Products.IDataProductRepository>(),
+                SemanticCatalog: services.GetService<Autheris.Application.Catalog.Semantic.ISemanticCatalogService>(),
+                MetadataRepository: services.GetService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>());
 
     /// <summary>
     /// F-DATA-01: Executes the governed statement and returns the result set as Apache Parquet. The rows are taken from the

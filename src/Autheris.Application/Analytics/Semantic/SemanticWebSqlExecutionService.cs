@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.Tree;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
@@ -75,9 +76,14 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(rowWriter);
 
-        var (columns, pageRows, hasMoreRows, metadata) = await ExecuteInternalAsync(request, user, tenantId, ct).ConfigureAwait(false);
+        var (columns, pageRows, hasMoreRows, metadata, datasetFacts, isOuterCount) =
+            await ExecuteInternalAsync(request, user, tenantId, ct).ConfigureAwait(false);
 
         request.OnSemanticMetadata?.Invoke(metadata);
+        if (!isOuterCount)
+        {
+            request.OnDatasetFacts?.Invoke(datasetFacts);
+        }
 
         using var reader = new InMemorySemanticDataReader(columns, pageRows, hasMoreRows);
         var described = SqlResultColumns.Describe(reader);
@@ -101,8 +107,13 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             request = request with { OnPageOutcome = outcome => pageOutcome = outcome };
         }
 
-        var (columns, pageRows, hasMoreRows, metadata) = await ExecuteInternalAsync(request, user, tenantId, ct).ConfigureAwait(false);
+        var (columns, pageRows, hasMoreRows, metadata, datasetFacts, isOuterCount) =
+            await ExecuteInternalAsync(request, user, tenantId, ct).ConfigureAwait(false);
         request.OnSemanticMetadata?.Invoke(metadata);
+        if (!isOuterCount)
+        {
+            request.OnDatasetFacts?.Invoke(datasetFacts);
+        }
         sw.Stop();
 
         var readonlyRows = pageRows
@@ -129,7 +140,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             MaskedColumns: masks);
     }
 
-    private async Task<(IReadOnlyList<string> Columns, List<Dictionary<string, object?>> PageRows, bool HasMoreRows, SemanticExecutionMetadata Metadata)> ExecuteInternalAsync(
+    private async Task<(IReadOnlyList<string> Columns, List<Dictionary<string, object?>> PageRows, bool HasMoreRows, SemanticExecutionMetadata Metadata, IReadOnlyList<DatasetAccessFacts> DatasetFacts, bool IsOuterTotalCount)> ExecuteInternalAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
         TenantId tenantId,
@@ -229,7 +240,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
                 {
                     new(StringComparer.OrdinalIgnoreCase) { ["total_count"] = (long)projectedRows.Count }
                 };
-                return (["total_count"], countRows, false, countMeta);
+                return (["total_count"], countRows, false, countMeta, [], true);
             }
 
             if (parsed.OuterOrderBy is not null)
@@ -242,7 +253,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         var metadata = BuildMetadata(parsed, metricResult);
 
         var (finalRows, truncated) = ApplyPagingAndLimits(projectedRows, request, parsed);
-        return (outputColumns, finalRows, truncated, metadata);
+        return (outputColumns, finalRows, truncated, metadata, metricResult.DatasetFacts ?? [], false);
     }
 
     private static (List<Dictionary<string, object?>> PageRows, bool Truncated) ApplyPagingAndLimits(

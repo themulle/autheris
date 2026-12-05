@@ -129,11 +129,46 @@ public static class WebSqlResultJson
             }
 
             w.WriteEndArray();
+            if (table.Container is { } container && container.Id != Guid.Empty && !string.IsNullOrWhiteSpace(container.Kind))
+            {
+                w.WriteStartObject("container");
+                w.WriteString("kind", container.Kind);
+                w.WriteString("id", container.Id);
+                w.WriteEndObject();
+            }
+
+            if (table.Origin is { } origin)
+            {
+                w.WriteStartObject("origin");
+                WriteOriginProperties(w, origin);
+                w.WriteEndObject();
+            }
+
+            if (table.Origins is { Count: > 0 } origins)
+            {
+                w.WriteStartArray("origins");
+                foreach (var item in origins)
+                {
+                    w.WriteStartObject();
+                    WriteOriginProperties(w, item);
+                    w.WriteEndObject();
+                }
+
+                w.WriteEndArray();
+            }
+
             w.WriteEndObject();
         }
 
         w.WriteEndArray();
         w.WriteEndObject();
+    }
+
+    private static void WriteOriginProperties(Utf8JsonWriter w, DiscoveryObjectOrigin origin)
+    {
+        w.WriteString("domain", origin.Domain);
+        w.WriteString("schema", origin.Schema);
+        w.WriteString("name", origin.Name);
     }
 
     /// <summary>

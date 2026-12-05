@@ -569,6 +569,13 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ct).ConfigureAwait(false);
 
         var aggregateSelections = BuildValueKindSelections(evalPlan.AllRequiredMeasures, resolvedMetrics.Values, resolvedTables);
+        var factsTenant = string.IsNullOrWhiteSpace(tenantId.Value) ? catalogTenant.Value : tenantId;
+        var datasetFacts = allInvolvedModels
+            .Select(model => DatasetAccessFacts.From(
+                SemanticVirtualTables.IdentifierFor(factsTenant, model.Name),
+                [],
+                tableDecisions[model.Name]))
+            .ToList();
 
         return new MetricQueryResult(
             Metrics: resolvedMetrics.Keys.ToList(),
@@ -581,7 +588,8 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             MetricValueKinds = ComputeMetricValueKinds(resolvedMetrics.Values, aggregateSelections, tableMetadata),
             DimensionValueKinds = ComputeDimensionValueKinds(request.GroupBy, primaryJoinPlan, resolvedTables),
             Backend = backendResult.BackendName,
-            Enforcement = backendResult.EnforcementMode
+            Enforcement = backendResult.EnforcementMode,
+            DatasetFacts = datasetFacts
         };
     }
 

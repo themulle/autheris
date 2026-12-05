@@ -64,6 +64,10 @@ public sealed record MetricQueryResult(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Enforcement { get; init; }
 
+    /// <summary>Governed dataset facts for each semantic model involved in the query (metadata only, never values).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>? DatasetFacts { get; init; }
+
     public bool Suppressed => Metadata.Suppressed;
     public int SuppressedGroupsCount => Metadata.SuppressedGroupsCount;
     public long SuppressedRowsCount => Metadata.SuppressedRowsCount;

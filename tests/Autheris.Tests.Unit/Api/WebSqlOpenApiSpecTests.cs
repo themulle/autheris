@@ -72,6 +72,31 @@ public sealed class WebSqlOpenApiSpecTests
     }
 
     [Fact]
+    public void Spec_ResultSchema_DatasetFacts_DocumentsOptionalContainerOriginAndOrigins()
+    {
+        var result = Schema(Spec(), "WebSqlResult");
+        var tablesItem = result["properties"]!["datasetFacts"]!["properties"]!["tables"]!["items"]!;
+        var required = tablesItem["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        required.ShouldBe(["dataset", "tags", "rowFilterApplied", "rowFilters"]);
+
+        var itemProps = tablesItem["properties"]!;
+        var container = itemProps["container"]!;
+        container["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["kind", "id"]);
+        container["properties"]!["kind"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["Domain", "DataProduct"]);
+        container["properties"]!["id"]!["format"]!.GetValue<string>().ShouldBe("uuid");
+
+        var origin = itemProps["origin"]!;
+        origin["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["domain", "schema", "name"]);
+        origin["properties"]!["domain"]!["type"]!.GetValue<string>().ShouldBe("string");
+        origin["properties"]!["schema"]!["type"]!.GetValue<string>().ShouldBe("string");
+        origin["properties"]!["name"]!["type"]!.GetValue<string>().ShouldBe("string");
+
+        var origins = itemProps["origins"]!;
+        origins["type"]!.GetValue<string>().ShouldBe("array");
+        origins["items"]!["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["domain", "schema", "name"]);
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public void Spec_ErrorResponses_AreProblemJsonWithCodeExtension()
     {

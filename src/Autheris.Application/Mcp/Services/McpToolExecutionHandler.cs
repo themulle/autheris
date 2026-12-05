@@ -67,6 +67,9 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly IReadPathSwitches? _switches;
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint? _accessDecisionPoint;
     private readonly Autheris.Application.Governance.Analysis.IQueryAnalysisService? _queryAnalysisService;
+    private readonly IProtectionSnapshotProvider? _protectionProvider;
+    private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry;
+    private readonly Autheris.Application.Products.IDataProductRepository? _productRepository;
 
     public McpToolExecutionHandler(
         IGovernedSqlExecutionService sqlExecutionService,
@@ -89,12 +92,18 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? catalogVisibility = null,
         IReadPathSwitches? switches = null,
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
-        Autheris.Application.Governance.Analysis.IQueryAnalysisService? queryAnalysisService = null)
+        Autheris.Application.Governance.Analysis.IQueryAnalysisService? queryAnalysisService = null,
+        IProtectionSnapshotProvider? protectionProvider = null,
+        Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
+        Autheris.Application.Products.IDataProductRepository? productRepository = null)
     {
         _catalogVisibility = catalogVisibility;
         _switches = switches;
         _accessDecisionPoint = accessDecisionPoint;
         _queryAnalysisService = queryAnalysisService;
+        _protectionProvider = protectionProvider;
+        _procedureRegistry = procedureRegistry;
+        _productRepository = productRepository;
         _containerCatalog = containerCatalog;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _catalogOwner = TenantResolver.EffectiveDefaultOf(gatewayOptions?.Value.Tenancy);
