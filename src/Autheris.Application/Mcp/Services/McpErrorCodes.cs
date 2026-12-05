@@ -191,7 +191,7 @@ public static class McpErrorCodes
         (GovernedSqlErrorCodes.QueryCostExceeded, "Narrow the statement (add a LIMIT, a filter, or fewer joins)."),
         (InvalidQuery, "Fix the filter, select or orderBy and call again."),
         (RequiredFilterColumnMissing, "Add a filter on the required column."),
-        (HttpRequiredArgumentMissing, "Provide the required operation argument(s) listed by describe_dataset or filter on a column with the same name."),
+        (HttpRequiredArgumentMissing, "Provide the required operation argument(s) of this dataset, or filter on a column with the same name."),
         (MetricNotFound, "Use a metric name returned by the semantic catalog."),
         (TokenBudgetExceeded, "Narrow the request (fewer columns, a filter or a smaller limit)."),
         (QueryTimeout, "Narrow the request or retry later."),
