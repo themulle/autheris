@@ -221,15 +221,12 @@ public partial class DbtMetadataIngestionService
         return result;
     }
 
-    /// <summary>True when the parent key columns equal (as a set) the primary key or a unique index, stored or declared in the manifest.</summary>
+    /// <summary>True when the parent key columns equal (as a set) the primary key or a unique index, stored or (when unstored in dry run) declared in the manifest.</summary>
     private static bool IsDeclaredUnique(IReadOnlyList<string> parentColumns, TableMetadata? stored, DbtModelDefinition model)
     {
         if (stored is not null)
         {
-            if (SameSet(parentColumns, stored.PrimaryKeyColumns) || stored.Indexes.Any(i => i.IsUnique && SameSet(parentColumns, i.Columns)))
-            {
-                return true;
-            }
+            return SameSet(parentColumns, stored.PrimaryKeyColumns) || stored.Indexes.Any(i => i.IsUnique && SameSet(parentColumns, i.Columns));
         }
 
         var declared = model.DeclaredKeys;

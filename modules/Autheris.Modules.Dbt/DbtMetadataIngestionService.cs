@@ -832,7 +832,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                     // Issue #94 (D-8): primary_key / unique constraints, unique tests, and meta.indexes replace the stored definition;
                     // when a model in the manifest declares no valid keys, any previously stored definition is cleared.
-                    var updatedMetadataWithKeys = DbtDeclaredKeysImport.Apply(updatedMetadata, model.DeclaredKeys, _logger);
+                    var updatedMetadataWithKeys = DbtDeclaredKeysImport.Apply(updatedMetadata, model.DeclaredKeys, _logger, warnings);
                     if (updatedMetadataWithKeys.ReplaceKeyDefinition &&
                         updatedMetadataWithKeys.PrimaryKeyColumns.Count == 0 &&
                         updatedMetadataWithKeys.Indexes.Count == 0)

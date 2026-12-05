@@ -41,9 +41,9 @@ public static partial class DbtArtifactStreamingParser
         var relations = new RelationCollector(maxRelations, maxPendingDependsOn);
         // Issue #392: node index and relations collected during the node pass, resolved once models and sources are indexed.
         var resolver = new DbtManifestReferenceResolver();
-        // Issue #94 (D-8): declared keys per model unique id (constraints and unique tests may arrive in any node order).
-        var keyBuilders = new Dictionary<string, CatalogKeyDefinitionImport.Collector>(StringComparer.OrdinalIgnoreCase);
-        // Issue #459: config.meta.indexes (fallback meta.indexes) per model/source unique id (takes precedence over key tests).
+        // Declared keys per model unique id (constraints and unique tests may arrive in any node order).
+        var keyBuilders = new Dictionary<string, DbtKeyParseBuilder>(StringComparer.OrdinalIgnoreCase);
+        // config.meta.indexes / meta.indexes per model/source unique id (takes precedence over key tests).
         var metaIndexBuilders = new Dictionary<string, CatalogKeyDefinitionImport.Collector>(StringComparer.OrdinalIgnoreCase);
         var testToModels = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
 
@@ -192,12 +192,12 @@ public static partial class DbtArtifactStreamingParser
         for (var i = 0; i < models.Count; i++)
         {
             var id = models[i].UniqueId;
-            var builder = metaIndexBuilders.TryGetValue(id, out var metaBuilder)
-                ? metaBuilder
-                : keyBuilders.TryGetValue(id, out var keyBuilder) ? keyBuilder : null;
-            if (builder is not null && ToDeclaredKeys(builder) is { } keys)
+            var declared = metaIndexBuilders.TryGetValue(id, out var metaBuilder)
+                ? ToMetaIndexDeclaredKeys(metaBuilder)
+                : keyBuilders.TryGetValue(id, out var keyBuilder) ? keyBuilder.ToDeclaredKeys() : null;
+            if (declared is not null)
             {
-                models[i] = models[i] with { DeclaredKeys = keys };
+                models[i] = models[i] with { DeclaredKeys = declared };
             }
         }
 
@@ -273,11 +273,11 @@ public static partial class DbtArtifactStreamingParser
         return result;
     }
 
-    private static CatalogKeyDefinitionImport.Collector GetBuilder(Dictionary<string, CatalogKeyDefinitionImport.Collector> builders, string uniqueId)
+    private static DbtKeyParseBuilder GetKeyBuilder(Dictionary<string, DbtKeyParseBuilder> builders, string uniqueId)
     {
         if (!builders.TryGetValue(uniqueId, out var builder))
         {
-            builder = new CatalogKeyDefinitionImport.Collector();
+            builder = new DbtKeyParseBuilder();
             builders[uniqueId] = builder;
         }
 
@@ -313,7 +313,13 @@ public static partial class DbtArtifactStreamingParser
     }
 
     /// <summary>A model-level (<paramref name="columnName"/> null) or column-level dbt constraint of type primary_key or unique.</summary>
-    private static void CollectKeyConstraint(CatalogKeyDefinitionImport.Collector builder, JsonElement constraint, string? columnName, List<string>? columnLevelPrimaryKey = null)
+    private static void CollectKeyConstraint(
+        DbtKeyParseBuilder builder,
+        JsonElement constraint,
+        string uniqueId,
+        RelationCollector warnings,
+        string? columnName,
+        List<string>? columnLevelPrimaryKey = null)
     {
         if (constraint.ValueKind != JsonValueKind.Object ||
             !constraint.TryGetProperty("type", out var typeProp) ||
@@ -336,23 +342,30 @@ public static partial class DbtArtifactStreamingParser
             {
                 columnLevelPrimaryKey?.Add(columnName);
             }
+            else if (!KeyColumnSpec.IsPlainColumnIdentifier(columnName))
+            {
+                builder.RecordSkippedInvalid(DbtSyncReasonCodes.KeyInvalidColumns, sourceTestId: null, uniqueId, warnings);
+            }
             else
             {
-                builder.AddUnique([columnName]);
+                builder.TryAddUnique([columnName], directions: null, sourceTestId: null, uniqueId, warnings);
             }
 
             return;
         }
 
-        // Issue #390: a constraint column may end in ASC/DESC (strict shared grammar); any other shape drops the whole definition.
-        var columns = ReadKeyColumnArray(constraint, "columns", out var directions);
+        var columns = ReadKeyColumnArray(constraint, "columns", out var directions, rejectExpressions: true);
         if (isPrimaryKey)
         {
-            builder.AddPrimaryKey(columns, directions);
+            builder.AddPrimaryKey(columns, directions, uniqueId, warnings);
+        }
+        else if (columns is null)
+        {
+            builder.RecordSkippedInvalid(DbtSyncReasonCodes.KeyInvalidColumns, sourceTestId: null, uniqueId, warnings);
         }
         else
         {
-            builder.AddUnique(columns, directions);
+            builder.TryAddUnique(columns, directions, sourceTestId: null, uniqueId, warnings);
         }
     }
 
@@ -360,7 +373,11 @@ public static partial class DbtArtifactStreamingParser
     /// Like <see cref="ReadColumnArray"/> for constraint columns that may carry a direction (<see cref="KeyColumnSpec"/>). Null (invalid) for any
     /// other shape; <paramref name="directions"/> is null when no column is descending.
     /// </summary>
-    private static List<string>? ReadKeyColumnArray(JsonElement owner, string property, out List<KeyColumnDirection>? directions)
+    private static List<string>? ReadKeyColumnArray(
+        JsonElement owner,
+        string property,
+        out List<KeyColumnDirection>? directions,
+        bool rejectExpressions = false)
     {
         if (!owner.TryGetProperty(property, out var array))
         {
@@ -368,10 +385,13 @@ public static partial class DbtArtifactStreamingParser
             return null;
         }
 
-        return ReadKeyColumnArrayValue(array, out directions);
+        return ReadKeyColumnArrayValue(array, out directions, rejectExpressions);
     }
 
-    private static List<string>? ReadKeyColumnArrayValue(JsonElement array, out List<KeyColumnDirection>? directions)
+    private static List<string>? ReadKeyColumnArrayValue(
+        JsonElement array,
+        out List<KeyColumnDirection>? directions,
+        bool rejectExpressions = false)
     {
         directions = null;
         if (array.ValueKind != JsonValueKind.Array)
@@ -389,7 +409,9 @@ public static partial class DbtArtifactStreamingParser
         var parsedDirections = new List<KeyColumnDirection>(length);
         foreach (var item in array.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.String || !KeyColumnSpec.TryParse(item.GetString(), out var column, out var direction))
+            if (item.ValueKind != JsonValueKind.String ||
+                !KeyColumnSpec.TryParse(item.GetString(), out var column, out var direction) ||
+                (rejectExpressions && !KeyColumnSpec.IsPlainColumnIdentifier(column)))
             {
                 return null;
             }
@@ -410,7 +432,7 @@ public static partial class DbtArtifactStreamingParser
         DbtTestConfig testConfig,
         string? attached,
         IReadOnlyList<string> eligibleDependsOn,
-        Dictionary<string, CatalogKeyDefinitionImport.Collector> builders,
+        Dictionary<string, DbtKeyParseBuilder> builders,
         RelationCollector warnings)
     {
         var isUnique = string.Equals(testName, "unique", StringComparison.OrdinalIgnoreCase);
@@ -439,24 +461,43 @@ public static partial class DbtArtifactStreamingParser
             attached = eligible[0];
         }
 
+        var builder = GetKeyBuilder(builders, attached!);
         if (kwargs is not { ValueKind: JsonValueKind.Object } kwargsObj)
         {
+            builder.RecordSkippedInvalid(DbtSyncReasonCodes.KeyInvalidColumns, testId, attached!, warnings);
             return;
         }
 
-        var builder = GetBuilder(builders, attached!);
         if (isCombination)
         {
-            List<KeyColumnDirection>? directions = null;
-            var columns = TryGetKwargProperty(kwargsObj, "combination_of_columns", out var comboArray)
-                ? ReadKeyColumnArrayValue(comboArray, out directions)
-                : null;
-            builder.AddUnique(columns, directions);
+            if (!TryGetKwargProperty(kwargsObj, "combination_of_columns", out var comboArray))
+            {
+                builder.RecordSkippedInvalid(DbtSyncReasonCodes.KeyInvalidColumns, testId, attached!, warnings);
+                return;
+            }
+
+            var columns = ReadKeyColumnArrayValue(comboArray, out var directions, rejectExpressions: true);
+            if (columns is null)
+            {
+                builder.RecordSkippedInvalid(DbtSyncReasonCodes.KeyInvalidColumns, testId, attached!, warnings);
+                return;
+            }
+
+            builder.TryAddUnique(columns, directions, testId, attached!, warnings);
         }
-        else if (TryGetKwargProperty(kwargsObj, "column_name", out var columnProp) && columnProp.ValueKind == JsonValueKind.String &&
-                 !string.IsNullOrWhiteSpace(columnProp.GetString()))
+        else if (TryGetKwargProperty(kwargsObj, "column_name", out var columnProp) &&
+                 columnProp.ValueKind == JsonValueKind.String &&
+                 KeyColumnSpec.TryParse(columnProp.GetString(), out var columnName, out var direction) &&
+                 KeyColumnSpec.IsPlainColumnIdentifier(columnName))
         {
-            builder.AddUnique([columnProp.GetString()!]);
+            IReadOnlyList<KeyColumnDirection>? directions = direction == KeyColumnDirection.Descending
+                ? [direction]
+                : null;
+            builder.TryAddUnique([columnName], directions, testId, attached!, warnings);
+        }
+        else
+        {
+            builder.RecordSkippedInvalid(DbtSyncReasonCodes.KeyInvalidColumns, testId, attached!, warnings);
         }
     }
 
@@ -634,8 +675,8 @@ public static partial class DbtArtifactStreamingParser
         warnings.Warn($"Node '{uniqueId}' declared an invalid meta.indexes entry ({ruleCode}); the declaration was dropped.");
     }
 
-    private static DbtDeclaredKeys? ToDeclaredKeys(CatalogKeyDefinitionImport.Collector collector) =>
-        collector.Invalid ? new DbtDeclaredKeys(null, [], true, InvalidRule: collector.InvalidRule)
+    private static DbtDeclaredKeys? ToMetaIndexDeclaredKeys(CatalogKeyDefinitionImport.Collector collector) =>
+        collector.Invalid ? new DbtDeclaredKeys(null, [], true, InvalidRule: collector.InvalidRule, IsMetaIndexes: true, HasParseWarning: true)
         : !collector.HasDeclaration ? null
         : new DbtDeclaredKeys(
             collector.PrimaryKey,
@@ -643,7 +684,8 @@ public static partial class DbtArtifactStreamingParser
             false,
             collector.PrimaryKeyDirections,
             collector.Indexes!.Where(static i => i.IsUnique).Select(static i => i.Directions).ToList(),
-            collector.Indexes);
+            collector.Indexes,
+            IsMetaIndexes: true);
 
     public static string ExtractModelName(string raw)
     {

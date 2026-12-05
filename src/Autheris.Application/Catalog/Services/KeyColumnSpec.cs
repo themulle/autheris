@@ -50,6 +50,10 @@ public static class KeyColumnSpec
         return true;
     }
 
+    /// <summary>True when <paramref name="value"/> is a plain column identifier (letters, digits, underscores, or <c>$</c>).</summary>
+    public static bool IsPlainColumnIdentifier(string? value) =>
+        !string.IsNullOrEmpty(value) && value.Length <= MaxTokenLength && IsPlainIdentifier(value.AsSpan());
+
     private static bool IsPlainIdentifier(ReadOnlySpan<char> text)
     {
         foreach (var c in text)
