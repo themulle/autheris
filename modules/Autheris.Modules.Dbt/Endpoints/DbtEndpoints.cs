@@ -348,8 +348,7 @@ internal static partial class DbtEndpoints
         HttpContext context,
         DbtSyncResult? result,
         bool dryRun,
-        bool rebindOrphaned = false,
-        bool allowLegacyProtectionPrefixes = false)
+        bool rebindOrphaned = false)
     {
         if (context.Features.Get<AuditContext>() is not { } auditContext)
         {
@@ -375,7 +374,6 @@ internal static partial class DbtEndpoints
             ? rebound.Take(MaxAuditedCreatedTables).Select(static r => r.Table).ToArray()
             : rebound.Select(static r => r.Table).ToArray();
         auditContext.AdditionalDetails["rebound_truncated"] = result?.ReboundTruncated ?? false;
-        auditContext.AdditionalDetails["allow_legacy_protection_prefixes"] = allowLegacyProtectionPrefixes;
         auditContext.AdditionalDetails["warnings_count"] = warnings.Count;
         auditContext.AdditionalDetails["warnings"] = warnings.Count > MaxAuditedWarnings
             ? warnings.Take(MaxAuditedWarnings).Select(SanitizeAuditWarning).ToArray()
@@ -557,19 +555,17 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        // Intended: the privilege gate above runs before this opt-in is parsed, so an unprivileged caller learns nothing from a 400. A non-boolean value is a 400.
-        // Without the opt-in a numbered prefix is an unknown token, which fails closed to Confidential with a warning (4_secret included).
-        var allowLegacyProtectionPrefixes = false;
+        // Intended: 'allowLegacyProtectionPrefixes' is deprecated and a no-op, kept so existing pipelines do not break. The deprecated numbered prefixes
+        // (1_public .. 4_secret) are always mapped with a deprecation warning; any other malformed token fails closed to Confidential.
+        // The privilege gate above runs before the value is parsed, so an unprivileged caller learns nothing from a 400. A non-boolean value is still a 400.
         if (context.Request.Query.TryGetValue("allowLegacyProtectionPrefixes", out var legacyPrefixesRaw) &&
-            !string.IsNullOrWhiteSpace(legacyPrefixesRaw))
+            !string.IsNullOrWhiteSpace(legacyPrefixesRaw) &&
+            !bool.TryParse(legacyPrefixesRaw.ToString(), out _))
         {
-            if (!bool.TryParse(legacyPrefixesRaw.ToString(), out allowLegacyProtectionPrefixes))
-            {
-                return requestContext.BadRequest(
-                    "INVALID_QUERY_PARAMETER",
-                    "Query parameter 'allowLegacyProtectionPrefixes' must be 'true' or 'false'.",
-                    context);
-            }
+            return requestContext.BadRequest(
+                "INVALID_QUERY_PARAMETER",
+                "Query parameter 'allowLegacyProtectionPrefixes' must be 'true' or 'false'.",
+                context);
         }
 
         Autheris.Domain.Security.SecurityPrincipalContext security;
@@ -601,8 +597,7 @@ internal static partial class DbtEndpoints
             isCanonicalClusterAdmin,
             requestContext.IsGlobalGovernanceAdmin(context.User),
             RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin),
-            RebindOrphaned: rebindOrphaned,
-            AllowLegacyProtectionPrefixes: allowLegacyProtectionPrefixes);
+            RebindOrphaned: rebindOrphaned);
 
         DbtSyncResult? syncResult = null;
         try
@@ -663,7 +658,7 @@ internal static partial class DbtEndpoints
         }
         finally
         {
-            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned, allowLegacyProtectionPrefixes);
+            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned);
         }
     }
 

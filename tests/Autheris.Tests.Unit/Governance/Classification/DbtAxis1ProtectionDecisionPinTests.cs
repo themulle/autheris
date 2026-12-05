@@ -99,17 +99,55 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         }
     }
 
-    [Fact]
+    [Theory]
     [Trait("Category", "Security")]
-    public async Task D3_D4_Unknown_column_token_without_opt_in_fails_closed_to_confidential_with_warning()
+    [InlineData("1_public", ProtectionClass.Public)]
+    [InlineData("2_internal", ProtectionClass.Internal)]
+    [InlineData("3_confidential", ProtectionClass.Confidential)]
+    [InlineData("4_secret", ProtectionClass.Secret)]
+    public async Task D4_Legacy_numbered_column_prefix_is_always_mapped_with_deprecation_warning(string token, ProtectionClass expected)
     {
         var h = await CreateAsync(storedColumnMeta: null);
 
-        var result = await SyncAsync(h, "{}", """{ "classification": "2_internal" }""", clusterAdmin: false);
+        var result = await SyncAsync(h, "{}", $$"""{ "classification": "{{token}}" }""", clusterAdmin: false);
+
+        result.Success.ShouldBeTrue();
+        h.Domains.ColumnProtections["email"].Class.ShouldBe(expected);
+        result.DeprecationWarnings.ShouldContain(w => w.Contains(token, StringComparison.OrdinalIgnoreCase));
+        result.Warnings.ShouldNotContain(w => w.Contains("unknown protection class", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("5_foo")]
+    [InlineData("02_internal")]
+    [InlineData("2-internal")]
+    public async Task D4_Malformed_numbered_column_token_fails_closed_to_confidential_with_warning(string token)
+    {
+        var h = await CreateAsync(storedColumnMeta: null);
+
+        var result = await SyncAsync(h, "{}", $$"""{ "classification": "{{token}}" }""", clusterAdmin: false);
 
         result.Success.ShouldBeTrue();
         h.Domains.ColumnProtections["email"].Class.ShouldBe(ProtectionClass.Confidential);
-        result.Warnings.ShouldContain(w => w.Contains("2_internal", StringComparison.OrdinalIgnoreCase));
+        result.Warnings.ShouldContain(w => w.Contains(token, StringComparison.OrdinalIgnoreCase));
+        result.DeprecationWarnings.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("Internal")]
+    [InlineData(null)]
+    public async Task D4_Stored_legacy_secret_is_kept_for_every_caller_when_incoming_is_lower_or_omitted(string? incoming)
+    {
+        var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "4_secret" });
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null), new Sid("seed"));
+
+        var result = await SyncAsync(h, "{}", incoming is null ? "{}" : $$"""{ "classification": "{{incoming}}" }""", clusterAdmin: false);
+
+        result.Success.ShouldBeTrue();
+        h.Domains.ColumnProtections["email"].Class.ShouldBe(ProtectionClass.Secret);
+        result.SuppressedRelaxations.ShouldNotBeEmpty();
     }
 
     [Fact]

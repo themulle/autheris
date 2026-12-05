@@ -43,7 +43,6 @@ internal static class DbtCatalogPrivacyMeta
         bool dryRun = false,
         Sid? callerSid = null,
         IReadOnlySet<string>? activeCodes = null,
-        bool allowLegacyProtectionPrefixes = false,
         bool allowClassificationRelaxation = false)
     {
         // 1. Extract raw keys (flat or nested)
@@ -121,7 +120,7 @@ internal static class DbtCatalogPrivacyMeta
             }
 
             if (targetNonPersonal &&
-                HasSensitiveOrPersonalColumn(model, resolvedActiveCodes, allowLegacyProtectionPrefixes, out var sensitiveCol, out var sensitiveReason))
+                HasSensitiveOrPersonalColumn(model, resolvedActiveCodes, out var sensitiveCol, out var sensitiveReason))
             {
                 targetNonPersonal = false;
                 warnings.Add($"Table '{tableId}': column '{sensitiveCol}' contains personal or sensitive data ({sensitiveReason}); autheris.non_personal forced to false.");
@@ -131,7 +130,7 @@ internal static class DbtCatalogPrivacyMeta
             {
                 foreach (var col in existingMetadata.Columns)
                 {
-                    if (IsStoredColumnMetaSensitive(col, model, resolvedActiveCodes, allowLegacyProtectionPrefixes, allowClassificationRelaxation, out var storedReason))
+                    if (IsStoredColumnMetaSensitive(col, model, resolvedActiveCodes, allowClassificationRelaxation, out var storedReason))
                     {
                         targetNonPersonal = false;
                         warnings.Add($"Table '{tableId}': stored column '{col.ColumnName}' is sensitive ({storedReason}); autheris.non_personal forced to false.");
@@ -252,7 +251,6 @@ internal static class DbtCatalogPrivacyMeta
     private static bool HasSensitiveOrPersonalColumn(
         DbtModelDefinition model,
         IReadOnlySet<string> activeCodes,
-        bool allowLegacyProtectionPrefixes,
         out string? columnName,
         out string? reason)
     {
@@ -260,7 +258,7 @@ internal static class DbtCatalogPrivacyMeta
 
         foreach (var (colName, colDef) in model.Columns)
         {
-            if (TryGetSensitiveColumnMetaReason(colDef.Meta, activeCodes, allowLegacyProtectionPrefixes, out var metaReason))
+            if (TryGetSensitiveColumnMetaReason(colDef.Meta, activeCodes, out var metaReason))
             {
                 columnName = colName;
                 reason = metaReason;
@@ -291,7 +289,7 @@ internal static class DbtCatalogPrivacyMeta
             }
 
             if (colDef.Tags.Count > 0 &&
-                TryGetSensitiveColumnTagReason(colDef.Tags, activeCodes, allowLegacyProtectionPrefixes, ref tagScratch, out var tagReason))
+                TryGetSensitiveColumnTagReason(colDef.Tags, activeCodes, ref tagScratch, out var tagReason))
             {
                 columnName = colName;
                 reason = tagReason;
@@ -308,7 +306,6 @@ internal static class DbtCatalogPrivacyMeta
         TableColumn col,
         DbtModelDefinition model,
         IReadOnlySet<string> activeCodes,
-        bool allowLegacyProtectionPrefixes,
         bool allowClassificationRelaxation,
         out string reason)
     {
@@ -331,13 +328,12 @@ internal static class DbtCatalogPrivacyMeta
             return false;
         }
 
-        return TryGetSensitiveColumnMetaReason(col.Meta, activeCodes, allowLegacyProtectionPrefixes, out reason);
+        return TryGetSensitiveColumnMetaReason(col.Meta, activeCodes, out reason);
     }
 
     private static bool TryGetSensitiveColumnMetaReason(
         IReadOnlyDictionary<string, string> meta,
         IReadOnlySet<string> activeCodes,
-        bool allowLegacyProtectionPrefixes,
         out string reason)
     {
         if (meta.Count == 0)
@@ -346,7 +342,7 @@ internal static class DbtCatalogPrivacyMeta
             return false;
         }
 
-        var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(meta, activeCodes, allowLegacyProtectionPrefixes);
+        var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(meta, activeCodes);
         if (unknown.Count > 0)
         {
             reason = $"unknown classification [{string.Join(", ", unknown)}]";
@@ -370,7 +366,7 @@ internal static class DbtCatalogPrivacyMeta
             return true;
         }
 
-        var protResult = IngestionClassificationMapper.MapDbtProtection(meta, allowLegacyProtectionPrefixes);
+        var protResult = IngestionClassificationMapper.MapDbtProtection(meta);
         if (protResult.Unknown.Count > 0)
         {
             reason = $"unknown protection class [{string.Join(", ", protResult.Unknown)}]";
@@ -390,7 +386,6 @@ internal static class DbtCatalogPrivacyMeta
     private static bool TryGetSensitiveColumnTagReason(
         IReadOnlyList<string> tags,
         IReadOnlySet<string> activeCodes,
-        bool allowLegacyProtectionPrefixes,
         ref Dictionary<string, string>? tagScratch,
         out string reason)
     {
@@ -428,8 +423,7 @@ internal static class DbtCatalogPrivacyMeta
                 continue;
             }
 
-            if (allowLegacyProtectionPrefixes &&
-                IngestionClassificationMapper.TryParseLegacyHouseProtectionClass(tag, out var legacyProt))
+            if (IngestionClassificationMapper.TryParseLegacyHouseProtectionClass(tag, out var legacyProt))
             {
                 if (legacyProt >= ProtectionClass.Confidential)
                 {
@@ -441,7 +435,7 @@ internal static class DbtCatalogPrivacyMeta
 
             tagScratch ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             tagScratch["data_categories"] = tag;
-            var (bareCodes, bareUnknown) = IngestionClassificationMapper.MapDbtMeta(tagScratch, activeCodes, allowLegacyProtectionPrefixes);
+            var (bareCodes, bareUnknown) = IngestionClassificationMapper.MapDbtMeta(tagScratch, activeCodes);
             if (bareUnknown.Count == 0)
             {
                 var nonPublicBare = bareCodes

@@ -177,7 +177,7 @@ public sealed class DbtManifestRatchetMetaTests
     [InlineData("2_internal")]
     public void MergeColumnMeta_DbtAdmin_DroppedNonSecretProtectionClass_IsRemovedWithoutSuppression(string storedClass)
     {
-        // Intended: a protection class below Secret is owned by dbt, so a dropped key (or a stale unknown token) is removed for a non-admin too.
+        // Intended: a protection class below Secret is owned by dbt, so a dropped key (or a stored deprecated numbered prefix below Secret) is removed for a non-admin too.
         var stored = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = storedClass };
         var suppressed = new List<DbtSuppressedRelaxation>();
         var removed = new List<string>();
@@ -237,7 +237,7 @@ public sealed class DbtManifestRatchetMetaTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void MergeColumnMeta_DbtAdmin_StaleUnknownToken_IsReplacedByIncomingKnownProtectionClass()
+    public void MergeColumnMeta_DbtAdmin_StoredLegacyInternalPrefix_IsReplacedByIncomingCanonicalClassWithoutSuppression()
     {
         var suppressed = new List<DbtSuppressedRelaxation>();
         var merged = DbtManifestRatchet.MergeColumnMeta(
@@ -250,6 +250,52 @@ public sealed class DbtManifestRatchetMetaTests
 
         merged["classification"].ShouldBe("internal");
         suppressed.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("secret", "4_secret")]
+    [InlineData("4_secret", "4_secret")]
+    [InlineData("4_secret", "secret")]
+    public void MergeColumnMeta_DbtAdmin_SecretStoredOrIncomingInEitherSpelling_IsNotSuppressedWhenStillSecret(string storedValue, string incomingValue)
+    {
+        var suppressed = new List<DbtSuppressedRelaxation>();
+        var merged = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = storedValue },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = incomingValue },
+            suppressed,
+            NullLogger.Instance);
+
+        merged["classification"].ShouldBe(incomingValue);
+        suppressed.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("internal")]
+    [InlineData("3_confidential")]
+    [InlineData(null)]
+    public void MergeColumnMeta_DbtAdmin_StoredLegacySecret_IsKeptAndSuppressionReportedWhenIncomingIsLowerOrOmitted(string? incomingValue)
+    {
+        var suppressed = new List<DbtSuppressedRelaxation>();
+        var incoming = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (incomingValue is not null)
+        {
+            incoming["classification"] = incomingValue;
+        }
+
+        var merged = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "4_secret" },
+            incoming,
+            suppressed,
+            NullLogger.Instance);
+
+        merged["classification"].ShouldBe("4_secret");
+        suppressed.ShouldContain(s => s.Field == "email.classification");
     }
 
     [Theory]

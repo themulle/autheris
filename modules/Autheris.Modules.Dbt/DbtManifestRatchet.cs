@@ -121,8 +121,7 @@ internal static class DbtManifestRatchet
         ILogger? logger,
         ICollection<string>? removedKeys = null,
         bool allowClassificationRelaxation = false,
-        IReadOnlyDictionary<string, int>? classificationRanks = null,
-        bool allowLegacyProtectionPrefixes = false)
+        IReadOnlyDictionary<string, int>? classificationRanks = null)
     {
         var stored = storedMeta ?? ImmutableDictionary<string, string>.Empty;
         var incoming = incomingMeta ?? ImmutableDictionary<string, string>.Empty;
@@ -244,8 +243,7 @@ internal static class DbtManifestRatchet
             suppressedRelaxations,
             logger,
             allowClassificationRelaxation,
-            classificationRanks,
-            allowLegacyProtectionPrefixes);
+            classificationRanks);
 
         // Intended: the manifest replaces every unprotected key, so a key it dropped is removed (and reported) instead of being re-applied on every sync.
         // Protected keys are the exception and follow the rules above (axis-1 classes below Secret are not ratcheted, see MergeClassificationMeta).
@@ -281,8 +279,7 @@ internal static class DbtManifestRatchet
         List<DbtSuppressedRelaxation> suppressedRelaxations,
         ILogger? logger,
         bool allowRelaxation,
-        IReadOnlyDictionary<string, int>? classificationRanks,
-        bool allowLegacyProtectionPrefixes)
+        IReadOnlyDictionary<string, int>? classificationRanks)
     {
         var hasStored = TryExtractClassificationKeys(stored, out var storedSubset);
         var hasIncoming = TryExtractClassificationKeys(incoming, out var incomingSubset);
@@ -301,8 +298,8 @@ internal static class DbtManifestRatchet
 
         var ranks = classificationRanks ?? IngestionClassificationMapper.BuiltInCodeRanks;
         var activeCodes = new HashSet<string>(ranks.Keys, StringComparer.OrdinalIgnoreCase);
-        var storedCodes = IngestionClassificationMapper.ResolveKnownDbtCodes(storedSubset, activeCodes, allowLegacyProtectionPrefixes);
-        var storedProt = IngestionClassificationMapper.MapDbtProtection(storedSubset, allowLegacyProtectionPrefixes, activeCodes).ProtectionClass;
+        var storedCodes = IngestionClassificationMapper.ResolveKnownDbtCodes(storedSubset, activeCodes);
+        var storedProt = IngestionClassificationMapper.MapDbtProtection(storedSubset, activeCodes).ProtectionClass;
 
         // Intended: only data categories (axis 2) and the Secret protection class are ratcheted here. A protection class below Secret is owned by dbt,
         // so a stored value that carries neither is not held back: dropping it or lowering it takes effect and the protection sync clears the override.
@@ -326,8 +323,8 @@ internal static class DbtManifestRatchet
             return;
         }
 
-        var (incomingCodes, incomingUnknown) = IngestionClassificationMapper.MapDbtMeta(incomingSubset, activeCodes, allowLegacyProtectionPrefixes);
-        var incomingProtResult = IngestionClassificationMapper.MapDbtProtection(incomingSubset, allowLegacyProtectionPrefixes, activeCodes);
+        var (incomingCodes, incomingUnknown) = IngestionClassificationMapper.MapDbtMeta(incomingSubset, activeCodes);
+        var incomingProtResult = IngestionClassificationMapper.MapDbtProtection(incomingSubset, activeCodes);
         var incomingProt = incomingProtResult.ProtectionClass;
         var incomingProtUnknown = incomingProtResult.Unknown;
 
