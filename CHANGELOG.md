@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Docker Compose quick start: the dev override now starts a local PostgreSQL and the gateway keeps its SQL endpoint files on the data volume (read-only root filesystem); the base file no longer sets a rejected SQLite governance connection string (#1575).
+
 ### Added
 - WebSQL per-request `resultCache` object options `{ "maxAgeSeconds": <int >= 0>, "store": <bool> }` on `POST /api/v1/sql`: `maxAgeSeconds` bounds acceptable cached entry age (clamped to the data source's `ResultCacheTtlSeconds`, with `0` forcing a fresh read and replacement), and `store: false` allows reading existing entries without storing results, reserving memory, mutating LRU, or writing tombstones (combining `maxAgeSeconds: 0` with `store: false` neither reads nor writes).
 - Fixed result cache reason codes `max_age` (when an existing entry exceeds the requested `maxAgeSeconds`) and `store_disabled` (when `store: false` misses and nothing is stored), plus numeric/boolean audit fields `resultCacheMaxAgeSeconds` and `resultCacheStore`.
