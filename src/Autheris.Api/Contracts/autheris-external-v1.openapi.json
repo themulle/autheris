@@ -699,7 +699,9 @@
         "required": ["displayName"],
         "properties": {
           "displayName": { "type": "string" },
-          "email": { "type": "string", "nullable": true }
+          "email": { "type": "string", "nullable": true },
+          "id": { "type": "string", "nullable": true },
+          "kind": { "type": "string", "nullable": true }
         }
       },
       "ExternalCatalogCallerStateDto": {

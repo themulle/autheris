@@ -358,10 +358,11 @@ internal static class DiscoveryProcedureResolver
                 var email = string.IsNullOrWhiteSpace(o.Email)
                     ? null
                     : DiscoveryTextSanitizer.SanitizeText(o.Email, DiscoveryTextSanitizer.MaxDisplayNameRunes);
-                var dedupKey = $"{name}|{email}";
+                var id = string.IsNullOrWhiteSpace(o.AdSid.Value) ? null : o.AdSid.Value;
+                var dedupKey = $"{name}|{email}|{id}";
                 if (seen.Add(dedupKey))
                 {
-                    owners.Add(new DiscoveryOwner(name, email));
+                    owners.Add(new DiscoveryOwner(name, email, id, "group"));
                 }
             }
         }
