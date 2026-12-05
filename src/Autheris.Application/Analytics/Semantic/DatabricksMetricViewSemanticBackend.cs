@@ -159,7 +159,8 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
                 hasCount = true;
             }
 
-            if (effectiveMinGroupSize > 1 && hasCount && groupCount < effectiveMinGroupSize)
+            bool countExpected = effectiveMinGroupSize > 1 && !string.IsNullOrWhiteSpace(countMeasureCol);
+            if (effectiveMinGroupSize > 1 && (hasCount || countExpected) && groupCount < effectiveMinGroupSize)
             {
                 suppressedGroups++;
                 suppressedRows += groupCount;

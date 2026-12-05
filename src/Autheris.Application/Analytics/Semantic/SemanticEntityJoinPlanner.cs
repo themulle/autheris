@@ -3,7 +3,6 @@ namespace Autheris.Application.Analytics.Semantic;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Autheris.Domain.Model;
 
 /// <summary>
@@ -221,6 +220,10 @@ public static class SemanticEntityJoinPlanner
                     dimensionOnlyTargets[owner.Name] = owner;
                 }
             }
+            else if (rawDim.Contains("__", StringComparison.Ordinal) && allModels.Any(m => HasDimensionOrEntity(m, dimName)))
+            {
+                throw new ArgumentException($"Dimension '{rawDim}' references unknown entity prefix for dimension '{dimName}'.");
+            }
             else if (!dimensionToModel.ContainsKey(dimName))
             {
                 // Fallback to anchor model for physical columns that are not explicitly listed as semantic dimensions.
@@ -314,107 +317,9 @@ public static class SemanticEntityJoinPlanner
                 }
             }
 
-            // Ensure this fact model can reach every GroupBy dimension without measure fan-out.
-            if (groupByDimensions is { Count: > 0 })
-            {
-                foreach (var rawDim in groupByDimensions)
-                {
-                    if (string.IsNullOrWhiteSpace(rawDim))
-                    {
-                        continue;
-                    }
-
-                    if (SemanticTimeGrainHelper.TryParseDimensionRef(rawDim, allModels, out var timeRef) && timeRef is not null)
-                    {
-                        if (timeRef.IsMetricTime)
-                        {
-                            if (SemanticTimeGrainHelper.ResolveTimeDimensionForModel(factTarget) is null)
-                            {
-                                throw new ArgumentException(
-                                    $"Semantic model '{factTarget.Name}' does not declare a time dimension for '{rawDim}'.");
-                            }
-
-                            continue;
-                        }
-
-                        var timeLeaf = timeRef.BaseDimensionName;
-                        if (HasDimensionOrEntity(factTarget, timeLeaf))
-                        {
-                            continue;
-                        }
-
-                        var reachableTimeModel = ResolveReachableDimensionOwnerForFact(timeRef.QualifiedBaseName, timeLeaf, factTarget, allModels);
-                        if (reachableTimeModel is null)
-                        {
-                            var timeOwnerName = dimensionToModel.TryGetValue(rawDim, out var tqm) ? tqm
-                                : dimensionToModel.TryGetValue(timeLeaf, out var tlm) ? tlm
-                                : null;
-                            var timeOwner = timeOwnerName is not null
-                                ? allModels.FirstOrDefault(m => string.Equals(m.Name, timeOwnerName, StringComparison.OrdinalIgnoreCase))
-                                : null;
-                            if (timeOwner is not null && !string.Equals(timeOwner.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
-                            {
-                                throw new ArgumentException(
-                                    $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{factTarget.Name}' and '{timeOwner.Name}') with no declared entity join path.");
-                            }
-                        }
-                        else if (!string.Equals(reachableTimeModel.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
-                        {
-                            var safeTimePath = FindShortestEntityJoinPath([factTarget], reachableTimeModel, allModels, allowFanOut: false);
-                            if (safeTimePath is not null)
-                            {
-                                foreach (var step in safeTimePath)
-                                {
-                                    AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
-                                }
-                            }
-                        }
-
-                        continue;
-                    }
-
-                    var leaf = StripEntityPrefix(rawDim);
-                    if (HasDimensionOrEntity(factTarget, leaf))
-                    {
-                        continue;
-                    }
-
-                    // Find the best fan-out-free dimension owner reachable from this specific fact model.
-                    var reachableDimModel = ResolveReachableDimensionOwnerForFact(rawDim, leaf, factTarget, allModels);
-                    if (reachableDimModel is null)
-                    {
-                        var dimOwnerName = dimensionToModel.TryGetValue(rawDim, out var qm) ? qm
-                            : dimensionToModel.TryGetValue(leaf, out var lm) ? lm
-                            : null;
-                        var dimOwner = dimOwnerName is not null
-                            ? allModels.FirstOrDefault(m => string.Equals(m.Name, dimOwnerName, StringComparison.OrdinalIgnoreCase))
-                            : null;
-
-                        if (dimOwner is not null && !string.Equals(dimOwner.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (FindShortestEntityJoinPath([factTarget], dimOwner, allModels, allowFanOut: true) is not null)
-                            {
-                                throw new ArgumentException(
-                                    $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' cannot join semantic model '{factTarget.Name}' to '{dimOwner.Name}' because joining from a primary/unique entity to a foreign entity would cause measure fan-out.");
-                            }
-
-                            throw new ArgumentException(
-                                $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{factTarget.Name}' and '{dimOwner.Name}') with no declared entity join path.");
-                        }
-                    }
-                    else if (!string.Equals(reachableDimModel.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        var safeDimPath = FindShortestEntityJoinPath([factTarget], reachableDimModel, allModels, allowFanOut: false);
-                        if (safeDimPath is not null)
-                        {
-                            foreach (var step in safeDimPath)
-                            {
-                                AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
-                            }
-                        }
-                    }
-                }
-            }
+            // Ensure this fact model can reach every GroupBy dimension and semantic filter dimension without measure fan-out.
+            EnsureFactReachesDimensions(factTarget, groupByDimensions, onlyDeclaredDimensions: false, requestedMetrics, allModels, dimensionToModel, joins, involvedModels, involvedNames);
+            EnsureFactReachesDimensions(factTarget, filterColumns, onlyDeclaredDimensions: true, requestedMetrics, allModels, dimensionToModel, joins, involvedModels, involvedNames);
         }
 
         return new SemanticJoinPlan(
@@ -424,6 +329,125 @@ public static class SemanticEntityJoinPlanner
             RequiredMeasures: requiredMeasures,
             DimensionToModel: dimensionToModel,
             AllDependencyMetrics: dependencyMetrics);
+    }
+
+    private static void EnsureFactReachesDimensions(
+        DbtSemanticModel factTarget,
+        IEnumerable<string>? rawDims,
+        bool onlyDeclaredDimensions,
+        IReadOnlyList<DbtMetric> requestedMetrics,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, string> dimensionToModel,
+        List<SemanticModelJoin> joins,
+        List<DbtSemanticModel> involvedModels,
+        HashSet<string> involvedNames)
+    {
+        if (rawDims is null)
+        {
+            return;
+        }
+
+        foreach (var rawDim in rawDims)
+        {
+            if (string.IsNullOrWhiteSpace(rawDim))
+            {
+                continue;
+            }
+
+            if (SemanticTimeGrainHelper.TryParseDimensionRef(rawDim, allModels, out var timeRef) && timeRef is not null)
+            {
+                if (timeRef.IsMetricTime)
+                {
+                    if (SemanticTimeGrainHelper.ResolveTimeDimensionForModel(factTarget) is null)
+                    {
+                        throw new ArgumentException(
+                            $"Semantic model '{factTarget.Name}' does not declare a time dimension for '{rawDim}'.");
+                    }
+
+                    continue;
+                }
+
+                var timeLeaf = timeRef.BaseDimensionName;
+                if (HasDimensionOrEntity(factTarget, timeLeaf))
+                {
+                    continue;
+                }
+
+                var reachableTimeModel = ResolveReachableDimensionOwnerForFact(timeRef.QualifiedBaseName, timeLeaf, factTarget, allModels);
+                if (reachableTimeModel is null)
+                {
+                    var timeOwnerName = dimensionToModel.TryGetValue(rawDim, out var tqm) ? tqm
+                        : dimensionToModel.TryGetValue(timeLeaf, out var tlm) ? tlm
+                        : null;
+                    var timeOwner = timeOwnerName is not null
+                        ? allModels.FirstOrDefault(m => string.Equals(m.Name, timeOwnerName, StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    if (timeOwner is not null && !string.Equals(timeOwner.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ArgumentException(
+                            $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{factTarget.Name}' and '{timeOwner.Name}') with no declared entity join path.");
+                    }
+                }
+                else if (!string.Equals(reachableTimeModel.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    var safeTimePath = FindShortestEntityJoinPath([factTarget], reachableTimeModel, allModels, allowFanOut: false);
+                    if (safeTimePath is not null)
+                    {
+                        foreach (var step in safeTimePath)
+                        {
+                            AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
+                        }
+                    }
+                }
+
+                continue;
+            }
+
+            var leaf = StripEntityPrefix(rawDim);
+            if (onlyDeclaredDimensions && !allModels.Any(m => HasDimensionOrEntity(m, leaf)))
+            {
+                continue;
+            }
+
+            if (HasDimensionOrEntity(factTarget, leaf))
+            {
+                continue;
+            }
+
+            var reachableDimModel = ResolveReachableDimensionOwnerForFact(rawDim, leaf, factTarget, allModels);
+            if (reachableDimModel is null)
+            {
+                var dimOwnerName = dimensionToModel.TryGetValue(rawDim, out var qm) ? qm
+                    : dimensionToModel.TryGetValue(leaf, out var lm) ? lm
+                    : null;
+                var dimOwner = dimOwnerName is not null
+                    ? allModels.FirstOrDefault(m => string.Equals(m.Name, dimOwnerName, StringComparison.OrdinalIgnoreCase))
+                    : null;
+
+                if (dimOwner is not null && !string.Equals(dimOwner.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (FindShortestEntityJoinPath([factTarget], dimOwner, allModels, allowFanOut: true) is not null)
+                    {
+                        throw new ArgumentException(
+                            $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' cannot join semantic model '{factTarget.Name}' to '{dimOwner.Name}' because joining from a primary/unique entity to a foreign entity would cause measure fan-out.");
+                    }
+
+                    throw new ArgumentException(
+                        $"Metrics '{string.Join(", ", requestedMetrics.Select(m => m.Name))}' span semantic models ('{factTarget.Name}' and '{dimOwner.Name}') with no declared entity join path.");
+                }
+            }
+            else if (!string.Equals(reachableDimModel.Name, factTarget.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                var safeDimPath = FindShortestEntityJoinPath([factTarget], reachableDimModel, allModels, allowFanOut: false);
+                if (safeDimPath is not null)
+                {
+                    foreach (var step in safeDimPath)
+                    {
+                        AddJoinStep(step, joins, involvedModels, involvedNames, allModels);
+                    }
+                }
+            }
+        }
     }
 
     private static void AddJoinStep(
@@ -485,17 +509,28 @@ public static class SemanticEntityJoinPlanner
         if (dunderIdx > 0)
         {
             var entityPrefix = rawDim[..dunderIdx];
-            var byEntity = allModels.FirstOrDefault(m =>
-                m.Entities.Any(e => IsPrimaryOrUnique(e) && MatchesEntityKey(e, entityPrefix)) &&
-                HasDimensionOrEntity(m, leaf));
-            return byEntity is not null && CanReachModelWithoutFanOut(factModel, byEntity, allModels)
-                ? byEntity
+            var byEntity = allModels
+                .Where(m => m.Entities.Any(e => IsPrimaryOrUnique(e) && MatchesEntityKey(e, entityPrefix)) && HasDimensionOrEntity(m, leaf))
+                .ToList();
+            if (byEntity.Count > 1)
+            {
+                throw BuildAmbiguousDimensionException(rawDim, leaf, byEntity);
+            }
+
+            return byEntity.Count == 1 && CanReachModelWithoutFanOut(factModel, byEntity[0], allModels)
+                ? byEntity[0]
                 : null;
         }
 
-        return allModels.FirstOrDefault(m =>
-            HasDimensionOrEntity(m, leaf) &&
-            CanReachModelWithoutFanOut(factModel, m, allModels));
+        var reachable = allModels
+            .Where(m => HasDimensionOrEntity(m, leaf) && CanReachModelWithoutFanOut(factModel, m, allModels))
+            .ToList();
+        if (reachable.Count > 1)
+        {
+            throw BuildAmbiguousDimensionException(rawDim, leaf, reachable);
+        }
+
+        return reachable.Count == 1 ? reachable[0] : null;
     }
 
     private static void CollectMetricDependencies(
@@ -552,11 +587,13 @@ public static class SemanticEntityJoinPlanner
 
             if (!string.IsNullOrWhiteSpace(metric.TypeParams))
             {
-                // Extract identifiers from TypeParams that match either another catalog metric or a model measure.
+                // Tokenize TypeParams once and extract identifiers matching catalog metrics, model measures, or derived inputs.
+                var typeParamTokens = ExtractWordTokens(metric.TypeParams);
+
                 foreach (var catMetric in catalogMetrics.Values)
                 {
                     if (!string.Equals(catMetric.Name, metric.Name, StringComparison.OrdinalIgnoreCase) &&
-                        ContainsIdentifier(metric.TypeParams, catMetric.Name) &&
+                        typeParamTokens.Contains(catMetric.Name) &&
                         !referencedNames.Contains(catMetric.Name, StringComparer.OrdinalIgnoreCase))
                     {
                         referencedNames.Add(catMetric.Name);
@@ -567,10 +604,34 @@ public static class SemanticEntityJoinPlanner
                 {
                     foreach (var ms in model.Measures)
                     {
-                        if (ContainsIdentifier(metric.TypeParams, ms.Name) &&
+                        if (typeParamTokens.Contains(ms.Name) &&
                             !referencedNames.Contains(ms.Name, StringComparer.OrdinalIgnoreCase))
                         {
                             referencedNames.Add(ms.Name);
+                        }
+                    }
+                }
+
+                if (string.Equals(metric.Type, "derived", StringComparison.OrdinalIgnoreCase) &&
+                    !metric.TypeParams.TrimStart().StartsWith('{', StringComparison.Ordinal))
+                {
+                    var inputAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (metric.InputMetrics is { Count: > 0 })
+                    {
+                        foreach (var input in metric.InputMetrics)
+                        {
+                            inputAliases.Add(input.EffectiveAlias);
+                            inputAliases.Add(input.Name);
+                        }
+                    }
+
+                    var ast = SemanticMetricExpressionParser.Parse(metric.TypeParams);
+                    foreach (var ident in SemanticMetricExpressionParser.CollectIdentifiers(ast))
+                    {
+                        if (!inputAliases.Contains(ident) &&
+                            !referencedNames.Contains(ident, StringComparer.OrdinalIgnoreCase))
+                        {
+                            referencedNames.Add(ident);
                         }
                     }
                 }
@@ -632,9 +693,7 @@ public static class SemanticEntityJoinPlanner
                 }
                 else
                 {
-                    var fallbackModel = explicitModel ?? allModels[0];
-                    requiredMeasures[refName] = new ResolvedSemanticMeasure(fallbackModel, new DbtMeasure(refName, "sum", refName, null));
-                    measureModels.Add(fallbackModel);
+                    throw new ArgumentException($"Metric '{metric.Name}' references unknown measure or metric '{refName}'.");
                 }
             }
         }
@@ -664,18 +723,27 @@ public static class SemanticEntityJoinPlanner
         IEnumerable<DbtSemanticModel> currentTargets,
         IReadOnlyList<DbtSemanticModel> allModels)
     {
-        // If qualified as entity__dimension, prefer the model with primary/unique entity matching prefix.
+        // If qualified as entity__dimension, resolve strictly via the matching primary/unique entity.
         int dunderIdx = rawDim.IndexOf("__", StringComparison.Ordinal);
         if (dunderIdx > 0)
         {
             var entityPrefix = rawDim[..dunderIdx];
-            var byEntity = allModels.FirstOrDefault(m =>
-                m.Entities.Any(e => IsPrimaryOrUnique(e) && MatchesEntityKey(e, entityPrefix)) &&
-                HasDimensionOrEntity(m, dimName));
-            if (byEntity is not null)
+            var byEntity = allModels
+                .Where(m => m.Entities.Any(e => IsPrimaryOrUnique(e) && MatchesEntityKey(e, entityPrefix)) && HasDimensionOrEntity(m, dimName))
+                .ToList();
+            if (byEntity.Count > 1)
             {
-                return byEntity;
+                throw BuildAmbiguousDimensionException(rawDim, dimName, byEntity);
             }
+
+            if (byEntity.Count == 1)
+            {
+                return byEntity[0];
+            }
+
+            return anchorModel.Entities.Any(e => MatchesEntityKey(e, entityPrefix)) && HasDimensionOrEntity(anchorModel, dimName)
+                ? anchorModel
+                : null;
         }
 
         if (HasDimensionOrEntity(anchorModel, dimName))
@@ -683,22 +751,52 @@ public static class SemanticEntityJoinPlanner
             return anchorModel;
         }
 
-        foreach (var target in currentTargets)
+        var reachable = allModels
+            .Where(m => HasDimensionOrEntity(m, dimName) && CanReachModelWithoutFanOut(anchorModel, m, allModels))
+            .ToList();
+        if (reachable.Count > 1)
         {
-            if (HasDimensionOrEntity(target, dimName))
-            {
-                return target;
-            }
+            throw BuildAmbiguousDimensionException(rawDim, dimName, reachable);
         }
 
-        return allModels.FirstOrDefault(m => HasDimensionOrEntity(m, dimName));
+        if (reachable.Count == 1)
+        {
+            return reachable[0];
+        }
+
+        var allMatching = allModels
+            .Where(m => HasDimensionOrEntity(m, dimName))
+            .ToList();
+        if (allMatching.Count > 1)
+        {
+            throw BuildAmbiguousDimensionException(rawDim, dimName, allMatching);
+        }
+
+        return allMatching.Count == 1 ? allMatching[0] : null;
+    }
+
+    private static ArgumentException BuildAmbiguousDimensionException(
+        string rawDim,
+        string dimName,
+        IReadOnlyList<DbtSemanticModel> candidates)
+    {
+        var examples = candidates.Select(m =>
+        {
+            var primary = m.Entities.FirstOrDefault(IsPrimaryOrUnique);
+            var prefix = primary is not null
+                ? (!string.IsNullOrWhiteSpace(primary.Role) ? primary.Role! : primary.Name)
+                : m.Name;
+            return $"'{prefix}__{dimName}'";
+        });
+        return new ArgumentException(
+            $"Dimension '{rawDim}' is ambiguous across multiple semantic models ({string.Join(", ", candidates.Select(m => m.Name))}). Qualify it using entity__dimension (for example: {string.Join(" or ", examples)}).");
     }
 
     private static bool HasDimensionOrEntity(DbtSemanticModel model, string name) =>
         model.Dimensions.Any(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) ||
         model.Entities.Any(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    private static List<SemanticModelJoin>? FindShortestEntityJoinPath(
+    internal static List<SemanticModelJoin>? FindShortestEntityJoinPath(
         IReadOnlyList<DbtSemanticModel> startModels,
         DbtSemanticModel target,
         IReadOnlyList<DbtSemanticModel> allModels,
@@ -863,6 +961,29 @@ public static class SemanticEntityJoinPlanner
         return true;
     }
 
-    private static bool ContainsIdentifier(string expr, string identifier) =>
-        Regex.IsMatch(expr, $@"\b{Regex.Escape(identifier)}\b", RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
+    private static HashSet<string> ExtractWordTokens(string expr)
+    {
+        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int i = 0;
+        while (i < expr.Length)
+        {
+            char c = expr[i];
+            if (char.IsLetterOrDigit(c) || c == '_')
+            {
+                int start = i;
+                while (i < expr.Length && (char.IsLetterOrDigit(expr[i]) || expr[i] == '_'))
+                {
+                    i++;
+                }
+
+                tokens.Add(expr[start..i]);
+            }
+            else
+            {
+                i++;
+            }
+        }
+
+        return tokens;
+    }
 }

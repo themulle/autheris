@@ -15,15 +15,35 @@ public static class SemanticSqlColumnQualifier
 {
     public readonly record struct ColumnTarget(string? TableAlias, string PhysicalExpr);
 
-    private static readonly HashSet<string> SqlKeywords = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> CoreSqlKeywords = new(StringComparer.OrdinalIgnoreCase)
     {
-        "AND", "OR", "NOT", "IN", "IS", "NULL", "TRUE", "FALSE", "BETWEEN", "LIKE", "ILIKE",
-        "CASE", "WHEN", "THEN", "ELSE", "END", "AS", "CAST", "ESCAPE", "EXISTS"
+        "AND", "OR", "NOT", "IN", "IS", "NULL", "TRUE", "FALSE", "UNKNOWN",
+        "BETWEEN", "LIKE", "ILIKE", "SIMILAR", "TO", "ESCAPE", "EXISTS", "DISTINCT", "FROM",
+        "ANY", "ALL", "SOME", "CASE", "WHEN", "THEN", "ELSE", "END", "CAST", "TRY_CAST", "AS",
+        "ASC", "DESC", "NULLS", "FIRST", "LAST", "OVER", "PARTITION", "BY", "ORDER", "GROUP",
+        "HAVING", "WHERE", "SELECT", "WITH", "FILTER", "AT", "ZONE", "EXTRACT", "FOR",
+        "BOTH", "LEADING", "TRAILING", "TRIM", "OVERLAY", "PLACING", "POSITION", "SUBSTRING",
+        "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP", "CURRENT_USER", "SESSION_USER",
+        "LOCALTIME", "LOCALTIMESTAMP", "SYSDATE"
+    };
+
+    private static readonly HashSet<string> SqlTypesAndUnits = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DATE", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "DATETIME", "DATETIME2", "DATETIMEOFFSET", "SMALLDATETIME", "INTERVAL",
+        "INT", "INTEGER", "BIGINT", "SMALLINT", "TINYINT", "MEDIUMINT", "INT2", "INT4", "INT8",
+        "FLOAT", "FLOAT4", "FLOAT8", "DOUBLE", "PRECISION", "REAL", "DECIMAL", "NUMERIC", "NUMBER", "MONEY",
+        "VARCHAR", "NVARCHAR", "CHAR", "NCHAR", "CHARACTER", "VARYING", "TEXT", "STRING", "CLOB",
+        "BOOL", "BOOLEAN", "BIT", "BINARY", "VARBINARY", "BYTEA", "BLOB", "BYTES",
+        "JSON", "JSONB", "UUID", "GUID", "XML", "ARRAY", "MAP", "STRUCT", "ROW", "OBJECT", "VARIANT",
+        "YEAR", "QUARTER", "MONTH", "WEEK", "DAY", "HOUR", "MINUTE", "SECOND",
+        "MILLISECOND", "MICROSECOND", "NANOSECOND", "EPOCH", "DOW", "DOY", "TIMEZONE",
+        "TIMEZONE_HOUR", "TIMEZONE_MINUTE", "YEARS", "QUARTERS", "MONTHS", "WEEKS", "DAYS", "HOURS", "MINUTES", "SECONDS",
+        "WITHOUT"
     };
 
     /// <summary>
     /// Rewrites unqualified identifiers matching <paramref name="mappings"/> while preserving string literals,
-    /// parameters, function calls, and already-qualified identifiers untouched.
+    /// backtick identifiers, numeric literals, parameters, function calls, and already-qualified identifiers untouched.
     /// </summary>
     public static string Rewrite(
         string sql,
@@ -35,153 +55,13 @@ public static class SemanticSqlColumnQualifier
             return sql;
         }
 
-        var sb = new StringBuilder(sql.Length + 32);
-        int i = 0;
-        char lastNonWs = '\0';
-
-        while (i < sql.Length)
-        {
-            char c = sql[i];
-
-            // Single-quoted string literal: copy verbatim, handling '' escapes.
-            if (c == '\'')
-            {
-                sb.Append(sql[i++]);
-                while (i < sql.Length)
-                {
-                    char sc = sql[i++];
-                    sb.Append(sc);
-                    if (sc == '\'')
-                    {
-                        if (i < sql.Length && sql[i] == '\'')
-                        {
-                            sb.Append(sql[i++]);
-                            continue;
-                        }
-
-                        break;
-                    }
-                }
-
-                lastNonWs = '\'';
-                continue;
-            }
-
-            // Backtick-quoted identifier: copy verbatim.
-            if (c == '`')
-            {
-                sb.Append(sql[i++]);
-                while (i < sql.Length)
-                {
-                    char bc = sql[i++];
-                    sb.Append(bc);
-                    if (bc == '`')
-                    {
-                        if (i < sql.Length && sql[i] == '`')
-                        {
-                            sb.Append(sql[i++]);
-                            continue;
-                        }
-
-                        break;
-                    }
-                }
-
-                lastNonWs = '`';
-                continue;
-            }
-
-            // Double-quoted identifier: check mapping if not preceded by '.' and not followed by '('.
-            if (c == '"')
-            {
-                int start = i++;
-                var unquoted = new StringBuilder();
-                while (i < sql.Length)
-                {
-                    char qc = sql[i++];
-                    if (qc == '"')
-                    {
-                        if (i < sql.Length && sql[i] == '"')
-                        {
-                            unquoted.Append('"');
-                            i++;
-                            continue;
-                        }
-
-                        break;
-                    }
-
-                    unquoted.Append(qc);
-                }
-
-                var rawQuoted = sql[start..i];
-                var name = unquoted.ToString();
-                bool precededByDot = lastNonWs == '.';
-                bool followedByParen = PeekNextNonWhitespace(sql, i) == '(';
-
-                if (!precededByDot && !followedByParen && TryResolveTarget(name, mappings, out var target))
-                {
-                    sb.Append(FormatTarget(target, quotePlainIdentifiers));
-                }
-                else
-                {
-                    sb.Append(rawQuoted);
-                }
-
-                lastNonWs = '"';
-                continue;
-            }
-
-            // Parameter placeholder (@name or :name): copy verbatim.
-            if ((c == '@' || c == ':') && i + 1 < sql.Length && (char.IsLetter(sql[i + 1]) || sql[i + 1] == '_'))
-            {
-                sb.Append(sql[i++]);
-                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_'))
-                {
-                    sb.Append(sql[i++]);
-                }
-
-                lastNonWs = 'p';
-                continue;
-            }
-
-            // Unquoted identifier.
-            if (char.IsLetter(c) || c == '_')
-            {
-                int start = i;
-                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_'))
-                {
-                    i++;
-                }
-
-                var ident = sql[start..i];
-                bool precededByDot = lastNonWs == '.';
-                bool followedByParen = PeekNextNonWhitespace(sql, i) == '(';
-
-                if (!precededByDot && !followedByParen && !SqlKeywords.Contains(ident) &&
-                    TryResolveTarget(ident, mappings, out var target))
-                {
-                    sb.Append(FormatTarget(target, quotePlainIdentifiers));
-                }
-                else
-                {
-                    sb.Append(ident);
-                }
-
-                lastNonWs = 'a';
-                continue;
-            }
-
-            sb.Append(c);
-            if (!char.IsWhiteSpace(c))
-            {
-                lastNonWs = c;
-            }
-
-            i++;
-        }
-
-        return sb.ToString();
+        return ScanAndTransform(
+            sql,
+            qualifyAllMode: false,
+            mappings,
+            tableAlias: null,
+            quotePlainIdentifiers,
+            extractedIdentifiers: null);
     }
 
     public static bool IsPlainIdentifier(string expr)
@@ -229,59 +109,323 @@ public static class SemanticSqlColumnQualifier
         return $"({QualifyAllIdentifiers(trimmed, tableAlias)})";
     }
 
-    private static string QualifyAllIdentifiers(string expr, string tableAlias)
+    internal static IReadOnlyList<string> ExtractColumnIdentifiers(string expr)
     {
-        var sb = new StringBuilder(expr.Length + 16);
+        if (string.IsNullOrWhiteSpace(expr))
+        {
+            return [];
+        }
+
+        var extracted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        ScanAndTransform(
+            expr,
+            qualifyAllMode: true,
+            mappings: null,
+            tableAlias: null,
+            quotePlainIdentifiers: false,
+            extracted);
+        return [.. extracted];
+    }
+
+    private static string QualifyAllIdentifiers(string expr, string tableAlias) =>
+        ScanAndTransform(
+            expr,
+            qualifyAllMode: true,
+            mappings: null,
+            tableAlias,
+            quotePlainIdentifiers: true,
+            extractedIdentifiers: null);
+
+    private static string ScanAndTransform(
+        string sql,
+        bool qualifyAllMode,
+        IReadOnlyDictionary<string, ColumnTarget>? mappings,
+        string? tableAlias,
+        bool quotePlainIdentifiers,
+        HashSet<string>? extractedIdentifiers)
+    {
+        var sb = extractedIdentifiers is null ? new StringBuilder(sql.Length + 32) : null;
         int i = 0;
         char lastNonWs = '\0';
+        string? lastKeyword = null;
 
-        while (i < expr.Length)
+        while (i < sql.Length)
         {
-            char c = expr[i];
+            char c = sql[i];
+
+            // Single-quoted string literal: copy verbatim, handling '' escapes.
             if (c == '\'')
             {
-                sb.Append(expr[i++]);
-                while (i < expr.Length)
+                int start = i++;
+                while (i < sql.Length)
                 {
-                    char sc = expr[i++];
-                    sb.Append(sc);
-                    if (sc == '\'')
+                    if (sql[i++] == '\'')
                     {
-                        if (i < expr.Length && expr[i] == '\'') { sb.Append(expr[i++]); continue; }
+                        if (i < sql.Length && sql[i] == '\'')
+                        {
+                            i++;
+                            continue;
+                        }
+
                         break;
                     }
                 }
 
+                sb?.Append(sql, start, i - start);
                 lastNonWs = '\'';
+                lastKeyword = null;
                 continue;
             }
 
-            if (char.IsLetter(c) || c == '_')
+            // Backtick-quoted identifier: copy verbatim (and extract if requested).
+            if (c == '`')
             {
-                int start = i;
-                while (i < expr.Length && (char.IsLetterOrDigit(expr[i]) || expr[i] == '_')) i++;
-                var ident = expr[start..i];
-                bool precededByDot = lastNonWs == '.';
-                bool followedByParen = PeekNextNonWhitespace(expr, i) == '(';
-                if (!precededByDot && !followedByParen && !SqlKeywords.Contains(ident))
+                int start = i++;
+                var unquoted = extractedIdentifiers is not null ? new StringBuilder() : null;
+                while (i < sql.Length)
                 {
-                    sb.Append(tableAlias).Append('.').Append(QuoteIdentifier(ident));
+                    char bc = sql[i++];
+                    if (bc == '`')
+                    {
+                        if (i < sql.Length && sql[i] == '`')
+                        {
+                            unquoted?.Append('`');
+                            i++;
+                            continue;
+                        }
+
+                        break;
+                    }
+
+                    unquoted?.Append(bc);
+                }
+
+                if (extractedIdentifiers is not null &&
+                    lastNonWs != '.' &&
+                    PeekNextNonWhitespace(sql, i) != '(' &&
+                    unquoted is { Length: > 0 })
+                {
+                    extractedIdentifiers.Add(unquoted.ToString());
+                }
+
+                sb?.Append(sql, start, i - start);
+                lastNonWs = '`';
+                lastKeyword = null;
+                continue;
+            }
+
+            // Double-quoted identifier: resolve via mappings in Rewrite mode; preserve verbatim in QualifyAllIdentifiers.
+            if (c == '"')
+            {
+                int start = i++;
+                var unquoted = new StringBuilder();
+                while (i < sql.Length)
+                {
+                    char qc = sql[i++];
+                    if (qc == '"')
+                    {
+                        if (i < sql.Length && sql[i] == '"')
+                        {
+                            unquoted.Append('"');
+                            i++;
+                            continue;
+                        }
+
+                        break;
+                    }
+
+                    unquoted.Append(qc);
+                }
+
+                var rawQuoted = sql[start..i];
+                var name = unquoted.ToString();
+                bool precededByDot = lastNonWs == '.';
+                bool followedByParen = PeekNextNonWhitespace(sql, i) == '(';
+
+                if (extractedIdentifiers is not null)
+                {
+                    if (!precededByDot && !followedByParen && !string.IsNullOrWhiteSpace(name))
+                    {
+                        extractedIdentifiers.Add(name);
+                    }
+                }
+                else if (!qualifyAllMode &&
+                         mappings is not null &&
+                         !precededByDot &&
+                         !followedByParen &&
+                         TryResolveTarget(name, mappings, out var target))
+                {
+                    sb!.Append(FormatTarget(target, quotePlainIdentifiers));
                 }
                 else
                 {
-                    sb.Append(ident);
+                    sb!.Append(rawQuoted);
                 }
 
-                lastNonWs = 'a';
+                lastNonWs = '"';
+                lastKeyword = null;
                 continue;
             }
 
-            sb.Append(c);
-            if (!char.IsWhiteSpace(c)) lastNonWs = c;
+            // Parameter placeholder (@name or :name, excluding ::cast): copy verbatim.
+            if ((c == '@' || (c == ':' && lastNonWs != ':')) &&
+                i + 1 < sql.Length &&
+                (char.IsLetter(sql[i + 1]) || sql[i + 1] == '_'))
+            {
+                int start = i++;
+                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_'))
+                {
+                    i++;
+                }
+
+                sb?.Append(sql, start, i - start);
+                lastNonWs = 'p';
+                lastKeyword = null;
+                continue;
+            }
+
+            // Numeric literal (decimal, scientific notation like 1e5 / 1.5e-3, hex 0x1F, binary 0b101): copy verbatim.
+            if (char.IsAsciiDigit(c) || (c == '.' && i + 1 < sql.Length && char.IsAsciiDigit(sql[i + 1])))
+            {
+                int start = i;
+                if (c == '0' && i + 1 < sql.Length && sql[i + 1] is 'x' or 'X')
+                {
+                    i += 2;
+                    while (i < sql.Length && char.IsAsciiHexDigit(sql[i]))
+                    {
+                        i++;
+                    }
+                }
+                else if (c == '0' && i + 1 < sql.Length && sql[i + 1] is 'b' or 'B')
+                {
+                    i += 2;
+                    while (i < sql.Length && sql[i] is '0' or '1')
+                    {
+                        i++;
+                    }
+                }
+                else
+                {
+                    bool sawDot = false;
+                    while (i < sql.Length)
+                    {
+                        char nc = sql[i];
+                        if (char.IsAsciiDigit(nc))
+                        {
+                            i++;
+                        }
+                        else if (!sawDot && nc == '.')
+                        {
+                            sawDot = true;
+                            i++;
+                        }
+                        else
+                        {
+                            break;
+                        }
+                    }
+
+                    if (i < sql.Length && sql[i] is 'e' or 'E')
+                    {
+                        int expNext = i + 1;
+                        if (expNext < sql.Length && sql[expNext] is '+' or '-')
+                        {
+                            expNext++;
+                        }
+
+                        if (expNext < sql.Length && char.IsAsciiDigit(sql[expNext]))
+                        {
+                            i = expNext;
+                            while (i < sql.Length && char.IsAsciiDigit(sql[i]))
+                            {
+                                i++;
+                            }
+                        }
+                    }
+                }
+
+                sb?.Append(sql, start, i - start);
+                lastNonWs = '0';
+                lastKeyword = null;
+                continue;
+            }
+
+            // Unquoted identifier.
+            if (char.IsLetter(c) || c == '_')
+            {
+                int start = i;
+                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_'))
+                {
+                    i++;
+                }
+
+                var ident = sql[start..i];
+                bool precededByDot = lastNonWs == '.';
+                bool followedByParen = PeekNextNonWhitespace(sql, i) == '(';
+                bool isKeyword = CoreSqlKeywords.Contains(ident);
+
+                if (qualifyAllMode)
+                {
+                    bool isSqlTypeOrUnit = SqlTypesAndUnits.Contains(ident);
+                    if (!precededByDot && !followedByParen && !isKeyword && !isSqlTypeOrUnit)
+                    {
+                        if (extractedIdentifiers is not null)
+                        {
+                            extractedIdentifiers.Add(ident);
+                        }
+                        else
+                        {
+                            sb!.Append(tableAlias).Append('.').Append(QuoteIdentifier(ident));
+                        }
+                    }
+                    else
+                    {
+                        sb?.Append(ident);
+                    }
+                }
+                else
+                {
+                    bool inTypeContext = SqlTypesAndUnits.Contains(ident) &&
+                        (string.Equals(lastKeyword, "AS", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(lastKeyword, "FROM", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(lastKeyword, "INTERVAL", StringComparison.OrdinalIgnoreCase) ||
+                         lastNonWs == '\'' ||
+                         PeekNextNonWhitespace(sql, i) == '\'');
+
+                    if (!precededByDot &&
+                        !followedByParen &&
+                        !isKeyword &&
+                        !inTypeContext &&
+                        mappings is not null &&
+                        TryResolveTarget(ident, mappings, out var target))
+                    {
+                        sb!.Append(FormatTarget(target, quotePlainIdentifiers));
+                    }
+                    else
+                    {
+                        sb!.Append(ident);
+                    }
+                }
+
+                lastNonWs = 'a';
+                lastKeyword = ident;
+                continue;
+            }
+
+            sb?.Append(c);
+            if (!char.IsWhiteSpace(c))
+            {
+                lastNonWs = c;
+                if (c != ':')
+                {
+                    lastKeyword = null;
+                }
+            }
+
             i++;
         }
 
-        return sb.ToString();
+        return sb?.ToString() ?? string.Empty;
     }
 
     private static bool TryResolveTarget(

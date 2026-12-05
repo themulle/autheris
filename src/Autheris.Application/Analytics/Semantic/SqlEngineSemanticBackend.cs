@@ -79,10 +79,10 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             .ConfigureAwait(false);
         plan = plan with { ResolvedMinGroupSize = resolvedMinGroup };
 
-        // Single-model SQL path: delegate directly to IGovernedAggregationService unless a dimension requires a SQL expression (including time bucketing).
+        // Single-model SQL path: delegate directly to IGovernedAggregationService unless a dimension or filter requires a SQL expression (including time bucketing).
         if (plan.Joins.Count == 0 && plan.InvolvedModels.Count <= 1)
         {
-            if (_sqlService is not null && RequiresSqlExpressionPath(plan.AnchorModel, plan.GroupByDimensions, plan.TimeGranularity))
+            if (_sqlService is not null && RequiresSqlExpressionPath(plan.AnchorModel, plan.GroupByDimensions, plan.TimeGranularity, plan.Where))
             {
                 return await ExecuteStarSchemaJoinAsync(principal, tenantId, plan, ct).ConfigureAwait(false);
             }
@@ -353,53 +353,14 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
             foreach (var dim in plan.GroupByDimensions)
             {
-                if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, plan.InvolvedModels, out var timeRef) && timeRef is not null)
-                {
-                    if (timeRef.IsMetricTime || HasDimensionOrEntity(factModel, timeRef.BaseDimensionName))
-                    {
-                        subDimToModel[dim] = factModel.Name;
-                        subDimToModel.TryAdd(timeRef.BaseDimensionName, factModel.Name);
-                        continue;
-                    }
-                }
+                AddDimensionForMultiFactLeg(dim, plan, factModel, neededDimModels, subDimToModel, subJoins);
+            }
 
-                var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-                if (HasDimensionOrEntity(factModel, leaf))
+            if (plan.Where?.ReferencedColumns is { Count: > 0 })
+            {
+                foreach (var filterCol in plan.Where.ReferencedColumns)
                 {
-                    subDimToModel[leaf] = factModel.Name;
-                    continue;
-                }
-
-                // Prefer a dimension model joined directly from this fact model (e.g. orders -> customers for 'region').
-                var lookupLeaf = timeRef is { IsMetricTime: false } ? timeRef.BaseDimensionName : leaf;
-                var directJoin = plan.Joins.FirstOrDefault(j =>
-                    (string.Equals(j.LeftModel, factModel.Name, StringComparison.OrdinalIgnoreCase) &&
-                     plan.InvolvedModels.Any(m => string.Equals(m.Name, j.RightModel, StringComparison.OrdinalIgnoreCase) && HasDimensionOrEntity(m, lookupLeaf))) ||
-                    (string.Equals(j.RightModel, factModel.Name, StringComparison.OrdinalIgnoreCase) &&
-                     plan.InvolvedModels.Any(m => string.Equals(m.Name, j.LeftModel, StringComparison.OrdinalIgnoreCase) && HasDimensionOrEntity(m, lookupLeaf))));
-
-                if (directJoin is not null)
-                {
-                    var otherModel = string.Equals(directJoin.LeftModel, factModel.Name, StringComparison.OrdinalIgnoreCase)
-                        ? directJoin.RightModel
-                        : directJoin.LeftModel;
-                    var orientedJoin = string.Equals(directJoin.LeftModel, factModel.Name, StringComparison.OrdinalIgnoreCase)
-                        ? directJoin
-                        : new SemanticModelJoin(factModel.Name, otherModel, directJoin.EntityName, directJoin.RightColumn, directJoin.LeftColumn, "LEFT");
-                    neededDimModels.Add(otherModel);
-                    subDimToModel[dim] = otherModel;
-                    subDimToModel[lookupLeaf] = otherModel;
-                    if (!subJoins.Any(j => string.Equals(j.LeftModel, orientedJoin.LeftModel, StringComparison.OrdinalIgnoreCase) &&
-                                           string.Equals(j.RightModel, orientedJoin.RightModel, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        subJoins.Add(orientedJoin);
-                    }
-                }
-                else if (plan.DimensionToModel.TryGetValue(dim, out var dimModel) || plan.DimensionToModel.TryGetValue(lookupLeaf, out dimModel))
-                {
-                    neededDimModels.Add(dimModel);
-                    subDimToModel[dim] = dimModel;
-                    subDimToModel[lookupLeaf] = dimModel;
+                    AddDimensionForMultiFactLeg(filterCol, plan, factModel, neededDimModels, subDimToModel, subJoins);
                 }
             }
 
@@ -437,7 +398,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
                 : null;
             SemanticBackendResult subResult = delegateBackend is not null
                 ? await delegateBackend.ExecuteAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false)
-                : subPlan.Joins.Count == 0 && !(_sqlService is not null && RequiresSqlExpressionPath(factModel, subPlan.GroupByDimensions, subPlan.TimeGranularity))
+                : subPlan.Joins.Count == 0 && !(_sqlService is not null && RequiresSqlExpressionPath(factModel, subPlan.GroupByDimensions, subPlan.TimeGranularity, subPlan.Where))
                     ? await ExecuteSingleModelAggregationAsync(principal, subPlan, ct).ConfigureAwait(false)
                     : await ExecuteStarSchemaJoinAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false);
 
@@ -716,11 +677,11 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
         var rewrittenSql = SemanticSqlColumnQualifier.Rewrite(where.SqlPredicate, renames, quotePlainIdentifiers: false);
         var rewrittenRefs = where.ReferencedColumns
-            .Select(c => renames.TryGetValue(c, out var t) ? t.PhysicalExpr : c)
+            .SelectMany(c => ResolvePhysicalColumnNamesForSingleModel(c, model))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         var rewrittenConstrained = where.ConstrainedColumns?
-            .Select(c => renames.TryGetValue(c, out var t) ? t.PhysicalExpr : c)
+            .SelectMany(c => ResolvePhysicalColumnNamesForSingleModel(c, model))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -732,6 +693,145 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             ConstrainedColumns = rewrittenConstrained,
             TrinoSqlFactory = resolve => SemanticSqlColumnQualifier.Rewrite(original.GetTrinoPredicate(resolve), renames, quotePlainIdentifiers: false)
         };
+    }
+
+    private static IReadOnlyList<string> ResolvePhysicalColumnNamesForSingleModel(string logicalColumn, DbtSemanticModel model)
+    {
+        if (SemanticTimeGrainHelper.TryParseDimensionRef(logicalColumn, [model], out var timeRef) && timeRef is not null)
+        {
+            var timeDim = timeRef.IsMetricTime
+                ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(model)
+                : model.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+            var baseExpr = timeDim?.ColumnExpr ?? ResolveDimensionColumnExpr(model, timeRef.BaseDimensionName);
+            return ExtractPhysicalColumnNames(baseExpr);
+        }
+
+        var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(logicalColumn);
+        var dim = model.Dimensions.FirstOrDefault(d =>
+            string.Equals(d.Name, logicalColumn, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(d.Name, leaf, StringComparison.OrdinalIgnoreCase));
+        if (dim is not null)
+        {
+            return ExtractPhysicalColumnNames(dim.ColumnExpr);
+        }
+
+        var ent = model.Entities.FirstOrDefault(e =>
+            string.Equals(e.Name, logicalColumn, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(e.Name, leaf, StringComparison.OrdinalIgnoreCase));
+        if (ent is not null)
+        {
+            return ExtractPhysicalColumnNames(ent.ColumnExpr);
+        }
+
+        return [logicalColumn];
+    }
+
+    private static IReadOnlyList<string> ExtractPhysicalColumnNames(string expr)
+    {
+        var trimmed = expr.Trim();
+        if (SemanticSqlColumnQualifier.IsPlainIdentifier(trimmed))
+        {
+            return [trimmed];
+        }
+
+        return SemanticSqlColumnQualifier.ExtractColumnIdentifiers(trimmed);
+    }
+
+    private static void AddDimensionForMultiFactLeg(
+        string dim,
+        SemanticQueryPlan plan,
+        DbtSemanticModel factModel,
+        HashSet<string> neededDimModels,
+        Dictionary<string, string> subDimToModel,
+        List<SemanticModelJoin> subJoins)
+    {
+        if (string.IsNullOrWhiteSpace(dim))
+        {
+            return;
+        }
+
+        if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, plan.InvolvedModels, out var timeRef) && timeRef is not null)
+        {
+            if (timeRef.IsMetricTime || HasDimensionOrEntity(factModel, timeRef.BaseDimensionName))
+            {
+                subDimToModel[dim] = factModel.Name;
+                subDimToModel.TryAdd(timeRef.BaseDimensionName, factModel.Name);
+                return;
+            }
+        }
+
+        var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
+        bool explicitlyAssignedElsewhere = dim.Contains("__", StringComparison.Ordinal) &&
+            plan.DimensionToModel.TryGetValue(dim, out var explicitOwner) &&
+            !string.Equals(explicitOwner, factModel.Name, StringComparison.OrdinalIgnoreCase);
+
+        if (!explicitlyAssignedElsewhere && HasDimensionOrEntity(factModel, leaf))
+        {
+            subDimToModel[dim] = factModel.Name;
+            subDimToModel.TryAdd(leaf, factModel.Name);
+            return;
+        }
+
+        var lookupLeaf = timeRef is { IsMetricTime: false } ? timeRef.BaseDimensionName : leaf;
+        var directJoin = plan.Joins.FirstOrDefault(j =>
+            (string.Equals(j.LeftModel, factModel.Name, StringComparison.OrdinalIgnoreCase) &&
+             plan.InvolvedModels.Any(m => string.Equals(m.Name, j.RightModel, StringComparison.OrdinalIgnoreCase) &&
+                                          HasDimensionOrEntity(m, lookupLeaf) &&
+                                          SemanticEntityJoinPlanner.CanReachModelWithoutFanOut(factModel, m, plan.InvolvedModels))) ||
+            (string.Equals(j.RightModel, factModel.Name, StringComparison.OrdinalIgnoreCase) &&
+             plan.InvolvedModels.Any(m => string.Equals(m.Name, j.LeftModel, StringComparison.OrdinalIgnoreCase) &&
+                                          HasDimensionOrEntity(m, lookupLeaf) &&
+                                          SemanticEntityJoinPlanner.CanReachModelWithoutFanOut(factModel, m, plan.InvolvedModels))));
+
+        if (directJoin is not null)
+        {
+            var otherModel = string.Equals(directJoin.LeftModel, factModel.Name, StringComparison.OrdinalIgnoreCase)
+                ? directJoin.RightModel
+                : directJoin.LeftModel;
+            var orientedJoin = string.Equals(directJoin.LeftModel, factModel.Name, StringComparison.OrdinalIgnoreCase)
+                ? directJoin
+                : new SemanticModelJoin(factModel.Name, otherModel, directJoin.EntityName, directJoin.RightColumn, directJoin.LeftColumn, "LEFT");
+            neededDimModels.Add(otherModel);
+            subDimToModel[dim] = otherModel;
+            subDimToModel.TryAdd(lookupLeaf, otherModel);
+            if (!subJoins.Any(j => string.Equals(j.LeftModel, orientedJoin.LeftModel, StringComparison.OrdinalIgnoreCase) &&
+                                   string.Equals(j.RightModel, orientedJoin.RightModel, StringComparison.OrdinalIgnoreCase)))
+            {
+                subJoins.Add(orientedJoin);
+            }
+
+            return;
+        }
+
+        if (plan.DimensionToModel.TryGetValue(dim, out var dimModelName) ||
+            plan.DimensionToModel.TryGetValue(lookupLeaf, out dimModelName))
+        {
+            var dimModelObj = plan.InvolvedModels.FirstOrDefault(m => string.Equals(m.Name, dimModelName, StringComparison.OrdinalIgnoreCase));
+            if (dimModelObj is not null && !string.Equals(dimModelObj.Name, factModel.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                var safePath = SemanticEntityJoinPlanner.FindShortestEntityJoinPath([factModel], dimModelObj, plan.InvolvedModels, allowFanOut: false);
+                if (safePath is not null)
+                {
+                    foreach (var step in safePath)
+                    {
+                        neededDimModels.Add(step.RightModel);
+                        if (!subJoins.Any(j => string.Equals(j.LeftModel, step.LeftModel, StringComparison.OrdinalIgnoreCase) &&
+                                               string.Equals(j.RightModel, step.RightModel, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            subJoins.Add(step);
+                        }
+                    }
+
+                    subDimToModel[dim] = dimModelName;
+                    subDimToModel.TryAdd(lookupLeaf, dimModelName);
+                    return;
+                }
+            }
+
+            neededDimModels.Add(dimModelName);
+            subDimToModel[dim] = dimModelName;
+            subDimToModel.TryAdd(lookupLeaf, dimModelName);
+        }
     }
 
     private static IReadOnlyList<TableOrderBy>? RewriteSingleModelOrderBy(IReadOnlyList<TableOrderBy>? orderBy, DbtSemanticModel model)

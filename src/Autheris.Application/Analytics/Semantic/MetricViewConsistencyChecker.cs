@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Autheris.Domain.Model;
 
 /// <summary>
@@ -14,9 +13,6 @@ using Autheris.Domain.Model;
 public static partial class MetricViewConsistencyChecker
 {
     private const int MaxMetaJsonLength = 8192;
-
-    [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
-    private static partial Regex WhitespaceRun();
 
     public static IReadOnlyList<string> ExtractDeclaredMetricViewNames(
         DbtSemanticModel model,
@@ -455,61 +451,6 @@ public static partial class MetricViewConsistencyChecker
         return null;
     }
 
-    internal static bool FiltersEquivalent(
-        string? viewFilter,
-        string? metricFilter,
-        DbtSemanticModel anchorModel,
-        IReadOnlyList<DbtSemanticModel> allModels)
-    {
-        if (string.IsNullOrWhiteSpace(viewFilter) && string.IsNullOrWhiteSpace(metricFilter))
-        {
-            return true;
-        }
-
-        if (string.IsNullOrWhiteSpace(viewFilter) != string.IsNullOrWhiteSpace(metricFilter))
-        {
-            return false;
-        }
-
-        var cleanedView = SemanticDbtFilterTemplate.CleanAndResolve(viewFilter!, anchorModel, allModels).CleanedSql;
-        var cleanedMetric = SemanticDbtFilterTemplate.CleanAndResolve(metricFilter!, anchorModel, allModels).CleanedSql;
-
-        if (string.Equals(NormalizeExpression(cleanedView), NormalizeExpression(cleanedMetric), StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        var simpleView = SemanticDbtFilterTemplate.CleanSimple(viewFilter!);
-        var simpleMetric = SemanticDbtFilterTemplate.CleanSimple(metricFilter!);
-        return string.Equals(NormalizeExpression(simpleView), NormalizeExpression(simpleMetric), StringComparison.OrdinalIgnoreCase);
-    }
-
-    internal static string NormalizeAggregation(string? agg) =>
-        (agg ?? "sum").Trim().ToLowerInvariant() switch
-        {
-            "average" => "avg",
-            "countdistinct" => "count_distinct",
-            var other => other
-        };
-
-    internal static string NormalizeExpression(string? expr)
-    {
-        if (string.IsNullOrWhiteSpace(expr))
-        {
-            return string.Empty;
-        }
-
-        var s = expr.Trim()
-            .Replace("\"", string.Empty, StringComparison.Ordinal)
-            .Replace("`", string.Empty, StringComparison.Ordinal);
-        while (s.Length >= 2 && s[0] == '(' && s[^1] == ')' && HasMatchingOuterParens(s))
-        {
-            s = s[1..^1].Trim();
-        }
-
-        return WhitespaceRun().Replace(s, " ");
-    }
-
     private static void ValidateMeasureColumnConsistency(
         DbtSemanticModel anchorModel,
         IReadOnlyList<DbtSemanticModel> allModels,
@@ -744,25 +685,6 @@ public static partial class MetricViewConsistencyChecker
         var t = (metric.Type ?? "simple").Trim();
         return string.Equals(t, "simple", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(t, "cumulative", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool HasMatchingOuterParens(string s)
-    {
-        int depth = 0;
-        for (int i = 0; i < s.Length; i++)
-        {
-            if (s[i] == '(') depth++;
-            else if (s[i] == ')')
-            {
-                depth--;
-                if (depth == 0 && i < s.Length - 1)
-                {
-                    return false;
-                }
-            }
-        }
-
-        return depth == 0;
     }
 
     public static string? ReadMetaValue(IReadOnlyDictionary<string, string>? meta, params string[] keys)

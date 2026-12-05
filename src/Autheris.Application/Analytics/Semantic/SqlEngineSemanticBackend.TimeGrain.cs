@@ -11,7 +11,8 @@ public sealed partial class SqlEngineSemanticBackend
     private static bool RequiresSqlExpressionPath(
         DbtSemanticModel model,
         IReadOnlyList<string> groupByDimensions,
-        string? timeGranularity)
+        string? timeGranularity,
+        TableFilterClause? where = null)
     {
         foreach (var dim in groupByDimensions)
         {
@@ -40,6 +41,42 @@ public sealed partial class SqlEngineSemanticBackend
             if (!SemanticSqlColumnQualifier.IsPlainIdentifier(expr))
             {
                 return true;
+            }
+        }
+
+        if (where is not null && !string.IsNullOrWhiteSpace(where.SqlPredicate))
+        {
+            IEnumerable<string> filterRefs = where.ReferencedColumns.Count > 0
+                ? where.ReferencedColumns.Concat(SemanticSqlColumnQualifier.ExtractColumnIdentifiers(where.SqlPredicate))
+                : SemanticSqlColumnQualifier.ExtractColumnIdentifiers(where.SqlPredicate);
+
+            foreach (var col in filterRefs)
+            {
+                if (SemanticTimeGrainHelper.TryParseDimensionRef(col, [model], out var timeRef) && timeRef is not null)
+                {
+                    if (!string.IsNullOrWhiteSpace(timeRef.Grain) && SemanticTimeGrainHelper.IsStandardGranularity(timeRef.Grain))
+                    {
+                        return true;
+                    }
+
+                    var timeDim = timeRef.IsMetricTime
+                        ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(model)
+                        : model.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+                    var timeExpr = timeDim?.ColumnExpr ?? ResolveDimensionColumnExpr(model, timeRef.BaseDimensionName);
+                    if (!SemanticSqlColumnQualifier.IsPlainIdentifier(timeExpr))
+                    {
+                        return true;
+                    }
+
+                    continue;
+                }
+
+                var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(col);
+                var expr = ResolveDimensionColumnExpr(model, leaf);
+                if (!SemanticSqlColumnQualifier.IsPlainIdentifier(expr))
+                {
+                    return true;
+                }
             }
         }
 
@@ -108,12 +145,21 @@ public sealed partial class SqlEngineSemanticBackend
             }
         }
 
-        if (plan.Where?.ReferencedColumns is null)
+        if (plan.Where is null || (plan.Where.ReferencedColumns.Count == 0 && string.IsNullOrWhiteSpace(plan.Where.SqlPredicate)))
         {
             return;
         }
 
-        foreach (var colRef in plan.Where.ReferencedColumns)
+        var whereRefs = new HashSet<string>(plan.Where.ReferencedColumns, StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(plan.Where.SqlPredicate))
+        {
+            foreach (var ident in SemanticSqlColumnQualifier.ExtractColumnIdentifiers(plan.Where.SqlPredicate))
+            {
+                whereRefs.Add(ident);
+            }
+        }
+
+        foreach (var colRef in whereRefs)
         {
             if (mappings.ContainsKey(colRef) ||
                 !SemanticTimeGrainHelper.TryParseDimensionRef(colRef, plan.InvolvedModels, out var timeRef) ||
@@ -158,9 +204,17 @@ public sealed partial class SqlEngineSemanticBackend
         }
 
         var candidates = new List<string>();
-        if (where?.ReferencedColumns is { Count: > 0 })
+        if (where is not null)
         {
-            candidates.AddRange(where.ReferencedColumns);
+            if (where.ReferencedColumns is { Count: > 0 })
+            {
+                candidates.AddRange(where.ReferencedColumns);
+            }
+
+            if (!string.IsNullOrWhiteSpace(where.SqlPredicate))
+            {
+                candidates.AddRange(SemanticSqlColumnQualifier.ExtractColumnIdentifiers(where.SqlPredicate));
+            }
         }
 
         if (orderBy is { Count: > 0 })
@@ -181,7 +235,12 @@ public sealed partial class SqlEngineSemanticBackend
                 ? anchorTimeDim
                 : model.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
             var physExpr = timeDim?.ColumnExpr ?? ResolveDimensionColumnExpr(model, timeRef.BaseDimensionName);
-            renames[col] = new SemanticSqlColumnQualifier.ColumnTarget(null, physExpr);
+            var targetExpr = where is not null &&
+                             !string.IsNullOrWhiteSpace(timeRef.Grain) &&
+                             SemanticTimeGrainHelper.IsStandardGranularity(timeRef.Grain)
+                ? $"DATE_TRUNC('{SemanticTimeGrainHelper.NormalizeGranularity(timeRef.Grain)}', {physExpr})"
+                : physExpr;
+            renames[col] = new SemanticSqlColumnQualifier.ColumnTarget(null, targetExpr);
         }
     }
 
