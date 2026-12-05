@@ -225,7 +225,8 @@ WHERE r.id = @id";
        tp.source_name, tp.schema_name, tp.table_name,
        tc.source_name, tc.schema_name, tc.table_name,
        k.key_ordinal, k.parent_column, k.child_column,
-       COALESCE(r.allow_cross_data_source, FALSE)
+       COALESCE(r.allow_cross_data_source, FALSE),
+       COALESCE(r.source, 'manual')
 FROM TABLE_RELATIONS r
 JOIN TABLES tp ON r.parent_table_id = tp.id
 JOIN TABLES tc ON r.child_table_id = tc.id
@@ -237,7 +238,8 @@ ORDER BY tp.source_name, tp.schema_name, tp.table_name, tc.source_name, tc.schem
        tp.source_name, tp.schema_name, tp.table_name,
        tc.source_name, tc.schema_name, tc.table_name,
        k.key_ordinal, k.parent_column, k.child_column,
-       COALESCE(r.allow_cross_data_source, 0)
+       COALESCE(r.allow_cross_data_source, 0),
+       COALESCE(r.source, N'manual')
 FROM TABLE_RELATIONS r
 JOIN TABLES tp ON r.parent_table_id = tp.id
 JOIN TABLES tc ON r.child_table_id = tc.id
@@ -249,7 +251,8 @@ ORDER BY tp.source_name, tp.schema_name, tp.table_name, tc.source_name, tc.schem
        COALESCE(tp.source_name, 'default'), tp.schema_name, tp.table_name,
        COALESCE(tc.source_name, 'default'), tc.schema_name, tc.table_name,
        k.key_ordinal, k.parent_column, k.child_column,
-       COALESCE(r.allow_cross_data_source, FALSE)
+       COALESCE(r.allow_cross_data_source, FALSE),
+       COALESCE(r.source, 'manual')
 FROM TABLE_RELATIONS r
 JOIN TABLES tp ON r.parent_table_id = tp.id
 JOIN TABLES tc ON r.child_table_id = tc.id
@@ -260,7 +263,8 @@ ORDER BY tp.source_name, tp.schema_name, tp.table_name, tc.source_name, tc.schem
        COALESCE(tp.source_name, 'default'), tp.schema_name, tp.table_name,
        COALESCE(tc.source_name, 'default'), tc.schema_name, tc.table_name,
        k.key_ordinal, k.parent_column, k.child_column,
-       COALESCE(r.allow_cross_data_source, 0)
+       COALESCE(r.allow_cross_data_source, 0),
+       COALESCE(r.source, N'manual')
 FROM TABLE_RELATIONS r
 JOIN TABLES tp ON r.parent_table_id = tp.id
 JOIN TABLES tc ON r.child_table_id = tc.id
@@ -269,8 +273,8 @@ ORDER BY tp.source_name, tp.schema_name, tp.table_name, tc.source_name, tc.schem
 
         public const string SelectExistingRelationSql = "SELECT cardinality FROM TABLE_RELATIONS WHERE parent_table_id = @pId AND child_table_id = @cId AND relation_name = @relName";
 
-        public const string InsertRelationSqlPg = @"INSERT INTO TABLE_RELATIONS (id, parent_table_id, child_table_id, relation_name, cardinality, allow_cross_data_source)
-VALUES (@id, @pId, @cId, @relName, @card, @allowCross)
+        public const string InsertRelationSqlPg = @"INSERT INTO TABLE_RELATIONS (id, parent_table_id, child_table_id, relation_name, cardinality, allow_cross_data_source, source)
+VALUES (@id, @pId, @cId, @relName, @card, @allowCross, @relSource)
 ON CONFLICT (parent_table_id, child_table_id, relation_name) DO UPDATE SET cardinality = EXCLUDED.cardinality
 RETURNING id, (xmax = 0) AS inserted";
 
@@ -278,9 +282,15 @@ RETURNING id, (xmax = 0) AS inserted";
 USING (SELECT @pId AS parent_table_id, @cId AS child_table_id, @relName AS relation_name) AS source
 ON target.parent_table_id = source.parent_table_id AND target.child_table_id = source.child_table_id AND target.relation_name = source.relation_name
 WHEN MATCHED THEN UPDATE SET cardinality = @card
-WHEN NOT MATCHED THEN INSERT (id, parent_table_id, child_table_id, relation_name, cardinality, allow_cross_data_source)
-    VALUES (@id, @pId, @cId, @relName, @card, @allowCross)
+WHEN NOT MATCHED THEN INSERT (id, parent_table_id, child_table_id, relation_name, cardinality, allow_cross_data_source, source)
+    VALUES (@id, @pId, @cId, @relName, @card, @allowCross, @relSource)
 OUTPUT inserted.id, $action;";
+
+        public const string DeleteRelationByIdSql = "DELETE FROM TABLE_RELATIONS WHERE id = @id";
+
+        public const string DeleteRelationByIdAndSourceSql = "DELETE FROM TABLE_RELATIONS WHERE id = @id AND COALESCE(source, 'manual') = @relSource";
+
+        public const string DeleteRelationKeysByRelationIdSql = "DELETE FROM TABLE_RELATION_KEYS WHERE relation_id = @id";
 
         public const string ResolveActiveTableIdSql = "SELECT id FROM TABLES WHERE LOWER(source_name) = LOWER(@domain) AND LOWER(schema_name) = LOWER(@schema) AND LOWER(table_name) = LOWER(@table) AND is_active = 1";
 

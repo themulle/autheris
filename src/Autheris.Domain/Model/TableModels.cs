@@ -529,6 +529,13 @@ public enum RelationCardinality
     OneToOne = 3
 }
 
+/// <summary>Provenance of a <see cref="TableRelation"/> row so automated manifest syncs only prune relations they own.</summary>
+public enum RelationSource
+{
+    Manual = 0,
+    Dbt = 1
+}
+
 public sealed class TableRelation
 {
     public Guid Id { get; init; } = Guid.NewGuid();
@@ -545,6 +552,9 @@ public sealed class TableRelation
 
     /// <summary>Issue #75: Explicitly enables resolving this relation across distinct data sources via gateway-level batched key lookup.</summary>
     public bool AllowCrossDataSource { get; set; }
+
+    /// <summary>Origin of this relation (<see cref="RelationSource.Manual"/> vs <see cref="RelationSource.Dbt"/>).</summary>
+    public RelationSource Source { get; init; } = RelationSource.Manual;
 
     /// <summary>
     /// TREE-01: the same relation seen from the other side: parent and child (identifier, id, join keys) are swapped, <c>OneToMany</c> and
@@ -566,6 +576,7 @@ public sealed class TableRelation
             RelationCardinality.ManyToOne => RelationCardinality.OneToMany,
             _ => Cardinality
         },
-        AllowCrossDataSource = AllowCrossDataSource
+        AllowCrossDataSource = AllowCrossDataSource,
+        Source = Source
     };
 }

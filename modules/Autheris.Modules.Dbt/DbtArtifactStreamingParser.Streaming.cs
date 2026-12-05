@@ -77,6 +77,14 @@ public static partial class DbtArtifactStreamingParser
         bool namespaceInvalidType = false;
         string? namespaceValue = null;
         JsonDocument? kwargsDoc = null;
+        bool? configEnabled = null;
+        string? configWhere = null;
+        string? configSeverity = null;
+        bool? configStoreFailures = null;
+        bool? rootEnabled = null;
+        string? rootWhere = null;
+        string? rootSeverity = null;
+        bool? rootStoreFailures = null;
 
         try
         {
@@ -209,6 +217,35 @@ public static partial class DbtArtifactStreamingParser
                         await reader.SkipValueAsync(ct).ConfigureAwait(false);
                     }
                 }
+                else if (reader.ValueTextEquals("config"u8))
+                {
+                    await ReadNextRequiredAsync(reader, ct).ConfigureAwait(false);
+                    if (reader.TokenType == JsonTokenType.StartObject)
+                    {
+                        (configEnabled, configWhere, configSeverity, configStoreFailures) =
+                            await ReadTestConfigObjectAsync(reader, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await reader.SkipValueAsync(ct).ConfigureAwait(false);
+                    }
+                }
+                else if (reader.ValueTextEquals("enabled"u8))
+                {
+                    rootEnabled = await ReadOptionalBooleanAsync(reader, ct).ConfigureAwait(false);
+                }
+                else if (reader.ValueTextEquals("where"u8))
+                {
+                    rootWhere = await ReadOptionalStringAsync(reader, ct).ConfigureAwait(false);
+                }
+                else if (reader.ValueTextEquals("severity"u8))
+                {
+                    rootSeverity = await ReadOptionalStringAsync(reader, ct).ConfigureAwait(false);
+                }
+                else if (reader.ValueTextEquals("store_failures"u8))
+                {
+                    rootStoreFailures = await ReadOptionalBooleanAsync(reader, ct).ConfigureAwait(false);
+                }
                 else
                 {
                     await ReadNextRequiredAsync(reader, ct).ConfigureAwait(false);
@@ -218,35 +255,52 @@ public static partial class DbtArtifactStreamingParser
 
             // Build eligible depends_on list (capped at MaxDependsOn) once for both relation and unique key tests.
             var eligibleDependsOn = FilterEligibleDependsOn(rawDependsOn);
+            var testConfig = DbtTestConfig.Merge(
+                configEnabled,
+                configWhere,
+                configSeverity,
+                configStoreFailures,
+                rootEnabled,
+                rootWhere,
+                rootSeverity,
+                rootStoreFailures);
 
             if (hasTestMetadata && testName is not null && IsRelevantTestName(testName))
             {
-                var kwargsElement = kwargsDoc?.RootElement ?? default;
-                DbtRelationImport.CollectTestFromStream(
+                if (IsRelationshipTestName(testName))
+                {
+                    if (!testConfig.Enabled)
+                    {
+                        relations.Warn($"Relation test '{DbtIdentifierSanitizer.ForLog(testUniqueId)}' skipped: {DbtSyncReasonCodes.RelationTestDisabled}");
+                    }
+                    else
+                    {
+                        var kwargsElement = kwargsDoc?.RootElement ?? default;
+                        DbtRelationImport.CollectTestFromStream(
+                            testUniqueId,
+                            testName,
+                            hasNamespace,
+                            namespaceInvalidType,
+                            namespaceValue,
+                            kwargsElement,
+                            attachedNode,
+                            packageName,
+                            eligibleDependsOn,
+                            metadataProjectName,
+                            metadataSeen,
+                            relations);
+                    }
+                }
+
+                CollectUniqueTestFromStream(
                     testUniqueId,
                     testName,
-                    hasNamespace,
-                    namespaceInvalidType,
-                    namespaceValue,
-                    kwargsElement,
+                    kwargsDoc?.RootElement,
+                    testConfig,
                     attachedNode,
-                    packageName,
                     eligibleDependsOn,
-                    metadataProjectName,
-                    metadataSeen,
+                    keyBuilders,
                     relations);
-
-                if (kwargsDoc is not null)
-                {
-                    CollectUniqueTestFromStream(
-                        testUniqueId,
-                        testName,
-                        kwargsDoc.RootElement,
-                        attachedNode,
-                        eligibleDependsOn,
-                        keyBuilders,
-                        relations);
-                }
             }
 
             // Collect test target model mappings for circuit breaker attribution.
@@ -262,9 +316,12 @@ public static partial class DbtArtifactStreamingParser
         }
     }
 
-    private static bool IsRelevantTestName(string testName) =>
+    private static bool IsRelationshipTestName(string testName) =>
         string.Equals(testName, "relationships", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(testName, "relationships_combination", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(testName, "relationships_combination", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsRelevantTestName(string testName) =>
+        IsRelationshipTestName(testName) ||
         string.Equals(testName, "unique", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(testName, "unique_combination_of_columns", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(testName, "unique_combination", StringComparison.OrdinalIgnoreCase);

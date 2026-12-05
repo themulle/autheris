@@ -199,6 +199,9 @@ public sealed record DbtSyncResult(
     /// <summary>Total number of candidate relations dropped due to the per-manifest relation or depends_on limit.</summary>
     public int SkippedRelationsTotal { get; init; }
 
+    /// <summary>Total number of vanished dbt-owned relations removed for models in the manifest (in dry run: would remove).</summary>
+    public int RemovedRelationsCount { get; init; }
+
     /// <summary>Capped sample of sanitized identifiers for relations dropped due to the per-manifest relation or depends_on limit.</summary>
     public IReadOnlyList<string> SkippedRelations { get; init; } = Array.Empty<string>();
 
@@ -253,6 +256,17 @@ public static class DbtSyncSkipReasons
     public const string Duplicate = "DUPLICATE";
     public const string CreateFailed = "CREATE_FAILED";
     public const string PhysicalNameCollision = "PHYSICAL_NAME_COLLISION";
+}
+
+/// <summary>Fixed reason codes emitted when dbt tests, keys, or vanished relations are skipped or cleared (no manifest free text).</summary>
+public static class DbtSyncReasonCodes
+{
+    public const string KeyTestDisabled = "KEY_TEST_DISABLED";
+    public const string KeyTestConditionalWhere = "KEY_TEST_CONDITIONAL_WHERE";
+    public const string KeyTestSeverityWarn = "KEY_TEST_SEVERITY_WARN";
+    public const string KeyDefinitionCleared = "KEY_DEFINITION_CLEARED";
+    public const string RelationTestDisabled = "RELATION_TEST_DISABLED";
+    public const string RelationVanishedFromManifest = "VANISHED_FROM_MANIFEST";
 }
 
 public sealed record DbtContractBreakingChange(

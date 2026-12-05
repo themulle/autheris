@@ -730,6 +730,13 @@ public interface ITableRelationRepository
     /// Issue #223: Admin/owner approval path to opt-in or revoke cross-data-source navigation for a relation.
     /// </summary>
     Task<bool> SetRelationCrossDataSourceOptInAsync(Guid relationId, bool allowCrossDataSource, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes a persisted relation by id. When <paramref name="requiredSource"/> is specified, only deletes if the stored row matches
+    /// that provenance (preventing automated syncs from deleting manually curated relations). Returns false if absent or source mismatches.
+    /// </summary>
+    Task<bool> DeleteRelationAsync(Guid relationId, RelationSource? requiredSource = null, CancellationToken ct = default) =>
+        Task.FromResult(false);
 }
 
 /// <summary>Outcome of <see cref="ITableRelationRepository.CreateRelationAsync"/>the stored relation id, whether the row was inserted, and whether the ordered key pairs of an existing relation changed.</summary>

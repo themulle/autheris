@@ -573,6 +573,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
             delCmd.Transaction = tx;
             var inList = BindGuidInList(delCmd, "tid", replaceTableIds, offset, count);
             delCmd.CommandText =
+                $"DELETE FROM {dialect.Prefix}{CatalogKeyDefinitionStore.IndexColumnTable} WHERE index_id IN (SELECT id FROM {dialect.Prefix}{CatalogKeyDefinitionStore.IndexTable} WHERE table_id IN ({inList})); " +
                 $"DELETE FROM {dialect.Prefix}{CatalogKeyDefinitionStore.IndexTable} WHERE table_id IN ({inList}); " +
                 $"DELETE FROM {dialect.Prefix}{CatalogKeyDefinitionStore.PrimaryKeyTable} WHERE table_id IN ({inList});";
             await delCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

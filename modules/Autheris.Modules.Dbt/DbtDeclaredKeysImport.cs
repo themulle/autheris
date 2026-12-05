@@ -7,8 +7,13 @@ using Microsoft.Extensions.Logging;
 /// <summary>Turns the keys a dbt model declares (including per-column ASC/DESC directions, issue #390) into a table definition through the shared import rules.</summary>
 internal static class DbtDeclaredKeysImport
 {
-    public static TableMetadata Apply(TableMetadata metadata, DbtDeclaredKeys declared, ILogger logger)
+    public static TableMetadata Apply(TableMetadata metadata, DbtDeclaredKeys? declared, ILogger logger)
     {
+        if (declared is null)
+        {
+            return CatalogKeyDefinitionImport.Clear(metadata, logger, "dbt");
+        }
+
         var collector = new CatalogKeyDefinitionImport.Collector();
         if (declared.Invalid)
         {
@@ -34,6 +39,11 @@ internal static class DbtDeclaredKeysImport
                 {
                     collector.AddUnique(declared.UniqueConstraints[i], declared.UniqueDirections is { } unique && i < unique.Count ? unique[i] : null);
                 }
+            }
+
+            if (!collector.HasDeclaration)
+            {
+                return CatalogKeyDefinitionImport.Clear(metadata, logger, "dbt");
             }
         }
 

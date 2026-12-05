@@ -7,6 +7,7 @@ using Autheris.Application.Lineage;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Modules.Dbt;
+using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shouldly;
@@ -147,10 +148,48 @@ public sealed class DbtKeyConstraintTests
     }
 
     [Fact]
-    public async Task Ingest_NoConstraints_KeepsStoredDefinition()
+    public async Task Ingest_NoConstraints_ClearsStoredDefinition()
     {
         var meta = await IngestAsync(Manifest());
-        meta.ReplaceKeyDefinition.ShouldBeFalse();
+        meta.ReplaceKeyDefinition.ShouldBeTrue();
+        meta.PrimaryKeyColumns.ShouldBeEmpty();
+        meta.Indexes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Ingest_NoConstraints_WhenAlreadyEmpty_DoesNotReplace()
+    {
+        var id = new TableIdentifier("db", "dbo", "orders");
+        var repo = new InMemoryTableMetadataRepository(new TableMetadata
+        {
+            Identifier = id,
+            Table = new Table
+            {
+                SourceName = "db",
+                SchemaName = "dbo",
+                TableName = "orders",
+                SourceType = "PostgreSQL",
+                Description = "orders",
+                DbtUniqueId = "model.proj.orders",
+                IsActive = true
+            },
+            Columns = [new TableColumn { ColumnName = "tenant" }, new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "email" }]
+        });
+        var service = new DbtMetadataIngestionService(
+            new InMemoryDbtProposalRepository(),
+            repo,
+            new InMemoryLineageGraphStore(),
+            NullLogger<DbtMetadataIngestionService>.Instance);
+
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Manifest()));
+        var result = await service.IngestManifestStreamAsClusterAdminAsync(stream, dryRun: false);
+
+        var stored = await repo.GetTableMetadataAsync(id);
+        stored.ShouldNotBeNull();
+        stored.ReplaceKeyDefinition.ShouldBeFalse();
+        stored.PrimaryKeyColumns.ShouldBeEmpty();
+        stored.Indexes.ShouldBeEmpty();
+        result.Warnings.ShouldNotContain(w => w.Contains(DbtSyncReasonCodes.KeyDefinitionCleared, StringComparison.Ordinal));
     }
 
     [Fact]
