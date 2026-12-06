@@ -377,7 +377,7 @@ public sealed partial class DeclarativeConsentApplyService(
                         break;
                     }
 
-                    secretViolations.Add(new DeclarativeGrantViolation(policyIndex, metadata.Identifier.ToString(), GrantErrorCodes.SecretRequiresFourEyes));
+                    secretViolations.Add(new DeclarativeGrantViolation(policyIndex, CatalogTarget(metadata), GrantErrorCodes.SecretRequiresFourEyes));
                     continue;
                 }
             }
@@ -773,6 +773,18 @@ public sealed partial class DeclarativeConsentApplyService(
             skippedDatasets,
             policyEvaluatedGrants,
             diff);
+    }
+
+    /// <summary>
+    /// The identifier of a table as the catalog stores it. <see cref="TableMetadata.Identifier"/> echoes the identifier of the lookup (the
+    /// lookup is case-insensitive and cached), so the stored names of the table row are used; metadata without them falls back to it.
+    /// </summary>
+    private static string CatalogTarget(TableMetadata metadata)
+    {
+        var table = metadata.Table;
+        return string.IsNullOrEmpty(table.SourceName) || string.IsNullOrEmpty(table.SchemaName) || string.IsNullOrEmpty(table.TableName)
+            ? metadata.Identifier.ToString()
+            : new TableIdentifier(table.SourceName, table.SchemaName, table.TableName).ToString();
     }
 
     private static DeclarativeDiffEntry DiffEntry(DeclarativeDiffAction action, DeclarativeConsentPolicy policy, TableIdentifier table, string? justification) =>

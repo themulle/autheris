@@ -55,9 +55,17 @@ public sealed class SecretFourEyesDeclarativeTests
                 var requested = ci.Arg<TableIdentifier>();
                 return new TableMetadata
                 {
-                    Table = new Table { Id = Guid.NewGuid(), IsActive = !_inactiveTables.Contains(requested.TableName) },
-                    // The catalog spells the identifier in its own case: the reported target is the catalog's, never the request text.
-                    Identifier = new TableIdentifier(requested.Domain.ToLowerInvariant(), requested.Schema.ToLowerInvariant(), requested.TableName.ToLowerInvariant()),
+                    // Like the catalog repository: the lookup is case-insensitive, Identifier echoes the requested identifier and only the
+                    // table row carries the stored names. The reported target is the stored one, never the request text.
+                    Table = new Table
+                    {
+                        Id = Guid.NewGuid(),
+                        IsActive = !_inactiveTables.Contains(requested.TableName),
+                        SourceName = requested.Domain.ToLowerInvariant(),
+                        SchemaName = requested.Schema.ToLowerInvariant(),
+                        TableName = requested.TableName.ToLowerInvariant()
+                    },
+                    Identifier = requested,
                     OwnerTenantId = _foreignTables.Contains(requested.TableName) ? "other-tenant" : null,
                     Columns = [new TableColumn { ColumnName = "id" }]
                 };
