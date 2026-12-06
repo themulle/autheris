@@ -16,6 +16,16 @@ public sealed class MigrationFailureDiagnosticsTests
 {
     private const string EmptyDelta = "{\"ops\":[]}";
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(17, true)]
+    public void FailedStep_IsShapeDiagnosed_OnlyAfterTheBase(int version, bool diagnosed)
+    {
+        // A failed base step must surface the provider error (StepFailed), not a list of tables missing after the rollback.
+        GovernanceMigrationRunnerBase.DiagnosesShapeAfterFailure(version).ShouldBe(diagnosed);
+    }
+
     [Fact]
     public void DescribeFailure_NamesPhaseBatchLineAndStatementPrefix_ForASqlServerError()
     {

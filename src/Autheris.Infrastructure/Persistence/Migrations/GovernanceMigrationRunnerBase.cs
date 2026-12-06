@@ -528,7 +528,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
     private async Task<GovernanceSchemaDriftException> StepFailureAsync(
         DbConnection connection, MigrationStep step, MigrationStep[] steps, ISet<int> applied, MigrationStep[] pending, Exception failure, CancellationToken ct)
     {
-        if (UseStepTransactions)
+        if (UseStepTransactions && DiagnosesShapeAfterFailure(step.Version))
         {
             try
             {
@@ -555,6 +555,13 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
             $"Governance migration {step.Version:D4} '{step.Name}' failed on {EngineDisplayName} ({detail}); the step was rolled back. " +
             "Check that the migration login has DDL rights (GovernanceDb:MigrationConnectionString) and see the operations runbook.");
     }
+
+    /// <summary>
+    /// Whether a failed step is diagnosed against the shape of the previous version. A failed base step (version 1) is not: before the
+    /// base there is no expected schema, and comparing the rolled-back database with the base shape would replace the real provider error
+    /// with a list of missing tables.
+    /// </summary>
+    internal static bool DiagnosesShapeAfterFailure(int version) => version >= 2;
 
     internal readonly record struct SqlFailureInfo(int Number, int LineNumber);
 

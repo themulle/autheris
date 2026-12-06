@@ -95,4 +95,20 @@ public sealed class GovernanceBaseSqlTests
         GovernanceBaseStep.ComputeChecksum(engine, sql + " ").ShouldNotBe(step.Checksum);
         step.Checksum.ShouldNotBe(MigrationStep.ComputeChecksum($"{engine}:0001:baseline_governance_schema:v1"));
     }
+
+    [Fact]
+    public void BaseSql_PostgreSql_QuotesColumnsNamedLikeReservedKeywords()
+    {
+        // PostgreSQL rejects reserved keywords as bare column names (for example "collation"); the base runs as one transaction, so a
+        // single bare keyword fails the whole base on a fresh database.
+        string[] reserved = ["all", "analyse", "analyze", "and", "any", "array", "as", "asc", "both", "case", "cast", "check", "collate", "collation", "column", "constraint", "create", "current_date", "current_role", "current_time", "current_timestamp", "current_user", "default", "deferrable", "desc", "distinct", "do", "else", "end", "except", "false", "fetch", "for", "foreign", "from", "grant", "group", "having", "in", "initially", "intersect", "into", "lateral", "leading", "limit", "localtime", "localtimestamp", "not", "null", "offset", "on", "only", "or", "order", "placing", "primary", "references", "returning", "select", "session_user", "some", "symmetric", "table", "then", "to", "trailing", "true", "union", "unique", "user", "using", "variadic", "when", "where", "window", "with"];
+        var sql = BaseSqlParser.StripComments(GovernanceBaseStep.ReadSql("postgresql"));
+        var bare = System.Text.RegularExpressions.Regex.Matches(sql, @"^\s+([a-z_]+)\s+(?:TEXT|INTEGER|BIGINT|SMALLINT|BOOLEAN|VARCHAR|NUMERIC|TIMESTAMP|TIMESTAMPTZ|DOUBLE|REAL|BYTEA|JSONB|JSON|DATE|UUID)\b", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            .Select(m => m.Groups[1].Value.ToLowerInvariant())
+            .Where(name => reserved.Contains(name))
+            .Distinct()
+            .ToArray();
+
+        bare.ShouldBeEmpty();
+    }
 }

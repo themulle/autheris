@@ -79,7 +79,7 @@ internal static class GovernanceSchemaShapeComparer
             sb.Append("  ... and ").Append(deviations.Count - MaxMessageLines).Append(" more\n");
         }
 
-        sb.Append("Autheris upgrades governance schemas only forward from the v1.5.0 baseline. Restore the matching backup or load the data into a current schema; ")
+        sb.Append("Autheris upgrades governance schemas only forward from the base governance_base_v2. Restore the matching backup or load the data into a current schema; ")
             .Append("see docs/features/f-gov-12-multi-engine-governance-storage.md#schema-shape-verification.");
         return sb.ToString();
     }

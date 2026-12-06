@@ -32,4 +32,18 @@ public sealed class GovernanceCatalogDumpNormalizerTests
     [InlineData("hello", false)]
     public void IsVolatileTimestampText_MasksAllButTheFixedEpochSeed(string value, bool expected) =>
         GovernanceCatalogDump.IsVolatileTimestampText(value).ShouldBe(expected);
+
+    [Fact]
+    public void PinSqlServerCollation_PinsCatalogTextColumns_AndLeavesNumericCatalogColumnsAlone()
+    {
+        var pinned = GovernanceCatalogDump.PinSqlServerCollation(
+            "SELECT t.name + N' ' + i.type_desc + N' ' + dc.definition FROM sys.indexes i WHERE i.type > 0 AND o.type <> 'TR' AND o.type_desc = N'X'");
+
+        pinned.ShouldContain("t.name COLLATE DATABASE_DEFAULT");
+        pinned.ShouldContain("i.type_desc COLLATE DATABASE_DEFAULT");
+        pinned.ShouldContain("dc.definition COLLATE DATABASE_DEFAULT");
+        pinned.ShouldContain("o.type COLLATE DATABASE_DEFAULT <> 'TR'");
+        pinned.ShouldContain("o.type_desc COLLATE DATABASE_DEFAULT =");
+        pinned.ShouldContain("i.type > 0");
+    }
 }

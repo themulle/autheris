@@ -34,8 +34,8 @@ CREATE TABLE TABLE_COLUMNS (
     meta_json TEXT,
     display_name TEXT,
     texts_json TEXT,
-    collation TEXT NULL,
-    length_semantics TEXT NULL,
+    "collation" TEXT NULL,
+    "length_semantics" TEXT NULL,
     write_protected BOOLEAN NOT NULL DEFAULT FALSE,
     ordinal INTEGER NOT NULL DEFAULT 0,
     column_role VARCHAR(16) NULL CONSTRAINT ck_table_columns_column_role CHECK (column_role IS NULL OR column_role IN ('dimension', 'measure'))

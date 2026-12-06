@@ -103,7 +103,7 @@ internal static partial class BaseSqlParser
                     continue;
                 }
 
-                var name = Regex.Match(t, @"^\w+").Value;
+                var name = Regex.Match(t, @"^(?:""(?<q>[^""]+)""|\[(?<q>[^\]]+)\]|(?<q>\w+))").Groups["q"].Value;
                 var nullable = Computed().IsMatch(t)
                     || !(t.Contains("NOT NULL", StringComparison.OrdinalIgnoreCase) || t.Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase));
                 columns.Add(new Column(name, nullable));

@@ -38,6 +38,15 @@ internal static partial class GovernanceCatalogDump
     private static partial Regex WhitespaceRun();
 
     /// <summary>
+    /// SQL Server catalog names use the catalog collation, definitions and module text the database collation; concatenating both fails
+    /// with a collation conflict when they differ (container default). Every text column of the dump is pinned to the database collation.
+    /// </summary>
+    internal static string PinSqlServerCollation(string sql) => CatalogTextColumn().Replace(sql, "$0 COLLATE DATABASE_DEFAULT");
+
+    [GeneratedRegex(@"\b(?:(?:t|c|ty|col|cc|dc|ck|kc|fk|rt|pc|rc|i|tr|te|o|sm)\.(?:name|definition|type_desc|collation_name|filter_definition|delete_referential_action_desc|update_referential_action_desc)|(?:kc|o)\.type)\b(?!_)", RegexOptions.CultureInvariant)]
+    private static partial Regex CatalogTextColumn();
+
+    /// <summary>
     /// Normalises a function, trigger or module definition so that a body submitted with different indentation or header spelling compares equal:
     /// per line trim, empty lines dropped, whitespace runs collapsed, a leading CREATE OR ALTER / CREATE OR REPLACE mapped to CREATE and a
     /// trailing semicolon after the final line removed. Tokens (names, error codes, setting names) are preserved.
@@ -186,7 +195,7 @@ internal static partial class GovernanceCatalogDump
             var items = new List<string>();
             await using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = section.Sql;
+                cmd.CommandText = engine == "postgresql" ? section.Sql : PinSqlServerCollation(section.Sql);
                 await using var reader = await cmd.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
