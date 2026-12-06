@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.VirtualFilters;
 using Autheris.Application.VirtualFilters.Federation;
@@ -43,18 +44,21 @@ public static partial class VirtualFilterEndpoints
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("/virtual-filters/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => PutFilterAsync(name, context, service))
-            .RequireAuthorization(GatewayPolicies.VirtualFilterWrite);
+            .RequireAuthorization(GatewayPolicies.VirtualFilterWrite)
+            .WithIfMatch();
         group.MapDelete("/virtual-filters/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => DeleteFilterAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.FilterAdmin)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
         // Access profiles are declarative grants (decision D5): Data Governance only, FilterAdmin alone is not enough.
         group.MapPut("/access-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => PutProfileAsync(name, context, service))
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin);
+            .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
+            .WithIfMatch();
         group.MapDelete("/access-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => DeleteProfileAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
         group.MapPost("/virtual-filters/sync/apply", (HttpContext context, VirtualFilterAdministrationService service) => ApplySyncAsync(context, service))
-            .RequireAuthorization(GatewayPolicies.VirtualFilterSyncPlan);
+            .RequireAuthorization(GatewayPolicies.VirtualFilterSyncPlan)
+            .WithIdempotencyKey();
         group.MapGet("/config-sync/status", (HttpContext context, VirtualFilterAdministrationService service, IOptions<GatewayOptions>? options) =>
             ConfigSyncStatusAsync(context, service, options))
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
@@ -226,6 +230,10 @@ public static partial class VirtualFilterEndpoints
             return ex.Code == "AuditFailed"
                 ? Problem(context, ex, StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.ServiceUnavailable, "The change could not be audited and was not applied.")
                 : Problem(context, ex, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, "The change would grant or widen access for the writer and was refused.");
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return IfMatchPrecondition.Failed(context);
         }
         catch (ManagedResourceLockedException ex)
         {

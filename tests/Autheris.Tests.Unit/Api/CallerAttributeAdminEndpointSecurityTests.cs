@@ -90,6 +90,144 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         repo.ServiceSetSaves.ShouldBe(0);
     }
 
+    private static string CurrentDefinitionETag() =>
+        "\"" + CallerAttributeTestSupport.Definition().ComputeDefinitionHash() + "\"";
+
+    [Fact]
+    public async Task Stale_if_match_returns_412_without_write_or_audit()
+    {
+        var run = await PutDefinitionAsync(ifMatch: "\"" + new string('a', 64) + "\"", allowed: true);
+
+        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        run.Repository.DefinitionSaves.ShouldBe(0);
+        run.Audit.Entries.ShouldBeEmpty();
+        run.Context.Response.Headers.ETag.ToString().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Unauthorized_caller_gets_403_not_412()
+    {
+        var run = await PutDefinitionAsync(ifMatch: "\"" + new string('a', 64) + "\"", allowed: false);
+
+        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        run.Repository.DefinitionSaves.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Precondition_failed_body_contains_no_hash()
+    {
+        var run = await PutDefinitionAsync(ifMatch: "\"" + new string('a', 64) + "\"", allowed: true);
+
+        var body = run.Body;
+        body.ShouldContain("PRECONDITION_FAILED");
+        body.ShouldNotContain(CallerAttributeTestSupport.Definition().ComputeDefinitionHash());
+        body.ShouldNotContain(new string('a', 64));
+    }
+
+    [Fact]
+    public async Task Matching_if_match_returns_new_etag()
+    {
+        var run = await PutDefinitionAsync(ifMatch: CurrentDefinitionETag(), allowed: true, description: "v2");
+
+        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        run.Repository.DefinitionSaves.ShouldBe(1);
+        var etag = run.Context.Response.Headers.ETag.ToString();
+        etag.ShouldNotBeEmpty();
+        etag.ShouldNotBe(CurrentDefinitionETag());
+        run.Body.ShouldContain(etag.Trim('"'));
+    }
+
+    [Fact]
+    public async Task Malformed_if_match_returns_412_and_no_write()
+    {
+        var run = await PutDefinitionAsync(ifMatch: "not-quoted", allowed: true);
+
+        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        run.Repository.DefinitionSaves.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Absent_if_match_is_unconditional()
+    {
+        var run = await PutDefinitionAsync(ifMatch: null, allowed: true, description: "v3");
+
+        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        run.Repository.DefinitionSaves.ShouldBe(1);
+    }
+
+    private static async Task<PutRun> PutDefinitionAsync(string? ifMatch, bool allowed, string description = "v1")
+    {
+        var repo = new StoredRepository(CallerAttributeTestSupport.Definition() with { Status = FilterApprovalStatus.Active });
+        var audit = new InMemoryAuditLogRepository();
+        var options = Options.Create(new GatewayOptions { CallerAttributes = CallerAttributeTestSupport.Options() });
+        var service = new CallerAttributeAdministrationService(repo, new InMemoryCallerAttributeRegistry(), audit, options, TimeProvider.System, []);
+        var sp = new ServiceCollection().AddLogging().AddAuditWriterOver(audit).BuildServiceProvider();
+        const string sid = "S-1-5-21-1-2-3-1001";
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.PrimarySid, sid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline), new Claim("tenant_id", Tenant.Value)], "Bearer"));
+        var ctx = new DefaultHttpContext { User = principal, RequestServices = sp };
+        ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
+        {
+            UserSid = new Sid(sid),
+            TenantId = Tenant,
+            GroupSids = new HashSet<Sid>(),
+            TenantRoles = new HashSet<string>(allowed ? [nameof(GatewayRole.CallerAttributeApprover)] : []),
+            ClusterRoles = new HashSet<string>(allowed ? [nameof(GatewayRole.GovernanceAdmin)] : []),
+            AuthenticationScheme = "Bearer",
+            GroupResolutionStatus = GroupResolutionStatus.Complete
+        };
+        if (ifMatch is not null)
+        {
+            ctx.Request.Headers.IfMatch = ifMatch;
+        }
+
+        ctx.Request.ContentType = "application/json";
+        ctx.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            tenant = Tenant.Value,
+            value_type = "Text",
+            cardinality = "List",
+            max_values = 50,
+            ttl_seconds = 60,
+            provider = new { kind = "claims", config = new Dictionary<string, string> { ["claim"] = "department" } },
+            description
+        }));
+        ctx.Response.Body = new MemoryStream();
+
+        var result = await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", ctx, service);
+        await result.ExecuteAsync(ctx);
+        ctx.Response.Body.Position = 0;
+        var text = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
+        return new PutRun(ctx, repo, audit, text);
+    }
+
+    private sealed record PutRun(DefaultHttpContext Context, StoredRepository Repository, InMemoryAuditLogRepository Audit, string Body);
+
+    private sealed class StoredRepository(CallerAttributeDefinition existing) : ICallerAttributeRepository
+    {
+        public int DefinitionSaves { get; private set; }
+
+        public Task<CallerAttributeStoreSnapshot> LoadCallerAttributeSnapshotAsync(CancellationToken ct = default) =>
+            Task.FromResult(new CallerAttributeStoreSnapshot(1, [new CallerAttributeRecord(existing, "seed", "seed", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)], []));
+
+        public Task<long> GetCallerAttributeGenerationAsync(CancellationToken ct = default) => Task.FromResult(1L);
+
+        public Task<CallerAttributeChangeResult> SaveDefinitionAsync(
+            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default)
+        {
+            DefinitionSaves++;
+            return Task.FromResult(CallerAttributeChangeResult.Applied);
+        }
+
+        public Task<CallerAttributeChangeResult> DeleteDefinitionAsync(
+            TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default) =>
+            Task.FromResult(CallerAttributeChangeResult.Applied);
+
+        public Task<CallerAttributeChangeResult> SaveServiceSetAsync(
+            TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default) =>
+            Task.FromResult(CallerAttributeChangeResult.Applied);
+    }
+
     private sealed class InMemoryCallerAttributeRepository : ICallerAttributeRepository
     {
         public int ServiceSetSaves { get; private set; }

@@ -48,7 +48,13 @@ public static partial class VirtualFilterEndpoints
                 return Forbidden();
             }
 
-            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant.Value), actor, context.RequestAborted).ConfigureAwait(false);
+            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            {
+                return preconditionError!;
+            }
+
+            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant.Value), actor, expected, context.RequestAborted).ConfigureAwait(false);
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(FilterView(saved));
         });
 
@@ -75,8 +81,14 @@ public static partial class VirtualFilterEndpoints
                 return await AuditDeniedAsync(context, security, GatewayRole.GovernanceAdmin).ConfigureAwait(false);
             }
 
+            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            {
+                return preconditionError!;
+            }
+
             var model = body.ToModel(name, tenant.Value);
-            var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), context.RequestAborted).ConfigureAwait(false);
+            var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), expected, context.RequestAborted).ConfigureAwait(false);
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(ProfileView(saved));
         });
 

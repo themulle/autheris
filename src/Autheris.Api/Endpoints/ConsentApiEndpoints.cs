@@ -34,10 +34,6 @@ using Microsoft.Extensions.Options;
 /// </summary>
 public static partial class ConsentApiEndpoints
 {
-    private const int MaxIdempotencyKeyLength = 256;
-    private static readonly TimeSpan IdempotencyTtl = TimeSpan.FromHours(24);
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     public static IEndpointRouteBuilder MapConsentApiEndpoints(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -219,38 +215,6 @@ public static partial class ConsentApiEndpoints
             callerGroupSids.Contains(consent.GranteeSid.Value);
     }
 
-    internal static bool TryExtractIdempotencyKey(HttpContext context, out string key, out IResult? error)
-    {
-        if (!context.Request.Headers.TryGetValue("Idempotency-Key", out var values))
-        {
-            key = string.Empty;
-            error = ApiProblems.Problem(
-                StatusCodes.Status428PreconditionRequired,
-                ApiErrorCodes.IdempotencyKeyRequired,
-                "An Idempotency-Key header is required for this operation.",
-                context,
-                title: "Precondition Required");
-            return false;
-        }
-
-        var raw = values.ToString().Trim();
-        if (string.IsNullOrWhiteSpace(raw) || raw.Length > MaxIdempotencyKeyLength)
-        {
-            key = string.Empty;
-            error = ApiProblems.Problem(
-                StatusCodes.Status428PreconditionRequired,
-                ApiErrorCodes.IdempotencyKeyRequired,
-                "Idempotency-Key must be non-empty and at most 256 characters.",
-                context,
-                title: "Precondition Required");
-            return false;
-        }
-
-        key = raw;
-        error = null;
-        return true;
-    }
-
     internal static bool TryParseIfMatchVersion(HttpContext context, out int? expectedVersion, out IResult? error)
     {
         if (!context.Request.Headers.TryGetValue("If-Match", out var values))
@@ -316,68 +280,8 @@ public static partial class ConsentApiEndpoints
 
     internal static string FormatRequestETag(int version) => string.Concat("\"r", Math.Max(1, version).ToString(CultureInfo.InvariantCulture), "\"");
 
-    internal static string ComputeBodyHash<T>(T payload)
-    {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions);
-        return Convert.ToHexStringLower(SHA256.HashData(bytes));
-    }
-
     internal static string BuildScopedIdempotencyKey(string operation, TenantId tenantId, string callerScope, Guid targetId, string key) =>
         string.Concat("consent-api:", operation, ":", tenantId.Value, ":", callerScope, ":", targetId.ToString("D"), ":", key);
-
-    internal static async Task<(bool Hit, IResult? ReplayResult)> TryReplayIdempotentAsync(
-        HttpContext context,
-        IIdempotencyStore? store,
-        string scopedKey,
-        string bodyHash,
-        CancellationToken ct)
-    {
-        if (store is null)
-        {
-            return (false, null);
-        }
-
-        var existing = await store.GetAsync<StoredIdempotentApiResponse>(scopedKey, ct).ConfigureAwait(false);
-        if (existing is null)
-        {
-            return (false, null);
-        }
-
-        if (!string.Equals(existing.RequestBodyHash, bodyHash, StringComparison.Ordinal))
-        {
-            return (true, ApiProblems.Unprocessable(
-                ApiErrorCodes.IdempotencyKeyReused,
-                "Idempotency-Key was already used with a different request payload.",
-                context));
-        }
-
-        context.Response.Headers["Idempotent-Replayed"] = "true";
-        if (!string.IsNullOrWhiteSpace(existing.ETag))
-        {
-            context.Response.Headers.ETag = existing.ETag;
-        }
-
-        return (true, Results.Content(existing.JsonBody, existing.ContentType, Encoding.UTF8, existing.StatusCode));
-    }
-
-    internal static async Task StoreIdempotentResponseAsync<T>(
-        IIdempotencyStore? store,
-        string scopedKey,
-        string bodyHash,
-        int statusCode,
-        T responsePayload,
-        string? eTag,
-        CancellationToken ct)
-    {
-        if (store is null)
-        {
-            return;
-        }
-
-        var json = JsonSerializer.Serialize(responsePayload, JsonOptions);
-        var entry = new StoredIdempotentApiResponse(bodyHash, statusCode, "application/json", json, eTag);
-        await store.SetIfNotExistsAsync(scopedKey, entry, IdempotencyTtl, ct).ConfigureAwait(false);
-    }
 
     internal static ConsentRequestDto ToRequestDto(ConsentRequest r) =>
         ToRequestDto(r, null);
@@ -446,13 +350,6 @@ internal enum ConsentApiRateLimitBucket
     DecisionsAndRevokes,
     Proof
 }
-
-internal sealed record StoredIdempotentApiResponse(
-    string RequestBodyHash,
-    int StatusCode,
-    string ContentType,
-    string JsonBody,
-    string? ETag);
 
 public sealed record ConsentRequestDto(
     Guid Id,

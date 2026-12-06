@@ -30,7 +30,7 @@ public static partial class GovernanceEndpoints
         // Declarative Access Profiles & Subject Cleartext Exceptions (R-52 & R-50)
         // =========================================================================
 
-        app.MapPost("/api/v1/consents/bulk", CreateBulkConsentAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
+        app.MapPost("/api/v1/consents/bulk", CreateBulkConsentAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved).WithIdempotencyKey();
         app.MapGet("/api/v1/profiles", GetProfilesAsync).RequireAuthorization(GatewayPolicies.ProfileRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         app.MapGet("/api/v1/profiles/{id}", GetProfileByIdAsync).RequireAuthorization(GatewayPolicies.ProfileRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         app.MapPost("/api/v1/profiles/{id}/assignments/approve", ApproveProfileAssignmentAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);

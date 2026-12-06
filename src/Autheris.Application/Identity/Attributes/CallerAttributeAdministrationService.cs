@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.SingleApproval;
 using Autheris.Domain.Audit;
+using Autheris.Application.Common;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -99,7 +100,7 @@ public sealed class CallerAttributeAdministrationService
     public Task<CallerAttributeStoreSnapshot> GetSnapshotAsync(CancellationToken ct = default) => _repository.LoadCallerAttributeSnapshotAsync(ct);
 
     /// <summary>Saves the definition; it is active at once.</summary>
-    public async Task SaveDefinitionAsync(CallerAttributeDefinition definition, CallerAttributeActor actor, CancellationToken ct = default)
+    public async Task SaveDefinitionAsync(CallerAttributeDefinition definition, CallerAttributeActor actor, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(actor);
@@ -113,6 +114,7 @@ public sealed class CallerAttributeAdministrationService
         RequireApproverRole(definition.Provider.Kind, actor);
         var before = (await _repository.LoadCallerAttributeSnapshotAsync(ct).ConfigureAwait(false)).Attributes
             .FirstOrDefault(a => a.Definition.Tenant == definition.Tenant && string.Equals(a.Definition.Name, definition.Name, StringComparison.Ordinal));
+        EnsurePrecondition(expectedHashes, before?.DefinitionHash);
         var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(definition.Tenant, AuditEventTypes.CallerAttributeDefinitionApplied,
             $"caller_attribute:{definition.Name}", before?.DefinitionHash, definition.ComputeDefinitionHash()));
 
@@ -138,7 +140,7 @@ public sealed class CallerAttributeAdministrationService
     }
 
     /// <summary>Saves the static values of an application-only caller; they are active at once.</summary>
-    public async Task SaveServiceSetAsync(TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, CallerAttributeActor actor, CancellationToken ct = default)
+    public async Task SaveServiceSetAsync(TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, CallerAttributeActor actor, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(actor);
@@ -172,6 +174,7 @@ public sealed class CallerAttributeAdministrationService
         }
         var before = (await _repository.LoadCallerAttributeSnapshotAsync(ct).ConfigureAwait(false)).ServiceSets
             .FirstOrDefault(x => x.Set.Tenant == tenant && string.Equals(x.Set.ApplicationId, app, StringComparison.Ordinal) && string.Equals(x.Set.AttributeName, attributeName, StringComparison.Ordinal));
+        EnsurePrecondition(expectedHashes, before?.Set.ComputeValuesHash());
         var after = new ServiceAttributeSet(Guid.Empty, tenant, app, attributeName, values, FilterApprovalStatus.Active);
         var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(tenant, AuditEventTypes.CallerAttributeServiceSetChanged,
             $"caller_attribute:{attributeName}", before?.Set.ComputeValuesHash(), after.ComputeValuesHash()));
@@ -179,6 +182,14 @@ public sealed class CallerAttributeAdministrationService
         EnsureApplied(await _repository.SaveServiceSetAsync(tenant, applicationId, attributeName, values, actor.SubjectKey, _time.GetUtcNow(), audit, ct).ConfigureAwait(false));
         _registry.Invalidate();
         _invalidator?.InvalidateAttribute(tenant, attributeName);
+    }
+
+    private static void EnsurePrecondition(IReadOnlyList<string>? expectedHashes, string? currentHash)
+    {
+        if (!EntityTagMatch.Matches(expectedHashes, currentHash))
+        {
+            throw new ResourcePreconditionFailedException();
+        }
     }
 
     private void EnsureEnabled()
