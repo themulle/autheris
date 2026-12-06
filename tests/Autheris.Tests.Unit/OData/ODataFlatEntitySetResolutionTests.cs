@@ -43,7 +43,12 @@ public sealed class ODataFlatEntitySetResolutionTests
         CreateHandler(tables, memoryCache: null, denied);
 
     private static (ODataHandler Handler, Counter Reads) CreateHandler(
-        IReadOnlyList<TableMetadata> tables, Microsoft.Extensions.Caching.Memory.IMemoryCache? memoryCache, params TableIdentifier[] denied)
+        IReadOnlyList<TableMetadata> tables, Microsoft.Extensions.Caching.Memory.IMemoryCache? memoryCache, params TableIdentifier[] denied) =>
+        CreateHandler(tables, memoryCache, decisions: null, denied);
+
+    private static (ODataHandler Handler, Counter Reads) CreateHandler(
+        IReadOnlyList<TableMetadata> tables, Microsoft.Extensions.Caching.Memory.IMemoryCache? memoryCache, Counter? decisions,
+        params TableIdentifier[] denied)
     {
         var reads = new Counter();
         var repo = CatalogVisibilityTestFactory.ServeCatalogReads(Substitute.For<ITableMetadataRepository>());
@@ -54,9 +59,16 @@ public sealed class ODataFlatEntitySetResolutionTests
         });
         var deniedSet = new HashSet<TableIdentifier>(denied);
         var enforcer = new Autheris.Tests.Common.Fakes.DelegatingODataQueryPolicyEnforcer((_, meta, _, _) =>
-            ValueTask.FromResult(deniedSet.Contains(meta.Identifier)
+        {
+            if (decisions is not null)
+            {
+                Interlocked.Increment(ref decisions.Value);
+            }
+
+            return ValueTask.FromResult(deniedSet.Contains(meta.Identifier)
                 ? TableAccessDecision.Denied(meta.Identifier, "denied")
-                : TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)));
+                : TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+        });
         var execution = new Autheris.Tests.Common.Fakes.StubGatewayExecutionService
         {
             OnExecutePage = (_, table, _, _) => Task.FromResult(new TableQueryPage(
@@ -227,6 +239,24 @@ public sealed class ODataFlatEntitySetResolutionTests
         csdl.ShouldContain("EntitySet Name=\"default_eu_public_orders\"");
 
         (await ContextOfAsync(handler, Caller(), shared)).ShouldBe(ContextFor("default_eu_public_orders"));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Context_CollidingTableInForeignDomain_CostsNoDecisionCall()
+    {
+        // A collision with a table the caller is never a candidate for must not be observable through extra decision calls:
+        // the context of a table colliding only with a foreign-domain table costs exactly what a non-colliding table costs.
+        var shared = new TableIdentifier("default", "eu_public", "orders");
+        var foreign = new TableIdentifier("default_eu", "public", "orders");
+        var decisions = new Counter();
+        var (handler, _) = CreateHandler([Table(shared), Table(foreign), Table(Customers)], memoryCache: null, decisions);
+
+        await ContextOfAsync(handler, Caller(), Customers);
+        var nonColliding = decisions.Value;
+        await ContextOfAsync(handler, Caller(), shared);
+
+        (decisions.Value - nonColliding).ShouldBe(nonColliding);
     }
 
     private sealed class Counter

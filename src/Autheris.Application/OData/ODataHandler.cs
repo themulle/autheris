@@ -442,7 +442,14 @@ public sealed partial class ODataHandler : IODataHandler
             return baseName;
         }
 
+        // Group members the caller can never see (another tenant's domain, a foreign virtual table, a hidden transport) are dropped
+        // before any decision, so they cost no decision call: a table left alone among the candidates keeps its base name.
         var candidates = CandidateTablesFor(principal, group);
+        if (candidates.Count < 2)
+        {
+            return baseName;
+        }
+
         var visible = new List<Autheris.Domain.Model.TableMetadata>(candidates.Count);
         foreach (var member in candidates)
         {
