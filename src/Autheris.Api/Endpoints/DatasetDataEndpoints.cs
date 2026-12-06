@@ -254,11 +254,6 @@ public static class DatasetDataEndpoints
             logger.LogWarning("Access forbidden to {Table}: {Message}", tableId, ex.Message);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage, httpContext.RequestAborted).ConfigureAwait(false);
         }
-        catch (RequiredFilterColumnMissingException ex)
-        {
-            logger.LogWarning("Required filter column missing for {Table}: {Message}", tableId, ex.Message);
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.RequiredFilterColumnMissing, "A required filter column was not constrained by the query.", httpContext.RequestAborted).ConfigureAwait(false);
-        }
         catch (ArgumentException ex)
         {
             // ArgumentException messages name internal parameters; they stay in the log.
@@ -376,6 +371,10 @@ public static class DatasetDataEndpoints
     {
         response.ContentType = "application/json; charset=utf-8";
         response.StatusCode = StatusCodes.Status200OK;
+        if (envelope.Truncated)
+        {
+            response.Headers["X-Autheris-Truncated"] = "true";
+        }
 
         await using var writer = new Utf8JsonWriter(response.Body);
 
@@ -385,6 +384,7 @@ public static class DatasetDataEndpoints
         writer.WriteNumber("offset", envelope.Offset);
         writer.WriteNumber("limit", envelope.Limit);
         writer.WriteBoolean("hasMore", envelope.HasMore);
+        writer.WriteBoolean("truncated", envelope.Truncated);
         if (envelope.TotalCount is { } totalCount)
         {
             writer.WriteNumber("totalCount", totalCount);

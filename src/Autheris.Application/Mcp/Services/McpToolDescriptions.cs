@@ -267,7 +267,7 @@ internal static class McpToolDescriptions
         return dataClosed
             ? canonical with
             {
-                InputJsonSchema = canonical.InputJsonSchema.Replace("'/api/v1/data/{domain}/{table}'", "'/api/v1/catalog/datasets'", StringComparison.Ordinal)
+                InputJsonSchema = canonical.InputJsonSchema.Replace("'/api/v1/data/{domain}/{schema}/{table}'", "'/api/v1/catalog/datasets'", StringComparison.Ordinal)
             }
             : canonical;
     }

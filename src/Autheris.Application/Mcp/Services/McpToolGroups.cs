@@ -49,7 +49,8 @@ public static class McpToolGroups
 
         Add(McpToolGroup.Query,
             McpDatasetTools.QueryDataset, McpDatasetTools.QuerySql, McpDatasetTools.QueryGraphQl, McpDatasetTools.SampleRows,
-            McpDatasetTools.CallProcedure,
+            McpDatasetTools.CallProcedure, McpDatasetTools.SubmitQueryJob, McpDatasetTools.GetQueryJob, McpDatasetTools.CancelQueryJob,
+            McpDatasetTools.GetChanges,
             McpSemanticTools.QueryMetrics, "simulate_query", "query_customers", "query_invoices");
 
         Add(McpToolGroup.Api, McpDatasetTools.InvokeApi, McpDatasetTools.DescribeApi);

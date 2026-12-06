@@ -346,6 +346,38 @@ public sealed class GovernedDataQueryServiceTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExecuteQueryAsync_ServerCapBelowRequestedLimit_IsReportedAsTruncated()
+    {
+        // #1556 C4: the page maximum (1000) cut the requested 5000 rows while more exist; hasMore alone reads like normal paging.
+        AllowAll(CreateCustomerTableMetadata());
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            .Returns(SqlResult(1001));
+
+        var result = await CreateService().ExecuteQueryAsync(
+            new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: 5000), Ctx());
+
+        result.Limit.ShouldBe(1000);
+        result.HasMore.ShouldBeTrue();
+        result.Truncated.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(50, 51)]
+    [InlineData(5000, 20)]
+    public async Task ExecuteQueryAsync_ClientPagingOrShortResult_IsNotTruncated(int limit, int available)
+    {
+        AllowAll(CreateCustomerTableMetadata());
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            .Returns(SqlResult(available));
+
+        var result = await CreateService().ExecuteQueryAsync(
+            new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: limit), Ctx());
+
+        result.Truncated.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task ExecuteQueryAsync_NegativeLimit_IsRejected()
     {
         AllowAll(CreateCustomerTableMetadata());

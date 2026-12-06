@@ -73,7 +73,7 @@ public sealed class GovernedTableReadPlannerKeysetRequiredFilterTests
         var request = new BulkTableStreamRequest(
             Filter: new TypedFilterNode(Field: "region", Op: op, Value: JsonVal(rawJson)));
 
-        Should.Throw<RequiredFilterColumnMissingException>(() =>
+        Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() =>
             planner.PlanKeysetStream(request, Meta(), Decision()));
     }
 
@@ -84,7 +84,7 @@ public sealed class GovernedTableReadPlannerKeysetRequiredFilterTests
         var request = new BulkTableStreamRequest(
             Filter: new TypedFilterNode(Not: new TypedFilterNode(Field: "region", Op: "eq", Value: JsonVal("\"EU\""))));
 
-        Should.Throw<RequiredFilterColumnMissingException>(() =>
+        Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() =>
             planner.PlanKeysetStream(request, Meta(), Decision()));
     }
 
@@ -99,7 +99,7 @@ public sealed class GovernedTableReadPlannerKeysetRequiredFilterTests
                 new TypedFilterNode(Field: "status", Op: "eq", Value: JsonVal("\"open\""))
             ]));
 
-        Should.Throw<RequiredFilterColumnMissingException>(() =>
+        Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() =>
             planner.PlanKeysetStream(request, Meta(), Decision()));
     }
 

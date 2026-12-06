@@ -12,7 +12,8 @@ public sealed record ODataQueryResult(
     object Payload,
     string? ErrorCode = null,
     string? ErrorMessage = null,
-    int? RetryAfterSeconds = null
+    int? RetryAfterSeconds = null,
+    bool Truncated = false
 );
 
 public interface IODataHandler

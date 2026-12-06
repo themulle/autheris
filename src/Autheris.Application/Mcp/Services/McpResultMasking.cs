@@ -19,7 +19,7 @@ public static class McpResultMasking
     private static readonly FrozenSet<string> DataTools = new[]
     {
         McpDatasetTools.QuerySql, McpDatasetTools.QueryDataset, McpDatasetTools.QueryGraphQl, McpDatasetTools.SampleRows,
-        McpDatasetTools.CallProcedure, McpDatasetTools.InvokeApi, McpSemanticTools.QueryMetrics,
+        McpDatasetTools.CallProcedure, McpDatasetTools.InvokeApi, McpSemanticTools.QueryMetrics, McpDatasetTools.GetChanges,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Curated tools backed by a GraphQL operation or table; they report from the GraphQL result or the table fast path.</summary>
@@ -34,6 +34,7 @@ public static class McpResultMasking
         McpDatasetTools.SearchCatalog, McpDatasetTools.FindRelevantTables, McpDatasetTools.GetTableSchema, McpDatasetTools.GetMyPermissions,
         McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers, McpDatasetTools.GetDataLineage, McpDatasetTools.DescribeApi,
         McpSemanticTools.ListMetrics, McpSemanticTools.DescribeMetric, "simulate_query", "get_golden_queries",
+        McpDatasetTools.SubmitQueryJob, McpDatasetTools.GetQueryJob, McpDatasetTools.CancelQueryJob,
         McpDocTools.SearchDocs, McpDocTools.LookupErrorCode, McpDocTools.GetProcedure, McpDocTools.ListDocTopics,
         McpDocTools.ListApplications, McpDocTools.DepositDocumentation, McpDocTools.ReadDocument,
         Autheris.Application.Mcp.Tools.McpAdminTools.PlanAccess, Autheris.Application.Mcp.Tools.McpAdminTools.ApplyAccess, Autheris.Application.Mcp.Tools.McpAdminTools.RegisterDatasource,

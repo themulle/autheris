@@ -640,6 +640,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
 
     /// <summary>Request-scoped set of masked column keys ("rootAlias/relationAlias/column"), see <see cref="RegisterMaskedColumns"/>.</summary>
     private const string MaskedColumnKeysContextKey = "AutherisMaskedColumnKeys";
+    private const string ResponseTooLargeMessage = "The response exceeds the size limit. Request fewer rows or columns.";
 
     /// <summary>
     /// Splits a response path into its field names (list indexes dropped) and its documented pointer form,
@@ -904,9 +905,9 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
                 .SetCode(AggregationColumnUnavailableException.ErrorCodeConst)
                 .Build());
         }
-        catch (AggregationRowCapExceededException ex)
+        catch (AggregationRowCapExceededException)
         {
-            throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode(AggregationRowCapExceededException.ErrorCodeConst).Build());
+            throw new GraphQLException(ErrorBuilder.New().SetMessage(AggregationRowCapExceededException.FixedMessage).SetCode(AggregationRowCapExceededException.ErrorCodeConst).Build());
         }
         catch (GatewayPageRangeException)
         {
@@ -929,7 +930,11 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         }
         catch (Autheris.Application.DataSources.Relations.CrossSourceRelationException ex)
         {
-            throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode(ex.ErrorCode).Build());
+            // The exception text names relations, join keys and tables of both sides; the client gets the fixed text of the code.
+            throw new GraphQLException(ErrorBuilder.New()
+                .SetMessage(Autheris.Application.DataSources.Relations.CrossSourceRelationErrorCodes.FixedMessage(ex.ErrorCode))
+                .SetCode(ex.ErrorCode)
+                .Build());
         }
         catch (HitLStepUpRequiredException ex)
         {
@@ -957,7 +962,8 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         }
         catch (GatewaySecurityException ex) when (string.Equals(ex.ErrorCode, "RESPONSE_TOO_LARGE", StringComparison.OrdinalIgnoreCase))
         {
-            throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode("RESPONSE_TOO_LARGE").Build());
+            // Byte sizes stay in the log; the error filter answers the fixed text of the code.
+            throw new GraphQLException(ErrorBuilder.New().SetMessage(ResponseTooLargeMessage).SetCode("RESPONSE_TOO_LARGE").Build());
         }
         catch (Exception ex)
         {

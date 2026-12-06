@@ -213,7 +213,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
     // Helper types after all [Fact]/[Theory] tests.
 
-    private static ConsentCacheService CreateRedisConsentCache(
+    internal static ConsentCacheService CreateRedisConsentCache(
         IConnectionMultiplexer mux,
         IEpochValidationService epochs,
         TimeProvider clock)
@@ -237,7 +237,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             timeProvider: clock);
     }
 
-    private sealed class FixedSecretProvider : IKeyVaultSecretProvider
+    internal sealed class FixedSecretProvider : IKeyVaultSecretProvider
     {
         public byte[] GetSecretBytes(string secretName) => SigningKey;
         public string? GetSecret(string secretName) => Convert.ToBase64String(SigningKey);
@@ -310,7 +310,8 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             => Task.CompletedTask;
     }
 
-    private sealed class FakeRedisState
+    /// <summary>In-memory Redis double (strings and hashes) shared by the consent cache security tests.</summary>
+    internal sealed class FakeRedisState
     {
         private readonly ConcurrentDictionary<string, RedisValue> _strings = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, long>> _hashes = new(StringComparer.Ordinal);
@@ -318,6 +319,14 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         private readonly object _handlerLock = new();
 
         public Func<Task>? BeforeStringGetAsync { get; set; }
+
+        /// <summary>When true, hash reads (the consent cluster generations) fail like a Redis connection fault.</summary>
+        public bool FailHashGet { get; set; }
+
+        public int StringCount => _strings.Count;
+
+        public long HashValue(string key, string field) =>
+            _hashes.TryGetValue(key, out var bucket) && bucket.TryGetValue(field, out var value) ? value : 0;
 
         public int ConnectionRestoredSubscribersCount
         {
@@ -393,6 +402,11 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
         private Task<RedisValue[]> HashGetMultiInternalAsync(RedisKey key, RedisValue[] fields)
         {
+            if (FailHashGet)
+            {
+                return Task.FromException<RedisValue[]>(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "simulated hash read failure", innerException: null, CommandStatus.Unknown));
+            }
+
             var bucket = _hashes.GetValueOrDefault(key.ToString());
             var result = new RedisValue[fields.Length];
             for (int i = 0; i < fields.Length; i++)

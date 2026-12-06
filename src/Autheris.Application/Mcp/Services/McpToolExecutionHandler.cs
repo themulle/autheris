@@ -70,6 +70,9 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry;
     private readonly Autheris.Application.Products.IDataProductRepository? _productRepository;
+    private readonly Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager? _jobManager;
+    private readonly Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? _changeDetection;
+    private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
 
     public McpToolExecutionHandler(
         IGovernedSqlExecutionService sqlExecutionService,
@@ -95,8 +98,14 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         Autheris.Application.Governance.Analysis.IQueryAnalysisService? queryAnalysisService = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
-        Autheris.Application.Products.IDataProductRepository? productRepository = null)
+        Autheris.Application.Products.IDataProductRepository? productRepository = null,
+        Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager? jobManager = null,
+        Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? changeDetection = null,
+        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null)
     {
+        _jobManager = jobManager;
+        _stepUpTicketContext = stepUpTicketContext;
+        _changeDetection = changeDetection;
         _catalogVisibility = catalogVisibility;
         _switches = switches;
         _accessDecisionPoint = accessDecisionPoint;
@@ -138,6 +147,8 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         string.Equals(toolName, McpDatasetTools.InvokeApi, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase) ||
+        McpDatasetTools.IsQueryJobTool(toolName) ||
+        string.Equals(toolName, McpDatasetTools.GetChanges, StringComparison.OrdinalIgnoreCase) ||
         McpSemanticTools.IsSemanticTool(toolName);
 
     private const string QueryNextStep =
@@ -696,7 +707,8 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 return McpToolError.Serialize("NOT_AVAILABLE", "Semantic metric query service is not configured.");
             }
 
-            return await McpSemanticTools.ExecuteQueryMetricsAsync(_metricQueryService, userPrincipal, argumentsJson, ct).ConfigureAwait(false);
+            return await McpSemanticTools.ExecuteQueryMetricsAsync(
+                _metricQueryService, userPrincipal, argumentsJson, McpRowCap.ResolveToolCap(_gatewayOptions?.Mcp), ct).ConfigureAwait(false);
         }
 
         if (string.Equals(tool.Name, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase))
@@ -707,6 +719,16 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         if (string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase))
         {
             return await ExecuteAnalyzeQueryAsync(tool, root, sessionContext, userPrincipal, ct).ConfigureAwait(false);
+        }
+
+        if (McpDatasetTools.IsQueryJobTool(tool.Name))
+        {
+            return await ExecuteQueryJobToolAsync(tool.Name, root, userPrincipal, tenantId, ct).ConfigureAwait(false);
+        }
+
+        if (string.Equals(tool.Name, McpDatasetTools.GetChanges, StringComparison.OrdinalIgnoreCase))
+        {
+            return await ExecuteGetChangesAsync(root, userPrincipal, tenantId, sessionContext.ClientIp, ct).ConfigureAwait(false);
         }
 
         throw new NotSupportedException($"Tool '{tool.Name}' is not supported by McpToolExecutionHandler.");
@@ -751,10 +773,12 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             }
         }
 
-        int maxRows = 100;
+        // the procedure reads no more rows than the MCP row cap allows; a client value only lowers it.
+        int rowCap = McpRowCap.ResolveToolCap(_gatewayOptions?.Mcp);
+        int maxRows = Math.Min(100, rowCap);
         if (root.TryGetProperty("max_rows", out var mrProp) && mrProp.TryGetInt32(out var mr))
         {
-            maxRows = Math.Clamp(mr, 1, 1000);
+            maxRows = Math.Clamp(mr, 1, rowCap);
         }
         rawInputs["limit"] = maxRows;
 

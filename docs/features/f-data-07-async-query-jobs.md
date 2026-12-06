@@ -61,7 +61,7 @@ All routes require an authenticated principal with a resolvable user identity; a
 | Method | Endpoint | Success | Description |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/jobs/query` | `202` + `Location: /api/v1/jobs/{jobId}/status` | Submits an asynchronous query job. |
-| `GET` | `/api/v1/jobs/{jobId}/status` | `200` | Returns `jobId`, `state` (`Queued`, `Running`, `Completed`, `Failed`, `Cancelled`), timestamps, `rowsProduced`, `bytesProduced`, `errorMessage`, `errorCode`, `ticketId` and, once completed, `resultDownloadUrl`. Only the job owner can read the status. |
+| `GET` | `/api/v1/jobs/{jobId}/status` | `200` | Returns `jobId`, `state` (`Queued`, `Running`, `Completed`, `Failed`, `Cancelled`), timestamps, `rowsProduced`, `bytesProduced`, `errorMessage`, `errorCode`, `ticketId`, `truncated` (`true` when the job's row limit cut rows that existed; the status and the result download then also carry `X-Autheris-Truncated: true`) and, once completed, `resultDownloadUrl`. Only the job owner can read the status. |
 | `GET` | `/api/v1/jobs/{jobId}/result` | `200` | Streams the staged result file (`application/json` or `text/csv`, file name `query-result-{jobId}.{format}`). |
 | `DELETE` | `/api/v1/jobs/{jobId}` | `204` | Cancels a queued or running job and deletes its staged file. `404` when the job is unknown, not owned by the caller or already terminal. |
 
@@ -74,6 +74,8 @@ Error responses (RFC 7807 problem details):
 | `503` | `5` | Shutdown: the job queue no longer accepts jobs (worker stopped). |
 | `503` | `5` | The cluster state store is unavailable (cluster-wide topology): every submit, and requests for jobs this node does not hold locally. "Unknown" is never reported as "not found". |
 | `503` | `5` | `GET .../result` for a job owned by another node while the scratch directory is not shared; the problem body carries `code: ASYNC_JOB_RESULT_NODE_LOCAL`. |
+
+MCP agents reach the same job manager through the `submit_query_job`, `get_query_job` and `cancel_query_job` tools (F-AI-12). They return the job handle and the routes above, never rows; jobs submitted over MCP carry the ingress `Mcp`. An MCP step-up ticket (see F-AI-12) reaches the worker the same way as the `X-Autheris-HitL-Ticket` header of an HTTP submit. An agent token downloading a result through `GET /api/v1/jobs/{jobId}/result` passes the agent output guard: JSON results up to 16 MiB are sanitized and scrubbed, CSV results are refused with `406`.
 
 ### 3.4 Failed Jobs and Step-Up Approval
 
@@ -261,6 +263,7 @@ curl "http://localhost:8080/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10/sta
 #   "state": "Completed",
 #   "rowsProduced": 45000,
 #   "bytesProduced": 3410520,
+#   "truncated": false,
 #   "completedAt": "2026-10-10T03:30:14Z",
 #   "resultDownloadUrl": "/api/v1/jobs/3f2b8c1e-9d4a-4e57-8a61-0c2f5b7d9e10/result"
 # }

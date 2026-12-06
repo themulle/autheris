@@ -19,7 +19,7 @@ public sealed partial class OptionsBudgetTests(ITestOutputHelper output)
     internal const int TargetUndocumentedProperties = 0;
 
     private const int CeilingOptionsClasses = 162;
-    private const int CeilingSettableProperties = 951; // owner decision on #1572 (AggregateRowCostWeight); previously 950 (#1564 on #1551)
+    private const int CeilingSettableProperties = 952; // owner decisions: +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
     private const int CeilingEnabledFlags = 52;
     private const int CeilingUndocumentedProperties = 151;
 

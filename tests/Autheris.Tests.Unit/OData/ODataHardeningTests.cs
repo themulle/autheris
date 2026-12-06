@@ -184,8 +184,9 @@ public sealed class ODataHardeningTests
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(400);
         result.ErrorCode.ShouldBe("InvalidQueryOption");
-        result.ErrorMessage.ShouldNotBeNull().ShouldContain("amount");
-        result.ErrorMessage.ShouldNotBeNull().ShouldContain("does not exist or is not accessible");
+        // #1556 (A4): fixed text in every environment; the property name stays in the log.
+        result.ErrorMessage.ShouldBe(ODataErrorCodes.InvalidQueryMessage);
+        result.ErrorMessage!.ShouldNotContain("amount");
     }
 
     // ==========================================
