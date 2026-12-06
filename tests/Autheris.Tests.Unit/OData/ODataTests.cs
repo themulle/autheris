@@ -758,7 +758,7 @@ public sealed class ODataTests
         result.Success.ShouldBeFalse();
         result.StatusCode.ShouldBe(401);
         result.ErrorCode.ShouldBe("UNAUTHORIZED");
-        result.ErrorMessage.ShouldNotBeNull().ShouldContain("Authentication required");
+        result.ErrorMessage.ShouldBe(ODataErrorCodes.UnauthorizedMessage);
     }
 
     [Fact]
@@ -839,7 +839,7 @@ public sealed class ODataTests
 
         result.StatusCode.ShouldBe(400);
         result.ErrorCode.ShouldBe("InvalidQueryOption");
-        result.ErrorMessage.ShouldNotBeNull().ShouldContain("amount");
+        result.ErrorMessage.ShouldBe(ODataErrorCodes.InvalidQueryMessage); // #1556 (A4): fixed text, no property name
     }
 
     [Fact]
@@ -938,7 +938,7 @@ public sealed class ODataTests
     }
 
     [Fact]
-    public async Task ODataHandler_UnsupportedColumnType_Returns501NamingTheColumn()
+    public async Task ODataHandler_UnsupportedColumnType_Returns501WithoutColumnOrNativeType()
     {
         var handler = CreateHandlerThrowing(new Autheris.Domain.Exceptions.GatewayUnsupportedColumnTypeException("location", "geography"));
 
@@ -946,7 +946,8 @@ public sealed class ODataTests
 
         result.StatusCode.ShouldBe(501);
         result.ErrorCode.ShouldBe("UnsupportedColumnType");
-        result.ErrorMessage.ShouldNotBeNull().ShouldContain("location");
+        result.ErrorMessage.ShouldBe(ODataErrorCodes.UnsupportedColumnTypeMessage);
+        result.ErrorMessage!.ShouldNotContain("location");
     }
 
     private static ClaimsPrincipal CreateAuthenticatedUser(string tenant = "sales")

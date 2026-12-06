@@ -6,13 +6,22 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Errors;
 using Autheris.Application.Docs.Interfaces;
 using Autheris.Domain.Model;
 
 public sealed class InMemoryDocSearchService : IDocSearchService
 {
+    private const string RegistrySourceFile = "error-code-registry";
+    private readonly IErrorCodeRegistry? _errorCodes;
     private readonly object _writeGate = new();
     private volatile ConcurrentDictionary<DocIndexKey, DocChunk> _chunks = new(DocIndexKeyComparer.Instance);
+
+    /// <param name="errorCodes">The error-code registry: a registered code always resolves, enriched by its documentation section.</param>
+    public InMemoryDocSearchService(IErrorCodeRegistry? errorCodes = null)
+    {
+        _errorCodes = errorCodes;
+    }
 
     public Task IndexChunkAsync(DocChunk chunk, CancellationToken cancellationToken = default)
     {
@@ -288,16 +297,15 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             return Task.FromResult<ErrorCodeDefinition?>(null);
         }
 
+        var registered = _errorCodes?.Find(errorCode);
         var cleanCode = errorCode.Trim().ToUpperInvariant();
-        var matchingChunk = _chunks.Values
-            .Where(c => scope.CanSee(c))
-            .Select(c => (Chunk: c, MatchRank: ErrorCodeMatchRank(c, cleanCode)))
-            .Where(x => x.MatchRank >= 0)
-            .OrderBy(x => x.MatchRank)
-            .ThenBy(x => x.Chunk.TenantId is null ? 0 : 1)
-            .ThenBy(x => x.Chunk.Id.ToString(), StringComparer.Ordinal)
-            .Select(x => x.Chunk)
-            .FirstOrDefault();
+        var matchingChunk = FindErrorCodeChunk(cleanCode, scope)
+            ?? (registered?.Equivalent is { } equivalent ? FindErrorCodeChunk(equivalent.ToUpperInvariant(), scope) : null);
+
+        if (registered is not null)
+        {
+            return Task.FromResult<ErrorCodeDefinition?>(FromRegistry(registered, matchingChunk));
+        }
 
         if (matchingChunk == null)
         {
@@ -341,6 +349,54 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         new(chunk.TenantId?.Trim() ?? string.Empty, chunk.Id);
 
     /// <summary>0 = exact match on the error-code metadata, 1 = the title contains the code, -1 = no match.</summary>
+    private DocChunk? FindErrorCodeChunk(string cleanCode, DocAccessScope scope) =>
+        _chunks.Values
+            .Where(c => scope.CanSee(c))
+            .Select(c => (Chunk: c, MatchRank: ErrorCodeMatchRank(c, cleanCode)))
+            .Where(x => x.MatchRank >= 0)
+            .OrderBy(x => x.MatchRank)
+            .ThenBy(x => x.Chunk.TenantId is null ? 0 : 1)
+            .ThenBy(x => x.Chunk.Id.ToString(), StringComparer.Ordinal)
+            .Select(x => x.Chunk)
+            .FirstOrDefault();
+
+    // A registered code answers from the registry (code as emitted, channels, fixed message, equivalent code); a documentation
+    // section the caller may read adds the resolution text and runbook reference.
+    private static ErrorCodeDefinition FromRegistry(RegisteredErrorCode registered, DocChunk? chunk)
+    {
+        var rootCause = $"Returned on: {DescribeChannels(registered.Channels)}.";
+        if (registered.Equivalent is not null)
+        {
+            rootCause += $" Same meaning as {registered.Equivalent} on the other channels.";
+        }
+
+        if (chunk is not null)
+        {
+            rootCause += $" Referenced in documentation section '{chunk.Title}'.";
+        }
+
+        return new ErrorCodeDefinition(
+            ErrorCode: registered.Code,
+            Symptom: registered.FixedMessage ?? chunk?.Summary ?? "A registered Autheris error code.",
+            RootCause: rootCause,
+            Resolution: chunk?.Content ?? "No documentation section describes this code yet; the message of the error states the condition.",
+            RunbookRef: chunk?.Category == DocCategory.Runbook ? chunk.Id.ToString() : null,
+            SourceFile: chunk is null ? RegistrySourceFile : DocSourcePath.ToSafe(chunk.SourceFile),
+            TenantId: chunk?.TenantId);
+    }
+
+    private static string DescribeChannels(ErrorChannels channels)
+    {
+        var names = new List<string>(6);
+        if (channels.HasFlag(ErrorChannels.Rest)) names.Add("REST");
+        if (channels.HasFlag(ErrorChannels.Sql)) names.Add("governed SQL (WebSQL, REST data, MCP query_sql, Trino)");
+        if (channels.HasFlag(ErrorChannels.GraphQl)) names.Add("GraphQL");
+        if (channels.HasFlag(ErrorChannels.Mcp)) names.Add("MCP");
+        if (channels.HasFlag(ErrorChannels.OData)) names.Add("OData");
+        if (channels.HasFlag(ErrorChannels.Trino)) names.Add("Trino protocol");
+        return string.Join(", ", names);
+    }
+
     private static int ErrorCodeMatchRank(DocChunk chunk, string cleanCode)
     {
         if (chunk.ErrorCodes.Any(ec => ec.Equals(cleanCode, StringComparison.OrdinalIgnoreCase)))

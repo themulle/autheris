@@ -68,14 +68,3 @@ public sealed class KeysetStreamingUnavailableException : ArgumentException
     public KeysetStreamingUnavailableException(string message, string paramName) : base(message, paramName) { }
 }
 
-/// <summary>
-/// Thrown when a table declares required filter columns that are not constrained in the request or row policy.
-/// </summary>
-public sealed class RequiredFilterColumnMissingException : ArgumentException
-{
-    public const string ErrorCode = "REQUIRED_FILTER_COLUMN_MISSING";
-
-    public RequiredFilterColumnMissingException(string message) : base(message) { }
-    public RequiredFilterColumnMissingException(string message, Exception innerException) : base(message, innerException) { }
-    public RequiredFilterColumnMissingException(string message, string paramName) : base(message, paramName) { }
-}

@@ -230,11 +230,6 @@ public static class DatasetDataEndpoints
             logger.LogWarning("Access forbidden to {Table}: {Message}", tableId, ex.Message);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, GenericForbiddenMessage, httpContext.RequestAborted).ConfigureAwait(false);
         }
-        catch (RequiredFilterColumnMissingException ex)
-        {
-            logger.LogWarning("Required filter column missing for {Table}: {Message}", tableId, ex.Message);
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.RequiredFilterColumnMissing, "A required filter column was not constrained by the query.", httpContext.RequestAborted).ConfigureAwait(false);
-        }
         catch (ArgumentException ex)
         {
             // ArgumentException messages name internal parameters; they stay in the log.
