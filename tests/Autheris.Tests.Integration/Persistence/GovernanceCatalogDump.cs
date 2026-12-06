@@ -167,7 +167,7 @@ internal static partial class GovernanceCatalogDump
             "SELECT t.name + N' ' + tr.name + N' instead=' + CAST(tr.is_instead_of_trigger AS nvarchar(1)) + N' disabled=' + CAST(tr.is_disabled AS nvarchar(1))"
             + " + N' events=' + ISNULL((SELECT STRING_AGG(CAST(te.type_desc AS nvarchar(max)), N',') WITHIN GROUP (ORDER BY te.type_desc) FROM sys.trigger_events te WHERE te.object_id = tr.object_id), N'')"
             + " + NCHAR(10) + ISNULL(OBJECT_DEFINITION(tr.object_id), N'')"
-            + " FROM sys.triggers tr JOIN sys.tables t ON t.object_id = tr.parent_id WHERE tr.parent_class = 1 AND SCHEMA_NAME(t.schema_id) = N'dbo'", NormalizeBody: true),
+            + " FROM sys.triggers tr JOIN sys.tables t ON t.object_id = tr.parent_id WHERE tr.parent_class = 1 AND SCHEMA_NAME(t.schema_id) = N'dbo'", Required: false, NormalizeBody: true),
         new("modules",
             "SELECT o.type_desc + N' ' + o.name + NCHAR(10) + ISNULL(sm.definition, N'') FROM sys.sql_modules sm JOIN sys.objects o ON o.object_id = sm.object_id"
             + " WHERE o.is_ms_shipped = 0 AND o.type <> 'TR' AND SCHEMA_NAME(o.schema_id) = N'dbo'", Required: false, NormalizeBody: true),

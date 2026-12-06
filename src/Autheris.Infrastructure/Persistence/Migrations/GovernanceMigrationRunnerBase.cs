@@ -490,7 +490,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
 
         var exception = new GovernanceSchemaDriftException(
             GovernanceMigrationCodes.UnsupportedBase,
-            $"The {EngineDisplayName} governance database has no migration history but already contains governance tables; this build requires an empty database for base '{GovernanceBaseStep.Name}'. Recreate the governance database with this build; nothing was executed.");
+            $"The {EngineDisplayName} governance database has no migration history but already contains governance tables ({string.Join(", ", present.Take(20))}{(present.Length > 20 ? ", ..." : string.Empty)}); this build requires an empty database for base '{GovernanceBaseStep.Name}'. Recreate the governance database with this build; nothing was executed.");
         _logger?.LogError("{Code}: {Message}", exception.Code, exception.Message);
         _logger?.LogWarning("Governance tables found in the database without migration history: {Tables}.", string.Join(", ", present.Take(20)));
         throw exception;
