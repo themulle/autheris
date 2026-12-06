@@ -138,17 +138,19 @@ public static partial class ProductEndpoints
         catch (ProductSyncRejectedException ex)
         {
             return ApiProblems.Unprocessable(
-                ProductSyncRejectedException.StableCode,
+                ApiErrorCodes.ProductSyncRejected,
                 $"The commit was rejected ({ex.Reason}{(ex.FileIndex >= 0 ? $", file {ex.FileIndex}" : string.Empty)}{(ex.ProductCode is null ? string.Empty : $", {ex.ProductCode}")}); nothing was applied.",
-                context);
+                context,
+                SyncRejectionProblem.Extensions(ex.Reason, ex.FileIndex));
         }
         catch (Autheris.Application.Catalog.Sync.HttpApiSyncRejectedException ex)
         {
             var filePart = ex.FileIndex is >= 0 ? $", file {ex.FileIndex}" : string.Empty;
             return ApiProblems.Unprocessable(
-                "HTTP_API_SYNC_REJECTED",
+                ApiErrorCodes.HttpApiSyncRejected,
                 $"The commit was rejected ({ex.Reason}{filePart}); nothing was applied.",
-                context);
+                context,
+                SyncRejectionProblem.Extensions(ex.Reason, ex.FileIndex));
         }
         catch (JsonException ex)
         {

@@ -39,8 +39,8 @@ public static class ApiProblems
     public static IResult UnsupportedMediaType(string detail, HttpContext? httpContext = null, string code = ApiErrorCodes.UnsupportedMediaType) =>
         Problem(StatusCodes.Status415UnsupportedMediaType, code, detail, httpContext, title: "Unsupported Media Type");
 
-    public static IResult Unprocessable(string code, string detail, HttpContext? httpContext = null) =>
-        Problem(StatusCodes.Status422UnprocessableEntity, code, detail, httpContext, title: "Unprocessable Entity");
+    public static IResult Unprocessable(string code, string detail, HttpContext? httpContext = null, IDictionary<string, object?>? extraExtensions = null) =>
+        Problem(StatusCodes.Status422UnprocessableEntity, code, detail, httpContext, title: "Unprocessable Entity", extraExtensions: extraExtensions);
 
     public static IResult TooManyRequests(string code, string detail, HttpContext? httpContext = null, int? retryAfterSeconds = null, IDictionary<string, object?>? extraExtensions = null)
     {
@@ -200,8 +200,11 @@ public static class ApiProblems
         "hint",
         // Sanitized name of a rejected function, construct or unknown column (PublicSqlName / closed construct catalog only)
         "function", "construct", "columnName",
-        // Fixed enum reason of a function refusal ("federated" only; the mapper copies no other value)
+        // Fixed enum reason of a function refusal ("federated" only; the mapper copies no other value) or of a rejected Git sync commit
+        // (closed reason sets only, see SyncRejectionProblem)
         "reason",
+        // Index of the offending file in the caller's own Git sync submission
+        "fileIndex",
         // Existing active grant covering a duplicate unmask request
         "grantId",
         // Caller's own open request that an identical submission duplicates

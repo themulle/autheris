@@ -130,6 +130,8 @@ public sealed class HttpApiSyncApplyOutcome
 /// <summary>Thrown when a HTTP/REST API Git sync commit is rejected before any mutation.</summary>
 public sealed class HttpApiSyncRejectedException : Exception
 {
+    public const string StableCode = "HTTP_API_SYNC_REJECTED";
+
     public HttpApiSyncRejectedException(string reason, int? fileIndex = null, string? detail = null)
         : base(string.IsNullOrWhiteSpace(detail) ? reason : $"{reason}: {detail}")
     {
