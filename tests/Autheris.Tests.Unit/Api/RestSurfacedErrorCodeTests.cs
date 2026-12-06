@@ -8,6 +8,7 @@ using Autheris.Api.Endpoints;
 using Autheris.Api.Errors;
 using Autheris.Application.Common.Errors;
 using Autheris.Application.Governance.Ownership;
+using Autheris.Application.Governance.SingleApproval;
 using Autheris.Application.Policy.Classification;
 using Microsoft.AspNetCore.Http;
 using Shouldly;
@@ -101,6 +102,24 @@ public sealed class RestSurfacedErrorCodeTests
         problem.GetRawText().ShouldNotContain("hunter2");
         problem.GetRawText().ShouldNotContain("hr.salaries");
         AssertRestRegistered("FUNCTIONAL_RIGHT_NOT_CONFERRABLE");
+    }
+
+    [Theory]
+    [InlineData("SelfWidening", 403, "FUNCTIONAL_RIGHT_SELFWIDENING")]
+    [InlineData("AuditFailed", 503, "FUNCTIONAL_RIGHT_AUDITFAILED")]
+    [InlineData("SomethingNew", 403, "ACCESS_DENIED")]
+    [Trait("Category", "Security")]
+    public async Task Functional_right_refusal_reaches_the_client_as_a_registered_code_without_the_exception_text(string reason, int status, string code)
+    {
+        var result = await FunctionalRightEndpoints.RefusedAsProblemAsync(
+            new DefaultHttpContext(), () => throw new SingleApprovalRefusedException(reason, LeakyText));
+
+        var problem = ProblemOf(result, status);
+        problem.GetProperty("code").GetString().ShouldBe(code);
+        problem.GetProperty("detail").GetString().ShouldBe("The functional-right change was refused.");
+        problem.GetRawText().ShouldNotContain("hunter2");
+        problem.GetRawText().ShouldNotContain("hr.salaries");
+        AssertRestRegistered(code);
     }
 
     [Fact]

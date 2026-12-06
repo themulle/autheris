@@ -130,8 +130,14 @@ public static class FunctionalRightEndpoints
         }
         catch (SingleApprovalRefusedException ex)
         {
-            int status = ex.Code == "AuditFailed" ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status403Forbidden;
-            return SafeErrorResults.Problem(status, "FUNCTIONAL_RIGHT_" + ex.Code.ToUpperInvariant(), "The functional-right change was refused.", httpContext);
+            // Fixed codes per refusal reason; an unknown reason answers the plain access denial instead of a code built at run time.
+            var (status, code) = ex.Code switch
+            {
+                "AuditFailed" => (StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.FunctionalRightAuditFailed),
+                "SelfWidening" => (StatusCodes.Status403Forbidden, ApiErrorCodes.FunctionalRightSelfWidening),
+                _ => (StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied)
+            };
+            return SafeErrorResults.Problem(status, code, "The functional-right change was refused.", httpContext);
         }
         catch (SecurityException)
         {

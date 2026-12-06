@@ -110,8 +110,8 @@ public sealed class Subscription
                 // SR-L-10: fail closed when the revocation status cannot be determined.
                 throw new GraphQLException(
                     ErrorBuilder.New()
-                        .SetMessage("Service unavailable: token revocation status could not be determined.")
-                        .SetCode("TOKEN_REVOCATION_UNAVAILABLE")
+                        .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.TokenRevocationUnavailable))
+                        .SetCode(GraphQlGateErrorCodes.TokenRevocationUnavailable)
                         .Build());
             }
         }

@@ -165,6 +165,12 @@ public static class ApiErrorCodes
     /// <summary>#1615: a functional-right change refused because the right cannot be conferred by the caller.</summary>
     public const string FunctionalRightNotConferrable = "FUNCTIONAL_RIGHT_NOT_CONFERRABLE";
 
+    /// <summary>A functional-right change refused because it would grant or widen access for the writer.</summary>
+    public const string FunctionalRightSelfWidening = "FUNCTIONAL_RIGHT_SELFWIDENING";
+
+    /// <summary>A functional-right change refused because its audit entry could not be written.</summary>
+    public const string FunctionalRightAuditFailed = "FUNCTIONAL_RIGHT_AUDITFAILED";
+
     private static readonly Regex CodeFormat = new("^[A-Z][A-Z0-9_]{2,63}$", RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(50));
 
     // Registered codes: this class plus the stable code sets of the domain/application layers that surface through dynamic sources

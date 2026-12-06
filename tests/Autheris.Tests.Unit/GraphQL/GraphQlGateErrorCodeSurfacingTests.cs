@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Autheris.Api.Errors;
 using Autheris.Api.Middleware;
 using Autheris.Application.Common.Errors;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.GraphQL.Interceptors;
@@ -42,6 +43,7 @@ public sealed class GraphQlGateErrorCodeSurfacingTests
     [InlineData("FIELD_PERMANENTLY_DECOMMISSIONED", "A requested field was permanently decommissioned.")]
     [InlineData("UPGRADE_REQUIRED", "A requested field is being sunset. Move to its replacement field.")]
     [InlineData("CDC_RESYNC_REQUIRED", "The subscription fell behind the change stream. Resubscribe.")]
+    [InlineData("TOKEN_REVOCATION_UNAVAILABLE", "The token revocation status could not be determined. Retry later.")]
     public void Gate_code_reaches_the_client_as_itself_with_its_fixed_message(string code, string message)
     {
         GraphQlGateErrorCodes.FixedMessage(code).ShouldBe(message);
@@ -63,7 +65,7 @@ public sealed class GraphQlGateErrorCodeSurfacingTests
     [Fact]
     public void Every_gate_code_has_a_fixed_message_and_is_registered()
     {
-        GraphQlGateErrorCodes.All.Count.ShouldBe(9);
+        GraphQlGateErrorCodes.All.Count.ShouldBe(10);
         foreach (var code in GraphQlGateErrorCodes.All)
         {
             GraphQlGateErrorCodes.FixedMessage(code).ShouldNotBeNullOrWhiteSpace();
@@ -95,6 +97,25 @@ public sealed class GraphQlGateErrorCodeSurfacingTests
             result.Message.ShouldNotContain("token=");
             result.Message.ShouldNotContain("hunter2");
         }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Token_revocation_outage_reaches_the_client_as_its_code_without_the_lookup_failure()
+    {
+        var error = ErrorBuilder.New()
+            .SetMessage("Redis timeout at cache-01:6379 for jti=abc")
+            .SetCode("TOKEN_REVOCATION_UNAVAILABLE")
+            .SetException(new TokenRevocationUnavailableException("Redis timeout at cache-01:6379", new TimeoutException("cache-01")))
+            .Build();
+
+        var result = CreateFilter("Production").OnError(error);
+
+        result.Code.ShouldBe("TOKEN_REVOCATION_UNAVAILABLE");
+        result.Message.ShouldBe("The token revocation status could not be determined. Retry later.");
+        result.Exception.ShouldBeNull();
+        result.Message.ShouldNotContain("cache-01");
+        ErrorCodeRegistry.Instance.Find("TOKEN_REVOCATION_UNAVAILABLE")!.Channels.HasFlag(ErrorChannels.GraphQl).ShouldBeTrue();
     }
 
     // A result set by a request middleware does not pass the error filter, so the gate middleware itself must use the fixed text.
