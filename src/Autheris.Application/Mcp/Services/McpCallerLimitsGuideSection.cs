@@ -34,6 +34,8 @@ internal static class McpCallerLimitsGuideSection
         {
             Line(sb, "SQL rows without LIMIT", sql.DefaultRows, "");
             Line(sb, "SQL rows with LIMIT (maximum)", sql.MaxRowsWithLimit, "");
+            Line(sb, "SQL cost per statement", sql.MaxCostPerStatement, "");
+            sb.AppendLine($"- **SQL cost model:** {sql.CostModel}");
             Line(sb, "SQL offset (maximum)", sql.MaxOffset, "");
             Line(sb, "Values per list parameter", sql.MaxListValues, "");
             Line(sb, "List parameters per statement", sql.MaxListParameters, "");
@@ -61,6 +63,7 @@ internal static class McpCallerLimitsGuideSection
 
         if (hasSql)
         {
+            sb.AppendLine("- Choose a `LIMIT` or `page.size` whose estimate stays under the SQL cost per statement.");
             sb.AppendLine("- Split key lists into batches of at most the list-parameter value.");
         }
 

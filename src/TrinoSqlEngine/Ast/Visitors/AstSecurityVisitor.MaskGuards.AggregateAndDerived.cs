@@ -20,16 +20,7 @@ namespace TrinoSqlEngine.Ast.Visitors;
 
 public sealed partial class AstSecurityVisitor : SqlAstRewriter
 {
-    private static readonly FrozenSet<string> AggregateFunctionNames = new[]
-    {
-        "count", "sum", "avg", "min", "max", "every", "any_value", "median", "mode",
-        "stddev", "stddev_pop", "stddev_samp", "variance", "var_pop", "var_samp", "var", "stdev", "stdevp", "varp",
-        "corr", "covar_pop", "covar_samp", "regr_slope", "regr_intercept", "regr_r2",
-        "bool_and", "bool_or", "bit_and", "bit_or", "bit_xor", "count_if", "max_by", "min_by", "arbitrary",
-        "array_agg", "string_agg", "listagg", "group_concat", "json_agg", "jsonb_agg", "json_arrayagg", "json_objectagg",
-        "xmlagg", "collect_list", "collect_set", "approx_distinct", "approx_count_distinct", "approx_percentile",
-        "percentile_cont", "percentile_disc", "percentile_approx", "first_value_agg", "checksum", "histogram", "map_agg", "multimap_agg"
-    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+    private static readonly FrozenSet<string> AggregateFunctionNames = TrinoSqlEngine.Analysis.SqlAggregateFunctions.Names;
 
     /// <summary>
     /// A masked column must not be an aggregate argument (including FILTER, ordered-aggregate ORDER BY, and window functions) or a

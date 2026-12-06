@@ -188,7 +188,7 @@ public static class McpErrorCodes
         (GovernedSqlErrorCodes.SyntaxError, "Correct the statement at the given line and column."),
         (GovernedSqlErrorCodes.PolicyDenied, "Use only tables the dataset catalog lists for you."),
         (GovernedSqlErrorCodes.PagingTokenInvalid, "Repeat the call without 'next' to restart; a 'next' is valid only with the same sql, parameters and dataSource."),
-        (GovernedSqlErrorCodes.QueryCostExceeded, "Narrow the statement (add a LIMIT, a filter, or fewer joins)."),
+        (GovernedSqlErrorCodes.QueryCostExceeded, "Lower the LIMIT or page with page.size, add a filter or use fewer joins; the SQL cost per statement is listed under your limits."),
         (InvalidQuery, "Fix the filter, select or orderBy and call again."),
         (RequiredFilterColumnMissing, "Add a filter on the required column."),
         (HttpRequiredArgumentMissing, "Provide the required operation argument(s) of this dataset, or filter on a column with the same name."),

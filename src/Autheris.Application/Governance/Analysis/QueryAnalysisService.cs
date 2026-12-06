@@ -496,7 +496,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
 
         bool hasSql = queries.Any(q => !string.IsNullOrEmpty(q.SqlQuery) || q.SqlEndpoint != null || q.StoredProcedure != null);
         var maxAllowedCost = hasSql
-            ? (_gatewayOptions.WebSql?.Cost?.MaxStatementCost > 0 ? _gatewayOptions.WebSql.Cost.MaxStatementCost : 2000)
+            ? (_gatewayOptions.WebSql?.Cost?.MaxStatementCost > 0 ? _gatewayOptions.WebSql.Cost.MaxStatementCost : WebSqlCostOptions.DefaultMaxStatementCost)
             : (_analysisOptions.MaxAllowedCost > 0 ? _analysisOptions.MaxAllowedCost : 500);
         CallerBucketState? bucketState = null;
         if (_clientTierResolver != null && effectivePrincipal != null)

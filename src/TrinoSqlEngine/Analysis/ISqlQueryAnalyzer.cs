@@ -77,6 +77,13 @@ public sealed record SqlQueryMetadata(
     public IReadOnlyList<FilterColumnReference>? ProjectionColumnReferences { get; init; }
     public IReadOnlyList<string>? WrittenColumns { get; init; }
     public bool IsMerge { get; init; }
+
+    /// <summary>
+    /// The root query specification is a single select (never a set operation, subquery or CTE body) and is an aggregation:
+    /// it has <c>GROUP BY</c> or <c>SELECT DISTINCT</c>, or every projection item is an aggregate call without <c>OVER</c>.
+    /// Anything else (window functions, <c>COUNT(*)+1</c>, aggregates only below the root) is <c>false</c>, so callers keep the full row weight.
+    /// </summary>
+    public bool IsRootAggregate { get; init; }
 }
 
 public interface ISqlQueryAnalyzer
