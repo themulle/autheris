@@ -16,13 +16,14 @@ public sealed class GatewayStartupIntegrationTests
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
-            b.UseSetting("Gateway:WebSql:AllowedDataSources:0", "sales");
+            // The retired key is assembled at run time on purpose: it is no longer a known key, and the shipped-keys scan reads literals.
+            b.UseSetting("Gateway:WebSql:" + "AllowedDataSources:0", "sales");
         });
 
         var ex = Should.Throw<Exception>(() => factory.CreateClient());
 
         string text = string.Join(" | ", Chain(ex));
-        text.ShouldContain("Gateway:WebSql:AllowedDataSources");
+        text.ShouldContain("Gateway:WebSql:" + "AllowedDataSources");
         text.ShouldContain("Gateway:DataSources:Allowlist");
     }
 

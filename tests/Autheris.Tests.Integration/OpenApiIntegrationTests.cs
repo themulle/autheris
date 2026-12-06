@@ -30,6 +30,8 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("OpenApiIntegrationTests"),
+                // the seeded finance domain is only published when its source is enabled (issue #1640)
+                ["Gateway:DataSources:Allowlist:0"] = "finance",
             });
         }
     }

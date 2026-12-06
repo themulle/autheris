@@ -95,6 +95,7 @@ public sealed class ReadOnlyTokenGetRouteTests
             ["Gateway:GraphQL:AppScopedTrustedDocuments:Enabled"] = "true",
             ["Gateway:SqlEndpoints:Enabled"] = "false",
             ["Gateway:SqlEndpoints:Procedures:Enabled"] = "true",
+            ["Gateway:DataSources:Allowlist:0"] = "procedures",
             ["Gateway:DataSources:Connections:procedures:Provider"] = "PostgreSql",
             ["Gateway:DataSources:Connections:procedures:ConnectionString"] = "Host=localhost;Port=5432;Database=autheris_proc;Username=autheris;Password=test",
             ["Gateway:DataSources:Connections:procedures:DefaultSchema"] = "public",

@@ -44,6 +44,8 @@ public sealed class McpCatalogChannelsWp0Tests
 
     private static Harness Create(GatewayOptions options, params Consent[] consents)
     {
+        // the admin datasource listing hides a table whose domain is not enabled (issue #1640)
+        options.DataSources.Allowlist.Add("sales");
         var tables = Wp0.Tables(OrdersA, InvoicesB);
         var consentRepo = Wp0.Consents(consents);
         var discovery = Wp0.Service(tables, consentRepo, options);
