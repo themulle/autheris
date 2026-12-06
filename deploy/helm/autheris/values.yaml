@@ -121,6 +121,7 @@ highAvailability:
     # Absolute path inside the gateway container; must not be /, /app, /app/data, /tmp or a path above or below them.
     mountPath: /var/lib/autheris/scratch
   sessionAffinity:
+    # The sticky cookie is rendered for ingress.className traefik or nginx only; other classes get the Service ClientIP hint.
     enabled: true
     # Service sessionAffinity ClientIP timeout, 1 to 86400 seconds. Behind a proxy or NAT many clients share one source IP,
     # which can skew load; never rely on it for isolation.
