@@ -261,6 +261,7 @@
   "OData.ODataWriteRejectionTests": 2.8,
   "ODataIntegrationTests": 4.5,
   "Olap.DuckDbCoreSecurityTests": 0.8,
+  "Onboarding.OnboardingFirstGovernedQueryTests": 3.0,
   "OpenApiDocsEndToEndTests": 8.4,
   "OpenApiIntegrationTests": 2.8,
   "OpenMetadataIntegrationTests": 3.6,
