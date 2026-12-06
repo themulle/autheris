@@ -421,6 +421,7 @@ public static class SqlEndpointRoutes
             return;
         }
 
+        SqlErrorMapping mapped = default;
         try
         {
             Autheris.Domain.Model.SqlEndpointDefinition? precheckDefinition = null;
@@ -541,6 +542,10 @@ public static class SqlEndpointRoutes
                 "The query exceeded the execution time limit.",
                 ct).ConfigureAwait(false);
         }
+        catch (Exception ex) when (SqlCompilerErrorMapper.TryMap(ex, out mapped))
+        {
+            await WriteGovernedErrorAsync(httpContext, ex, mapped, logger, ct).ConfigureAwait(false);
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Unexpected error executing SQL endpoint '{EndpointName}'.", name);
@@ -571,6 +576,7 @@ public static class SqlEndpointRoutes
             return;
         }
 
+        SqlErrorMapping mapped = default;
         try
         {
             var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
@@ -670,12 +676,24 @@ public static class SqlEndpointRoutes
                 "The query exceeded the execution time limit.",
                 ct).ConfigureAwait(false);
         }
+        catch (Exception ex) when (SqlCompilerErrorMapper.TryMap(ex, out mapped))
+        {
+            await WriteGovernedErrorAsync(httpContext, ex, mapped, logger, ct).ConfigureAwait(false);
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Unexpected error executing SQL endpoint '{EndpointName}'.", name);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status500InternalServerError, ApiErrorCodes.InternalError, "An internal error occurred during query execution.", ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// A governed SQL error (compiler, limit, policy, DML, cost, quota, source drift) answers with its stable code and the fixed message of
+    /// that code, as WebSQL does, instead of the generic 500. The statement is declared by the operator, not sent by the caller, so its
+    /// position and any echoed name are left out of the answer.
+    /// </summary>
+    internal static Task WriteGovernedErrorAsync(HttpContext httpContext, Exception ex, SqlErrorMapping mapped, ILogger logger, CancellationToken ct) =>
+        SqlErrorResponse.WriteAsync(httpContext, ex, mapped with { Line = null, Column = null, Subject = null }, logger, "SQL endpoint", ct);
 
     private static Task WriteMethodNotAllowedAsync(HttpContext httpContext, CancellationToken ct)
     {

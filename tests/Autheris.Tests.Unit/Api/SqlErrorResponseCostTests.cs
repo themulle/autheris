@@ -40,6 +40,36 @@ public sealed class SqlErrorResponseCostTests
     }
 
     [Fact]
+    public async Task WebSql_WrappedCostRejection_CarriesFigures()
+    {
+        // #1650: the mapper matches the inner chain, so the figures must come from the inner chain as well.
+        var ctx = NewContext();
+
+        await WebSqlEndpoints.WriteWebSqlErrorAsync(
+            ctx, new InvalidOperationException("wrapper", new SqlCostExceededException(3051, 2000)), NullLogger.Instance, CancellationToken.None);
+
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        using var doc = JsonDocument.Parse(Body(ctx));
+        doc.RootElement.GetProperty("code").GetString().ShouldBe(GovernedSqlErrorCodes.QueryCostExceeded);
+        doc.RootElement.GetProperty("estimatedCost").GetInt32().ShouldBe(3051);
+        doc.RootElement.GetProperty("maxAllowedCost").GetInt32().ShouldBe(2000);
+    }
+
+    [Fact]
+    public async Task WebSql_WrappedQuotaExhaustion_SetsRetryAfter()
+    {
+        var ctx = NewContext();
+
+        await WebSqlEndpoints.WriteWebSqlErrorAsync(
+            ctx, new InvalidOperationException("wrapper", new SqlQuotaExhaustedException(9)), NullLogger.Instance, CancellationToken.None);
+
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status429TooManyRequests);
+        ctx.Response.Headers.RetryAfter.ToString().ShouldBe("9");
+        using var doc = JsonDocument.Parse(Body(ctx));
+        doc.RootElement.GetProperty("retryAfterSeconds").GetInt32().ShouldBe(9);
+    }
+
+    [Fact]
     public void AddCostExtensions_ThroughProblemResult_CarriesFigures()
     {
         // The Arrow export builds its body with ApiProblems.Problem; the same helper must give it the same members as WebSQL.
@@ -47,7 +77,7 @@ public sealed class SqlErrorResponseCostTests
         SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         Dictionary<string, object?>? ext = null;
         SqlErrorResponse.AddMappedExtensions(ref ext, mapped);
-        SqlErrorResponse.AddCostExtensions(ref ext, ex);
+        SqlErrorResponse.AddCostExtensions(ref ext, ex, mapped);
 
         var body = ApiProblems.Problem(mapped.Status, mapped.Code, mapped.Title, extraExtensions: ext).ShouldBeOfType<ProblemHttpResult>().ProblemDetails;
 

@@ -300,20 +300,11 @@ public static class AsyncJobEndpoints
     {
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped);
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.RecordOutcome(mapped);
-        var ext = new Dictionary<string, object?>(StringComparer.Ordinal);
-        switch (ex)
+        Dictionary<string, object?>? ext = new(StringComparer.Ordinal);
+        SqlErrorResponse.AddFigureExtensions(ref ext, httpContext, ex, mapped);
+        if (ex is TrinoSqlEngine.Ast.Emit.SqlQuotaUnavailableException)
         {
-            case TrinoSqlEngine.Ast.Emit.SqlCostExceededException costEx:
-                ext["estimatedCost"] = costEx.EstimatedCost;
-                ext["maxAllowedCost"] = costEx.MaxAllowedCost;
-                break;
-            case TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException quotaEx:
-                httpContext.Response.Headers.RetryAfter = quotaEx.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                ext["retryAfterSeconds"] = quotaEx.RetryAfterSeconds;
-                break;
-            default:
-                httpContext.Response.Headers.RetryAfter = "5";
-                break;
+            httpContext.Response.Headers.RetryAfter = "5";
         }
 
         return Autheris.Api.Errors.ApiProblems.Problem(mapped.Status, mapped.Code, mapped.Title, httpContext, mapped.Title, ext);

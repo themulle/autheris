@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Governed SQL errors on named SQL endpoints (`/api/v1/queries/{name}`), such as limit, paging, quota-unavailable or source-drift refusals, now answer with their stable code and fixed message like WebSQL instead of a generic 500 `INTERNAL_ERROR`; the operator statement's position and names are not echoed. Cost and quota rejections carry the same members everywhere: the global exception handler now adds `estimatedCost`/`maxAllowedCost` and `retryAfterSeconds` with `Retry-After`, and WebSQL, dataset endpoints, Arrow export, async jobs and MCP read these figures also from a wrapped cost or quota exception (#1650).
+
 ## [2.6.0] - 2026-12-06
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps.
