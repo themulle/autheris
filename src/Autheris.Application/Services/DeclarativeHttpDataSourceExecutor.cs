@@ -130,34 +130,44 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             else
             {
                 var pageArgs = new Dictionary<string, object?>(context.Arguments, StringComparer.OrdinalIgnoreCase);
+
+                // Values the gateway sets itself (offset, page, upstream cursor) are not caller input: they skip the
+                // caller-argument validation but are still percent-encoded as query values.
+                var gatewayArgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                void SetGatewayArg(string name, object value)
+                {
+                    pageArgs[name] = value;
+                    gatewayArgs.Add(name);
+                }
+
                 if (config.Strategy == HttpPaginationStrategy.OffsetLimit)
                 {
                     var offsetParam = config.PageParamName ?? "offset";
                     var limitParam = config.SizeParamName ?? "limit";
                     int offset = (pageIndex - (config.ZeroIndexedPage ? 0 : 1)) * config.DefaultPageSize;
-                    pageArgs[offsetParam] = offset;
-                    pageArgs[limitParam] = config.DefaultPageSize;
+                    SetGatewayArg(offsetParam, offset);
+                    SetGatewayArg(limitParam, config.DefaultPageSize);
                 }
                 else if (config.Strategy == HttpPaginationStrategy.PageNumber)
                 {
                     var pageParam = config.PageParamName ?? "page";
                     var sizeParam = config.SizeParamName ?? "size";
-                    pageArgs[pageParam] = pageIndex;
-                    pageArgs[sizeParam] = config.DefaultPageSize;
+                    SetGatewayArg(pageParam, pageIndex);
+                    SetGatewayArg(sizeParam, config.DefaultPageSize);
                 }
                 else if (config.Strategy == HttpPaginationStrategy.Cursor)
                 {
                     if (!string.IsNullOrWhiteSpace(config.SizeParamName))
                     {
-                        pageArgs[config.SizeParamName] = config.DefaultPageSize;
+                        SetGatewayArg(config.SizeParamName, config.DefaultPageSize);
                     }
                     if (!string.IsNullOrWhiteSpace(currentCursor))
                     {
                         var cursorParam = config.PageParamName ?? "cursor";
-                        pageArgs[cursorParam] = currentCursor;
+                        SetGatewayArg(cursorParam, currentCursor);
                     }
                 }
-                url = BuildUrl(descriptor, pageArgs, ResolveContextTenant(context, descriptor));
+                url = BuildUrl(descriptor, pageArgs, ResolveContextTenant(context, descriptor), gatewayArgs);
             }
 
             await ValidateDestinationUrl(url, ct);
@@ -623,8 +633,9 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
     internal string BuildUrl(
         HttpEndpointDescriptor descriptor,
         IReadOnlyDictionary<string, object?> arguments,
-        TenantId? tenant) =>
-        BuildValidatedUrl(descriptor, arguments, tenant);
+        TenantId? tenant,
+        IReadOnlySet<string>? gatewayQueryArguments = null) =>
+        BuildValidatedUrl(descriptor, arguments, tenant, gatewayQueryArguments);
 
     /// <summary>Parameter names the gateway sets itself; shared with the Virtual Filter pushdown capability so the two cannot drift.</summary>
     internal static readonly string[] StaticReservedParameterNames = ["tenant_id", "tid", "tenant", "tenantid", "isAdmin", "role", "roles"];

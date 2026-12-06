@@ -163,30 +163,182 @@ public sealed class HttpOperationArgumentsSecurityTests
     [InlineData("%252e%252e")]
     [InlineData("bad\nheader")]
     [InlineData("bad\0nul")]
-    public async Task ExecuteAsync_TraversalOrControlCharactersInPathOrQueryArgs_ThrowsSecurityException_WithZeroRequests(string malicious)
+    public async Task ExecuteAsync_TraversalOrControlCharactersInPathArgs_ThrowsSecurityException_WithZeroRequests(string malicious)
     {
         var (executor, requests) = CreateExecutor();
 
-        var pathEndpoint = new HttpEndpointDescriptor
-        {
-            BaseUrl = "https://jobs.example.com",
-            PathTemplate = "/jobs/{jobId}/tasks",
-            Parameters = [new HttpEndpointParameter("jobId", HttpParameterLocation.Path, "string", Required: true)]
-        };
         await Should.ThrowAsync<SecurityException>(() =>
-            executor.ExecuteAsync(CreateContext(pathEndpoint, new Dictionary<string, object?> { ["jobId"] = malicious })));
-
-        var queryEndpoint = new HttpEndpointDescriptor
-        {
-            BaseUrl = "https://jobs.example.com",
-            PathTemplate = "/tasks",
-            Parameters = [new HttpEndpointParameter("filter", HttpParameterLocation.Query, "string", Required: false)]
-        };
-        await Should.ThrowAsync<SecurityException>(() =>
-            executor.ExecuteAsync(CreateContext(queryEndpoint, new Dictionary<string, object?> { ["filter"] = malicious })));
+            executor.ExecuteAsync(CreateContext(PathEndpoint(), new Dictionary<string, object?> { ["jobId"] = malicious })));
 
         requests.ShouldBeEmpty();
     }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData(" . ")]
+    [InlineData(".%20")]
+    [InlineData("%2E")]
+    [InlineData("%2e")]
+    [InlineData("%2e%2e")]
+    [InlineData("%252E")]
+    [InlineData("%20%2E%20")]
+    public async Task ExecuteAsync_DotSegmentPathArgument_ThrowsSecurityException_WithZeroRequests(string dotSegment)
+    {
+        var (executor, requests) = CreateExecutor();
+
+        await Should.ThrowAsync<SecurityException>(() =>
+            executor.ExecuteAsync(CreateContext(PathEndpoint(), new Dictionary<string, object?> { ["jobId"] = dotSegment })));
+
+        requests.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("bad\nheader")]
+    [InlineData("bad\r\nX-Injected: 1")]
+    [InlineData("bad\0nul")]
+    public async Task ExecuteAsync_ControlCharactersInQueryArgs_ThrowsSecurityException_WithZeroRequests(string malicious)
+    {
+        var (executor, requests) = CreateExecutor();
+
+        await Should.ThrowAsync<SecurityException>(() =>
+            executor.ExecuteAsync(CreateContext(QueryEndpoint(), new Dictionary<string, object?> { ["filter"] = malicious })));
+        await Should.ThrowAsync<SecurityException>(() =>
+            executor.ExecuteAsync(CreateContext(QueryEndpoint(), new Dictionary<string, object?> { ["undeclared"] = malicious })));
+
+        requests.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("TCP/IP", "TCP%2FIP")]
+    [InlineData("/reports", "%2Freports")]
+    [InlineData("2024/01/31", "2024%2F01%2F31")]
+    [InlineData("1..10", "1..10")]
+    [InlineData("..\\x", "..%5Cx")]
+    [InlineData("a%2fb", "a%252fb")]
+    public async Task ExecuteAsync_QueryValuesWithSlashOrDots_ReachUpstreamEscaped(string value, string expectedEscaped)
+    {
+        var (executor, requests) = CreateExecutor();
+
+        await executor.ExecuteAsync(CreateContext(QueryEndpoint(), new Dictionary<string, object?>
+        {
+            ["filter"] = value,
+            ["q"] = value
+        }));
+
+        var uri = requests.ShouldHaveSingleItem().RequestUri!;
+        uri.AbsolutePath.ShouldBe("/tasks");
+        uri.Query.ShouldContain("filter=" + expectedEscaped);
+        uri.Query.ShouldContain("q=" + expectedEscaped);
+    }
+
+    [Fact]
+    public async Task ExecutePagedRequestsAsync_CursorWithSlashAndPlus_FetchesNextPageEscaped()
+    {
+        var page = 0;
+        var (executor, requests) = CreateExecutor(_ =>
+        {
+            page++;
+            var body = page == 1
+                ? """{"items":[{"id":"t1"}],"next_cursor":"ab/cd+ef=="}"""
+                : """{"items":[{"id":"t2"}]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+        });
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://jobs.example.com",
+            PathTemplate = "/tasks",
+            JsonRootPath = "items",
+            Pagination = new HttpPaginationConfig(
+                Strategy: HttpPaginationStrategy.Cursor,
+                PageParamName: "cursor",
+                SizeParamName: null,
+                NextCursorJsonPath: "next_cursor")
+        };
+
+        var rows = await executor.ExecuteAsync(CreateContext(endpoint));
+
+        rows.Count.ShouldBe(2);
+        requests.Count.ShouldBe(2);
+        requests[0].RequestUri!.Query.ShouldNotContain("cursor=");
+        requests[1].RequestUri!.AbsolutePath.ShouldBe("/tasks");
+        requests[1].RequestUri!.Query.ShouldContain("cursor=ab%2Fcd%2Bef%3D%3D");
+    }
+
+    [Theory]
+    [InlineData("/jobs/./{jobId}/tasks")]
+    [InlineData("/jobs/{jobId}/../tasks")]
+    [InlineData("/jobs/{jobId}/.")]
+    public void BuildValidatedUrl_PathCollapsedByUriNormalization_ThrowsSecurityException(string pathTemplate)
+    {
+        var (executor, _) = CreateExecutor();
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://jobs.example.com",
+            PathTemplate = pathTemplate
+        };
+
+        Should.Throw<SecurityException>(() =>
+            executor.BuildValidatedUrl(endpoint, new Dictionary<string, object?> { ["jobId"] = "job-42" }, tenant: null));
+    }
+
+    [Theory]
+    [InlineData("/jobs/{jobId}/tasks", "job 42", "/jobs/job%2042/tasks")]
+    [InlineData("/jobs/{jobId}/tasks/", "j\u00f6b", "/jobs/j%C3%B6b/tasks/")]
+    [InlineData("/jobs/{jobId}", "a.b", "/jobs/a.b")]
+    [InlineData("/jobs/{jobId}", ".hidden", "/jobs/.hidden")]
+    public void BuildValidatedUrl_RegularPathValues_KeepTheExpandedPath(string pathTemplate, string value, string expectedPath)
+    {
+        var (executor, _) = CreateExecutor();
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://jobs.example.com/api/",
+            PathTemplate = pathTemplate
+        };
+
+        var url = executor.BuildValidatedUrl(endpoint, new Dictionary<string, object?> { ["jobId"] = value }, tenant: null);
+
+        new Uri(url).AbsolutePath.ShouldBe("/api" + expectedPath);
+    }
+
+    [Fact]
+    public void ThrowIfUnsafeArgumentValue_AppliesThePathCheckOnlyToPathBoundArguments()
+    {
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://jobs.example.com",
+            PathTemplate = "/jobs/{jobId}/tasks",
+            Parameters =
+            [
+                new HttpEndpointParameter("owner", HttpParameterLocation.Path, "string"),
+                new HttpEndpointParameter("filter", HttpParameterLocation.Query, "string")
+            ]
+        };
+
+        Should.Throw<SecurityException>(() => DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(endpoint, "JOBID", "a/b"));
+        Should.Throw<SecurityException>(() => DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(endpoint, "jobId", "."));
+        Should.Throw<SecurityException>(() => DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(endpoint, "owner", ".."));
+        Should.Throw<SecurityException>(() => DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(endpoint, "filter", "bad\nvalue"));
+        Should.NotThrow(() => DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(endpoint, "filter", "TCP/IP"));
+        Should.NotThrow(() => DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(endpoint, "undeclared", "1..10"));
+    }
+
+    private static HttpEndpointDescriptor PathEndpoint() => new()
+    {
+        BaseUrl = "https://jobs.example.com",
+        PathTemplate = "/jobs/{jobId}/tasks",
+        Parameters = [new HttpEndpointParameter("jobId", HttpParameterLocation.Path, "string", Required: true)]
+    };
+
+    private static HttpEndpointDescriptor QueryEndpoint() => new()
+    {
+        BaseUrl = "https://jobs.example.com",
+        PathTemplate = "/tasks",
+        Parameters = [new HttpEndpointParameter("filter", HttpParameterLocation.Query, "string", Required: false)]
+    };
 
     [Fact]
     public async Task ExecuteAsync_PreservesSpecCaseForQueryAndPathParams_FormatsZeroAndFalse_AndDropsReserved()
