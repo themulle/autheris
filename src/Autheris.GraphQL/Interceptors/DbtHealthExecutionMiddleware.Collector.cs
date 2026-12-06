@@ -133,6 +133,7 @@ public sealed partial class DbtHealthExecutionMiddleware
         private readonly IReadOnlyList<IVariableValueCollection>? _variableCollections;
         private readonly System.Text.Json.JsonElement? _rawVariables;
         private readonly ReferencedTables _result = new();
+        private bool _catalogRoots;
 
         private ReferencedTableCollector(
             ISchemaDefinition? schema,
@@ -163,6 +164,9 @@ public sealed partial class DbtHealthExecutionMiddleware
             {
                 if (definition is OperationDefinitionNode operation)
                 {
+                    // Catalog table roots exist only on Query; a mutation or subscription field that shares a name with one is not a
+                    // table read, and its name/table arguments must still be collected.
+                    collector._catalogRoots = operation.Operation == OperationType.Query;
                     collector.WalkRoot(operation.SelectionSet.Selections);
                 }
             }
@@ -199,7 +203,8 @@ public sealed partial class DbtHealthExecutionMiddleware
         private void WalkRootField(FieldNode field)
         {
             var name = field.Name.Value;
-            if (_schema?.QueryType is { } queryType &&
+            if (_catalogRoots &&
+                _schema?.QueryType is { } queryType &&
                 queryType.Fields.TryGetField(name, out var definition) &&
                 definition.Features.Get<CatalogRootFieldFeature>() is { Table: { } table } feature)
             {

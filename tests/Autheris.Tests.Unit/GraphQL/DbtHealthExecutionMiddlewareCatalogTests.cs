@@ -43,6 +43,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         type Customer { id: Int status: String }
         type OrderConnection { edges: [OrderEdge] }
         type OrderEdge { node: Order }
+        type Mutation { customers(table: String): Int }
         """;
 
     private static CatalogTableType CreateTable(TableIdentifier id, string typeName, string queryField, IReadOnlyList<CatalogRelationField> relations) =>
@@ -247,6 +248,36 @@ public class DbtHealthExecutionMiddlewareCatalogTests
 
         json.ShouldNotContain("TABLE_IN_QUARANTINE");
         json.ShouldNotContain("dbt_health");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DbtHealthMiddleware_MutationFieldNamedLikeCatalogRoot_StillCollectsTableArgument()
+    {
+        // A mutation field that shares its name with a catalog query root is not a table read; its table argument names a model.
+        var principal = Caller();
+        var json = await ExecuteAsync(
+            "mutation { customers(table: \"orders\") }",
+            QuarantinedOnly(new TableIdentifier(TestTenants.DefaultId, "default", "orders")),
+            AllowingResolver(principal),
+            principal);
+
+        json.ShouldContain("TABLE_IN_QUARANTINE");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DbtHealthMiddleware_AliasedInlineFragmentRelationUnderSkip_ReturnsTableInQuarantine()
+    {
+        // Aliases, inline fragments and @skip do not hide a relation target: directives are not evaluated (fail closed).
+        var principal = Caller();
+        var json = await ExecuteAsync(
+            "query($s: Boolean = true) { o: salesOrdersConnection { edges { node { ... on Order { c: customer @skip(if: $s) { id } } } } } }",
+            QuarantinedOnly(CustomersId),
+            AllowingResolver(principal),
+            principal);
+
+        json.ShouldContain("TABLE_IN_QUARANTINE");
     }
 
     [Fact]
