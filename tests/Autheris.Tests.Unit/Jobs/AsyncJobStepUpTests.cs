@@ -11,6 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy.Pdp;
+using Autheris.Application.Runtime.Jobs.Interfaces;
 using Autheris.Application.Runtime.Jobs.Services;
 using Autheris.Application.Security;
 using Autheris.Application.Sql.Interfaces;
@@ -18,12 +20,12 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Options.DataSources;
+using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -35,13 +37,13 @@ public sealed class AsyncJobStepUpTests : IDisposable
 {
     private const string Ticket = "tkt-0005abcd";
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "autheris-job-stepup-" + Guid.NewGuid().ToString("N"));
-    private readonly IHostEnvironment _env = Substitute.For<IHostEnvironment>();
-    private readonly IAuditLogRepository _audit = Substitute.For<IAuditLogRepository>();
+    private readonly TestHostEnvironment _env;
+    private readonly InMemoryAuditLogRepository _audit = new();
 
     public AsyncJobStepUpTests()
     {
         Directory.CreateDirectory(_dir);
-        _env.ContentRootPath.Returns(_dir);
+        _env = new TestHostEnvironment { ContentRootPath = _dir };
     }
 
     public void Dispose()
@@ -62,17 +64,18 @@ public sealed class AsyncJobStepUpTests : IDisposable
         var executed = false;
         var services = new ServiceCollection();
         services.AddScoped<IHitLStepUpTicketContext, HitLStepUpTicketContext>();
-        services.AddScoped(sp =>
+        services.AddScoped<IGovernedSqlExecutionService>(sp =>
         {
             var ticketContext = sp.GetRequiredService<IHitLStepUpTicketContext>();
-            var sql = Substitute.For<IGovernedSqlExecutionService>();
-            sql.ExecuteQueryBufferedAsync(default!, default!, default, default).ReturnsForAnyArgs(_ =>
+            return new StubGovernedSqlExecutionService
             {
-                seenTicket = ticketContext.SuppliedTicketId;
-                executed = true;
-                return Task.FromResult(execute(seenTicket));
-            });
-            return sql;
+                OnBuffered = (_, _, _, _) =>
+                {
+                    seenTicket = ticketContext.SuppliedTicketId;
+                    executed = true;
+                    return Task.FromResult(execute(seenTicket));
+                },
+            };
         });
         var worker = new AsyncQueryJobBackgroundWorker(
             manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _audit,
@@ -155,22 +158,41 @@ public sealed class AsyncJobStepUpTests : IDisposable
             """{"query":"SELECT 1","stepUpTicketId":"tkt-body-0001","StepUpTicketId":"tkt-body-0002"}""", JsonSerializerOptions.Web)!;
         fromBody.StepUpTicketId.ShouldBeNull();
 
-        var manager = Substitute.For<Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager>();
-        AsyncQueryJobRequest? received = null;
-        manager.SubmitJobAsync(default!, default!, default, default, default).ReturnsForAnyArgs(call =>
-        {
-            received = call.ArgAt<AsyncQueryJobRequest>(0);
-            return Task.FromResult(new AsyncJobDescriptor("job-1", "t", "alice", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
-        });
+        var manager = new RecordingJobManager();
 
         var withoutHeader = StatusContext("alice", ticketHeader: null);
         await AsyncJobEndpoints.SubmitJobHandler(fromBody, manager, withoutHeader, CancellationToken.None);
-        received.ShouldNotBeNull();
-        received.StepUpTicketId.ShouldBeNull();
+        manager.Received.ShouldNotBeNull();
+        manager.Received.StepUpTicketId.ShouldBeNull();
 
         var withHeader = StatusContext("alice", ticketHeader: Ticket);
         await AsyncJobEndpoints.SubmitJobHandler(fromBody with { StepUpTicketId = "tkt-forged-0003" }, manager, withHeader, CancellationToken.None);
-        received!.StepUpTicketId.ShouldBe(Ticket);
+        manager.Received!.StepUpTicketId.ShouldBe(Ticket);
+    }
+
+    /// <summary>Records the submitted request; every other member is unused by the submit handler.</summary>
+    private sealed class RecordingJobManager : IAsyncQueryJobManager
+    {
+        public AsyncQueryJobRequest? Received { get; private set; }
+
+        public Task<AsyncJobDescriptor> SubmitJobAsync(
+            AsyncQueryJobRequest request, ClaimsPrincipal user, TenantId tenantId, DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default)
+        {
+            Received = request;
+            return Task.FromResult(new AsyncJobDescriptor("job-1", "t", "alice", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
+        }
+
+        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream?> GetJobResultStreamAsync(
+            string jobId, TenantId tenantId, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository,
+            TrinoSqlEngine.ISqlEngine? sqlEngine = null, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private static DefaultHttpContext StatusContext(string sid, string? ticketHeader = null)
