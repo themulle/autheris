@@ -56,7 +56,8 @@ public sealed record AsyncJobDescriptor(
     bool SubmittedGroupResolutionComplete = false,
     System.Collections.Generic.IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>? SubmittedTableSnapshots = null,
     string? ErrorCode = null,
-    string? StepUpTicketId = null);
+    string? StepUpTicketId = null,
+    bool Truncated = false);
 
 /// <summary>The status of a job as its owner sees it.</summary>
 /// <param name="ErrorCode">The stable code of a failed job (for example <c>STEP_UP_REQUIRED</c>); null when the failure has no governed code.</param>
@@ -73,4 +74,5 @@ public sealed record AsyncJobStatusResponse(
     string? ErrorMessage,
     string? ResultDownloadUrl,
     string? ErrorCode = null,
-    string? TicketId = null);
+    string? TicketId = null,
+    bool Truncated = false);

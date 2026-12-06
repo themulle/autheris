@@ -30,4 +30,5 @@ public sealed record AsyncJobClusterRecord(
     bool SubmittedGroupResolutionComplete = false,
     System.Collections.Generic.IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>? SubmittedTableSnapshots = null,
     string? ErrorCode = null,
-    string? StepUpTicketId = null);
+    string? StepUpTicketId = null,
+    bool Truncated = false);

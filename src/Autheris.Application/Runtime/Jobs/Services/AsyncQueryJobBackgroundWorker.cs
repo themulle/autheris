@@ -398,6 +398,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                 ResultFilePath = filePath,
                 RowsProduced = result.RowCount,
                 BytesProduced = fileInfo.Length,
+                Truncated = result.Truncated,
                 SubmittedTableSnapshots = tableSnapshots ?? runningJob.SubmittedTableSnapshots
             };
             if (!await _queue.TryTransitionAsync(completed, writeCt).ConfigureAwait(false))

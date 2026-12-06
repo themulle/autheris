@@ -28,7 +28,7 @@ Modern frontend web applications demand GraphQL, whereas enterprise BI tools (su
   - `$select`: Projects requested columns while strictly enforcing column masking rules.
   - `$filter`: SQL-level pushdown supporting equality, inequality, comparison, logical conjunctions, substring/string functions, and collection operators.
   - `$orderby`: Multi-column sorting (`?$orderby=orderDate desc, totalAmount asc`).
-  - `$top` and `$skip`: Server-side pagination bounded by `MaxPageSize` (default 1000) and `MaxSkip` (100,000).
+  - `$top` and `$skip`: Server-side pagination. Without `$top` a page holds `Gateway:RowLimits:OData:DefaultMaxRows` rows (default 100); `$top` is bounded by `Gateway:RowLimits:OData:MaxAllowedRows` (default 1000, a value of 0 or less keeps 1000) and by the scope's `MaxResultRows`; `$skip` by `MaxSkip` (100,000). When such a cap lowers the requested `$top` and more rows exist, the response carries `X-Autheris-Truncated: true` (the payload stays standard OData; `@odata.nextLink` continues the read).
   - Default ordering and `$orderby` tiebreaker follow [F-GOV-21](f-gov-21-declared-table-keys-and-read-ordering.md#52-default-read-ordering). Without any orderable column readable in clear text, `$skip > 0` (or a first page with more rows) is answered with `400 InvalidQueryOption` instead of an unstable page.
   - `@odata.nextLink` is emitted whenever more rows exist, for keyed and unkeyed tables; its path segments are URI-escaped and it carries only the client's own query options.
   - `$count`: Total matching row count projection (`?$count=true` returning `@odata.count`, or `/table/$count` scalar endpoint).
@@ -79,9 +79,11 @@ curl -X GET "http://localhost:8080/odata/v4/\$metadata" \
     "OData": {
       "Enabled": true,
       "RoutePrefix": "/odata/v4",
-      "MaxPageSize": 1000,
       "EnableOpenApiSpec": true,
       "ExposeMetadataEndpoint": true
+    },
+    "RowLimits": {
+      "OData": { "DefaultMaxRows": 100, "MaxAllowedRows": 1000 }
     }
   }
 }
