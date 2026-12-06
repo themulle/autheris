@@ -37,6 +37,7 @@ Full release: ships the `autheris-full` container image, the signed module archi
 - Git sync of data products and declarative HTTP APIs is atomic across a mixed apply (compensation, `MIXED_SYNC_PARTIAL_APPLY`), validates schema-key table names (`TABLE_NAME_INVALID`), and enforces commit ordering with an optional `expectedPreviousCommit` compare-and-set (#1497, #1498).
 - `WebSql.TenantDataSourceAllowlist` is deny-by-default for unlisted tenants when non-empty; global fallback requires a `"*"` entry or `TenantDataSourceAllowlistMode=AllowGlobalForUnlisted` (#1516).
 - Semantic-manifest imports are authorized through product authority: a `DbtAdmin`-only caller cannot set or change `product_owner` (`OWNER_NOT_AUTHORIZED` diagnostic) (#1521).
+- **Breaking for operators:** API-registered HTTP data-source secrets are persisted AES-256-GCM-encrypted in the governance database (new table `datasource_secrets`, governance schema step `0060`) and shared across replicas. The new required operator secret `datasource-secret-kek` (at least 32 bytes, e.g. env `DATASOURCE_SECRET_KEK`) encrypts them; without it, data-source secret operations fail closed. Git-sync secrets (`datasource:{domain}:_gitsync:{source}:{key}`) are read only from operator-mounted files under `/run/secrets/autheris-datasource/{domain}/{source}/{key}`; see `docs/operations-runbook.md` §10.1 (#1574).
 - Docker Compose quick start: the dev override starts a local PostgreSQL, the gateway keeps its SQL endpoint files on the data volume (read-only root filesystem), and the base file no longer sets a rejected SQLite governance connection string; all shipped compose files are ratcheted in CI (#1575).
 
 ### Deprecated
@@ -60,6 +61,7 @@ Full release: ships the `autheris-full` container image, the signed module archi
 - Data product origins, `referencedTables` and origin facets are redacted when the caller cannot see the base object (#1533).
 - Stale owner grants are reconciled table-scoped and revoked on every owner sync, including after a failed sync and rollback (#1519, #1535).
 - Required audit is fail-closed for large and streaming responses; plugin bulkhead half-open circuit; Redis idempotency failures surface to callers; CDC delivery re-resolves the creator's roles live and drops events when identity is unavailable (#1516, #1521).
+- Data-source secret records are bound to their canonical secret ref; a missing or wrong key, a database error or a tampered row fails closed with one generic error and writes nothing (#1574).
 - dbt health endpoints enforce tenant isolation (#1510).
 - Container base packages (openssl, util-linux) upgraded; benchmark lockfile CVE-2026-140009 and CVE-2026-114604 remediated; full container module signing isolated in the `module-release` environment (#1476, #1483, #1487).
 
