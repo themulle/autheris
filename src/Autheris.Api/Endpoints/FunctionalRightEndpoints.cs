@@ -1,5 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Api.Errors;
 using System;
 using System.Collections.Generic;
 using System.Security;
@@ -50,7 +51,7 @@ public static class FunctionalRightEndpoints
         {
             if (Writer(httpContext) is not { } writer)
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden();
             }
 
             return await RefusedAsProblemAsync(httpContext, async () =>
@@ -79,7 +80,7 @@ public static class FunctionalRightEndpoints
         {
             if (Writer(httpContext) is not { } writer)
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden();
             }
 
             return await RefusedAsProblemAsync(httpContext, async () =>

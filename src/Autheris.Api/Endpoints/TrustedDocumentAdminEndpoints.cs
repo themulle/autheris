@@ -112,7 +112,7 @@ public static class TrustedDocumentAdminEndpoints
         try
         {
             var outcome = await service.RetireAsync(appId, version, actor!, context.RequestAborted).ConfigureAwait(false);
-            return outcome == TrustedDocumentRetireOutcome.NotFound ? Results.NotFound() : Results.NoContent();
+            return outcome == TrustedDocumentRetireOutcome.NotFound ? ApiProblems.NotFound() : Results.NoContent();
         }
         catch (TrustedDocumentAdminException)
         {
@@ -135,7 +135,7 @@ public static class TrustedDocumentAdminEndpoints
         var view = await service.GetAppAsync(appId, context.RequestAborted).ConfigureAwait(false);
         if (view is null)
         {
-            return Results.NotFound();
+            return ApiProblems.NotFound();
         }
 
         return Results.Ok(new
@@ -166,7 +166,7 @@ public static class TrustedDocumentAdminEndpoints
         return true;
     }
 
-    private static IResult Forbidden() => Results.StatusCode(StatusCodes.Status403Forbidden);
+    private static IResult Forbidden() => ApiProblems.Forbidden();
 
     private static IResult Invalid() => ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The trusted document request is invalid.");
 }

@@ -101,7 +101,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         var result = await service.ListDomainsAsync(sec, sec.TenantId, limit, offset, ct).ConfigureAwait(false);
@@ -117,7 +117,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         var result = await service.GetDomainAsync(sec, sec.TenantId, id, ct).ConfigureAwait(false);
@@ -145,7 +145,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         if (request is null)
@@ -182,7 +182,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         if (!AccessPolicyEndpoints.TryParseIfMatchVersion(http, allowZero: false, out var expectedVersion, out var ifMatchErr))
@@ -225,7 +225,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         if (!AccessPolicyEndpoints.TryParseIfMatchVersion(http, allowZero: false, out var expectedVersion, out var ifMatchErr))
@@ -247,7 +247,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         int? expectedVersion = null;
@@ -279,7 +279,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         var result = await service.AssignTablesAsync(sec, sec.TenantId, id, request?.TableIds, request?.Datasets, ct).ConfigureAwait(false);
@@ -296,7 +296,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         if (request is null)
@@ -327,7 +327,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         if (request is null)
@@ -358,7 +358,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized();
         }
 
         var decodedDataset = Uri.UnescapeDataString(datasetId);

@@ -1,5 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Api.Errors;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -352,7 +353,7 @@ public static class CallerAttributeAdminEndpoints
         await JsonSerializer.DeserializeAsync<T>(context.Request.Body, JsonOptions, context.RequestAborted).ConfigureAwait(false)
         ?? throw new ArgumentException("The request body is empty.");
 
-    private static IResult Forbidden() => Results.StatusCode(StatusCodes.Status403Forbidden);
+    private static IResult Forbidden() => ApiProblems.Forbidden();
 
     private sealed class DefinitionBody
     {
