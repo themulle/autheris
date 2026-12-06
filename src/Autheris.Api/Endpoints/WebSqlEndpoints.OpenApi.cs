@@ -264,6 +264,7 @@ public static partial class WebSqlEndpoints
                 ("view", Ref("WebSqlView")),
                 ("page", Ref("WebSqlPageRequest")),
                 ("next", Ref("WebSqlNext")),
+                ("dryRun", Prim("boolean", "Opt-in: true analyzes the statement for the caller without executing it (the analysis of POST /api/v1/governance/queries/analyze and MCP analyze_query) and returns 200 { dryRun, verdict ALLOWED|DENIED, errorCode, message, costEstimate, indexHints, diagnostics }. No rows, no statement handle. Not combinable with CALL, view, next or materialize (400 INVALID_QUERY).")),
                 ("datasetFacts", Prim("boolean", "Opt-in: true adds datasetFacts to a plain JSON response (not to statement, poll or Parquet responses): per table the statement reads that you can see, the dataset id, its tags and rowFilterApplied.")),
                 ("resultCache", Obj(
                     ("description",

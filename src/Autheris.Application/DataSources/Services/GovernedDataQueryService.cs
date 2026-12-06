@@ -24,7 +24,7 @@ using Autheris.Domain.Security;
 /// Enforces ABAC, Mandatory Row Filters, Column Masking and Oracle Inference Guardrails.
 /// Routes execution between GovernedSqlExecutionService and FederatedDuckDbExecutionService.
 /// </summary>
-public sealed class GovernedDataQueryService : IGovernedDataQueryService
+public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
 {
     private const int MaxLimit = 1000;
 
@@ -49,6 +49,7 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
     private readonly IGovernedTableReadPlanner _planner;
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
+    private readonly IKeysetCursorEncoder? _cursorEncoder;
 
     public GovernedDataQueryService(
         ITableMetadataRepository metadataRepository,
@@ -61,9 +62,11 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
         IGovernedTableReadPlanner? planner = null,
         Microsoft.Extensions.Logging.ILogger<GovernedDataQueryService>? logger = null,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        IKeysetCursorEncoder? cursorEncoder = null)
     {
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
+        _cursorEncoder = cursorEncoder;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _logger = logger;
         _planner = planner ?? new GovernedTableReadPlanner();
@@ -170,6 +173,15 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
             or DataSourceType.HttpDeclarative
             or DataSourceType.HttpPlugin;
 
+        // A total count runs only on the governed single-source path, where the compiler applies the row policy to the count statement
+        // exactly as to the page. A federated table cannot count there: fail closed before anything is read.
+        if (request.IncludeTotalCount && isCrossSource)
+        {
+            throw new TotalCountUnavailableException();
+        }
+
+        var keyset = ResolveKeyset(request, metadata, decision, context, isCrossSource);
+
         var windowCap = ResolvePaginationWindowCap(isCrossSource);
         var window = isCrossSource ? (long)offset + limit + 1 : limit + 1L;
         if (isCrossSource)
@@ -215,6 +227,11 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
         }
 
         var orderBy = string.IsNullOrWhiteSpace(request.OrderBy) ? null : DataApiFilterTranslator.ParseOrderBy(request.OrderBy);
+        var countFilter = filter;
+        if (keyset?.Seek is { } seek)
+        {
+            filter = CombineWithSeek(filter, seek);
+        }
 
         // Cross-source: LIMIT offset + limit + 1 (the skipped window plus one row to populate HasMore); single-source: the page is
         // pushed down as OFFSET n ROWS LIMIT limit + 1.
@@ -270,6 +287,12 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
                     context.TenantId,
                     ct).ConfigureAwait(false);
             }
+        }
+
+        long? totalCount = null;
+        if (request.IncludeTotalCount)
+        {
+            totalCount = await CountAsync(request, metadata, decision, countFilter, context, ct).ConfigureAwait(false);
         }
 
         // 7. Paging Envelope & Masking Enforcement
@@ -344,7 +367,11 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
             Limit: limit,
             HasMore: hasMore,
             Columns: columnInfos,
-            Data: processedRows);
+            Data: processedRows)
+        {
+            TotalCount = totalCount,
+            NextCursor = hasMore && pageCount > 0 && keyset is not null ? IssueNextCursor(keyset, pagedRows[pageCount - 1]) : null
+        };
     }
 
     /// <summary>
@@ -392,6 +419,19 @@ public sealed class GovernedDataQueryService : IGovernedDataQueryService
         Autheris.Application.Security.StepUpPayloadCanonicalizer.AppendLengthPrefixedOrNull(sb, request.OrderBy);
         sb.Append("|limit=").Append(request.Limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
         sb.Append("|offset=").Append(request.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        // Appended only when set, so the payload of a request without them (and every ticket bound to it) is unchanged.
+        if (request.IncludeTotalCount)
+        {
+            sb.Append("|count=1");
+        }
+
+        if (!string.IsNullOrEmpty(request.After))
+        {
+            sb.Append("|after=");
+            Autheris.Application.Security.StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, request.After);
+        }
+
         return sb.ToString();
     }
 }

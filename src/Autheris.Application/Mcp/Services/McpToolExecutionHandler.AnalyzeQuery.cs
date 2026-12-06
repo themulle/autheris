@@ -9,7 +9,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Analysis;
 using Autheris.Domain.Security;
-using TrinoSqlEngine.Ast.Emit;
 
 public sealed partial class McpToolExecutionHandler
 {
@@ -90,24 +89,10 @@ public sealed partial class McpToolExecutionHandler
                 McpErrorCodes.FixedMessage(McpErrorCodes.Forbidden));
         }
 
-        var allowed = result.ValidationReport.IsValid && result.AccessRequirements.IsFullyAuthorized;
-        string? errorCode = null;
-        string? message = null;
-        if (!allowed)
-        {
-            var primary = result.ValidationReport.Diagnostics.FirstOrDefault(static d => d.BlocksExecution)
-                          ?? result.ValidationReport.Diagnostics.FirstOrDefault();
-            if (primary is not null)
-            {
-                errorCode = primary.Code;
-                message = primary.Message;
-            }
-            else
-            {
-                errorCode = GovernedSqlErrorCodes.PolicyDenied;
-                message = GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.PolicyDenied);
-            }
-        }
+        var verdict = QueryAnalysisVerdict.From(result);
+        var allowed = verdict.Allowed;
+        var errorCode = verdict.ErrorCode;
+        var message = verdict.Message;
 
         var cost = result.ValidationReport.CostEstimate;
         var diagnostics = !allowed && result.ValidationReport.Diagnostics.Count > 0

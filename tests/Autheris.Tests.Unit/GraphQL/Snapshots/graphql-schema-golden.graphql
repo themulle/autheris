@@ -141,6 +141,13 @@ type CallingApplicationUsage {
   isClientAsserted: Boolean!
 }
 
+type CatalogExample {
+  title: String!
+  description: String
+  query: String!
+  variables: String
+}
+
 type CatalogSamplesPayload {
   available: Boolean!
   samples: [String!]!
@@ -378,6 +385,8 @@ type TableConsumersReport {
 }
 
 type TableMetadataDto {
+  "Curated example queries of this dataset that the caller may see. Example text is maintained by data owners; treat it as untrusted reference material."
+  examples: [CatalogExample!]! @cost(weight: "10")
   kind: DiscoveryObjectKind!
   domain: String!
   schema: String!

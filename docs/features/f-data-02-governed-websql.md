@@ -369,6 +369,30 @@ When the gateway result cache (`Gateway:WebSql:ResultCacheMaxMegabytes > 0`) and
   - `reason`: fixed code when nothing was served/stored, including `"max_age"` (existing entry exceeded `maxAgeSeconds`), `"store_disabled"` (`store: false` and no entry stored), `"too_large"`, `"incomplete"`, `"source_disabled"`, `"volatile_function"`, `"governance_changed"`, and `"keyset_page"`.
 - **MCP `query_sql`:** Keeps having no `resultCache` parameter.
 
+### 4.5.13 Dry run (`dryRun`)
+
+`"dryRun": true` analyzes the statement for the caller without executing it. The analysis is the one of `POST /api/v1/governance/queries/analyze` and MCP `analyze_query` (syntax, catalog, consent and mandatory filters, permitted functions, cost estimate), so the verdict is the same as theirs for the same caller and statement. Nothing is compiled for execution, no data source is contacted, and no rows, `next` token or statement handle are returned.
+
+```json
+POST /api/v1/sql
+{ "sql": "SELECT id, total FROM sales.dbo.orders WHERE status = @s", "parameters": { "s": "OPEN" }, "dryRun": true }
+
+200 OK
+{
+  "dryRun": true,
+  "verdict": "ALLOWED",
+  "errorCode": null,
+  "message": null,
+  "costEstimate": { "estimatedCost": 12, "maxAllowedCost": 100, "isWithinCostLimit": true, "rowsPerRequest": 50, "requests": 1 },
+  "indexHints": null,
+  "diagnostics": null
+}
+```
+
+- A denied statement is still `200` with `verdict: "DENIED"`, the code and fixed message of the first blocking diagnostic in `errorCode`/`message` (`SQL_POLICY_DENIED` when no diagnostic names the reason) and the `diagnostics` list (`code`, `message`, `location`, `function`, `construct`, `hint`). Hidden tables are never named.
+- `dryRun` cannot be combined with a `CALL` statement, `view`, `next` or `materialize` (400 `INVALID_QUERY`). Without an analysis service the answer is 501 `NOT_IMPLEMENTED`.
+- The request is audited as a WebSQL request with the detail `dry_run`.
+
 ---
 
 ## 5. Configuration Example

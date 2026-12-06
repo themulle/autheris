@@ -612,12 +612,16 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'dataset'.");
             }
 
-            var node = _lineageGraphStore.GetNode(dataset);
-            bool isTenantMatch = node != null && (isClusterAdmin || string.IsNullOrWhiteSpace(node.TenantId) || string.Equals(node.TenantId, sessionContext.TenantId, StringComparison.OrdinalIgnoreCase));
-
-            // The node must also be a catalog dataset the caller may see (same visibility as get_table_schema/get_my_permissions), so a
-            // tenant-less node is no longer enough on its own. Unknown, foreign and hidden nodes get one indistinguishable answer.
-            if (node == null || !isTenantMatch || !await IsLineageNodeVisibleAsync(node.Id, requestContext, ct).ConfigureAwait(false))
+            // Shared with the REST dataset detail (include=lineage): unknown, foreign and hidden nodes get one indistinguishable answer, and downstream
+            // consumers the caller cannot see are left out.
+            var lineage = await DatasetLineageReader.ReadAsync(
+                _lineageGraphStore,
+                async (id, token) => await _catalogDiscoveryService.GetDatasetDetailAsync(id, requestContext, token).ConfigureAwait(false) != null,
+                dataset,
+                sessionContext.TenantId,
+                isClusterAdmin,
+                ct).ConfigureAwait(false);
+            if (lineage == null)
             {
                 return JsonSerializer.Serialize(new
                 {
@@ -627,23 +631,13 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 }, JsonOpts);
             }
 
-            // Downstream consumers the caller cannot see are left out (their ids alone disclose the existence of hidden datasets).
-            var visibleDownstream = new List<string>();
-            foreach (var downstreamId in node.DownstreamNodeIds)
-            {
-                if (await IsLineageNodeVisibleAsync(downstreamId, requestContext, ct).ConfigureAwait(false))
-                {
-                    visibleDownstream.Add(downstreamId);
-                }
-            }
-
             return JsonSerializer.Serialize(new
             {
-                dataset = node.Id,
-                name = node.Name,
-                type = node.Type.ToString(),
-                downstreamNodes = visibleDownstream,
-                ownerTeam = node.OwnerTeam,
+                dataset = lineage.Dataset,
+                name = lineage.Name,
+                type = lineage.Type.ToString(),
+                downstreamNodes = lineage.DownstreamNodes,
+                ownerTeam = lineage.OwnerTeam,
                 hasLineage = true
             }, JsonOpts);
         }
@@ -814,29 +808,6 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         {
             return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, "EXECUTION_FAILED", "Procedure execution failed.");
         }
-    }
-
-    /// <summary>
-    /// Whether a lineage node id names a catalog dataset the caller may see. Ids that are no table identifier (dashboards, pipelines,
-    /// malformed ids) cannot be checked against the catalog and are not visible (fail closed).
-    /// </summary>
-    private async Task<bool> IsLineageNodeVisibleAsync(string? nodeId, RequestContext requestContext, CancellationToken ct)
-    {
-        TableIdentifier tableId;
-        try
-        {
-            if (!TableIdentifier.TryParse(nodeId, out tableId))
-            {
-                return false;
-            }
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-
-        var detail = await _catalogDiscoveryService.GetDatasetDetailAsync(tableId, requestContext, ct).ConfigureAwait(false);
-        return detail != null;
     }
 
     /// <summary>

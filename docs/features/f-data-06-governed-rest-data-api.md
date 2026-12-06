@@ -29,9 +29,11 @@ Accept: application/json
 - `select` (string): Comma-separated list of projected columns.
 - `filter` (string): Filter expression translated to AST predicates.
 - `orderBy` (string): Ordering expression. Ordering on masked or denied columns is rejected.
+- `count` (`true`/`false`, default `false`): Opt-in total row count, returned as `totalCount` (see [Total count](#total-count)).
+- `after` (string): Keyset cursor, the `nextCursor` of the previous page (see [Keyset paging](#keyset-paging)).
 - `Accept` Header: Supports `application/json`, `application/vnd.apache.parquet`, or `application/vnd.apache.arrow.stream`.
 
-The response envelope contains `offset`, `limit`, `hasMore`, `columns` and `data`.
+The response envelope contains `offset`, `limit`, `hasMore`, `columns` and `data`; `count` is the number of rows on the page. `totalCount` is present only with `count=true`, and `nextCursor` only when a keyset cursor is issued.
 
 #### Pagination:
 **Single-source SQL tables** push the page down to the database. The service emits the Trino form `OFFSET n ROWS LIMIT m` (with `m = limit + 1`; the extra row populates `hasMore`) through the governed compile path, and each dialect generator emits its native pagination (`LIMIT/OFFSET`, `OFFSET .. ROWS FETCH NEXT .. ROWS ONLY`, and so on). No rows are skipped in the gateway, so a deep page costs O(limit) in the gateway. Row-level security is part of the compiled WHERE clause, so the offset applies after it.
@@ -42,6 +44,23 @@ The response envelope contains `offset`, `limit`, `hasMore`, `columns` and `data
 **Cross-source tables** (lakehouse, HTTP declarative and HTTP plugin sources, served through federation) cannot take a pushed-down offset. A request reads `offset + limit + 1` rows with a plain `LIMIT` and the first `offset` rows are skipped in the gateway. `offset + limit` is therefore bounded by the smallest of `10000`, `WebSql.MaxAllowedRows` (when greater than 0) and `DuckDbOlap.MaxResultRows`.
 
 Violations of these bounds are answered with `400 Bad Request`. If the SQL layer truncates the result before the requested rows are complete, the request fails closed with `400` instead of returning a short page with `hasMore=false`.
+
+#### Total count:
+With `count=true` the service runs the governed count statement of the shared table-read planner (`SELECT COUNT(*)` over the same table, access decision and client `filter`, the path GraphQL `totalCount` and OData `$count` use) through the governed compile path, which applies the caller's row policy and tenant restriction to it exactly as to the page. `totalCount` is therefore the number of rows the caller could page through, never a count of rows hidden by the row policy, and it ignores `limit`, `offset` and `after`. Required filter columns apply to the count as to the page. Cross-source tables cannot be counted on the governed path: the request is answered with `501 NOT_IMPLEMENTED` (`The total row count cannot be determined for this data source.`) before any row is read, never with the number of rows on the page.
+
+#### Keyset paging:
+A page is continued by key instead of by offset when the table's keyset key is usable for the caller: the declared primary key (else the first declared unique index), every column readable in clear text, and equal to the caller's default read ordering ([F-GOV-21](f-gov-21-declared-table-keys-and-read-ordering.md#52-default-read-ordering)), so the order of existing requests does not change. Then a page without `orderBy` that has more rows carries `nextCursor`, provided the projection (`select`) contains the key columns. The next page is requested with `after=<nextCursor>` and the same `select` and `filter`; the service adds a seek predicate (`key > cursor value`, `<` for a descending key column, lexicographic over composite keys) as parameters, so rows inserted or deleted before the cursor do not shift later pages.
+
+- The cursor is opaque and signed with `RestApi:BulkStream:SigningKey` (the bulk-stream cursor key; Development uses an instance-local key when unset). It is bound to the tenant, the caller, the table, the key columns and their directions, and the request shape (the `filter` text and the projection), and it expires after 24 hours. A cursor of another caller, tenant, table, filter or projection, a GraphQL or bulk-stream cursor, an expired or modified cursor is answered with `400 INVALID_CURSOR` (`The supplied cursor is invalid.`) without reading rows.
+- `after` cannot be combined with `offset > 0` or `orderBy` (`400 INVALID_QUERY`). A table without a usable key, a cross-source table, or a key column that is masked or denied for the caller is answered with `400 KEYSET_STREAMING_UNAVAILABLE`.
+- The seek predicate never satisfies a required filter column; the client `filter` must do that as on every page.
+- `count`, `after` and the projection are part of the step-up payload, so an approved step-up ticket covers exactly the page it was issued for.
+
+```http
+GET /api/v1/data/sales/dbo/orders?limit=100&count=true
+-> { "count": 100, "hasMore": true, "totalCount": 1832, "nextCursor": "v2|...", ... }
+GET /api/v1/data/sales/dbo/orders?limit=100&after=v2%7C...
+```
 
 #### Cross-Source Transport:
 REST reads of federated sources use the transport name `Rest`. Federation is only permitted for transports listed in `WebSql.CrossSource.AllowedTransports` (default: `WebSql`, `Trino`); `Rest` must be added explicitly to enable REST federation. A request without a transport is rejected. Policy denials are returned as a generic `403` that does not disclose the federation policy or the table.
