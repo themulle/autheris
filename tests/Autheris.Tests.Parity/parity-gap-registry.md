@@ -17,30 +17,25 @@ Capability: request validation. Channel: WebSQL. Input: `POST /api/v1/sql` with 
 
 Fixed 2026-10-23 on fix/parity-gaps (#293): WebSQL request-validation 4xx bodies carry a stable code with a fixed message.
 
-
 ### PARITY-GAP-002
 Observed (WP3). Capability: unsupported function for a dialect. Channel: WebSQL on a SQLite source. Input: `SELECT CAST(convert_timezone('UTC','Europe/Berlin', CAST(sold_at AS timestamp)) AS date) ... GROUP BY ...`. Observed: HTTP 501 `NotImplemented` with code `SQL_FUNCTION_UNSUPPORTED_DIALECT`, a 5xx. D-9 tolerates it as Unsupported and records it as an observation (JSONL `observation`, listed by `parity-report.py` under "Tolerated 501"). Expected (the ask): a 4xx (for example 422 with the same code), because a 5xx should mean a server fault and monitoring cannot tell the two apart. The capability itself is tracked by PARITY-GAP-019. This id is not used by any KnownGap; the observation stays visible until production answers with a 4xx.
 
 Fixed 2026-10-23 on fix/parity-gaps (#308): `SQL_FUNCTION_UNSUPPORTED_DIALECT` answers 422 instead of 501; the parity harness keeps its tolerance for a catalogue-coded 501 (Unsupported, D-9) unchanged.
-
 
 ### PARITY-GAP-003
 Capability: error contract. Channel: GraphQL. Input: unknown field/argument (`{ nope }`, `orderBy: [{ North: ASC }]`), unknown operation name, `mutation { nope }`, wrong literal type (`amount: { eq: "NaN" }`, `qty: { eq: "x" }`), variable coercion (`$v: Int` with `"abc"`), `in: [..., null]`. Observed: HTTP 400 `errors[]` with `message`, `locations`, no `extensions.code`. Expected: every error carries an `extensions.code` from a documented set (the sanitizer already emits codes for resolver errors). Issue draft: "GraphQL validation and variable-coercion errors have no extensions.code". 207 sweep cells.
 
 Fixed 2026-10-23 on fix/parity-gaps (#294): every GraphQL validation, coercion and variable error carries `extensions.code` (`GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_VARIABLE_INVALID`, `GRAPHQL_PARSE_FAILED`) with a fixed message in every environment.
 
-
 ### PARITY-GAP-004
 Capability: error contract. Channel: REST `GET /api/v1/data/{domain}/{schema}/{table}`. Input: unknown column in `filter`/`orderBy`/`select`, malformed `orderBy`, `offset` above 100000, SQL text above 64000 characters, unknown table or domain (404), unterminated quote in `filter`. Observed: 400/404 with `{"error":"<message>"}`, no `code`; messages expose internal parameter names (`(Parameter 'intent')`, `'rawSql'`, `'request'`) and echo the submitted token. Expected: RFC 7807 problem bodies with a stable `code` from `ApiErrorCodes` and no internal parameter names. Issue draft: "REST data endpoint 4xx bodies lack a stable code and name internal parameters". 37 sweep cells.
 
 Fixed 2026-10-23 on fix/parity-gaps (#295): REST data endpoint 4xx bodies carry a stable `code` (`INVALID_QUERY` and catalogue codes) with fixed messages.
 
-
 ### PARITY-GAP-005
 Capability: string equality/LIKE with a literal operand. Channels: WebSQL and REST `filter` (parameters and GraphQL variables work). Input: literal strings `North'; DROP TABLE parity_sales; --`, `' UNION SELECT 1 --`, `/* c */ North` and `back\slash`, in `region = '...'`, `note = '...'`, `note LIKE '...'` (quotes doubled correctly). Observed: HTTP 400 `SQL_SYNTAX_ERROR` "Invalid SQL syntax." although the literal is well-formed. Strings with a quote but without `--`, `/*` or a backslash (`O'Brien`, `' OR '1'='1`) work. Expected: a quoted literal is data whatever it contains (or the rejection is a documented hardening with its own code). Issue draft: "Literals containing comment markers or backslash rejected as SQL syntax errors". 20 sweep cells.
 
 Fixed 2026-10-23 on fix/parity-gaps (#296): a string literal with a comment marker or backslash is a documented rejection: 400 `SQL_LITERAL_NOT_PERMITTED` on WebSQL and REST; parameters and GraphQL variables remain the supported path.
-
 
 ### PARITY-GAP-006
 Capability: typed date literal. Channel: WebSQL. Input: `SELECT id FROM parity_sales WHERE sale_date = DATE '2024-02-29'` (same for `TIMESTAMP '...'`). Observed: HTTP 422 `SQL_CONSTRUCT_NOT_SUPPORTED`. Expected: the ANSI typed literal is accepted and matches row 5, or the limitation is documented. Issue draft: "WebSQL does not support DATE/TIMESTAMP typed literals".
@@ -87,30 +82,25 @@ Capability: required filter column (#163), bulk export. Channel: `POST /api/v1/e
 
 Fixed 2026-10-23 on fix/parity-gaps (#305): the Arrow export answers a missing required filter column with HTTP 400 `REQUIRED_FILTER_COLUMN_MISSING`, the same status and code as the JSON path.
 
-
 ### PARITY-GAP-015
 Capability: required filter column (#163), aggregation. Channel: GraphQL `default_main_parity_scoped_aggregate` without a `where`. Observed: `errors[0].extensions.code = REQUIRED_FILTER_MISSING`; the list field and the other channels use `REQUIRED_FILTER_COLUMN_MISSING`. Expected: one code for the same condition on every channel. Issue draft: "GraphQL aggregate uses REQUIRED_FILTER_MISSING, every other path REQUIRED_FILTER_COLUMN_MISSING". 1 cell.
 
 Fixed 2026-10-23 on fix/parity-gaps (#306): GraphQL aggregation answers `REQUIRED_FILTER_COLUMN_MISSING`, like the other channels.
-
 
 ### PARITY-GAP-016
 Capability: required filter column (#163, #236), federated read. Channel: WebSQL `SELECT s.id FROM default.main.parity_scoped s JOIN second.main.parity_sales b ON s.id = b.id` (no filter). Observed: HTTP 403 `{"error":"Forbidden","message":"The SQL statement was rejected by the gateway security policy."}` with no `code`. Expected: HTTP 400 `REQUIRED_FILTER_COLUMN_MISSING`, as the single-source read answers. Issue draft: "Federated required-filter violation is a generic 403 without code". 1 cell.
 
 Fixed 2026-10-23 on fix/parity-gaps (#307): a federated read without the required filter answers 400 `REQUIRED_FILTER_COLUMN_MISSING`.
 
-
 ### PARITY-GAP-017
 Capability: federated join with a column predicate (#131 bound parameters, #236). Channel: WebSQL, sources `default` and `second`, `AllowedDataSources` listing both, cross-source enabled. Input: `... FROM default.main.parity_sales a JOIN second.main.parity_sales b ON a.id = b.id WHERE a.region = @region` (also literal `a.region = 'North'`, `a.id = 1`, `b.qty > 1`, `IN (@ids)`). Observed: HTTP 403 `SQL_POLICY_VIOLATION` for every column predicate (a join without a `WHERE`, or with `WHERE 1 = 1`, succeeds). Expected: the predicate is applied (4 rows for `region = 'North'`). UNVERIFIED: reproduce in `FederatedVirtualFilterWebApiFixture` before filing. Evidence: the parity catalog registration was aligned with that fixture (TableId on the columns, `IsActive`, `AllowedDataSources`, cross-source enabled) and the 403 persists. Issue draft: "Cross-source join with a column predicate is rejected as SQL_POLICY_VIOLATION". 2 cells (`Robin_131_FederatedQueryWithBoundParameter`, `Robin_163_RequiredFilterSatisfied` federated).
 
 Fixed 2026-10-23 on fix/parity-gaps (no issue): federated predicate parameters (#131/#236) were rejected by the reserved-name check; planned reads now accept only planner pushdown names `^p_pd_[0-9]{1,4}(_[0-9]{1,4})?$`, and the federated required filter is judged by constraint semantics.
 
-
 ### PARITY-GAP-018
 Capability: federated join projection. Channel: WebSQL, same setup as PARITY-GAP-017, no predicate. Input: `SELECT a.product, COUNT(*) n, SUM(b.amount) total FROM default.main.parity_sales a JOIN second.main.parity_sales b ON a.id = b.id GROUP BY a.product`; also `SELECT b.amount, a.qty, a.region ... ORDER BY a.id`. Observed: HTTP 200, the join keys are correct but every other selected column of both sides is NULL (`SUM(b.amount)` null, `COUNT(b.amount)` 0); the same columns read single-source (`SELECT amount FROM second.main.parity_sales`) return values. A silent wrong result; Expected: `Gadget` 2 / 400.00, `Widget` 2 / 150.50. UNVERIFIED: reproduce in `FederatedVirtualFilterWebApiFixture` before filing. Evidence: after aligning the catalog registration with that fixture (TableId on the columns, `IsActive`) `SELECT a.product, b.amount FROM default.main.parity_sales a JOIN second.main.parity_sales b ON a.id = b.id` still returns NULL for both columns. Issue draft: "Federated WebSQL join returns NULL for all non-key columns". 1 cell.
 
 Fixed 2026-10-23 on fix/parity-gaps (no issue): the staged projection of a federated join is now derived from the AST.
-
 
 ### PARITY-GAP-019
 Capability: time zone conversion before grouping by local day (#130). Channel: WebSQL on a SQLite source. Input: `SELECT CAST(convert_timezone('UTC','Europe/Berlin', CAST(sold_at AS timestamp)) AS date) d, COUNT(*) ... GROUP BY ...`. Observed: HTTP 501 `SQL_FUNCTION_UNSUPPORTED_DIALECT` (a 5xx, tolerated by D-9 as Unsupported). GraphQL `timeBuckets` with `timeZone` returns the right local days. Expected: same days as GraphQL, or a documented 4xx; verify on PostgreSQL/SQL Server in the dialect job (WP4). Issue draft: "convert_timezone unsupported on SQLite sources (501)". 1 cell.
@@ -126,7 +116,6 @@ Fixed 2026-10-23 on fix/parity-gaps (#309): empty IN () yields zero rows (NOT IN
 Capability: aggregate function invalid for the column type. Channel: WebSQL on a SQLite source. Input: `SELECT SUM(product) AS v FROM parity_sales` (0), `AVG(sale_date)` (2024.33), `SUM(is_return)` (3), `MIN(is_return)`, `SUM(sold_at)`, `AVG(sold_at)`, `AVG`/`SUM` over text, date, timestamp and boolean columns, also grouped and filtered. Observed: HTTP 200 with a value made by SQLite type coercion. GraphQL answers every one of these with a stable HTTP 200 `errors[0].extensions.code = AGGREGATION_INVALID_FUNCTION_FOR_TYPE` ("The aggregate function is not valid for the column type."). Expected: the same stable 4xx on both channels (and not a provider error on the other dialects, which is checked by the dialect job). Issue draft: "WebSQL accepts SUM/AVG over non-numeric columns on SQLite while GraphQL rejects them". 17 cells (3 matrix cells `agg_sum_text`, `agg_avg_date`, `agg_sum_bool`; 14 pairwise cells of the default seed).
 
 Fixed 2026-10-23 on fix/parity-gaps (#310): an aggregate invalid for the column type is the documented rejection on WebSQL and GraphQL: 400/`AGGREGATION_INVALID_FUNCTION_FOR_TYPE`.
-
 
 ### PARITY-GAP-022
 Observed (WP6). Capability: advertised SQL functions that WebSQL rejects. Channel: WebSQL on a SQLite source. Input: `SELECT LEFT(product, 3) AS v FROM parity_sales WHERE id = 1`, `SELECT RIGHT(product, 3) ...`, `SELECT EXTRACT(YEAR FROM sold_at) AS v ...`; all three names are in `SqlFunctionAllowlists.Sqlite`. Observed: `left`/`right` HTTP 400 `SQL_SYNTAX_ERROR` ("Invalid SQL syntax."), `extract` HTTP 422 `SQL_CONSTRUCT_NOT_SUPPORTED`. Expected: an advertised function is callable once (`Widget` -> `Wid`/`get`, `2023`), or it is removed from the allowlist. `extract` likely shares the root cause of PARITY-GAP-013 (EXTRACT is not supported on SQLite). Issue draft: "SQLite allowlist advertises left, right and extract but WebSQL rejects them".
@@ -192,16 +181,30 @@ Observed (Robin-100 B3, `Robin_39_PageAboveCapIsRejectedOrSignalled`). Capabilit
 Fixed 2026-10-23 on fix/robin-gaps (#330): an out-of-range `first` / `offset` is INVALID_QUERY with the fixed page-range message, not a cost error; the production shield passes only that exact constant.
 <!-- WP-V2a end -->
 
+<!-- products start -->
+
+### PARITY-GAP-071
+Observed (data products, `DataProductParityTests` P1, P2, P6, P13). Capability: read of a data product. Channel: GraphQL. Input: `{ products_t_<hash>_parity__<name>(first: 1000) { id region amount } }` for a loaded, granted product. Observed (code reading): the GraphQL schema is built from the catalog tables of the configured data sources and has no routing of the reserved `products` source (`ProductSource`), so the product is no root field and the document is rejected. Expected: the product is readable like on WebSQL, REST, Trino and MCP, with the same columns, masking state and rows. The deny and security cells of the same rows (P3, P4, P5, P7, P12) hold today because nothing is readable; they carry no gap. Issue: #1656. Status: confirmed in parity run 47669163677 (P13 answers `GRAPHQL_VALIDATION_FAILED`).
+
+### PARITY-GAP-072
+Observed (data products, `DataProductParityTests` P1, P2, P6, P13). Capability: read of a data product. Channel: OData. Input: `GET /odata/products/t_<hash>/parity__<name>?$select=id,region,amount&$orderby=id` for a loaded, granted product. Observed (code reading): the OData entity set route has no routing of the reserved `products` source and falls back to the default SQL source, so the product is not found. Expected: the product is readable like on WebSQL, REST, Trino and MCP. The security cells of the same rows hold today because nothing is readable; they carry no gap. Issue: #1656. Status: confirmed in parity run 47669163677 (P13 answers 403 `SQL_POLICY_VIOLATION`).
+
+### PARITY-GAP-075
+Observed (code reading, confirmed by the CI sync rejection `PROCEDURE_POLICY_REJECTED` of the P11 declaration). Capability: a write procedure exposed as a data product (`P11_procedure_declared_write_with_a_write_execute_grant`). Channels: REST and MCP. Input: a `mode: write`, `kind: procedure` declaration over a PostgreSQL stored procedure. Expected: REST `POST /api/v1/procedures/{name}` and MCP `call_procedure` run it with an execute-write grant. Actual: `ProcedureConnectionProvider.CheckAdmission` admits only table-valued functions on PostgreSQL ("PostgreSQL procedure endpoints support table-valued functions only") while `ProcedureInvoker.ExecuteWriteAsync` runs `ProcedureKind.Procedure` only, so a write procedure product cannot be declared on PostgreSQL; the product host of this suite has no SQL Server. Issue: #1654 ("Write procedure products cannot be declared on PostgreSQL"). Remove the gap once a PostgreSQL write path exists or the cell moves to a SQL Server host.
+
+<!-- products end -->
+
 ### Observed server errors and leaks (SEC-PAR-05, not gaps)
 
 These cases are a 5xx or leak internals. They are never a `KnownGap`: they live in the data row list `BoundaryKnownGapData` (kind `ObservedServerError`), are excluded from `Boundary_Case`/`Invariant_NoServerError`, and run in `Invariant_ObservedServerErrors`, where they fail hard until production is fixed. Owner decision needed (fix, or accept and document). Ids are `<slot>.<column>.<value id>`; `none` = no column.
+
+- Data products, HTTP 500 on WebSQL (`INTERNAL_ERROR`) and Trino (`GENERIC_INTERNAL_ERROR`) when a product read fails its read-time load (`ProductLoadException` is unmapped). `DataProductParityTests.P13_onDemand_expiry_and_reload` on WebSql/Trino fails hard until #1651 is fixed.
 
 - WebSQL, HTTP 502 `SQL_PROVIDER_ERROR` (18 cases): unknown identifier reaching the provider. `ORDER BY "<key>"` for every key that is not a column (`North`, `north`, ` North`, `O'Brien`, `'`, `"`, `back\slash`, `50%`, `under_score`, emoji, unicode, bidi, `SELECT * FROM x`, `' OR '1'='1`, empty string, 1 KiB of `a`, a single `N`) and `SELECT id FROM parity_sales WHERE nope = 1` (`raw.none.unknown_column`). Expected: 4xx with a stable code (unknown column), as WebSQL already does for an unknown table (403 `SQL_POLICY_DENIED`).
 - REST, HTTP 500 ProblemDetails "The request could not be processed." without code (12 cases): non-integer or out-of-range `limit`/`offset` (`abc`, empty, `1.5`, `1e3`, `0x10`, `2147483648`, `9223372036854775808`, duplicate `limit=1&limit=2`). Expected: 400 with a stable code (binding failure).
 - GraphQL, leak of exception type names in error messages (18 cases, SEC-PAR-07): `InvalidGraphQLRequestException: Invalid JSON document.` (empty body, `{`), `...: Request must contain either a query...` (`query: null`, empty query), `...: Invalid 'variables' value`; `FormatException: One of the identified items was in an invalid format.` (variable `2147483648`/`9223372036854775807` for `Int`); `InvalidFormatException: The value ... is not ...` (`2147483648` or `9223372036854775808` as `offset`, `eq` literals above Int64 on `id`/`qty`/`amount`, decimal above Decimal range); `SqliteException: SQLite Error 1: 'LIKE or GLOB pattern too complex'` (`contains` with a 64 KiB pattern, `like.note.str.len64k`): an engine message through the GraphQL error. Expected: fixed messages with a code and no type or engine names.
 
 Fixed 2026-10-23 on fix/parity-gaps (#312 WebSQL, #313 REST, #314 GraphQL): WebSQL unknown identifiers are 403 `SQL_POLICY_DENIED` (18), REST non-integer or out-of-range paging is 400 `INVALID_QUERY` (12), GraphQL answers a stable code with a fixed message and no type names (18; an `Int` variable beyond Int32 is `GRAPHQL_VARIABLE_INVALID`). The cases run in the normal sweep; `BoundaryKnownGapData` is empty.
-
 
 ### Follow-ups (PARITY-FU-NNN, deferred work, not gaps)
 
@@ -211,7 +214,6 @@ A matrix `Pending` reason is either `inexpressible: <reason>` (the channel canno
 
 *Status: Completed 2026-11-01 in PR #436.*
 
-
 MCP channel driver. Implemented via Streamable HTTP (`/mcp` endpoint) in `McpChannel` and `RobinClient.McpAsync`. The matrix delegates SQL or GraphQL requests to the respective MCP tools (`query_sql` and `query_graphql`). The 36 MCP cells are now verified: 34 cells are `Supported`/`Unsupported` and execute against the parity host (smoke count/sum and matrix suites pass); the 2 inexpressible cells (`group_date_part_standard_sql`, `group_expression`) remain marked `Pending(inexpressible)`. Fixed MCP target table resolution for `_aggregate` root fields in `CatalogGraphQlMap`, registered keyset connection error codes in `ErrorSanitizingFilter`, and ensured key definitions in `ParityHostFixture`.
 
 ### PARITY-FU-002
@@ -219,7 +221,6 @@ MCP channel driver. Implemented via Streamable HTTP (`/mcp` endpoint) in `McpCha
 *Status: Completed 2026-11-02.* Implemented via isolated ephemeral hosts (`IsolatedParityHost`) with dedicated temporary SQLite databases and test seeds. Swept 9 mutation root fields (`SpecGraphQlMutationTests`) and verified subscription introspection, minimal valid generation, HTTP transport rejection, and WebSocket `graphql-transport-ws` connection/ack lifecycle (`SpecGraphQlSubscriptionTests`).
 
 Mutations and subscriptions of the GraphQL schema are not swept by block F (WP6): a mutation changes the shared seed and a subscription needs a transport. The sweep reports their count (9 mutations, 1 subscription on the parity host). Work: call each mutation against an isolated copy of the seed (own host fixture per mutation class) with generated minimal values and assert success or a stable 4xx; drive the subscription over the websocket transport.
-
 
 ### PARITY-FU-003
 

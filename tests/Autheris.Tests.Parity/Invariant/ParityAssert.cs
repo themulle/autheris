@@ -91,6 +91,24 @@ public static class ParityAssert
         }
     }
 
+    /// <summary>
+    /// The product codes of a data product that cannot be served right now (stale, failed or running load, inactive base object, unavailable): the designed
+    /// answer is a 503 with the stable code and a retry hint, not a server fault. Trino carries no product code in its protocol error and reports the
+    /// kind (<c>SERVICE_UNAVAILABLE</c>). Only these exact codes are tolerated; every other 503 stays a hard failure.
+    /// </summary>
+    private static readonly string[] ProductUnavailableCodes =
+    [
+        Autheris.Application.Products.ProductErrorCodes.Unavailable,
+        Autheris.Application.Products.ProductErrorCodes.LoadFailed,
+        Autheris.Application.Products.ProductErrorCodes.Stale,
+        Autheris.Application.Products.ProductErrorCodes.LoadInProgress,
+        Autheris.Application.Products.ProductErrorCodes.BaseObjectInactive,
+        "SERVICE_UNAVAILABLE",
+    ];
+
+    private static bool IsToleratedProductUnavailable(ChannelResult r) =>
+        r.Status == 503 && r.Code is not null && ProductUnavailableCodes.Contains(r.Code, StringComparer.Ordinal);
+
     private static bool IsTolerated501(ChannelResult r) =>
         r.Status == 501 && r.Code is not null && ParityErrorCodes.All.Contains(r.Code);
 
@@ -121,7 +139,7 @@ public static class ParityAssert
             ParityObservations.RecordTolerated501(r.Code!);
         }
 
-        if (r.Status >= 500 && !IsTolerated501(r))
+        if (r.Status >= 500 && !IsTolerated501(r) && !IsToleratedProductUnavailable(r))
         {
             throw new ServerErrorObservedException($"HTTP {r.Status} (code '{r.Code}'): unexpected server error.");
         }
