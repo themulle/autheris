@@ -21,16 +21,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- MCP tools `submit_query_job`, `get_query_job` and `cancel_query_job` (async SQL jobs with the same caps, metering and step-up as `POST /api/v1/jobs/query`; owner-only status and cancel) and `get_changes` (governed change detection, bounded by `Mcp:MaxResultRows`) (#1556).
+- REST table reads: `count=true` returns `totalCount`, keyset paging via `nextCursor`/`after`; `GET /api/v1/catalog/datasets/{id}?include=examples,lineage` and the GraphQL `examples` field expose golden queries and lineage outside MCP; `POST /api/v1/sql` accepts `"dryRun": true` (#1556).
+- `Gateway:RowLimits:OData` (`DefaultMaxRows` 100, `MaxAllowedRows` 1000) bounds OData page size and `$top` (#1556).
+- One error-code registry backs `lookup_error_code` and `/api/v1/docs/errors/{code}` across REST, SQL, GraphQL, MCP, OData and Trino codes (#1556).
+
 ### Changed
 - Helm chart: the render now fails for releases with more than one replica or autoscaling unless Redis is fully configured and either a shared scratch claim (`highAvailability.sharedScratch.existingClaim`) or session affinity (`highAvailability.sessionAffinity.enabled`, default on, Secure HttpOnly sticky cookie plus Service `ClientIP`) is set; `Gateway__AsyncJobs__*` and `Gateway__Caching__Redis__*` are reserved `extraEnv` prefixes (#1573).
 - WebSQL cost model: the row term of a root aggregate statement (`GROUP BY`, `DISTINCT` or aggregate-only projection) is weighted by the new `Gateway:WebSql:Cost:AggregateRowCostWeight` (default 0.1), `Gateway:WebSql:Cost:MaxStatementCost` now defaults to 6000, and start-up fails when `MaxStatementCost` is below the cost of a statement with the largest permitted `LIMIT` and two joins. `GET /api/v1/me/limits`, `describe_my_access` and the MCP guide show the caller's SQL cost ceiling and the cost model, and the `QUERY_COST_QUOTA_EXCEEDED` message now says to lower the `LIMIT` or page (#1572).
+- **Breaking for clients:** Trino `/v1/statement` and WebSQL async statements report the governed code in `errorName` (for example `REQUIRED_FILTER_COLUMN_MISSING`, `QUERY_COST_QUOTA_EXCEEDED`, `STEP_UP_REQUIRED` with `ticketId`) instead of a generic Trino name; generic and internal failures keep the Trino names (#1556).
+- **Breaking for clients:** the analytics aggregate and metrics endpoints answer `400 REQUIRED_FILTER_COLUMN_MISSING` when a required filter is missing (aggregate answered `INVALID_AGGREGATION_QUERY`, metrics left it unmapped) (#1556).
+- **Breaking for clients:** GraphQL and OData errors carry fixed texts per code in every environment (cost/row limit, masked or cross-source relation keys, response too large, column not released, invalid query, throttled, not implemented, unsupported column type, unauthorized); column names, native types and exception messages are no longer returned. The `CROSS_SOURCE_*` codes that used to become `INTERNAL_SERVER_ERROR` are now passed through (#1556).
+- Unified truncation signal: OLAP, WebSQL async statements, async jobs, REST data and OData mark a server-capped result with `truncated: true` (OData: header only) and `X-Autheris-Truncated: true` (#1556).
+- MCP `query_metrics`, `call_procedure` and `invoke_api` data reads apply `Mcp:MaxResultRows` before the read; `invoke_api`/`describe_api` name the real routes `POST /api/v1/sql` and `/api/v1/data/{domain}/{schema}/{table}` (the old routes stay as aliases) and accept `/api/v1/data/{datasetId}` (#1556).
+- Client SQL is cost-metered on the Arrow export, async jobs and OLAP; per-scope limits apply to procedures, OLAP and change detection (#1556).
+- OData entity names that collide get a stable `_{8 hex}` suffix in `$metadata`, the service document and the flat route (#1553).
 
 ### Fixed
 - WebSQL, the REST dataset data endpoint and the Arrow export now return `estimatedCost` and `maxAllowedCost` in the `QUERY_COST_QUOTA_EXCEEDED` problem body, as MCP `query_sql` does; both members admit numbers only (#1647).
+- Rejected `POST /api/v1/products/sync/{plan,apply}` commits answer `PRODUCT_SYNC_REJECTED` / `HTTP_API_SYNC_REJECTED` with a closed-set `reason` and `fileIndex` instead of `UNPROCESSABLE_ENTITY` (#1636).
+- Declarative HTTP sources validate arguments by location: query values and upstream cursors containing `/` or `..` are no longer rejected as path traversal (#1553).
+- Performance: one shared Stage-1 SQL analysis per distinct text (paged and Trino requests no longer parse twice, the deny path never parses), Trino admissions are always settled, the OData flat route and `get_golden_queries` no longer read the whole catalog, `datasetFacts` visibility is batched, catalog batch upserts invalidate per chunk (#1553).
 
 ### Security
 
 - The release workflow now refuses to release a `v*` tag unless the tagged commit has a completed, successful `ci.yml` run from a push to `main`; a cancelled or failed run must be re-run on the same commit.
+- Consent decisions are cached only if no table, tenant, global or catalog invalidation happened during their load (also across nodes); a failed table invalidation no longer skips the catalog publish and broadcast; the consent cache no longer clears a shared memory cache (#1553).
+- Declarative HTTP sources reject `.`/`..` path arguments in any encoding before the upstream request (#1553).
+- The GraphQL dbt quarantine gate resolves the real tables of catalog root fields, connections and relations, so a quarantined model cannot be read through them (#1553).
+- `STEP_UP_REQUIRED` and its ticket reach the client on Trino, MCP (`call_procedure`, `query_sql CALL`) and async jobs instead of a generic failure (#1556).
 
 ## [2.5.0] - 2026-12-06
 
