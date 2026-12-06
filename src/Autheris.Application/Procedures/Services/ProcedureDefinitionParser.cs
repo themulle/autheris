@@ -355,7 +355,7 @@ public static partial class ProcedureDefinitionParser
     // states) must never be reported as a business rejection.
     private static readonly HashSet<string> RejectedSqlStateClasses = new(StringComparer.Ordinal)
     {
-        "00", "01", "02", "08", "28", "40", "53", "54", "55", "57", "58", "F0", "XX", "HV"
+        "00", "01", "02", "08", "28", "2D", "40", "53", "54", "55", "57", "58", "F0", "XX", "HV"
     };
 
     private const int MaxErrorCodes = 64;

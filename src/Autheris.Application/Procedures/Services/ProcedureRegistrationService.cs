@@ -220,7 +220,8 @@ public sealed class ProcedureRegistrationService : BackgroundService
                 var definition = ProcedureDefinitionParser.ParseYaml(
                     row.YamlContent, row.Name, allowRlsNone: _loader.AllowRlsNone, maxTimeoutSeconds: _loader.MaxTimeoutSeconds)
                     with { TenantId = row.TenantId.Value };
-                var policyRejection = _loader.CheckPolicy(definition);
+                // rows of the product sync passed the catalog probe at sync time; the file loader never produces them.
+                var policyRejection = _loader.CheckPolicy(definition, admitPostgreSqlWrite: true);
                 if (policyRejection != null)
                 {
                     _logger?.LogWarning("Synced procedure declaration '{Procedure}' rejected: {Reason}", row.Name, policyRejection);

@@ -324,6 +324,7 @@
   "ProcedurePostgreSqlIntegrationTests": 0.9,
   "ProcedureSqlServerIntegrationTests": 1.1,
   "ProductSyncWebhookIntegrationTests": 2.9,
+  "Products.PostgreSqlWriteProcedureProductIntegrationTests": 1,
   "QueryAnalysisEndpointIntegrationTests": 5.2,
   "QueryDefenseValidationDisclosureTests": 5,
   "QueryGuideStoredQueryExamplesEndToEndTests": 1.4,

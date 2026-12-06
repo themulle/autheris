@@ -9,6 +9,7 @@ using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using Xunit;
 
@@ -213,6 +214,33 @@ public sealed class ProductWriteTests
         intent.DetailsJson.ShouldContain("hash-1");
         intent.DetailsJson.ShouldContain("customer_id");
         _entries.ShouldAllBe(e => !e.DetailsJson.Contains("sensitive-note-value") && !e.DetailsJson.Contains(":7"));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExecuteWrite_BusinessError_AuditCarriesSqlState_NoValues()
+    {
+        var service = await CreateAsync([Grant(ExecuteWrite())]);
+        _invoker.ExecuteWriteAsync(default!, default!, default!, default).ThrowsAsyncForAnyArgs(new ProcedureBusinessException(null, "2D000"));
+
+        await Should.ThrowAsync<ProcedureBusinessException>(() =>
+            RunAsync(service, inputs: new Dictionary<string, object?> { ["customer_id"] = 7, ["note"] = "sensitive-note-value" }));
+
+        var outcome = _entries.Single(e => e.EventType == "PROCEDURE_WRITE_OUTCOME");
+        outcome.DetailsJson.ShouldContain("\"sqlState\":\"2D000\"");
+        outcome.DetailsJson.ShouldContain("\"number\":null");
+        outcome.DetailsJson.ShouldNotContain("sensitive-note-value");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExecuteWrite_WithoutGrant_NeverInvokesProcedure()
+    {
+        var service = await CreateAsync([]);
+
+        await Should.ThrowAsync<KeyNotFoundException>(() => RunAsync(service));
+
+        await NeverCalledAsync();
     }
 
     [Fact]
