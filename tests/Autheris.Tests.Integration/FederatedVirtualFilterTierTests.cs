@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Model;
@@ -49,7 +50,26 @@ public sealed class FederatedVirtualFilterTierTests(FederatedVirtualFilterWebApi
         vf.GetProperty("shortCircuited").GetBoolean().ShouldBeTrue();
         audit.ShouldContain(e => e.EventType == AuditEventTypes.WebSqlCrossSourceSourceRead && e.DetailsJson.Contains("virtualFilterKeySource"));
         audit.Select(e => e.TraceId).Distinct().Count().ShouldBe(1);
-        audit.ShouldAllBe(e => !e.DetailsJson.Contains("103") || e.EventType == AuditEventTypes.WebSqlCrossSourceQuery);
+        var scoped = audit.Where(e => e.TraceId == start.TraceId).ToList();
+
+        // Structural check: random audit digests (for example the lineage hash) may contain the digits "103" by chance.
+        scoped.ShouldAllBe(e => e.EventType == AuditEventTypes.WebSqlCrossSourceQuery || !AuditValueMentionsKey(e.DetailsJson, "103"));
+    }
+
+    private static bool AuditValueMentionsKey(string detailsJson, string key)
+    {
+        using var doc = JsonDocument.Parse(detailsJson);
+        var token = new Regex($"(?<![0-9A-Za-z]){Regex.Escape(key)}(?![0-9A-Za-z])");
+        return Mentions(doc.RootElement);
+
+        bool Mentions(JsonElement element) => element.ValueKind switch
+        {
+            JsonValueKind.Number => element.GetRawText() == key,
+            JsonValueKind.String => token.IsMatch(element.GetString() ?? string.Empty),
+            JsonValueKind.Object => element.EnumerateObject().Any(p => token.IsMatch(p.Name) || Mentions(p.Value)),
+            JsonValueKind.Array => element.EnumerateArray().Any(Mentions),
+            _ => false
+        };
     }
 
     [Fact]

@@ -180,6 +180,9 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
             Columns = new List<TableColumn> { new() { ColumnName = "id", DataType = "integer" } }
         });
 
+        // The dataset catalog overlay is authoritative for discovery visibility, so hide the base through it.
+        (await repo.SetDatasetDiscoveryAsync(HiddenBase, true, null, null, owner)).ShouldNotBeNull();
+
         var definition = $"SELECT id FROM {HiddenBase}";
         var product = new DataProduct(
             Id: Guid.NewGuid(),
@@ -201,6 +204,22 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
             OwnerGroupSid: owner,
             Visibility: CatalogVisibilityMode.Open);
         var now = DateTimeOffset.UtcNow;
+
+        // The consent makes the discovery-hidden flag the only reason the base stays invisible to the caller.
+        var baseStored = await repo.GetTableMetadataAsync(HiddenBase);
+        await repo.CreateConsentAsync(new Consent
+        {
+            TableId = baseStored!.Table.Id,
+            TableIdentifier = HiddenBase,
+            TenantId = tenant,
+            Effect = ConsentEffect.Allow,
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid("S-FACET-O"),
+            ValidFrom = now.AddDays(-1),
+            ValidTo = now.AddDays(1),
+            ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
+        });
+
         await products.CreateProductAsync(
             product,
             new DataProductVersion(product.Id, 1, product.DefinitionHash, product.Definition, owner, product.Authority, now));
