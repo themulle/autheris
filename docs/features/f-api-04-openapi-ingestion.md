@@ -129,6 +129,56 @@ Behaviour notes:
 - Unchanged items still advance the commit head: an apply whose items are all unchanged persists the new commit in their `SourceMeta` (meta-only write), so a following request with `expectedPreviousCommit` set to that commit is accepted and re-applying an older commit is rejected as stale. For products this is a meta-only write of the commit head: no product version bump and no revision row.
 - In a `MIXED_SYNC_PARTIAL_APPLY` response, the `committed` and `rolledBack` lists can include unchanged items whose commit head was advanced.
 
+### 3.5 Git Sync Plan and Apply Contract (`/api/v1/products/sync/{plan,apply}`)
+
+Both routes take the same JSON body ([`ProductEndpoints.Sync.cs`](../../src/Autheris.Api/Endpoints/ProductEndpoints.Sync.cs), at most 4 MiB) and are callable only by the `DataProductSync` identity of the authenticated tenant; `apply` additionally refuses a read-only token. `plan` validates the commit and reports what `apply` would do without writing anything. `apply` writes only the plan that `plan` returned.
+
+**Request fields**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `commit` | string, required | Commit id, 7 to 64 hexadecimal characters. |
+| `files` | array of `{ path, content, symlink }` | The complete repository state of the commit. `*.api.yaml`, `*.api.yml` and `*.openapi.{json,yaml,yml}` files go to the HTTP API side, all other files to the data product side, unless `kind` decides. |
+| `kind` | string, optional | `products` (or `data_products`), `http_apis` (or `apis`), or `mixed`. Any other value is `400 BAD_REQUEST`. |
+| `repository` | string, optional | Source repository; it scopes retirement and commit ordering. |
+| `allowEmpty`, `removeAll`, `retire` | optional | Accept a commit without declarations, retire every data product of the source (`removeAll`, data products only), or retire or deactivate the named items. Retirements and removals are part of the plan hash. |
+| `domain` | string, optional | Governance domain of the HTTP API side. |
+| `planHash` | string, required for `apply` | The `planHash` of the `plan` response for the same body. Ignored by `plan`. |
+| `expectedPlanHash` | string, optional | Alias of `planHash`. When both are sent they must be equal (case-insensitive), otherwise `400 BAD_REQUEST`. |
+| `expectedPreviousCommit` | string, optional | Compare-and-set on the last applied commit of the source. An empty string means that no commit has been applied for the source yet. |
+| `commitTimestamp` | ISO 8601 timestamp, optional | Rejects the commit when it is older than the last applied commit of the source; stored with the commit head. |
+| `parentCommits` | array of strings, optional | Parent commit ids; the last applied commit of the source must be one of them. |
+
+**Response fields (`200`, `plan` and `apply`)**
+
+`commit`, `applied` (`false` for `plan`), `planHash` (lowercase hexadecimal SHA-256), the counts `created`, `changed`, `unchanged`, `retired`, `drift`, `warnings`, and `items[]` with `schema`, `name`, `action` and `reason`. A commit with HTTP APIs only answers with the HTTP API counts (`created`, `updated`, `unchanged`, `deactivated`, `drift`) and `items[]` that also carry `domain` and `sourceName`. A mixed commit answers with the data product fields plus a nested `httpApis` object; its top-level `planHash` is the combined hash of both sides, and that combined value is the one `apply` expects.
+
+**Plan-hash binding.** Every `apply` (data products, HTTP APIs and mixed commits) requires the plan hash. On the data product side the hash covers the tenant, the commit, the repository, `allowEmpty`, `removeAll`, the retire targets and, per item, the planned action and reason, the stored state the plan was computed against (version, status, definition hash, repository, domain) and the new definition, owner, visibility, limits and column classifications. `apply` recomputes the plan and compares the hashes in constant time. A change to the body or to the stored catalog between `plan` and `apply` therefore rejects the apply; the client plans again and reviews the new plan. `expectedPreviousCommit`, `commitTimestamp` and `parentCommits` are not part of the hash.
+
+**Commit ordering.** The source of a commit is its `repository`; without `repository` the data product side uses one default source per tenant and the HTTP API side one source per `sourceName`. Per source the gateway keeps the last applied commit, a sequence number, the last 64 applied commits and the last commit timestamp (see §3.4, item 4). The check runs in `plan` and in `apply`. Re-sending the current head commit is accepted. A commit from the history that has since been superseded (A → B → A) is stale, so a client that derives commit ids from the file content needs an id that is new per change.
+
+**Rejection reasons.** A rejected commit answers `422` with problem `code` `PRODUCT_SYNC_REJECTED` or `HTTP_API_SYNC_REJECTED`, naming the side that rejected the commit (a mixed commit answers `HTTP_API_SYNC_REJECTED` for an HTTP API validation failure and `PRODUCT_SYNC_REJECTED` for the data product side and for the plan-hash checks of the combined plan); the problem extension `reason` carries the reason code (only codes from the tables below and the other closed reason sets, never input-derived text), `fileIndex` carries the index of the offending file when there is one (see §3.4 item 6), `detail` repeats both for humans, and nothing is written. The reasons of the plan-hash binding and the commit ordering:
+
+| Reason | Cause |
+|---|---|
+| `PLAN_HASH_REQUIRED` | `apply` without `planHash` / `expectedPlanHash`, or with a blank value. |
+| `PLAN_HASH_MISMATCH` | The sent hash differs from the hash of the plan `apply` computed (changed body or changed stored state). |
+| `STALE_COMMIT` | The commit was applied before and has been superseded for the source, `commitTimestamp` is older than the last applied commit, or `parentCommits` does not contain the last applied commit. |
+| `EXPECTED_PREVIOUS_COMMIT_MISMATCH` | `expectedPreviousCommit` differs from the last applied commit, is empty although a commit was applied, or is set although no commit was applied for the source. |
+| `COMMIT_INVALID` | `commit`, `expectedPreviousCommit` or an entry of `parentCommits` is not a 7 to 64 character hexadecimal id. |
+
+Other reasons (file, YAML, field and limit validation such as `PATH_INVALID`, `YAML_INVALID`, `FIELD_INVALID`, `EMPTY_COMMIT`, `REPOSITORY_MISMATCH`, `TOO_MANY_RETIREMENTS`) are reported the same way. Every rejection is audited (`ProductSyncRejected` / `HttpApiSyncRejected`; plan-hash rejections with `phase = "plan_verify"`).
+
+Example: plan, review, then apply with the returned hash.
+
+```bash
+PLAN_HASH=$(curl -sS -X POST "$GW/api/v1/products/sync/plan" -H "Authorization: Bearer $SYNC_TOKEN" \
+  -H 'Content-Type: application/json' -d @commit.json | jq -r '.planHash')
+jq --arg h "$PLAN_HASH" '. + {planHash: $h}' commit.json > apply.json
+curl -sS -X POST "$GW/api/v1/products/sync/apply" -H "Authorization: Bearer $SYNC_TOKEN" \
+  -H 'Content-Type: application/json' -d @apply.json
+```
+
 ---
 
 ## 4. Usage Example
