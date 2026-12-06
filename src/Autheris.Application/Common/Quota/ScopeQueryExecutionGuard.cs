@@ -110,7 +110,7 @@ public sealed class ScopeQueryExecutionGuard : IScopeQueryExecutionGuard
     public bool TryGetAmbient(out ScopeExecutionLease lease)
     {
         var state = Ambient.Value;
-        if (state is not null && ReferenceEquals(state.Owner, this))
+        if (state is not null && state.IsLiveFor(this))
         {
             lease = state.Lease;
             return true;
@@ -163,7 +163,7 @@ public sealed class ScopeQueryExecutionGuard : IScopeQueryExecutionGuard
         ArgumentNullException.ThrowIfNull(work);
 
         var existing = Ambient.Value;
-        if (existing is not null && ReferenceEquals(existing.Owner, this))
+        if (existing is not null && existing.IsLiveFor(this))
         {
             callerToken.ThrowIfCancellationRequested();
             using var childLinkedCts = existing.Lease.CancellationToken.CanBeCanceled
@@ -210,6 +210,7 @@ public sealed class ScopeQueryExecutionGuard : IScopeQueryExecutionGuard
         CancellationTokenSource? durationCts = null;
         CancellationTokenSource? linkedCts = null;
         var previous = Ambient.Value;
+        AmbientState? ambient = null;
 
         try
         {
@@ -222,7 +223,8 @@ public sealed class ScopeQueryExecutionGuard : IScopeQueryExecutionGuard
             }
 
             var lease = new ScopeExecutionLease(subjectId, scope, policy, effectiveCt, IsNested: false);
-            Ambient.Value = new AmbientState(this, lease, durationCts);
+            ambient = new AmbientState(this, lease, durationCts);
+            Ambient.Value = ambient;
             try
             {
                 return await work(lease, effectiveCt).ConfigureAwait(false);
@@ -237,6 +239,7 @@ public sealed class ScopeQueryExecutionGuard : IScopeQueryExecutionGuard
         }
         finally
         {
+            ambient?.End();
             Ambient.Value = previous;
             if (acquiredSlot is not null)
             {
@@ -311,7 +314,26 @@ public sealed class ScopeQueryExecutionGuard : IScopeQueryExecutionGuard
         public bool Removed { get; set; }
     }
 
-    private sealed record AmbientState(ScopeQueryExecutionGuard Owner, ScopeExecutionLease Lease, CancellationTokenSource? DurationCts = null);
+    /// <summary>
+    /// The lease of the outer execution on this async flow. A task started inside the work (fire-and-forget, a lazily started loop)
+    /// captures this state with its execution context and may outlive the outer call; <see cref="End"/> runs when the outer call
+    /// returns, so such a flow never reuses a released slot as a nested call (it acquires its own; the row clamps of the stale
+    /// lease only narrow).
+    /// </summary>
+    private sealed class AmbientState(ScopeQueryExecutionGuard owner, ScopeExecutionLease lease, CancellationTokenSource? durationCts)
+    {
+        private volatile bool _ended;
+
+        public ScopeQueryExecutionGuard Owner { get; } = owner;
+
+        public ScopeExecutionLease Lease { get; } = lease;
+
+        public CancellationTokenSource? DurationCts { get; } = durationCts;
+
+        public void End() => _ended = true;
+
+        public bool IsLiveFor(ScopeQueryExecutionGuard guard) => ReferenceEquals(Owner, guard) && !_ended;
+    }
 }
 
 public sealed class NullScopeQueryExecutionGuard : IScopeQueryExecutionGuard

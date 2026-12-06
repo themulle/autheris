@@ -39,6 +39,8 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     private readonly AsyncJobNodeIdentity _node;
     private readonly TimeProvider _time;
     private readonly Autheris.Application.Governance.Caching.GovernanceEpochProvider? _epochProvider;
+    private readonly Autheris.Application.Common.Quota.IQueryCostQuota? _costQuota;
+    private readonly TrinoSqlEngine.ISqlEngine? _sqlEngine;
 
     private static readonly System.Diagnostics.Metrics.Meter Meter = new("Autheris.AsyncJobs");
     private static readonly System.Diagnostics.Metrics.Counter<long> TombstoneCheckFailures =
@@ -59,9 +61,13 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         IClusterStateTopology? topology = null,
         AsyncJobNodeIdentity? node = null,
         TimeProvider? timeProvider = null,
-        Autheris.Application.Governance.Caching.GovernanceEpochProvider? epochProvider = null)
+        Autheris.Application.Governance.Caching.GovernanceEpochProvider? epochProvider = null,
+        Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
+        TrinoSqlEngine.ISqlEngine? sqlEngine = null)
     {
         ArgumentNullException.ThrowIfNull(auditLogRepository);
+        _costQuota = costQuota;
+        _sqlEngine = sqlEngine;
         _options = options;
         _jobOptions = jobOptions;
         if (topology?.IsClusterWide == true && clusterState == null)
@@ -324,58 +330,25 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             TargetTables: targetTables,
             SubmittedGroupResolutionComplete: secCtx.GroupResolutionStatus == Autheris.Domain.Identity.GroupResolutionStatus.Complete);
 
-        // Per-tenant, per-user and scratch quota backlog caps: counted and reserved under one gate so concurrent submits cannot overshoot them.
-        var jobOpts = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();
-        var maxQueued = jobOpts.MaxQueuedJobsPerTenant;
-        var maxUserJobs = jobOpts.MaxActiveJobsPerUser;
-        var maxScratchBytes = jobOpts.MaxScratchBytes;
-        lock (_submitGate)
-        {
-            var active = 0;
-            var userActive = 0;
-            long scratchBytes = 0;
-            foreach (var existing in _jobs.Values)
-            {
-                if (!IsTerminal(existing.State))
-                {
-                    if (string.Equals(existing.TenantId, tenantId.Value, StringComparison.Ordinal))
-                    {
-                        active++;
-                    }
-                    if (!string.IsNullOrWhiteSpace(userSid) &&
-                        !string.IsNullOrWhiteSpace(existing.SubmittedByUserId) &&
-                        new Sid(existing.SubmittedByUserId).Equals(new Sid(userSid)))
-                    {
-                        userActive++;
-                    }
-                }
-
-                if (existing.BytesProduced is { } bytes && string.Equals(existing.TenantId, tenantId.Value, StringComparison.Ordinal))
-                {
-                    scratchBytes += bytes;
-                }
-            }
-
-            if (active >= maxQueued)
-            {
-                throw new AsyncJobQueueLimitExceededException(maxQueued);
-            }
-
-            if (maxUserJobs > 0 && userActive >= maxUserJobs)
-            {
-                throw new AsyncJobQueueLimitExceededException("The user has reached the maximum number of queued or running async jobs. Retry later.", maxUserJobs);
-            }
-
-            if (maxScratchBytes > 0 && scratchBytes >= maxScratchBytes)
-            {
-                throw new AsyncJobQueueLimitExceededException("The scratch disk quota for async job results has been exceeded. Retry later.", (int)Math.Min(int.MaxValue, maxScratchBytes));
-            }
-
-            _jobs[jobId] = descriptor;
-        }
-
         // SR-H-05: row count and timeout are server-bounded; the client values only narrow them.
         request = AsyncJobLimits.Normalize(request, _options?.Value, _jobOptions?.Value);
+
+        // The job's client SQL pays the WebSQL statement cost now, with the submitting identity (the worker runs later, in a
+        // background scope). A refusal throws before anything is recorded or enqueued; every later refusal refunds the reservation.
+        var gatewayOptions = _options?.Value;
+        var admission = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.EstimateAndAdmitAsync(
+            _costQuota, _sqlEngine, user, request.Query, gatewayOptions, ct).ConfigureAwait(false);
+
+        try
+        {
+            ReserveBacklog(descriptor, tenantId, userSid);
+        }
+        catch
+        {
+            await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, admission, _logger).ConfigureAwait(false);
+            throw;
+        }
+
         var cts = new CancellationTokenSource();
         cts.CancelAfter(request.Timeout!.Value);
         _activeCts[jobId] = cts;
@@ -395,7 +368,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
                 ct).ConfigureAwait(false);
 
             // Bounded queue: a full channel rejects instead of blocking the request (the cleanup below removes the job).
-            if (!_channel.Writer.TryWrite(new AsyncJobExecutionItem(descriptor, request, user, cts, ingress)))
+            if (!_channel.Writer.TryWrite(new AsyncJobExecutionItem(descriptor, request, user, cts, ingress, admission)))
             {
                 if (_channel.Reader.Completion.IsCompleted)
                 {
@@ -409,7 +382,8 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
         catch
         {
-            // Fail-closed: no audit record, no job.
+            // Fail-closed: no audit record, no job, no charge.
+            await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, admission, _logger).ConfigureAwait(false);
             _jobs.TryRemove(jobId, out _);
             if (recordWritten)
             {

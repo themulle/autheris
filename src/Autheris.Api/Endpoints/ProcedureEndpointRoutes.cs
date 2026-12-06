@@ -370,6 +370,15 @@ public static class ProcedureEndpointRoutes
         {
             await ApiProblems.WriteTooManyRequests(http, ApiErrorCodes.TooManyRequests, "Too many concurrent requests. Retry later.", ex.RetryAfterSeconds, ct).ConfigureAwait(false);
         }
+        catch (ScopeConcurrencyExceededException ex)
+        {
+            await ApiProblems.WriteTooManyRequests(http, ApiErrorCodes.ScopeConcurrencyExceeded, "Too many concurrent queries are active for this client scope. Retry later.", ex.RetryAfterSeconds, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The scope's MaxQueryDurationSeconds cancelled the call.
+            await ApiProblems.WriteAsync(http, StatusCodes.Status504GatewayTimeout, ApiErrorCodes.GatewayTimeout, "The query exceeded the execution time limit.", ct).ConfigureAwait(false);
+        }
         catch (ArgumentException ex)
         {
             // The text may echo caller-supplied input names or values: log it, return a fixed problem body.

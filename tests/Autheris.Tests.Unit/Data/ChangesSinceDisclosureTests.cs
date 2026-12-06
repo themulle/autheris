@@ -25,13 +25,13 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ChangesSinceDisclosureTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
-    private static readonly TableIdentifier Table = new("crm", "public", "customers");
+    internal static readonly TenantId Tenant = new("tenant-a");
+    internal static readonly TableIdentifier Table = new("crm", "public", "customers");
 
-    private static ClaimsPrincipal User() =>
+    internal static ClaimsPrincipal User() =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1"), new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1")], "test"));
 
-    private static TableMetadata Customers(bool tenanted = true, DeletedKeyPolicy policy = DeletedKeyPolicy.KnownKeysOnly) => new()
+    internal static TableMetadata Customers(bool tenanted = true, DeletedKeyPolicy policy = DeletedKeyPolicy.KnownKeysOnly) => new()
     {
         Identifier = Table,
         PrimaryKeyColumns = ["id"],
@@ -42,8 +42,9 @@ public sealed class ChangesSinceDisclosureTests
             : [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "name", DataType = "varchar" }]
     };
 
-    private static (GovernedChangeDetectionService Service, IChangeVersionProvider Provider, string Cursor) Setup(
-        IChangeVersionProvider provider, TableMetadata metadata, int maxChanges = 1000)
+    /// <summary>Shared with <see cref="ChangesSinceScopeLimitTests"/>.</summary>
+    internal static (GovernedChangeDetectionService Service, IChangeVersionProvider Provider, string Cursor) Setup(
+        IChangeVersionProvider provider, TableMetadata metadata, int maxChanges = 1000, Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Table, Arg.Any<CancellationToken>()).Returns(metadata);
@@ -55,7 +56,8 @@ public sealed class ChangesSinceDisclosureTests
                 hasUnconstrainedColumnAllow: true));
         var service = new GovernedChangeDetectionService(
             repo, pdp, provider, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IAuditLogRepository>(),
-            options: Options.Create(new ChangeDetectionOptions { MaxChangesPerCall = maxChanges }));
+            options: Options.Create(new ChangeDetectionOptions { MaxChangesPerCall = maxChanges }),
+            scopeGuard: scopeGuard);
         return (service, provider, service.IssueCursor(Table, User(), Tenant, syncVersion: 1L));
     }
 

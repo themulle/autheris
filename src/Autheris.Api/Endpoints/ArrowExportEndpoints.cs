@@ -162,14 +162,43 @@ public static class ArrowExportEndpoints
             string? clientIp = httpContext.Connection.RemoteIpAddress?.ToString();
             var baseRowLimit = ArrowExportRowLimit(gatewayOptions);
 
+            bool clientSql = !string.IsNullOrWhiteSpace(sql);
             var exported = await scopeGuard.RunAsync(httpContext.User, apiKey, clientIp, async (lease, scopedCt) =>
             {
+                var rowLimit = lease.ClampRowLimit(baseRowLimit);
                 var queryRequest = new GovernedSqlQueryRequest(
                     effectiveSql,
-                    RowLimit: lease.ClampRowLimit(baseRowLimit),
+                    RowLimit: rowLimit,
                     Transport: SqlTransports.ArrowExport);
-                var queryResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, tenant, scopedCt).ConfigureAwait(false);
-                return await arrowService.ExportToBytesAsync(queryResult.Rows, scopedCt).ConfigureAwait(false);
+                if (!clientSql)
+                {
+                    // A table-only export is a gateway-built single-table read: outside the cost bucket by policy.
+                    var tableResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, tenant, scopedCt).ConfigureAwait(false);
+                    return await arrowService.ExportToBytesAsync(tableResult.Rows, scopedCt).ConfigureAwait(false);
+                }
+
+                // Client SQL pays the WebSQL statement cost from the caller's bucket before it runs.
+                var services = httpContext.RequestServices;
+                var costQuota = services?.GetService<Autheris.Application.Common.Quota.IQueryCostQuota>();
+                var admission = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.EstimateAndAdmitAsync(
+                    costQuota, services?.GetService<ISqlEngine>(), httpContext.User, effectiveSql, gatewayOptions, scopedCt).ConfigureAwait(false);
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                long rows = 0;
+                bool failed = true;
+                try
+                {
+                    var queryResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, tenant, scopedCt).ConfigureAwait(false);
+                    rows = queryResult.RowCount;
+                    var bytes = await arrowService.ExportToBytesAsync(queryResult.Rows, scopedCt).ConfigureAwait(false);
+                    failed = false;
+                    return bytes;
+                }
+                finally
+                {
+                    await Autheris.Application.Sql.Cost.ClientSqlCostMeter.SettleAsync(
+                        costQuota, admission, rows, System.Diagnostics.Stopwatch.GetElapsedTime(started), failed, gatewayOptions,
+                        services?.GetService<ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.ArrowExport")).ConfigureAwait(false);
+                }
             }, ct).ConfigureAwait(false);
 
             var sanitizedName = !string.IsNullOrWhiteSpace(table)
@@ -212,6 +241,18 @@ public static class ArrowExportEndpoints
                 {
                     mappedExt ??= new Dictionary<string, object?>();
                     mappedExt["ticketId"] = stepUp.TicketId;
+                }
+                else if (ex is TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException quotaEx)
+                {
+                    httpContext.Response.Headers.RetryAfter = quotaEx.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    mappedExt ??= new Dictionary<string, object?>();
+                    mappedExt["retryAfterSeconds"] = quotaEx.RetryAfterSeconds;
+                }
+                else if (ex is TrinoSqlEngine.Ast.Emit.SqlCostExceededException costEx)
+                {
+                    mappedExt ??= new Dictionary<string, object?>();
+                    mappedExt["estimatedCost"] = costEx.EstimatedCost;
+                    mappedExt["maxAllowedCost"] = costEx.MaxAllowedCost;
                 }
                 var ext = mappedExt;
 

@@ -10,4 +10,6 @@ public sealed record AsyncJobExecutionItem(
     ClaimsPrincipal User,
     CancellationTokenSource Cts,
     // Issue #447: the ingress of the submitting request, carried with the queued item; None means the worker scope stays unset and is denied.
-    Autheris.Domain.Options.DataSources.DataSourceTransportFlags Ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None);
+    Autheris.Domain.Options.DataSources.DataSourceTransportFlags Ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
+    // The cost reservation taken at submit with the submitting identity; the worker settles it exactly once.
+    Autheris.Application.Common.Quota.QueryCostAdmission? Admission = null);

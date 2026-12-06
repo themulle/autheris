@@ -165,6 +165,12 @@ public static class AsyncJobEndpoints
         {
             return StateUnavailable(httpContext);
         }
+        catch (Exception ex) when (ex is TrinoSqlEngine.Ast.Emit.SqlCostExceededException
+                                       or TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException
+                                       or TrinoSqlEngine.Ast.Emit.SqlQuotaUnavailableException)
+        {
+            return CostRefusal(httpContext, ex);
+        }
         catch (AsyncJobQueueStoppedException)
         {
             httpContext.Response.Headers.RetryAfter = "5";
@@ -276,6 +282,30 @@ public static class AsyncJobEndpoints
         var fileName = $"query-result-{jobId}{fileExtension}";
 
         return Results.File(stream!, contentType, fileDownloadName: fileName);
+    }
+
+    /// <summary>The job's client SQL was refused by the cost gate at submit (no job exists): the same codes and fixed texts as WebSQL.</summary>
+    private static IResult CostRefusal(HttpContext httpContext, Exception ex)
+    {
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped);
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.RecordOutcome(mapped);
+        var ext = new Dictionary<string, object?>(StringComparer.Ordinal);
+        switch (ex)
+        {
+            case TrinoSqlEngine.Ast.Emit.SqlCostExceededException costEx:
+                ext["estimatedCost"] = costEx.EstimatedCost;
+                ext["maxAllowedCost"] = costEx.MaxAllowedCost;
+                break;
+            case TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException quotaEx:
+                httpContext.Response.Headers.RetryAfter = quotaEx.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                ext["retryAfterSeconds"] = quotaEx.RetryAfterSeconds;
+                break;
+            default:
+                httpContext.Response.Headers.RetryAfter = "5";
+                break;
+        }
+
+        return Autheris.Api.Errors.ApiProblems.Problem(mapped.Status, mapped.Code, mapped.Title, httpContext, mapped.Title, ext);
     }
 
     private static IResult InvalidFormatProblem() =>
