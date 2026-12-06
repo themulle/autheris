@@ -19,7 +19,7 @@ exception message, so the root cause was not triaged. Hand-reproduced shapes (au
 2. Query fields called with empty-string arguments:
    `{ table(domain: "", name: "", schema: "", first: 0, offset: 0) { jsonRows } }`, `{ myAccess(table: "") { consentDescriptionOrigin } }`,
    `myActiveConsents(table: "", ...)`, `tableConsumers(domain: "", ...)`, `gdprDataDisclosureReport(...)`, `exportGdprDataDisclosureReportPdfBase64(...)`,
-   `{ finance { invoices(first: 0, offset: 0) { jsonRows } } }`, `{ hr { employees(first: 0, after: 0) { jsonRows } } }`.
+   `{ finance { invoices(first: 0, offset: 0) { jsonRows } } }`, `{ hr { employees(first: 0, offset: 0) { jsonRows } } }`.
 3. Mutations with unknown identifiers or empty text (write profile): `rejectConsentRequest`, `requestTableAccess`, `revokeConsent`, `syncDataCatalog(dryRun: false)`,
    `calculateConsentRevocationImpact` with a random GUID (the last one answers `NOT_FOUND` for some ids and `INTERNAL_SERVER_ERROR` for others).
 

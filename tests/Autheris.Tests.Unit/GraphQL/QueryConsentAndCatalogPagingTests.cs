@@ -345,7 +345,7 @@ public sealed class QueryConsentAndCatalogPagingTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Offset_OutOfRange_ReturnsBadRequestNamingOffset()
+    public async Task Offset_OutOfRange_ReturnsBadRequestNamingOffset() // SEC-1620-14
     {
         var accessor = AccessorFor(AuthenticatedUser());
         var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
@@ -363,7 +363,7 @@ public sealed class QueryConsentAndCatalogPagingTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Offset_AboveMaxAllowedOffset_Rejected()
+    public async Task Offset_AboveMaxAllowedOffset_Rejected() // SEC-1620-14
     {
         var accessor = AccessorFor(AuthenticatedUser());
         var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
@@ -382,7 +382,7 @@ public sealed class QueryConsentAndCatalogPagingTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task First_Negative_Rejected()
+    public async Task First_Negative_Rejected() // SEC-1620-14
     {
         var accessor = AccessorFor(AuthenticatedUser());
         var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
@@ -396,7 +396,7 @@ public sealed class QueryConsentAndCatalogPagingTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Sdl_HasNoIntAfterArgument()
+    public async Task Sdl_HasNoIntAfterArgument() // SEC-1620-14
     {
         var services = new ServiceCollection();
         services.AddGraphQLServer()
