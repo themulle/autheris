@@ -10,7 +10,7 @@ namespace Autheris.Tests.Parity.Products;
 public sealed record ProductColumn(string Name, bool? Masked);
 
 /// <summary>One channel's answer to a product read, with the column metadata the channel reports (names only for GraphQL, OData and Trino).</summary>
-public sealed record ProductRead(ChannelResult Result, IReadOnlyList<ProductColumn> Columns, bool HasMaskFlags);
+public sealed record ProductRead(ChannelResult Result, IReadOnlyList<ProductColumn> Columns, bool HasMaskFlags, bool ProtocolCodes = false);
 
 /// <summary>
 /// The read of a data product through each of the six read channels (WebSQL, REST, Trino, MCP, GraphQL, OData) and the call of a procedure product
@@ -35,7 +35,7 @@ public sealed class DataProductChannels(IParityHost host)
             case "Rest":
                 return Describe(await _robin.RestAsync($"/api/v1/data/{ProductSource.Name}/{product.TenantSchema}/{product.Table}?select={csv}&orderBy=id&limit=1000"), withMasks: true);
             case "Trino":
-                return Describe(await _robin.TrinoAsync(sql), withMasks: false);
+                return Describe(await _robin.TrinoAsync(sql), withMasks: false, protocolCodes: true);
             case "Mcp":
                 return Describe(await _robin.McpAsync("query_sql", new { sql }), withMasks: true);
             case "GraphQl":
@@ -77,7 +77,7 @@ public sealed class DataProductChannels(IParityHost host)
     }
 
     /// <summary>Reads <c>columns</c> of the raw body (objects with a name and an optional masked flag, or plain names); falls back to the keys of the first row.</summary>
-    private static ProductRead Describe(ChannelResult result, bool withMasks)
+    private static ProductRead Describe(ChannelResult result, bool withMasks, bool protocolCodes = false)
     {
         var columns = new List<ProductColumn>();
         var flags = false;
@@ -113,6 +113,6 @@ public sealed class DataProductChannels(IParityHost host)
             columns.AddRange(result.Rows[0].Keys.Select(k => new ProductColumn(k, null)));
         }
 
-        return new ProductRead(result, columns, flags);
+        return new ProductRead(result, columns, flags, protocolCodes);
     }
 }

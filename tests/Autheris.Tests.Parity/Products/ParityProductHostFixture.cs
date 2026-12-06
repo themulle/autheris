@@ -174,6 +174,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         b.ConfigureTestServices(services =>
         {
             RegisterTableCacheUntilFixed(services);
+            CaptureProductLoadFailures(services);
             DropProductWorkers(services);
         });
     });
@@ -212,6 +213,45 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
             })
             .Build();
         Autheris.Api.Extensions.DependencyInjection.TableCacheServiceCollectionExtensions.AddGovernedTableCache(services, configuration);
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _loadErrors = new(StringComparer.Ordinal);
+
+    /// <summary>The recorded failure of the stage-1 query of a product (the load service reports a code only), or null.</summary>
+    internal string? LoadError(string productName) => _loadErrors.TryGetValue(productName, out var text) ? text : null;
+
+    /// <summary>
+    /// Decorates the stage-1 query runner so the real exception of a failed load is on record (type, message and the first stack frames); the load
+    /// service itself keeps only a code. The runner still runs the product definition exactly as the host wires it.
+    /// </summary>
+    private void CaptureProductLoadFailures(IServiceCollection services)
+    {
+        var descriptor = services.LastOrDefault(d => d.ServiceType == typeof(IProductQueryRunner));
+        if (descriptor is null)
+        {
+            return;
+        }
+
+        services.Remove(descriptor);
+        services.AddSingleton<IProductQueryRunner>(sp => new CapturingQueryRunner(new FederationProductQueryRunner(sp.GetRequiredService<IServiceScopeFactory>()), this));
+    }
+
+    private sealed class CapturingQueryRunner(IProductQueryRunner inner, ParityProductHostFixture fixture) : IProductQueryRunner
+    {
+        public async Task<ProductQueryResult> RunAsync(ProductDefiner definer, CancellationToken ct)
+        {
+            try
+            {
+                return await inner.RunAsync(definer, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                var frames = (ex.StackTrace ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(3);
+                var message = ex.Message.Length <= 400 ? ex.Message : ex.Message[..400] + "...";
+                fixture._loadErrors[definer.Product.Name] = $"{ex.GetType().Name}: {message} | {string.Join(" | ", frames)}";
+                throw;
+            }
+        }
     }
 
     private static void DropProductWorkers(IServiceCollection services)

@@ -114,6 +114,7 @@ public sealed partial class ParityProductHostFixture
     {
         ProductLoadException load => $"{load.GetType().Name} {load.Code}{(load.InnerException is null ? string.Empty : " (" + load.InnerException.GetType().Name + ": " + Truncate(load.InnerException.Message) + ")")}",
         ProductException product => $"{product.GetType().Name} {product.Code}",
+        Autheris.Application.Products.Sync.ProductSyncRejectedException rejected => $"{rejected.GetType().Name} reason {rejected.Reason}, file {rejected.FileIndex}, product code {rejected.ProductCode}",
         _ => ex.GetType().Name + (ex.InnerException is null ? string.Empty : " (" + ex.InnerException.GetType().Name + ")") + ": " + ex.Message,
     };
 
@@ -221,27 +222,24 @@ public sealed partial class ParityProductHostFixture
     {
         const string readName = "p10_sales_by_region";
         const string writeName = "p11_touch_sale";
-        var files = new[]
-        {
-            new ProductSyncFile($"{ProductSchema}/{readName}.proc.yaml", ReadProcedureYaml(readName)),
-            new ProductSyncFile($"{ProductSchema}/{writeName}.proc.yaml", WriteProcedureYaml(writeName)),
-        };
+        var readFile = new ProductSyncFile($"{ProductSchema}/{readName}.proc.yaml", ReadProcedureYaml(readName));
+        var writeFile = new ProductSyncFile($"{ProductSchema}/{writeName}.proc.yaml", WriteProcedureYaml(writeName));
         var caller = new ProductCaller(SyncIdentity, Tenant, IsDataProductAdmin: false, ViaSyncPath: true);
+        var sync = Services.GetRequiredService<ProductSyncService>();
         _products["p10"] = Describe(readName);
         _products["p11"] = Describe(writeName);
-        try
-        {
-            await Services.GetRequiredService<ProductSyncService>().ApplyAsync(new ProductSyncRequest(caller, "0123456789abcdef", files));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // one commit holds both files: both rows report the failure
-            _failures["p10"] = _failures["p11"] = "procedure sync failed: " + (ex is ProductSyncRejectedException rejected ? $"{ex.GetType().Name} {rejected.Reason}" : Describe(ex));
-            return;
-        }
 
+        // Two commits, so a refused write procedure (below) cannot take the read procedure with it: a commit is all or nothing.
+        await Step("p10", "procedure sync", () => sync.ApplyAsync(new ProductSyncRequest(caller, "0123456789abcdef", [readFile])));
         await Step("p10", "grant", () => GrantAsync(_products["p10"]));
-        await Step("p11", "grant", () => GrantAsync(_products["p11"], columns: false, writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.AllRows)]));
+
+        // A write procedure is refused on PostgreSQL: the procedure endpoints admit table-valued functions only there
+        // (ProcedureConnectionProvider.CheckAdmission) and a write procedure must be a stored procedure (ProcedureInvoker.ExecuteWriteAsync).
+        // The outcome is recorded; P11 carries PARITY-GAP-075.
+        if (await Step("p11", "procedure sync", () => sync.ApplyAsync(new ProductSyncRequest(caller, "0123456789abcdee", [readFile, writeFile]))))
+        {
+            await Step("p11", "grant", () => GrantAsync(_products["p11"], columns: false, writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.AllRows)]));
+        }
     }
 
     private static string ReadProcedureYaml(string name) =>
@@ -271,7 +269,9 @@ public sealed partial class ParityProductHostFixture
         "  - id\n" +
         "  - region\n" +
         "  - qty\n" +
-        "cleared_reason: Parity fixture approves the declared outputs for product consumers\n";
+        "cleared_reason: Parity fixture approves the declared outputs for product consumers\n" +
+        "integrity:\n" +
+        "  ddl_hash: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
 
     private static string WriteProcedureYaml(string name) =>
         $"name: {name}\n" +
@@ -294,7 +294,9 @@ public sealed partial class ParityProductHostFixture
         "    type: int\n" +
         "cleared_columns:\n" +
         "  - id\n" +
-        "cleared_reason: Parity fixture approves the declared outputs for product consumers\n";
+        "cleared_reason: Parity fixture approves the declared outputs for product consumers\n" +
+        "integrity:\n" +
+        "  ddl_hash: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
 
     private async Task LoadAsync(ParityProduct product)
     {
@@ -306,7 +308,7 @@ public sealed partial class ParityProductHostFixture
         catch (ProductLoadException ex)
         {
             // the load error carries a code only: add what the definer authorisation compares (the product's base objects and their catalog entries)
-            throw new InvalidOperationException($"{Describe(ex)}; {await BaseObjectDiagnosticsAsync(current)}", ex);
+            throw new InvalidOperationException($"{Describe(ex)}; stage-1 error: {LoadError(product.Name) ?? "none captured"}; {await BaseObjectDiagnosticsAsync(current)}", ex);
         }
     }
 

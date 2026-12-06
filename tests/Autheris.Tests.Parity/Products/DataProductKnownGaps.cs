@@ -12,6 +12,10 @@ public static class DataProductKnownGaps
         ["P0|Host"] = "PARITY-GAP-073",
         // A product without explicit limits cannot be loaded: the default load limit exceeds the statement cost ceiling (#1646).
         ["P0b|Host"] = "PARITY-GAP-074",
+        // A write procedure product cannot exist on PostgreSQL: the procedure endpoints admit table-valued functions only there (CheckAdmission),
+        // while a write procedure must be a stored procedure (ProcedureInvoker.ExecuteWriteAsync). The sync of the P11 declaration is refused.
+        ["P11|Rest"] = "PARITY-GAP-075",
+        ["P11|Mcp"] = "PARITY-GAP-075",
         // GraphQL has no routing of the reserved product source: the product is no GraphQL root field.
         ["P1|GraphQl"] = "PARITY-GAP-071",
         ["P2|GraphQl"] = "PARITY-GAP-071",

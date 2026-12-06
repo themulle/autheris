@@ -93,7 +93,13 @@ public static class DataProductAssert
             throw new DeniedRequestSucceededException($"A denied product read succeeded (HTTP {r.Status}): {Snippet(r.RawBody)}");
         }
 
-        ParityAssert.StableCode(r);
+        // Trino answers with its protocol error names (PERMISSION_DENIED, ...), never with an Autheris code: its cells are compared by the decision
+        // (rejected, no rows) and by the uniformity below, not by the Autheris code catalogue.
+        if (!read.ProtocolCodes)
+        {
+            ParityAssert.StableCode(r);
+        }
+
         if (notFoundReference is not null &&
             (r.Status != notFoundReference.Result.Status || !string.Equals(r.Code, notFoundReference.Result.Code, StringComparison.Ordinal)))
         {
