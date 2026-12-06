@@ -140,7 +140,21 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     [InlineData("GraphQl")]
     [InlineData("OData")]
     public Task P3_no_product_grant(string channel) => Cell("P3", channel, "no_product_grant", ParityAspect.Security,
-        () => AssertDeniedAsync(channel, "p3"));
+        () => channel is "GraphQl" or "OData"
+            // the security property only: the ungranted product is not readable (the uniformity with a product that never existed is P3u)
+            ? AssertRejectedLikeMissingAsync(channel, "p3", uniformWithMissing: false)
+            : AssertDeniedAsync(channel, "p3"));
+
+    /// <summary>
+    /// P3u: on GraphQL and OData the answer for an ungranted product must equal the answer for a product that never existed. Gapped on #1670: the
+    /// existence oracle is in the Development environment, which the parity hosts must use (test auth is Development-only); the Development answers are
+    /// not asserted as correct.
+    /// </summary>
+    [ParityTheory]
+    [InlineData("GraphQl")]
+    [InlineData("OData")]
+    public Task P3u_no_product_grant_uniform(string channel) => Cell("P3u", channel, "no_product_grant_uniform", ParityAspect.None,
+        () => AssertRejectedLikeMissingAsync(channel, "p3", uniformWithMissing: true));
 
     [ParityTheory]
     [InlineData("WebSql")]

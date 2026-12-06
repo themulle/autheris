@@ -35,6 +35,11 @@ public static class DataProductKnownGaps
             }
         }
 
+        // The ungranted-versus-missing uniformity of GraphQL and OData is a Development-environment existence oracle (#1670); the Security cell P3 asserts
+        // the security property only.
+        gaps["P3u|GraphQl"] = "PARITY-GAP-079";
+        gaps["P3u|OData"] = "PARITY-GAP-079";
+
         return gaps;
     }
 
