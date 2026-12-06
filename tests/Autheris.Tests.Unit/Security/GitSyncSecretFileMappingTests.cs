@@ -130,6 +130,78 @@ public sealed class GitSyncSecretFileMappingTests : IDisposable
         Should.Throw<InvalidOperationException>(() => Provider().GetSecretBytes(GitRef));
     }
 
+    private string CreateIntermediateLinkLayout(string baseDir)
+    {
+        var outsideDir = Path.Combine(_dir.Path, "outside-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outsideDir);
+        File.WriteAllText(Path.Combine(outsideDir, "api-key"), "stolen");
+        var weather = Path.Combine(baseDir, "weather");
+        Directory.CreateDirectory(weather);
+        Directory.CreateSymbolicLink(Path.Combine(weather, "..data"), outsideDir);
+        File.CreateSymbolicLink(Path.Combine(weather, "api-key"), Path.Combine("..data", "api-key"));
+        return Path.Combine(weather, "api-key");
+    }
+
+    [Fact]
+    public void GitSyncRef_IntermediateDirectoryLinkOutsideRoot_Rejected()
+    {
+        if (!TryCreateLinks(() => CreateIntermediateLinkLayout(Path.Combine(Root, "acme"))))
+        {
+            return;
+        }
+
+        Should.Throw<InvalidOperationException>(() => Provider().GetSecretBytes(GitRef));
+    }
+
+    [Fact]
+    public void FileRef_IntermediateDirectoryLinkOutsideRoot_Rejected()
+    {
+        var secrets = Path.Combine(_dir.Path, "secrets");
+        string? keyPath = null;
+        if (!TryCreateLinks(() => keyPath = CreateIntermediateLinkLayout(secrets)))
+        {
+            return;
+        }
+
+        var provider = new DefaultEnvironmentSecretProvider(null, new TestHostEnvironment(Environments.Production), null, secrets, _store);
+
+        Should.Throw<InvalidOperationException>(() => provider.GetSecretBytes("file:" + keyPath));
+    }
+
+    [Fact]
+    public async Task GitSyncRef_LinkLoop_RejectedFailClosed()
+    {
+        var weather = Path.Combine(Root, "acme", "weather");
+        Directory.CreateDirectory(weather);
+        if (!TryCreateLinks(() =>
+            {
+                File.CreateSymbolicLink(Path.Combine(weather, "a"), "b");
+                File.CreateSymbolicLink(Path.Combine(weather, "b"), "a");
+                File.CreateSymbolicLink(Path.Combine(weather, "api-key"), "a");
+                return null;
+            }))
+        {
+            return;
+        }
+
+        var task = Task.Run(() => Should.Throw<Exception>(() => Provider().GetSecretBytes(GitRef)));
+        var ex = await task.WaitAsync(TimeSpan.FromSeconds(10));
+        (ex is InvalidOperationException or KeyNotFoundException).ShouldBeTrue();
+    }
+
+    private static bool TryCreateLinks(Func<object?> create)
+    {
+        try
+        {
+            create();
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
+
     [Fact]
     public void GitSyncRef_SymlinkInsideRoot_Accepted()
     {

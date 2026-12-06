@@ -221,10 +221,18 @@ public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretPr
             }
         }
 
+        // Intermediate directory links are not covered by the loop above, so the fully resolved path must also stay inside the resolved root.
+        if (!TryGetRealPath(fullPath, out var realFile) ||
+            !TryGetRealPath(allowedDir, out var realRoot) ||
+            !realFile.StartsWith(realRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Security error: Secret file reference ({DescribeReference(secretRef)}) is a symlink resolving outside the allowed directory.");
+        }
+
         byte[] fileBytes;
         if (maxBytes is { } limit)
         {
-            using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
+            using var stream = new FileStream(realFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
             var buffer = new byte[limit + 1];
             var read = 0;
             int n;
@@ -244,7 +252,7 @@ public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretPr
         }
         else
         {
-            fileBytes = File.ReadAllBytes(fullPath);
+            fileBytes = File.ReadAllBytes(realFile);
         }
 
         // Trim trailing newlines (\r, \n) and trailing spaces

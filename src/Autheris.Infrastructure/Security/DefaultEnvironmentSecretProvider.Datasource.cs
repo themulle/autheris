@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Autheris.Application.Security;
 using Microsoft.Extensions.Hosting;
@@ -234,39 +233,18 @@ public sealed partial class DefaultEnvironmentSecretProvider
     }
 
     /// <summary>
-    /// True only for a regular file (after resolving links). The file system entry type is taken from the tar writer's lstat-based
-    /// detection, which classifies FIFOs, sockets and devices without opening them, so a special file can never block or stream forever.
+    /// True only for a non-empty regular file (after resolving every link) of at most the plaintext limit. FIFOs, sockets and devices
+    /// report a size of zero and are therefore rejected without ever being opened, so a special file can never block or stream forever.
     /// </summary>
     private static bool IsRegularFile(string path)
     {
-        var info = new FileInfo(path);
-        var target = info.LinkTarget is null ? info : info.ResolveLinkTarget(true) as FileInfo;
-        if (target is null || !target.Exists || (target.Attributes & FileAttributes.Directory) != 0 || target.Length > MaxPlaintextBytes)
+        if (!TryGetRealPath(path, out var real))
         {
             return false;
         }
 
-        // The BCL exposes no file type for a path, so the tar header is used: the writer classifies the entry with lstat (regular file,
-        // FIFO, socket, device) and does not open FIFOs or devices. For a regular file it also copies the content (at most 16 KiB, checked
-        // above) into this buffer, which is therefore zeroed afterwards.
-        using var buffer = new MemoryStream();
-        try
-        {
-            using (var writer = new System.Formats.Tar.TarWriter(buffer, leaveOpen: true))
-            {
-                writer.WriteEntry(target.FullName, "entry");
-            }
-
-            buffer.Position = 0;
-            using var reader = new System.Formats.Tar.TarReader(buffer, leaveOpen: true);
-            var entry = reader.GetNextEntry();
-            return entry is not null &&
-                   entry.EntryType is System.Formats.Tar.TarEntryType.RegularFile or System.Formats.Tar.TarEntryType.V7RegularFile;
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
-        }
+        var info = new FileInfo(real);
+        return info.Exists && (info.Attributes & FileAttributes.Directory) == 0 && info.Length > 0 && info.Length <= MaxPlaintextBytes;
     }
 
     private static string ExtractDomain(string canonical)
