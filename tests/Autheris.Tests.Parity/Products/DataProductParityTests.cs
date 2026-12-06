@@ -7,8 +7,9 @@ namespace Autheris.Tests.Parity.Products;
 /// <summary>
 /// Cross-channel parity rows P1..P13 of data products against a PostgreSQL container host (see <see cref="ParityProductHostFixture"/>). Each row reads
 /// one seeded product through WebSQL, REST, Trino, MCP, GraphQL and OData (procedures through REST and MCP) and compares the decision, the columns, the
-/// masking state and the rows with the same oracle. GraphQL and OData have no product routing: their allowed cells are registered known gaps; their
-/// security cells hold either exactly or by rejecting without a row, and never carry a gap.
+/// masking state and the rows with the same oracle. GraphQL has no product routing: its allowed cells are registered known gaps and its
+/// security cells are pinned to today's rejection (never a gap). OData routes products like REST; the product reads of REST, MCP and OData are gapped on
+/// #1669 (the cross-source transport allowlist rejects them).
 /// </summary>
 [Trait("Category", "Parity")]
 [Trait("Dialect", "Container")]
@@ -20,14 +21,14 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
 
     private readonly DataProductChannels _channels = new(host);
 
-    private static bool RoutesProducts(string channel) => channel is not ("GraphQl" or "OData");
+    private static bool RoutesProducts(string channel) => channel != "GraphQl";
 
     private Task Cell(string row, string channel, string capability, ParityAspect aspect, Func<Task> body) => ParityCell.RunAsync(
         new ParityCellInfo("products", channel, capability, row, "postgres", GapId: aspect == ParityAspect.Security ? null : DataProductKnownGaps.For(row, channel), Aspect: aspect),
         body);
 
     /// <summary>
-    /// A channel with product routing must return what the oracle allows. A channel without it (GraphQL, OData) is pinned to today's behaviour: the product
+    /// A channel with product routing must return what the oracle allows. A channel without it (GraphQL) is pinned to today's behaviour: the product
     /// read is rejected without a row exactly like a read of a product that never existed, and a control read of a granted base table proves the
     /// rejection is no transport or authentication artefact. The cell turns red once product routing ships and has to be converted.
     /// </summary>

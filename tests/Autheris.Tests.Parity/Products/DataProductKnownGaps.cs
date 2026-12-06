@@ -18,12 +18,21 @@ public static class DataProductKnownGaps
             ["P11|Mcp"] = "PARITY-GAP-075",
         };
 
-        // GraphQL and OData have no routing of the reserved product source (#1656): the product is no GraphQL root field and OData falls back to the
-        // default source. Only the non-Security cells that need a product read are gapped.
+        // GraphQL has no routing of the reserved product source (#1656): the product is no GraphQL root field. Only the non-Security cells that need a
+        // product read are gapped.
         foreach (var row in new[] { "P1", "P2", "P6", "P13" })
         {
             gaps[$"{row}|GraphQl"] = "PARITY-GAP-071";
-            gaps[$"{row}|OData"] = "PARITY-GAP-072";
+        }
+
+        // REST, MCP and OData reject every product read with SQL_POLICY_VIOLATION: the cross-source transport allowlist (default WebSql and Trino) also
+        // judges the product load path of these channels (#1669). Non-Security cells only: P4, P5 and P7 stay red until it is fixed (SEC-PAR-05a).
+        foreach (var row in new[] { "P1", "P2", "P6", "P8", "P13" })
+        {
+            foreach (var channel in new[] { "Rest", "Mcp", "OData" })
+            {
+                gaps[$"{row}|{channel}"] = "PARITY-GAP-078";
+            }
         }
 
         return gaps;
