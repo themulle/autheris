@@ -80,8 +80,13 @@ public static partial class GatewayServiceCollectionExtensions
     public static IServiceCollection AddGatewayInfrastructure(
         this IServiceCollection services,
         GatewayOptions gatewayOptions,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        IConfiguration? configuration = null)
     {
+        // explicit argument first, then a registered instance (unit callers), else null: the table cache stays off.
+        // A factory registration is never invoked and no provider is built here.
+        var hostConfiguration = configuration
+            ?? (services.FirstOrDefault(d => d.ServiceType == typeof(IConfiguration))?.ImplementationInstance as IConfiguration);
         services.TryAddSingleton<IConfiguration>(static _ => new ConfigurationBuilder().Build());
         var hostEnv = environment ?? (services.FirstOrDefault(d => d.ServiceType == typeof(IHostEnvironment))?.ImplementationInstance as IHostEnvironment);
 
@@ -92,10 +97,9 @@ public static partial class GatewayServiceCollectionExtensions
         services.AddAutherisGovernance(gatewayOptions);
 
         // the governed table cache (and with it the data product loading) exists only where it is enabled
-        if (services.FirstOrDefault(d => d.ServiceType == typeof(IConfiguration))?.ImplementationInstance is IConfiguration hostConfiguration &&
-            hostConfiguration.GetSection(Autheris.Domain.Options.TableCache.TableCacheOptions.SectionName).Get<Autheris.Domain.Options.TableCache.TableCacheOptions>()?.Enabled == true)
+        if (IsTableCacheEnabled(hostConfiguration))
         {
-            services.AddGovernedTableCache(hostConfiguration);
+            services.AddGovernedTableCache(hostConfiguration!);
         }
 
         services.AddAutherisSecurity(gatewayOptions, hostEnv);
@@ -173,6 +177,20 @@ public static partial class GatewayServiceCollectionExtensions
         ConfigureAuthorizationAndErrorHandling(services, gatewayOptions, environment);
 
         return services;
+    }
+
+    internal static bool IsTableCacheEnabled(IConfiguration? configuration)
+    {
+        try
+        {
+            return configuration?.GetSection(Autheris.Domain.Options.TableCache.TableCacheOptions.SectionName)
+                .Get<Autheris.Domain.Options.TableCache.TableCacheOptions>()?.Enabled == true;
+        }
+        catch (InvalidOperationException)
+        {
+            // an unbindable section never enables the cache
+            return false;
+        }
     }
 
     private static void ConfigureBasicAndSessionAuth(

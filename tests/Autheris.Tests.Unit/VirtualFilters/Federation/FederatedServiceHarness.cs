@@ -104,7 +104,8 @@ internal static class FederatedServiceHarness
         VirtualFilterFederationOptions? federation = null,
         List<(LogLevel Level, string Message)>? logs = null,
         bool consentBypass = false,
-        IMandatoryRowFilterResolver? resolverOverride = null)
+        IMandatoryRowFilterResolver? resolverOverride = null,
+        Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null)
     {
         var repository = Substitute.For<ITableMetadataRepository>();
         foreach (var (table, _) in tables)
@@ -141,6 +142,7 @@ internal static class FederatedServiceHarness
             Staging(StubRegistry.For(tables.ToArray()), options, audit, logs == null ? null : new ListLogger<FederatedStagingService>(logs)),
             new DuckDbOlapEngine(options.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance),
             sqlEngine: FastSqlEngine.Default,
+            costQuota: costQuota,
             consentResolution: consents == null ? null : new ConsentResolutionService(),
             consentRepository: consents,
             mandatoryFilters: resolverOverride ?? resolver,
