@@ -41,9 +41,7 @@ public sealed class RemovedRoutesIntegrationTests : IClassFixture<RemovedRoutesI
     [InlineData("PUT", "/api/catalog/datasets/sales.dbo.orders/required-filters")]
     [InlineData("PUT", "/api/catalog/datasets/sales.dbo.orders/tags")]
     [InlineData("POST", "/api/governance/consents/apply")]
-    [InlineData("GET", "/odata/v4/$swagger")]
     [InlineData("GET", "/swagger")]
-    [InlineData("GET", "/odata/v4/$openapi/index")]
     [InlineData("GET", "/api/v1/governance/virtual-filters/sync/status")]
     [InlineData("POST", "/api/webhooks/config-sync")]
     [InlineData("GET", "/api/v1/catalog/domains")]
@@ -58,5 +56,27 @@ public sealed class RemovedRoutesIntegrationTests : IClassFixture<RemovedRoutesI
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"{method} {path}");
         response.Headers.Contains("WWW-Authenticate").ShouldBeFalse($"{method} {path}");
+    }
+
+    /// <summary>
+    /// The removed OData aliases sit under the authenticated OData entity-set routes (<c>/odata/v4/{entitySetName}</c> and
+    /// <c>/odata/{domain}/{schema}/{tableName}</c>), so an anonymous caller is challenged exactly as for any unknown OData
+    /// name. The challenge must be indistinguishable from the control path, so it reveals neither that the alias existed nor
+    /// that it was removed.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/odata/v4/$swagger", "/odata/v4/never-existed")]
+    [InlineData("/odata/v4/$openapi/index", "/odata/v4/never-existed/index/rows")]
+    public async Task RemovedODataAliases_Anonymous_AreIndistinguishableFromUnknownODataNames(string removedPath, string controlPath)
+    {
+        var client = _factory.CreateClient();
+
+        using var removed = await client.GetAsync(removedPath);
+        using var control = await client.GetAsync(controlPath);
+
+        removed.StatusCode.ShouldBe(control.StatusCode, removedPath);
+        removed.StatusCode.ShouldNotBe(HttpStatusCode.OK, removedPath);
+        removed.Headers.WwwAuthenticate.Count.ShouldBe(control.Headers.WwwAuthenticate.Count, removedPath);
     }
 }

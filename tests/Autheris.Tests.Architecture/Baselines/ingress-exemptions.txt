@@ -118,7 +118,6 @@ route /api/v1/tenants/{tenantId}/lifecycle/deprovision | governance, consent, Re
 route /api/v1/tenants/{tenantId}/lifecycle/locks/{realmId}/{userKey} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/webhooks/dbt-cloud | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
 route /api/webhooks/openmetadata | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
-route /docs | static docs, swagger or Nitro portal page; no data access
 route /health/live | health probe or metrics; no governed data access
 route /health/ready | health probe or metrics; no governed data access
 route /metrics | health probe or metrics; no governed data access
@@ -129,7 +128,6 @@ route /scim/v2/{realmId}/Schemas | SCIM provisioning route; identity store only
 route /scim/v2/{realmId}/ServiceProviderConfig | SCIM provisioning route; identity store only
 route /scim/v2/{realmId}/Users/ | SCIM provisioning route; identity store only
 route /scim/v2/{realmId}/Users/{id} | SCIM provisioning route; identity store only
-route /swagger | static docs, swagger or Nitro portal page; no data access
 route /ui/bcp/{**slug} | static docs, swagger or Nitro portal page; no data access
 route /ui/swagger | static docs, swagger or Nitro portal page; no data access
 route /ui/swagger/assets/{file} | static docs, swagger or Nitro portal page; no data access
