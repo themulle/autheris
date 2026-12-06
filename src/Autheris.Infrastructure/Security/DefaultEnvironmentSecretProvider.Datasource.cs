@@ -227,8 +227,9 @@ public sealed partial class DefaultEnvironmentSecretProvider
     }
 
     /// <summary>
-    /// True only for a non-empty regular file (after resolving every link) of at most <paramref name="maxBytes"/>. FIFOs, sockets and
-    /// devices report a size of zero and are therefore rejected without ever being opened, so a special file can never block or stream forever.
+    /// True only for a non-empty regular file (after resolving every link) of at most <paramref name="maxBytes"/>. On Unix .NET exposes no
+    /// file type (FIFOs, sockets and devices report <see cref="FileAttributes.Normal"/>), but they report a size of zero and are therefore
+    /// rejected without ever being opened, so a special file can never block or stream forever. An empty secret is never valid anyway.
     /// </summary>
     private static bool IsRegularFile(string path, long maxBytes)
     {

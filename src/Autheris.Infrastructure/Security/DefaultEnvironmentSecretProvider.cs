@@ -86,6 +86,12 @@ public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretPr
             var allowedDir = _secretsDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var fileBytes = ReadSecretFile(fullPath, allowedDir, secretRef, null);
 
+            // An empty or whitespace-only secret is never valid: configuration and environment values are skipped the same way.
+            if (fileBytes.Length == 0)
+            {
+                throw new InvalidOperationException($"Security error: Secret file ({DescribeReference(secretRef)}) does not exist.");
+            }
+
             ValidateSecretLength(fileBytes, secretRef);
             return fileBytes;
         }
@@ -229,7 +235,8 @@ public sealed partial class DefaultEnvironmentSecretProvider : IKeyVaultSecretPr
             throw new InvalidOperationException($"Security error: Secret file reference ({DescribeReference(secretRef)}) is a symlink resolving outside the allowed directory.");
         }
 
-        // Only non-empty regular files are opened: a FIFO, socket or device would block or stream forever.
+        // Only non-empty regular files are opened: a FIFO, socket or device would block or stream forever. On Unix .NET exposes no file
+        // type (special files report FileAttributes.Normal), so they are recognised by their zero length. Empty secrets are invalid anyway.
         if (!IsRegularFile(realFile, maxBytes ?? long.MaxValue))
         {
             throw new InvalidOperationException(maxBytes is null

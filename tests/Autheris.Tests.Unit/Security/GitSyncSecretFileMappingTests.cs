@@ -353,10 +353,14 @@ public sealed class GitSyncSecretFileMappingTests : IDisposable
         Directory.CreateDirectory(secrets);
         var path = Path.Combine(secrets, "empty-key");
         File.WriteAllBytes(path, []);
+        var blank = Path.Combine(secrets, "blank-key");
+        File.WriteAllText(blank, " \r\n");
 
         var provider = new DefaultEnvironmentSecretProvider(null, new TestHostEnvironment(Environments.Production), null, secrets, _store);
 
         var ex = Should.Throw<InvalidOperationException>(() => provider.GetSecretBytes("file:" + path));
         ex.Message.ShouldNotContain(secrets);
+        var blankEx = Should.Throw<InvalidOperationException>(() => provider.GetSecretBytes("file:" + blank));
+        blankEx.Message.ShouldNotContain(secrets);
     }
 }
