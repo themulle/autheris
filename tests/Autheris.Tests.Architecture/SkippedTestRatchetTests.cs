@@ -11,7 +11,7 @@ namespace Autheris.Tests.Architecture;
 /// per-file number of skip sites is a shrink-only baseline (Baselines/skipped-test-counts.txt, one <c>path|count</c> line per file).
 /// A file that is not in the baseline but carries a skip fails, a higher count fails, and a lower count fails until the baseline is
 /// regenerated locally (<c>AUTHERIS_UPDATE_BASELINES=1</c>; that variable must never be set in a workflow). Counted sites are
-/// <c>Skip =</c>, <c>SkipUnless =</c>, <c>SkipWhen =</c> (which also covers <c>[Fact(Skip = ...)]</c>) and <c>Assert.Skip*(</c>.
+/// <c>Skip =</c>, <c>SkipUnless =</c>, <c>SkipWhen =</c> (which also covers <c>[Fact(Skip = ...)]</c>) and <c>Assert.Skip*(</c> and <c>Skip.If/IfNot/Unless/When(</c>.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed partial class SkippedTestRatchetTests(ITestOutputHelper output)
@@ -20,7 +20,7 @@ public sealed partial class SkippedTestRatchetTests(ITestOutputHelper output)
     private const string RemovedSecurityTestsFile = "removed-security-tests.txt";
     private static readonly string[] Trees = ["tests/Autheris.Tests.Integration", "tests/Autheris.Tests.Parity"];
 
-    [GeneratedRegex(@"\bSkip(Unless|When)?\s*=|\bAssert\.Skip(Unless|When)?\s*\(")]
+    [GeneratedRegex(@"\bSkip(Unless|When)?\s*=|\bAssert\.Skip(Unless|When)?\s*\(|\bSkip\.(If|IfNot|Unless|When)\s*\(")]
     private static partial Regex SkipSite();
 
     private static readonly string[] RemovedObsoleteSkips =
@@ -107,6 +107,7 @@ public sealed partial class SkippedTestRatchetTests(ITestOutputHelper output)
         baseline.Values.ShouldAllBe(v => v > 0);
         SkipSite().IsMatch("[Fact(Skip = \"x\")]").ShouldBeTrue();
         SkipSite().IsMatch("Assert.SkipUnless(ok, \"x\");").ShouldBeTrue();
+        SkipSite().IsMatch("Skip.IfNot(ok, \"x\");").ShouldBeTrue();
     }
 
     [Fact]
