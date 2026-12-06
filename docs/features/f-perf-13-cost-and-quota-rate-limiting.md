@@ -56,6 +56,23 @@ flowchart TD
 
 ---
 
+### Channels That Share the Token Bucket
+
+The token bucket of a caller is shared by every channel that accepts client-supplied SQL or operations:
+
+| Channel | Price per request | Cap per request |
+| :--- | :--- | :--- |
+| GraphQL operations | AST cost (`CostAndQuotaMiddleware`) | Tier `MaxCostPerQuery` |
+| HTTP WebSQL (`/api/v1/sql`), Trino, MCP `query_sql` | WebSQL statement estimate, settled to the actual cost | `Gateway:WebSql:Cost:MaxStatementCost` |
+| Arrow export with `sql`, async jobs (`/api/v1/jobs/query`), OLAP (`/api/v1/olap/query`) | WebSQL statement estimate, settled to the actual cost | `Gateway:WebSql:Cost:MaxStatementCost` |
+
+- Async jobs are metered at submit with the submitting identity. A refused job is not created (`400 QUERY_COST_QUOTA_EXCEEDED` or `429 RATE_LIMIT_EXCEEDED` with `Retry-After`). The worker settles the reservation when the job ends; a job that never started is refunded.
+- OLAP is metered after table authorization and before any table is staged. Arrow export is metered only when the request carries `sql`.
+- The estimate is the WebSQL estimate at the WebSQL row limit; the rows actually delivered (which may exceed it on exports and jobs) are charged at settlement. SQL that the gateway analyzer cannot parse (for example a DuckDB-only construct on OLAP) is priced as an unbounded single-table scan, never as free.
+- **Policy:** planned, bounded single-table reads (REST data, OData, MCP `query_dataset`, analytics, and the table-only Arrow export) are outside the token bucket. They are bounded by the row caps of their channel and by the per-scope limits `MaxResultRows`, `MaxConcurrentQueries` and `MaxQueryDurationSeconds`, which also apply to procedures (REST, WebSQL `CALL`, MCP, GraphQL), OLAP and change detection.
+
+---
+
 ## 4. Usage & Response Examples
 
 ### A. Successful Query Execution with Cost Headers

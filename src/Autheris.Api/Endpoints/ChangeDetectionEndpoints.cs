@@ -164,6 +164,19 @@ public static class ChangeDetectionEndpoints
             var response = await changeService.GetChangesSinceAsync(request, ct).ConfigureAwait(false);
             return Results.Ok(response);
         }
+        catch (ScopeConcurrencyExceededException ex)
+        {
+            return ApiProblems.TooManyRequests(
+                ApiErrorCodes.ScopeConcurrencyExceeded,
+                "Too many concurrent queries are active for this client scope. Retry later.",
+                httpContext,
+                ex.RetryAfterSeconds);
+        }
+        catch (TimeoutException)
+        {
+            // The scope's MaxQueryDurationSeconds cancelled the read.
+            return ApiProblems.Problem(StatusCodes.Status504GatewayTimeout, ApiErrorCodes.GatewayTimeout, "The query exceeded the execution time limit.", httpContext, "Gateway Timeout");
+        }
         catch (TableNotFoundException ex)
         {
             SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.AccessDenied);

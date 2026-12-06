@@ -14,7 +14,7 @@ public sealed class RateLimitingOptions
 /// <summary>Client tier rate limit and per-scope execution limit definitions and mappings.</summary>
 public sealed class ClientTierOptions
 {
-    /// <summary>Named rate limit and execution cap overrides keyed by tier name. MaxCostPerQuery, MaxComplexityDepth, and ExposeCostExtensions apply to GraphQL only; MaxTokensCapacity and TokenRefillRatePerSecond govern the shared cost token bucket for GraphQL, HTTP WebSQL, and MCP query_sql; MaxConcurrentQueries, MaxQueryDurationSeconds, and MaxResultRows apply across GraphQL, WebSQL, REST data, OData, MCP, and export paths.</summary>
+    /// <summary>Named rate limit and execution cap overrides keyed by tier name. MaxCostPerQuery, MaxComplexityDepth, and ExposeCostExtensions apply to GraphQL only; MaxTokensCapacity and TokenRefillRatePerSecond govern the shared cost token bucket, which meters client-supplied SQL: GraphQL operations, HTTP WebSQL, Trino, MCP query_sql, Arrow export with sql, async jobs, and OLAP. Planned, bounded single-table reads (REST data, OData, MCP query_dataset, analytics, table-only Arrow export) are outside the bucket by policy and are bounded by row caps and the scope limits instead. MaxConcurrentQueries, MaxQueryDurationSeconds, and MaxResultRows apply across GraphQL, WebSQL (including CALL), REST data, OData, MCP, procedures, OLAP, change detection, and export paths.</summary>
     public Dictionary<string, ClientTierLimitOverride> TierLimits { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Mapping from gateway role names to client rate-limit tier names.</summary>
@@ -26,28 +26,28 @@ public sealed class ClientTierOptions
     /// <summary>Mapping from OAuth scope names to client rate-limit tier names.</summary>
     public Dictionary<string, string> ScopeTierMappings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Direct rate-limit and query execution overrides keyed by OAuth scope name (the strictest lower bound wins). MaxCostPerQuery, MaxComplexityDepth, and ExposeCostExtensions apply to GraphQL only; MaxTokensCapacity and TokenRefillRatePerSecond govern the shared cost token bucket for GraphQL, HTTP WebSQL, and MCP query_sql; MaxConcurrentQueries, MaxQueryDurationSeconds, and MaxResultRows apply across GraphQL, WebSQL, REST data, OData, MCP, and export paths.</summary>
+    /// <summary>Direct rate-limit and query execution overrides keyed by OAuth scope name (the strictest lower bound wins). MaxCostPerQuery, MaxComplexityDepth, and ExposeCostExtensions apply to GraphQL only; MaxTokensCapacity and TokenRefillRatePerSecond govern the shared cost token bucket, which meters client-supplied SQL: GraphQL operations, HTTP WebSQL, Trino, MCP query_sql, Arrow export with sql, async jobs, and OLAP. Planned, bounded single-table reads (REST data, OData, MCP query_dataset, analytics, table-only Arrow export) are outside the bucket by policy and are bounded by row caps and the scope limits instead. MaxConcurrentQueries, MaxQueryDurationSeconds, and MaxResultRows apply across GraphQL, WebSQL (including CALL), REST data, OData, MCP, procedures, OLAP, change detection, and export paths.</summary>
     public Dictionary<string, ClientTierLimitOverride> ScopeLimits { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public class ClientTierLimitOverride
 {
-    /// <summary>Maximum allowed cost for a single GraphQL query (applies to GraphQL only; HTTP WebSQL and MCP query_sql use Gateway:WebSql:Cost:MaxStatementCost).</summary>
+    /// <summary>Maximum allowed cost for a single GraphQL query (applies to GraphQL only; client SQL on HTTP WebSQL, Trino, MCP query_sql, Arrow export, async jobs, and OLAP uses Gateway:WebSql:Cost:MaxStatementCost).</summary>
     public int? MaxCostPerQuery { get; init; }
 
     /// <summary>Maximum allowed GraphQL query complexity depth (applies to GraphQL only).</summary>
     public int? MaxComplexityDepth { get; init; }
 
-    /// <summary>Token bucket capacity for cost rate limiting (applies to GraphQL, HTTP WebSQL, and MCP query_sql).</summary>
+    /// <summary>Token bucket capacity for cost rate limiting (applies to GraphQL and to client SQL on HTTP WebSQL, Trino, MCP query_sql, Arrow export, async jobs, and OLAP).</summary>
     public int? MaxTokensCapacity { get; init; }
 
-    /// <summary>Cost token refill rate per second (applies to GraphQL, HTTP WebSQL, and MCP query_sql).</summary>
+    /// <summary>Cost token refill rate per second (applies to GraphQL and to client SQL on HTTP WebSQL, Trino, MCP query_sql, Arrow export, async jobs, and OLAP).</summary>
     public double? TokenRefillRatePerSecond { get; init; }
 
     /// <summary>Whether cost extensions are exposed in GraphQL responses.</summary>
     public bool? ExposeCostExtensions { get; init; }
 
-    /// <summary>Optional maximum concurrent read queries permitted per subject across GraphQL, WebSQL, REST data, OData, MCP, and export paths (the lower of tier, scope, and global limits wins).</summary>
+    /// <summary>Optional maximum concurrent read queries permitted per subject across GraphQL, WebSQL (including CALL), REST data, OData, MCP, procedures, OLAP, change detection, and export paths (the lower of tier, scope, and global limits wins).</summary>
     public int? MaxConcurrentQueries { get; init; }
 
     /// <summary>Optional maximum query execution duration in seconds, enforced down to the data source cancellation token and command timeout (the lower of tier, scope, and global limits wins).</summary>

@@ -208,7 +208,7 @@ public sealed class WebSqlCostOptions
     /// <summary>Default for <see cref="MaxStatementCost"/>: admits a plain SELECT with the default maximum LIMIT and two joins.</summary>
     public const int DefaultMaxStatementCost = 6000;
 
-    /// <summary>Maximum estimated cost permitted for a single WebSQL statement on HTTP /api/v1/sql and MCP query_sql (transport-wide cap; ignores ClientTiers TierLimits and ScopeLimits MaxCostPerQuery).</summary>
+    /// <summary>Maximum estimated cost permitted for a single client SQL statement on HTTP /api/v1/sql, Trino, MCP query_sql, Arrow export with sql, async jobs, and OLAP (transport-wide cap; ignores ClientTiers TierLimits and ScopeLimits MaxCostPerQuery).</summary>
     [Range(1, 1_000_000)]
     public int MaxStatementCost { get; init; } = DefaultMaxStatementCost;
 

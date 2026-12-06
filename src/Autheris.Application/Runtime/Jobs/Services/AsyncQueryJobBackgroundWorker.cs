@@ -38,6 +38,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
     private readonly IDistributedClusterStateProvider? _clusterState;
     private readonly IOptionsMonitor<AsyncJobOptions>? _jobOptionsMonitor;
     private readonly Autheris.Application.Mcp.Interfaces.IReadPathSwitches? _switches;
+    private readonly Autheris.Application.Common.Quota.IQueryCostQuota? _costQuota;
 
     public AsyncQueryJobBackgroundWorker(
         IAsyncQueryJobManager jobManager,
@@ -50,8 +51,10 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         IDistributedClusterStateProvider? clusterState = null,
         IClusterStateTopology? topology = null,
         IOptionsMonitor<AsyncJobOptions>? jobOptionsMonitor = null,
-        Autheris.Application.Mcp.Interfaces.IReadPathSwitches? switches = null)
+        Autheris.Application.Mcp.Interfaces.IReadPathSwitches? switches = null,
+        Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null)
     {
+        _costQuota = costQuota;
         _options = options;
         _jobOptions = jobOptions;
         _clusterState = topology?.IsClusterWide == true ? clusterState : null;
@@ -164,6 +167,8 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
     /// <summary>A job still queued at shutdown is cancelled: the in-memory queue does not survive the process.</summary>
     private async Task DiscardQueuedAsync(AsyncJobExecutionItem item)
     {
+        // Nothing ran: the cost reserved at submit is returned.
+        await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, item.Admission, _logger).ConfigureAwait(false);
         var cancelled = item.Job with
         {
             State = AsyncJobState.Cancelled,
@@ -204,8 +209,42 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         }
     }
 
+    /// <summary>What the job's source work cost, for the settlement of the reservation taken at submit.</summary>
+    private sealed class JobCostOutcome
+    {
+        public bool Ran { get; set; }
+        public bool Failed { get; set; } = true;
+        public long Rows { get; set; }
+        public long StartTimestamp { get; set; }
+    }
+
     private async Task ProcessJobItemAsync(
         AsyncJobExecutionItem item,
+        CancellationToken stoppingToken)
+    {
+        var cost = new JobCostOutcome();
+        try
+        {
+            await ProcessJobItemCoreAsync(item, cost, stoppingToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Settled exactly once: the actual cost when the statement ran (failure fee on failure or cancel), a refund when it never started.
+            if (cost.Ran)
+            {
+                await Autheris.Application.Sql.Cost.ClientSqlCostMeter.SettleAsync(
+                    _costQuota, item.Admission, cost.Rows, Stopwatch.GetElapsedTime(cost.StartTimestamp), cost.Failed, _options?.Value, _logger).ConfigureAwait(false);
+            }
+            else
+            {
+                await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, item.Admission, _logger).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ProcessJobItemCoreAsync(
+        AsyncJobExecutionItem item,
+        JobCostOutcome cost,
         CancellationToken stoppingToken)
     {
         if (!IsAsyncJobsEnabled())
@@ -318,11 +357,15 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                 RowLimit: AsyncJobLimits.ResolveRowLimit(item.Request, options),
                 Transport: SqlTransports.AsyncJob);
 
+            cost.StartTimestamp = Stopwatch.GetTimestamp();
+            cost.Ran = true;
             var result = await sqlExec.ExecuteQueryBufferedAsync(
                 queryRequest,
                 item.User,
                 tenantId,
                 linkedCts.Token).ConfigureAwait(false);
+            cost.Rows = result.RowCount;
+            cost.Failed = false;
 
             // Persist output to scratch directory (Pre-Storage DDM & RLS applied by GovernedSqlExecutionService)
             var tenantDir = Path.Combine(_queue.ScratchDirectory, item.Job.TenantId);

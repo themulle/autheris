@@ -128,12 +128,26 @@ public static class DuckDbOlapEndpoints
             var ext = !string.IsNullOrWhiteSpace(outcome.TicketId)
                 ? new System.Collections.Generic.Dictionary<string, object?> { ["ticketId"] = outcome.TicketId }
                 : null;
+            if (outcome.RetryAfterSeconds is { } retryAfter)
+            {
+                httpContext.Response.Headers.RetryAfter = retryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
             var detail = string.Equals(outcome.ErrorCode, Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code, StringComparison.Ordinal)
                 ? Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage
-                : OutcomeDetail(outcome.StatusCode);
+                : CodeDetail(outcome.ErrorCode) ?? OutcomeDetail(outcome.StatusCode);
             await ApiProblems.WriteAsync(httpContext, outcome.StatusCode, outcome.ErrorCode ?? string.Empty, detail, ct, ext);
         }
     }
+
+    /// <summary>The fixed detail of the scope and cost refusals (the per-status text names the OLAP capacity limit, which they are not).</summary>
+    private static string? CodeDetail(string? code) => code switch
+    {
+        ApiErrorCodes.ScopeConcurrencyExceeded => "Too many concurrent queries are active for this client scope. Retry later.",
+        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RateLimitExceeded or TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.QueryCostExceeded
+            => TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(code),
+        _ => null
+    };
 
     private static string OutcomeDetail(int status) => status switch
     {
