@@ -231,6 +231,108 @@ public sealed class McpQueryJobStepUpTests : IDisposable
         jobs.Submissions.ShouldHaveSingleItem();
     }
 
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task SubmitQueryJob_OneApprovedTicket_ManyJobsSubmitted_OnlyOneRuns()
+    {
+        // The submit of a restricted-scope caller validates the ticket without consuming it, so several submits pass; the workers consume
+        // it once and every other job fails closed without a result.
+        var fx = new HitLHttpTestFixture();
+        var audit = new InMemoryAuditLogRepository();
+        var manager = new AsyncQueryJobManager(audit, environment: new TestHostEnvironment { ContentRootPath = _dir }, options: fx.Options);
+        var worker = StartWorker(fx, manager, audit);
+        try
+        {
+            var challenge = await SubmitThroughGuardrailAsync(fx, manager, SalariesSql, ticket: null);
+            var ticket = TicketOf(challenge);
+            (await fx.ApproveAsync(ticket, "approver-dave")).IsApproved.ShouldBeTrue();
+
+            // All jobs are queued before any worker runs, so each submit sees the approved, unconsumed ticket.
+            var handles = new List<McpToolCallResult>();
+            for (var i = 0; i < 3; i++)
+            {
+                handles.Add(await SubmitThroughGuardrailAsync(fx, manager, SalariesSql, ticket));
+            }
+
+            handles.ShouldAllBe(h => h.IsSuccess);
+            await worker.StartAsync(CancellationToken.None);
+            var jobs = new List<AsyncJobDescriptor>();
+            foreach (var handle in handles)
+            {
+                jobs.Add(await WaitAsync(manager, JobIdOf(handle.ContentJson)));
+            }
+
+            jobs.Count(j => j.State == AsyncJobState.Completed).ShouldBe(1);
+            jobs.Where(j => j.State != AsyncJobState.Completed).ShouldAllBe(j =>
+                j.State == AsyncJobState.Failed && j.ResultFilePath == null && j.RowsProduced == null);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task SubmitQueryJob_AnotherPrincipalsApprovedTicket_IsRejectedAndNotBurned()
+    {
+        var fx = new HitLHttpTestFixture();
+        var audit = new InMemoryAuditLogRepository();
+        var manager = new AsyncQueryJobManager(audit, environment: new TestHostEnvironment { ContentRootPath = _dir }, options: fx.Options);
+        var worker = StartWorker(fx, manager, audit);
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            var aliceTicket = TicketOf(await SubmitThroughGuardrailAsync(fx, manager, SalariesSql, ticket: null));
+            (await fx.ApproveAsync(aliceTicket, "approver-dave")).IsApproved.ShouldBeTrue();
+
+            // Bob presents Alice's approved ticket through every source the guardrail reads (argument, _meta) and directly to the job.
+            var bob = AgentSession("agent-bob");
+            foreach (var request in new[]
+            {
+                new McpToolCallRequest(McpDatasetTools.SubmitQueryJob, Args(SalariesSql, aliceTicket)),
+                new McpToolCallRequest(McpDatasetTools.SubmitQueryJob, Args(SalariesSql), ApprovalTicketId: aliceTicket),
+            })
+            {
+                var ticketContext = new HitLStepUpTicketContext();
+                var guardrail = Pipeline(manager, fx.CreateEnforcer(ticketContext), ticketContext, fx.Options, fx.Pdp, fx.MetadataRepo);
+                (await guardrail.ExecuteToolWithGuardrailAsync(request, bob)).IsSuccess.ShouldBeFalse();
+            }
+
+            var direct = await McpParityTestDoubles.Handler(jobManager: manager, stepUpTicketContext: Supplied(aliceTicket)).ExecuteToolAsync(
+                Tool(McpDatasetTools.SubmitQueryJob), Args(SalariesSql), bob);
+            var bobJob = await WaitAsync(manager, JobIdOf(direct), "agent-bob");
+            bobJob.State.ShouldBe(AsyncJobState.Failed);
+            bobJob.ResultFilePath.ShouldBeNull();
+
+            // None of Bob's attempts consumed Alice's approval.
+            var approved = await SubmitThroughGuardrailAsync(fx, manager, SalariesSql, aliceTicket);
+            approved.IsSuccess.ShouldBeTrue(approved.ContentJson);
+            (await WaitAsync(manager, JobIdOf(approved.ContentJson))).State.ShouldBe(AsyncJobState.Completed);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static AsyncQueryJobBackgroundWorker StartWorker(HitLHttpTestFixture fx, AsyncQueryJobManager manager, InMemoryAuditLogRepository audit)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<IHitLStepUpTicketContext, HitLStepUpTicketContext>();
+        services.AddScoped<IGovernedSqlExecutionService>(sp => fx.CreateSqlService(sp.GetRequiredService<IHitLStepUpTicketContext>()));
+        return new AsyncQueryJobBackgroundWorker(
+            manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), audit,
+            NullLogger<AsyncQueryJobBackgroundWorker>.Instance, fx.Options);
+    }
+
+    private static string TicketOf(McpToolCallResult challenge)
+    {
+        McpErrorEnvelopeAssert.Code(challenge).ShouldBe(McpErrorCodes.StepUpRequired);
+        using var body = JsonDocument.Parse(challenge.ContentJson);
+        return body.RootElement.GetProperty("error").GetProperty("ticketId").GetString()!;
+    }
+
     private static HitLStepUpTicketContext Supplied(string? ticket)
     {
         var context = new HitLStepUpTicketContext();
@@ -254,12 +356,12 @@ public sealed class McpQueryJobStepUpTests : IDisposable
     private static async Task<AsyncJobDescriptor> SubmitAndWaitAsync(AsyncQueryJobManager manager, McpToolExecutionHandler handler, string sql) =>
         await WaitAsync(manager, JobIdOf(await handler.ExecuteToolAsync(Tool(McpDatasetTools.SubmitQueryJob), Args(sql), AgentSession())));
 
-    private static async Task<AsyncJobDescriptor> WaitAsync(AsyncQueryJobManager manager, string jobId)
+    private static async Task<AsyncJobDescriptor> WaitAsync(AsyncQueryJobManager manager, string jobId, string owner = "agent-alice")
     {
         AsyncJobDescriptor? terminal = null;
         await WaitHelper.WaitUntil(async () =>
         {
-            var job = await manager.GetJobAsync(jobId, new TenantId("default"), "agent-alice");
+            var job = await manager.GetJobAsync(jobId, new TenantId("default"), owner);
             terminal = job?.State is AsyncJobState.Failed or AsyncJobState.Completed ? job : null;
             return terminal is not null;
         }, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(50));
