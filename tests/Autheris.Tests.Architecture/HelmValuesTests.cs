@@ -143,6 +143,276 @@ public sealed class HelmValuesTests
         }
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public void HaGuard_FailsClosed_WhenRedisIncompleteWithMultipleReplicas()
+    {
+        var helpers = ChartText("templates/_helpers.tpl");
+        var guard = ExtractDefine(helpers, "autheris.highAvailabilityGuards");
+
+        // Active for replicas above one or autoscaling, evaluated without the enforceRequiredSettings gate.
+        guard.ShouldContain("gt (int .Values.replicaCount) 1");
+        guard.ShouldContain("$autoscaling.enabled");
+        guard.ShouldNotContain("enforceRequiredSettings");
+        ChartText("templates/deployment.yaml").ShouldContain("include \"autheris.highAvailabilityGuards\" .");
+
+        // Redis completeness: enabled by string compare, string-typed and trimmed secret and key, a nil map tolerated.
+        guard.ShouldContain("default dict");
+        guard.ShouldContain("kindIs \"string\" $redis.existingSecret");
+        guard.ShouldContain("kindIs \"string\" $redis.configurationSecretKey");
+        guard.ShouldContain("trim $redis.existingSecret");
+        guard.ShouldContain("trim $redis.configurationSecretKey");
+        guard.ShouldContain("gateway.redis.enabled must be true");
+        // Neither a claim nor affinity: fail, affinity compared as a string so "false" never counts.
+        guard.ShouldContain("highAvailability.sharedScratch.existingClaim");
+        ChartText("templates/_helpers.tpl").ShouldContain("eq (toString (default false $aff.enabled)) \"true\"");
+
+        var helm = TryFindHelmBinary();
+        if (helm is not null)
+        {
+            var chartRoot = Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris");
+            var noRedis = RunHelm(helm, ["template", "t", chartRoot, "--set", "gateway.redis.enabled=false"]);
+            noRedis.ExitCode.ShouldNotBe(0);
+            noRedis.Output.ShouldContain("gateway.redis.enabled must be true");
+            var blankKey = RunHelm(helm, ["template", "t", chartRoot, "--set", "gateway.redis.configurationSecretKey=   "]);
+            blankKey.ExitCode.ShouldNotBe(0);
+            var noAffinity = RunHelm(helm, ["template", "t", chartRoot, "--set-string", "highAvailability.sessionAffinity.enabled=false"]);
+            noAffinity.ExitCode.ShouldNotBe(0);
+            noAffinity.Output.ShouldContain("highAvailability.sharedScratch.existingClaim");
+            var single = RunHelm(helm, ["template", "t", chartRoot, "--set", "replicaCount=1", "--set", "autoscaling.enabled=false", "--set", "gateway.redis.enabled=false"]);
+            single.ExitCode.ShouldBe(0, single.Output);
+            RunHelm(helm, ["template", "t", chartRoot]).ExitCode.ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void HaGuard_MessagesNeverContainValues()
+    {
+        var guard = ExtractDefine(ChartText("templates/_helpers.tpl"), "autheris.highAvailabilityGuards");
+        var failLines = guard.Split('\n').Where(l => Regex.IsMatch(l, @"\{\{-?\s*fail\b")).ToList();
+        failLines.Count.ShouldBeGreaterThanOrEqualTo(6);
+        foreach (var line in failLines)
+        {
+            line.ShouldNotContain("printf", customMessage: $"an HA guard message must not format values: {line.Trim()}");
+            Regex.IsMatch(line, @"\$[A-Za-z]|\.Values").ShouldBeFalse($"an HA guard message must not print values: {line.Trim()}");
+        }
+
+        // Failure text for the extraEnv reserved checks stays value-free as well.
+        var helpers = ChartText("templates/_helpers.tpl");
+        helpers.ShouldContain("uses a reserved environment variable prefix; it cannot be set");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void SharedScratch_RendersOnlyInGatewayDeployment_NeverInMigrationJob()
+    {
+        var deployment = ChartText("templates/deployment.yaml");
+        deployment.ShouldContain("name: shared-scratch");
+        deployment.ShouldContain("claimName: {{ $scratchClaim }}");
+        deployment.ShouldNotContain("subPath");
+        deployment.ShouldNotContain("readOnly: false");
+
+        var job = ChartText("templates/governance-migration-job.yaml");
+        job.ShouldNotContain("sharedScratch");
+        job.ShouldNotContain("shared-scratch");
+        job.ShouldNotContain("highAvailability");
+        job.ShouldContain("autheris.jobEnv");
+
+        var helpers = ChartText("templates/_helpers.tpl");
+        ExtractDefine(helpers, "autheris.jobEnv").ShouldContain("value: \"/tmp/autheris-jobs\"");
+        ExtractDefine(helpers, "autheris.jobEnv").ShouldNotContain("SharedScratchDirectory");
+        ExtractDefine(helpers, "autheris.gatewayEnv").ShouldNotContain("AsyncJobs");
+
+        // The container security context keeps fsGroup and runAsNonRoot; the chart adds no privileged or init-container escape hatch.
+        var values = ChartText("values.yaml");
+        values.ShouldContain("fsGroup: 10001");
+        values.ShouldContain("runAsNonRoot: true");
+        deployment.ShouldNotContain("initContainers");
+        deployment.ShouldNotContain("fsGroupChangePolicy");
+
+        var helm = TryFindHelmBinary();
+        if (helm is not null)
+        {
+            var chartRoot = Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris");
+            var rendered = RunHelm(helm, ["template", "t", chartRoot, "--set", "governanceMigrationJob.enabled=true", "--set", "highAvailability.sharedScratch.existingClaim=scratch-rwx"]);
+            rendered.ExitCode.ShouldBe(0, rendered.Output);
+            var dep = ExtractManifestKind(rendered.Output, "Deployment");
+            dep.ShouldContain("claimName: scratch-rwx");
+            dep.ShouldContain("Gateway__AsyncJobs__SharedScratchDirectory");
+            var jobManifest = ExtractManifestKind(rendered.Output, "Job");
+            jobManifest.ShouldNotBeNullOrWhiteSpace();
+            jobManifest.ShouldNotContain("scratch-rwx");
+            jobManifest.ShouldNotContain("SharedScratchDirectory");
+            jobManifest.ShouldContain("/tmp/autheris-jobs");
+            foreach (var bad in new[] { "/tmp", "/a/../b", "/app", "/app/data", "/" })
+            {
+                var r = RunHelm(helm, ["template", "t", chartRoot, "--set", "highAvailability.sharedScratch.existingClaim=scratch-rwx", "--set", $"highAvailability.sharedScratch.mountPath={bad}"]);
+                r.ExitCode.ShouldNotBe(0, bad);
+                r.Output.ShouldNotContain("scratch-rwx");
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void SharedScratchFlag_NeverRenderedWithoutClaim()
+    {
+        var helpers = ChartText("templates/_helpers.tpl");
+        var occurrences = Regex.Count(AllTemplates() + ChartText("values.yaml") + ChartText("values.production.yaml"), "SharedScratchDirectory");
+        occurrences.ShouldBe(1, "SharedScratchDirectory may be rendered from exactly one place: the claim branch of appEnv");
+
+        var appEnv = ExtractDefine(helpers, "autheris.appEnv");
+        var flagIndex = appEnv.IndexOf("SharedScratchDirectory", StringComparison.Ordinal);
+        var claimIf = appEnv.IndexOf("{{- if $scratchClaim }}", StringComparison.Ordinal);
+        var elseIndex = appEnv.IndexOf("{{- else }}", claimIf, StringComparison.Ordinal);
+        claimIf.ShouldBeGreaterThanOrEqualTo(0);
+        flagIndex.ShouldBeGreaterThan(claimIf);
+        flagIndex.ShouldBeLessThan(elseIndex, "the shared flag must sit inside the claim branch, not the fallback");
+
+        var helm = TryFindHelmBinary();
+        if (helm is not null)
+        {
+            var chartRoot = Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris");
+            var rendered = RunHelm(helm, ["template", "t", chartRoot]);
+            rendered.ExitCode.ShouldBe(0, rendered.Output);
+            rendered.Output.ShouldNotContain("SharedScratchDirectory");
+            rendered.Output.ShouldContain("/tmp/autheris-jobs");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void StickyCookie_IsSecureHttpOnlySameSite_WithFixedGenericName()
+    {
+        var helpers = ChartText("templates/_helpers.tpl");
+        ExtractDefine(helpers, "autheris.affinityCookieName").ShouldContain("autheris_affinity");
+
+        var service = ChartText("templates/service.yaml");
+        service.ShouldContain("traefik.ingress.kubernetes.io/service.sticky.cookie.secure: \"true\"");
+        service.ShouldContain("traefik.ingress.kubernetes.io/service.sticky.cookie.httponly: \"true\"");
+        service.ShouldContain("traefik.ingress.kubernetes.io/service.sticky.cookie.samesite");
+        service.ShouldContain("autheris.affinityCookieName");
+        service.ShouldNotContain(".Release");
+
+        var ingress = ChartText("templates/ingress-traefik.yaml");
+        ingress.ShouldContain("nginx.ingress.kubernetes.io/affinity\" \"cookie\"");
+        ingress.ShouldContain("session-cookie-secure\" \"true\"");
+        ingress.ShouldContain("session-cookie-samesite");
+        ingress.ShouldContain("autheris.affinityCookieName");
+        ExtractDefine(helpers, "autheris.affinityCookieName").ShouldNotContain(".Release");
+
+        // The overrides cannot disable Secure or HttpOnly while affinity is on.
+        ExtractDefine(helpers, "autheris.highAvailabilityGuards").ShouldContain("cookie.secure and .httpOnly must stay true");
+        ChartText("values.yaml").ShouldContain("sameSite: lax");
+        ChartText("templates/service-admin-blocked.yaml").ShouldNotContain("sticky");
+
+        var helm = TryFindHelmBinary();
+        if (helm is not null)
+        {
+            var chartRoot = Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris");
+            var traefik = RunHelm(helm, ["template", "t", chartRoot]);
+            traefik.ExitCode.ShouldBe(0, traefik.Output);
+            traefik.Output.ShouldContain("service.sticky.cookie.name: \"autheris_affinity\"");
+            traefik.Output.ShouldContain("service.sticky.cookie.secure: \"true\"");
+            traefik.Output.ShouldContain("service.sticky.cookie.httponly: \"true\"");
+            var nginx = RunHelm(helm, ["template", "t", chartRoot, "--set", "ingress.className=nginx"]);
+            nginx.ExitCode.ShouldBe(0, nginx.Output);
+            nginx.Output.ShouldContain("nginx.ingress.kubernetes.io/affinity: cookie");
+            nginx.Output.ShouldContain("session-cookie-secure: \"true\"");
+            RunHelm(helm, ["template", "t", chartRoot, "--set", "highAvailability.sessionAffinity.cookie.secure=false"]).ExitCode.ShouldNotBe(0);
+            RunHelm(helm, ["template", "t", chartRoot, "--set", "highAvailability.sessionAffinity.cookie.httpOnly=false"]).ExitCode.ShouldNotBe(0);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ServiceAffinity_ClientIpHasBoundedTimeout()
+    {
+        var service = ChartText("templates/service.yaml");
+        service.ShouldContain("sessionAffinity: ClientIP");
+        service.ShouldContain("timeoutSeconds:");
+        service.ShouldContain("\"min\" 1 \"max\" 86400");
+
+        var values = ChartText("values.yaml");
+        var section = ExtractSection(values, "sessionAffinity");
+        var match = Regex.Match(section, @"clientIPTimeoutSeconds:\s*(?<s>\d+)");
+        match.Success.ShouldBeTrue();
+        int.Parse(match.Groups["s"].Value).ShouldBeInRange(1, 10800);
+
+        // The admin-blocked Service never carries affinity.
+        var blocked = ChartText("templates/service-admin-blocked.yaml");
+        blocked.ShouldNotContain("sessionAffinity");
+        blocked.ShouldNotContain("highAvailability");
+
+        var helm = TryFindHelmBinary();
+        if (helm is not null)
+        {
+            var chartRoot = Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris");
+            var ok = RunHelm(helm, ["template", "t", chartRoot]);
+            ok.ExitCode.ShouldBe(0, ok.Output);
+            ok.Output.ShouldContain("sessionAffinity: ClientIP");
+            ok.Output.ShouldContain("timeoutSeconds: 10800");
+            RunHelm(helm, ["template", "t", chartRoot, "--set", "highAvailability.sessionAffinity.clientIPTimeoutSeconds=86401"]).ExitCode.ShouldNotBe(0);
+            RunHelm(helm, ["template", "t", chartRoot, "--set", "highAvailability.sessionAffinity.clientIPTimeoutSeconds=0"]).ExitCode.ShouldNotBe(0);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ExtraEnv_ReservedPrefixes_IncludeAsyncJobsAndRedis()
+    {
+        var helpers = ChartText("templates/_helpers.tpl");
+        var line = helpers.Split('\n').Single(l => l.Contains("$reservedPrefixes := list", StringComparison.Ordinal));
+        line.ShouldContain("\"gateway__asyncjobs__\"");
+        line.ShouldContain("\"gateway__caching__redis__\"");
+        // The reserved comparison is made on the lower-cased name.
+        helpers.ShouldContain("| toString | trim | lower");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ProductionValues_RenderWithHaGuardActive()
+    {
+        var production = ChartText("values.production.yaml");
+        Regex.IsMatch(production, @"(?m)^replicaCount:\s*[2-9]").ShouldBeTrue();
+        var redis = ExtractSection(ExtractSection(production, "gateway"), "redis");
+        redis.ShouldContain("enabled: true");
+        redis.ShouldContain("existingSecret: \"autheris-redis-secrets\"");
+        redis.ShouldContain("configurationSecretKey: \"configuration\"");
+        var affinity = ExtractSection(ExtractSection(production, "highAvailability"), "sessionAffinity");
+        affinity.ShouldContain("enabled: true");
+
+        // The kind boot job runs one replica without HPA: the guard stays inactive and its overlay is unchanged.
+        var boot = RepositoryScan.ReadText("deploy/scripts/helm-boot-test.sh");
+        boot.ShouldContain("replicaCount: 1");
+        Regex.IsMatch(boot, @"autoscaling:\s*\r?\n\s+enabled: false").ShouldBeTrue();
+
+        var verify = RepositoryScan.ReadText("deploy/scripts/verify-hardening.sh");
+        verify.ShouldContain("expect_failure_no_leak");
+        verify.ShouldContain("HA with shared scratch claim and affinity off");
+
+        var helm = TryFindHelmBinary();
+        if (helm is not null)
+        {
+            var chartRoot = Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris");
+            var rendered = RunHelm(helm, ["template", "t", chartRoot, "-f", Path.Combine(chartRoot, "values.production.yaml"), "--set", "image.digest=sha256:0"]);
+            // Other production settings are still missing, but never the HA guard.
+            rendered.Output.ShouldNotContain("gateway.redis.enabled must be true");
+            rendered.Output.ShouldNotContain("sharedScratch.existingClaim");
+        }
+    }
+
+    private static string ExtractDefine(string helpers, string name)
+    {
+        var start = helpers.IndexOf($"define \"{name}\"", StringComparison.Ordinal);
+        start.ShouldBeGreaterThanOrEqualTo(0, $"template define '{name}' not found");
+        var nextComment = helpers.IndexOf("\n{{/*", start, StringComparison.Ordinal);
+        var nextDefine = helpers.IndexOf("{{- define", start + 1, StringComparison.Ordinal);
+        var end = new[] { nextComment, nextDefine, helpers.Length }.Where(i => i > start).Min();
+        return helpers[start..end];
+    }
+
     private static string ChartText(string relativePath) =>
         File.ReadAllText(Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris", relativePath.Replace('/', Path.DirectorySeparatorChar)));
 

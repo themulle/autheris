@@ -227,9 +227,6 @@ Rendered as the entries of a container "env" list.
   value: {{ .Values.gateway.aspnetcoreEnvironment | quote }}
 - name: ASPNETCORE_URLS
   value: "http://+:{{ .Values.service.targetPort }}"
-# The root filesystem is read-only; async job results go to the writable /tmp emptyDir.
-- name: Gateway__AsyncJobs__ScratchDirectory
-  value: "/tmp/autheris-jobs"
 # State and SQL endpoint definitions live on the writable /app/data emptyDir (dataVolume).
 - name: Gateway__State__StateDirectory
   value: "/app/data/state"
@@ -386,6 +383,18 @@ and the Kerberos keytab location. Rendered as the entries of a container "env" l
 */}}
 {{- define "autheris.appEnv" -}}
 {{- include "autheris.auditSignerEnv" . }}
+{{- $scratchClaim := include "autheris.sharedScratchClaim" . }}
+{{- if $scratchClaim }}
+# Shared scratch volume: only a claim can turn the shared flag on, so a node-local directory never claims to be shared.
+- name: Gateway__AsyncJobs__ScratchDirectory
+  value: {{ include "autheris.sharedScratchMountPath" . | quote }}
+- name: Gateway__AsyncJobs__SharedScratchDirectory
+  value: "true"
+{{- else }}
+# The root filesystem is read-only; async job results go to the writable /tmp emptyDir.
+- name: Gateway__AsyncJobs__ScratchDirectory
+  value: "/tmp/autheris-jobs"
+{{- end }}
 {{- $pvc := .Values.gateway.audit.anchor.persistentVolumeClaim | default dict }}
 {{- if ($pvc.existingClaim | default "" | toString | trim) }}
 - name: Gateway__Audit__ChainAnchorPath
@@ -400,6 +409,9 @@ audit anchor startup check applies: it gets the signer when one is configured, o
 (the job never relies on a persisted anchor and never mounts the persistent volume claim). The keytab location matches the application.
 */}}
 {{- define "autheris.jobEnv" -}}
+# The job never mounts the shared scratch claim and runs no async queries; it keeps the node-local directory.
+- name: Gateway__AsyncJobs__ScratchDirectory
+  value: "/tmp/autheris-jobs"
 {{- $signer := .Values.gateway.audit.anchor.signerKey | default dict }}
 {{- include "autheris.auditSignerEnv" . }}
 {{- if not (or ($signer.keyVaultRef | default "" | toString | trim) ($signer.existingSecret | default "" | toString | trim)) }}
@@ -407,6 +419,94 @@ audit anchor startup check applies: it gets the signer when one is configured, o
   value: "/app/data/audit-chain.anchor"
 {{- end }}
 {{- include "autheris.kerberosKeytabEnv" . }}
+{{- end }}
+
+{{/*
+Trimmed name of the shared scratch PersistentVolumeClaim, empty when none is configured. Tolerates a missing highAvailability map.
+*/}}
+{{- define "autheris.sharedScratchClaim" -}}
+{{- $ha := .Values.highAvailability | default dict -}}
+{{- $scratch := $ha.sharedScratch | default dict -}}
+{{- $scratch.existingClaim | default "" | toString | trim -}}
+{{- end }}
+
+{{/*
+Cleaned mount path of the shared scratch claim (only meaningful, and validated, when a claim is set).
+*/}}
+{{- define "autheris.sharedScratchMountPath" -}}
+{{- $ha := .Values.highAvailability | default dict -}}
+{{- $scratch := $ha.sharedScratch | default dict -}}
+{{- clean ($scratch.mountPath | default "" | toString | trim) -}}
+{{- end }}
+
+{{/*
+Renders "true" only when highAvailability.sessionAffinity.enabled is exactly the boolean true or the string "true"; anything else (missing map,
+the string "false", null) renders nothing, so the guards fail closed.
+*/}}
+{{- define "autheris.sessionAffinityEnabled" -}}
+{{- $ha := .Values.highAvailability | default dict -}}
+{{- $aff := $ha.sessionAffinity | default dict -}}
+{{- if eq (toString (default false $aff.enabled)) "true" -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Fixed, chart-controlled sticky cookie name. It carries no release, pod or node information.
+*/}}
+{{- define "autheris.affinityCookieName" -}}
+autheris_affinity
+{{- end }}
+
+{{/*
+High availability render guards. ALWAYS evaluated (independent of gateway.production.enforceRequiredSettings) and fail closed.
+Each failure names the values path to set and never prints a value. Renders nothing.
+*/}}
+{{- define "autheris.highAvailabilityGuards" -}}
+{{- $ha := .Values.highAvailability | default dict -}}
+{{- $aff := $ha.sessionAffinity | default dict -}}
+{{- $scratch := $ha.sharedScratch | default dict -}}
+{{- $claim := include "autheris.sharedScratchClaim" . -}}
+{{- $affinity := include "autheris.sessionAffinityEnabled" . -}}
+{{- if $claim -}}
+{{- $raw := $scratch.mountPath | default "" | toString | trim -}}
+{{- $mount := clean $raw -}}
+{{- if or (not (hasPrefix "/" $raw)) (contains ".." $raw) (eq $mount "/") -}}
+{{- fail "highAvailability.sharedScratch.mountPath must be an absolute directory without '..' (and not /) when highAvailability.sharedScratch.existingClaim is set" -}}
+{{- end -}}
+{{- range $forbidden := list "/app" "/app/data" "/tmp" -}}
+{{- if or (eq $mount $forbidden) (hasPrefix (printf "%s/" $mount) $forbidden) (hasPrefix (printf "%s/" $forbidden) $mount) -}}
+{{- fail "highAvailability.sharedScratch.mountPath must not equal, contain or lie inside /app, /app/data or /tmp" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $affinity -}}
+{{- $cookie := $aff.cookie | default dict -}}
+{{- if or (ne (toString (default false $cookie.secure)) "true") (ne (toString (default false $cookie.httpOnly)) "true") -}}
+{{- fail "highAvailability.sessionAffinity.cookie.secure and .httpOnly must stay true while highAvailability.sessionAffinity.enabled is true" -}}
+{{- end -}}
+{{- if not (has (toString ($cookie.sameSite | default "") | lower) (list "lax" "strict")) -}}
+{{- fail "highAvailability.sessionAffinity.cookie.sameSite must be lax or strict" -}}
+{{- end -}}
+{{- $unused := include "autheris.haSeconds" (dict "key" "highAvailability.sessionAffinity.clientIPTimeoutSeconds" "value" $aff.clientIPTimeoutSeconds "min" 1 "max" 86400) -}}
+{{- end -}}
+{{- $autoscaling := .Values.autoscaling | default dict -}}
+{{- $multi := or (gt (int .Values.replicaCount) 1) (eq (toString (default false $autoscaling.enabled)) "true") -}}
+{{- if $multi -}}
+{{- $redis := .Values.gateway.redis | default dict -}}
+{{- $secret := "" -}}
+{{- if kindIs "string" $redis.existingSecret -}}
+{{- $secret = trim $redis.existingSecret -}}
+{{- end -}}
+{{- $key := "" -}}
+{{- if kindIs "string" $redis.configurationSecretKey -}}
+{{- $key = trim $redis.configurationSecretKey -}}
+{{- end -}}
+{{- if or (ne (toString (default false $redis.enabled)) "true") (not $secret) (not $key) -}}
+{{- fail "gateway.redis.enabled must be true with gateway.redis.existingSecret and gateway.redis.configurationSecretKey set when replicaCount is above 1 or autoscaling.enabled is true (shared state, revocation and rate limits need Redis)" -}}
+{{- end -}}
+{{- if and (not $claim) (not $affinity) -}}
+{{- fail "highAvailability.sharedScratch.existingClaim (ReadWriteMany) or highAvailability.sessionAffinity.enabled=true is required when replicaCount is above 1 or autoscaling.enabled is true (async job results must be reachable from every replica)" -}}
+{{- end -}}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -458,7 +558,7 @@ An empty or whitespace-only string counts as missing. Renders nothing.
 {{- /* Explicit env beats envFrom, so every ConfigMap key is protected as well. */ -}}
 {{- $configKeys := printf "\n%s\n" (include "autheris.configDataEntries" .) | lower -}}
 {{- $reserved := list "aspnetcore_environment" "dotnet_environment" "autheris_allow_dev_in_container" "gateway__governancedb__migrations__mode" -}}
-{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" "authentication__" "gateway__audit__" "gateway__tenancy__" "gateway__datasources__" "gateway__governancedb__" -}}
+{{- $reservedPrefixes := list "gateway__datamasking__" "gateway__hosting__" "gateway__authentication__" "authentication__" "gateway__audit__" "gateway__tenancy__" "gateway__datasources__" "gateway__governancedb__" "gateway__asyncjobs__" "gateway__caching__redis__" -}}
 {{- range $i, $entry := .Values.extraEnv -}}
 {{- $name := required (printf "extraEnv[%d].name is required" $i) $entry.name | toString | trim | lower -}}
 {{- if has $name $reserved -}}
