@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Sql.Policy;
 using Autheris.Application.Sql.Services;
-using NSubstitute;
+using Autheris.Tests.Unit.TestDoubles;
 using Shouldly;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Analysis;
@@ -14,18 +14,10 @@ using Xunit;
 /// <summary>The process-wide Stage-1 analysis cache: one parse per distinct (engine, limits, token options, text).</summary>
 public sealed class SqlStage1AnalysisCacheTests
 {
-    private static (ISqlEngine Engine, Func<int> Calls) CountingEngine(ISqlEngine? inner = null)
+    private static (ISqlEngine Engine, Func<int> Calls) CountingEngine()
     {
-        var calls = 0;
-        var target = inner ?? FastSqlEngine.Default;
-        var engine = Substitute.For<ISqlEngine>();
-        engine.Analyze(Arg.Any<ReadOnlyMemory<char>>(), Arg.Any<SqlTokenSecurityOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                Interlocked.Increment(ref calls);
-                return target.Analyze(ci.ArgAt<ReadOnlyMemory<char>>(0), ci.ArgAt<SqlTokenSecurityOptions?>(1), ci.ArgAt<CancellationToken>(2));
-            });
-        return (engine, () => Volatile.Read(ref calls));
+        var engine = new AnalyzeCountingSqlEngine();
+        return (engine, () => engine.Calls.Count);
     }
 
     [Fact]

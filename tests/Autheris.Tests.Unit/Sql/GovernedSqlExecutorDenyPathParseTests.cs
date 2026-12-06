@@ -18,9 +18,10 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Analysis;
@@ -39,19 +40,17 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1553"), new Claim("tenant_id", Tenant)], "Test")));
 
-    private static (GovernedSqlExecutionService Service, List<AuditLogEntry> Audit) CreateService(ISqlEngine engine)
+    private static (GovernedSqlExecutionService Service, InMemoryAuditLogRepository Audit) CreateService(ISqlEngine engine)
     {
-        var audit = new List<AuditLogEntry>();
-        var auditRepo = Substitute.For<IAuditLogRepository>();
-        auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(e => { lock (audit) { audit.Add(e); } }), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
-        var repo = Substitute.For<Autheris.Application.Common.Interfaces.ITableMetadataRepository>();
+        var audit = new InMemoryAuditLogRepository();
+        var repo = new InMemoryTableMetadataRepository();
         var service = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
             Options.Create(new GatewayOptions
             {
                 WebSql = new WebSqlOptions { Enabled = true, AllowDml = true, DefaultDataSourceName = "default", DefaultMaxRows = 100, MaxAllowedRows = 500 }
             }),
             executionGuard: GovernedTestSupport.Guard,
-            auditLogRepository: auditRepo,
+            auditLogRepository: audit,
             tableRepository: repo,
             policyFactory: GovernedTestSupport.PolicyFactory(repo),
             typedPolicies: GovernedTestSupport.TypedPolicies(),
@@ -67,15 +66,15 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
     [Trait("Category", "Security")]
     public async Task ParseTimeout_IsParsedOnce_AndAuditedWithoutEstimatedCost()
     {
-        var engine = new CountingEngine((_, _, _) =>
+        var engine = new AnalyzeCountingSqlEngine((_, _, _) =>
             throw new Antlr4.Runtime.Misc.ParseCanceledException("SQL parsing exceeded the time budget.", new TimeoutException("budget")));
-        var (service, audit) = CreateService(engine.Engine);
+        var (service, audit) = CreateService(engine);
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
             service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT 1", Transport: SqlTransports.WebSql), User(), new TenantId(Tenant)));
 
         engine.Calls.Count.ShouldBe(1);
-        var denied = audit.ShouldHaveSingleItem();
+        var denied = audit.Entries.ShouldHaveSingleItem();
         denied.EventType.ShouldBe(AuditEventTypes.WebSqlQueryDenied);
         Details(denied).TryGetProperty("estimatedCost", out _).ShouldBeFalse();
     }
@@ -83,22 +82,22 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
     [Fact]
     public async Task PolicyDenialAfterStage1_CarriesTheStage1CostEstimate_WithoutAnotherParse()
     {
-        var engine = new CountingEngine();
-        var (service, audit) = CreateService(engine.Engine);
+        var engine = new AnalyzeCountingSqlEngine();
+        var (service, audit) = CreateService(engine);
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
             service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("DROP TABLE default.public.orders", Transport: SqlTransports.WebSql), User(), new TenantId(Tenant)));
 
         engine.Calls.Count.ShouldBe(1);
-        var denied = audit.ShouldHaveSingleItem();
+        var denied = audit.Entries.ShouldHaveSingleItem();
         Details(denied).GetProperty("estimatedCost").GetInt32().ShouldBeGreaterThan(0);
     }
 
     [Fact]
     public async Task RepeatedPages_OfOneStatement_AreParsedOnce()
     {
-        var engine = new CountingEngine();
-        var (service, _) = CreateService(engine.Engine);
+        var engine = new AnalyzeCountingSqlEngine();
+        var (service, _) = CreateService(engine);
 
         for (var page = 0; page < 3; page++)
         {
@@ -116,8 +115,8 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
     [Trait("Category", "Security")]
     public async Task PagedRequest_IsAnalyzedWithTheClientTokenPolicy_AndRejectedLikeStage1()
     {
-        var engine = new CountingEngine();
-        var (service, audit) = CreateService(engine.Engine);
+        var engine = new AnalyzeCountingSqlEngine();
+        var (service, audit) = CreateService(engine);
         var request = new GovernedSqlQueryRequest("SELECT id FROM default.public.orders WHERE dept = 'a\\b'", Transport: SqlTransports.WebSql)
         {
             Page = new SqlPageWindow(0, 10, 1)
@@ -128,25 +127,6 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
         ex.ShouldNotBeOfType<SqlPagingUnsupportedException>();
         engine.Calls.ShouldAllBe(options => ClientSqlTokenPolicy.Analysis.Equals(options));
         engine.Calls.Count.ShouldBe(1);
-        audit.ShouldHaveSingleItem().EventType.ShouldBe(AuditEventTypes.WebSqlQueryDenied);
-    }
-
-    private sealed class CountingEngine
-    {
-        public ConcurrentQueue<SqlTokenSecurityOptions?> Calls { get; } = new();
-
-        public ISqlEngine Engine { get; }
-
-        public CountingEngine(Func<ReadOnlyMemory<char>, SqlTokenSecurityOptions?, CancellationToken, SqlQueryMetadata>? analyze = null)
-        {
-            analyze ??= (sql, options, ct) => FastSqlEngine.Default.Analyze(sql, options, ct);
-            Engine = Substitute.For<ISqlEngine>();
-            Engine.Analyze(Arg.Any<ReadOnlyMemory<char>>(), Arg.Any<SqlTokenSecurityOptions?>(), Arg.Any<CancellationToken>())
-                .Returns(ci =>
-                {
-                    Calls.Enqueue(ci.ArgAt<SqlTokenSecurityOptions?>(1));
-                    return analyze(ci.ArgAt<ReadOnlyMemory<char>>(0), ci.ArgAt<SqlTokenSecurityOptions?>(1), ci.ArgAt<CancellationToken>(2));
-                });
-        }
+        audit.Entries.ShouldHaveSingleItem().EventType.ShouldBe(AuditEventTypes.WebSqlQueryDenied);
     }
 }
