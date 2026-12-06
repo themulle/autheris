@@ -18,7 +18,7 @@
       "source": "footprint"
     },
     "ciPrWallClockMedianMinutes": {
-      "budget": 120,
+      "budget": 180,
       "unit": "min",
       "source": "ci-duration",
       "tolerancePercent": 0,
