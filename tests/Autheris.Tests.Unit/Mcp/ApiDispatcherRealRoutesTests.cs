@@ -2,26 +2,24 @@ namespace Autheris.Tests.Unit.Mcp;
 
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using NSubstitute;
+using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.TestDoubles;
 using Shouldly;
 using Xunit;
 
 /// <summary>Issue #1556 (C1): <c>invoke_api</c> and <c>describe_api</c> name the real HTTP routes of the gateway.</summary>
 public sealed class ApiDispatcherRealRoutesTests
 {
-    private static (ApiDispatcherService Dispatcher, IGovernedDataQueryService Data, IGovernedSqlExecutionService Sql) Build()
+    private static (ApiDispatcherService Dispatcher, RecordingDataQueryService Data, StubGovernedSqlExecutionService Sql) Build()
     {
-        var data = Substitute.For<IGovernedDataQueryService>();
-        var sql = Substitute.For<IGovernedSqlExecutionService>();
-        return (new ApiDispatcherService(data, Substitute.For<ICatalogDiscoveryService>(), sql), data, sql);
+        var data = new RecordingDataQueryService();
+        var sql = new StubGovernedSqlExecutionService();
+        return (new ApiDispatcherService(data, new StubCatalogDiscoveryService(), sql), data, sql);
     }
 
     [Theory]
@@ -34,11 +32,9 @@ public sealed class ApiDispatcherRealRoutesTests
 
         await dispatcher.InvokeApiAsync(endpoint, "POST", new Dictionary<string, object?> { ["sql"] = "SELECT 1" });
 
-        await sql.Received(1).ExecuteQueryBufferedAsync(
-            Arg.Is<GovernedSqlQueryRequest>(r => r.Sql == "SELECT 1" && r.Transport == SqlTransports.Mcp),
-            Arg.Any<System.Security.Claims.ClaimsPrincipal>(),
-            Arg.Any<TenantId>(),
-            Arg.Any<CancellationToken>());
+        var request = sql.Requests.ShouldHaveSingleItem();
+        request.Sql.ShouldBe("SELECT 1");
+        request.Transport.ShouldBe(SqlTransports.Mcp);
     }
 
     [Theory]
@@ -50,10 +46,7 @@ public sealed class ApiDispatcherRealRoutesTests
 
         await dispatcher.InvokeApiAsync(endpoint, "GET");
 
-        await data.Received(1).ExecuteQueryAsync(
-            Arg.Is<DatasetQueryRequest>(r => r.Table == new TableIdentifier("sales", "public", "orders")),
-            Arg.Any<RequestContext>(),
-            Arg.Any<CancellationToken>());
+        data.Requests.ShouldHaveSingleItem().Table.ShouldBe(new TableIdentifier("sales", "public", "orders"));
     }
 
     [Trait("Category", "Security")]

@@ -3,19 +3,12 @@ namespace Autheris.Tests.Unit.Mcp;
 using System;
 using System.IO;
 using System.Linq;
-using System.Security.Claims;
 using System.Text.Json;
-using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.DataSources.Interfaces;
-using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Lineage;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Runtime.Jobs.Interfaces;
 using Autheris.Application.Runtime.Jobs.Services;
-using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -24,7 +17,6 @@ using Autheris.Domain.Options.DataSources;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -42,18 +34,10 @@ public sealed class McpQueryJobToolsTests : IDisposable
     }
 
     private AsyncQueryJobManager NewManager() =>
-        new(Substitute.For<IAuditLogRepository>(), jobOptions: Options.Create(new AsyncJobOptions { ScratchDirectory = _scratch }));
+        new(global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, jobOptions: Options.Create(new AsyncJobOptions { ScratchDirectory = _scratch }));
 
     private static McpToolExecutionHandler Handler(IAsyncQueryJobManager? jobs, IReadPathSwitches? switches = null) =>
-        new(
-            Substitute.For<IGovernedSqlExecutionService>(),
-            Substitute.For<IGovernedDataQueryService>(),
-            Substitute.For<ICatalogDiscoveryService>(),
-            Substitute.For<IApiDispatcherService>(),
-            Substitute.For<ILineageGraphStore>(),
-            new InMemoryTableMetadataRepository(),
-            switches: switches,
-            jobManager: jobs);
+        McpParityTestDoubles.Handler(jobManager: jobs, switches: switches);
 
     private static McpSessionContext Session(string user, string tenant = Tenant) =>
         new("sess-" + user, user, tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: user, Roles: ["Viewer"]);
@@ -101,19 +85,18 @@ public sealed class McpQueryJobToolsTests : IDisposable
     [Fact]
     public async Task SubmitQueryJob_UsesMcpIngressAndSessionPrincipal()
     {
-        var jobs = Substitute.For<IAsyncQueryJobManager>();
-        jobs.SubmitJobAsync(Arg.Any<AsyncQueryJobRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
-            .Returns(ci => new AsyncJobDescriptor(Guid.NewGuid().ToString("D"), Tenant, "user-a", ci.Arg<AsyncQueryJobRequest>().Query, "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
+        var jobs = new RecordingAsyncQueryJobManager(request => new AsyncJobDescriptor(Guid.NewGuid().ToString("D"), Tenant, "user-a", request.Query, "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
         var handler = Handler(jobs);
 
         await Call(handler, McpDatasetTools.SubmitQueryJob, new { sql = "SELECT 1", format = "csv", maxRows = 500 }, Session("user-a"));
 
-        await jobs.Received(1).SubmitJobAsync(
-            Arg.Is<AsyncQueryJobRequest>(r => r.Query == "SELECT 1" && r.Format == "csv" && r.MaxRows == 500),
-            Arg.Is<ClaimsPrincipal>(p => AsyncJobOwner.Resolve(p) == "user-a"),
-            new TenantId(Tenant),
-            DataSourceTransportFlags.Mcp,
-            Arg.Any<CancellationToken>());
+        var submission = jobs.Submissions.ShouldHaveSingleItem();
+        submission.Request.Query.ShouldBe("SELECT 1");
+        submission.Request.Format.ShouldBe("csv");
+        submission.Request.MaxRows.ShouldBe(500);
+        AsyncJobOwner.Resolve(submission.User).ShouldBe("user-a");
+        submission.TenantId.ShouldBe(new TenantId(Tenant));
+        submission.Ingress.ShouldBe(DataSourceTransportFlags.Mcp);
     }
 
     [Theory]
@@ -122,21 +105,19 @@ public sealed class McpQueryJobToolsTests : IDisposable
     [InlineData("{\"sql\":\"SELECT 1\",\"maxRows\":0}")]
     public async Task SubmitQueryJob_InvalidArguments_AnswerInvalidParamsAndSubmitNothing(string args)
     {
-        var jobs = Substitute.For<IAsyncQueryJobManager>();
+        var jobs = new RecordingAsyncQueryJobManager();
         var handler = Handler(jobs);
 
         var json = await handler.ExecuteToolAsync(Tool(McpDatasetTools.SubmitQueryJob), args, Session("user-a"));
 
         ErrorCode(json).ShouldBe(McpErrorCodes.InvalidParams);
-        await jobs.DidNotReceiveWithAnyArgs().SubmitJobAsync(default!, default!, default, default, default);
+        jobs.Submissions.ShouldBeEmpty();
     }
 
     [Fact]
     public async Task SubmitQueryJob_QueueLimit_AnswersJobQueueLimitWithRetryAfter()
     {
-        var jobs = Substitute.For<IAsyncQueryJobManager>();
-        jobs.SubmitJobAsync(Arg.Any<AsyncQueryJobRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
-            .Returns<AsyncJobDescriptor>(_ => throw new AsyncJobQueueLimitExceededException(5));
+        var jobs = new RecordingAsyncQueryJobManager(_ => throw new AsyncJobQueueLimitExceededException(5));
         var handler = Handler(jobs);
 
         var json = await Call(handler, McpDatasetTools.SubmitQueryJob, new { sql = "SELECT 1" }, Session("user-a"));
@@ -235,7 +216,7 @@ public sealed class McpQueryJobToolsTests : IDisposable
     {
         var registry = new McpToolRegistry();
         registry.RegisterTool(Tool(McpDatasetTools.SubmitQueryJob));
-        var executor = Substitute.For<IMcpQueryExecutor>();
+        var executor = new StubMcpQueryExecutor();
         var pdp = Autheris.Tests.Unit.TestSupport.PdpTestDoubles.From(r =>
             r.Object.Identifier.TableName == "payroll"
                 ? TableAccessDecision.Denied(r.Object.Identifier, "denied")
@@ -259,6 +240,6 @@ public sealed class McpQueryJobToolsTests : IDisposable
         denied.IsSuccess.ShouldBeFalse();
         McpErrorEnvelopeAssert.Code(denied).ShouldBe("SQL_POLICY_DENIED");
         McpErrorEnvelopeAssert.Code(call).ShouldBe(McpErrorCodes.InvalidParams);
-        await executor.DidNotReceiveWithAnyArgs().ExecuteOperationAsync(default!, default!, default!, default);
+        executor.Calls.ShouldBeEmpty();
     }
 }

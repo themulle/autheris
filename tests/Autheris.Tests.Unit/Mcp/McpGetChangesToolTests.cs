@@ -4,16 +4,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.Common.Quota;
 using Autheris.Application.DataSources.Changes;
-using Autheris.Application.Lineage;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Mcp.Services;
-using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
@@ -24,7 +19,6 @@ using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.RateLimiting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -39,29 +33,18 @@ public sealed class McpGetChangesToolTests
 
     private static McpToolDefinition Tool => McpDatasetTools.Definitions().Single(t => t.Name == McpDatasetTools.GetChanges);
 
-    private static IGovernedChangeDetectionService Service(List<ChangesSinceRequest> seen, ChangesSinceResponse? response = null)
-    {
-        var service = Substitute.For<IGovernedChangeDetectionService>();
-        service.GetChangesSinceAsync(Arg.Any<ChangesSinceRequest>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                seen.Add(ci.Arg<ChangesSinceRequest>());
-                return response ?? new ChangesSinceResponse(Dataset, "cursor-2", 7, [], [], HasMore: false);
-            });
-        return service;
-    }
+    private static IGovernedChangeDetectionService Service(List<ChangesSinceRequest> seen, ChangesSinceResponse? response = null) =>
+        new StubChangeDetectionService(request =>
+        {
+            seen.Add(request);
+            return response ?? new ChangesSinceResponse(Dataset, "cursor-2", 7, [], [], HasMore: false);
+        });
 
     private static McpToolExecutionHandler Handler(IGovernedChangeDetectionService? changes, GatewayOptions? options = null, IScopeQueryExecutionGuard? guard = null) =>
-        new(
-            Substitute.For<IGovernedSqlExecutionService>(),
-            Substitute.For<IGovernedDataQueryService>(),
-            Substitute.For<ICatalogDiscoveryService>(),
-            Substitute.For<IApiDispatcherService>(),
-            Substitute.For<ILineageGraphStore>(),
-            new InMemoryTableMetadataRepository(),
+        McpParityTestDoubles.Handler(
+            changeDetection: changes,
             gatewayOptions: Options.Create(options ?? new GatewayOptions()),
-            scopeGuard: guard,
-            changeDetection: changes);
+            scopeGuard: guard);
 
     private static string ErrorCode(string json)
     {
@@ -139,9 +122,7 @@ public sealed class McpGetChangesToolTests
     [InlineData("SOMETHING_ELSE", "DATASET_NOT_FOUND")]
     public async Task GetChanges_ForeignCursor_AnswersCursorInvalid(string serviceCode, string expected)
     {
-        var service = Substitute.For<IGovernedChangeDetectionService>();
-        service.GetChangesSinceAsync(Arg.Any<ChangesSinceRequest>(), Arg.Any<CancellationToken>())
-            .Returns<ChangesSinceResponse>(_ => throw new GatewaySecurityException("owner S-1-5-21-9 of table crm.public.customers", serviceCode));
+        var service = new StubChangeDetectionService(_ => throw new GatewaySecurityException("owner S-1-5-21-9 of table crm.public.customers", serviceCode));
         var handler = Handler(service);
 
         var json = await handler.ExecuteToolAsync(Tool, JsonSerializer.Serialize(new { dataset = Dataset, cursor = "foreign" }), Session());
@@ -155,9 +136,7 @@ public sealed class McpGetChangesToolTests
     [Fact]
     public async Task GetChanges_DeniedTable_AnswersDatasetNotFound()
     {
-        var service = Substitute.For<IGovernedChangeDetectionService>();
-        service.GetChangesSinceAsync(Arg.Any<ChangesSinceRequest>(), Arg.Any<CancellationToken>())
-            .Returns<ChangesSinceResponse>(_ => throw new GatewayForbiddenException("Table 'crm.public.customers' is not active."));
+        var service = new StubChangeDetectionService(_ => throw new GatewayForbiddenException("Table 'crm.public.customers' is not active."));
         var handler = Handler(service);
 
         var inactive = await handler.ExecuteToolAsync(Tool, JsonSerializer.Serialize(new { dataset = Dataset }), Session());
@@ -166,7 +145,7 @@ public sealed class McpGetChangesToolTests
 
         var registry = new McpToolRegistry();
         registry.RegisterTool(Tool);
-        var executor = Substitute.For<IMcpQueryExecutor>();
+        var executor = new StubMcpQueryExecutor();
         var guardrail = new AiDataGuardrailService(
             registry,
             Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
@@ -179,7 +158,7 @@ public sealed class McpGetChangesToolTests
         var denied = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.GetChanges, JsonSerializer.Serialize(new { dataset = Dataset })), Session());
 
         McpErrorEnvelopeAssert.Code(denied).ShouldBe(McpErrorCodes.DatasetNotFound);
-        await executor.DidNotReceiveWithAnyArgs().ExecuteOperationAsync(default!, default!, default!, default);
+        executor.Calls.ShouldBeEmpty();
     }
 
     [Trait("Category", "Security")]
@@ -188,9 +167,7 @@ public sealed class McpGetChangesToolTests
     {
         var registry = new McpToolRegistry();
         registry.RegisterTool(Tool);
-        var executor = Substitute.For<IMcpQueryExecutor>();
-        executor.ExecuteOperationAsync(Arg.Any<McpToolDefinition>(), Arg.Any<string>(), Arg.Any<McpSessionContext>(), Arg.Any<CancellationToken>())
-            .Returns("""{"dataset":"crm.public.customers","nextCursor":"c2","upsertedCount":1,"upserted":[{"id":1,"email":"john.doe@example.com"}]}""");
+        var executor = new StubMcpQueryExecutor("""{"dataset":"crm.public.customers","nextCursor":"c2","upsertedCount":1,"upserted":[{"id":1,"email":"john.doe@example.com"}]}""");
         var guardrail = new AiDataGuardrailService(
             registry,
             Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),

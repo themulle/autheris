@@ -1,4 +1,3 @@
-#pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
 namespace Autheris.Tests.Unit.Data;
 
 using Autheris.Application.Policy.Pdp;
@@ -188,17 +187,12 @@ public sealed class ChangesSinceDisclosureTests
     [Fact]
     public async Task ChangesSince_ProviderReceivesCapPlusOne()
     {
-        var provider = Substitute.For<IChangeVersionProvider>();
-        provider.ProvidesPreImages.Returns(true);
-        provider.GetCurrentVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(5L));
-        provider.GetMinValidVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(0L));
-        provider.GetChangesBetweenAsync(Table, Arg.Any<long>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<SourceChangeRecord>>(Array.Empty<SourceChangeRecord>()));
+        var provider = new RecordingChangeVersionProvider(currentVersion: 5L);
         var (service, _, cursor) = Setup(provider, Customers(), maxChanges: 10);
 
         await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant));
 
-        await provider.Received(1).GetChangesBetweenAsync(Table, 1L, 5L, 11, Arg.Any<CancellationToken>());
+        provider.RangeCalls.ShouldBe([(Table, 1L, 5L, 11)]);
     }
 
     [Fact]
@@ -225,16 +219,32 @@ public sealed class ChangesSinceDisclosureTests
     [Fact]
     public async Task ChangesSince_MaxChangesAboveOption_DoesNotRaiseCap()
     {
-        var provider = Substitute.For<IChangeVersionProvider>();
-        provider.ProvidesPreImages.Returns(true);
-        provider.GetCurrentVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(5L));
-        provider.GetMinValidVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(0L));
-        provider.GetChangesBetweenAsync(Table, Arg.Any<long>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<SourceChangeRecord>>(Array.Empty<SourceChangeRecord>()));
+        var provider = new RecordingChangeVersionProvider(currentVersion: 5L);
         var (service, _, cursor) = Setup(provider, Customers(), maxChanges: 10);
 
         await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, MaxChanges: 500));
 
-        await provider.Received(1).GetChangesBetweenAsync(Table, 1L, 5L, 11, Arg.Any<CancellationToken>());
+        provider.RangeCalls.ShouldBe([(Table, 1L, 5L, 11)]);
+    }
+
+    /// <summary>An empty change log at a fixed version that records the ranges it is asked for.</summary>
+    private sealed class RecordingChangeVersionProvider(long currentVersion) : IChangeVersionProvider
+    {
+        public List<(TableIdentifier Table, long Since, long UpTo, int MaxRecords)> RangeCalls { get; } = [];
+
+        public bool ProvidesPreImages => true;
+
+        public ValueTask<long?> GetCurrentVersionAsync(TableIdentifier table, CancellationToken ct = default) => new(currentVersion);
+
+        public ValueTask<long?> GetMinValidVersionAsync(TableIdentifier table, CancellationToken ct = default) => new(0L);
+
+        public Task<IReadOnlyList<SourceChangeRecord>> GetChangesBetweenAsync(TableIdentifier table, long sinceVersion, long upToVersion, int maxRecords, CancellationToken ct = default)
+        {
+            RangeCalls.Add((table, sinceVersion, upToVersion, maxRecords));
+            return Task.FromResult<IReadOnlyList<SourceChangeRecord>>(Array.Empty<SourceChangeRecord>());
+        }
+
+        public Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ReadCurrentRowsByPrimaryKeysAsync(TableIdentifier table, IReadOnlyList<string> primaryKeyColumns, IReadOnlyList<CompositeKey> keys, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(Array.Empty<IReadOnlyDictionary<string, object?>>());
     }
 }
