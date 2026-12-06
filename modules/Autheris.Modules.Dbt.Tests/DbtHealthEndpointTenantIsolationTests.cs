@@ -414,7 +414,6 @@ public sealed class DbtHealthEndpointTenantIsolationTests
                         services.AddSingleton<IDbtHealthCircuitBreaker>(circuitBreaker);
                         services.AddSingleton<IDbtMetadataIngestionService, StubMetadataIngestionService>();
                         services.AddSingleton<IDbtExposurePublisher, StubExposurePublisher>();
-                        services.AddSingleton<IDbtContractValidator, StubContractValidator>();
                         services.AddSingleton<IDbtSemanticManifestIngestionService, StubSemanticManifestIngestionService>();
                         services.AddSingleton<ISemanticCatalogService, StubSemanticCatalogService>();
                         services.AddSingleton(SemanticTenancy.FromOptions(null));
@@ -500,12 +499,6 @@ public sealed class DbtHealthEndpointTenantIsolationTests
     private sealed class StubExposurePublisher : IDbtExposurePublisher
     {
         public Task<string> GenerateExposuresYamlAsync(CancellationToken ct = default) =>
-            throw new NotSupportedException();
-    }
-
-    private sealed class StubContractValidator : IDbtContractValidator
-    {
-        public Task<DbtContractValidationResult> ValidateContractsStreamAsync(Stream manifestStream, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

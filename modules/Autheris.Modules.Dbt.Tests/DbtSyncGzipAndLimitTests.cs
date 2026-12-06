@@ -256,7 +256,6 @@ public sealed class DbtSyncGzipAndLimitTests
 
         limits["/modules/dbt/sync"].ShouldBe(configuredLimit);
         limits["/modules/dbt/governance"].ShouldBe(configuredLimit);
-        limits["/modules/dbt/validate-contract"].ShouldBe(configuredLimit);
     }
 
     [Fact]

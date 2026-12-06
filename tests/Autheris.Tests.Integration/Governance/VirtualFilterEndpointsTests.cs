@@ -239,7 +239,8 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     public async Task SyncPlan_AndApply_UseTheirOwnRoles()
     {
         var plan = Context(Tenant, SyncBody("c1"), "FilterSync");
-        (await StatusAsync(await VirtualFilterEndpoints.PlanSyncAsync(plan, _service), plan)).ShouldBe(StatusCodes.Status200OK);
+        plan.Request.QueryString = new QueryString("?dryRun=true");
+        (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(plan, _service), plan)).ShouldBe(StatusCodes.Status200OK);
         plan.Response.Body.Position = 0;
         (await new StreamReader(plan.Response.Body).ReadToEndAsync()).ShouldContain("nicht_ausgelieferte_krane");
 
@@ -251,6 +252,22 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var snapshot = await _repository.LoadSnapshotAsync();
         snapshot.Filters.ShouldHaveSingleItem().ManagedBy.ShouldBe(new ManagedBy("governance/access", "c1"));
         snapshot.Profiles.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DryRun_does_not_change_state_or_generation()
+    {
+        var before = await _repository.LoadSnapshotAsync();
+        var plan = Context(Tenant, SyncBody("c1"), "FilterAdmin");
+        plan.Request.QueryString = new QueryString("?dryRun=true");
+
+        (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(plan, _service), plan)).ShouldBe(StatusCodes.Status200OK);
+
+        var after = await _repository.LoadSnapshotAsync();
+        after.Generation.ShouldBe(before.Generation);
+        after.Filters.ShouldBeEmpty();
+        after.Profiles.ShouldBeEmpty();
     }
 
     [Fact]

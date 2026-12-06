@@ -94,7 +94,6 @@ public sealed partial class HttpApiSyncTests
         var endpointRejected = await ProductEndpoints.SyncAsync(
             CreateHttpContext(emptyPayload, hasSyncRole: true, readOnly: false),
             service: null,
-            apply: true,
             httpApiSync: service);
         StatusOf(endpointRejected).ShouldBe(StatusCodes.Status422UnprocessableEntity);
         repo.Tables.Values.ShouldAllBe(t => t.Table.IsActive);

@@ -328,7 +328,7 @@ public sealed class DbtTests
     }
 
     [Fact]
-    public async Task DbtContractValidator_DetectsBreakingChanges_WhenColumnsDroppedOrTypesChanged()
+    public async Task DbtContractComparer_DetectsBreakingChanges_WhenColumnsDroppedOrTypesChanged()
     {
         var tableId = new TableIdentifier("postgres", "raw", "stg_customers");
         var existingTable = new TableMetadata
@@ -345,11 +345,9 @@ public sealed class DbtTests
         };
 
         var metadataRepo = new InMemoryTableMetadataRepository(existingTable);
-        var logger = NullLogger<DbtContractValidator>.Instance;
-        var validator = new DbtContractValidator(metadataRepo, logger);
-
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(SampleDbtManifestJson));
-        var result = await validator.ValidateContractsStreamAsync(stream);
+        var models = await DbtArtifactStreamingParser.ParseManifestStreamAsync(stream);
+        var result = await DbtContractComparer.CompareAsync(models, metadataRepo);
 
         result.IsCompatible.ShouldBeFalse();
         result.ValidatedModelsCount.ShouldBe(1); // only stg_customers has contract.enforced = true
@@ -359,7 +357,7 @@ public sealed class DbtTests
     }
 
     [Fact]
-    public async Task DbtContractValidator_Passes_WhenContractIsCompatible()
+    public async Task DbtContractComparer_Passes_WhenContractIsCompatible()
     {
         var tableId = new TableIdentifier("postgres", "raw", "stg_customers");
         var existingTable = new TableMetadata
@@ -375,11 +373,9 @@ public sealed class DbtTests
         };
 
         var metadataRepo = new InMemoryTableMetadataRepository(existingTable);
-        var logger = NullLogger<DbtContractValidator>.Instance;
-        var validator = new DbtContractValidator(metadataRepo, logger);
-
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(SampleDbtManifestJson));
-        var result = await validator.ValidateContractsStreamAsync(stream);
+        var models = await DbtArtifactStreamingParser.ParseManifestStreamAsync(stream);
+        var result = await DbtContractComparer.CompareAsync(models, metadataRepo);
 
         result.IsCompatible.ShouldBeTrue();
         result.BreakingChanges.ShouldBeEmpty();

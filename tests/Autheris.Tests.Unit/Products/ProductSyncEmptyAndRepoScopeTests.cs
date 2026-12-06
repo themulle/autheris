@@ -246,7 +246,7 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
         };
 
         var planBody = JsonSerializer.Serialize(new { commit = Commit1, repository = "org/mixed", files });
-        var planResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody), _sync, apply: false, httpApiSync: httpApiSync);
+        var planResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody, dryRun: true), _sync, httpApiSync: httpApiSync);
         StatusOf(planResult).ShouldBe(StatusCodes.Status200OK);
         var planJson = JsonSerializer.SerializeToElement(((IValueHttpResult)planResult).Value!);
         var combinedPlanHash = planJson.GetProperty("planHash").GetString();
@@ -255,32 +255,32 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
         tableRepo.Tables.ShouldBeEmpty();
 
         // Apply without planHash -> 422 and neither side is mutated
-        var missingHashApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody), _sync, apply: true, httpApiSync: httpApiSync);
+        var missingHashApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody), _sync, httpApiSync: httpApiSync);
         StatusOf(missingHashApply).ShouldBe(StatusCodes.Status422UnprocessableEntity);
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
         tableRepo.Tables.ShouldBeEmpty();
 
         // Apply with wrong planHash -> 422 and neither side is mutated
         var wrongBody = JsonSerializer.Serialize(new { commit = Commit1, repository = "org/mixed", planHash = new string('c', 64), files });
-        var wrongApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(wrongBody), _sync, apply: true, httpApiSync: httpApiSync);
+        var wrongApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(wrongBody), _sync, httpApiSync: httpApiSync);
         StatusOf(wrongApply).ShouldBe(StatusCodes.Status422UnprocessableEntity);
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
         tableRepo.Tables.ShouldBeEmpty();
 
         // Apply with exact combined planHash -> 200 and both sides applied
         var exactBody = JsonSerializer.Serialize(new { commit = Commit1, repository = "org/mixed", planHash = combinedPlanHash, files });
-        var okApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(exactBody), _sync, apply: true, httpApiSync: httpApiSync);
+        var okApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(exactBody), _sync, httpApiSync: httpApiSync);
         StatusOf(okApply).ShouldBe(StatusCodes.Status200OK);
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldNotBeNull();
         tableRepo.Tables.ShouldContainKey(new TableIdentifier("tenant-a", "crm", "customer"));
 
         // Empty commit on mixed endpoint without allowEmpty -> 422
         var emptyBody = JsonSerializer.Serialize(new { commit = Commit2, files = Array.Empty<object>() });
-        var emptyRejected = await ProductEndpoints.SyncAsync(CreateEndpointContext(emptyBody), _sync, apply: false, httpApiSync: httpApiSync);
+        var emptyRejected = await ProductEndpoints.SyncAsync(CreateEndpointContext(emptyBody, dryRun: true), _sync, httpApiSync: httpApiSync);
         StatusOf(emptyRejected).ShouldBe(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static DefaultHttpContext CreateEndpointContext(string body)
+    private static DefaultHttpContext CreateEndpointContext(string body, bool dryRun = false)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, ProductHarness.SyncIdentity.Value)], "test");
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
@@ -293,6 +293,11 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
             ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
+        if (dryRun)
+        {
+            context.Request.QueryString = new QueryString("?dryRun=true");
+        }
+
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         return context;
