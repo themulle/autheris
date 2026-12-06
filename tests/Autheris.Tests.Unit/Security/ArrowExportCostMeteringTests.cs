@@ -116,7 +116,7 @@ public sealed class ArrowExportCostMeteringTests
         result.ShouldNotBeOfType<ProblemHttpResult>();
         var admit = _quota.Admits.ShouldHaveSingleItem();
         admit.EstimatedCost.ShouldBeGreaterThan(0);
-        admit.TransportMaxCost.ShouldBe(2000);
+        admit.TransportMaxCost.ShouldBe(WebSqlCostOptions.DefaultMaxStatementCost);
         var settle = _quota.Settles.ShouldHaveSingleItem();
         settle.Admission.ReservedCost.ShouldBe(900);
         settle.ActualCost.ShouldBeInRange(1, 899);

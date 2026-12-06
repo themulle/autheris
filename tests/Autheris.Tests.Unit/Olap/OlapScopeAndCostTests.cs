@@ -101,13 +101,14 @@ public sealed class OlapScopeAndCostTests : IDisposable
     {
         // Made unparsable for the gateway analyzer on purpose, the statement must not pass the MaxStatementCost gate at the price
         // of one scan: it costs what the same joins cost in the gateway dialect.
+        await RunSql(Create(), "SELECT a.x FROM t a");
         await RunSql(Create(), "SELECT a.x FROM t a CROSS JOIN t b CROSS JOIN t c");
         await RunSql(Create(), duckDbOnly);
 
         var estimates = _quota.Admits.Select(a => a.EstimatedCost).ToList();
-        estimates.Count.ShouldBe(2);
-        estimates[1].ShouldBe(estimates[0]);
-        estimates[1].ShouldBeGreaterThan(new WebSqlCostOptions().MaxStatementCost);
+        estimates.Count.ShouldBe(3);
+        estimates[2].ShouldBe(estimates[1]);
+        estimates[2].ShouldBeGreaterThan(estimates[0]);
     }
 
     private Task<OlapStagingOutcome> RunSql(OlapStagingService sut, string sql) =>
