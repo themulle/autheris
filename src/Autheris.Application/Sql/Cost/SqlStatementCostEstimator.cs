@@ -12,6 +12,37 @@ using TrinoSqlEngine.Analysis;
 
 public static class SqlStatementCostEstimator
 {
+    /// <summary>
+    /// True when the row term may use the aggregate weight: a root-level aggregate SELECT. Recursive CTEs and every other shape keep the full weight.
+    /// </summary>
+    public static bool IsAggregateStatement(SqlQueryMetadata metadata) =>
+        metadata.StatementType == SqlStatementType.Select && metadata.IsRootAggregate && !metadata.HasRecursiveCte;
+
+    /// <summary>Overflow-safe ceiling of <c>rowCostFactor * rows</c>, multiplied by <see cref="WebSqlCostOptions.AggregateRowCostWeight"/> for aggregate statements.</summary>
+    public static long RowTerm(double rowCostFactor, long rows, bool aggregate, WebSqlCostOptions options)
+    {
+        double product = rowCostFactor * Math.Max(0, rows);
+        if (aggregate)
+        {
+            product *= options.AggregateRowCostWeight;
+        }
+
+        return (product >= int.MaxValue || double.IsInfinity(product) || double.IsNaN(product))
+            ? int.MaxValue
+            : (long)Math.Ceiling(product);
+    }
+
+    /// <summary>
+    /// Smallest <c>MaxStatementCost</c> that still admits a plain SELECT at <paramref name="maxRowsWithLimit"/> rows with <paramref name="joinAllowance"/> joins:
+    /// base cost + row term + join terms.
+    /// </summary>
+    public static long MinimumConsistentStatementCost(QueryCostOptions c, QueryAnalysisOptions a, long maxRowsWithLimit, int joinAllowance = 2)
+    {
+        double rows = c.RowCostFactor * Math.Max(0, maxRowsWithLimit);
+        long rowTerm = (rows >= int.MaxValue || double.IsInfinity(rows) || double.IsNaN(rows)) ? int.MaxValue : (long)Math.Ceiling(rows);
+        return (long)c.BaseCost + rowTerm + ((long)joinAllowance * a.CostPerJoin);
+    }
+
     public static int EstimateCost(
         SqlQueryMetadata metadata,
         SqlRowLimit rowLimit,
@@ -70,10 +101,7 @@ public static class SqlStatementCostEstimator
         }
 
         long effectiveRows = isPaged ? rowLimit.DefaultMaxRows : rowLimit.Effective(metadata.ExplicitLimitValue);
-        double rProduct = costOptions.RowCostFactor * Math.Max(0, effectiveRows);
-        long rTerm = (rProduct >= int.MaxValue || double.IsInfinity(rProduct) || double.IsNaN(rProduct))
-            ? int.MaxValue
-            : (long)Math.Ceiling(rProduct);
+        long rTerm = RowTerm(costOptions.RowCostFactor, effectiveRows, IsAggregateStatement(metadata), webSqlCostOptions);
 
         long crossJoinSumK = 0;
         if (metadata.CrossJoins != null && metadata.CrossJoins.Count > 0)

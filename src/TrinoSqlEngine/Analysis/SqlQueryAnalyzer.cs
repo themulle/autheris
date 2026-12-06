@@ -46,6 +46,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
     private bool _hasExplicitLimit;
     private long? _explicitLimitValue;
     private bool _isRootQuerySpecification = true;
+    private bool _isRootAggregate;
 
     private sealed class CteStats
     {
@@ -125,7 +126,8 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
             GroupByColumnReferences = _groupByColumnReferences.Count > 0 ? _groupByColumnReferences.ToArray() : null,
             ProjectionColumnReferences = _projectionColumnReferences.Count > 0 ? _projectionColumnReferences.ToArray() : null,
             WrittenColumns = _writtenColumns.Count > 0 ? _writtenColumns.ToArray() : null,
-            IsMerge = _isMerge
+            IsMerge = _isMerge,
+            IsRootAggregate = _isRootAggregate
         };
     }
 
@@ -166,6 +168,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         _hasExplicitLimit = false;
         _explicitLimitValue = null;
         _isRootQuerySpecification = true;
+        _isRootAggregate = false;
     }
 
     public override void EnterSingleStatement(SqlBaseParser.SingleStatementContext context)
@@ -420,6 +423,10 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         if (_isRootQuerySpecification && _currentSubqueryDepth == 0)
         {
             _isRootQuerySpecification = false;
+            _isRootAggregate = IsDirectRootQuerySpecification(context) &&
+                (context.groupBy() != null ||
+                 context.setQuantifier()?.DISTINCT() != null ||
+                 AllItemsAreAggregates(context.selectItem()));
             var selectItems = context.selectItem();
             if (selectItems != null)
             {
@@ -442,6 +449,65 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
                     }
                 }
             }
+        }
+    }
+
+    private static bool IsDirectRootQuerySpecification(SqlBaseParser.QuerySpecificationContext context) =>
+        context.Parent is SqlBaseParser.QueryPrimaryDefaultContext primary &&
+        primary.Parent is SqlBaseParser.QueryTermDefaultContext term &&
+        term.Parent is SqlBaseParser.QueryNoWithContext noWith &&
+        noWith.Parent is SqlBaseParser.QueryContext query &&
+        query.Parent is SqlBaseParser.RootQueryContext;
+
+    private static bool AllItemsAreAggregates(SqlBaseParser.SelectItemContext[]? items)
+    {
+        if (items == null || items.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var item in items)
+        {
+            if (item is not SqlBaseParser.SelectSingleContext single || !IsAggregateCall(single.expression()))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsAggregateCall(SqlBaseParser.ExpressionContext? expression)
+    {
+        if (expression?.booleanExpression() is not SqlBaseParser.PredicatedContext predicated ||
+            predicated.predicate() != null ||
+            predicated.valueExpression() is not SqlBaseParser.ValueExpressionDefaultContext valueDefault)
+        {
+            return false;
+        }
+
+        return IsAggregateCall(valueDefault.primaryExpression());
+    }
+
+    private static bool IsAggregateCall(SqlBaseParser.PrimaryExpressionContext? primary)
+    {
+        switch (primary)
+        {
+            case SqlBaseParser.ParenthesizedExpressionContext paren:
+                return IsAggregateCall(paren.expression());
+            case SqlBaseParser.ListaggContext listagg:
+                return listagg.over() == null;
+            case SqlBaseParser.FunctionCallContext call:
+                if (call.over() != null)
+                {
+                    return false;
+                }
+
+                var parts = call.qualifiedName()?.identifier();
+                return parts is { Length: > 0 } &&
+                    SqlAggregateFunctions.Names.Contains(SqlIdentifierHelper.NormalizeIdentifier(parts[^1].GetText()));
+            default:
+                return false;
         }
     }
 

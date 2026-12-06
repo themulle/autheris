@@ -205,9 +205,20 @@ public sealed class WebSqlCostOptions
 {
     public const string SectionName = "Cost";
 
+    /// <summary>Default for <see cref="MaxStatementCost"/>: admits a plain SELECT with the default maximum LIMIT and two joins.</summary>
+    public const int DefaultMaxStatementCost = 6000;
+
     /// <summary>Maximum estimated cost permitted for a single WebSQL statement on HTTP /api/v1/sql and MCP query_sql (transport-wide cap; ignores ClientTiers TierLimits and ScopeLimits MaxCostPerQuery).</summary>
     [Range(1, 1_000_000)]
-    public int MaxStatementCost { get; init; } = 2000;
+    public int MaxStatementCost { get; init; } = DefaultMaxStatementCost;
+
+    /// <summary>
+    /// Multiplier applied to the row term of a root aggregate statement (GROUP BY, DISTINCT or aggregate-only projection) estimated from its LIMIT or page size.
+    /// Aggregates return far fewer rows than they read, so the LIMIT overstates the delivered volume; delivered rows are still settled at the full row factor.
+    /// Range 0.01 to 1.0 (1.0 disables the discount).
+    /// </summary>
+    [Range(0.01, 1.0)]
+    public double AggregateRowCostWeight { get; init; } = 0.1;
 
     /// <summary>Cost weight added per cross join in a WebSQL statement.</summary>
     [Range(0, 100_000)]

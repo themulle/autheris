@@ -1,6 +1,8 @@
 namespace Autheris.Tests.Unit.Mcp;
 
 using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +12,7 @@ using Autheris.Domain.Model;
 using Autheris.Tests.Unit.TestSupport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
 
@@ -30,7 +33,7 @@ public sealed class CallerLimitsEndpointTests
                 new ConcurrencyLimits(one, one, one),
                 one,
                 one,
-                null,
+                new SqlQueryLimits(one, one, one, one, one, one, one, new LimitValue(1234, "tier"), "Estimate: model"),
                 new GraphQlQueryLimits(one, one, one, one)));
         }
     }
@@ -59,5 +62,25 @@ public sealed class CallerLimitsEndpointTests
 
         result.ShouldBeAssignableTo<IStatusCodeHttpResult>().StatusCode.ShouldBe(StatusCodes.Status401Unauthorized);
         service.Seen.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Response_ContainsSqlMaxCostPerStatement()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1"), new Claim("sid", "S-1-5-21-1"), DefaultTenantCaller.Claim], "TestAuth"));
+        var body = new MemoryStream();
+        var context = new DefaultHttpContext { User = principal, RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        context.Response.Body = body;
+
+        var result = await CallerLimitsEndpoints.HandleGetLimitsAsync(context, new FakeLimits(), CancellationToken.None);
+        await result.ExecuteAsync(context);
+
+        body.Position = 0;
+        using var doc = await JsonDocument.ParseAsync(body);
+        var sql = doc.RootElement.GetProperty("queryLimits").GetProperty("sql");
+        sql.GetProperty("maxCostPerStatement").GetProperty("value").GetInt32().ShouldBe(1234);
+        sql.GetProperty("maxCostPerStatement").GetProperty("source").GetString().ShouldBe("tier");
+        sql.GetProperty("costModel").GetString().ShouldBe("Estimate: model");
     }
 }

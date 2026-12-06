@@ -1,9 +1,11 @@
 namespace Autheris.Application.Common.Quota;
 
 using System;
+using System.Globalization;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Governance.Analysis;
 using Autheris.Application.Sql;
 using Autheris.Application.State.Caching.Interfaces;
 using Autheris.Domain.Model;
@@ -57,11 +59,17 @@ public sealed class CallerQueryLimitsService(IClientTierResolver tierResolver, I
             concurrency,
             duration,
             maxRows,
-            o.WebSql.Enabled ? Sql(o.WebSql, maxRows, duration) : null,
+            o.WebSql.Enabled ? Sql(o.WebSql, maxRows, duration, o.QueryCost, policy, tierPolicy) : null,
             GraphQl(o.GraphQL, policy, tierPolicy, maxRows));
     }
 
-    private static SqlQueryLimits Sql(WebSqlOptions webSql, LimitValue maxRows, LimitValue duration)
+    private static SqlQueryLimits Sql(
+        WebSqlOptions webSql,
+        LimitValue maxRows,
+        LimitValue duration,
+        QueryCostOptions queryCost,
+        ClientQuotaPolicy policy,
+        ClientQuotaPolicy tierPolicy)
     {
         var installationLimit = SqlRowLimit.For(webSql);
         var limit = maxRows.Value is { } cap ? installationLimit.CappedAt(cap) : installationLimit;
@@ -81,7 +89,33 @@ public sealed class CallerQueryLimitsService(IClientTierResolver tierResolver, I
             new LimitValue(webSql.MaxListParameterValues, Installation),
             new LimitValue(webSql.MaxListParameters, Installation),
             timeoutValue,
-            new LimitValue(webSql.Paging.TokenLifetimeMinutes, Installation));
+            new LimitValue(webSql.Paging.TokenLifetimeMinutes, Installation),
+            StatementCost(webSql.Cost, policy, tierPolicy),
+            CostModel(webSql.Cost, queryCost));
+    }
+
+    /// <summary>The ceiling admission enforces: the installation statement cap, further capped at the caller's own quota capacity.</summary>
+    private static LimitValue StatementCost(WebSqlCostOptions cost, ClientQuotaPolicy policy, ClientQuotaPolicy tierPolicy)
+    {
+        int installationCap = cost.MaxStatementCost > 0 ? cost.MaxStatementCost : WebSqlCostOptions.DefaultMaxStatementCost;
+        if (installationCap <= policy.MaxTokensCapacity)
+        {
+            return new LimitValue(installationCap, Installation);
+        }
+
+        var builtInCapacity = ClientQuotaPolicy.ForTier(policy.Tier).MaxTokensCapacity;
+        var source = policy.MaxTokensCapacity != tierPolicy.MaxTokensCapacity
+            ? ScopeSource
+            : tierPolicy.MaxTokensCapacity == builtInCapacity ? Installation : TierSource;
+        return new LimitValue(policy.MaxTokensCapacity, source);
+    }
+
+    private static string CostModel(WebSqlCostOptions cost, QueryCostOptions queryCost)
+    {
+        var analysis = new QueryAnalysisOptions();
+        static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+        return string.Create(CultureInfo.InvariantCulture,
+            $"Estimate: {N(queryCost.BaseCost)} + {N(queryCost.RowCostFactor)} per row of the LIMIT or page.size ({N(queryCost.RowCostFactor * cost.AggregateRowCostWeight)} for GROUP BY, DISTINCT or aggregate-only statements) + {N(analysis.CostPerJoin)} per join + {N(analysis.CostPerSubqueryDepth)} per subquery level + {N(analysis.UnboundedScanPenalty)} without LIMIT or paging; delivered rows are settled afterwards.");
     }
 
     private static GraphQlQueryLimits GraphQl(GraphQLOptions gql, ClientQuotaPolicy policy, ClientQuotaPolicy tierPolicy, LimitValue maxRows)
