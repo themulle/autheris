@@ -21,6 +21,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- Discovery statistics (REST catalog, GraphQL catalog, MCP `describe_dataset`) no longer publish `minValue`, `maxValue` or `topValues` to a row-restricted caller (row policy, mandatory or Virtual Filter, row-dependent grants) or when the row state is undetermined; such callers keep only `nullable` and `nullRatio`. Tables whose uploaded statistics report fewer than 20 rows, or no row count, publish no min, max or top values, and `nullRatio` is coarsened to 5 % steps (#1599).
+
+### Removed
+- The unused `GovernedTableCacheExecutionService` and its registration (#1599).
+
 ## [2.6.0] - 2026-12-06
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps.

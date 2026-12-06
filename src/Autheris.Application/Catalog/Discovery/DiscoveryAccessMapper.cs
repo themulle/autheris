@@ -49,6 +49,11 @@ public static class DiscoveryAccessMapper
             : (null, null);
         var visibleCols = table.Columns.Where(static c => !c.DiscoveryHidden).ToList();
 
+        // Value-bearing statistics describe every row of the table: a row-restricted caller gets format and empty share only, and a
+        // table with fewer rows than the threshold (or an unknown row count) publishes no min, max or top values.
+        var rowRestricted = colStatsByName is not null && IsRowRestrictedOrUndetermined(decision);
+        var valuesReleasable = !rowRestricted && tableStats?.ApproxRowCount is >= MinRowsForValueStatistics;
+
         var defs = classificationDefinitions
             ?? ClassificationAccessResolver.BuiltInCatalog(tenantId ?? ClassificationScopes.Global).Definitions;
         var mappedCols = new List<DiscoveryColumn>(visibleCols.Count);
@@ -96,10 +101,15 @@ public static class DiscoveryAccessMapper
                 colStatsByName != null &&
                 colStatsByName.TryGetValue(col.ColumnName, out var parsedColStats))
             {
-                // Callers only receive value-bearing statistics for columns that are Clear and without an active mask category.
-                stats = colState != DiscoveryColumnState.Clear || hasEffectiveMaskCategory
-                    ? parsedColStats with { MinValue = null, MaxValue = null, TopValues = null }
-                    : parsedColStats;
+                // Value-bearing statistics only for an unrestricted caller, a Clear column without an active mask category and a large enough table.
+                stats = rowRestricted
+                    ? parsedColStats with
+                    {
+                        ApproxDistinctCount = null, MinLength = null, MaxLength = null, MinValue = null, MaxValue = null, TopValues = null
+                    }
+                    : colState != DiscoveryColumnState.Clear || hasEffectiveMaskCategory || !valuesReleasable
+                        ? parsedColStats with { MinValue = null, MaxValue = null, TopValues = null }
+                        : parsedColStats;
             }
 
             mappedCols.Add(new DiscoveryColumn(
@@ -390,6 +400,25 @@ public static class DiscoveryAccessMapper
         : isRecentlyExpired ? DiscoveryAccessState.Expired
         : DiscoveryAccessState.None;
 
+    /// <summary>Uploaded tables with fewer rows than this publish no min, max or top values: on a small table they name single records.</summary>
+    internal const long MinRowsForValueStatistics = 20;
+
+    /// <summary>
+    /// True when the caller reads only part of the table's rows, or when that cannot be ruled out: any row predicate, an applied
+    /// Virtual Filter, row-dependent or per-cell column grants, a Virtual Filter that is not provably enforced, or a transient failure.
+    /// </summary>
+    internal static bool IsRowRestrictedOrUndetermined(TableAccessDecision decision) =>
+        HasRowPredicate(decision) ||
+        decision.AppliedVirtualFilters is { Count: > 0 } ||
+        decision.RowPolicyBeforeVirtualFilters is not null ||
+        decision.RowPoliciesAfterVirtualFilters is { Count: > 0 } ||
+        decision.RowFilterParameters is { Count: > 0 } ||
+        decision.RowDependentColumns is { Count: > 0 } ||
+        decision.ColumnSignatures is { Count: > 0 } ||
+        decision.PerCellColumns is not null ||
+        decision.IsTransientFailure ||
+        decision.DeniedReasons?.Contains(TableAccessDecision.VirtualFilterEnforcementIncompleteCode, StringComparer.Ordinal) != false;
+
     internal static bool HasRowPredicate(TableAccessDecision decision) =>
         decision.RowPolicy is not null ||
         decision.MandatoryRowPolicy is not null ||
@@ -481,7 +510,7 @@ public static class DiscoveryAccessMapper
                     var c = prop.Value;
                     colStats[prop.Name] = new DiscoveryColumnStatistics(
                         Nullable: ReadNullableBool(c, "nullable"),
-                        NullRatio: ReadNullableDouble(c, "nullRatio"),
+                        NullRatio: CoarsenShare(ReadNullableDouble(c, "nullRatio")),
                         ApproxDistinctCount: ReadNullableInt64(c, "approxDistinctCount"),
                         MinLength: ReadNullableInt32(c, "minLength"),
                         MaxLength: ReadNullableInt32(c, "maxLength"),
@@ -498,6 +527,12 @@ public static class DiscoveryAccessMapper
             return (null, null);
         }
     }
+
+    /// <summary>Rounds a share to 5 % steps so that an exact ratio does not reveal single rows; a non-finite value is dropped.</summary>
+    private static double? CoarsenShare(double? share) =>
+        share is { } v && double.IsFinite(v)
+            ? Math.Round(Math.Clamp(v, 0.0, 1.0) * 20, MidpointRounding.AwayFromZero) / 20
+            : null;
 
     private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
     {
