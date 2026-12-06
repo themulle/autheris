@@ -213,7 +213,7 @@ public sealed partial class CiWorkflowArchitectureTests
     [Trait("Category", "Security")]
     public void Push_and_schedule_triggers_are_kept()
     {
-        Read("ci.yml").ShouldContain("  push:\n    branches: [ main ]");
+        Read("ci.yml").ShouldContain("  push:\n    branches: [ main, 'integration/**' ]");
         Read("codeql.yml").ShouldContain("  schedule:");
     }
 
