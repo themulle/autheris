@@ -56,6 +56,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
 
     private async Task AssertRejectedLikeMissingAsync(string channel, string key)
     {
+        host.RequireSeeded("control");
         DataProductAssert.ControlReadable(await _channels.ControlReadAsync(channel));
         var read = await _channels.ReadAsync(channel, host[key], SalesColumns);
         var neverExisted = await _channels.ReadAsync(channel, host.Missing, SalesColumns);
@@ -90,6 +91,23 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
             if (!host.HostWiresProductLoading)
             {
                 throw new XunitException("The host did not register ProductLoadService: the table cache is enabled by configuration but not registered (#1645).");
+            }
+
+            return Task.CompletedTask;
+        });
+
+    /// <summary>
+    /// P0: a product without explicit limits can be loaded (#1646). Registered gap: the default load limit of 1,000,000 rows exceeds the statement cost
+    /// ceiling, so the load fails; every fixture product therefore carries an explicit row limit.
+    /// </summary>
+    [ParityFact]
+    public Task P0_default_limits_product_loads() => ParityCell.RunAsync(
+        new ParityCellInfo("products", "Host", "P0", "default_limits", "postgres", GapId: DataProductKnownGaps.For("P0b", "Host")),
+        () =>
+        {
+            if (!host.DefaultLimitsProductLoads)
+            {
+                throw new XunitException($"A product without explicit limits did not load (#1646): {host.DefaultLimitsOutcome}");
             }
 
             return Task.CompletedTask;

@@ -10,6 +10,8 @@ public static class DataProductKnownGaps
     {
         // The host does not register the table cache and the product loading although the configuration enables them (#1645).
         ["P0|Host"] = "PARITY-GAP-073",
+        // A product without explicit limits cannot be loaded: the default load limit exceeds the statement cost ceiling (#1646).
+        ["P0b|Host"] = "PARITY-GAP-074",
         // GraphQL has no routing of the reserved product source: the product is no GraphQL root field.
         ["P1|GraphQl"] = "PARITY-GAP-071",
         ["P2|GraphQl"] = "PARITY-GAP-071",

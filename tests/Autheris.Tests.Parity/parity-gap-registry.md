@@ -203,6 +203,9 @@ Observed (data products, `DataProductParityTests` P1, P2, P6, P13). Capability: 
 ### PARITY-GAP-073
 Observed (CI run 47648012769, all product cells failed in fixture init with "No service for type ProductLoadService has been registered"). Capability: the host wires the governed table cache and the data product loading (`P0_host_wires_product_loading`). Channel: Host. Input: a host started with `Gateway:TableCache:Enabled=true`. Expected: `ProductLoadService`, `IProductResultRouter` and the table cache are registered. Actual: `GatewayServiceCollectionExtensions.AddGatewayInfrastructure` reads the configuration through `ImplementationInstance` of the `IConfiguration` descriptor, which `WebApplicationBuilder` registers with a factory, so `AddGovernedTableCache` and `AddProductLoading` never run in a real host. The fixture registers them itself until the issue is fixed. Issue: #1645. Remove the workaround in `ParityProductHostFixture` and this gap together with the fix.
 
+### PARITY-GAP-074
+Observed (CI run 47649372910, every product load in fixture init failed with `PRODUCT_LOAD_FAILED`, host log `SqlCostExceededException`). Capability: load of a data product without explicit limits (`P0_default_limits_product_loads`). Channel: Host. Input: a view product with `Limits` unset (`MaxRows` 0), `SELECT id FROM default.public.parity_sales`, load mode schedule. Expected: the product loads. Actual: `FederationProductQueryRunner` runs the definition with `RowLimit = HardMaxRows` (1,000,000) when `MaxRows` is 0 and `SqlTransports.ProductLoad` is cost-metered, so the estimate (0.5 per row) exceeds `Gateway:WebSql:Cost:MaxStatementCost` (10000 on the parity host). Issue: #1646. The fixture sets `MaxRows` 100 on every product until the issue is fixed; remove that workaround and this gap together with the fix.
+
 <!-- products end -->
 
 ### Observed server errors and leaks (SEC-PAR-05, not gaps)

@@ -70,9 +70,25 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     public ParityProduct Missing => Describe("p0_never_created");
 
     /// <summary>The seeded product of a row (<c>p1</c>..<c>p13</c>, procedures <c>p10</c> and <c>p11</c>).</summary>
-    public ParityProduct this[string key] => _products.TryGetValue(key, out var product)
-        ? product
-        : throw new KeyNotFoundException($"No seeded data product '{key}'.");
+    public ParityProduct this[string key]
+    {
+        get
+        {
+            RequireSeeded(key);
+            return _products.TryGetValue(key, out var product) ? product : throw new KeyNotFoundException($"No seeded data product '{key}'.");
+        }
+    }
+
+    /// <summary>Fails the calling row with the recorded reason when a seeding step of <paramref name="key"/> failed (nothing is swallowed: the fixture continues, the row fails).</summary>
+    public void RequireSeeded(string key)
+    {
+        if (_failures.TryGetValue(key, out var reason))
+        {
+            throw new Xunit.Sdk.XunitException($"Fixture seeding of '{key}' failed, the row cannot run: {reason}");
+        }
+    }
+
+    private readonly Dictionary<string, string> _failures = new(StringComparer.Ordinal);
 
     /// <summary>The product seeded for P9 may be refused at creation; both outcomes fail closed on every channel.</summary>
     public string P9Outcome { get; private set; } = "not seeded";
