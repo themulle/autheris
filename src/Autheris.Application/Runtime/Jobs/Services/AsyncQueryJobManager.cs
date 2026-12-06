@@ -191,28 +191,6 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         }
     }
 
-    private AsyncJobClusterRecord ToRecord(AsyncJobDescriptor d) => new(
-        d.JobId,
-        d.TenantId,
-        d.SubmittedByUserId,
-        d.Format,
-        d.State,
-        d.CreatedAt,
-        d.StartedAt,
-        d.CompletedAt,
-        d.RowsProduced,
-        d.BytesProduced,
-        d.ErrorMessage,
-        string.IsNullOrWhiteSpace(d.ResultFilePath) ? null : Path.GetFileName(d.ResultFilePath),
-        _node.NodeId,
-        d.SubmittedByGroupSids,
-        d.SubmittedByRoles,
-        d.SubmittedByScopes,
-        d.SubmittedGovernanceEpoch,
-        d.TargetTables,
-        d.SubmittedGroupResolutionComplete,
-        d.SubmittedTableSnapshots);
-
     /// <summary>Writes the cluster record of a job (TTL is reset on every write). A failure is fatal only for the submit.</summary>
     private async ValueTask WriteRecordAsync(AsyncJobDescriptor descriptor, bool throwOnFailure, CancellationToken ct)
     {
@@ -523,41 +501,6 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         !string.IsNullOrWhiteSpace(expectedSid) &&
         !string.IsNullOrWhiteSpace(actualSid) &&
         new Sid(expectedSid).Equals(new Sid(actualSid));
-
-    private AsyncJobDescriptor ToDescriptor(AsyncJobClusterRecord record)
-    {
-        var descriptor = new AsyncJobDescriptor(
-            record.JobId,
-            record.TenantId,
-            record.OwnerSid,
-            Query: string.Empty,
-            record.Format,
-            record.State,
-            record.CreatedAt,
-            record.StartedAt,
-            record.CompletedAt,
-            ResultFilePath: null,
-            record.RowsProduced,
-            record.BytesProduced,
-            record.ErrorMessage,
-            SubmittedByGroupSids: record.SubmittedByGroupSids,
-            SubmittedByRoles: record.SubmittedByRoles,
-            SubmittedByScopes: record.SubmittedByScopes,
-            SubmittedGovernanceEpoch: record.SubmittedGovernanceEpoch,
-            TargetTables: record.TargetTables,
-            SubmittedGroupResolutionComplete: record.SubmittedGroupResolutionComplete,
-            SubmittedTableSnapshots: record.SubmittedTableSnapshots);
-
-        // The owner node vanished without a terminal write: computed, never persisted.
-        var jobs = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();
-        var deadline = record.CreatedAt + TimeSpan.FromSeconds(Math.Max(1, jobs.MaxTimeoutSeconds)) + OwnerLostGrace;
-        if (record.State is AsyncJobState.Queued or AsyncJobState.Running && _time.GetUtcNow() > deadline)
-        {
-            return descriptor with { State = AsyncJobState.Failed, CompletedAt = deadline, ErrorMessage = "job owner node lost" };
-        }
-
-        return descriptor;
-    }
 
     internal async Task<Stream?> GetJobResultStreamAsync(
         string jobId,

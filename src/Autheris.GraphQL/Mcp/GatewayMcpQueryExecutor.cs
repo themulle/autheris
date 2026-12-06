@@ -777,6 +777,11 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             _logger.LogDebug(ex, "Fast-path table not found for '{ToolName}'. Falling back to GraphQL operation.", toolName);
             return null;
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            // STEP_UP_REQUIRED with the ticket of the challenge, never EXECUTION_FAILED.
+            return CreateMappedErrorResult(sessionContext.TenantId, toolName, ex);
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Fast-path execution failed for MCP tool '{ToolName}'.", toolName);

@@ -41,47 +41,9 @@ public static class AsyncJobEndpoints
             .RequireAuthorization()
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.AsyncJobSubmitted);
 
-        group.MapGet("/{jobId}/status", async (
-            string jobId,
-            IAsyncQueryJobManager jobManager,
-            HttpContext httpContext,
-            CancellationToken ct) =>
-        {
-            var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
-            var userSid = AsyncJobOwner.Resolve(httpContext.User) ?? string.Empty;
-
-            AsyncJobDescriptor? job;
-            try
-            {
-                job = await jobManager.GetJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
-            }
-            catch (ClusterStateUnavailableException)
-            {
-                return StateUnavailable(httpContext);
-            }
-
-            if (job == null)
-            {
-                return Results.NotFound();
-            }
-
-            var downloadUrl = job.State == AsyncJobState.Completed
-                ? $"/api/v1/jobs/{job.JobId}/result"
-                : null;
-
-            var response = new AsyncJobStatusResponse(
-                JobId: job.JobId,
-                State: job.State,
-                CreatedAt: job.CreatedAt,
-                StartedAt: job.StartedAt,
-                CompletedAt: job.CompletedAt,
-                RowsProduced: job.RowsProduced,
-                BytesProduced: job.BytesProduced,
-                ErrorMessage: job.ErrorMessage,
-                ResultDownloadUrl: downloadUrl);
-
-            return Results.Ok(response);
-        }).RequireAuthorization().WithAudit(AuditLevel.Summarized, AuditEventTypes.AsyncJobStatusRead);
+        group.MapGet("/{jobId}/status", GetJobStatusHandler)
+            .RequireAuthorization()
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.AsyncJobStatusRead);
 
         group.MapGet("/{jobId}/result", DownloadJobResultHandler)
             .RequireAuthorization()
@@ -123,6 +85,52 @@ public static class AsyncJobEndpoints
         return switches?.AsyncJobsEnabled ?? true;
     }
 
+    /// <summary>The job status of its owner; another caller's job answers 404 and never shows its error code or step-up ticket.</summary>
+    internal static async Task<IResult> GetJobStatusHandler(
+        string jobId,
+        IAsyncQueryJobManager jobManager,
+        HttpContext httpContext,
+        CancellationToken ct)
+    {
+        var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
+        var userSid = AsyncJobOwner.Resolve(httpContext.User) ?? string.Empty;
+
+        AsyncJobDescriptor? job;
+        try
+        {
+            job = await jobManager.GetJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+        }
+        catch (ClusterStateUnavailableException)
+        {
+            return StateUnavailable(httpContext);
+        }
+
+        if (job == null)
+        {
+            return Results.NotFound();
+        }
+
+        var downloadUrl = job.State == AsyncJobState.Completed
+            ? $"/api/v1/jobs/{job.JobId}/result"
+            : null;
+
+        var response = new AsyncJobStatusResponse(
+            JobId: job.JobId,
+            State: job.State,
+            CreatedAt: job.CreatedAt,
+            StartedAt: job.StartedAt,
+            CompletedAt: job.CompletedAt,
+            RowsProduced: job.RowsProduced,
+            BytesProduced: job.BytesProduced,
+            ErrorMessage: job.ErrorMessage,
+            ResultDownloadUrl: downloadUrl,
+            ErrorCode: job.State == AsyncJobState.Failed ? job.ErrorCode : null,
+            // GetJobAsync resolves the job of its owner only: the step-up ticket never reaches another caller.
+            TicketId: job.State == AsyncJobState.Failed ? job.StepUpTicketId : null);
+
+        return Results.Ok(response);
+    }
+
     internal static async Task<IResult> SubmitJobHandler(
         AsyncQueryJobRequest request,
         IAsyncQueryJobManager jobManager,
@@ -135,6 +143,11 @@ public static class AsyncJobEndpoints
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
+
+        // The job runs in a background scope without the request headers: the supplied step-up ticket travels with the queued request.
+        var stepUpTicket = httpContext.RequestServices?.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>()?.SuppliedTicketId;
+        request = request with { StepUpTicketId = stepUpTicket };
+
         AsyncJobDescriptor job;
         try
         {
