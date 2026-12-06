@@ -133,6 +133,22 @@ public sealed class SqlEndpointGovernedErrorTests
         raw.ShouldNotContain("secret_column");
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OperatorSqlUnknownColumn_DoesNotEchoNameOrHint(bool post)
+    {
+        var (context, raw, body) = await RunAsync(
+            new SqlUnknownColumnException("secret_column", 2, 9, TrinoSqlEngine.TargetSqlDialect.PostgreSql), post);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        body.GetProperty("code").GetString().ShouldBe(GovernedSqlErrorCodes.UnknownColumn);
+        body.TryGetProperty("hint", out _).ShouldBeFalse();
+        body.TryGetProperty("line", out _).ShouldBeFalse();
+        raw.ShouldNotContain("secret_column");
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task UnmappedFailure_StaysGeneric500()

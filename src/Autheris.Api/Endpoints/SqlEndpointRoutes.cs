@@ -690,10 +690,10 @@ public static class SqlEndpointRoutes
     /// <summary>
     /// A governed SQL error (compiler, limit, policy, DML, cost, quota, source drift) answers with its stable code and the fixed message of
     /// that code, as WebSQL does, instead of the generic 500. The statement is declared by the operator, not sent by the caller, so its
-    /// position and any echoed name are left out of the answer.
+    /// position, any echoed name and the hint (which names the function, column or construct) are left out of the answer.
     /// </summary>
     internal static Task WriteGovernedErrorAsync(HttpContext httpContext, Exception ex, SqlErrorMapping mapped, ILogger logger, CancellationToken ct) =>
-        SqlErrorResponse.WriteAsync(httpContext, ex, mapped with { Line = null, Column = null, Subject = null }, logger, "SQL endpoint", ct);
+        SqlErrorResponse.WriteAsync(httpContext, ex, mapped with { Line = null, Column = null, Hint = null, Subject = null }, logger, "SQL endpoint", ct);
 
     private static Task WriteMethodNotAllowedAsync(HttpContext httpContext, CancellationToken ct)
     {
