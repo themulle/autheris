@@ -5,6 +5,7 @@ using HotChocolate.Execution;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using CrossSourceCodes = Autheris.Application.DataSources.Relations.CrossSourceRelationErrorCodes;
+using GateCodes = Autheris.GraphQL.Security.GraphQlGateErrorCodes;
 
 namespace Autheris.Api.Middleware;
 
@@ -142,7 +143,17 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "PRIMARY_KEY_REQUIRED",
         "DML_WRITE_CONNECTION_MISSING",
         "WRITE_BUDGET_EXHAUSTED",
-        "STEP_UP_REQUIRED"
+        "STEP_UP_REQUIRED",
+        // #1615: request gate refusals (subscription admission, dbt quarantine, schema sunsetting, change stream lag); fixed text.
+        GateCodes.NotAuthenticated,
+        GateCodes.TenantMismatch,
+        GateCodes.GroupsDegraded,
+        GateCodes.TokenExpired,
+        GateCodes.TokenRevoked,
+        GateCodes.TableInQuarantine,
+        GateCodes.FieldPermanentlyDecommissioned,
+        GateCodes.UpgradeRequired,
+        GateCodes.CdcResyncRequired
     };
 
     /// <summary>
@@ -237,7 +248,17 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         [CrossSourceCodes.CrossSourceSortNotSupported] = CrossSourceCodes.FixedMessage(CrossSourceCodes.CrossSourceSortNotSupported),
         // Byte sizes and limits, and the column names of a related table, stay in the log.
         ["RESPONSE_TOO_LARGE"] = "The response exceeds the size limit. Request fewer rows or columns.",
-        ["COLUMN_NOT_RELEASED"] = "A requested column is not released for the current caller."
+        ["COLUMN_NOT_RELEASED"] = "A requested column is not released for the current caller.",
+        // The thrower's text named the table or model, the field and its sunset date; structured details stay in the extensions.
+        [GateCodes.NotAuthenticated] = GateCodes.FixedMessage(GateCodes.NotAuthenticated),
+        [GateCodes.TenantMismatch] = GateCodes.FixedMessage(GateCodes.TenantMismatch),
+        [GateCodes.GroupsDegraded] = GateCodes.FixedMessage(GateCodes.GroupsDegraded),
+        [GateCodes.TokenExpired] = GateCodes.FixedMessage(GateCodes.TokenExpired),
+        [GateCodes.TokenRevoked] = GateCodes.FixedMessage(GateCodes.TokenRevoked),
+        [GateCodes.TableInQuarantine] = GateCodes.FixedMessage(GateCodes.TableInQuarantine),
+        [GateCodes.FieldPermanentlyDecommissioned] = GateCodes.FixedMessage(GateCodes.FieldPermanentlyDecommissioned),
+        [GateCodes.UpgradeRequired] = GateCodes.FixedMessage(GateCodes.UpgradeRequired),
+        [GateCodes.CdcResyncRequired] = GateCodes.FixedMessage(GateCodes.CdcResyncRequired)
     };
 
     /// <summary>Every code a GraphQL error can carry after this filter (for the error-code registry).</summary>
@@ -272,7 +293,16 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "AGGREGATION_TIME_BUCKET_UNSUPPORTED",
         "AGGREGATION_TIME_BUCKET_LIMIT_EXCEEDED",
         "ROW_POLICY_EXPRESSION_NOT_ALLOWED",
-        "STEP_UP_REQUIRED"
+        "STEP_UP_REQUIRED",
+        GateCodes.NotAuthenticated,
+        GateCodes.TenantMismatch,
+        GateCodes.GroupsDegraded,
+        GateCodes.TokenExpired,
+        GateCodes.TokenRevoked,
+        GateCodes.TableInQuarantine,
+        GateCodes.FieldPermanentlyDecommissioned,
+        GateCodes.UpgradeRequired,
+        GateCodes.CdcResyncRequired
     };
 
     private static readonly string[] SensitivePatterns =

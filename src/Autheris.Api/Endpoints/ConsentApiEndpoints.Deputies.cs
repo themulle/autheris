@@ -185,7 +185,7 @@ public static partial class ConsentApiEndpoints
     private static DeputyRelationEntry ToEntry(DeputyRelationBody body) =>
         new(body.ExternalId, body.Principal, body.Deputy, body.ValidFrom, body.ValidTo);
 
-    private static IResult ToResponse(DeputyRelationResult result, HttpContext context) => result.Outcome switch
+    internal static IResult ToResponse(DeputyRelationResult result, HttpContext context) => result.Outcome switch
     {
         DeputyRelationOutcome.Ok when result.Relations is { } relations => Results.Ok(new { items = relations.Select(ToDeputyRelationDto).ToArray() }),
         DeputyRelationOutcome.Ok => Results.Ok(new

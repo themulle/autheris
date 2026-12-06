@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Errors;
 using Autheris.Api.Security;
 using Autheris.Application.Governance.Rights;
 using Autheris.Application.Governance.SingleApproval;
@@ -121,7 +122,7 @@ public static class FunctionalRightEndpoints
         return new SingleApprovalWriter(subject, identifiers, groupsAndRoles);
     }
 
-    private static async Task<IResult> RefusedAsProblemAsync(HttpContext httpContext, Func<Task<IResult>> action)
+    internal static async Task<IResult> RefusedAsProblemAsync(HttpContext httpContext, Func<Task<IResult>> action)
     {
         try
         {
@@ -134,7 +135,7 @@ public static class FunctionalRightEndpoints
         }
         catch (SecurityException)
         {
-            return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, "FUNCTIONAL_RIGHT_NOT_CONFERRABLE", "The functional-right change was refused.", httpContext);
+            return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, ApiErrorCodes.FunctionalRightNotConferrable, "The functional-right change was refused.", httpContext);
         }
     }
 }

@@ -12,6 +12,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.GraphQL.Security;
 using HotChocolate;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -90,7 +91,7 @@ public sealed class CdcSubscriptionGovernor
         ArgumentNullException.ThrowIfNull(principal);
         transportGate ??= Autheris.Application.DataSources.DenyAllTransportGate.Instance;
         var tenant = principal.GetTenantId();
-        var sid = principal.GetUserSid() ?? throw Denied("AUTH_NOT_AUTHENTICATED", "Unauthorized: no user SID in the token.");
+        var sid = principal.GetUserSid() ?? throw Denied(GraphQlGateErrorCodes.NotAuthenticated, GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.NotAuthenticated));
 
         string? denial = null;
         if (table == null)

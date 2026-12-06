@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Breaking for clients:** error codes that used to be replaced on the way out now reach the client as themselves with a fixed text. REST: the classification administration codes (`CLASSIFICATION_*`), the deputy relation codes (`DEPUTY_*`) and `FUNCTIONAL_RIGHT_NOT_CONFERRABLE` instead of the status default (`ACCESS_DENIED`, `BAD_REQUEST`, `RESOURCE_NOT_FOUND`, `CONFLICT`, `UNPROCESSABLE_ENTITY`). GraphQL: the subscription codes `AUTH_NOT_AUTHENTICATED`, `AUTH_TENANT_MISMATCH`, `AUTH_GROUPS_DEGRADED`, `AUTH_TOKEN_EXPIRED`, `AUTH_TOKEN_REVOKED` and `CDC_RESYNC_REQUIRED` instead of `INTERNAL_SERVER_ERROR`. `TABLE_IN_QUARANTINE`, `UPGRADE_REQUIRED`, `FIELD_PERMANENTLY_DECOMMISSIONED` and the request-level `AUTH_NOT_AUTHENTICATED` keep their code but now carry a fixed message that no longer names the table, model, field or sunset date (the structured extensions stay) (#1615).
+
 ## [2.6.0] - 2026-12-06
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps.
