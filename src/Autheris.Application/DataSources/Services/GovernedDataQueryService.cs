@@ -367,7 +367,9 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
             Limit: limit,
             HasMore: hasMore,
             Columns: columnInfos,
-            Data: processedRows)
+            Data: processedRows,
+            // a server cap (page maximum or scope row limit), not the client, made the page smaller while more rows exist.
+            Truncated: hasMore && limit < request.Limit)
         {
             TotalCount = totalCount,
             NextCursor = hasMore && pageCount > 0 && keyset is not null ? IssueNextCursor(keyset, pagedRows[pageCount - 1]) : null

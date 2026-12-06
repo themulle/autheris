@@ -33,7 +33,7 @@ Accept: application/json
 - `after` (string): Keyset cursor, the `nextCursor` of the previous page (see [Keyset paging](#keyset-paging)).
 - `Accept` Header: Supports `application/json`, `application/vnd.apache.parquet`, or `application/vnd.apache.arrow.stream`.
 
-The response envelope contains `offset`, `limit`, `hasMore`, `columns` and `data`; `count` is the number of rows on the page. `totalCount` is present only with `count=true`, and `nextCursor` only when a keyset cursor is issued.
+The response envelope contains `offset`, `limit`, `hasMore`, `truncated`, `columns` and `data`; `count` is the number of rows on the page. `totalCount` is present only with `count=true`, and `nextCursor` only when a keyset cursor is issued. `limit` is the effective page size: a requested `limit` above 1000 or above the scope's `MaxResultRows` is lowered. When that lowering cut rows that exist, `truncated` is `true` and the response carries `X-Autheris-Truncated: true`; `hasMore` alone means the next page exists.
 
 #### Pagination:
 **Single-source SQL tables** push the page down to the database. The service emits the Trino form `OFFSET n ROWS LIMIT m` (with `m = limit + 1`; the extra row populates `hasMore`) through the governed compile path, and each dialect generator emits its native pagination (`LIMIT/OFFSET`, `OFFSET .. ROWS FETCH NEXT .. ROWS ONLY`, and so on). No rows are skipped in the gateway, so a deep page costs O(limit) in the gateway. Row-level security is part of the compiled WHERE clause, so the offset applies after it.

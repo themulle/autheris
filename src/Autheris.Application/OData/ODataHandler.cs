@@ -87,6 +87,25 @@ public sealed partial class ODataHandler : IODataHandler
 
     internal Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? ScopeGuard { get; init; }
 
+    /// <summary>Gateway:RowLimits:OData: page size without $top and the ceiling of $top.</summary>
+    internal Autheris.Domain.Options.ChannelRowLimitOptions RowLimits { get; init; } = new();
+
+    /// <summary>Page size without $top when OData has no own value.</summary>
+    internal const int DefaultPageRows = 100;
+
+    /// <summary>Ceiling of $top when OData has no own value; a configured value of 0 or less also means this (never unbounded).</summary>
+    internal const int DefaultMaxPageRows = 1000;
+
+    /// <summary>The ceiling of $top: RowLimits:OData:MaxAllowedRows, at most <see cref="Autheris.Application.Sql.SqlRowLimit.HardMaxRows"/>.</summary>
+    internal static int ResolveMaxTop(Autheris.Domain.Options.ChannelRowLimitOptions? limits) =>
+        limits?.MaxAllowedRows is > 0 and var max
+            ? (int)Math.Min(max, Autheris.Application.Sql.SqlRowLimit.HardMaxRows)
+            : DefaultMaxPageRows;
+
+    /// <summary>The page without $top: RowLimits:OData:DefaultMaxRows, never above <see cref="ResolveMaxTop"/>.</summary>
+    internal static int ResolveDefaultTop(Autheris.Domain.Options.ChannelRowLimitOptions? limits) =>
+        (int)Math.Min(limits?.DefaultMaxRows is > 0 and var rows ? rows : DefaultPageRows, ResolveMaxTop(limits));
+
     internal Autheris.Application.Common.Interfaces.IClientIpResolver? ClientIpResolver { get; init; }
 
     internal Func<string, TableFilterClause> ParseFilter { get; init; } = static filter => ODataFilterParser.Parse(filter);
@@ -489,9 +508,11 @@ public sealed partial class ODataHandler : IODataHandler
             }
         }
 
-        // Safe limit handling: default top 100, max 1000
+        // Gateway:RowLimits:OData bounds the page (default 100 without $top, $top at most 1000 unless configured).
         // EXT-19: $top=0 is the standard count probe and returns no rows.
-        var effectiveTop = top.HasValue ? Math.Clamp(top.Value, 0, 1000) : 100;
+        var effectiveTop = top.HasValue ? Math.Clamp(top.Value, 0, ResolveMaxTop(RowLimits)) : ResolveDefaultTop(RowLimits);
+        // the page the client asked for; a server cap (row limit or scope) below it is reported as truncation.
+        var requestedTop = top ?? effectiveTop;
         var effectiveSkip = skip.HasValue ? Math.Max(0, skip.Value) : 0;
 
         IReadOnlyList<string>? requestedFields = null;
@@ -762,7 +783,8 @@ public sealed partial class ODataHandler : IODataHandler
         return new ODataQueryResult(
             Success: true,
             StatusCode: 200,
-            Payload: payload
+            Payload: payload,
+            Truncated: nextLink != null && effectiveTop < requestedTop
         );
     }
 

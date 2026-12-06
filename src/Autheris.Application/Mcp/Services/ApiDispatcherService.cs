@@ -129,7 +129,8 @@ public sealed class ApiDispatcherService : IApiDispatcherService
             var select = ExtractStringList(paramDict, "select");
             var filter = ExtractString(paramDict, "filter");
             var orderBy = ExtractString(paramDict, "orderby") ?? ExtractString(paramDict, "order_by");
-            var limit = ExtractInt(paramDict, "limit") ?? 50;
+            // Mcp:MaxResultRows (and an active scope limit) bound the page before the read; a client value only lowers it.
+            var limit = Math.Min(ExtractInt(paramDict, "limit") ?? 50, McpRowCap.ResolveToolCap(_mcpOptions));
             var offset = ExtractInt(paramDict, "offset") ?? 0;
 
             var request = new DatasetQueryRequest(table.Value, select, filter, orderBy, limit, offset, SqlTransports.Mcp);

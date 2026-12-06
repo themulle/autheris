@@ -217,6 +217,7 @@ public static class McpSemanticTools
         ISemanticMetricQueryService metricQueryService,
         ClaimsPrincipal principal,
         string? argumentsJson,
+        int rowCap = McpRowCap.DefaultCap,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(metricQueryService);
@@ -287,9 +288,15 @@ public static class McpSemanticTools
             TableFilterClause? whereClause = !string.IsNullOrWhiteSpace(whereSql)
                 ? TableFilterClause.FromTrinoText(whereSql, Array.Empty<string>())
                 : null;
+
+            // Mcp:MaxResultRows bounds the groups like the rows of the other tools: a client limit lowers the cap, never raises it,
+            // and an absent or non-positive limit means the cap, never unbounded.
+            var cap = Math.Max(1, rowCap);
+            var effectiveLimit = limit is > 0 ? Math.Min(limit.Value, cap) : cap;
+            var capSetLimit = limit is not > 0 || limit.Value > cap;
             var result = await metricQueryService.QueryMetricsAsync(
                 principal,
-                new MetricQueryRequest(metrics, groupBy, whereClause, timeGranularity, Limit: limit)
+                new MetricQueryRequest(metrics, groupBy, whereClause, timeGranularity, Limit: effectiveLimit)
                 {
                     PreferredBackend = preferredBackend
                 },
@@ -297,7 +304,16 @@ public static class McpSemanticTools
 
             // Aggregation on a masked column is refused by the governed service, so a returned result carries no masked values.
             McpResultMasking.Report(false);
-            return JsonSerializer.Serialize(result, IndentedOptions);
+            if (!capSetLimit || !result.Metadata.Truncated)
+            {
+                return JsonSerializer.Serialize(result, IndentedOptions);
+            }
+
+            // The cap cut groups that existed: the same top-level signal as the other row tools, no count of the cut groups.
+            var node = JsonSerializer.SerializeToNode(result, IndentedOptions)!.AsObject();
+            node["truncated"] = true;
+            node["rowCap"] = cap;
+            return node.ToJsonString(IndentedOptions);
         }
         catch (Exception ex) when (ex is not TransportNotAllowedException and (GatewaySecurityException or GatewayInvalidQueryException or KeyNotFoundException or ArgumentException))
         {

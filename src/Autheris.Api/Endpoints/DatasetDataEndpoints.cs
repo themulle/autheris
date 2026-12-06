@@ -371,6 +371,10 @@ public static class DatasetDataEndpoints
     {
         response.ContentType = "application/json; charset=utf-8";
         response.StatusCode = StatusCodes.Status200OK;
+        if (envelope.Truncated)
+        {
+            response.Headers["X-Autheris-Truncated"] = "true";
+        }
 
         await using var writer = new Utf8JsonWriter(response.Body);
 
@@ -380,6 +384,7 @@ public static class DatasetDataEndpoints
         writer.WriteNumber("offset", envelope.Offset);
         writer.WriteNumber("limit", envelope.Limit);
         writer.WriteBoolean("hasMore", envelope.HasMore);
+        writer.WriteBoolean("truncated", envelope.Truncated);
         if (envelope.TotalCount is { } totalCount)
         {
             writer.WriteNumber("totalCount", totalCount);

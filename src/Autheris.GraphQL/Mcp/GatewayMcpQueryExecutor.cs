@@ -62,13 +62,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         return trimmed;
     }
 
-    private int RowCap()
-    {
-        var cap = McpRowCap.ResolveCap(_options.CurrentValue.Mcp.MaxResultRows);
-        return Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var scopeLease)
-            ? scopeLease.ClampRows(cap)
-            : cap;
-    }
+    private int RowCap() => McpRowCap.ResolveToolCap(_options.CurrentValue.Mcp);
 
     public GatewayMcpQueryExecutor(
         IRequestExecutorProvider executorProvider,

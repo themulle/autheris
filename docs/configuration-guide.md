@@ -863,7 +863,7 @@ Exposes authorized GraphQL persisted queries as typed tools for autonomous AI ag
 | `Mcp:Enabled` | `bool` | `true \| false` | `false` | Enables the MCP server (streamable HTTP at `Mcp:EndpointPath`, official MCP C# SDK, stateless). |
 | `Mcp:EndpointPath` | `string` | URL path | `"/mcp"` | Path of the MCP endpoint (streamable HTTP). |
 | `Mcp:MaxTokensPerCall` | `int` | `256 .. 128000` | `4096` | Maximum token budget per tool call; prevents context window overflows. |
-| `Mcp:MaxResultRows` | `int` | `1 .. 10000` | `100` | Maximum `query_sql` page size (a larger `page.size`, or a call without `page`, is run at this size before execution and the result carries `_meta.pageSizeCapped: true` when an explicit size was reduced; `next` stays valid) and upper limit of result rows for `query_dataset`, `call_procedure` and `sample_rows`, and of the changes `get_changes` returns per call. A smaller `limit` in the request is kept, a larger one never raises the limit; an invalid `limit` (0, negative, not an integer) is rejected. If rows of those tools were truncated, the result carries `truncated: true` and `rowCap`. `sample_rows` additionally stays limited to 20 rows. It no longer applies to `query_graphql`. A value `<= 0` falls back to `100`. |
+| `Mcp:MaxResultRows` | `int` | `1 .. 10000` | `100` | Maximum `query_sql` page size (a larger `page.size`, or a call without `page`, is run at this size before execution and the result carries `_meta.pageSizeCapped: true` when an explicit size was reduced; `next` stays valid) and upper limit of result rows for `query_dataset`, `call_procedure`, `sample_rows` and `invoke_api` data reads, of the changes `get_changes` returns per call, and of the groups of `query_metrics` (its `limit` is lowered to this value before the metric query runs; without a positive `limit` this value applies). A smaller `limit` in the request is kept, a larger one never raises the limit; an invalid `limit` (0, negative, not an integer) is rejected. If rows of those tools were truncated, the result carries `truncated: true` and `rowCap`. `sample_rows` additionally stays limited to 20 rows. It no longer applies to `query_graphql`. A value `<= 0` falls back to `100`. |
 | `Mcp:AllowedOperations` | `string[]` | GraphQL operations | `[]` | Allowlist of approved queries. |
 
 > `warn_allow_unmasked_ai_access` and `danger_bypass_mcp_auth` live exclusively under `Insecure` (ADR-012, phase 4).
@@ -980,8 +980,11 @@ All SQL transports run through the same WebSQL pipeline. Without their own value
 | `RowLimits:Parquet:...` | WebSQL with `Accept: application/vnd.apache.parquet` | `ParquetEgress:MaxRowsPerFile` |
 | `RowLimits:SqlEndpoints:...` | Declared SQL endpoints (`/api/v1/queries/...`) | – |
 | `RowLimits:ArrowExport:...` | Arrow-Export (`POST /api/v1/export/arrow`) | `Arrow:MaxExportRows` |
+| `RowLimits:AsyncJob:...` | Asynchronous query jobs (`POST /api/v1/jobs/query`) | – |
 
-Results that reach the limit are reported as truncated (`truncated`, `X-Autheris-Truncated`, for Parquet additionally `X-Export-Truncated`).
+OData has its own entry that does not fall back to `WebSql`: `RowLimits:OData:DefaultMaxRows` (page size without `$top`, default 100) and `RowLimits:OData:MaxAllowedRows` (ceiling of `$top`, default 1000; 0 or less keeps 1000).
+
+Results that reach the limit are reported as truncated: a `truncated` body flag and `X-Autheris-Truncated: true` on WebSQL (synchronous and asynchronous statements), procedures, SQL endpoints, REST data, OLAP and async jobs (status and download); for Parquet additionally `X-Export-Truncated`; OData sends the header only and keeps the standard payload. Trino reports the `AUTHERIS_ROW_LIMIT` warning, GraphQL `extensions.pagination.isTruncated`, MCP tools `truncated` with `rowCap`.
 
 ```json
 "RowLimits": {

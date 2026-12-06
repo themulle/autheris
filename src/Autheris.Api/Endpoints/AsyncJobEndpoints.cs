@@ -126,7 +126,14 @@ public static class AsyncJobEndpoints
             ResultDownloadUrl: downloadUrl,
             ErrorCode: job.State == AsyncJobState.Failed ? job.ErrorCode : null,
             // GetJobAsync resolves the job of its owner only: the step-up ticket never reaches another caller.
-            TicketId: job.State == AsyncJobState.Failed ? job.StepUpTicketId : null);
+            TicketId: job.State == AsyncJobState.Failed ? job.StepUpTicketId : null,
+            Truncated: job.Truncated);
+
+        // the job's row limit cut rows that existed: the same header as the synchronous channels.
+        if (job.Truncated)
+        {
+            httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
+        }
 
         return Results.Ok(response);
     }
@@ -280,6 +287,10 @@ public static class AsyncJobEndpoints
 
         MarkDomainAudited(httpContext);
         var fileName = $"query-result-{jobId}{fileExtension}";
+        if (job?.Truncated == true)
+        {
+            httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
+        }
 
         return Results.File(stream!, contentType, fileDownloadName: fileName);
     }
