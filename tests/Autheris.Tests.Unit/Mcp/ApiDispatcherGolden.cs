@@ -24,7 +24,7 @@ internal static class ApiDispatcherGolden
         - **GET /api/v1/catalog/search?q={query}&domain={domain}**: Fulltext search over datasets and columns.
 
         ## 3. WebSQL & Statement Execution
-        - **POST /api/v1/statement**
+        - **POST /api/v1/sql**
           - Description: Executes governed SQL statements with automatic AST rewriting.
           - Request body: `{ "sql": "SELECT id, email FROM sales.public.customers" }`.
 
@@ -41,7 +41,7 @@ internal static class ApiDispatcherGolden
             "description": "Governed REST Data API, Catalog Discovery, and WebSQL execution."
           },
           "paths": {
-            "/api/v1/data/{domain}/{table}": {
+            "/api/v1/data/{domain}/{schema}/{table}": {
               "get": {
                 "summary": "Governed REST Data API",
                 "responses": { "200": { "description": "Dataset query envelope" } }
@@ -59,7 +59,7 @@ internal static class ApiDispatcherGolden
                 "responses": { "200": { "description": "Datasources list" } }
               }
             },
-            "/api/v1/statement": {
+            "/api/v1/sql": {
               "post": {
                 "summary": "Execute WebSQL statement",
                 "responses": { "200": { "description": "Governed SQL query result" } }

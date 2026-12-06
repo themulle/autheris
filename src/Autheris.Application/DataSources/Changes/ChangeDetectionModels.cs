@@ -72,7 +72,8 @@ public sealed record ChangesSinceRequest(
     TenantId TenantId,
     IReadOnlyList<IReadOnlyDictionary<string, object?>>? KnownKeys = null,
     IReadOnlyList<string>? SelectColumns = null,
-    string? ClientIp = null);
+    string? ClientIp = null,
+    int? MaxChanges = null);
 
 /// <summary>
 /// Governed delta response containing net upserted rows, removed primary keys, and the next signed cursor (#77 Part 2).

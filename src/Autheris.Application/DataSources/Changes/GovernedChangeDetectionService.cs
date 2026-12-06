@@ -232,7 +232,12 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         // VF-13: at most MaxChangesPerCall changes are materialized. The provider is asked for the cap plus one; on an overflow the call is cut at the
         // last complete version (the records of one version are never split), HasMore is set and the cursor is issued at that version.
         // The scope's MaxResultRows narrows the per-call cap; a single version larger than the narrowed cap fails closed below.
+        // A caller-side bound (the MCP row cap) can only lower the cap, never raise it.
         int cap = Math.Max(1, lease.ClampRows(_options.MaxChangesPerCall));
+        if (request.MaxChanges is > 0 and var callerCap && callerCap < cap)
+        {
+            cap = callerCap;
+        }
         var fetched = await _versionProvider.GetChangesBetweenAsync(
             request.Table,
             cursorPayload.SyncVersion,

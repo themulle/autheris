@@ -13,6 +13,11 @@ public sealed record HitLStepUpTableTarget(
     TableAccessDecision? Decision = null,
     TableMetadata? Metadata = null);
 
+/// <summary>One step-up evaluation.</summary>
+/// <param name="ConsumeWhenRestrictedScopeHeld">When false and <paramref name="Principal"/> holds a restricted scope, approved tickets are
+/// validated but not consumed: a later execution of the same statement, which enforces step-up for exactly those callers, binds and
+/// consumes them (an MCP <c>submit_query_job</c> checked before its job runs). Every other caller consumes as usual, so a ticket is
+/// never left reusable.</param>
 public sealed record HitLStepUpRequest(
     string Surface,
     ClaimsPrincipal? Principal,
@@ -22,7 +27,8 @@ public sealed record HitLStepUpRequest(
     string? SuppliedTicketId = null,
     string? CanonicalPayload = null,
     bool RequireRestrictedScope = true,
-    bool ThrowOnDeny = true);
+    bool ThrowOnDeny = true,
+    bool ConsumeWhenRestrictedScopeHeld = true);
 
 public sealed record HitLStepUpOutcome(
     bool Allowed,

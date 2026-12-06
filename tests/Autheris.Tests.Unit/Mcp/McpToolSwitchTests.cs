@@ -406,7 +406,7 @@ public sealed class McpToolSwitchTests
         closedRest.FindTool("describe_api")!.InputJsonSchema.ShouldNotContain("/api/v1/data");
         closedQuery.FindTool("describe_api").ShouldNotBeNull();
         closedQuery.FindTool("describe_api")!.InputJsonSchema.ShouldNotContain("/api/v1/data");
-        open.FindTool("describe_api")!.InputJsonSchema.ShouldContain("/api/v1/data/{domain}/{table}");
+        open.FindTool("describe_api")!.InputJsonSchema.ShouldContain("/api/v1/data/{domain}/{schema}/{table}");
         closedRest.FindTool("describe_api")!.InputJsonSchema.ShouldContain("/api/v1/catalog/datasets");
     }
 

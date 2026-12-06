@@ -45,6 +45,17 @@ public sealed class ApiDispatcherService : IApiDispatcherService
     private readonly McpOptions? _mcpOptions;
     private readonly WebSqlOptions? _webSqlOptions;
 
+    /// <summary>The governed SQL route of the HTTP API (<c>POST /api/v1/sql</c>).</summary>
+    internal const string SqlEndpoint = "/api/v1/sql";
+
+    /// <summary>Former facade name of <see cref="SqlEndpoint"/>; still accepted, never advertised.</summary>
+    internal const string LegacyStatementEndpoint = "/api/v1/statement";
+
+    /// <summary>Whether a lower-cased, trimmed endpoint names the governed SQL route (or its former facade alias).</summary>
+    internal static bool IsSqlEndpoint(string normalizedEndpoint) =>
+        normalizedEndpoint.Equals(SqlEndpoint, StringComparison.Ordinal) ||
+        normalizedEndpoint.Equals(LegacyStatementEndpoint, StringComparison.Ordinal);
+
     // 115 A-5: what each branch reaches. Without switches (direct construction) everything is allowed, as before.
     private bool DataBranchAllowed => _switches is null || (_switches.RestDataEndpointEnabled && _switches.IsGroupEnabled(McpToolGroup.Query));
     private bool CatalogBranchAllowed => _switches?.IsGroupEnabled(McpToolGroup.Catalog) ?? true;
@@ -100,7 +111,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         var normEndpoint = endpoint.Trim().ToLowerInvariant();
         var paramDict = parameters ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
-        // 1. Governed REST Data API: /api/v1/data/{domain}/{table} or /api/v1/data/{datasetId}
+        // 1. Governed REST Data API: /api/v1/data/{domain}/{schema}/{table} or /api/v1/data/{datasetId}
         if (normEndpoint.StartsWith("/api/v1/data", StringComparison.OrdinalIgnoreCase))
         {
             if (!DataBranchAllowed) return UnknownEndpoint(endpoint, method);
@@ -201,8 +212,8 @@ public sealed class ApiDispatcherService : IApiDispatcherService
             return JsonSerializer.Serialize(new { count = datasources.Count, datasources }, JsonOpts);
         }
 
-        // 6. WebSQL: /api/v1/statement
-        if (normEndpoint.Equals("/api/v1/statement", StringComparison.OrdinalIgnoreCase) && normMethod == "POST")
+        // 6. WebSQL: POST /api/v1/sql (the former facade name /api/v1/statement is an alias)
+        if (IsSqlEndpoint(normEndpoint) && normMethod == "POST")
         {
             if (!StatementBranchAllowed) return UnknownEndpoint(endpoint, method);
             if (_sqlExecutionService == null)
@@ -303,7 +314,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         {
             sections.Add("""
                 WebSQL & Statement Execution
-                - **POST /api/v1/statement**
+                - **POST /api/v1/sql**
                   - Description: Executes governed SQL statements with automatic AST rewriting.
                   - Request body: `{ "sql": "SELECT id, email FROM sales.public.customers" }`.
                 """);
@@ -378,13 +389,14 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         {
             return new
             {
-                endpoint = "/api/v1/data/{domain}/{table}",
+                endpoint = "/api/v1/data/{domain}/{schema}/{table}",
                 method = "GET",
                 summary = "Governed REST Data Query API",
                 description = "Queries dataset records with server-side column masking and mandatory row filtering.",
                 parameters = new object[]
                 {
                     new { name = "domain", @in = "path", required = true, type = "string", description = "Business domain" },
+                    new { name = "schema", @in = "path", required = true, type = "string", description = "Schema name" },
                     new { name = "table", @in = "path", required = true, type = "string", description = "Table name" },
                     new { name = "select", @in = "query", required = false, type = "string", description = "Comma-separated columns" },
                     new { name = "filter", @in = "query", required = false, type = "string", description = "Predicate expression" },
@@ -412,7 +424,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
     }
 
     /// <summary>
-    /// The SQL text of a <c>POST /api/v1/statement</c> call (parameters first, then the body). Shared with the MCP guardrail so
+    /// The SQL text of a <c>POST /api/v1/sql</c> call (parameters first, then the body). Shared with the MCP guardrail so
     /// it checks exactly the statement the dispatcher executes.
     /// </summary>
     internal static string? ExtractStatementSql(IReadOnlyDictionary<string, object?> paramDict, object? body)
@@ -461,7 +473,14 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         }
 
         var segments = endpoint.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        // segments: ["api", "v1", "data", {domain}, {table}]
+        // /api/v1/data/{datasetId}: one segment in the dataset id form (domain.schema.table).
+        if (segments.Length == 4 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "data" &&
+            McpDatasetCatalog.TryParseDatasetId(segments[3], out var byId))
+        {
+            return byId;
+        }
+
+        // segments: ["api", "v1", "data", {domain}, {schema}, {table}]; the former two-part facade form defaults the schema to "public".
         if (segments.Length >= 5 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "data")
         {
             var domain = segments[3];
@@ -514,7 +533,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         if (DataBranchAllowed)
         {
             paths.Add("""
-                "/api/v1/data/{domain}/{table}": {
+                "/api/v1/data/{domain}/{schema}/{table}": {
                   "get": {
                     "summary": "Governed REST Data API",
                     "responses": { "200": { "description": "Dataset query envelope" } }
@@ -544,7 +563,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         if (StatementBranchAllowed)
         {
             paths.Add("""
-                "/api/v1/statement": {
+                "/api/v1/sql": {
                   "post": {
                     "summary": "Execute WebSQL statement",
                     "responses": { "200": { "description": "Governed SQL query result" } }
