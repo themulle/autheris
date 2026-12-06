@@ -20,7 +20,7 @@ public sealed class CatalogKnownSourceTransportTests
             options.Profiles[name] = new DataSourceProfileOptions { AllowedTransports = flags };
         }
 
-        return new HierarchicalDataSourceOptionsResolver(new DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(options));
+        return new HierarchicalDataSourceOptionsResolver(new DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(options), DataSourceTransportGateTests.EnablingMonitor("crm", "anything"));
     }
 
     [Fact]
@@ -65,9 +65,16 @@ public sealed class CatalogKnownSourceTransportTests
     }
 
     [Fact]
-    public void ClientNamedUnknownSource_StaysDenied_OnTheStrictForm()
+    public void ClientNamedSourceNotEnabled_StaysDenied_OnTheStrictForm()
     {
         using var resolver = Build(null);
-        DataSourceTransportGate.Decide(resolver, "crm", DataSourceTransportFlags.WebSql).Reason.ShouldBe(TransportDecisionReason.UnknownSource);
+        DataSourceTransportGate.Decide(resolver, "not_listed", DataSourceTransportFlags.WebSql).Reason.ShouldBe(TransportDecisionReason.SourceNotEnabled);
+    }
+
+    [Fact]
+    public void DisabledSource_CatalogKnownWithoutProfile_Denied()
+    {
+        using var resolver = Build(null);
+        DataSourceTransportGate.Decide(resolver, "not_listed", DataSourceTransportFlags.WebSql, catalogKnown: true).Reason.ShouldBe(TransportDecisionReason.SourceNotEnabled);
     }
 }

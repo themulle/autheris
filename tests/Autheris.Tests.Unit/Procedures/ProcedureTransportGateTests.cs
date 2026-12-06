@@ -144,6 +144,28 @@ public sealed class ProcedureTransportGateTests
         gate.Calls.ShouldBe(1);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DisabledProcedureConnection_ExecutionDenied()
+    {
+        // real gate and resolver: the procedure connection ("procedures") is not enabled, the table source is
+        var rig = new Rig();
+        using var resolver = new HierarchicalDataSourceOptionsResolver(
+            new Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(new DataSourceConfigurationOptions()),
+            Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.EnablingMonitor("src-ok"));
+        var ingress = new IngressTransportContext();
+        ingress.Set(DataSourceTransportFlags.Rest);
+        var gate = new DataSourceTransportGate(ingress, resolver, new NoopRecorder());
+        var svc = rig.Create(gate, null, "src-ok");
+
+        await rig.AssertDeniedBeforeDatabaseAsync(svc);
+    }
+
+    private sealed class NoopRecorder : ITransportDenialRecorder
+    {
+        public Task RecordDenialAsync(TransportDenial denial, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
     private static (RecordingGate Gate, GovernedProcedureExecutionService Svc) Build(Rig rig, string denied, string? defSource, string tableSource, string domain = "sales")
     {
         var gate = new RecordingGate(denied);

@@ -30,7 +30,7 @@ using Autheris.Tests.Integration.Governance;
 /// steps through a reloadable configuration source, so the gate is exercised against the live resolver (REQ-ATR-10).
 /// </summary>
 [Trait("Category", "Security")]
-public sealed class TransportEnforcementTests : IClassFixture<TransportEnforcementTests.Fixture>
+public sealed partial class TransportEnforcementTests : IClassFixture<TransportEnforcementTests.Fixture>
 {
     private const string SourceS = "src_s";
     private const string SourceT = "src_t";
@@ -68,6 +68,7 @@ public sealed class TransportEnforcementTests : IClassFixture<TransportEnforceme
             var config = Config;
             config.Put(ProfileKey, "All");
             config.Put("Gateway:DataSources:Configuration:Profiles:" + SourceT + ":AllowedTransports", "All");
+            config.Put(AllowlistSKey, SourceS);
 
             Factory = _root.WithWebHostBuilder(b =>
             {
@@ -93,7 +94,6 @@ public sealed class TransportEnforcementTests : IClassFixture<TransportEnforceme
                 b.UseSetting("Gateway:WebSql:Enabled", "true");
                 b.UseSetting("Gateway:WebSql:DefaultDataSourceName", SourceT);
                 b.UseSetting("Gateway:DataSources:Allowlist:0", SourceT);
-                b.UseSetting("Gateway:DataSources:Allowlist:1", SourceS);
                 b.UseSetting("Gateway:OData:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");

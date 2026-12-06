@@ -15,6 +15,9 @@ public enum TransportDecisionReason
     TransportUnset,
     InvalidTransport,
     UnknownSource,
+
+    /// <summary>The logical source is not enabled (default data source or <c>DataSources:Allowlist</c>). Audit only: a client cannot tell it from <see cref="UnknownSource"/>.</summary>
+    SourceNotEnabled,
     FlagNotSet,
     EvaluationFailed,
 
@@ -145,13 +148,15 @@ public sealed class DataSourceTransportGate : IDataSourceTransportGate
     private async Task EnsureOneAsync(string? logicalName, bool catalogKnown, CancellationToken ct)
     {
         var transport = _ingress.Current;
-        var canonical = Canonicalise(logicalName);
-        var decision = Decide(_resolver, canonical, transport, catalogKnown);
+        var decision = Decide(_resolver, logicalName, transport, catalogKnown);
         if (decision.IsAllowed)
         {
             RememberChecked(logicalName!);
             return;
         }
+
+        // a source that is not enabled is never mapped: the audit record carries no canonical name (and the metric tag reads as unknown)
+        var canonical = decision.Reason == TransportDecisionReason.SourceNotEnabled ? string.Empty : Canonicalise(logicalName);
 
         // One audit event for the first denial; nothing was read, and allowed sources are never audited (no partial audit).
         await _recorder.RecordDenialAsync(new TransportDenial(logicalName, canonical, transport, decision.Reason), ct).ConfigureAwait(false);
@@ -186,20 +191,23 @@ public sealed class DataSourceTransportGate : IDataSourceTransportGate
 
     /// <inheritdoc />
     public bool IsAllowed(string? dataSourceName) =>
-        Decide(_resolver, Canonicalise(dataSourceName), _ingress.Current).IsAllowed;
+        Decide(_resolver, dataSourceName, _ingress.Current).IsAllowed;
 
     /// <summary>
     /// the only decision point. Pure and total: any exception of the resolver is an<see cref="TransportDecisionReason.EvaluationFailed"/>
-    /// denial. Uses <c>TryResolve</c> only, so an unknown source never falls back to the default profile.
+    /// denial. Takes the logical (client or catalog) name: enablement is judged on it first, then it is mapped to the profile key.
+    /// Uses <c>TryResolve</c> only, so an unknown source never falls back to the default profile.
     /// </summary>
-    public static TransportDecision Decide(IDataSourceOptionsResolver resolver, string? canonicalName, DataSourceTransportFlags transport) =>
-        Decide(resolver, canonicalName, transport, catalogKnown: false);
+    public static TransportDecision Decide(IDataSourceOptionsResolver resolver, string? logicalName, DataSourceTransportFlags transport) =>
+        Decide(resolver, logicalName, transport, catalogKnown: false);
 
     /// <summary>
+    /// The order is fixed: transport, blank name, enablement of the uncanonicalised logical name, then mapping and profile. A denied
+    /// enablement never reaches <c>CanonicalName</c>, <c>TryResolve</c> or <c>Resolve</c>.
     /// <paramref name="catalogKnown"/>: the name comes from the data catalog, so a source without an explicit profile is judged by the
     /// <c>Defaults</c> profile instead of being unknown. Everything else (blank name, unset or invalid ingress, resolver failure) is unchanged.
     /// </summary>
-    public static TransportDecision Decide(IDataSourceOptionsResolver resolver, string? canonicalName, DataSourceTransportFlags transport, bool catalogKnown)
+    public static TransportDecision Decide(IDataSourceOptionsResolver resolver, string? logicalName, DataSourceTransportFlags transport, bool catalogKnown)
     {
         if (transport == DataSourceTransportFlags.None)
         {
@@ -211,20 +219,31 @@ public sealed class DataSourceTransportGate : IDataSourceTransportGate
             return new TransportDecision(TransportDecisionReason.InvalidTransport);
         }
 
-        if (resolver is null || string.IsNullOrWhiteSpace(canonicalName))
+        if (resolver is null || string.IsNullOrWhiteSpace(logicalName))
         {
             return new TransportDecision(TransportDecisionReason.UnknownSource);
         }
 
         // the reserved product source has no profile: a caller read of a product object (catalog path only, never a client-named source)
         // is served from the cached result, whose stage 1 passed the gate for every base source it read.
-        if (catalogKnown && Autheris.Application.Products.ProductSource.IsProductSource(canonicalName))
+        if (catalogKnown && Autheris.Application.Products.ProductSource.IsProductSource(logicalName))
         {
             return new TransportDecision(TransportDecisionReason.Allowed);
         }
 
         try
         {
+            if (!resolver.IsEnabled(logicalName))
+            {
+                return new TransportDecision(TransportDecisionReason.SourceNotEnabled);
+            }
+
+            var canonicalName = resolver.CanonicalName(logicalName);
+            if (string.IsNullOrWhiteSpace(canonicalName))
+            {
+                return new TransportDecision(TransportDecisionReason.UnknownSource);
+            }
+
             if (!resolver.TryResolve(canonicalName, out var profile) || profile is null)
             {
                 if (!catalogKnown)

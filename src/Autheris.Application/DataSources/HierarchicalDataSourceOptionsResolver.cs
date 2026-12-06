@@ -4,6 +4,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Threading;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Options;
@@ -27,7 +28,7 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
     private readonly object _syncRoot = new();
 
     // profiles and the default profile are swapped together as one immutable snapshot.
-    private sealed record Snapshot(FrozenDictionary<string, EffectiveDataSourceProfile> Profiles, EffectiveDataSourceProfile DefaultProfile);
+    private sealed record Snapshot(FrozenDictionary<string, EffectiveDataSourceProfile> Profiles, EffectiveDataSourceProfile DefaultProfile, FrozenSet<string> Enabled);
 
     private volatile Snapshot _snapshot = null!;
     private volatile Exception? _lastRebuildError;
@@ -125,6 +126,15 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
     }
 
     /// <inheritdoc />
+    public bool IsEnabled(string? logicalName)
+    {
+        // O(1), allocation-free: an oversize or blank name is never enabled; the set holds the default plus the allowlist (OrdinalIgnoreCase)
+        return !string.IsNullOrWhiteSpace(logicalName)
+            && logicalName.Length <= DataSourceEnablement.MaxNameLength
+            && _snapshot.Enabled.Contains(logicalName);
+    }
+
+    /// <inheritdoc />
     public string CanonicalName(string? dataSourceName)
     {
         var webSql = _gatewayOptions?.CurrentValue?.WebSql;
@@ -209,7 +219,11 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
                 dict[name] = profile;
             }
 
-            _snapshot = new Snapshot(dict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase), defaultProfile);
+            // no gateway options: nothing is enabled (fail-closed)
+            var enabledSet = gateway is null
+                ? FrozenSet<string>.Empty
+                : DataSourceEnablement.EnabledNames(gateway).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+            _snapshot = new Snapshot(dict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase), defaultProfile, enabledSet);
             _lastRebuildError = null;
 
             // after the swap: a cache that sees the new generation also sees the new snapshot
