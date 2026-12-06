@@ -15,6 +15,7 @@ using Autheris.GraphQL.Catalog;
 using Autheris.GraphQL.Interceptors;
 using Autheris.Modules.Dbt;
 using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestSupport;
 using HotChocolate;
 using HotChocolate.Configuration;
@@ -22,7 +23,6 @@ using HotChocolate.Execution;
 using HotChocolate.Language;
 using HotChocolate.Types.Descriptors.Configurations;
 using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -87,36 +87,20 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     private static ClaimsPrincipal Caller() =>
         new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice")], "TestAuth"));
 
-    private static ITableAccessResolver AllowingResolver(ClaimsPrincipal principal)
-    {
-        var accessResolver = Substitute.For<ITableAccessResolver>();
-        accessResolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var id = ci.ArgAt<TableIdentifier>(1);
-                var meta = new TableMetadata { Identifier = id, Table = new Table { TableName = id.TableName, SchemaName = id.Schema, SourceName = id.Domain } };
-                return new ResolvedTableAccess(
-                    meta,
-                    TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), null, true),
-                    TestTenants.Default,
-                    new Sid("user-1"),
-                    principal);
-            });
-        return accessResolver;
-    }
+    private static ITableAccessResolver AllowingResolver(ClaimsPrincipal principal, List<TableIdentifier>? resolved = null) =>
+        new StubTableAccessResolver((_, id) =>
+        {
+            resolved?.Add(id);
+            var meta = new TableMetadata { Identifier = id, Table = new Table { TableName = id.TableName, SchemaName = id.Schema, SourceName = id.Domain } };
+            return new ResolvedTableAccess(
+                meta,
+                TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), null, true),
+                TestTenants.Default,
+                new Sid("user-1"),
+                principal);
+        });
 
-    private static IDbtHealthCircuitBreaker QuarantinedOnly(params TableIdentifier[] quarantined)
-    {
-        var circuitBreaker = Substitute.For<IDbtHealthCircuitBreaker>();
-        circuitBreaker.GetTableHealthAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var id = ci.Arg<TableIdentifier>();
-                var status = quarantined.Contains(id) ? DbtModelHealthStatus.Quarantined : DbtModelHealthStatus.Healthy;
-                return new DbtHealthState(id, status, [], DateTimeOffset.UtcNow);
-            });
-        return circuitBreaker;
-    }
+    private static IDbtHealthCircuitBreaker QuarantinedOnly(params TableIdentifier[] quarantined) => new QuarantiningCircuitBreaker(quarantined);
 
     private static async Task<string> ExecuteAsync(
         string document,
@@ -127,7 +111,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     {
         var services = new ServiceCollection()
             .AddSingleton(circuitBreaker)
-            .AddSingleton(Substitute.For<ITableMetadataRepository>())
+            .AddSingleton<ITableMetadataRepository>(new InMemoryTableMetadataRepository())
             .AddSingleton(accessResolver);
         if (targetMap != null)
         {
@@ -183,12 +167,12 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         (await circuitBreaker.GetTableHealthAsync(OrdersId)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
 
         var principal = Caller();
-        var accessResolver = AllowingResolver(principal);
+        var resolved = new List<TableIdentifier>();
+        var accessResolver = AllowingResolver(principal, resolved);
         var json = await ExecuteAsync("{ salesOrders { id } }", circuitBreaker, accessResolver, principal, targetMap);
 
         json.ShouldContain("TABLE_IN_QUARANTINE");
-        await accessResolver.Received().ResolveTableAccessAsync(
-            Arg.Any<ClaimsPrincipal>(), OrdersId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>());
+        resolved.ShouldContain(OrdersId);
     }
 
     [Fact]
@@ -297,5 +281,29 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         var json = await ExecuteAsync("{ salesOrders { id } }", circuitBreaker, AllowingResolver(principal), principal, targetMap);
 
         json.ShouldNotContain("TABLE_IN_QUARANTINE");
+    }
+
+    /// <summary>Reports the given ids as quarantined and every other id as healthy.</summary>
+    private sealed class QuarantiningCircuitBreaker(TableIdentifier[] quarantined) : IDbtHealthCircuitBreaker
+    {
+        public ValueTask<DbtHealthState> GetTableHealthAsync(TableIdentifier table, CancellationToken ct = default) =>
+            ValueTask.FromResult(new DbtHealthState(
+                table,
+                quarantined.Contains(table) ? DbtModelHealthStatus.Quarantined : DbtModelHealthStatus.Healthy,
+                [],
+                DateTimeOffset.UtcNow));
+
+        public Task<DbtHealthState> SetTableHealthAsync(TableIdentifier table, DbtModelHealthStatus status, IReadOnlyList<DbtTestFailure> failures, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<TableIdentifier, DbtHealthState>> GetAllHealthStatesAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<DbtRunResultsReport> RecordRunResultsAsync(Stream runResultsStream, TenantId tenant, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task ResetTableHealthAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task ResetAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

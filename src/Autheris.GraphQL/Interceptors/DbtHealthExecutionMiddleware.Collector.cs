@@ -11,7 +11,11 @@ using HotChocolate.Language;
 
 public sealed partial class DbtHealthExecutionMiddleware
 {
-    private const string DefaultTenantOrSchema = "default";
+    // The circuit breaker stores the health of a model it cannot map under (recording domain, "default" schema, model name).
+    private const string UnmappedModelSchema = "default";
+
+    // dbt runs recorded under the shared "default" domain quarantine the unmapped model of that name for every caller (fail closed).
+    private const string SharedHealthDomain = "default";
 
     /// <summary>
     /// One health check: <see cref="Label"/> is the GraphQL field or argument text the caller wrote, <see cref="HealthKeys"/> the ids the
@@ -88,12 +92,12 @@ public sealed partial class DbtHealthExecutionMiddleware
     }
 
     /// <summary>
-    /// The keys the circuit breaker uses for a model it cannot map: (tenant, default, name), then (default, default, name).
+    /// The keys the circuit breaker uses for a model it cannot map: (caller domain, default, name), then (shared default domain, default, name).
     /// #341: a name that cannot form an identifier (empty, dotted, line breaks) names no dbt model and adds no key.
     /// </summary>
     private static void AddGuessedKeys(List<TableIdentifier> keys, TenantId tenant, string name)
     {
-        if (!TableIdentifier.TryCreate(tenant.Value, DefaultTenantOrSchema, name, out var tenantKey))
+        if (!TableIdentifier.TryCreate(tenant.Value, UnmappedModelSchema, name, out var tenantKey))
         {
             return;
         }
@@ -103,12 +107,12 @@ public sealed partial class DbtHealthExecutionMiddleware
             keys.Add(tenantKey);
         }
 
-        if (!string.Equals(tenant.Value, DefaultTenantOrSchema, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(tenant.Value, SharedHealthDomain, StringComparison.OrdinalIgnoreCase))
         {
-            var defaultKey = new TableIdentifier(DefaultTenantOrSchema, DefaultTenantOrSchema, name);
-            if (!keys.Contains(defaultKey))
+            var sharedKey = new TableIdentifier(SharedHealthDomain, UnmappedModelSchema, name);
+            if (!keys.Contains(sharedKey))
             {
-                keys.Add(defaultKey);
+                keys.Add(sharedKey);
             }
         }
     }

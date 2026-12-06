@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Interfaces;
@@ -75,12 +76,7 @@ public class DatasetFactsCollectorTests
         return (ctx, collector);
     }
 
-    private static IGovernedTreeQueryService Tree(params DatasetAccessFacts[] facts)
-    {
-        var tree = Substitute.For<IGovernedTreeQueryService>();
-        tree.GetDatasetFacts(Arg.Any<ClaimsPrincipal?>(), Arg.Any<TreeQueryNode>(), Arg.Any<string>()).Returns(facts);
-        return tree;
-    }
+    private static IGovernedTreeQueryService Tree(params DatasetAccessFacts[] facts) => new FactsOnlyTree(facts);
 
     private static DatasetAccessFacts Fact(TableIdentifier table, params string[] path) => new(table, path, []);
 
@@ -150,5 +146,25 @@ public class DatasetFactsCollectorTests
 
         collector.Roots.ShouldBeEmpty();
         visibility.Calls.Count.ShouldBe(1);
+    }
+
+    /// <summary>Returns the configured dataset facts; the collector never executes the tree.</summary>
+    private sealed class FactsOnlyTree(IReadOnlyList<DatasetAccessFacts> facts) : IGovernedTreeQueryService
+    {
+        public Task<JsonDocument> ExecuteAsync(
+            ClaimsPrincipal? principal, TreeQueryNode root, IReadOnlyDictionary<string, string[]>? requestHeaders, string operationId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<long> CountAsync(
+            ClaimsPrincipal? principal, TreeQueryNode root, IReadOnlyDictionary<string, string[]>? requestHeaders, string operationId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public IReadOnlyList<TreeMaskedColumn> GetMaskedColumns(ClaimsPrincipal? principal, TreeQueryNode root, string operationId) => [];
+
+        public IReadOnlyList<DatasetAccessFacts> GetDatasetFacts(ClaimsPrincipal? principal, TreeQueryNode root, string operationId) => facts;
+
+        public void ClearOperation(string operationId)
+        {
+        }
     }
 }
