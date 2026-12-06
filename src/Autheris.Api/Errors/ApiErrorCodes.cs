@@ -158,6 +158,10 @@ public static class ApiErrorCodes
     public const string TargetNotWritable = "TARGET_NOT_WRITABLE";
     public const string StepUpRequired = "STEP_UP_REQUIRED";
 
+    // Git sync commit rejections (#1636): fixed codes; the specific cause travels in the closed-set "reason" extension.
+    public const string ProductSyncRejected = Autheris.Application.Products.Sync.ProductSyncRejectedException.StableCode;
+    public const string HttpApiSyncRejected = Autheris.Application.Catalog.Sync.HttpApiSyncRejectedException.StableCode;
+
     private static readonly Regex CodeFormat = new("^[A-Z][A-Z0-9_]{2,63}$", RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(50));
 
     // Registered codes: this class plus the stable code sets of the domain/application layers that surface through dynamic sources
