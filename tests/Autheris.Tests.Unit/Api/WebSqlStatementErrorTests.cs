@@ -59,6 +59,20 @@ public sealed class WebSqlStatementErrorTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task StatementError_WrappedStepUp_StillReturnsTicketWithoutData()
+    {
+        var error = await ErrorOfAsync(SqlFailureClassifier.Classify(new System.InvalidOperationException(
+            "wrapped engine text", new HitLStepUpRequiredException("tkt-0006abcd", new TableIdentifier("pg", "hr", "salaries")))));
+
+        error.GetProperty("errorName").GetString().ShouldBe(HitLStepUpRequiredException.Code);
+        error.GetProperty("ticketId").GetString().ShouldBe("tkt-0006abcd");
+        error.GetProperty("message").GetString().ShouldBe(HitLStepUpRequiredException.FixedMessage);
+        error.GetRawText().ShouldNotContain("wrapped engine text");
+        error.GetRawText().ShouldNotContain("salaries");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task StatementError_Internal_StaysGenericWithoutHint()
     {
         var error = await ErrorOfAsync(new SqlFailure(SqlFailureKind.Internal, "driver text must not leak", "SQL_PROVIDER_ERROR", Hint: "internal hint"));

@@ -246,7 +246,8 @@ public static partial class WebSqlEndpoints
             return null;
         }
 
-        if (status.Failure?.Exception is HitLStepUpRequiredException stepUp)
+        // The challenge may be wrapped by the governed pipeline: the classifier keeps its ticket, same as on the Trino writer.
+        if (status.Failure is { Code: HitLStepUpRequiredException.Code, TicketId: { } stepUpTicketId })
         {
             return new
             {
@@ -254,7 +255,7 @@ public static partial class WebSqlEndpoints
                 errorCode = 403,
                 errorName = HitLStepUpRequiredException.Code,
                 errorType = "USER_ERROR",
-                ticketId = stepUp.TicketId
+                ticketId = stepUpTicketId
             };
         }
 
