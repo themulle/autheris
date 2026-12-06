@@ -64,7 +64,7 @@ public static class CallerAttributeAdminEndpoints
         var security = EndpointSecurity.GetSecurityContext(context);
         if (!CanRead(security))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
@@ -96,7 +96,7 @@ public static class CallerAttributeAdminEndpoints
             var tenant = ResolveTenant(security, body.Tenant);
             if (tenant == null)
             {
-                return Forbidden();
+                return Forbidden(context);
             }
 
             var definition = body.ToModel(name, tenant.Value);
@@ -110,7 +110,7 @@ public static class CallerAttributeAdminEndpoints
             var tenant = ResolveTenant(security, context.Request.Query["tenant"]);
             if (tenant == null)
             {
-                return Forbidden();
+                return Forbidden(context);
             }
 
             await service.DeleteDefinitionAsync(tenant.Value, name, actor, context.RequestAborted).ConfigureAwait(false);
@@ -124,7 +124,7 @@ public static class CallerAttributeAdminEndpoints
         var security = EndpointSecurity.GetSecurityContext(context);
         if (!CanRead(security))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
@@ -152,7 +152,7 @@ public static class CallerAttributeAdminEndpoints
             var tenant = ResolveTenant(security, body.Tenant);
             if (tenant == null)
             {
-                return Forbidden();
+                return Forbidden(context);
             }
 
             await service.SaveServiceSetAsync(tenant.Value, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, context.RequestAborted).ConfigureAwait(false);
@@ -167,7 +167,7 @@ public static class CallerAttributeAdminEndpoints
         var security = EndpointSecurity.GetSecurityContext(context);
         if (!security.HasAnyRole(GatewayRole.GovernanceAdmin, GatewayRole.FilterAdmin))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         try
@@ -176,7 +176,7 @@ public static class CallerAttributeAdminEndpoints
             var tenant = ResolveTenant(security, body.Tenant);
             if (tenant == null)
             {
-                return Forbidden();
+                return Forbidden(context);
             }
 
             SubjectKeyKind? kind = null;
@@ -249,12 +249,12 @@ public static class CallerAttributeAdminEndpoints
                 DetailsJson = JsonSerializer.Serialize(new { error = "Forbidden: missing required role" }),
                 OccurredAt = DateTimeOffset.UtcNow
             }, context.RequestAborted).ConfigureAwait(false);
-            return Forbidden();
+            return Forbidden(context);
         }
 
         if (string.IsNullOrWhiteSpace(security.UserSid.Value))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         // Every identifier form of the caller (subject key, app/client ids, UPN, mail, object id) and the caller's groups feed the self-widening check.
@@ -353,7 +353,7 @@ public static class CallerAttributeAdminEndpoints
         await JsonSerializer.DeserializeAsync<T>(context.Request.Body, JsonOptions, context.RequestAborted).ConfigureAwait(false)
         ?? throw new ArgumentException("The request body is empty.");
 
-    private static IResult Forbidden() => ApiProblems.Forbidden();
+    private static IResult Forbidden(HttpContext context) => ApiProblems.Forbidden(httpContext: context);
 
     private sealed class DefinitionBody
     {

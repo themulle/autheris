@@ -47,6 +47,17 @@ public sealed class GovernanceAuditSecurityTests
     }
 
     [Fact]
+    public async Task ForeignTenant_Problem_CarriesRequestInstance()
+    {
+        var ctx = Ctx("GovernanceAdmin");
+        ctx.Request.Path = "/api/v1/governance/audit";
+
+        var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, Repo(), null, null, null, null, null, "t2");
+
+        System.Text.Json.JsonDocument.Parse(await BodyAsync(result)).RootElement.GetProperty("instance").GetString().ShouldBe("/api/v1/governance/audit");
+    }
+
+    [Fact]
     public async Task ForeignTenant_ClusterAdmin_StillAllowed()
     {
         var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), Repo(), null, null, null, null, null, "t2");

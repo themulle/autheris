@@ -64,7 +64,7 @@ public static class DevEndpoints
         {
             return ApiProblems.Conflict(
                 ApiErrorCodes.Conflict,
-                $"BasicAuth.Session is not active: {BasicAuthSession.GetInactiveReason(options, env) ?? "not enabled"}.");
+                "Session login is not available.", context);
         }
 
         var user = BasicAuthPrincipalFactory.FindUser(options.Authentication.BasicAuth, persona);
@@ -72,7 +72,7 @@ public static class DevEndpoints
         {
             return ApiProblems.NotFound(
                 ApiErrorCodes.ResourceNotFound,
-                $"Available personas: {string.Join(", ", options.Authentication.BasicAuth.Users.Select(u => u.Username))}.");
+                "The requested persona does not exist.", context);
         }
 
         // Review A-1: login CSRF. A foreign web page must not be able to switch a developer's browser to another persona
@@ -82,7 +82,7 @@ public static class DevEndpoints
         {
             return ApiProblems.Forbidden(
                 ApiErrorCodes.AccessDenied,
-                "Open the login link directly (address bar or terminal link); it cannot be triggered from another site.");
+                "Open the login link directly (address bar or terminal link); it cannot be triggered from another site.", context);
         }
 
         await BasicAuthSession.IssueAsync(context, user).ConfigureAwait(false);

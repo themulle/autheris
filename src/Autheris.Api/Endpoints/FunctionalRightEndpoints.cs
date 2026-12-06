@@ -51,7 +51,7 @@ public static class FunctionalRightEndpoints
         {
             if (Writer(httpContext) is not { } writer)
             {
-                return ApiProblems.Forbidden();
+                return ApiProblems.Forbidden(httpContext: httpContext);
             }
 
             return await RefusedAsProblemAsync(httpContext, async () =>
@@ -80,7 +80,7 @@ public static class FunctionalRightEndpoints
         {
             if (Writer(httpContext) is not { } writer)
             {
-                return ApiProblems.Forbidden();
+                return ApiProblems.Forbidden(httpContext: httpContext);
             }
 
             return await RefusedAsProblemAsync(httpContext, async () =>

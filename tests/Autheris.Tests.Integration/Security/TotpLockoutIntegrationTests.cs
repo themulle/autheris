@@ -118,7 +118,7 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
                 var replayResp = await client.PostAsJsonAsync(approvePath, new { totpCode = consumedCode });
                 replayResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
                 using var body = JsonDocument.Parse(await replayResp.Content.ReadAsStringAsync());
-                body.RootElement.GetProperty("isApproved").GetBoolean().ShouldBeFalse();
+                body.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
             }
 
             // 5. After lockout, neither a fresh valid code nor another replay can unlock or approve the ticket.
@@ -126,14 +126,14 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
             lockedFreshResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
             using (var body = JsonDocument.Parse(await lockedFreshResp.Content.ReadAsStringAsync()))
             {
-                body.RootElement.GetProperty("isApproved").GetBoolean().ShouldBeFalse();
+                body.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
             }
 
             var lockedReplayResp = await client.PostAsJsonAsync(approvePath, new { totpCode = consumedCode });
             lockedReplayResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
             using (var body = JsonDocument.Parse(await lockedReplayResp.Content.ReadAsStringAsync()))
             {
-                body.RootElement.GetProperty("isApproved").GetBoolean().ShouldBeFalse();
+                body.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
             }
 
             var storedTicket = await hitl.GetTicketAsync(ticket.ApprovalId);
