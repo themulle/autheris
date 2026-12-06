@@ -496,7 +496,7 @@ public static partial class GatewayServiceCollectionExtensions
         });
     }
 
-    private static void ConfigureAuthorizationAndErrorHandling(
+    internal static void ConfigureAuthorizationAndErrorHandling(
         IServiceCollection services,
         GatewayOptions gatewayOptions,
         IHostEnvironment environment)
@@ -508,6 +508,10 @@ public static partial class GatewayServiceCollectionExtensions
             // F-AUTH-DX: explain policy 403s and give JSON clients structured exception details (traceId)
             services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, DevAuthorizationResultHandler>();
             services.AddProblemDetails();
+        }
+        else
+        {
+            services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, GatewayAuthorizationResultHandler>();
         }
         // O9: every unhandled exception becomes application/problem+json without details (all environments)
         services.AddProblemDetails();

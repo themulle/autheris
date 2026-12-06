@@ -73,7 +73,8 @@ public static class ApiProblems
         {
             ["code"] = code,
             ["correlationId"] = correlationId,
-            ["traceId"] = traceId
+            ["traceId"] = traceId,
+            ["help"] = HelpPath(code)
         };
 
         AddAllowedExtensions(extensions, extraExtensions);
@@ -112,9 +113,13 @@ public static class ApiProblems
         problem.Extensions["code"] = code;
         problem.Extensions["correlationId"] = correlationId;
         problem.Extensions["traceId"] = traceId;
+        problem.Extensions["help"] = HelpPath(code);
         AddAllowedExtensions(problem.Extensions, ext);
         return problem;
     }
+
+    /// <summary>Constant relative documentation path for a resolved error code; never built from request input.</summary>
+    private static string HelpPath(string resolvedCode) => "/api/v1/docs/errors/" + resolvedCode;
 
     /// <summary>Upper bound of operator-declared text that may reach <c>detail</c> (NL-SC-30).</summary>
     public const int MaxOperatorTextLength = 256;
@@ -207,7 +212,9 @@ public static class ApiProblems
         // Caller's own open request that an identical submission duplicates
         "requestId",
         // Step-up approval challenge ticket identifier
-        "ticketId"
+        "ticketId",
+        // Named endpoint policy that denied the caller (policy names only)
+        "requiredPolicy"
     };
 
     private static void AddAllowedExtensions(IDictionary<string, object?> target, IEnumerable<KeyValuePair<string, object?>>? source)

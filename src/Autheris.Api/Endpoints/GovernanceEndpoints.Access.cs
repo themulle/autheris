@@ -656,7 +656,7 @@ public static partial class GovernanceEndpoints
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        return Results.Ok(new { message = $"Profile '{id}' successfully revoked.", auditEventId = auditEvent.Id });
+        return Results.Ok(new { id, revoked = true, auditEventId = auditEvent.Id });
     }
 
     private static async Task<bool> TryInvalidateAccessProfileCacheAsync(

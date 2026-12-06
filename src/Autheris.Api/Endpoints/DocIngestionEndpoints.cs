@@ -381,7 +381,7 @@ public static class DocIngestionEndpoints
             }
 
             var count = await docStore.RefreshIndexAsync(ct).ConfigureAwait(false);
-            return Results.Ok(new { message = $"Synchronized {count} document sections into search index.", indexedSections = count });
+            return Results.Ok(new { indexedSections = count });
         }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
 
         return app;

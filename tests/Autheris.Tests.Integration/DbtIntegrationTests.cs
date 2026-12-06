@@ -275,7 +275,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
 
         // 3. Reset health
         var resetResponse = await client.PostAsync("/modules/dbt/health/reset?table=monthly_revenue", null);
-        resetResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        resetResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // 4. Verify healthy again
         var recheckResponse = await client.GetAsync("/modules/dbt/health?table=monthly_revenue");
@@ -343,7 +343,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
 
         // 3. Reset health
         var resetResponse = await client.PostAsync("/modules/dbt/health/reset?table=finance_table_1", null);
-        resetResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        resetResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // 4. Query again - should no longer be blocked by TABLE_IN_QUARANTINE
         var recheckResponse = await client.PostAsJsonAsync("/graphql", query);
