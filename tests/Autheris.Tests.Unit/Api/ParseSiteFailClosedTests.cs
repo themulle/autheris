@@ -86,6 +86,7 @@ public sealed class ParseSiteFailClosedTests
 
     private static string Detail(string problemJson) => JsonDocument.Parse(problemJson).RootElement.GetProperty("detail").GetString()!;
 
+    // SEC-1627-4
     [Trait("Category", "Security")]
     [Theory]
     [InlineData(Sentinel)]
@@ -111,6 +112,7 @@ public sealed class ParseSiteFailClosedTests
         service.Hidden.ShouldBe(("app1", Autheris.Domain.Model.DocCategory.ApiEndpoint, "doc1", true));
     }
 
+    // SEC-1627-2, SEC-1627-4
     [Trait("Category", "Security")]
     [Theory]
     [InlineData(Sentinel)]
@@ -137,7 +139,7 @@ public sealed class ParseSiteFailClosedTests
     public void Usage_ValidSingleTransport_Parses()
     {
         var ctx = new DefaultHttpContext();
-        ctx.Request.QueryString = new QueryString("?transport=web_sql");
+        ctx.Request.QueryString = new QueryString("?transport=websql");
         UsageEndpoints.TryReadOptionalFilters(ctx, out _, out var error).ShouldBeTrue();
         error.ShouldBeNull();
     }
@@ -161,6 +163,7 @@ public sealed class ParseSiteFailClosedTests
             Parameters = [.. parameters]
         };
 
+    // SEC-1627-4
     [Trait("Category", "Security")]
     [Theory]
     [InlineData(Sentinel)]
@@ -178,6 +181,7 @@ public sealed class ParseSiteFailClosedTests
     public void VirtualFilter_KeySetWireMode_Parses() =>
         Filter("key_set").ToModel("f", new TenantId("t")).EvaluationMode.ShouldBe(Autheris.Domain.Model.RowPolicyEvaluationMode.KeySet);
 
+    // SEC-1627-3
     [Trait("Category", "Security")]
     [Theory]
     [InlineData("1")]

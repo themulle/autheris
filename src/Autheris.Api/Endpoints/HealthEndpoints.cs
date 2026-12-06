@@ -153,6 +153,7 @@ public static class HealthEndpoints
                     status,
                     timestamp = DateTimeOffset.UtcNow,
                     securityMode = GetSecurityMode(gatewayOptions),
+                    // Development-only diagnostics, never returned in production: they carry the raw state names for operators and are not part of the wire contract.
                     executorGate = gate.ToString(),
                     warmupPhase = phase?.ToString() ?? "Unknown",
                     mcpSchemaDiscovery = mcpDiscovery?.Phase.ToString() ?? "NotRegistered"

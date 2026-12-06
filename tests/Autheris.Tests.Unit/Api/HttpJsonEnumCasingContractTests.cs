@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Autheris.Api.Serialization;
@@ -98,6 +99,7 @@ public sealed class HttpJsonEnumCasingContractTests
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize<Holder>("{\"state\":2}", Registered(sp)));
     }
 
+    // SEC-1627-3
     [Trait("Category", "Security")]
     [Fact]
     public void Deserialize_IntegerValue_Throws()
@@ -107,6 +109,7 @@ public sealed class HttpJsonEnumCasingContractTests
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize<Holder>("{\"state\":\"2\"}", Registered(sp)));
     }
 
+    // SEC-1627-3
     [Trait("Category", "Security")]
     [Fact]
     public void Deserialize_UndefinedString_Throws()
@@ -116,6 +119,7 @@ public sealed class HttpJsonEnumCasingContractTests
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize<Holder>("{\"state\":\"\"}", Registered(sp)));
     }
 
+    // SEC-1627-6
     [Trait("Category", "Security")]
     [Fact]
     public void ApplyEnumConverter_DoesNotChange_DefaultOptions()
@@ -141,5 +145,57 @@ public sealed class HttpJsonEnumCasingContractTests
         context.Response.Body.Position = 0;
         using var reader = new StreamReader(context.Response.Body);
         (await reader.ReadToEndAsync()).ShouldBe("{\"state\":\"CANCELLED\"}");
+    }
+
+    [Fact]
+    public void Apply_IsIdempotent()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        ApiJson.Apply(options);
+        ApiJson.Apply(options);
+
+        options.Converters.Count.ShouldBe(1);
+    }
+
+    /// <summary>ToWire (used for parse and egress mapping) and the registered JSON converter must spell every member the same way.</summary>
+    [Fact]
+    public void ToWire_AgreesWithJsonConverter_ForEveryDomainAndApplicationEnum()
+    {
+        var options = ApiJson.Apply(new JsonSerializerOptions());
+        var toWire = typeof(Autheris.Domain.Common.EnumWireFormat).GetMethod(nameof(Autheris.Domain.Common.EnumWireFormat.ToWire))!;
+        var assemblies = new[]
+        {
+            typeof(AsyncJobState).Assembly,
+            typeof(DeclarativeDiffAction).Assembly,
+            typeof(ApiJson).Assembly
+        };
+        var checkedEnums = 0;
+        var mismatches = new System.Collections.Generic.List<string>();
+
+        foreach (var type in assemblies.SelectMany(a => a.GetExportedTypes()).Where(t => t.IsEnum).Distinct())
+        {
+            var hasOwnConverter = type.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonConverterAttribute), false).Length > 0
+                || type.GetFields().Any(f => f.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonStringEnumMemberNameAttribute), false).Length > 0);
+            if (hasOwnConverter)
+            {
+                continue;
+            }
+
+            var generic = toWire.MakeGenericMethod(type);
+            foreach (var value in Enum.GetValues(type).Cast<object>().DistinctBy(v => Convert.ToInt64(v, System.Globalization.CultureInfo.InvariantCulture)))
+            {
+                var wire = (string)generic.Invoke(null, [value])!;
+                var json = JsonSerializer.Serialize(value, type, options);
+                if (json != "\"" + wire + "\"")
+                {
+                    mismatches.Add($"{type.FullName}.{value}: ToWire={wire}, json={json}");
+                }
+            }
+
+            checkedEnums++;
+        }
+
+        checkedEnums.ShouldBeGreaterThan(20);
+        mismatches.ShouldBeEmpty();
     }
 }

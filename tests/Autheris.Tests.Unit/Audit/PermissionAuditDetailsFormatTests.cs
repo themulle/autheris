@@ -10,6 +10,7 @@ using Xunit;
 
 public sealed class PermissionAuditDetailsFormatTests
 {
+    // SEC-1627-6
     [Trait("Category", "Security")]
     [Fact]
     public void Serialize_AuditDetails_UnchangedByGlobalConverter()

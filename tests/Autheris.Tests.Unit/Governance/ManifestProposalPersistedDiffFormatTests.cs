@@ -9,6 +9,7 @@ using Xunit;
 /// <summary>The persisted manifest diff keeps its PascalCase action spelling regardless of the HTTP enum casing.</summary>
 public sealed class ManifestProposalPersistedDiffFormatTests
 {
+    // SEC-1627-6
     [Trait("Category", "Security")]
     [Fact]
     public void SerializedDiff_KeepsPascalCaseAction()

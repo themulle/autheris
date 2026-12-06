@@ -89,4 +89,17 @@ public sealed class DocIngestionErrorBodyTests
 
         ErrorBodyMigrationEndpointTests.AssertGovernedProblem(r, 400, "BAD_REQUEST");
     }
+
+    // Fail closed: an invalid category filter is rejected (never silently dropped into "no filter") and is not echoed.
+    [Theory]
+    [InlineData(Canary)]
+    [InlineData("2")]
+    [InlineData("Runbook,Guide")]
+    public async Task Search_InvalidCategoryFilter_Returns400_FixedDetail_NoEcho(string category)
+    {
+        var r = await InvokeAsync("/api/v1/docs/search", new(), "?query=abc&category=" + Uri.EscapeDataString(category));
+
+        ErrorBodyMigrationEndpointTests.AssertGovernedProblem(r, 400, "BAD_REQUEST");
+        r.Json.GetProperty("detail").GetString().ShouldBe("The document category is invalid.");
+    }
 }

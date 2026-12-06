@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Autheris.Domain.Common;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,12 +12,23 @@ namespace Autheris.Api.Serialization;
 /// </summary>
 public static class ApiJson
 {
+    private sealed class WireEnumConverter() : JsonStringEnumConverter(EnumWireNamingPolicy.Instance, allowIntegerValues: false);
+
     public static JsonConverter CreateEnumConverter() =>
-        new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper, allowIntegerValues: false);
+        new WireEnumConverter();
 
     public static JsonSerializerOptions Apply(JsonSerializerOptions options)
     {
         System.ArgumentNullException.ThrowIfNull(options);
+        // Idempotent: a second call (for example a shared options object) must not stack a second converter.
+        foreach (var existing in options.Converters)
+        {
+            if (existing is WireEnumConverter)
+            {
+                return options;
+            }
+        }
+
         options.Converters.Add(CreateEnumConverter());
         return options;
     }

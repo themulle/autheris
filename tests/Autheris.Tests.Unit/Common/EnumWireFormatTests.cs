@@ -34,6 +34,7 @@ public sealed class EnumWireFormatTests
     public void TryParse_PascalMultiWord_Fails() =>
         EnumWireFormat.TryParse<Sample>("ServicePrincipal", out _).ShouldBeFalse();
 
+    // SEC-1627-1
     [Trait("Category", "Security")]
     [Theory]
     [InlineData("2")]
@@ -46,11 +47,13 @@ public sealed class EnumWireFormatTests
         value.ShouldBe(default);
     }
 
+    // SEC-1627-1
     [Trait("Category", "Security")]
     [Fact]
     public void TryParse_UndefinedName_Fails() =>
         EnumWireFormat.TryParse<Sample>("DELTA", out _).ShouldBeFalse();
 
+    // SEC-1627-1
     [Trait("Category", "Security")]
     [Theory]
     [InlineData("ALPHA,IOTA")]
@@ -59,6 +62,7 @@ public sealed class EnumWireFormatTests
     public void TryParse_CommaList_Fails(string input) =>
         EnumWireFormat.TryParse<Sample>(input, out _).ShouldBeFalse();
 
+    // SEC-1627-1
     [Trait("Category", "Security")]
     [Theory]
     [InlineData(null)]
@@ -68,6 +72,7 @@ public sealed class EnumWireFormatTests
     public void TryParse_NullEmptyWhitespace_Fails(string? input) =>
         EnumWireFormat.TryParse<Sample>(input, out _).ShouldBeFalse();
 
+    // SEC-1627-1
     [Trait("Category", "Security")]
     [Fact]
     public void TryParse_OverlongInput_FailsWithoutComparison()
@@ -79,6 +84,7 @@ public sealed class EnumWireFormatTests
         EnumWireFormat.TryParse<Sample>(new string('A', 65), out _).ShouldBeFalse();
     }
 
+    // SEC-1627-1
     [Trait("Category", "Security")]
     [Fact]
     public void TryParse_TurkishCulture_MatchesInvariant()
@@ -98,10 +104,11 @@ public sealed class EnumWireFormatTests
         }
     }
 
+    // SEC-1627-2
     [Trait("Category", "Security")]
     [Theory]
-    [InlineData("WEB_SQL,REST")]
-    [InlineData("WEB_SQL, REST")]
+    [InlineData("WEBSQL,REST")]
+    [InlineData("WEBSQL, REST")]
     [InlineData("5")]
     public void TryParse_FlagsCombination_Fails(string input) =>
         EnumWireFormat.TryParse<DataSourceTransportFlags>(input, out _).ShouldBeFalse();
@@ -109,7 +116,43 @@ public sealed class EnumWireFormatTests
     [Fact]
     public void TryParse_FlagsSingleMember_Succeeds()
     {
-        EnumWireFormat.TryParse<DataSourceTransportFlags>("web_sql", out var value).ShouldBeTrue();
+        EnumWireFormat.TryParse<DataSourceTransportFlags>("websql", out var value).ShouldBeTrue();
         value.ShouldBe(DataSourceTransportFlags.WebSql);
+    }
+
+    // SEC-1627-1: ToWire must be total over defined members only.
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData(99)]
+    [InlineData(-1)]
+    public void ToWire_UndefinedValue_Throws(int raw) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => ((Sample)raw).ToWire());
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void ToWire_FlagsCombination_Throws() =>
+        Should.Throw<ArgumentOutOfRangeException>(() => (DataSourceTransportFlags.Rest | DataSourceTransportFlags.Mcp).ToWire());
+
+    [Fact]
+    public void ToWire_AcronymsAreCollapsed_PinnedSpellings()
+    {
+        DataSourceTransportFlags.GraphQL.ToWire().ShouldBe("GRAPHQL");
+        DataSourceTransportFlags.OData.ToWire().ShouldBe("ODATA");
+        DataSourceTransportFlags.WebSql.ToWire().ShouldBe("WEBSQL");
+        Autheris.Domain.Common.DatabaseDialect.PostgreSql.ToWire().ShouldBe("POSTGRESQL");
+        Autheris.Domain.Common.DatabaseDialect.SqlServer.ToWire().ShouldBe("SQL_SERVER");
+        Autheris.Domain.Model.PushdownParameterFormat.ODataIn.ToWire().ShouldBe("ODATA_IN");
+        Autheris.Domain.Options.DatabricksAuthMode.OAuthM2M.ToWire().ShouldBe("OAUTH_M2M");
+        Autheris.Domain.Model.HttpAuthMode.OAuth2ClientCredentials.ToWire().ShouldBe("OAUTH2_CLIENT_CREDENTIALS");
+    }
+
+    [Theory]
+    [InlineData("graphql")]
+    [InlineData("GRAPHQL")]
+    public void TryParse_CollapsedAcronym_Succeeds(string input)
+    {
+        EnumWireFormat.TryParse<DataSourceTransportFlags>(input, out var value).ShouldBeTrue();
+        value.ShouldBe(DataSourceTransportFlags.GraphQL);
+        EnumWireFormat.TryParse<DataSourceTransportFlags>("GRAPH_QL", out _).ShouldBeFalse();
     }
 }
