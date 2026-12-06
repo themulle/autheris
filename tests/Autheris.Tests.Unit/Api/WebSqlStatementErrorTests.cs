@@ -95,4 +95,22 @@ public sealed class WebSqlStatementErrorTests
         error.GetProperty("errorType").GetString().ShouldBe("EXTERNAL");
         error.GetRawText().ShouldNotContain("secret-definer-table");
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SyncUnavailable_Answers503WithFixedRetryAfterHeaderAndExtension()
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var failure = new SqlFailure(SqlFailureKind.Unavailable, "fixed text", "PRODUCT_STALE");
+
+        await WebSqlEndpoints.WriteUnavailableAsync(context, failure, CancellationToken.None);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        context.Response.Headers.RetryAfter.ToString().ShouldBe("5");
+        context.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var doc = await JsonDocument.ParseAsync(context.Response.Body);
+        doc.RootElement.GetProperty("retryAfterSeconds").GetInt32().ShouldBe(5);
+        doc.RootElement.GetProperty("code").GetString().ShouldBe("PRODUCT_STALE");
+    }
 }

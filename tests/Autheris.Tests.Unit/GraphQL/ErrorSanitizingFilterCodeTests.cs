@@ -323,4 +323,24 @@ public sealed class ErrorSanitizingFilterCodeTests
         result.Code.ShouldBe("PRODUCT_LIMIT_EXCEEDED");
         (result.Extensions?.ContainsKey("retryAfterSeconds") ?? false).ShouldBeFalse();
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void AggregateErrors_ProductLoadWithTimeoutInner_IsLeftToTheErrorFilter()
+    {
+        Autheris.GraphQL.Catalog.AggregateFailureMapper.ForAggregate(new TimeoutException()).ShouldNotBeNull();
+        Autheris.GraphQL.Catalog.AggregateFailureMapper.ForAggregate(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Stale, new TimeoutException())).ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void FindProductLoad_ReturnsFirstProductExceptionOfTheChain()
+    {
+        var product = new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Stale);
+        var chain = new InvalidOperationException("outer", new TimeoutException("mid", product));
+
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(chain).ShouldBeSameAs(product);
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(new TimeoutException()).ShouldBeNull();
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(null).ShouldBeNull();
+    }
 }

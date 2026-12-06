@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using Autheris.Application.Products;
+using Autheris.Application.Sql.Errors;
 using HotChocolate;
 using HotChocolate.Execution;
 using Microsoft.Extensions.Hosting;
@@ -24,31 +26,17 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         error.WithExtensions(ImmutableDictionary<string, object?>.Empty).WithMessage(message).WithCode(code);
 
     private const int ProductRetryAfterSeconds = 5;
-    private const int ProductChainDepth = 8;
-
-    private static Autheris.Application.Products.ProductLoadException? FindProductLoad(Exception? exception)
-    {
-        for (var (current, depth) = (exception, 0); current is not null && depth < ProductChainDepth; current = current.InnerException, depth++)
-        {
-            if (current is Autheris.Application.Products.ProductLoadException found)
-            {
-                return found;
-            }
-        }
-
-        return null;
-    }
 
     private static readonly HashSet<string> WhitelistedSafeCodes = new(StringComparer.OrdinalIgnoreCase)
     {
         // Product load failures: fixed code and fixed text only.
-        Autheris.Application.Products.ProductErrorCodes.Unavailable,
-        Autheris.Application.Products.ProductErrorCodes.LoadFailed,
-        Autheris.Application.Products.ProductErrorCodes.Stale,
-        Autheris.Application.Products.ProductErrorCodes.LoadInProgress,
-        Autheris.Application.Products.ProductErrorCodes.LimitExceeded,
-        Autheris.Application.Products.ProductErrorCodes.DefinitionChanged,
-        Autheris.Application.Products.ProductErrorCodes.BaseObjectInactive,
+        ProductErrorCodes.Unavailable,
+        ProductErrorCodes.LoadFailed,
+        ProductErrorCodes.Stale,
+        ProductErrorCodes.LoadInProgress,
+        ProductErrorCodes.LimitExceeded,
+        ProductErrorCodes.DefinitionChanged,
+        ProductErrorCodes.BaseObjectInactive,
         "FORBIDDEN",
         "ACCESS_DENIED",
         "UNAUTHORIZED",
@@ -301,8 +289,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
                 .SetExtension("ticketId", stepUpEx.TicketId)
                 .Build();
         }
-        else if (FindProductLoad(error.Exception) is { } productLoad
-            && Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(productLoad, out var productMapping))
+        else if (SqlCompilerErrorMapper.FindProductLoad(error.Exception) is { } productLoad
+            && SqlCompilerErrorMapper.TryMap(productLoad, out var productMapping))
         {
             // Fixed code and text of the product failure; the inner exception and Exception.Message never reach the client.
             var productBuilder = ErrorBuilder.FromError(error)

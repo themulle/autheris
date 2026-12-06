@@ -490,4 +490,24 @@ public sealed class ODataHardeningTests
         result.RetryAfterSeconds.ShouldBe(retryAfter);
         JsonSerializer.Serialize(result.Payload).ShouldNotContain("secret-definer-table");
     }
+
+    [Theory]
+    [InlineData(1205)]
+    [InlineData(40613)]
+    [InlineData(-2)]
+    [Trait("Category", "Security")]
+    public async Task MappedProductLoad_WithTransientOrTimeoutInner_KeepsProductCodeWith503AndRetryAfter(int innerNumber)
+    {
+        var inner = new FakeDbException(innerNumber, "Transaction was deadlocked or timeout expired secret-definer-table");
+        var execService = StubGatewayExecutionService.Throwing(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.LoadFailed, inner));
+        var handler = ODataHandlerTestFactory.Create(new InMemoryTableMetadataRepository(), execService, NullLogger<ODataHandler>.Instance);
+
+        var result = await handler.ExecuteEntitySetQueryAsync(
+            CreateUser(), "http://localhost/odata/v4", Table, top: 10, skip: 0, select: null, includeCount: false, headers: null);
+
+        result.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        result.ErrorCode.ShouldBe("PRODUCT_LOAD_FAILED");
+        result.RetryAfterSeconds.ShouldBe(5);
+        JsonSerializer.Serialize(result.Payload).ShouldNotContain("secret-definer-table");
+    }
 }

@@ -686,12 +686,12 @@ public sealed partial class ODataHandler : IODataHandler
                 ErrorMessage: secMessage
             );
         }
-        catch (Exception ex) when (DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Timeout)
+        catch (Exception ex) when (Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is null && DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Timeout)
         {
             _logger.LogWarning(ex, "OData query for {Table} timed out.", table);
             return Error(504, "ExecutionTimeout", "The query exceeded the execution time limit. Narrow the query or check database locks.", TimeoutRetryAfterSeconds);
         }
-        catch (Exception ex) when (DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Unavailable)
+        catch (Exception ex) when (Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is null && DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Unavailable)
         {
             // O7: deadlock, failover, exhausted pool: retryable, and the database error text stays in the log.
             _logger.LogWarning(ex, "OData query for {Table} failed with a transient data source error.", table);

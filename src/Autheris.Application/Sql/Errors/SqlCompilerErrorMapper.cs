@@ -49,6 +49,20 @@ public static class SqlCompilerErrorMapper
         "autheris_sql_compiler_invariant_failures_total",
         description: "Gateway defects of the governed SQL compiler that failed closed (SQL_COMPILER_INVARIANT, DML_CHECKED_EXECUTION_REQUIRED).");
 
+    /// <summary>The first <see cref="Autheris.Application.Products.ProductLoadException"/> of the exception chain, or null; one probe for every channel adapter.</summary>
+    public static Autheris.Application.Products.ProductLoadException? FindProductLoad(Exception? exception)
+    {
+        for (var (current, depth) = (exception, 0); current is not null && depth < MaxDepth; current = current.InnerException, depth++)
+        {
+            if (current is Autheris.Application.Products.ProductLoadException found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Maps an exception (or an exception in its inner chain) to the stable error; false when it is not a governed SQL error.</summary>
     public static bool TryMap(Exception? exception, out SqlErrorMapping mapping)
     {

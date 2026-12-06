@@ -57,9 +57,16 @@ public sealed class ProductCallerQueryTests : IDisposable
 
         public int Calls => _calls;
 
+        public Exception? FailWith { get; set; }
+
         public Task<ProductQueryResult> RunAsync(ProductDefiner definer, CancellationToken ct)
         {
             Interlocked.Increment(ref _calls);
+            if (FailWith is not null)
+            {
+                throw FailWith;
+            }
+
             return Task.FromResult(new ProductQueryResult(["id", "email", "segment"], Rows(ct)));
         }
 
@@ -221,6 +228,10 @@ public sealed class ProductCallerQueryTests : IDisposable
         _time.Advance(TimeSpan.FromHours(3));
         await AskAsync(existing);
         await AskAsync(nonexistent);
+
+        // a product whose load fails with a definer-side error: the denied caller still gets the same answer
+        _runner.FailWith = new ProductLoadException(ProductErrorCodes.LoadFailed, new System.Security.SecurityException("secret-definer-table"));
+        await AskAsync(existing);
 
         answers.Distinct().Count().ShouldBe(1, "existing, stale and nonexistent products answer an ungranted caller identically");
         answers[0].Message.ShouldNotContain("PRODUCT_");
