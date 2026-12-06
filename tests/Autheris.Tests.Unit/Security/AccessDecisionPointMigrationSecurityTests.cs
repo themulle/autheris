@@ -376,12 +376,12 @@ public sealed class AccessDecisionPointMigrationSecurityTests
             return Task.CompletedTask;
         }
 
-        public Task<long?> GetEpochSnapshotAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult<long?>(_epochs.GetValueOrDefault(table));
+        public Task<ConsentCacheLoadSnapshot?> GetLoadSnapshotAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+            Task.FromResult<ConsentCacheLoadSnapshot?>(new ConsentCacheLoadSnapshot(_epochs.GetValueOrDefault(table)));
 
-        public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, long? epochAtLoad, CancellationToken ct = default)
+        public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, ConsentCacheLoadSnapshot? loadSnapshot, CancellationToken ct = default)
         {
-            if (epochAtLoad is { } snapshot && snapshot != _epochs.GetValueOrDefault(table))
+            if (loadSnapshot is { } snapshot && snapshot.Epoch != _epochs.GetValueOrDefault(table))
             {
                 return Task.CompletedTask;
             }

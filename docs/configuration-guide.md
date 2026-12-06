@@ -391,7 +391,7 @@ Controls the L1 in-memory cache, L2 Redis and the consistency check.
 #### `Caching.L1MemoryCache`
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `SizeLimitMb` | `int` | `16 .. 4096` | `512` | Maximum in-memory cache size in megabytes. |
+| `SizeLimitMb` | `int` | `16 .. 4096` | `512` | Maximum in-memory cache size in megabytes. The budget applies separately to the shared memory cache and to the consent decision cache, which has its own memory cache so that consent invalidation never evicts other cached data. |
 | `DefaultTtlMinutes` | `int` | `1 .. 120` | `10` | Default validity of cached consent decisions. |
 
 #### `Caching.Redis`

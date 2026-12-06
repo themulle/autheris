@@ -33,11 +33,11 @@ public sealed class NullConsentCacheService : IConsentCacheService
     public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default)
         => Task.CompletedTask;
 
-    public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, long? epochAtLoad, CancellationToken ct = default)
+    public Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, ConsentCacheLoadSnapshot? snapshot, CancellationToken ct = default)
         => Task.CompletedTask;
 
-    public Task<long?> GetEpochSnapshotAsync(TableIdentifier table, CancellationToken ct = default)
-        => Task.FromResult<long?>(null);
+    public Task<ConsentCacheLoadSnapshot?> GetLoadSnapshotAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        => Task.FromResult<ConsentCacheLoadSnapshot?>(null);
 
     public Task ClearL1CacheAsync(CancellationToken ct = default)
         => Task.CompletedTask;

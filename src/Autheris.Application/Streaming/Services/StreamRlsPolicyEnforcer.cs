@@ -441,7 +441,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         var now = _time.GetUtcNow();
         var allSubjects = groupSids.Append(userSid).ToList();
         // RR-L4-06: epoch snapshot BEFORE loading consents (compare-and-set on cache write)
-        var epochAtLoad = await _cacheService.GetEpochSnapshotAsync(table, ct).ConfigureAwait(false);
+        var loadSnapshot = await _cacheService.GetLoadSnapshotAsync(tenantId, table, ct).ConfigureAwait(false);
         var activeConsents = await _consentRepository.GetActiveConsentsForSubjectsAsync(allSubjects, table, now, tenantId, ct).ConfigureAwait(false);
 
         // Multi-Tenancy Isolation: Filter active consents strictly for current tenant
@@ -452,7 +452,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         var decision = _resolutionService.ResolveAccess(userSid, groupSids, roles, table, tenantConsents, metadata.Dialect, allUserSids: null, callerScopes: resolverScopes);
 
         var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(ClassificationMetadata.IsTableSensitive(metadata), tenantConsents, now);
-        await _cacheService.SetCachedDecisionAsync(tenantId, userSid, table, decision, ttl, contextHash, epochAtLoad, ct).ConfigureAwait(false);
+        await _cacheService.SetCachedDecisionAsync(tenantId, userSid, table, decision, ttl, contextHash, loadSnapshot, ct).ConfigureAwait(false);
 
         return decision;
     }

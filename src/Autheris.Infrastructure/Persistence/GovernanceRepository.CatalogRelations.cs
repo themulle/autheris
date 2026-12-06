@@ -319,14 +319,8 @@ public partial class GovernanceRepository
         }
     }
 
-    private async Task InvalidateRelationEpochsAsync(TableIdentifier parent, TableIdentifier child, CancellationToken ct)
-    {
-        await InvalidateTableEpochAsync(parent, ct).ConfigureAwait(false);
-        if (!child.Equals(parent))
-        {
-            await InvalidateTableEpochAsync(child, ct).ConfigureAwait(false);
-        }
-    }
+    private Task InvalidateRelationEpochsAsync(TableIdentifier parent, TableIdentifier child, CancellationToken ct) =>
+        InvalidateTableEpochsAsync(child.Equals(parent) ? [parent] : [parent, child], ct);
 
     private async Task<(TableIdentifier Parent, TableIdentifier Child)?> LoadRelationTableIdentifiersAsync(
         DbConnection conn,

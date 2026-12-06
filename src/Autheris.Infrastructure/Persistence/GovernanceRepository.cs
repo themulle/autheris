@@ -518,7 +518,16 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     }
 
     internal Task InvalidateTableEpochAsync(TableIdentifier table, CancellationToken ct) =>
-        _writeInvalidator.InvalidateTablesAsync(null, [table], metadataInvalidator: InvalidateTableMetadata, ct: ct);
+        InvalidateTableEpochsAsync([table], ct);
+
+    /// <summary>
+    /// Bumps the epoch of every table in <paramref name="tables"/> and broadcasts one full governance change for all of them
+    /// (catalog rows are not tenant-owned), instead of one broadcast per table.
+    /// </summary>
+    internal Task InvalidateTableEpochsAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct) =>
+        tables.Count == 0
+            ? Task.CompletedTask
+            : _writeInvalidator.InvalidateTablesAsync(null, tables, metadataInvalidator: InvalidateTableMetadata, ct: ct);
 }
 
 /// <summary>
