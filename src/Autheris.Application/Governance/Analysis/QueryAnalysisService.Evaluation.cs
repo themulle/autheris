@@ -651,5 +651,6 @@ public sealed partial class QueryAnalysisService
         public int HiddenMissingDatasetsCount { get; set; }
         public int EstimatedCost { get; set; }
         public int? EstimatedRows { get; set; }
+        public QueryStatementCost? StatementCost { get; set; }
     }
 }

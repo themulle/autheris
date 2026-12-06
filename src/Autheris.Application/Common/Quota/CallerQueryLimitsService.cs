@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Analysis;
 using Autheris.Application.Sql;
+using Autheris.Application.Sql.Cost;
 using Autheris.Application.State.Caching.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -72,7 +73,7 @@ public sealed class CallerQueryLimitsService(IClientTierResolver tierResolver, I
         ClientQuotaPolicy tierPolicy)
     {
         var installationLimit = SqlRowLimit.For(webSql);
-        var limit = maxRows.Value is { } cap ? installationLimit.CappedAt(cap) : installationLimit;
+        var limit = WebSqlStatementCost.EffectiveRowLimit(webSql, null, maxRows.Value is { } cap ? (int)Math.Min(cap, int.MaxValue) : null);
         long defaultRows = limit.Effective(null);
         long maxWithLimit = limit.Effective(long.MaxValue);
         string RowSource(long effective, long installationValue) => effective < installationValue ? maxRows.Source : Installation;
@@ -97,17 +98,18 @@ public sealed class CallerQueryLimitsService(IClientTierResolver tierResolver, I
     /// <summary>The ceiling admission enforces: the installation statement cap, further capped at the caller's own quota capacity.</summary>
     private static LimitValue StatementCost(WebSqlCostOptions cost, ClientQuotaPolicy policy, ClientQuotaPolicy tierPolicy)
     {
-        int installationCap = cost.MaxStatementCost > 0 ? cost.MaxStatementCost : WebSqlCostOptions.DefaultMaxStatementCost;
+        int installationCap = WebSqlStatementCost.InstallationCeiling(cost);
+        int ceiling = WebSqlStatementCost.EffectiveCeiling(cost, policy);
         if (installationCap <= policy.MaxTokensCapacity)
         {
-            return new LimitValue(installationCap, Installation);
+            return new LimitValue(ceiling, Installation);
         }
 
         var builtInCapacity = ClientQuotaPolicy.ForTier(policy.Tier).MaxTokensCapacity;
         var source = policy.MaxTokensCapacity != tierPolicy.MaxTokensCapacity
             ? ScopeSource
             : tierPolicy.MaxTokensCapacity == builtInCapacity ? Installation : TierSource;
-        return new LimitValue(policy.MaxTokensCapacity, source);
+        return new LimitValue(ceiling, source);
     }
 
     private static string CostModel(WebSqlCostOptions cost, QueryCostOptions queryCost)

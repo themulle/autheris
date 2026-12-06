@@ -73,7 +73,8 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         IReadOnlyList<string>? primaryKey = null,
         IReadOnlyList<TableIndexDefinition>? indexes = null,
         IReadOnlyList<TableColumn>? columns = null,
-        string provider = "PostgreSQL")
+        string provider = "PostgreSQL",
+        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
     {
         Rows = rows;
         Options = new GatewayOptions
@@ -171,7 +172,8 @@ internal sealed class GovernedResultCachePipeline : IDisposable
             pageTokenCodec: new WebSqlPageTokenCodec(digester),
             costQuota: costQuota,
             resultCache: Spy,
-            concurrencyGate: gate);
+            concurrencyGate: gate,
+            scopeGuard: scopeGuard);
     }
 
     public int Rows { get; }

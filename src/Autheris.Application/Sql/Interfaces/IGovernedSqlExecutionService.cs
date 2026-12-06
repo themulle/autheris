@@ -176,8 +176,6 @@ public sealed record GovernedSqlQueryRequest(
     /// </summary>
     public Action<IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>>? OnDatasetFacts { get; init; }
     public Action<Autheris.Application.Usage.SourceExecutionStats>? OnSourceStats { get; init; }
-    public int? PageOffset { get; init; }
-    public bool IsPaged { get; init; }
 
     /// <summary>WebSQL result cache participation. <c>null</c> means the request does not use the cache (every caller except WebSQL).</summary>
     public Autheris.Application.Sql.ResultCache.WebSqlResultCacheRequest? ResultCache { get; init; }

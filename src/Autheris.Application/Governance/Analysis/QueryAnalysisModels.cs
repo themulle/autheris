@@ -63,7 +63,9 @@ public sealed record QueryAnalysisItem(
     SqlEndpointDefinition? SqlEndpoint = null,
     ProcedureDefinition? StoredProcedure = null,
     string? ProcedureSqlBody = null,
-    string? Name = null)
+    string? Name = null,
+    long? PageSize = null,
+    long? PageOffset = null)
 {
     public static QueryAnalysisItem FromGraphQl(
         string query,
@@ -145,7 +147,21 @@ public sealed record QueryCostEstimate(
     int? EstimatedRows = null,
     int? RowsPerRequest = null,
     int? Requests = null,
-    double? SecondsAtCurrentBucket = null);
+    double? SecondsAtCurrentBucket = null,
+    IReadOnlyList<QueryStatementCost>? Statements = null);
+
+/// <summary>
+/// The cost of one SQL statement of the batch, priced and admitted exactly as execution does it.
+/// <see cref="PagingUnavailable"/> is a fixed vocabulary (<c>federated</c>, <c>statement_has_limit</c>, <c>order_by_required</c>, <c>unsupported</c>);
+/// it is set when a page was requested but cannot be applied to the statement.
+/// </summary>
+public sealed record QueryStatementCost(
+    string QueryName,
+    int EstimatedCost,
+    int MaxAllowedCost,
+    bool IsWithinCostLimit,
+    bool Paged,
+    string? PagingUnavailable = null);
 
 /// <summary>
 /// Issue #79: Output 1 of static query analysis — validation report (syntax, schema, output columns, filter flags, cost, deprecations).

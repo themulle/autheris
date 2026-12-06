@@ -59,12 +59,13 @@ public static class GovernedSqlExecutionServiceFactory
         Autheris.Application.Policy.WriteGrants.IWriteBudgetStore? writeBudgetStore = null,
         Autheris.Application.Sql.ResultCache.IWebSqlResultCache? resultCache = null,
         Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
-        Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService? functionReference = null)
+        Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService? functionReference = null,
+        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
     {
         var rewrite = new GovernedSqlRewriteDependencies( consentResolution, tableRepository, clientIpResolver, consentRepository, sqlEngine, policyFactory,
             sqlSecurityValidator, consentCache, mandatoryFilters, contractManager, accessProfileRepository,
             memoryCache, typedPolicies, timeZoneState, accessDecisionPoint);
-        var execution = new GovernedSqlExecutionDependencies(connectionFactory, environment, concurrencyGate, sessionInitializer, secretProvider, auditDigester, PageTokenCodec: pageTokenCodec, CostQuota: costQuota, WriteBudgetStore: writeBudgetStore, ResultCache: resultCache,
+        var execution = new GovernedSqlExecutionDependencies(connectionFactory, environment, concurrencyGate, sessionInitializer, secretProvider, auditDigester, PageTokenCodec: pageTokenCodec, CostQuota: costQuota, ScopeGuard: scopeGuard, WriteBudgetStore: writeBudgetStore, ResultCache: resultCache,
             FunctionReference: functionReference is null ? null : new Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>(() => functionReference));
         var lazyFederated = federatedExecutionService is null ? null : new Lazy<IFederatedQueryExecutionService>(() => federatedExecutionService);
         return new GovernedSqlExecutionService(options, auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance), executionGuard, rewrite, execution, lazyFederated, logger);

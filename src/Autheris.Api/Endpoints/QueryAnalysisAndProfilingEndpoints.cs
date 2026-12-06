@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// HTTP request payload for <c>POST /api/v1/governance/queries/analyze</c> (Issue #79).
@@ -92,6 +93,12 @@ public static class QueryAnalysisAndProfilingEndpoints
         if (request?.Queries is null || request.Queries.Count == 0)
         {
             return SafeErrorResults.BadRequest("INVALID_ANALYSIS_REQUEST", "At least one query item is required.", httpContext);
+        }
+
+        var pageError = ValidateAnalysisPages(request.Queries, httpContext.RequestServices?.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()?.Value);
+        if (pageError is not null)
+        {
+            return SafeErrorResults.BadRequest("INVALID_ANALYSIS_REQUEST", pageError, httpContext);
         }
 
         // A target subject or target roles make the request a simulation, whatever subject id is sent (the caller's own SID included):
@@ -183,6 +190,45 @@ public static class QueryAnalysisAndProfilingEndpoints
             SafeErrorResults.LogFailure(httpContext, ex, "FORBIDDEN");
             return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, "FORBIDDEN", "Access denied by governance policy.", httpContext);
         }
+    }
+
+    /// <summary>The fixed error text of an invalid page request on an analysis item, or null. Never echoes input.</summary>
+    private static string? ValidateAnalysisPages(IReadOnlyList<QueryAnalysisItem> items, Autheris.Domain.Options.GatewayOptions? options)
+    {
+        var webSql = options?.WebSql ?? new Autheris.Domain.Options.WebSqlOptions();
+        long maxRows = Autheris.Application.Sql.SqlRowLimit.For(webSql).MaxAllowedRows;
+        long maxOffset = webSql.Paging?.MaxOffset ?? 10_000;
+        foreach (var item in items)
+        {
+            if (item is null || (item.PageSize is null && item.PageOffset is null))
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(item.SqlQuery) || !string.IsNullOrWhiteSpace(item.GraphQlQuery) || item.SqlEndpoint is not null || item.StoredProcedure is not null)
+            {
+                return "Page fields are only supported on SQL query items.";
+            }
+
+            if (item.PageSize is null)
+            {
+                return "Page offset requires a page size.";
+            }
+
+            if (item.PageSize < 1 || (maxRows > 0 && item.PageSize > maxRows) || item.PageSize > int.MaxValue)
+            {
+                return maxRows > 0
+                    ? $"Page size must be between 1 and {maxRows}."
+                    : "Page size must be at least 1.";
+            }
+
+            if (item.PageOffset is < 0 || item.PageOffset > maxOffset)
+            {
+                return $"Page offset must be between 0 and {maxOffset}.";
+            }
+        }
+
+        return null;
     }
 
     internal static async Task<IResult> HandleSubmitBundledConsentAsync(

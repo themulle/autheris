@@ -125,19 +125,10 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 {
                     var meta = await sqlEngine.AnalyzeAsync(request.Sql.AsMemory(), null, ct).ConfigureAwait(false);
                     var rowLimit = request.RowLimit ?? SqlRowLimit.For(_gatewayOptions?.WebSql ?? new WebSqlOptions());
-                    var costOpts = _gatewayOptions?.QueryCost ?? new QueryCostOptions();
-                    var analysisOpts = new Autheris.Application.Governance.Analysis.QueryAnalysisOptions();
                     var webSqlCost = _gatewayOptions?.WebSql?.Cost ?? new WebSqlCostOptions();
 
-                    int cEst = Autheris.Application.Sql.Cost.SqlStatementCostEstimator.EstimateCost(
-                        meta,
-                        rowLimit,
-                        costOpts,
-                        analysisOpts,
-                        webSqlCost,
-                        pageOffset: request.PageOffset ?? 0,
-                        isPaged: request.IsPaged,
-                        maxAffectedRows: _gatewayOptions?.WebSql?.MaxAffectedRows ?? 1000);
+                    int cEst = Autheris.Application.Sql.Cost.WebSqlStatementCost.Estimate(
+                        meta, rowLimit, page: null, indexHints: null, _gatewayOptions ?? new GatewayOptions());
 
                     var admission = await costQuota.AdmitAsync(
                         new Autheris.Application.Common.Quota.QueryCostRequest(
@@ -145,7 +136,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                             ApiKey: null,
                             ClientIp: null,
                             EstimatedCost: cEst,
-                            TransportMaxCost: webSqlCost.MaxStatementCost,
+                            TransportMaxCost: Autheris.Application.Sql.Cost.WebSqlStatementCost.InstallationCeiling(webSqlCost),
                             CapByTierMaxCostPerQuery: false),
                         ct).ConfigureAwait(false);
 

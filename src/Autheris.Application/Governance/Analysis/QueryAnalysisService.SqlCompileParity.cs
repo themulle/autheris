@@ -52,6 +52,7 @@ public sealed partial class QueryAnalysisService
         Dictionary<string, TableMetadata> tableLookup,
         string? compileDataSource,
         bool runCompileParity,
+        SqlItemCost sqlCost,
         CancellationToken ct)
     {
         SqlCompileParityOutcome? compileOutcome = null;
@@ -84,6 +85,7 @@ public sealed partial class QueryAnalysisService
             sunsetRules,
             tableLookup,
             adHocStatement: runCompileParity,
+            sqlCost: compileOutcome is { Failure: null, IndexHints.Count: > 0 } ? sqlCost with { IndexHints = compileOutcome.IndexHints } : sqlCost,
             ct).ConfigureAwait(false);
 
         if (compileOutcome?.Failure is { } failure)

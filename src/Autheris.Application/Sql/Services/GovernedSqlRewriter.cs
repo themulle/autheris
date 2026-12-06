@@ -16,6 +16,7 @@ using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
 using Autheris.Application.Sql.Masking;
+using Autheris.Application.Sql.Paging;
 using Autheris.Application.Sql.Pipeline;
 using Autheris.Application.Sql.Policy;
 using Autheris.Application.VirtualFilters;
@@ -821,18 +822,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 throw new SqlPagingUnsupportedException();
             }
 
-            if (distinctCatalogs.Count > 1)
-            {
-                pagingUnavailable = "federated";
-            }
-            else if (metadata.HasRootOffset || metadata.HasExplicitLimit)
-            {
-                pagingUnavailable = "statement_has_limit";
-            }
-            else if (!metadata.HasRootOrderBy)
-            {
-                pagingUnavailable = "order_by_required";
-            }
+            pagingUnavailable = WebSqlPageability.UnavailableReason(metadata);
 
             if (pagingUnavailable != null)
             {
