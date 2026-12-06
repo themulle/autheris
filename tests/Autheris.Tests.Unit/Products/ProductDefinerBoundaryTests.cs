@@ -81,4 +81,42 @@ public sealed class ProductDefinerBoundaryTests
             ((IProductDefinerExecutor)pipeline.Service).ExecuteAsync(
                 new ProductDefiner(Product(Sql, baseObjects: [productTable.Identifier, Orders.Identifier]), ProductLimits.Default), Request(Sql), default));
     }
+
+    [Fact]
+    public async Task Definer_read_scope_is_inactive_after_the_load_returns()
+    {
+        var pipeline = Pipeline();
+
+        await ((IProductDefinerExecutor)pipeline.Service).ExecuteAsync(
+            new ProductDefiner(Product(Join), ProductLimits.Default), Request(Join), default);
+
+        ProductDefinerReadScope.IsActive.ShouldBeFalse();
+
+        await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
+            ((IProductDefinerExecutor)pipeline.Service).ExecuteAsync(
+                new ProductDefiner(Product(Join, baseObjects: [Customers.Identifier]), ProductLimits.Default), Request(Join), default));
+        ProductDefinerReadScope.IsActive.ShouldBeFalse("a refused load must not leave a scope behind");
+    }
+
+    [Fact]
+    public async Task Caller_federated_query_never_enters_the_definer_read_scope()
+    {
+        var observed = new List<bool>();
+        var pipeline = FederatedServiceHarness.Build(
+            [
+                (Customers, new StubTableConnector("crm", [Row(("id", "1"), ("name", "Alpha"))], _ => { lock (observed) { observed.Add(ProductDefinerReadScope.IsActive); } })),
+                (Orders, new StubTableConnector("erp", [Row(("id", "1"), ("total", "10"))], _ => { lock (observed) { observed.Add(ProductDefinerReadScope.IsActive); } }))
+            ],
+            consents: NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>());
+
+        await Should.ThrowAsync<WebSqlTableDeniedException>(() => pipeline.RunAsync(Join));
+        observed.ShouldBeEmpty("the caller is denied before any source is read");
+
+        await ((IProductDefinerExecutor)pipeline.Service).ExecuteAsync(
+            new ProductDefiner(Product(Join), ProductLimits.Default), Request(Join), default);
+
+        observed.ShouldNotBeEmpty();
+        observed.ShouldAllBe(active => active, "the per-source reads of a definer load run inside the scope");
+        ProductDefinerReadScope.IsActive.ShouldBeFalse();
+    }
 }
