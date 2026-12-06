@@ -195,6 +195,54 @@ public sealed class GovernedDataQueryServiceCountKeysetTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task After_CursorOfOtherTableTenantProjectionOrSurface_FailsClosed()
+    {
+        var metadata = Metadata();
+        var service = Service(metadata, Decision());
+        var values = new Dictionary<string, object?> { ["id"] = 1 };
+        var orders = metadata with { Identifier = new TableIdentifier("sales", "dbo", "orders") };
+
+        var foreign = new[]
+        {
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi("default", orders, ["id"], "user-1", null, null)),
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi("other-tenant", metadata, ["id"], "user-1", null, null)),
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForDataApi("default", metadata, ["id"], "user-1", null, ["id", "region"])),
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForBulkStream("default", metadata, ["id"], "user-1", new BulkTableStreamRequest())),
+            _encoder.EncodeCursor(values, KeysetCursorContextFactory.ForGraphQl("default", metadata, ["id"], "user-1", null, null))
+        };
+
+        foreach (var cursor in foreign)
+        {
+            await Should.ThrowAsync<InvalidCursorException>(() =>
+                service.ExecuteQueryAsync(new DatasetQueryRequest(Customers, Limit: 2) { After = cursor }, Context));
+        }
+
+        _executed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Count_FilterOnMaskedColumn_IsRejectedWithoutCounting()
+    {
+        var decision = TableAccessDecision.Allowed(
+            Customers,
+            new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["id"] = ColumnAccessLevel.Clear,
+                ["name"] = ColumnAccessLevel.Clear,
+                ["region"] = ColumnAccessLevel.Mask
+            },
+            hasUnconstrainedColumnAllow: true);
+        var service = Service(Metadata(), decision);
+
+        await Should.ThrowAsync<ArgumentException>(() =>
+            service.ExecuteQueryAsync(new DatasetQueryRequest(Customers, FilterExpression: "region eq 'eu'", Limit: 2) { IncludeTotalCount = true }, Context));
+
+        _executed.ShouldNotContain(r => r.Sql.Contains("COUNT(*)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task After_SeekDoesNotSatisfyRequiredFilter()
     {
         var metadata = Metadata(requiredFilters: ["id"]);
