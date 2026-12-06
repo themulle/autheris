@@ -24,7 +24,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 /// <summary>
-/// Git synchronisation routes. Plan and apply are callable only by the <c>DataProductSync</c> identity of the authenticated tenant;
+/// Git synchronisation routes. Plan (apply with <c>?dryRun=true</c>) and apply are callable only by the <c>DataProductSync</c> identity of the authenticated tenant;
 /// the webhook is anonymous and authenticated by its signature, with the tenant bound by the route.
 /// </summary>
 public static partial class ProductEndpoints
@@ -33,13 +33,8 @@ public static partial class ProductEndpoints
 
     private static void MapSyncRoutes(IEndpointRouteBuilder app, RouteGroupBuilder group)
     {
-        group.MapPost("sync/plan", (HttpContext context, ProductSyncService service, [FromServices] HttpApiSyncService? httpApiSync) =>
-                SyncAsync(context, service, apply: false, httpApiSync))
-            .RequireAuthorization(GatewayPolicies.ProductSync)
-            .WithRequestBodyLimit(MaxSyncBodyBytes)
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPost("sync/apply", (HttpContext context, ProductSyncService service, [FromServices] HttpApiSyncService? httpApiSync) =>
-                SyncAsync(context, service, apply: true, httpApiSync))
+                SyncAsync(context, service, httpApiSync))
             .RequireAuthorization(GatewayPolicies.ProductSync)
             .WithRequestBodyLimit(MaxSyncBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSyncApplied);
@@ -69,9 +64,15 @@ public static partial class ProductEndpoints
     internal static async Task<IResult> SyncAsync(
         HttpContext context,
         ProductSyncService? service,
-        bool apply,
         HttpApiSyncService? httpApiSync = null)
     {
+        if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
+        var apply = !dryRun;
+        DryRunQuery.MarkAudit(context, dryRun);
         var security = EndpointSecurity.GetSecurityContext(context);
         if (!security.HasRole(GatewayRole.DataProductSync))
         {

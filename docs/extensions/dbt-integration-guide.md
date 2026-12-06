@@ -25,13 +25,12 @@ sequenceDiagram
     actor CI as CI/CD pipeline
     participant GW as Autheris API
     participant Ingest as DbtMetadataIngestionService
-    participant Validator as DbtContractValidator
     actor Steward as Data steward
 
-    CI->>GW: POST /modules/dbt/validate-contract (manifest.json)
-    GW->>Validator: ValidateContractsStreamAsync
-    Validator-->>GW: DbtContractValidationResult
-    GW-->>CI: 200 OK or 422 (breaking changes)
+    CI->>GW: POST /modules/dbt/sync?dryRun=true (manifest.json)
+    GW->>Ingest: IngestManifestStreamAsync (dry run)
+    Ingest-->>GW: DbtSyncResult with contractValidation
+    GW-->>CI: 200 OK (contractValidation.isCompatible=false lists breaking changes)
 
     CI->>GW: POST /modules/dbt/sync (manifest.json)
     GW->>Ingest: IngestManifestStreamAsync
@@ -50,9 +49,8 @@ Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route an
 
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/modules/dbt/sync` | `POST` | Ingests a dbt `manifest.json`; supports `?dryRun=true`. Size limit `Gateway:Dbt:MaxManifestBytes` (default 100 MB). |
+| `/modules/dbt/sync` | `POST` | Ingests a dbt `manifest.json`; `?dryRun=true` (only `true` or `false`; anything else is a 400) plans without writing and adds `contractValidation`, which checks enforced model contracts against the active table schemas of the caller tenant (`isCompatible=false` lists the breaking changes). Size limit `Gateway:Dbt:MaxManifestBytes` (default 100 MB). |
 | `/modules/dbt/governance` | `POST` | Governance ingestion endpoint with the same size limit. |
-| `/modules/dbt/validate-contract` | `POST` | Checks enforced model contracts against active table schemas; `422` when breaking changes exist. |
 | `/modules/dbt/proposals` | `GET` | Lists pending proposals. |
 | `/modules/dbt/proposals/{id}/approve` | `POST` | Approves a proposal. |
 | `/modules/dbt/proposals/{id}/reject` | `POST` | Rejects a proposal. |

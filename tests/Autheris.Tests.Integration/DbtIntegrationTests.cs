@@ -223,10 +223,11 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
 
         var content = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
-        var response = await client.PostAsync("/modules/dbt/validate-contract", content);
+        var response = await client.PostAsync("/modules/dbt/sync?dryRun=true", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("\"contractValidation\"");
         body.ShouldContain("\"isCompatible\":true");
         body.ShouldContain("\"validatedModelsCount\":1");
     }

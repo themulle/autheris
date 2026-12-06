@@ -9,4 +9,3 @@ POST /modules/dbt/proposals/{id:guid}/reject
 POST /modules/dbt/run-results
 POST /modules/dbt/semantic-manifest
 POST /modules/dbt/sync
-POST /modules/dbt/validate-contract

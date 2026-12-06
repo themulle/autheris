@@ -75,7 +75,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
 
     private readonly ProductHarness _h = new();
 
-    private static HttpContext CreateEndpointContext(string body)
+    private static HttpContext CreateEndpointContext(string body, bool dryRun = false)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, ProductHarness.SyncIdentity.Value)], "test");
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
@@ -88,6 +88,11 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
             ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
+        if (dryRun)
+        {
+            context.Request.QueryString = new QueryString("?dryRun=true");
+        }
+
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         return context;
@@ -124,14 +129,14 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
 
         // Fail HTTP API batch write on apply before products are mutated.
         var planNoCasBody = JsonSerializer.Serialize(new { commit = Commit2, repository = "org/mixed", files });
-        var planResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(planNoCasBody), productSync, apply: false, httpApiSync: httpApiSync);
+        var planResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(planNoCasBody, dryRun: true), productSync, httpApiSync: httpApiSync);
         var combinedHash = ExtractPlanHash(planResult);
 
         tableRepo.FailOnBatchUpsert = true;
         var applyBody = JsonSerializer.Serialize(new { commit = Commit2, repository = "org/mixed", planHash = combinedHash, files });
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, apply: true, httpApiSync: httpApiSync));
+            ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, httpApiSync: httpApiSync));
 
         // Product creation and retirement must remain untouched.
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
@@ -165,7 +170,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
             expectedPreviousCommit = string.Empty,
             files
         });
-        var planResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody), productSync, apply: false, httpApiSync: httpApiSync);
+        var planResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody, dryRun: true), productSync, httpApiSync: httpApiSync);
         var combinedHash = ExtractPlanHash(planResult);
 
         // Simulate product catalog persistence outage AFTER HTTP API apply commits.
@@ -179,7 +184,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
             files
         });
 
-        var failResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, apply: true, httpApiSync: httpApiSync);
+        var failResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, httpApiSync: httpApiSync);
         ((IStatusCodeHttpResult)failResult).StatusCode.ShouldBe(StatusCodes.Status409Conflict);
 
         // Both sides must be rolled back cleanly.
@@ -191,7 +196,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
 
         // HTTP API commit state was restored on compensation, so retrying Commit1 with expectedPreviousCommit="" succeeds.
         _h.CatalogObjects.Fail = false;
-        var retryResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, apply: true, httpApiSync: httpApiSync);
+        var retryResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, httpApiSync: httpApiSync);
         ((IStatusCodeHttpResult)retryResult).StatusCode.ShouldBe(StatusCodes.Status200OK);
         tableRepo.Tables.Count.ShouldBe(2);
         (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldNotBeNull();
@@ -217,7 +222,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
 
         var planBody = JsonSerializer.Serialize(new { commit = Commit1, repository = "org/mixed", files });
         var combinedHash = ExtractPlanHash(
-            await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody), productSync, apply: false, httpApiSync: httpApiSync));
+            await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody, dryRun: true), productSync, httpApiSync: httpApiSync));
 
         _h.CatalogObjects.Fail = true;
         var applyBody = JsonSerializer.Serialize(new
@@ -228,7 +233,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
             files
         });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, apply: true, httpApiSync: httpApiSync);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, httpApiSync: httpApiSync);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status500InternalServerError);
         var json = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value!);

@@ -87,7 +87,7 @@ public sealed class DbtModuleContractTests
     {
         using var app = new ContractEndpointRouteBuilder();
         var endpoints = MapModule(app);
-        endpoints.Count.ShouldBe(12);
+        endpoints.Count.ShouldBe(11);
 
         foreach (var endpoint in endpoints)
         {
@@ -134,7 +134,6 @@ public sealed class DbtModuleContractTests
             ["GET /modules/dbt/proposals"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
             ["POST /modules/dbt/proposals/{id:guid}/approve"] = (AuditLevel.Full, AuditEventTypes.ConsentApproved),
             ["POST /modules/dbt/proposals/{id:guid}/reject"] = (AuditLevel.Full, AuditEventTypes.ConsentDenied),
-            ["POST /modules/dbt/validate-contract"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
             ["POST /modules/dbt/run-results"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
             ["GET /modules/dbt/health"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
             ["POST /modules/dbt/health/reset"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
@@ -163,7 +162,6 @@ public sealed class DbtModuleContractTests
         {
             ["POST /modules/dbt/sync"] = 100 * MiB,
             ["POST /modules/dbt/governance"] = 100 * MiB,
-            ["POST /modules/dbt/validate-contract"] = 100 * MiB,
             ["POST /modules/dbt/run-results"] = 50 * MiB,
             ["POST /modules/dbt/semantic-manifest"] = 10 * MiB,
         };
@@ -251,7 +249,6 @@ public sealed class DbtModuleContractTests
             services.AddSingleton<IModuleRequestContext, ModuleRequestContext>();
             services.AddSingleton(NSubstitute.Substitute.For<IDbtMetadataIngestionService>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtExposurePublisher>());
-            services.AddSingleton(NSubstitute.Substitute.For<IDbtContractValidator>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtHealthCircuitBreaker>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtTestTargetMap>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtSemanticManifestIngestionService>());

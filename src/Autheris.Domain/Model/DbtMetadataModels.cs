@@ -170,6 +170,9 @@ public sealed record DbtSyncResult(
     /// <summary>Issue #282: models and sources that were not registered, each with a fixed reason code (capped).</summary>
     public IReadOnlyList<DbtSyncSkippedItem> SkippedItems { get; init; } = Array.Empty<DbtSyncSkippedItem>();
 
+    /// <summary>Dry run only: contract-breaking changes of the enforced models against the active catalog; null on a live sync.</summary>
+    public DbtContractValidationResult? ContractValidation { get; init; }
+
     /// <summary>True when more items were skipped than <see cref="SkippedItems"/> lists.</summary>
     public bool SkippedItemsTruncated { get; init; }
 

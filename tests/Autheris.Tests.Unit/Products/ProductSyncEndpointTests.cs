@@ -43,13 +43,21 @@ public sealed class ProductSyncEndpointTests
         return context;
     }
 
-    private Task<IResult> SyncAsync(HttpContext context, bool apply) =>
-        ProductEndpoints.SyncAsync(context, new ProductSyncService(_h.Service, _h.Store, _h.Audit), apply);
+    private Task<IResult> SyncAsync(HttpContext context, bool apply)
+    {
+        if (!apply)
+        {
+            context.Request.QueryString = new QueryString("?dryRun=true");
+        }
+
+        return ProductEndpoints.SyncAsync(context, new ProductSyncService(_h.Service, _h.Store, _h.Audit));
+    }
 
     private static int StatusOf(IResult result) => ((IStatusCodeHttpResult)result).StatusCode ?? 0;
 
     [Fact]
-    public async Task SyncApply_ReadOnlyToken_IsRefused()
+    [Trait("Category", "Security")]
+    public async Task ReadOnly_token_apply_is_403_and_dryRun_allowed_as_before()
     {
         var refused = await SyncAsync(ContextOf(readOnly: true), apply: true);
 

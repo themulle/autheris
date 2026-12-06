@@ -158,10 +158,6 @@ internal static partial class DbtEndpoints
             }
         }).WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentDenied);
 
-        app.MapPost("/validate-contract", HandleValidateContractAsync)
-          .WithModuleRequestBodyLimit(validatedMaxManifestBytes) // SEC M-01: explicit large-body exception to the global Kestrel limit
-          .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
         // dbt Health & Circuit Breaker Endpoints (F-DBT-1)
         app.MapPost("/run-results", async (
             [FromServices] IModuleRequestContext requestContext,
@@ -390,6 +386,11 @@ internal static partial class DbtEndpoints
         IModuleRequestContext requestContext,
         [FromServices] IDbtMetadataIngestionService dbtService)
     {
+        if (!TryReadDryRun(context, requestContext, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
         // The direct governance import writes masking rules, sensitivities, virtual filters and access profiles; the DbtAdmin
         // role alone (manifest / run-results automation) does not authorize it. Canonical ClusterAdmin only (OD-9).
         if (!requestContext.IsGlobalGovernanceAdmin(context.User))
@@ -429,8 +430,6 @@ internal static partial class DbtEndpoints
             return openError!;
         }
 
-        var dryRun = context.Request.Query.ContainsKey("dryRun") &&
-                     bool.TryParse(context.Request.Query["dryRun"], out var dr) && dr;
         var replace = (context.Request.Query.ContainsKey("replace") &&
                        bool.TryParse(context.Request.Query["replace"], out var rep) && rep) ||
                       string.Equals(context.Request.Query["mode"], "replace", StringComparison.OrdinalIgnoreCase);
@@ -469,48 +468,26 @@ internal static partial class DbtEndpoints
         }
     }
 
-    internal static async Task<IResult> HandleValidateContractAsync(
-        HttpContext context,
-        IModuleRequestContext requestContext,
-        [FromServices] IDbtContractValidator validator)
+    /// <summary>Strict <c>dryRun</c> parsing: only one <c>true</c> or <c>false</c> is valid, anything else is a 400 so a typo never applies.</summary>
+    private static bool TryReadDryRun(HttpContext context, IModuleRequestContext requestContext, out bool dryRun, out IResult? error)
     {
-        // Review E-7 / SG-13: dbt state is global and carries no table ownership; only canonical ClusterAdmin (OD-9) or DbtAdmin.
-        var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User) ||
-                           context.User.IsInRole("DbtAdmin");
-        if (!isPrivileged)
+        dryRun = false;
+        error = null;
+        var values = context.Request.Query["dryRun"];
+        if (values.Count == 0)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return true;
         }
 
-        var maxManifestBytes = DbtPayloadStreamHelper.ResolveMaxManifestBytes(context);
-        var manifestTooLarge = DbtPayloadStreamHelper.FormatTooLargeMessage("Manifest size", maxManifestBytes);
-        var limitError = requestContext.TryApplyBodyLimit(context.Request, maxManifestBytes, manifestTooLarge);
-        if (limitError != null)
+        if (values.Count == 1 && bool.TryParse(values[0], out dryRun) &&
+            (string.Equals(values[0], "true", StringComparison.OrdinalIgnoreCase) || string.Equals(values[0], "false", StringComparison.OrdinalIgnoreCase)))
         {
-            return limitError;
+            return true;
         }
 
-        try
-        {
-            return await RunBoundedIngestionAsync(context, requestContext, () =>
-                requestContext.WithBodyLimitAsync(async () =>
-                {
-                    try
-                    {
-                        var result = await validator.ValidateContractsStreamAsync(context.Request.Body, context.RequestAborted);
-                        return result.IsCompatible ? Results.Ok(result) : Results.UnprocessableEntity(result);
-                    }
-                    catch (DbtManifestSubtreeTooLargeException ex)
-                    {
-                        LogFailure(context, ex, ex.ReasonCode);
-                        return requestContext.BadRequest(ex.ReasonCode, "A JSON subtree in the dbt manifest exceeds the maximum allowed size.", context);
-                    }
-                }, manifestTooLarge));
-        }
-        catch (OutOfMemoryException ex)
-        {
-            return HandleInsufficientMemory(context, requestContext, ex, "Insufficient memory to validate dbt manifest contracts. Retry later or increase gateway memory.");
-        }
+        dryRun = false;
+        error = requestContext.BadRequest("BAD_REQUEST", "dryRun must be 'true' or 'false'.", context);
+        return false;
     }
 
     internal static async Task<IResult> HandleSyncAsync(
@@ -518,6 +495,11 @@ internal static partial class DbtEndpoints
         IModuleRequestContext requestContext,
         [FromServices] IDbtMetadataIngestionService dbtService)
     {
+        if (!TryReadDryRun(context, requestContext, out var dryRun, out var dryRunError))
+        {
+            return dryRunError!;
+        }
+
         // Review E-7: this endpoint changes global state (metadata, quarantine); a DataOwner role is not enough because
         // it carries no table ownership here. Only global governance administrators or the dedicated DbtAdmin role.
         var isCanonicalClusterAdmin = requestContext.IsCanonicalClusterAdmin(context.User);
@@ -529,8 +511,6 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var dryRun = context.Request.Query.ContainsKey("dryRun") &&
-                     bool.TryParse(context.Request.Query["dryRun"], out var dr) && dr;
 
         var rebindOrphaned = false;
         if (context.Request.Query.TryGetValue("rebindOrphaned", out var rebindRaw) &&

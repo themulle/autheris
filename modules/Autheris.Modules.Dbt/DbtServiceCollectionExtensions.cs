@@ -37,7 +37,6 @@ public static class DbtServiceCollectionExtensions
         services.TryAddScoped<IDbtSemanticManifestIngestionService, DbtSemanticManifestIngestionService>();
         services.TryAddScoped<IDbtMetadataIngestionService, DbtMetadataIngestionService>();
         services.TryAddScoped<IDbtExposurePublisher, DbtExposurePublisher>();
-        services.TryAddScoped<IDbtContractValidator, DbtContractValidator>();
         services.Replace(ServiceDescriptor.Scoped<IDbtCloudWebhookHandler, DbtWebhookReceiver>());
 
         return services;

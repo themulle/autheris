@@ -134,9 +134,6 @@ public sealed class UnwiredCodeArchitectureTests
     [InlineData(typeof(IDbtExposurePublisher), "ExportExposuresFileAsync")]
     [InlineData(typeof(DbtExposurePublisher), "ExportExposuresFileAsync")]
     [InlineData(typeof(DbtExposurePublisher), "ValidateSafeFilePath")]
-    [InlineData(typeof(IDbtContractValidator), "ValidateContractsFileAsync")]
-    [InlineData(typeof(DbtContractValidator), "ValidateContractsFileAsync")]
-    [InlineData(typeof(DbtContractValidator), "ValidateSafeFilePath")]
     public void Unwired_dbt_file_helpers_and_prefix_denylists_are_removed(Type targetType, string methodName)
     {
         const BindingFlags AllFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;

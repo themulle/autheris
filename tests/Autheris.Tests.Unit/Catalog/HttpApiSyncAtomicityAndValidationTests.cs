@@ -205,7 +205,7 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
             }
         });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, apply: false, httpApiSync: service);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body, dryRun: true), null, httpApiSync: service);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
         var json = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value!);
@@ -514,7 +514,7 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
             }
         });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, apply: true, httpApiSync: service);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, httpApiSync: service);
 
         var detail = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value!).GetProperty("detail").GetString()!;
         detail.ShouldNotContain(schemaKey);
@@ -567,7 +567,7 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
         """;
     }
 
-    private static DefaultHttpContext CreateEndpointContext(string body)
+    private static DefaultHttpContext CreateEndpointContext(string body, bool dryRun = false)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, SyncSid.Value)], "test");
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
@@ -580,6 +580,11 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
             ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
+        if (dryRun)
+        {
+            context.Request.QueryString = new QueryString("?dryRun=true");
+        }
+
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         return context;

@@ -589,9 +589,9 @@ public sealed partial class HttpApiSyncTests
 
         // Non-sync role -> 403
         var noRoleResult = await ProductEndpoints.SyncAsync(
-            CreateHttpContext(payload, hasSyncRole: false, readOnly: false),
+            CreateHttpContext(payload, hasSyncRole: false, readOnly: false, dryRun: true),
             service: null,
-            apply: false,
+            
             httpApiSync: service);
         StatusOf(noRoleResult).ShouldBe(StatusCodes.Status403Forbidden);
 
@@ -599,7 +599,6 @@ public sealed partial class HttpApiSyncTests
         var readOnlyApply = await ProductEndpoints.SyncAsync(
             CreateHttpContext(payload, hasSyncRole: true, readOnly: true),
             service: null,
-            apply: true,
             httpApiSync: service);
         StatusOf(readOnlyApply).ShouldBe(StatusCodes.Status403Forbidden);
         repo.Tables.ShouldBeEmpty();
@@ -607,9 +606,9 @@ public sealed partial class HttpApiSyncTests
 
         // Read-only token on plan -> 200
         var readOnlyPlan = await ProductEndpoints.SyncAsync(
-            CreateHttpContext(payload, hasSyncRole: true, readOnly: true),
+            CreateHttpContext(payload, hasSyncRole: true, readOnly: true, dryRun: true),
             service: null,
-            apply: false,
+            
             httpApiSync: service);
         StatusOf(readOnlyPlan).ShouldBe(StatusCodes.Status200OK);
         repo.Tables.ShouldBeEmpty();
@@ -630,7 +629,6 @@ public sealed partial class HttpApiSyncTests
         var applyOk = await ProductEndpoints.SyncAsync(
             CreateHttpContext(applyPayload, hasSyncRole: true, readOnly: false),
             service: null,
-            apply: true,
             httpApiSync: service);
         StatusOf(applyOk).ShouldBe(StatusCodes.Status200OK);
         repo.Tables.Count.ShouldBe(2);
@@ -648,12 +646,11 @@ public sealed partial class HttpApiSyncTests
         var rejected = await ProductEndpoints.SyncAsync(
             CreateHttpContext(badPayload, hasSyncRole: true, readOnly: false),
             service: null,
-            apply: true,
             httpApiSync: service);
         StatusOf(rejected).ShouldBe(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static DefaultHttpContext CreateHttpContext(string body, bool hasSyncRole, bool readOnly)
+    private static DefaultHttpContext CreateHttpContext(string body, bool hasSyncRole, bool readOnly, bool dryRun = false)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, SyncSid.Value)], "test");
         if (readOnly)
@@ -671,6 +668,11 @@ public sealed partial class HttpApiSyncTests
             ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
+        if (dryRun)
+        {
+            context.Request.QueryString = new QueryString("?dryRun=true");
+        }
+
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         return context;
