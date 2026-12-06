@@ -83,7 +83,7 @@ public sealed class ParityPostgresHostFixture : IAsyncLifetime, IParityHost
         b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "default");
     });
 
-    private static async Task SeedAsync(string connectionString)
+    internal static async Task SeedAsync(string connectionString, IEnumerable<SaleRow>? sales = null)
     {
         await using var conn = new NpgsqlConnection(connectionString);
         await conn.OpenAsync();
@@ -94,7 +94,7 @@ public sealed class ParityPostgresHostFixture : IAsyncLifetime, IParityHost
             await create.ExecuteNonQueryAsync();
         }
 
-        foreach (var s in ParitySeed.Sales)
+        foreach (var s in sales ?? ParitySeed.Sales)
         {
             await using var cmd = new NpgsqlCommand(
                 "INSERT INTO parity_sales (id, region_id, region, product, qty, amount, sale_date, sold_at, is_return, note) " +
@@ -113,7 +113,7 @@ public sealed class ParityPostgresHostFixture : IAsyncLifetime, IParityHost
         }
     }
 
-    private static async Task RegisterCatalogAsync(WebApplicationFactory<Program> host)
+    internal static async Task RegisterCatalogAsync(WebApplicationFactory<Program> host, string table = ParitySeed.SalesTable, string source = "default")
     {
         using var scope = host.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
@@ -128,14 +128,14 @@ public sealed class ParityPostgresHostFixture : IAsyncLifetime, IParityHost
             Table = new Table
             {
                 Id = id,
-                DisplayName = ParitySeed.SalesTable,
-                TableName = ParitySeed.SalesTable,
+                DisplayName = table,
+                TableName = table,
                 SchemaName = Schema,
                 SourceType = "PostgreSql",
-                SourceName = "default",
+                SourceName = source,
                 IsActive = true,
             },
-            Identifier = new TableIdentifier("default", Schema, ParitySeed.SalesTable),
+            Identifier = new TableIdentifier(source, Schema, table),
             Columns = columns.Select(c => new TableColumn { TableId = id, ColumnName = c.Name, DataType = c.Type }).ToList(),
         });
     }

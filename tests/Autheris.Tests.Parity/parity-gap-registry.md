@@ -192,6 +192,16 @@ Observed (Robin-100 B3, `Robin_39_PageAboveCapIsRejectedOrSignalled`). Capabilit
 Fixed 2026-10-23 on fix/robin-gaps (#330): an out-of-range `first` / `offset` is INVALID_QUERY with the fixed page-range message, not a cost error; the production shield passes only that exact constant.
 <!-- WP-V2a end -->
 
+<!-- products start -->
+
+### PARITY-GAP-071
+Observed (data products, `DataProductParityTests` P1, P2, P6, P13). Capability: read of a data product. Channel: GraphQL. Input: `{ products_t_<hash>_parity__<name>(first: 1000) { id region amount } }` for a loaded, granted product. Observed (code reading): the GraphQL schema is built from the catalog tables of the configured data sources and has no routing of the reserved `products` source (`ProductSource`), so the product is no root field and the document is rejected. Expected: the product is readable like on WebSQL, REST, Trino and MCP, with the same columns, masking state and rows. The deny and security cells of the same rows (P3, P4, P5, P7, P12) hold today because nothing is readable; they carry no gap. Draft issue: "GraphQL cannot read a data product (no product routing)". Status: candidate from code reading; confirmed by the first nightly run.
+
+### PARITY-GAP-072
+Observed (data products, `DataProductParityTests` P1, P2, P6, P13). Capability: read of a data product. Channel: OData. Input: `GET /odata/products/t_<hash>/parity__<name>?$select=id,region,amount&$orderby=id` for a loaded, granted product. Observed (code reading): the OData entity set route has no routing of the reserved `products` source and falls back to the default SQL source, so the product is not found. Expected: the product is readable like on WebSQL, REST, Trino and MCP. The security cells of the same rows hold today because nothing is readable; they carry no gap. Draft issue: "OData cannot read a data product (no product routing)". Status: candidate from code reading; confirmed by the first nightly run.
+
+<!-- products end -->
+
 ### Observed server errors and leaks (SEC-PAR-05, not gaps)
 
 These cases are a 5xx or leak internals. They are never a `KnownGap`: they live in the data row list `BoundaryKnownGapData` (kind `ObservedServerError`), are excluded from `Boundary_Case`/`Invariant_NoServerError`, and run in `Invariant_ObservedServerErrors`, where they fail hard until production is fixed. Owner decision needed (fix, or accept and document). Ids are `<slot>.<column>.<value id>`; `none` = no column.

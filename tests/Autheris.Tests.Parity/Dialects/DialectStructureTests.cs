@@ -10,7 +10,7 @@ public sealed class DialectStructureTests : ParityTestBase
 {
     private static IEnumerable<Type> ContainerClasses() =>
         typeof(ParityPostgresHostFixture).Assembly.GetTypes()
-            .Where(t => t.GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(ParityPostgresHostFixture) || p.ParameterType == typeof(ParitySqlServerHostFixture))));
+            .Where(t => t.GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(ParityPostgresHostFixture) || p.ParameterType == typeof(ParitySqlServerHostFixture) || p.ParameterType == typeof(Products.ParityProductHostFixture))));
 
     private static bool HasTrait(Type type, string name, string value) =>
         type.GetCustomAttributesData().Any(d => d.AttributeType == typeof(TraitAttribute)
