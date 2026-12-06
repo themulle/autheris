@@ -414,6 +414,7 @@ public static class DiscoveryAccessMapper
         decision.RowPoliciesAfterVirtualFilters is { Count: > 0 } ||
         decision.RowFilterParameters is { Count: > 0 } ||
         decision.RowDependentColumns is { Count: > 0 } ||
+        decision.ColumnAccess.Values.Contains(ColumnAccessLevel.RowDependent) ||
         decision.ColumnSignatures is { Count: > 0 } ||
         decision.PerCellColumns is not null ||
         decision.IsTransientFailure ||

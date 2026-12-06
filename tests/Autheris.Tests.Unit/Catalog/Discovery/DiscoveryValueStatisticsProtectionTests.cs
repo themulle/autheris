@@ -156,6 +156,7 @@ public sealed class DiscoveryValueStatisticsProtectionTests
     [InlineData("transient")]
     [InlineData("vf-incomplete")]
     [InlineData("row-dependent")]
+    [InlineData("row-dependent-level")]
     [InlineData("signatures")]
     public void Undeterminable_row_filter_state_withholds_value_statistics(string kind)
     {
@@ -166,6 +167,14 @@ public sealed class DiscoveryValueStatisticsProtectionTests
             "transient" => decision with { IsTransientFailure = true },
             "vf-incomplete" => decision with { DeniedReasons = [TableAccessDecision.VirtualFilterEnforcementIncompleteCode] },
             "row-dependent" => decision with { RowDependentColumns = new HashSet<string>(["email"], StringComparer.OrdinalIgnoreCase) },
+            "row-dependent-level" => decision with
+            {
+                ColumnAccess = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["id"] = ColumnAccessLevel.Clear,
+                    ["email"] = ColumnAccessLevel.RowDependent
+                }
+            },
             _ => decision with { ColumnSignatures = [new GrantSignatureScope("sig-a", new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear })] }
         };
 
