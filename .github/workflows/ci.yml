@@ -5,6 +5,8 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+    # ready_for_review starts the full suite; draft PRs run the light suite only (see the draft gate on the heavy jobs).
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
 
@@ -143,7 +145,7 @@ jobs:
   integration-tests:
     name: Integration Tests (shard ${{ matrix.shard }}/6)
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) }}
     runs-on: ubuntu-latest # Docker is available for Testcontainers
     timeout-minutes: 90
     permissions:
@@ -232,7 +234,7 @@ jobs:
   oracle-smoke:
     name: Oracle Smoke Tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.oracle != 'false' }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.oracle != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -337,7 +339,7 @@ jobs:
   spark-integration-tests:
     name: Spark Integration Tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.spark != 'false' }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.spark != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -395,6 +397,7 @@ jobs:
   # SEC2-09: production Helm render guards and container hardening posture (deploy/scripts/verify-hardening.sh).
   helm-render:
     name: Helm Render & Hardening Checks
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -488,6 +491,7 @@ jobs:
   # Making this job a required check is a repository-admin step (branch protection), see the WP-X0w log in the plan.
   sql-compiler-gate:
     name: SQL Compiler Gate
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) }}
     # No `needs`: the gate starts in parallel with the other jobs (it builds what it tests), so it is not on the critical path.
     runs-on: ubuntu-latest # Docker is available for Testcontainers
     timeout-minutes: 60

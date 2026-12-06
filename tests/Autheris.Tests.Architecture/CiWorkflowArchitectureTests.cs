@@ -15,6 +15,9 @@ public sealed partial class CiWorkflowArchitectureTests
 {
     private const string PullRequestOnly = "github.event_name == 'pull_request'";
 
+    /// <summary>True only for a pull_request whose draft flag is literally true; every other event or value runs the job.</summary>
+    private const string NotDraftPr = "!(github.event_name == 'pull_request' && github.event.pull_request.draft == true)";
+
     [GeneratedRegex(@"^  ([A-Za-z0-9_-]+):\s*(#.*)?$")]
     private static partial Regex JobHeader();
 
@@ -98,7 +101,7 @@ public sealed partial class CiWorkflowArchitectureTests
         foreach (var name in new[] { "sql-compiler-gate", "helm-render" })
         {
             var job = Job("ci.yml", name);
-            JobIf(job).ShouldBeNull($"{name} must stay unfiltered");
+            JobIf(job).ShouldBe($"${{{{ {NotDraftPr} }}}}", $"{name} may only be skipped for draft PRs, never by a path filter");
             job.ShouldNotContain(l => l.Contains("needs.changes", StringComparison.Ordinal) || l.StartsWith("    needs:", StringComparison.Ordinal) && l.Contains("changes", StringComparison.Ordinal));
         }
     }
@@ -110,11 +113,8 @@ public sealed partial class CiWorkflowArchitectureTests
         // No job that runs Category=Security tests is skipped wholesale by changes.dotnet; the job-level condition on build-and-test
         // and integration-tests is only !cancelled() (so a failed classifier means the full run). Doc-only changes narrow the filters
         // but keep every Security test.
-        foreach (var name in new[] { "build-and-test", "integration-tests" })
-        {
-            string? cond = JobIf(Job("ci.yml", name));
-            cond.ShouldBe("${{ !cancelled() }}", $"{name} must not be gated by changes.dotnet");
-        }
+        JobIf(Job("ci.yml", "build-and-test")).ShouldBe("${{ !cancelled() }}", "build-and-test must not be gated by changes.dotnet or draft state");
+        JobIf(Job("ci.yml", "integration-tests")).ShouldBe($"${{{{ !cancelled() && {NotDraftPr} }}}}", "integration-tests must not be gated by changes.dotnet");
 
         string ci = Read("ci.yml");
         ci.ShouldContain("FILTER=\"($FILTER)&Category=Security\"");
@@ -169,10 +169,59 @@ public sealed partial class CiWorkflowArchitectureTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void Pull_request_triggers_include_ready_for_review()
+    {
+        foreach (var workflow in new[] { "ci.yml", "codeql.yml" })
+        {
+            string text = Read(workflow);
+            text.ShouldContain("    types: [opened, synchronize, reopened, ready_for_review]", customMessage: $"{workflow}: ready_for_review must start the full suite");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Heavy_jobs_are_skipped_only_for_draft_pull_requests()
+    {
+        // Draft gating is the only narrowing of these jobs: it is true solely for a pull_request with draft == true, so push (main),
+        // schedule and workflow_dispatch events and a missing/unknown draft value always run the full suite.
+        var gated = new (string Workflow, string Job)[]
+        {
+            ("ci.yml", "integration-tests"), ("ci.yml", "oracle-smoke"), ("ci.yml", "spark-integration-tests"),
+            ("ci.yml", "helm-render"), ("ci.yml", "sql-compiler-gate"), ("codeql.yml", "analyze"),
+        };
+        foreach (var (workflow, name) in gated)
+        {
+            string cond = JobIf(Job(workflow, name)) ?? "";
+            cond.ShouldContain(NotDraftPr, customMessage: $"{workflow}:{name} must carry the draft gate");
+            cond.ShouldNotContain("!= false", customMessage: $"{workflow}:{name}: draft must be compared with the literal true");
+        }
+
+        // The light suite (changes + build-and-test) is never draft-gated.
+        JobIf(Job("ci.yml", "build-and-test")).ShouldBe("${{ !cancelled() }}");
+        JobIf(Job("ci.yml", "changes")).ShouldBeNull();
+
+        // Only the explicit draft gate may reference the draft flag; no job may require it to be false/present.
+        foreach (var workflow in new[] { "ci.yml", "codeql.yml" })
+        {
+            foreach (var line in Read(workflow).Split('\n').Where(l => l.Contains("pull_request.draft", StringComparison.Ordinal)))
+                line.ShouldContain(NotDraftPr, customMessage: $"{workflow}: unexpected draft expression: {line.Trim()}");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Push_and_schedule_triggers_are_kept()
+    {
+        Read("ci.yml").ShouldContain("  push:\n    branches: [ main ]");
+        Read("codeql.yml").ShouldContain("  schedule:");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void Codeql_analyze_is_skipped_only_when_classifier_says_false()
     {
         var analyze = Job("codeql.yml", "analyze");
-        JobIf(analyze).ShouldBe("${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}", "a fail-open gate: anything but the literal 'false' must analyze");
+        JobIf(analyze).ShouldBe($"${{{{ !cancelled() && {NotDraftPr} && needs.changes.outputs.dotnet != 'false' }}}}", "a fail-open gate: anything but the literal 'false' must analyze");
         analyze.Count(l => l.StartsWith("    needs:", StringComparison.Ordinal)).ShouldBe(1);
         analyze.ShouldContain("    needs: changes");
     }
@@ -359,11 +408,11 @@ public sealed partial class CiWorkflowArchitectureTests
         changesJob.ShouldContain("spark: ${{ steps.classify.outputs.spark }}");
 
         var oracleJob = Job("ci.yml", "oracle-smoke");
-        JobIf(oracleJob).ShouldBe("${{ !cancelled() && needs.changes.outputs.oracle != 'false' }}");
+        JobIf(oracleJob).ShouldBe($"${{{{ !cancelled() && {NotDraftPr} && needs.changes.outputs.oracle != 'false' }}}}");
         string.Join('\n', oracleJob).ShouldContain("--filter \"Category=Oracle\"");
 
         var sparkJob = Job("ci.yml", "spark-integration-tests");
-        JobIf(sparkJob).ShouldBe("${{ !cancelled() && needs.changes.outputs.spark != 'false' }}");
+        JobIf(sparkJob).ShouldBe($"${{{{ !cancelled() && {NotDraftPr} && needs.changes.outputs.spark != 'false' }}}}");
 
         string script = RepositoryScan.ReadText(".github/scripts/ci-changes.py");
         var oraclePatterns = Tuple(script, "ORACLE_PATTERNS");
