@@ -39,13 +39,8 @@ internal static class SqlErrorResponse
         // `limit` carries the limit kind only, never a count; `line` and `column` are the 1-based syntax error position; the title is the fixed message of the code (never exception text).
         Dictionary<string, object?>? ext = null;
         AddMappedExtensions(ref ext, mapped);
-        if (ex is TrinoSqlEngine.Ast.Emit.SqlCostExceededException costEx)
-        {
-            ext ??= new Dictionary<string, object?>();
-            ext["estimatedCost"] = costEx.EstimatedCost;
-            ext["maxAllowedCost"] = costEx.MaxAllowedCost;
-        }
-        else if (ex is TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException quotaEx)
+        AddCostExtensions(ref ext, ex);
+        if (ex is TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException quotaEx)
         {
             httpContext.Response.Headers.RetryAfter = quotaEx.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             ext ??= new Dictionary<string, object?>();
@@ -63,6 +58,20 @@ internal static class SqlErrorResponse
             ext["ticketId"] = stepUpEx.TicketId;
         }
         await ApiProblems.WriteAsync(httpContext, mapped.Status, mapped.Code, mapped.Title, ct, ext).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds the statement estimate and the ceiling of a cost rejection (the caller's own figures, as MCP <c>query_sql</c> returns them);
+    /// any other exception adds nothing.
+    /// </summary>
+    internal static void AddCostExtensions(ref Dictionary<string, object?>? ext, Exception ex)
+    {
+        if (ex is TrinoSqlEngine.Ast.Emit.SqlCostExceededException costEx)
+        {
+            ext ??= new Dictionary<string, object?>();
+            ext["estimatedCost"] = costEx.EstimatedCost;
+            ext["maxAllowedCost"] = costEx.MaxAllowedCost;
+        }
     }
 
     /// <summary>Adds the limit kind, the position, the hint and the sanitized subject name of a mapped error to the problem extensions.</summary>

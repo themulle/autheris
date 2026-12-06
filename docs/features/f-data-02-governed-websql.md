@@ -271,7 +271,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 #### 4.5.8 Errors
 
-Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) with the members `type` (`urn:autheris:error:<CODE>`), `title`, `status`, `detail`, `code`, `traceId`, `correlationId` and `instance`; some also carry the optional members `line`, `column`, `limit`, `hint` or `retryAfterSeconds`. Branch on `code`, never on `detail`.
+Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) with the members `type` (`urn:autheris:error:<CODE>`), `title`, `status`, `detail`, `code`, `traceId`, `correlationId` and `instance`; some also carry the optional members `line`, `column`, `limit`, `hint`, `retryAfterSeconds`, or `estimatedCost` and `maxAllowedCost` (numbers: the statement's cost estimate and the caller's cost ceiling, on `QUERY_COST_QUOTA_EXCEEDED`). Branch on `code`, never on `detail`.
 
 ```json
 {
@@ -286,10 +286,10 @@ Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) w
 
 | Status | Codes |
 |---|---|
-| 400 | `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`, `SQL_PAGING_UNSUPPORTED`, `SQL_VIEW_INVALID`, `SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED`, `BAD_REQUEST` |
+| 400 | `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`, `SQL_PAGING_UNSUPPORTED`, `SQL_VIEW_INVALID`, `SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED`, `QUERY_COST_QUOTA_EXCEEDED` (with `estimatedCost` and `maxAllowedCost`), `BAD_REQUEST` |
 | 403 | `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`, `SQL_VIEW_NOT_ALLOWED` |
 | 422 | `SQL_CONSTRUCT_NOT_SUPPORTED`, `SQL_LIMIT_EXCEEDED`, `SQL_TIMEZONE_ARGUMENT` |
-| 429 | `RATE_LIMIT_EXCEEDED`, `QUERY_COST_QUOTA_EXCEEDED` (with `Retry-After`) |
+| 429 | `RATE_LIMIT_EXCEEDED` (with `Retry-After` and `retryAfterSeconds`) |
 | 504 | `SQL_TIMEOUT` |
 
 #### 4.5.9 Structured view (`view`, for data grids)
