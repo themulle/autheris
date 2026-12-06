@@ -156,7 +156,7 @@ Both routes take the same JSON body ([`ProductEndpoints.Sync.cs`](../../src/Auth
 
 **Commit ordering.** The source of a commit is its `repository`; without `repository` the data product side uses one default source per tenant and the HTTP API side one source per `sourceName`. Per source the gateway keeps the last applied commit, a sequence number, the last 64 applied commits and the last commit timestamp (see §3.4, item 4). The check runs in `plan` and in `apply`. Re-sending the current head commit is accepted. A commit from the history that has since been superseded (A → B → A) is stale, so a client that derives commit ids from the file content needs an id that is new per change.
 
-**Rejection reasons.** A rejected commit answers `422` with problem `code` `PRODUCT_SYNC_REJECTED` (data product side and mixed commits) or `HTTP_API_SYNC_REJECTED` (HTTP APIs only); the reason is in `detail` (`The commit was rejected (<REASON>[, file <index>][, <product error code>]); nothing was applied.`), and nothing is written. The reasons of the plan-hash binding and the commit ordering:
+**Rejection reasons.** A rejected commit answers `422` with problem `code` `PRODUCT_SYNC_REJECTED` (data product side and mixed commits) or `HTTP_API_SYNC_REJECTED` (HTTP APIs only); the problem extension `reason` carries the reason code (only codes from the tables below and the other closed reason sets, never input-derived text), `fileIndex` carries the index of the offending file when there is one (see §3.4 item 6), `detail` repeats both for humans, and nothing is written. The reasons of the plan-hash binding and the commit ordering:
 
 | Reason | Cause |
 |---|---|
