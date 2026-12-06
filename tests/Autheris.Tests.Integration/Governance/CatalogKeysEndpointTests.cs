@@ -338,7 +338,6 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
     [Theory]
     [InlineData("/api/v1/catalog/datasets/{id}/keys")]
-    [InlineData("/api/catalog/datasets/{id}/keys")]
     public void Route_RequiresGovernanceAdmin_SoAnonymous401_AndNonAdmin403(string pattern)
     {
         var builder = WebApplication.CreateBuilder();

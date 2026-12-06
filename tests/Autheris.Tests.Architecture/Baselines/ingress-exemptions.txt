@@ -12,8 +12,6 @@ route /api/admin/tokens/revoke | admin route (tenant registry, token revocation)
 route /api/auth/login | auth, dev-persona or portal route; no governed data access
 route /api/auth/logout | auth, dev-persona or portal route; no governed data access
 route /api/auth/session | auth, dev-persona or portal route; no governed data access
-route /api/catalog/datasets/{id}/keys | direct catalog dataset metadata route (keys/required-filters); governance repositories only, no C1..C5 data read
-route /api/catalog/datasets/{id}/required-filters | direct catalog dataset metadata route (keys/required-filters); governance repositories only, no C1..C5 data read
 route /api/dev/info | auth, dev-persona or portal route; no governed data access
 route /api/dev/login/{persona} | auth, dev-persona or portal route; no governed data access
 route /api/dev/personas | auth, dev-persona or portal route; no governed data access
@@ -25,8 +23,6 @@ route /api/governance/classification/proposals/{proposalId:guid} | governance ad
 route /api/governance/classification/proposals/{proposalId:guid}/approve | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/governance/classification/proposals/{proposalId:guid}/reject | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/governance/classification/transition | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
-route /api/governance/consents/apply | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
-route /api/governance/datasources | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/governance/eu-ai-act/article-10-certificate | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/governance/gdpr/export-pdf | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/governance/hitl/approve | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
@@ -45,10 +41,10 @@ route /api/governance/system/metrics | governance admin route (CatalogApiEndpoin
 route /api/governance/system/resource-groups | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/v1/admin/consent/routes/{scopeKind}/{scopeRef} | governance admin route; no C1..C5 choke point
 route /api/v1/admin/consent/external-systems/{id:guid} | governance admin route; no C1..C5 choke point
-route /api/v1/admin/consent/external-systems/{id:guid}:disable | governance admin route; no C1..C5 choke point
-route /api/v1/admin/consent/requests:reroute | governance admin route; no C1..C5 choke point
+route /api/v1/admin/consent/external-systems/{id:guid}/disable | governance admin route; no C1..C5 choke point
+route /api/v1/admin/consent/requests/reroute | governance admin route; no C1..C5 choke point
 route /api/v1/admin/consent/grant-records/{grantId:guid}/export | governance admin route; no C1..C5 choke point
-route /api/v1/admin/consent/grant-records:verify | governance admin route; no C1..C5 choke point
+route /api/v1/admin/consent/grant-records/verify | governance admin route; no C1..C5 choke point
 route /api/v1/consent/events | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grant-records/keys | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grant-records/proof | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
@@ -112,7 +108,6 @@ route /api/v1/governance/virtual-filters | governance, consent, ReBAC, FinOps or
 route /api/v1/governance/virtual-filters/{name} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/sync/apply | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/sync/plan | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/governance/virtual-filters/sync/status | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/sync/webhook | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/products/sync/webhook/{tenant} | governance, signed Git push webhook; anonymous, signature-authenticated, no C1..C5 choke point
 route /api/v1/profiles | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
@@ -121,14 +116,12 @@ route /api/v1/profiles/{id}/assignments/approve | governance, consent, ReBAC, Fi
 route /api/v1/tenants/{tenantId}/governance/rights/{realmId}/ | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/tenants/{tenantId}/lifecycle/deprovision | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/tenants/{tenantId}/lifecycle/locks/{realmId}/{userKey} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/webhooks/config-sync | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
 route /api/webhooks/dbt-cloud | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
 route /api/webhooks/openmetadata | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
 route /docs | static docs, swagger or Nitro portal page; no data access
 route /health/live | health probe or metrics; no governed data access
 route /health/ready | health probe or metrics; no governed data access
 route /metrics | health probe or metrics; no governed data access
-route /odata/v4/$swagger | static docs, swagger or Nitro portal page; no data access
 route /scim/v2/{realmId}/Groups/ | SCIM provisioning route; identity store only
 route /scim/v2/{realmId}/Groups/{id} | SCIM provisioning route; identity store only
 route /scim/v2/{realmId}/ResourceTypes | SCIM provisioning route; identity store only

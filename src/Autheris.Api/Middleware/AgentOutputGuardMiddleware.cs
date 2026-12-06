@@ -293,8 +293,7 @@ public sealed class AgentOutputGuardMiddleware
                path.StartsWithSegments("/api/consent", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/governance", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/governance", StringComparison.OrdinalIgnoreCase) ||
-               ((path.StartsWithSegments("/api/v1/catalog", StringComparison.OrdinalIgnoreCase) ||
-                 path.StartsWithSegments("/api/catalog", StringComparison.OrdinalIgnoreCase)) &&
+               (path.StartsWithSegments("/api/v1/catalog", StringComparison.OrdinalIgnoreCase) &&
                 !IsCatalogSamplePath(path)) ||
                path.StartsWithSegments("/api/v1/me/limits", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/usage", StringComparison.OrdinalIgnoreCase) ||

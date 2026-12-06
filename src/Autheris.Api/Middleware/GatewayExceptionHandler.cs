@@ -166,8 +166,7 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         new("/api/v1/access-profiles"),
         new("/api/governance"),
         new("/api/admin"),
-        new("/api/consent"),
-        new("/api/catalog")
+        new("/api/consent")
     ];
 
     private static bool IsControlPlanePath(PathString path)

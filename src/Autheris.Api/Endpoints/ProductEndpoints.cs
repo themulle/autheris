@@ -58,7 +58,7 @@ public static partial class ProductEndpoints
         group.MapPost("{schema}/{name}/retire", (string schema, string name, HttpContext context, DataProductService service) => RetireAsync(schema, name, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductRetired);
-        group.MapPost("{schema}/{name}/settings", (string schema, string name, HttpContext context, DataProductService service) => SettingsAsync(schema, name, context, service))
+        group.MapPut("{schema}/{name}/settings", (string schema, string name, HttpContext context, DataProductService service) => SettingsAsync(schema, name, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithRequestBodyLimit(MaxBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSettingsChanged);

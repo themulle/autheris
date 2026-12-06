@@ -59,7 +59,6 @@ public sealed class DbtModuleAbsentTests : IClassFixture<DbtModuleAbsentTests.Ho
             (HttpMethod.Get, "/modules/dbt/health"),
             (HttpMethod.Post, "/modules/dbt/health/reset"),
             (HttpMethod.Post, "/modules/dbt/semantic-manifest"),
-            (HttpMethod.Get, "/modules/dbt/metrics"),
             // Former extension paths never come back.
             (HttpMethod.Post, "/api/extensions/dbt/sync"),
             (HttpMethod.Post, "/api/extensions/dbt/governance"),

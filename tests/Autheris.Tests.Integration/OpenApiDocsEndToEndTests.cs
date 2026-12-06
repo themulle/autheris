@@ -192,7 +192,7 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
         await RegisterCatalogAsync();
         var client = Admin();
 
-        var index = await client.GetAsync("/odata/v4/$openapi/index");
+        var index = await client.GetAsync("/api/v1/openapi/index");
         index.StatusCode.ShouldBe(HttpStatusCode.OK);
         var indexJson = await index.Content.ReadAsStringAsync();
         indexJson.ShouldNotContain("/odata/v4/odata/v4", customMessage: "Index verlinkt doppelten Pfad");
@@ -225,8 +225,6 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
             }
         }
 
-        // Der Alias liefert dasselbe Verzeichnis
-        (await client.GetAsync("/api/v1/openapi/index")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     // ---------- SQLite-Tabelle taucht in der Doku auf und der dokumentierte Endpunkt existiert ----------
@@ -286,9 +284,6 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
     // ---------- Docs-UI verweist nur auf lebende Spec-URLs ----------
     [Theory]
     [InlineData("/ui/swagger")]
-    [InlineData("/docs")]
-    [InlineData("/docs?domain=default")]
-    [InlineData("/odata/v4/$swagger")]
     public async Task SwaggerUi_ReferencesOnlyReachableSpecs(string page)
     {
         await RegisterCatalogAsync();
@@ -317,8 +312,6 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
     // ---------- Offline: Swagger UI kommt komplett vom Gateway, nichts vom CDN ----------
     [Theory]
     [InlineData("/ui/swagger")]
-    [InlineData("/docs")]
-    [InlineData("/odata/v4/$swagger")]
     public async Task SwaggerUi_IsServedOffline_WithoutExternalHosts(string page)
     {
         var client = Admin();
@@ -354,7 +347,7 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
     // ---------- Reverse Proxy: Index-Links muessen zur externen Adresse passen ----------
     private static async Task<List<string>> IndexUrlsAsync(HttpClient client)
     {
-        var r = await client.GetAsync("/odata/v4/$openapi/index");
+        var r = await client.GetAsync("/api/v1/openapi/index");
         r.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
         var urls = new List<string>();
@@ -422,11 +415,11 @@ public sealed class OpenApiDocsEndToEndTests : IClassFixture<OpenApiDocsEndToEnd
     public async Task OpenApi_Anonymous_RequiresAuth_Authenticated_IsAccessible()
     {
         var anon = _factory.CreateClient();
-        var closed = await anon.GetAsync("/odata/v4/$openapi/index");
+        var closed = await anon.GetAsync("/api/v1/openapi/index");
         ((int)closed.StatusCode).ShouldBeOneOf(401, 403);
 
         var admin = Admin();
-        (await admin.GetAsync("/odata/v4/$openapi/index")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.GetAsync("/api/v1/openapi/index")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.GetAsync("/api/v1/queries/openapi.json")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

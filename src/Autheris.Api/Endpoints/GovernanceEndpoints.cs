@@ -40,9 +40,6 @@ public static partial class GovernanceEndpoints
         app.MapPost("/api/v1/governance/consents/apply", ApplyOrProposeConsentManifestAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
 
-        app.MapPost("/api/governance/consents/apply", ApplyOrProposeConsentManifestAsync)
-            .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
-
         // Amendment 6: manifest proposals are reviewed by IT administration or Data Governance and decided by one Data Governance member.
         app.MapGet("/api/v1/governance/consents/proposals/{id:guid}", GetManifestProposalAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
