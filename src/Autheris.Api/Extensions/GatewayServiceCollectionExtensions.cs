@@ -179,19 +179,9 @@ public static partial class GatewayServiceCollectionExtensions
         return services;
     }
 
-    internal static bool IsTableCacheEnabled(IConfiguration? configuration)
-    {
-        try
-        {
-            return configuration?.GetSection(Autheris.Domain.Options.TableCache.TableCacheOptions.SectionName)
-                .Get<Autheris.Domain.Options.TableCache.TableCacheOptions>()?.Enabled == true;
-        }
-        catch (InvalidOperationException)
-        {
-            // an unbindable section never enables the cache
-            return false;
-        }
-    }
+    internal static bool IsTableCacheEnabled(IConfiguration? configuration) =>
+        configuration?.GetSection(Autheris.Domain.Options.TableCache.TableCacheOptions.SectionName)
+            .Get<Autheris.Domain.Options.TableCache.TableCacheOptions>()?.Enabled == true;
 
     private static void ConfigureBasicAndSessionAuth(
         AuthenticationBuilder authBuilder,

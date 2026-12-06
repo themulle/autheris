@@ -33,7 +33,8 @@ public sealed class ProductDefinerCostAdmissionTests
             ],
             consents: NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>(),
             maxStagedRowsPerTable: maxStagedRowsPerTable,
-            costQuota: quota);
+            costQuota: quota,
+            allowedTransports: [SqlTransports.WebSql, SqlTransports.Trino, SqlTransports.Mcp, SqlTransports.Parquet]);
 
     private static ProductDefiner Definer(string sql) => new(Product(sql), ProductLimits.Default);
 
@@ -145,7 +146,10 @@ public sealed class ProductDefinerCostAdmissionTests
     }
 
     [Theory]
-    [InlineData("WebSql")]
+    [InlineData(SqlTransports.WebSql)]
+    [InlineData(SqlTransports.Trino)]
+    [InlineData(SqlTransports.Mcp)]
+    [InlineData(SqlTransports.Parquet)]
     public async Task CallerTransports_StillMetered(string transport)
     {
         var quota = new OverCostQuota();

@@ -67,7 +67,6 @@ public sealed class GatewayInfrastructureTableCacheWiringTests
     [Trait("Category", "Security")]
     [InlineData(null)]
     [InlineData("false")]
-    [InlineData("not-a-bool")]
     [InlineData("missing")]
     public void ExplicitConfiguration_CacheDisabledOrAbsent_RegistersNoProductLoading(string? value)
     {
@@ -78,6 +77,15 @@ public sealed class GatewayInfrastructureTableCacheWiringTests
         Has<ProductLoadService>(services).ShouldBeFalse();
         Has<IProductResultRouter>(services).ShouldBeFalse();
         Has<ITableCacheStore>(services).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ExplicitConfiguration_UnparsableEnabled_ThrowsAtRegistration()
+    {
+        var cfg = Config(("Gateway:TableCache:Enabled", "not-a-bool"));
+
+        Should.Throw<InvalidOperationException>(() => Compose(s => s.AddSingleton<IConfiguration>(_ => cfg), cfg, cfg));
     }
 
     [Fact]
