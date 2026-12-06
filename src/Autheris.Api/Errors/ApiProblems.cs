@@ -207,8 +207,13 @@ public static class ApiProblems
         // Caller's own open request that an identical submission duplicates
         "requestId",
         // Step-up approval challenge ticket identifier
-        "ticketId"
+        "ticketId",
+        // Statement cost estimate and ceiling of a cost rejection (the caller's own figures; numbers only)
+        "estimatedCost", "maxAllowedCost"
     };
+
+    // Keys that admit a number only: any other scalar (a string, a date, a bool) or null under them is dropped.
+    private static readonly HashSet<string> NumericOnlyExtensionKeys = new(StringComparer.Ordinal) { "estimatedCost", "maxAllowedCost" };
 
     private static void AddAllowedExtensions(IDictionary<string, object?> target, IEnumerable<KeyValuePair<string, object?>>? source)
     {
@@ -219,12 +224,14 @@ public static class ApiProblems
 
         foreach (var (key, value) in source)
         {
-            if (AllowedExtensionKeys.Contains(key) && IsScalar(value))
+            if (AllowedExtensionKeys.Contains(key) && (NumericOnlyExtensionKeys.Contains(key) ? IsNumber(value) : IsScalar(value)))
             {
                 target[key] = value;
             }
         }
     }
+
+    private static bool IsNumber(object? value) => value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
     private static bool IsScalar(object? value) => value is null or string or bool or sbyte or byte or short or ushort or int or uint
         or long or ulong or float or double or decimal or DateTime or DateTimeOffset or DateOnly or TimeSpan;
