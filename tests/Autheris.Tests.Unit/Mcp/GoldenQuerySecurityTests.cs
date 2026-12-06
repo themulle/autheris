@@ -567,7 +567,12 @@ public sealed class GoldenQuerySecurityTests
     };
 
     /// <summary>customers has a relation <c>orders</c> to finance.dbo.orders; a golden query of customers selects it.</summary>
-    private (AiDataGuardrailService Guardrail, List<TableIdentifier> Decided) RelationScenario(string sid, params TableIdentifier[] consented)
+    private (AiDataGuardrailService Guardrail, List<TableIdentifier> Decided) RelationScenario(string sid, params TableIdentifier[] consented) =>
+        RelationScenario(sid, failingTarget: null, consented);
+
+    /// <summary>As <see cref="RelationScenario(string, TableIdentifier[])"/>; a decision batch containing <paramref name="failingTarget"/> throws.</summary>
+    private (AiDataGuardrailService Guardrail, List<TableIdentifier> Decided) RelationScenario(
+        string sid, TableIdentifier? failingTarget, params TableIdentifier[] consented)
     {
         _metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>(
             [_customersTable, Meta(FinanceOrders), _ordersTable, Meta(Unrelated)]));
@@ -590,6 +595,11 @@ public sealed class GoldenQuerySecurityTests
         pdp.DecideManyAsync(default!, default!, default, default, default).ReturnsForAnyArgs(ci =>
         {
             var tables = ci.Arg<IReadOnlyList<TableMetadata>>();
+            if (failingTarget is { } failing && tables.Any(t => t.Identifier == failing))
+            {
+                throw new InvalidOperationException("pdp down");
+            }
+
             lock (decided)
             {
                 decided.AddRange(tables.Select(t => t.Identifier));
@@ -669,38 +679,7 @@ public sealed class GoldenQuerySecurityTests
     [Trait("Category", "Security")]
     public async Task GetGoldenQueries_TargetDecisionFails_ReturnsEmpty()
     {
-        var (guardrail, _) = RelationScenario("GQ4", _customersTable.Identifier, FinanceOrders);
-        var pdp = Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
-        pdp.DecideManyAsync(default!, default!, default, default, default).ReturnsForAnyArgs(ci =>
-        {
-            var tables = ci.Arg<IReadOnlyList<TableMetadata>>();
-            if (tables.Any(t => t.Identifier == FinanceOrders))
-            {
-                throw new InvalidOperationException("pdp down");
-            }
-
-            return ValueTask.FromResult<IReadOnlyList<Autheris.Domain.Interfaces.TableAccessDecision>>(tables
-                .Select(t => Autheris.Domain.Interfaces.TableAccessDecision.Allowed(
-                    t.Identifier, new Dictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true))
-                .ToList());
-        });
-        var map = Substitute.For<IGraphQlCatalogMap>();
-        map.GetTableAsync(_customersTable.Identifier, Arg.Any<CancellationToken>()).Returns(new GraphQlTableMapping(
-            _customersTable.Identifier, "customers", "Customer", "CustomerFilter", "CustomerOrder",
-            [new GraphQlColumnMapping("id", "id", "String")],
-            [new GraphQlRelationMapping("orders", FinanceOrders, true)]));
-        map.GetTableAsync(FinanceOrders, Arg.Any<CancellationToken>()).Returns(new GraphQlTableMapping(
-            FinanceOrders, "orders", "Order", "OrderFilter", "OrderOrder", [new GraphQlColumnMapping("id", "id", "String")], []));
-        guardrail = new AiDataGuardrailService(
-            _toolRegistry,
-            Options.Create(new GatewayOptions()),
-            NullLogger<AiDataGuardrailService>.Instance,
-            global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance,
-            tableMetadataRepository: _metadataRepo,
-            goldenQueryService: _goldenService,
-            graphQlCatalogMap: map,
-            consentRepository: _consentRepo,
-            decisionPoint: pdp);
+        var (guardrail, _) = RelationScenario("GQ4", failingTarget: FinanceOrders, _customersTable.Identifier, FinanceOrders);
         var session = Session("GQ4", "AiAgent");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(

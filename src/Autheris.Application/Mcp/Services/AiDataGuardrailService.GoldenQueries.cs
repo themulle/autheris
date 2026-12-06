@@ -72,7 +72,7 @@ public sealed partial class AiDataGuardrailService
         var decisions = new GoldenQueryDecisions(
             _decisionPoint,
             Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(callerPrincipal, sessionContext.TenantId, timeProvider: _timeProvider));
-        if (!await decisions.TryDecideAsync(seedTables, cancellationToken).ConfigureAwait(false))
+        if (!await decisions.TryResolveAsync(seedTables, cancellationToken).ConfigureAwait(false))
         {
             return Array.Empty<GoldenQuery>();
         }
@@ -94,7 +94,7 @@ public sealed partial class AiDataGuardrailService
                     }
                 }
 
-                if (!await decisions.TryDecideAsync(reachable, token).ConfigureAwait(false))
+                if (!await decisions.TryResolveAsync(reachable, token).ConfigureAwait(false))
                 {
                     failed = true;
                     return new HashSet<TableIdentifier>();
@@ -129,7 +129,7 @@ public sealed partial class AiDataGuardrailService
         public IReadOnlySet<string>? HiddenColumnsOf(TableIdentifier table) =>
             _hiddenByTable.TryGetValue(table, out var hidden) ? hidden : null;
 
-        public async Task<bool> TryDecideAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct)
+        public async Task<bool> TryResolveAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct)
         {
             var pending = tables.Where(t => !_hiddenByTable.ContainsKey(t.Identifier)).ToList();
             if (pending.Count == 0)
