@@ -12,6 +12,8 @@ public static class DataProductKnownGaps
         ["P0|Host"] = "PARITY-GAP-073",
         // A product without explicit limits cannot be loaded: the default load limit exceeds the statement cost ceiling (#1646).
         ["P0b|Host"] = "PARITY-GAP-074",
+        // The definer decision is never reused by the rewriter, so the definer principal needs a base grant of its own (#1653).
+        ["P0c|Host"] = "PARITY-GAP-076",
         // A write procedure product cannot exist on PostgreSQL: the procedure endpoints admit table-valued functions only there (CheckAdmission),
         // while a write procedure must be a stored procedure (ProcedureInvoker.ExecuteWriteAsync). The sync of the P11 declaration is refused.
         ["P11|Rest"] = "PARITY-GAP-075",

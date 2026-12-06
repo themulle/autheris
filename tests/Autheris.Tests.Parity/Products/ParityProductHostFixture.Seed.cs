@@ -83,7 +83,74 @@ public sealed partial class ParityProductHostFixture
         await Step("control", "grant", () => GrantAsync(BaseTable));
 
         await SeedDefaultLimitsProductAsync();
+        await SeedDefinerWithoutGrantProductAsync();
         await SeedProceduresAsync();
+    }
+
+    /// <summary>
+    /// P0 (#1653): a product loaded without a grant of its definer principal on the base objects. Its load is expected to fail today; the outcome is
+    /// recorded, never thrown.
+    /// </summary>
+    private async Task SeedDefinerWithoutGrantProductAsync()
+    {
+        try
+        {
+            var created = await ProductService.PutAsync(new ProductPutRequest(
+                AdminCaller, ProductSchema, "p0_definer", DataProductKind.View, SingleSourceSql, OwnerGroup, ScheduleHourly, RowLimit));
+            await Services.GetRequiredService<ProductLoadService>().LoadAsync(created);
+            DefinerLoadsWithoutBaseGrant = true;
+            DefinerOutcome = "loaded";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            DefinerLoadsWithoutBaseGrant = false;
+            DefinerOutcome = $"{Describe(ex)}; stage-1 error: {LoadError("p0_definer") ?? "none captured"}";
+        }
+    }
+
+    /// <summary>Whether a product loads without a grant of its definer principal on the base objects (it does not today, #1653).</summary>
+    public bool DefinerLoadsWithoutBaseGrant { get; private set; }
+
+    /// <summary>The recorded outcome of the load of <c>p0_definer</c>.</summary>
+    public string DefinerOutcome { get; private set; } = "not attempted";
+
+    /// <summary>
+    /// Workaround for #1653: an Allow consent of the definer principal (<c>product:&lt;id&gt;</c>, the primary SID claim of <see cref="ProductDefiner"/>)
+    /// on every base object, clear on all columns. Keyed to the product principal only, so the caller's grants and denies are untouched.
+    /// </summary>
+    private async Task GrantDefinerAsync(ParityProduct product)
+    {
+        var current = await ProductService.GetAsync(AdminCaller, product.Schema, product.Name);
+        var definerSid = new Sid("product:" + current.Id.ToString("N"));
+        var repository = Services.GetRequiredService<ITableMetadataRepository>();
+        var governance = Services.GetRequiredService<IGovernanceRepository>();
+        foreach (var baseObject in current.BaseObjects)
+        {
+            var meta = await repository.GetTableMetadataAsync(baseObject)
+                       ?? throw new InvalidOperationException($"The catalog object '{baseObject}' is missing.");
+            var consentId = Guid.NewGuid();
+            var now = DateTimeOffset.UtcNow;
+            await governance.CreateConsentAsync(new Consent
+            {
+                Id = consentId,
+                TableId = meta.Table.Id,
+                TableIdentifier = baseObject,
+                TenantId = Tenant,
+                Effect = ConsentEffect.Allow,
+                GranteeType = GranteeType.User,
+                GranteeSid = definerSid,
+                ValidFrom = now.AddDays(-1),
+                ValidTo = now.AddDays(30),
+                ColumnRules = meta.Columns.Select(c => new ConsentColumnRule
+                {
+                    Id = Guid.NewGuid(),
+                    ConsentId = consentId,
+                    TableColumnId = c.Id,
+                    ColumnName = c.ColumnName,
+                    AccessLevel = ColumnAccessLevel.Clear,
+                }).ToList(),
+            });
+        }
     }
 
     /// <summary>P0 (#1646): a product without explicit limits. Its load is expected to fail today; the outcome is recorded, never thrown.</summary>
@@ -151,6 +218,12 @@ public sealed partial class ParityProductHostFixture
         var product = _products[key] = Describe(name);
         if (!await Step(key, "create", () => ProductService.PutAsync(new ProductPutRequest(
                 AdminCaller, ProductSchema, name, DataProductKind.View, sql, OwnerGroup, load, RowLimit))))
+        {
+            return;
+        }
+
+        // workaround until #1653: the stage-1 read re-decides the base objects for the definer principal instead of reusing the definer decision
+        if (!await Step(key, "definer grant", () => GrantDefinerAsync(product)))
         {
             return;
         }

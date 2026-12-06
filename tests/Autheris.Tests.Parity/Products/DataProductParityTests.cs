@@ -113,6 +113,23 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
             return Task.CompletedTask;
         });
 
+    /// <summary>
+    /// P0: the definer of a product loads its base objects without a consent of its own principal (#1653). Registered gap: the stage-1 read re-decides
+    /// the base objects for the principal <c>product:&lt;id&gt;</c>, so the fixture grants that principal until the issue is fixed.
+    /// </summary>
+    [ParityFact]
+    public Task P0_definer_loads_without_base_grant() => ParityCell.RunAsync(
+        new ParityCellInfo("products", "Host", "P0", "definer_no_base_grant", "postgres", GapId: DataProductKnownGaps.For("P0c", "Host")),
+        () =>
+        {
+            if (!host.DefinerLoadsWithoutBaseGrant)
+            {
+                throw new XunitException($"A product did not load without a base grant of its definer (#1653): {host.DefinerOutcome}");
+            }
+
+            return Task.CompletedTask;
+        });
+
     [ParityTheory]
     [InlineData("WebSql")]
     [InlineData("Rest")]
