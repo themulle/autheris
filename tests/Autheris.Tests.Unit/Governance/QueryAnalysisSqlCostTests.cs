@@ -237,6 +237,41 @@ public sealed class QueryAnalysisSqlCostTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task SaturatedItemCosts_TotalDoesNotWrap_NotWithinLimit()
+    {
+        var gateway = new GatewayOptions
+        {
+            QueryCost = new QueryCostOptions { RowCostFactor = double.NaN },
+            WebSql = Gateway().WebSql,
+        };
+        var service = Service(gateway, PolicyResolver.For(Roomy));
+
+        var cost = await Cost(
+            service,
+            QueryAnalysisItem.FromSqlEndpoint(new SqlEndpointDefinition("ep1", "ep1", Orders, ReferencedTables: ["sales.public.orders"])),
+            QueryAnalysisItem.FromSqlEndpoint(new SqlEndpointDefinition("ep2", "ep2", Orders, ReferencedTables: ["sales.public.orders"])));
+
+        cost.EstimatedCost.ShouldBe(int.MaxValue);
+        cost.IsWithinCostLimit.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RejectedSqlItem_InBatchWithValidOne_NotWithinLimit_NoEntryForRejected()
+    {
+        var service = Service(Gateway(), PolicyResolver.For(Roomy));
+
+        var cost = await Cost(
+            service,
+            QueryAnalysisItem.FromSql($"{Orders} LIMIT 5", name: "ok"),
+            QueryAnalysisItem.FromSql("SELECT id FROM (", name: "broken"));
+
+        cost.IsWithinCostLimit.ShouldBeFalse();
+        cost.Statements!.Select(s => s.QueryName).ShouldBe(["ok"]);
+    }
+
+    [Fact]
     public async Task SqlEndpointItem_NoStatementEntry()
     {
         var endpoint = new SqlEndpointDefinition("ep", "ep", Orders, ReferencedTables: ["sales.public.orders"]);

@@ -205,6 +205,12 @@ public static class QueryAnalysisAndProfilingEndpoints
                 continue;
             }
 
+            if (options is null)
+            {
+                // Fail closed: the page limits cannot be checked without the configured options.
+                return "Page fields are not available.";
+            }
+
             if (string.IsNullOrWhiteSpace(item.SqlQuery) || !string.IsNullOrWhiteSpace(item.GraphQlQuery) || item.SqlEndpoint is not null || item.StoredProcedure is not null)
             {
                 return "Page fields are only supported on SQL query items.";

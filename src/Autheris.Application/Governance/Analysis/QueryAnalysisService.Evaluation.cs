@@ -625,10 +625,10 @@ public sealed partial class QueryAnalysisService
         if (source.HasMandatoryVirtualFilters) hasMandatoryVirtualFilters = true;
         if (source.IsBlockedByMandatoryFilter) isBlockedByMandatoryFilter = true;
         hiddenMissingDatasetsCount += source.HiddenMissingDatasetsCount;
-        totalEstimatedCost += source.EstimatedCost;
+        totalEstimatedCost = (int)Math.Min((long)totalEstimatedCost + source.EstimatedCost, int.MaxValue);
         if (source.EstimatedRows.HasValue)
         {
-            totalEstimatedRows = (totalEstimatedRows ?? 0) + source.EstimatedRows.Value;
+            totalEstimatedRows = (int)Math.Min((long)(totalEstimatedRows ?? 0) + source.EstimatedRows.Value, int.MaxValue);
         }
     }
 
