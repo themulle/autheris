@@ -129,7 +129,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             caller,
             new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.orders"));
         exactResult.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        exactResult.Report!.Objects.Count.ShouldBe(1);
+        exactResult.Report!.Items.Count.ShouldBe(1);
         repo.GetAllCalls.ShouldBe(0);
         repo.QueryCalls.ShouldContain(q => q.DataSource == "pg" && q.Schema == "sales" && q.NamePrefix == "orders");
 
@@ -137,7 +137,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             caller,
             new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.*"));
         patternResult.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        patternResult.Report!.Objects.Count.ShouldBe(1);
+        patternResult.Report!.Items.Count.ShouldBe(1);
 
         var preview = new GrantEffectPreviewService(repo, consents, audit);
         var previewResult = await preview.PreviewAsync(
@@ -187,7 +187,8 @@ public sealed class CatalogCallerMigrationBatch3Tests
             owners,
             new InMemoryExternalWorkflowRepository(),
             changeStore,
-            gatewayOptions);
+            gatewayOptions,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
         var appUser = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, AliceSid.Value),

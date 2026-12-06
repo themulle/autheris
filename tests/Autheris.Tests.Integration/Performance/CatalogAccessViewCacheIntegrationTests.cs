@@ -115,7 +115,7 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
     private async Task<List<string>> GrantedAsync(string schema)
     {
         using var client = Client();
-        var response = await client.GetAsync($"/api/v1/catalog/objects?pageSize=200&accessStatus=granted&schema={schema}");
+        var response = await client.GetAsync($"/api/v1/catalog/objects?limit=200&accessStatus=granted&schema={schema}");
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
         using var doc = JsonDocument.Parse(body);
@@ -143,7 +143,7 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
     private async Task<int> GrantedCountAsync(string schema)
     {
         using var client = Client();
-        var response = await client.GetAsync($"/api/v1/catalog/objects?pageSize=200&accessStatus=granted&schema={schema}");
+        var response = await client.GetAsync($"/api/v1/catalog/objects?limit=200&accessStatus=granted&schema={schema}");
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return doc.RootElement.GetProperty("totalCount").GetInt32();
     }

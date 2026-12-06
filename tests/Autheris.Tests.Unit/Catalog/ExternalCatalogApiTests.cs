@@ -7,6 +7,7 @@ using System.Net;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Autheris.Api.Security;
+using Autheris.Application.Catalog.External;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -145,7 +146,7 @@ public sealed class ExternalCatalogApiTests
 
         var feed = await harness.GetChangesAsync(person, since: 0);
         feed.StatusCode.Should().Be(StatusCodes.Status200OK);
-        var changes = feed.ReadJson().GetProperty("changes").EnumerateArray().ToList();
+        var changes = feed.ReadJson().GetProperty("items").EnumerateArray().ToList();
         changes.Should().BeEmpty();
     }
 
@@ -390,10 +391,10 @@ public sealed class ExternalCatalogApiTests
         var initialFeed = await harness.GetChangesAsync(appCaller, since: 0);
         initialFeed.StatusCode.Should().Be(StatusCodes.Status200OK);
         var initialJson = initialFeed.ReadJson();
-        var initialItems = initialJson.GetProperty("changes").EnumerateArray().ToList();
+        var initialItems = initialJson.GetProperty("items").EnumerateArray().ToList();
         initialItems.Should().ContainSingle();
         initialItems[0].GetProperty("kind").GetString().Should().Be("upsert");
-        var seqAfterCreate = initialJson.GetProperty("nextSince").GetInt64();
+        var seqAfterCreate = initialJson.GetProperty("nextSinceSeq").GetInt64();
         seqAfterCreate.Should().Be(1);
 
         // Flip DiscoveryHidden = true without changing physical table -> must emit "removed"
@@ -424,14 +425,237 @@ public sealed class ExternalCatalogApiTests
         var deltaFeed = await harness.GetChangesAsync(appCaller, since: seqAfterCreate);
         deltaFeed.StatusCode.Should().Be(StatusCodes.Status200OK);
         var deltaJson = deltaFeed.ReadJson();
-        var deltaItems = deltaJson.GetProperty("changes").EnumerateArray().ToList();
+        var deltaItems = deltaJson.GetProperty("items").EnumerateArray().ToList();
         deltaItems.Should().BeEmpty();
-        deltaJson.GetProperty("nextSince").GetInt64().Should().BeGreaterThan(seqAfterCreate);
+        // The continuation comes from returned (visible) changes only, so a hidden change never advances it.
+        deltaJson.GetProperty("nextSinceSeq").GetInt64().Should().Be(seqAfterCreate);
 
         // No-op re-index should emit nothing new
         await indexer.IndexOnceAsync();
-        var afterNoOp = await harness.GetChangesAsync(appCaller, since: deltaJson.GetProperty("nextSince").GetInt64());
-        afterNoOp.ReadJson().GetProperty("changes").GetArrayLength().Should().Be(0);
+        var afterNoOp = await harness.GetChangesAsync(appCaller, since: deltaJson.GetProperty("nextSinceSeq").GetInt64());
+        afterNoOp.ReadJson().GetProperty("items").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TotalCount_Counts_Only_Authorized_Objects()
+    {
+        // SEC-1620-9
+        await using var harness = ExternalCatalogTestHarness.Create();
+        for (var i = 0; i < 3; i++)
+        {
+            harness.AddTable("pg", $"visible_{i}", ownerTenantId: "tenant-a", hidden: false);
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            harness.AddTable("pg", $"hidden_{i}", ownerTenantId: "tenant-a", hidden: true);
+        }
+
+        harness.AddTable("pg", "other_tenant", ownerTenantId: "tenant-b", hidden: false);
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+
+        var page1 = (await harness.ListObjectsAsync(person, pageSize: 2)).ReadJson();
+        page1.GetProperty("totalCount").GetInt32().Should().Be(3);
+        page1.GetProperty("items").GetArrayLength().Should().Be(2);
+
+        var cursor = page1.GetProperty("nextCursor").GetString()!;
+        var page2 = (await harness.ListObjectsAsync(person, pageSize: 2, cursor: cursor)).ReadJson();
+        page2.GetProperty("totalCount").GetInt32().Should().Be(3);
+        page2.GetProperty("items").GetArrayLength().Should().Be(1);
+        page2.GetProperty("nextCursor").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Changes_SinceSeq_Negative_Returns_400()
+    {
+        // SEC-1620-11
+        await using var harness = ExternalCatalogTestHarness.Create();
+        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+
+        var feed = await harness.GetChangesAsync(app, since: -1);
+        feed.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        feed.Body.Should().Contain("INVALID_QUERY");
+
+        var objects = await harness.ListObjectsAsync(app, changedSince: -5);
+        objects.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        objects.Body.Should().Contain("INVALID_QUERY");
+    }
+
+    [Fact]
+    public async Task Changes_NextSinceSeq_Derived_From_Visible_Items_Only()
+    {
+        // SEC-1620-11
+        await using var harness = ExternalCatalogTestHarness.Create();
+        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
+        var visibleFirst = harness.AddTable("pg", "a_visible", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "b_hidden", ownerTenantId: "tenant-a", hidden: true);
+        harness.AddTable("pg", "c_hidden", ownerTenantId: "tenant-a", hidden: true);
+        await harness.CreateIndexer().IndexOnceAsync();
+
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+
+        // The store head is 3, but the two newest changes are hidden objects: the checkpoint must not reveal them.
+        var feed = (await harness.GetChangesAsync(app, since: 0)).ReadJson();
+        var items = feed.GetProperty("items").EnumerateArray().ToList();
+        items.Should().ContainSingle();
+        items[0].GetProperty("objectId").GetString().Should().Be(visibleFirst.Identifier.ToString());
+        var seq = items[0].GetProperty("seq").GetInt64();
+        feed.GetProperty("nextSinceSeq").GetInt64().Should().Be(seq);
+        (seq < 3).Should().BeTrue();
+
+        // An empty page keeps the input checkpoint instead of jumping to the tenant-wide head.
+        var empty = (await harness.GetChangesAsync(app, since: seq)).ReadJson();
+        empty.GetProperty("items").GetArrayLength().Should().Be(0);
+        empty.GetProperty("nextSinceSeq").GetInt64().Should().Be(seq);
+    }
+
+    private static async Task<(ExternalCatalogTestHarness Harness, System.Security.Claims.ClaimsPrincipal App)> HiddenWindowsAsync(int hidden)
+    {
+        var harness = ExternalCatalogTestHarness.Create();
+        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
+        for (var i = 0; i < hidden; i++)
+        {
+            harness.AddTable("pg", $"h_{i:00}", ownerTenantId: "tenant-a", hidden: true);
+        }
+
+        harness.AddTable("pg", "z_visible", ownerTenantId: "tenant-a", hidden: false);
+        await harness.CreateIndexer().IndexOnceAsync();
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        return (harness, app);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Changes_HiddenWindowsBeyondReadAhead_ProgressViaSealedCursor()
+    {
+        // SEC-1620-11: 25 hidden changes, window size 2: the first page scans 20 hidden changes and still finds nothing visible.
+        var (harness, app) = await HiddenWindowsAsync(hidden: 25);
+        await using var _ = harness;
+
+        var first = await harness.GetChangesAsync(app, since: 0, limit: 2);
+        first.StatusCode.Should().Be(StatusCodes.Status200OK);
+        var firstJson = first.ReadJson();
+        firstJson.GetProperty("items").GetArrayLength().Should().Be(0);
+        firstJson.GetProperty("nextSinceSeq").GetInt64().Should().Be(0);
+        var cursor = firstJson.GetProperty("nextCursor").GetString()!;
+        cursor.StartsWith("s1.", StringComparison.Ordinal).Should().BeTrue();
+
+        // Neither the body nor the decoded cursor discloses a hidden object or the scan position.
+        first.Body.Contains("h_", StringComparison.Ordinal).Should().BeFalse();
+        var b64 = cursor[3..].Replace('-', '+').Replace('_', '/');
+        b64 = b64.PadRight(b64.Length + (4 - b64.Length % 4) % 4, '=');
+        var decoded = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+        decoded.Contains("0|20", StringComparison.Ordinal).Should().BeFalse();
+
+        var second = await harness.GetChangesAsync(app, since: 0, limit: 2, cursor: cursor);
+        second.StatusCode.Should().Be(StatusCodes.Status200OK);
+        var secondJson = second.ReadJson();
+        var items = secondJson.GetProperty("items").EnumerateArray().ToList();
+        items.Should().ContainSingle();
+        items[0].GetProperty("objectId").GetString().Should().Be("pg.dbo.z_visible");
+        secondJson.GetProperty("nextCursor").ValueKind.Should().Be(JsonValueKind.Null);
+        secondJson.GetProperty("nextSinceSeq").GetInt64().Should().Be(items[0].GetProperty("seq").GetInt64());
+        second.Body.Contains("h_", StringComparison.Ordinal).Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Changes_Cursor_OtherTenantOrCaller_Returns400()
+    {
+        // SEC-1620-11
+        var (harness, app) = await HiddenWindowsAsync(hidden: 25);
+        await using var _ = harness;
+        harness.RegisterExternalSystem("tenant-a", "other-sync", enabled: true);
+        harness.RegisterExternalSystem("tenant-b", "catalog-sync", enabled: true);
+        var cursor = (await harness.GetChangesAsync(app, since: 0, limit: 2)).ReadJson().GetProperty("nextCursor").GetString()!;
+
+        var otherCaller = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "other-sync", ExternalApiPermissions.CatalogRead);
+        var otherTenant = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-b", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        foreach (var caller in new[] { otherCaller, otherTenant })
+        {
+            var resp = await harness.GetChangesAsync(caller, since: 0, limit: 2, cursor: cursor);
+            resp.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+            resp.Body.Should().Contain("INVALID_CURSOR");
+            resp.Body.Contains(cursor, StringComparison.Ordinal).Should().BeFalse();
+        }
+
+        // A different sinceSeq while following the cursor is refused too.
+        (await harness.GetChangesAsync(app, since: 5, limit: 2, cursor: cursor)).StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Changes_TamperedSealedCursor_Returns400()
+    {
+        // SEC-1620-11
+        var (harness, app) = await HiddenWindowsAsync(hidden: 25);
+        await using var _ = harness;
+        var cursor = (await harness.GetChangesAsync(app, since: 0, limit: 2)).ReadJson().GetProperty("nextCursor").GetString()!;
+
+        var mid = cursor.Length / 2 + 1;
+        var tampered = cursor[..mid] + (cursor[mid] == 'A' ? 'B' : 'A') + cursor[(mid + 1)..];
+        foreach (var bad in new[] { tampered, cursor[..^4], "s1.", "s1.AAAA", "c1." + cursor[3..], string.Empty })
+        {
+            var resp = await harness.GetChangesAsync(app, since: 0, limit: 2, cursor: bad);
+            resp.StatusCode.Should().Be(StatusCodes.Status400BadRequest, bad);
+            resp.Body.Should().Contain("INVALID_CURSOR");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Changes_CursorChain_NextSinceSeq_KeepsHighestVisibleSeq()
+    {
+        // SEC-1620-11: one visible change, then more than 10 hidden windows, then an empty last page.
+        var harness = ExternalCatalogTestHarness.Create();
+        await using var _ = harness;
+        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
+        var visible = harness.AddTable("pg", "a_visible", ownerTenantId: "tenant-a", hidden: false);
+        for (var i = 0; i < 25; i++)
+        {
+            harness.AddTable("pg", $"h_{i:00}", ownerTenantId: "tenant-a", hidden: true);
+        }
+
+        await harness.CreateIndexer().IndexOnceAsync();
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+
+        var first = (await harness.GetChangesAsync(app, since: 0, limit: 2)).ReadJson();
+        var items = first.GetProperty("items").EnumerateArray().ToList();
+        items.Should().ContainSingle();
+        items[0].GetProperty("objectId").GetString().Should().Be(visible.Identifier.ToString());
+        var visibleSeq = items[0].GetProperty("seq").GetInt64();
+        first.GetProperty("nextSinceSeq").GetInt64().Should().Be(visibleSeq);
+
+        var cursor = first.GetProperty("nextCursor").GetString();
+        var pages = 0;
+        System.Text.Json.JsonElement last = first;
+        while (cursor is not null && pages++ < 10)
+        {
+            last = (await harness.GetChangesAsync(app, since: 0, limit: 2, cursor: cursor)).ReadJson();
+            last.GetProperty("nextSinceSeq").GetInt64().Should().Be(visibleSeq);
+            cursor = last.GetProperty("nextCursor").GetString();
+        }
+
+        pages.Should().BeGreaterThan(0);
+        cursor.Should().BeNull();
+        last.GetProperty("items").GetArrayLength().Should().Be(0);
+        last.GetProperty("nextSinceSeq").GetInt64().Should().Be(visibleSeq);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Changes_SealedCursor_Length_Does_Not_Depend_On_Position()
+    {
+        // SEC-1620-11: the length must not reveal the digit count of the hidden scan position.
+        var key = new byte[32];
+        var now = ExternalCatalogTestHarness.FixedNow;
+        var small = CatalogChangesCursor.Seal(key, "tenant-a", "scope", 0, 1, 0, now);
+        var large = CatalogChangesCursor.Seal(key, "tenant-a", "scope", 123456789, 987654321012345, 55, now);
+
+        large.Length.Should().Be(small.Length);
+        CatalogChangesCursor.TryUnseal(key, "tenant-a", "scope", large, now, out var since, out var position, out var best).Should().BeTrue();
+        (since, position, best).Should().Be((123456789L, 987654321012345L, 55L));
     }
 
     [Fact]

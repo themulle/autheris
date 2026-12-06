@@ -112,12 +112,12 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
             doc.RootElement.GetProperty("totalCount").GetInt32().ShouldBe(1);
         }
 
-        var filtered = await client.GetAsync($"/api/v1/catalog/objects?domain={HiddenBase.Domain}&pageSize=100");
+        var filtered = await client.GetAsync($"/api/v1/catalog/objects?domain={HiddenBase.Domain}&limit=100");
         filtered.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var filteredDoc = JsonDocument.Parse(await filtered.Content.ReadAsStringAsync());
         filteredDoc.RootElement.GetProperty("items").GetArrayLength().ShouldBe(0);
 
-        var listed = await client.GetAsync("/api/v1/catalog/objects?pageSize=100");
+        var listed = await client.GetAsync("/api/v1/catalog/objects?limit=100");
         listed.StatusCode.ShouldBe(HttpStatusCode.OK);
         var listedBody = await listed.Content.ReadAsStringAsync();
         listedBody.ShouldContain("origin_view");

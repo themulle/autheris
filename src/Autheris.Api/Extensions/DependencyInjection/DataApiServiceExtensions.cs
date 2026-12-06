@@ -27,6 +27,7 @@ public static class DataApiServiceExtensions
         services.TryAddSingleton<Autheris.Application.DataSources.Changes.IChangeVersionProvider, Autheris.Application.DataSources.Changes.NoChangeLogVersionProvider>();
         services.TryAddScoped<Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService, Autheris.Application.DataSources.Changes.GovernedChangeDetectionService>();
         services.TryAddSingleton<IKeysetCursorEncoder, KeysetCursorEncoder>();
+        services.TryAddSingleton<Autheris.Application.Common.Paging.IListCursorCodec, Autheris.Application.Common.Paging.ListCursorCodec>();
         services.AddHostedService<VirtualSystemTablesHostedService>();
         return services;
     }

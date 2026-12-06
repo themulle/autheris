@@ -214,7 +214,8 @@ public sealed class ExternalCatalogProductOriginSecurityTests
             protectionProvider: protections,
             containerVisibility: visibilityProvider,
             procedureRegistry: registry,
-            productRepository: products);
+            productRepository: products,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         foreach (var caller in new[] { DelegatedUser(), AppReader() })
         {
@@ -452,7 +453,8 @@ public sealed class ExternalCatalogProductOriginSecurityTests
             new FakeTimeProvider(Now),
             protectionProvider: protections,
             containerVisibility: visibilityProvider,
-            productRepository: products);
+            productRepository: products,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
         return new OriginRig(reader, derived, baseTable, other);
     }
 

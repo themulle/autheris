@@ -105,7 +105,8 @@ public sealed class ExternalCatalogOneSearchTests
             new FakeDiscoveryOwnershipRepository(),
             Substitute.For<Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository>(),
             Substitute.For<ICatalogChangeStore>(),
-            opts);
+            opts,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var user = User();
         var tenantId = new TenantId(Tenant);

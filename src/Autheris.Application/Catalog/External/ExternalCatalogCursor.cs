@@ -8,12 +8,15 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Governance.Paging;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 internal static class ExternalCatalogCursor
 {
@@ -23,10 +26,16 @@ internal static class ExternalCatalogCursor
     private const string DevSentinelSaltRef = "dev-only-hmac-salt-secure-fallback";
     private static readonly byte[] PurposeInfo = "Autheris:ExternalCatalogCursor:v2"u8.ToArray();
 
-    public static byte[]? ResolvePersistentKey(
+    /// <summary>
+    /// Resolves the catalog cursor key. The cursor MAC is mandatory: when no configured key resolves, Development gets an
+    /// ephemeral key and every other environment throws, so an unsigned cursor can never be issued or accepted.
+    /// </summary>
+    public static byte[] ResolvePersistentKey(
         GatewayOptions options,
         IKeyVaultSecretProvider? secretProvider = null,
-        IConfiguration? configuration = null)
+        IConfiguration? configuration = null,
+        IHostEnvironment? environment = null,
+        ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -63,7 +72,7 @@ internal static class ExternalCatalogCursor
             }
         }
 
-        return null;
+        return DerivePurposeKey(CursorSigningKeyResolver.Resolve(options, environment, logger));
     }
 
     public static string ComputeBinding(
@@ -101,7 +110,7 @@ internal static class ExternalCatalogCursor
         AppendField(sb, Normalize(query.Tag));
         AppendField(sb, Normalize(query.ProtectionClass));
         AppendField(sb, query.Pii.HasValue ? (query.Pii.Value ? "true" : "false") : null);
-        AppendField(sb, query.ChangedSince.HasValue ? query.ChangedSince.Value.ToString(CultureInfo.InvariantCulture) : null);
+        AppendField(sb, query.SinceSeq.HasValue ? query.SinceSeq.Value.ToString(CultureInfo.InvariantCulture) : null);
         AppendField(sb, Normalize(query.Mode));
         AppendField(sb, Normalize(query.Sort));
         AppendField(sb, Normalize(query.Language));
@@ -110,18 +119,17 @@ internal static class ExternalCatalogCursor
         return sb.ToString();
     }
 
-    public static string Encode(string lastKey, int? totalCount, string binding, byte[]? hmacKey)
+    public static string Encode(string lastKey, int? totalCount, string binding, byte[] hmacKey)
     {
+        ArgumentNullException.ThrowIfNull(hmacKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(lastKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(binding);
 
-        var countPart = hmacKey is not null && totalCount is >= 0
+        var countPart = totalCount is >= 0
             ? totalCount.Value.ToString(CultureInfo.InvariantCulture)
             : string.Empty;
 
-        var macPart = hmacKey is not null
-            ? ComputeMac(hmacKey, lastKey, countPart, binding)
-            : string.Empty;
+        var macPart = ComputeMac(hmacKey, lastKey, countPart, binding);
 
         return PageCursor.Encode($"{CursorVersion}|{lastKey}|{countPart}|{binding}|{macPart}");
     }
@@ -129,10 +137,11 @@ internal static class ExternalCatalogCursor
     public static bool TryDecode(
         string? cursor,
         string expectedBinding,
-        byte[]? hmacKey,
+        byte[] hmacKey,
         out string lastKey,
         out int? count)
     {
+        ArgumentNullException.ThrowIfNull(hmacKey);
         lastKey = string.Empty;
         count = null;
 
@@ -176,25 +185,17 @@ internal static class ExternalCatalogCursor
             return false;
         }
 
-        if (hmacKey is not null)
+        // The MAC is mandatory: an unsigned cursor (empty MAC) is never accepted, and the embedded count is only
+        // read after the signature over the key, the count and the binding verified.
+        if (string.IsNullOrEmpty(macPart))
         {
-            if (string.IsNullOrEmpty(macPart))
-            {
-                return false;
-            }
-
-            var expectedMac = ComputeMac(hmacKey, keyPart, countPart, bindingPart);
-            if (!FixedTimeEqualsStrings(expectedMac, macPart))
-            {
-                return false;
-            }
+            return false;
         }
-        else
+
+        var expectedMac = ComputeMac(hmacKey, keyPart, countPart, bindingPart);
+        if (!FixedTimeEqualsStrings(expectedMac, macPart))
         {
-            if (!string.IsNullOrEmpty(macPart) || !string.IsNullOrEmpty(countPart))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (!FixedTimeEqualsStrings(expectedBinding, bindingPart))

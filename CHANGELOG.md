@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- **Breaking (API):** list routes share one paging convention (`cursor`, `limit`, signed cursors). Usage reports (`rows`), effective access (`objects`) and `GET /api/v1/catalog/changes` (`changes`) now return `items`; `nextSince` becomes `nextSinceSeq`; the query parameters `pageSize`, `since` and `changedSince` are removed (use `limit` and `sinceSeq`) and answer 400 `INVALID_QUERY`, as does a `limit` outside its range; `truncated` is removed (`nextCursor` is `null` at the end); the usage default `limit` drops from 100 to 50; catalog cursors must be signed (an unsigned cursor answers 400 `INVALID_CURSOR`, and a missing cursor signing key fails startup outside Development); `/api/v1/catalog/changes` gains a `nextCursor` to follow until it is `null` before checkpointing `nextSinceSeq` (#1620).
 - Helm chart: the render now fails for releases with more than one replica or autoscaling unless Redis is fully configured and either a shared scratch claim (`highAvailability.sharedScratch.existingClaim`) or session affinity (`highAvailability.sessionAffinity.enabled`, default on, Secure HttpOnly sticky cookie plus Service `ClientIP`) is set; `Gateway__AsyncJobs__*` and `Gateway__Caching__Redis__*` are reserved `extraEnv` prefixes (#1573).
 
 ### Security

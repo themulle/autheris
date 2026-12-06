@@ -29,10 +29,14 @@ internal sealed partial class ExternalCatalogTestHarness
             return ForbiddenResponse();
         }
 
-        var ctx = CreateHttpContext(caller, ifNoneMatch: null);
+        var ctx = CreateHttpContext(
+            caller,
+            ifNoneMatch: null,
+            ("cursor", cursor),
+            ("limit", pageSize?.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var reader = _services.GetRequiredService<ExternalCatalogReader>();
         var result = await ExternalCatalogApiEndpoints.ListRelationsAsync(
-            id, ctx, reader, direction, q, cursor, pageSize, groupBy, CancellationToken.None);
+            id, ctx, reader, direction, q, groupBy, CancellationToken.None);
         return await ExecuteResultAsync(ctx, result);
     }
 }
