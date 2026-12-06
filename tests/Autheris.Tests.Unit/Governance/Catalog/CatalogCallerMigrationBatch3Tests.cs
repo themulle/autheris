@@ -92,13 +92,15 @@ public sealed class CatalogCallerMigrationBatch3Tests
         httpContext.Request.Scheme = "http";
         httpContext.Request.Host = new HostString("localhost", 8080);
         httpContext.Request.Path = "/odata/v4/tenant-a_dbo_invoices";
+        var pagedReadsBeforeFlatRoute = repo.QueryCalls.Count;
         var endpointResult = await ODataEndpoints.HandleFlatEntitySetRequestAsync(
             "tenant-a_dbo_invoices",
             odataHandler,
-            repo,
             httpContext);
         endpointResult.ShouldBeOfType<JsonHttpResult<object>>();
         repo.GetAllCalls.ShouldBe(0);
+        // The flat route resolves through the authorized set cached by $metadata: no further catalog page read.
+        repo.QueryCalls.Count.ShouldBe(pagedReadsBeforeFlatRoute);
     }
 
     [Fact]

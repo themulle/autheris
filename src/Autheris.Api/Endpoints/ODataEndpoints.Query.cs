@@ -41,7 +41,6 @@ public static partial class ODataEndpoints
     internal static async Task<IResult> HandleFlatEntitySetRequestAsync(
         string entitySetName,
         IODataHandler odataHandler,
-        ITableMetadataRepository metadataRepo,
         HttpContext context)
     {
         if (entitySetName.StartsWith('$', StringComparison.Ordinal))
@@ -49,35 +48,11 @@ public static partial class ODataEndpoints
             return Results.NotFound();
         }
 
-        var tables = await CatalogTablePageReader.ReadAllAsync(
-            metadataRepo,
-            new CatalogTableQuery(IncludeInactive: false),
-            static t => t.Table.IsActive,
-            ct: context.RequestAborted).ConfigureAwait(false);
-        // DT-A-7: the default tenant (catalog owner) may address every table by its flat name; every other tenant only its own domain and the
-        // shared "default" domain. An unresolved tenant addresses nothing.
-        var tenantResolver = context.RequestServices?.GetService<Autheris.Application.Tenancy.ITenantResolver>();
-        var resolution = Autheris.Application.Catalog.Services.CallerScopeResolver.ResolutionOf(
-            context.User, tenantResolver?.DefaultTenant);
-        var candidateTables = new List<Autheris.Domain.Model.TableMetadata>();
-        if (resolution.Outcome is Autheris.Domain.Tenancy.TenantResolutionOutcome.FromClaim
-                or Autheris.Domain.Tenancy.TenantResolutionOutcome.FromRealm
-                or Autheris.Domain.Tenancy.TenantResolutionOutcome.DefaultAssigned &&
-            resolution.Tenant is { } tenant && tenant.Value is not null)
-        {
-            var isOwner = tenantResolver?.IsDefaultTenant(tenant) == true;
-            candidateTables = Autheris.Application.Services.CatalogVisibility.DropForeignVirtualTables(tables, tenant)
-                .Where(t => isOwner ||
-                            string.Equals(t.Identifier.Domain, tenant.Value, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(t.Identifier.Domain, "default", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-        }
-
-        var matchingTables = candidateTables
-            .Where(t => string.Equals(ODataCsdlGenerator.GetEntityName(t), entitySetName, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        if (matchingTables.Count != 1)
+        // DT-A-7: the name resolves within the caller's authorized table set (the default tenant, the catalog owner, sees every table;
+        // every other tenant only its own domain and the shared "default" domain; an unresolved tenant sees nothing). The handler caches
+        // that set per principal, so a flat request does not read the catalog again.
+        var table = await odataHandler.ResolveEntitySetAsync(context.User, entitySetName, context.RequestAborted).ConfigureAwait(false);
+        if (table is not { } tableId)
         {
             var env = context.RequestServices?.GetService<IHostEnvironment>();
             if (env != null && !env.IsDevelopment())
@@ -92,11 +67,10 @@ public static partial class ODataEndpoints
             return Results.NotFound(new { error = new { code = "ResourceNotFound", message = "The requested entity set was not found." } });
         }
 
-        var table = matchingTables[0];
         return await HandleEntitySetRequestAsync(
-            table.Identifier.Domain,
-            table.Identifier.Schema,
-            table.Identifier.TableName,
+            tableId.Domain,
+            tableId.Schema,
+            tableId.TableName,
             odataHandler,
             context).ConfigureAwait(false);
     }

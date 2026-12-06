@@ -296,11 +296,11 @@ public sealed partial class ODataHandler : IODataHandler
             ? $"{key}:g{_transportResolver.Generation}:s{version.StructureVersion}:c{version.ContentVersion}:e{governanceEpoch}"
             : null;
 
-    private async Task<(IReadOnlyList<Autheris.Domain.Model.TableMetadata> Tables, bool Complete, Autheris.Application.Catalog.CatalogVersion Version)> GetAuthorizedTablesCoreAsync(ClaimsPrincipal? principal, CancellationToken ct)
+    private async Task<(AuthorizedTableSet Tables, bool Complete, Autheris.Application.Catalog.CatalogVersion Version)> GetAuthorizedTablesCoreAsync(ClaimsPrincipal? principal, CancellationToken ct)
     {
         if (principal?.Identity?.IsAuthenticated != true)
         {
-            return (Array.Empty<Autheris.Domain.Model.TableMetadata>(), true, default);
+            return (AuthorizedTableSet.None, true, default);
         }
 
         var version = await _versionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
@@ -313,9 +313,9 @@ public sealed partial class ODataHandler : IODataHandler
         }
 
         var cacheKey = AuthorizedTablesCacheKey(principal, version, governanceEpoch);
-        if (cacheKey != null && _memoryCache.TryGetValue(cacheKey, out IReadOnlyList<Autheris.Domain.Model.TableMetadata>? cachedTables) && cachedTables != null)
+        if (cacheKey != null && _memoryCache.TryGetValue(cacheKey, out AuthorizedTableSet? cached) && cached != null)
         {
-            return (cachedTables, true, version);
+            return (cached, true, version);
         }
 
         var complete = true;
@@ -368,12 +368,39 @@ public sealed partial class ODataHandler : IODataHandler
             }
         }
 
+        var authorized = new AuthorizedTableSet(authorizedTables);
         if (complete && cacheKey != null)
         {
-            SetCache(cacheKey, (IReadOnlyList<Autheris.Domain.Model.TableMetadata>)authorizedTables, EstimateTablesSize(authorizedTables));
+            SetCache(cacheKey, authorized, EstimateTablesSize(authorizedTables));
         }
 
-        return (authorizedTables, complete, version);
+        return (authorized, complete, version);
+    }
+
+    /// <summary>
+    /// Resolves a flat entity set name through the caller's authorized table set (the cached set <c>$metadata</c> is built from, so the
+    /// candidate rules, the access check and the collision suffixes are the same). No catalog read happens while the set is cached.
+    /// </summary>
+    public async Task<TableIdentifier?> ResolveEntitySetAsync(ClaimsPrincipal? principal, string entitySetName, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(entitySetName))
+        {
+            return null;
+        }
+
+        var (tables, _, _) = await GetAuthorizedTablesCoreAsync(principal, ct).ConfigureAwait(false);
+        return tables.Names.TryResolve(entitySetName, out var table) ? table : null;
+    }
+
+    /// <summary>The authorized tables of one principal with their entity names, built once per cache entry.</summary>
+    private sealed class AuthorizedTableSet(IReadOnlyList<Autheris.Domain.Model.TableMetadata> tables)
+        : System.Collections.ObjectModel.ReadOnlyCollection<Autheris.Domain.Model.TableMetadata>(tables is IList<Autheris.Domain.Model.TableMetadata> list ? list : tables.ToList())
+    {
+        public static readonly AuthorizedTableSet None = new([]);
+
+        private ODataEntityNames? _names;
+
+        public ODataEntityNames Names => _names ??= ODataEntityNames.For(this);
     }
 
     public Task<ODataQueryResult> ExecuteEntitySetQueryAsync(
