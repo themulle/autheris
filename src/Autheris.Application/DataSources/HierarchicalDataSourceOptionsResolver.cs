@@ -180,6 +180,13 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
             // 10 / decision 5: every configured WebSQL source name gets a profile built from Defaults, so a legitimately
             // configured source never reads as unknown. Explicit profiles are never overwritten (the map is keyed by name).
             AddWebSqlSourceNames(gateway?.WebSql, names);
+            if (gateway is not null)
+            {
+                foreach (var enabled in DataSourceEnablement.EnabledNames(gateway))
+                {
+                    AddName(enabled, names);
+                }
+            }
 
             foreach (var name in names)
             {
@@ -218,14 +225,6 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
         }
 
         AddName(webSql.DefaultDataSourceName, names);
-
-        if (webSql.AllowedDataSources != null)
-        {
-            foreach (var name in webSql.AllowedDataSources)
-            {
-                AddName(name, names);
-            }
-        }
 
         if (webSql.DataSourceMappings != null)
         {

@@ -92,8 +92,8 @@ public sealed class TransportEnforcementTests : IClassFixture<TransportEnforceme
                 b.UseSetting("Gateway:GraphQL:CatalogSchemaRefreshSeconds", "0");
                 b.UseSetting("Gateway:WebSql:Enabled", "true");
                 b.UseSetting("Gateway:WebSql:DefaultDataSourceName", SourceT);
-                b.UseSetting("Gateway:WebSql:AllowedDataSources:0", SourceT);
-                b.UseSetting("Gateway:WebSql:AllowedDataSources:1", SourceS);
+                b.UseSetting("Gateway:DataSources:Allowlist:0", SourceT);
+                b.UseSetting("Gateway:DataSources:Allowlist:1", SourceS);
                 b.UseSetting("Gateway:OData:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");

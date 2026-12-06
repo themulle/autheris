@@ -215,7 +215,7 @@ public sealed class FederatedSubtreeColumnDecisionTests
         var masking = Substitute.For<IColumnMaskingProvider>();
         masking.MaskValue(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<MaskingRule>()).Returns(x => "M:" + x.ArgAt<MaskingRule>(2).RuleType);
 
-        var staging = new FederatedStagingService(registry, masking, audit, Options.Create(new GatewayOptions()), NullLogger<FederatedStagingService>.Instance);
+        var staging = new FederatedStagingService(registry, masking, audit, Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms"] } }), NullLogger<FederatedStagingService>.Instance);
         var staged = await staging.StageAsync(plan.StagingRequests.Where(r => r.Subtree == null).ToList(), PlannerTestIdentity.User, PlannerTestIdentity.Tenant,
             new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
         return staged.ToDictionary(t => t.Table);

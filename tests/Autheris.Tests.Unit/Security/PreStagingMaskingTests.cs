@@ -105,7 +105,7 @@ public sealed class PreStagingMaskingTests
             registry,
             StubColumnMaskingProvider.Null,
             auditRepo,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "api", "sales"] } }),
             NullLogger<FederatedStagingService>.Instance);
 
         var req1 = new StagingTableRequest(
@@ -164,7 +164,7 @@ public sealed class PreStagingMaskingTests
             registry,
             maskingProvider,
             auditRepo,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "api", "sales"] } }),
             NullLogger<FederatedStagingService>.Instance);
 
         var colAccess = new Dictionary<string, ColumnAccessLevel>
@@ -222,7 +222,7 @@ public sealed class PreStagingMaskingTests
             registry,
             StubColumnMaskingProvider.Null,
             new InMemoryAuditLogRepository(),
-            Options.Create(new GatewayOptions()),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "api", "sales"] } }),
             NullLogger<FederatedStagingService>.Instance);
 
         var req = new StagingTableRequest(
@@ -256,7 +256,7 @@ public sealed class PreStagingMaskingTests
             registry,
             StubColumnMaskingProvider.Null,
             auditRepo,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "api", "sales"] } }),
             NullLogger<FederatedStagingService>.Instance);
 
         var req = new StagingTableRequest(
@@ -295,7 +295,7 @@ public sealed class PreStagingMaskingTests
             registry,
             StubColumnMaskingProvider.Null,
             new InMemoryAuditLogRepository(),
-            Options.Create(new GatewayOptions()),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "api", "sales"] } }),
             NullLogger<FederatedStagingService>.Instance);
 
         var req = new StagingTableRequest(

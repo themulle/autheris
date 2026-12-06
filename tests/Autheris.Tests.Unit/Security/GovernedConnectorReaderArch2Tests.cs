@@ -111,7 +111,7 @@ public sealed class GovernedConnectorReaderArch2Tests
             registry,
             accessResolver,
             Substitute.For<IColumnMaskingProvider>(),
-            Options.Create(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxStagedRowsPerTable = 100 } }),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] }, DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxStagedRowsPerTable = 100 } }),
             NullLoggerFactory.Instance);
 
         staged.ShouldNotBeNull();

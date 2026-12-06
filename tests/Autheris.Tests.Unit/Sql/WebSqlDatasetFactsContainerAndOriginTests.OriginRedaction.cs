@@ -227,12 +227,12 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
         var gwOpts = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["erp"] },
             Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = "erp",
-                AllowedDataSources = ["erp"],
                 CrossSource = new CrossSourceOptions { Enabled = true, AllowedTransports = ["WebSql", "Mcp"] }
             },
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxMemory = "128MB", MaxTempDirectorySize = "0B" },
@@ -266,7 +266,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var federated = new FederatedDuckDbExecutionService(
             optsWrap,
             new InMemoryAuditLogRepository(),
-            new CrossSourceQueryRouter(tables, gwOpts.WebSql.CrossSource, gwOpts.WebSql),
+            new CrossSourceQueryRouter(tables, gwOpts.WebSql.CrossSource, gwOpts),
             new CrossSourcePlanner(FastSqlEngine.Default),
             staging,
             new DuckDbOlapEngine(gwOpts.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance),

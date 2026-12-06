@@ -27,11 +27,11 @@ public sealed class McpQuerySqlDataSourceGuardrailTests
     private static GatewayOptions Options() => new()
     {
         Mcp = new McpOptions { Enabled = true },
+        DataSources = new SqlDataSourceOptions { Allowlist = ["sales", "other", "restricted"] },
         WebSql = new WebSqlOptions
         {
             Enabled = true,
             DefaultDataSourceName = "sales",
-            AllowedDataSources = ["sales", "other", "restricted"],
             TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
             {
                 ["tenant-a"] = ["sales", "other"]
@@ -98,7 +98,7 @@ public sealed class McpQuerySqlDataSourceGuardrailTests
         tenantDisallowed.ContentJson.ShouldBe(unknown.ContentJson);
         notListed.ContentJson.ShouldBe(unknown.ContentJson);
         // The same bytes POST /api/v1/sql answers for the same request.
-        unknown.ContentJson.ShouldBe(McpToolError.FailSql(new WebSqlPolicyException("The requested data source is not enabled for WebSQL.")).ContentJson);
+        unknown.ContentJson.ShouldBe(McpToolError.FailSql(new WebSqlPolicyException(Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage)).ContentJson);
         rig.Executor.Calls.ShouldBeEmpty();
         decided.ShouldBeEmpty();
     }

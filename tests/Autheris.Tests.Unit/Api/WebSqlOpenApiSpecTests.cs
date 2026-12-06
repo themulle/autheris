@@ -189,7 +189,7 @@ public sealed class WebSqlOpenApiSecurityTests
     [Trait("Category", "Security")]
     public void Issue1201_OpenApi_GivenSentinelDefaultDataSourceName_WhenBuildSpec_ThenSentinelAbsent()
     {
-        var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sentinel-default-source", AllowedDataSources = ["sentinel-allowed-source"] } };
+        var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sentinel-default-source" }, DataSources = new SqlDataSourceOptions { Allowlist = ["sentinel-allowed-source"] } };
 
         var json = WebSqlOpenApiSpecTests.Spec(options).ToJsonString();
 

@@ -31,7 +31,7 @@ using TrinoSqlEngine.Analysis;
 using Xunit;
 
 /// <summary>
-/// SR-H-06 / SEC-HIGH-13: <c>WebSql.TenantDataSourceAllowlist</c> and <c>WebSql.AllowedDataSources</c> apply to the
+/// SR-H-06 / SEC-HIGH-13: <c>WebSql.TenantDataSourceAllowlist</c> and <c>DataSources.Allowlist</c> apply to the
 /// cross-source router, HTTP-declarative tables and OLAP staging, not only to the single-catalog path.
 /// </summary>
 [Trait("Category", "Security")]
@@ -63,7 +63,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     private static TableAccessTarget Target(string catalog, string table) =>
         new(catalog, "public", table, null, $"{catalog}.public.{table}");
 
-    private static CrossSourceQueryRouter Router(WebSqlOptions web, params TableMetadata[] metas)
+    private static CrossSourceQueryRouter Router(GatewayOptions web, params TableMetadata[] metas)
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         foreach (var m in metas)
@@ -74,13 +74,16 @@ public sealed class DataSourceAllowlistSrH06Tests
         return new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = true }, web);
     }
 
-    private static WebSqlOptions TenantAllowlist(params string[] allowed) => new()
+    private static GatewayOptions TenantAllowlist(params string[] allowed) => new()
     {
-        DefaultDataSourceName = "default",
-        AllowedDataSources = ["ds1", "ds2"],
-        TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+        DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2"] },
+        WebSql = new WebSqlOptions
         {
-            [TenantA] = [.. allowed]
+            DefaultDataSourceName = "default",
+            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [TenantA] = [.. allowed]
+            }
         }
     };
 
@@ -106,14 +109,17 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_CrossSource_OtherTenantWithoutEntry_KeepsGlobalAllowlist()
     {
-        var web = new WebSqlOptions
+        var web = new GatewayOptions
         {
-            DefaultDataSourceName = "default",
-            AllowedDataSources = ["ds1", "ds2"],
-            TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+            DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2"] },
+            WebSql = new WebSqlOptions
             {
-                [TenantA] = ["ds1"]
+                DefaultDataSourceName = "default",
+                TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
+                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [TenantA] = ["ds1"]
+                }
             }
         };
         var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
@@ -138,14 +144,17 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_CrossSource_WildcardKey_AllowsListedSourcesForUnlistedTenant_WithoutWideningExplicitTenant()
     {
-        var web = new WebSqlOptions
+        var web = new GatewayOptions
         {
-            DefaultDataSourceName = "default",
-            AllowedDataSources = ["ds1", "ds2"],
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+            DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2"] },
+            WebSql = new WebSqlOptions
             {
-                [TenantA] = ["ds1"],
-                ["*"] = ["ds1", "ds2"]
+                DefaultDataSourceName = "default",
+                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [TenantA] = ["ds1"],
+                    ["*"] = ["ds1", "ds2"]
+                }
             }
         };
         var router = Router(web, Table("ds1", "a"), Table("ds2", "b"));
@@ -164,9 +173,23 @@ public sealed class DataSourceAllowlistSrH06Tests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task EmptyList_NoMappings_NonDefaultDomain_Denied()
+    {
+        // an empty list used to leave the cross-source path unrestricted; now only the default source is enabled
+        var web = new GatewayOptions { WebSql = new WebSqlOptions { DefaultDataSourceName = "default" } };
+        var router = Router(web, Table("default", "a"), Table("ds9", "z"));
+
+        await Should.ThrowAsync<WebSqlPolicyException>(async () =>
+            await router.RouteAsync(Query(Target("default", "a"), Target("ds9", "z")), null, new TenantId(TenantA), isDml: false));
+        DataSourceAllowlistGuard.IsAllowed(web, new TenantId(TenantA), "ds9").ShouldBeFalse();
+        DataSourceAllowlistGuard.IsAllowed(web, new TenantId(TenantA), "default").ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task SR_H_06_CrossSource_GlobalAllowlist_Enforced_UnknownCatalogFailsClosed()
     {
-        var web = new WebSqlOptions { DefaultDataSourceName = "default", AllowedDataSources = ["ds1"] };
+        var web = new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["ds1"] }, WebSql = new WebSqlOptions { DefaultDataSourceName = "default" } };
         var router = Router(web, Table("ds1", "a"), Table("ds9", "z"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
@@ -199,14 +222,14 @@ public sealed class DataSourceAllowlistSrH06Tests
         "s0",
         ["id"]);
 
-    private static (FederatedStagingService Service, IAutherisConnectorRegistry Registry) Staging(WebSqlOptions web)
+    private static (FederatedStagingService Service, IAutherisConnectorRegistry Registry) Staging(GatewayOptions web)
     {
         var registry = Substitute.For<IAutherisConnectorRegistry>();
         var service = new FederatedStagingService(
             registry,
             Substitute.For<IColumnMaskingProvider>(),
             new InMemoryAuditLogRepository(),
-            Options.Create(new GatewayOptions { WebSql = web }),
+            Options.Create(web),
             NullLogger<FederatedStagingService>.Instance);
         return (service, registry);
     }
@@ -240,7 +263,7 @@ public sealed class DataSourceAllowlistSrH06Tests
         ex.ErrorCode.ShouldBe("CONNECTOR_UNAVAILABLE");
     }
 
-    private static async Task<(int Status, IAutherisConnectorRegistry Registry)> RunOlapAsync(WebSqlOptions web, string domain)
+    private static async Task<(int Status, IAutherisConnectorRegistry Registry)> RunOlapAsync(GatewayOptions web, string domain)
     {
         var httpContext = new DefaultHttpContext
         {
@@ -265,7 +288,8 @@ public sealed class DataSourceAllowlistSrH06Tests
 
         var options = Options.Create(new GatewayOptions
         {
-            WebSql = web,
+            WebSql = web.WebSql,
+            DataSources = web.DataSources,
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true }
         });
 
@@ -288,7 +312,7 @@ public sealed class DataSourceAllowlistSrH06Tests
     [Fact]
     public async Task SR_H_06_OlapStaging_GloballyNotAllowedSource_Returns403()
     {
-        var web = new WebSqlOptions { DefaultDataSourceName = "default", AllowedDataSources = ["ds1"] };
+        var web = new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["ds1"] }, WebSql = new WebSqlOptions { DefaultDataSourceName = "default" } };
 
         var (status, _) = await RunOlapAsync(web, "ds2");
 

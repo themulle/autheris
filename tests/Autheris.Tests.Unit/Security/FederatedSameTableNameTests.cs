@@ -289,7 +289,7 @@ public sealed class FederatedSameTableNameTests
 
         var service = new FederatedStagingService(
             registry, maskingProvider, Substitute.For<IAuditLogRepository>(),
-            Options.Create(new GatewayOptions()), NullLogger<FederatedStagingService>.Instance);
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms", "crm", "erp", "second", "other", "sales", "a", "b"] } }), NullLogger<FederatedStagingService>.Instance);
 
         var budget = new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4);
         var staged = await service.StageAsync(plan.StagingRequests, PlannerTestIdentity.User, PlannerTestIdentity.Tenant, budget);
@@ -507,7 +507,7 @@ public sealed class FederatedSameTableNameTests
         // The planner only checks RequiredFilterColumns; the column groups are enforced in StageAsync (before any read).
         var meta = Sales("default");
         meta = meta with { Table = meta.Table with { RequiredFilterColumnGroups = [["region"], ["product", "qty"]] } };
-        var request = (Microsoft.Extensions.Options.IOptions<GatewayOptions>)Options.Create(new GatewayOptions());
+        var request = (Microsoft.Extensions.Options.IOptions<GatewayOptions>)Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms", "crm", "erp", "second", "other", "sales", "a", "b"] } });
         var service = new FederatedStagingService(
             Substitute.For<IAutherisConnectorRegistry>(), Substitute.For<IColumnMaskingProvider>(), Substitute.For<IAuditLogRepository>(),
             request, NullLogger<FederatedStagingService>.Instance);

@@ -471,7 +471,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         if (connectionKey.Length == 0)
         {
             _logger?.LogWarning("WebSQL rejected data source {DataSource}: its mapping does not resolve to a configured connection.", effectiveDataSourceName);
-            throw new WebSqlPolicyException("The requested data source is not enabled for WebSQL.");
+            throw new WebSqlPolicyException(Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage);
         }
 
         // -------------------------------------------------------------

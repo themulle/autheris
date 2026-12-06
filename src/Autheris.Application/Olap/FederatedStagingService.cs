@@ -101,13 +101,12 @@ public sealed class FederatedStagingService : IFederatedStagingService
 
             // SR-H-06: tenant/global data-source allowlists apply to every staged table before any read.
             // SQLA-07: both the identifier domain and the effective source (catalog SourceName, mapped) must pass; the connection below uses the latter.
-            var webSqlOptions = _gatewayOptions.Value.WebSql ?? new WebSqlOptions();
             Autheris.Application.Sql.Services.DataSourceAllowlistGuard.EnsureAllowed(
-                webSqlOptions, tenantId,
+                _gatewayOptions.Value, tenantId,
                 req.Metadata.Identifier.Domain);
             Autheris.Application.Sql.Services.DataSourceAllowlistGuard.EnsureAllowed(
-                webSqlOptions, tenantId,
-                Autheris.Application.Sql.Services.DataSourceAllowlistGuard.EffectiveDataSource(webSqlOptions, req.Metadata));
+                _gatewayOptions.Value, tenantId,
+                Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(req.Metadata));
 
             // Issue #447 C5: every staged table's source must allow the ingress, in this authorization pass before any read.
             await _transportGate.EnsureCatalogSourceAsync(

@@ -454,12 +454,13 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         return false;
     }
 
-    internal static bool IsDataSourceQueryable(WebSqlOptions webSqlOptions, TenantId tenantId, string dataSourceName)
+    internal static bool IsDataSourceQueryable(GatewayOptions options, TenantId tenantId, string dataSourceName)
     {
-        ArgumentNullException.ThrowIfNull(webSqlOptions);
+        ArgumentNullException.ThrowIfNull(options);
+        var webSqlOptions = options.WebSql;
         return webSqlOptions.Enabled &&
                !string.IsNullOrWhiteSpace(dataSourceName) &&
-               SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(webSqlOptions, dataSourceName, out var resolved) &&
+               SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(options, dataSourceName, out var resolved) &&
                IsDataSourceAllowedForTenant(webSqlOptions, tenantId, resolved);
     }
 

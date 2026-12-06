@@ -87,6 +87,7 @@ public sealed class WebSqlDataSourceMappingTests
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["finance"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["crmdb"] = new DataSourceConnectionOptions
@@ -157,6 +158,6 @@ public sealed class WebSqlDataSourceMappingTests
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
             service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
 
-        ex.Message.ShouldContain("not enabled for WebSQL");
+        ex.Message.ShouldContain("data source is not enabled");
     }
 }

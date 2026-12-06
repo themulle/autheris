@@ -59,10 +59,9 @@ public sealed class CrossSourceQueryRouterTests
         {
             Enabled = true,
             DefaultDataSourceName = "crm",
-            AllowedDataSources = ["crm", "down"],
             TenantDataSourceAllowlist = tenantAllowlist ?? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
         };
-        return (new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = true }, webSql), repo);
+        return (new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = true }, new GatewayOptions { WebSql = webSql, DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "down"] } }), repo);
     }
 
     private static Task<QueryRoutingDecision> Route(CrossSourceQueryRouter router, string sql) =>

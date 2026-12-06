@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** `Gateway:WebSql:AllowedDataSources` was replaced by the channel-neutral `Gateway:DataSources:Allowlist`. A data source is enabled for every channel or for none: the default data source (`WebSql:DefaultDataSourceName`) is always enabled, every other source must be listed, an empty list enables only the default source (the unrestricted behaviour of federation, OLAP and cross-source with an empty list is gone), and a `WebSql:DataSourceMappings` key is no longer enabled implicitly. The old key fails the start; a mapping key, a procedure connection or a procedure source that is not enabled also fails the start.
 - Helm chart: the render now fails for releases with more than one replica or autoscaling unless Redis is fully configured and either a shared scratch claim (`highAvailability.sharedScratch.existingClaim`) or session affinity (`highAvailability.sessionAffinity.enabled`, default on, Secure HttpOnly sticky cookie plus Service `ClientIP`) is set; `Gateway__AsyncJobs__*` and `Gateway__Caching__Redis__*` are reserved `extraEnv` prefixes (#1573).
 
 ### Security

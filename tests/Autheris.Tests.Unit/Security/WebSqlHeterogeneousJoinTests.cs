@@ -106,11 +106,11 @@ public sealed class WebSqlHeterogeneousJoinTests
     {
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["crm"] },
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = ["crm"],
                 CrossSource = new CrossSourceOptions
                 {
                     Enabled = true,
@@ -154,12 +154,12 @@ public sealed class WebSqlHeterogeneousJoinTests
         // Gateway Options with CrossSource enabled
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "logistics"] },
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = "crm",
-                AllowedDataSources = ["crm", "logistics"],
                 CrossSource = new CrossSourceOptions
                 {
                     Enabled = true,
@@ -189,7 +189,7 @@ public sealed class WebSqlHeterogeneousJoinTests
             NullLogger<FederatedStagingService>.Instance);
 
         var sqlEngine = FastSqlEngine.Default;
-        var router = new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options.WebSql);
+        var router = new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options);
         var planner = new CrossSourcePlanner(sqlEngine);
 
         var federatedService = new FederatedDuckDbExecutionService(
@@ -248,11 +248,11 @@ public sealed class WebSqlHeterogeneousJoinTests
 
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["logistics"] },
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = ["logistics"],
                 CrossSource = new CrossSourceOptions { Enabled = true }
             }
         };
@@ -266,7 +266,7 @@ public sealed class WebSqlHeterogeneousJoinTests
             NullLogger<FederatedStagingService>.Instance);
 
         var sqlEngine = FastSqlEngine.Default;
-        var router = new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options.WebSql);
+        var router = new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options);
         var planner = new CrossSourcePlanner(sqlEngine);
 
         var federatedService = new FederatedDuckDbExecutionService(
@@ -362,11 +362,11 @@ public sealed class WebSqlHeterogeneousJoinTests
 
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "logistics"] },
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = ["crm", "logistics"],
                 CrossSource = new CrossSourceOptions { Enabled = true }
             }
         };
@@ -382,7 +382,7 @@ public sealed class WebSqlHeterogeneousJoinTests
         var federatedService = new FederatedDuckDbExecutionService(
             Options.Create(options),
             auditRepo,
-            new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options.WebSql),
+            new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options),
             new CrossSourcePlanner(FastSqlEngine.Default),
             stagingService,
             PassiveDuckDbEngine);
@@ -405,11 +405,11 @@ public sealed class WebSqlHeterogeneousJoinTests
 
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "logistics"] },
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = ["crm", "logistics"],
                 CrossSource = new CrossSourceOptions { Enabled = true }
             }
         };
@@ -422,7 +422,7 @@ public sealed class WebSqlHeterogeneousJoinTests
         var federatedService = new FederatedDuckDbExecutionService(
             Options.Create(options),
             auditRepo,
-            new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options.WebSql),
+            new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options),
             new CrossSourcePlanner(FastSqlEngine.Default),
             PassiveStagingService,
             PassiveDuckDbEngine);
@@ -445,11 +445,11 @@ public sealed class WebSqlHeterogeneousJoinTests
 
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "logistics"] },
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                AllowedDataSources = ["crm", "logistics"],
                 CrossSource = new CrossSourceOptions { Enabled = true }
             }
         };
@@ -466,7 +466,7 @@ public sealed class WebSqlHeterogeneousJoinTests
         var federatedService = new FederatedDuckDbExecutionService(
             Options.Create(options),
             new InMemoryAuditLogRepository(),
-            new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options.WebSql),
+            new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options),
             new CrossSourcePlanner(FastSqlEngine.Default),
             stagingService,
             PassiveDuckDbEngine);

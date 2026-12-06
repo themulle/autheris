@@ -87,7 +87,7 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
             builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("WebSqlDbtMappedTableTests"));
             builder.UseSetting("Gateway:WebSql:Enabled", "true");
             builder.UseSetting("Gateway:WebSql:DefaultDataSourceName", Connection);
-            builder.UseSetting("Gateway:WebSql:AllowedDataSources:0", Logical);
+            builder.UseSetting("Gateway:DataSources:Allowlist:0", Logical);
             builder.UseSetting("Gateway:DataSources:RequireTenantColumn", "true");
             builder.UseSetting($"Gateway:Dbt:DatabaseMappings:{Logical}", Connection);
             if (webSqlMappingTarget is not null)

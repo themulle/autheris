@@ -283,7 +283,7 @@ public static class SimApiHostMain
             }
 
             b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "default");
-            b.UseSetting("Gateway:WebSql:AllowedDataSources:0", "default");
+            b.UseSetting("Gateway:DataSources:Allowlist:0", "default");
         });
 
     private static void ApplySettings(IWebHostBuilder b, string governanceConnectionString)
