@@ -105,14 +105,12 @@ public sealed class TableSourceMetadataSurfacingTests
     [Theory]
     [InlineData("postgresql")]
     [InlineData("sqlserver")]
-    public void MigrationStep0054_ExistsAndPassesStepSqlLint(string engine)
+    public void Base_DeclaresTheSourceMetadataColumns(string engine)
     {
-        var step = SqlMigrationStep.LoadEmbedded(engine).Single(s => s.Version == 54);
+        var sql = GovernanceBaseStep.ReadSql(engine);
 
-        step.Name.ShouldBe("table_source_metadata");
-        StepSqlLint.Validate(step.Sql, step.GuardSql, step.Phase3Marker).ShouldBeEmpty();
-        step.Sql.ShouldContain("source_description", Case.Insensitive);
-        step.Sql.ShouldContain("source_meta_json", Case.Insensitive);
+        sql.ShouldContain("source_description", Case.Insensitive);
+        sql.ShouldContain("source_meta_json", Case.Insensitive);
     }
 
     [Fact]

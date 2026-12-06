@@ -12,43 +12,10 @@ using Autheris.Infrastructure.Persistence.Migrations.Shape;
 using Shouldly;
 using Xunit;
 
-namespace Autheris.Tests.Unit.Persistence.Migrations;
+namespace Autheris.Tests.Unit.Catalog;
 
-public sealed class TableRelationsSourceMigration0058Tests
+public sealed class TableRelationSourceHydrationTests
 {
-    [Fact]
-    public void Migration0058_ExistsPassesStepSqlLintAndAddsNotNullSourceColumn()
-    {
-        foreach (var engine in new[] { "postgresql", "sqlserver" })
-        {
-            var steps = SqlMigrationStep.LoadEmbedded(engine);
-            var step = steps.Single(s => s.Version == 58 && s.Name == "table_relations_source");
-            StepSqlLint.Validate(step.Sql, step.GuardSql, step.Phase3Marker).ShouldBeEmpty();
-            step.Sql.ShouldContain("source");
-            step.Sql.ShouldContain("'manual'");
-            step.Sql.ShouldContain("'dbt'");
-            step.Sql.ShouldContain(engine == "postgresql" ? "IF NOT EXISTS" : "COL_LENGTH");
-
-            var shape = GovernanceSchemaShapeLoader.LoadAt(engine, 58, steps.ToDictionary(s => s.Version, s => s.ShapeDelta));
-            var relations = shape.Tables.Single(t => string.Equals(t.Name, "TABLE_RELATIONS", StringComparison.OrdinalIgnoreCase));
-            var sourceCol = relations.Columns.Single(c => c.Name == "source");
-            sourceCol.Nullable.ShouldBeFalse();
-        }
-    }
-
-    [Fact]
-    public void Migration0058_ChecksumMatchesGoldenFile()
-    {
-        var repoRoot = FindRepoRoot();
-        foreach (var engine in new[] { "postgresql", "sqlserver" })
-        {
-            var step = SqlMigrationStep.LoadEmbedded(engine).Single(s => s.Version == 58 && s.Name == "table_relations_source");
-            var checksumsPath = Path.Combine(repoRoot, "tests", "Autheris.Tests.Architecture", "Golden", "GovernanceSteps", $"checksums.{engine}.txt");
-            var line = File.ReadAllLines(checksumsPath).Single(l => l.StartsWith("0058 table_relations_source ", StringComparison.Ordinal));
-            step.Checksum.ShouldBe(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[2]);
-        }
-    }
-
     [Theory]
     [InlineData("manual", RelationSource.Manual)]
     [InlineData("dbt", RelationSource.Dbt)]
@@ -134,15 +101,4 @@ public sealed class TableRelationsSourceMigration0058Tests
         return table;
     }
 
-    private static string FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Autheris.sln")))
-        {
-            dir = dir.Parent;
-        }
-
-        dir.ShouldNotBeNull("Autheris.sln was not found above test output directory.");
-        return dir.FullName;
-    }
 }

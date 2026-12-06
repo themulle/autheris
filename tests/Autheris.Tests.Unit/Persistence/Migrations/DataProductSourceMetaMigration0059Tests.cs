@@ -19,49 +19,6 @@ namespace Autheris.Tests.Unit.Persistence.Migrations;
 public sealed class DataProductSourceMetaMigration0059Tests
 {
     [Fact]
-    public void Migration0059_ExistsPassesStepSqlLintAndAddsSourceMetaJson()
-    {
-        foreach (var engine in new[] { "postgresql", "sqlserver" })
-        {
-            var steps = SqlMigrationStep.LoadEmbedded(engine);
-            var step = steps.Single(static s => s.Version == 59 && s.Name == "data_product_source_meta");
-            StepSqlLint.Validate(step.Sql, step.GuardSql, step.Phase3Marker).ShouldBeEmpty();
-            step.Sql.ShouldContain("source_meta_json");
-
-            var nonCommentLines = step.Sql
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(static l => !l.StartsWith("--", StringComparison.Ordinal))
-                .ToArray();
-            foreach (var line in nonCommentLines)
-            {
-                if (Regex.IsMatch(line, @"\bALTER\b", RegexOptions.IgnoreCase))
-                {
-                    Regex.IsMatch(line, @"\bALTER\s+TABLE\s+", RegexOptions.IgnoreCase).ShouldBeTrue($"Line must use 'ALTER TABLE ': {line}");
-                }
-
-                Regex.IsMatch(line, @"\bALTER\s+(?!TABLE\b)", RegexOptions.IgnoreCase).ShouldBeFalse($"Invalid ALTER target in: {line}");
-            }
-
-            var shape = GovernanceSchemaShapeLoader.LoadAt(engine, 59, steps.ToDictionary(static s => s.Version, static s => s.ShapeDelta));
-            var table = shape.Tables.Single(static t => string.Equals(t.Name, "DATA_PRODUCTS", StringComparison.OrdinalIgnoreCase));
-            table.Columns.Single(static c => c.Name == "source_meta_json").Nullable.ShouldBeTrue();
-        }
-    }
-
-    [Fact]
-    public void Migration0059_ChecksumMatchesGoldenFile()
-    {
-        var repoRoot = FindRepoRoot();
-        foreach (var engine in new[] { "postgresql", "sqlserver" })
-        {
-            var step = SqlMigrationStep.LoadEmbedded(engine).Single(static s => s.Version == 59 && s.Name == "data_product_source_meta");
-            var checksumsPath = Path.Combine(repoRoot, "tests", "Autheris.Tests.Architecture", "Golden", "GovernanceSteps", $"checksums.{engine}.txt");
-            var line = File.ReadAllLines(checksumsPath).Single(static l => l.StartsWith("0059 data_product_source_meta ", StringComparison.Ordinal));
-            step.Checksum.ShouldBe(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[2]);
-        }
-    }
-
-    [Fact]
     public void ReadProduct_HydratesSourceMetaJson_AndIgnoresMissingLegacyColumn()
     {
         var table = BuildProductReaderTable(includeSourceMetaColumn: true);

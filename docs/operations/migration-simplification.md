@@ -139,7 +139,7 @@ Grants (consents) address users, service principals and groups only (ADR-020). A
 
 ### What the upgrade does to existing role consents
 
-Governance step `0011_role_grantee_and_profile_assignment_retirement` runs once on upgrade (PostgreSQL and SQL Server, forward-only):
+Governance step `0011_role_grantee_and_profile_assignment_retirement` ran once on upgrade (PostgreSQL and SQL Server, forward-only); since the re-baseline (section 4a) databases of earlier builds are not upgraded and this describes what the step did in 1.8.0:
 
 - Every role consent that is not yet revoked and whose effect is not `Deny` is revoked (`revoked_by_sid = 'system:migration-0011'`, `revoke_reason = 'ADR020_ROLE_GRANTEE_UNSUPPORTED'`). Users who had access only through such a role consent lose it after the upgrade.
 - Role `Deny` consents are not touched and keep restricting access.
@@ -167,6 +167,26 @@ Details and an example manifest: [F-GOV-15, Apply Semantics](../features/f-gov-1
 
 - `Gateway:RowFilters:KeySetCache` (and `Gateway:DataSources:Connections:*:KeySetCacheAllowed`) was removed as part of key-set consolidation onto row policies (`VirtualFilter.EvaluationMode = KeySet`, `KeySetMaxAge`, `KeySetMaxKeys`, and `Gateway:VirtualFilters:Federation:*`). Setting any key under `Gateway:RowFilters:KeySetCache` fails startup.
 - `Gateway:SqlEndpoints:MaxQueryTimeoutSeconds` was removed (unconsumed; SQL endpoints execute via `GovernedSqlExecutionService` using `Gateway:WebSql:ExecutionTimeoutSeconds`).
+
+## 4a. Governance schema re-baseline (`governance_base_v2`)
+
+The governance schema of PostgreSQL and SQL Server starts from a single base, migration `0001` named `governance_base_v2`. It contains the complete schema of the former v1.5.0 base with all former forward steps `0002` to `0060` folded in, so a new installation creates the final schema in one step. The SQL is embedded from `src/Autheris.Infrastructure/Persistence/Migrations/Base/governance-base.<engine>.sql` and applied under the existing cross-replica schema lock. The expected shape of the base is the embedded snapshot `governance-shape.<engine>.v0001.json`.
+
+**Databases created by an earlier build are not upgraded.** A governance database whose history was written by the former base (`baseline_governance_schema`), or by any of the folded steps, fails closed:
+
+- Startup, `Autheris.Api --migrate-governance` and `Autheris.Api --verify-governance` end with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` and a drift report.
+- Nothing is executed: no DDL, no history write, no lock side effect.
+- `GovernanceDb:Migrations:AllowNewerSchema` does not help, and editing `autheris_schema_migrations` does not help either.
+
+To move such an installation to this build, create a new, empty governance database with this build (`--migrate-governance` or the first start in `Mode=Apply`) and re-create the governance data through the Admin API or through seeding. The role grantee and access profile conversions described in section 4 are part of the base; there is nothing left to convert.
+
+**Adding a schema change later.** The base files and both `v0001` shape snapshots are immutable. A new change is a forward-only step for both engines:
+
+1. `Steps/postgresql/0002_<name>.sql` and `Steps/sqlserver/0002_<name>.sql`, each with a `0002_<name>.shape.json` shape delta (the next free number, no gaps).
+2. One line `0002 <name> <checksum>` appended to `Golden/GovernanceSteps/checksums.postgresql.txt` and `checksums.sqlserver.txt`.
+3. A step name must not reuse the `(version, name)` pair of a folded step.
+
+The architecture tests (`GovernanceMigrationFreezeTests`) and the `governance-immutability` workflow reject a change to the base files, the shape snapshots or a released golden line.
 
 ## 5. Installing Signed Release Modules into the Core Image
 

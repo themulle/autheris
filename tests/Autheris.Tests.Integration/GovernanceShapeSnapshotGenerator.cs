@@ -1,6 +1,5 @@
 namespace Autheris.Tests.Integration;
 
-using Autheris.Tests.Integration.Persistence.LegacyGovernanceBase;
 using System;
 using System.IO;
 using System.Threading;
@@ -12,7 +11,7 @@ using Npgsql;
 using Xunit;
 
 /// <summary>
-/// Explicit opt-in generator for the per-engine v0001 shape snapshots (issue #388). It applies the frozen v1.5.0 baseline DDL directly
+/// Explicit opt-in generator for the per-engine v0001 shape snapshots (issue #388). It applies the frozen base SQL (GovernanceBaseStep) directly
 /// to a fresh database (never through the runner, so the comparer and the existing snapshot are not involved and nothing is weakened)
 /// and writes the shape that the catalog reader sees. It does nothing unless <c>AUTHERIS_GENERATE_GOVERNANCE_SNAPSHOTS</c> is set to
 /// an output directory; copy the files to <c>src/Autheris.Infrastructure/Persistence/Migrations/Shape/</c>.
@@ -34,7 +33,7 @@ public sealed class GovernanceShapeSnapshotGenerator
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
-        LegacyPostgreSqlBaselineSchema.Apply(conn, null);
+        await GovernanceBaseSqlApplier.ApplyAsync(conn, "postgresql");
         var reader = new PostgreSqlSchemaCatalogReader();
         var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
         var shape = await reader.ReadAsync(conn, tables, CancellationToken.None);
@@ -53,7 +52,7 @@ public sealed class GovernanceShapeSnapshotGenerator
         await using var db = await SqlServerTestDatabase.CreateAsync();
         await using var conn = new SqlConnection(db.ConnectionString);
         await conn.OpenAsync();
-        LegacySqlServerBaselineSchema.Apply(conn);
+        await GovernanceBaseSqlApplier.ApplyAsync(conn, "sqlserver");
         var reader = new SqlServerSchemaCatalogReader();
         var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
         var shape = await reader.ReadAsync(conn, tables, CancellationToken.None);

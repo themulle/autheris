@@ -12,45 +12,6 @@ public sealed class DropLegacyGovernanceColumns0027Tests
 {
     private const string StepName = "drop_legacy_governance_columns";
 
-    [Theory]
-    [InlineData("postgresql")]
-    [InlineData("sqlserver")]
-    public void Step0027_IsIdempotent_DropsTicketIndexBeforeColumn_AndMatchesShape(string engine)
-    {
-        var steps = SqlMigrationStep.LoadEmbedded(engine);
-        var step = steps.Single(s => s.Version == 27 && s.Name == StepName);
-        step.Phase3Marker.ShouldBe("MIG-0027");
-        StepSqlLint.Validate(step.Sql, step.GuardSql, step.Phase3Marker).ShouldBeEmpty();
-        step.Sql.ShouldContain("All nodes must run this build before the step applies");
-
-        var sql = step.Sql;
-        var dropIndex = sql.IndexOf("ux_consent_requests_ticket", StringComparison.Ordinal);
-        var dropTicket = sql.IndexOf("itsm_ticket_id", StringComparison.Ordinal);
-        dropIndex.ShouldBeGreaterThanOrEqualTo(0);
-        dropTicket.ShouldBeGreaterThan(dropIndex, "the dependent index goes before the column");
-        sql.ShouldContain(engine == "sqlserver" ? "COL_LENGTH" : "DROP COLUMN IF EXISTS");
-
-        var shape = GovernanceSchemaShapeLoader.LoadAt(engine, 27, steps.ToDictionary(s => s.Version, s => s.ShapeDelta));
-        var requests = shape.Tables.Single(t => string.Equals(t.Name, "consent_requests", StringComparison.OrdinalIgnoreCase));
-        requests.Columns.ShouldNotContain(c => string.Equals(c.Name, "itsm_ticket_id", StringComparison.OrdinalIgnoreCase));
-        requests.Indexes.ShouldNotContain(i => string.Equals(i.Name, "ux_consent_requests_ticket", StringComparison.OrdinalIgnoreCase));
-        shape.Tables.Single(t => string.Equals(t.Name, "table_catalog_settings", StringComparison.OrdinalIgnoreCase))
-            .Columns.ShouldNotContain(c => string.Equals(c.Name, "visibility", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
-    public void Step0027_ChecksumMatchesGoldenFile()
-    {
-        var repoRoot = FindRepoRoot();
-        foreach (var engine in new[] { "postgresql", "sqlserver" })
-        {
-            var step = SqlMigrationStep.LoadEmbedded(engine).Single(s => s.Version == 27 && s.Name == StepName);
-            var checksumsPath = Path.Combine(repoRoot, "tests", "Autheris.Tests.Architecture", "Golden", "GovernanceSteps", $"checksums.{engine}.txt");
-            var line = File.ReadAllLines(checksumsPath).Single(l => l.StartsWith("0027 " + StepName + " ", StringComparison.Ordinal));
-            step.Checksum.ShouldBe(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[2]);
-        }
-    }
-
     [Fact]
     public void LegacyGovernanceColumns_AreNotReferenced()
     {
