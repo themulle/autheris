@@ -8,7 +8,7 @@ Enterprise access governance often requires individual or team-specific deviatio
 
 Autheris implements **access profiles**: a named set of target table patterns with a masking mode (`Strict`, `Default` or `Unmasked`) and an optional row filter, assigned to **users, groups or roles**. For example, user `philipp` sees pseudonymized customer data by default, while the fraud team group can be mapped to an approved `Unmasked` profile for designated schemas, and an individual investigator `david` can receive a four-eyes, time-bound `Unmasked` grant of at most 30 days.
 
-Access profiles are persisted on every governance engine (SQLite, PostgreSQL, SQL Server). The in-memory repository is a test double only and is never registered by the gateway, so profiles are consistent across replicas.
+Access profiles are persisted on every governance engine (PostgreSQL, SQL Server). The in-memory repository is a test double only and is never registered by the gateway, so profiles are consistent across replicas.
 
 ---
 
@@ -49,7 +49,7 @@ CREATE TABLE access_profile_assignments (
 -- lookup index on (tenant_id, subject_type, subject_norm)
 ```
 
-The SQL Server and SQLite baselines use the equivalent types. `AccessProfile.Assignments` carries the typed assignments (users, groups, roles) with their approvals and expiry; it is the only source of who holds a profile. There is no plain subject list: a bulk-consent request that carries `assignedSubjects` is answered with 400 `ACCESS_PROFILE_PLAIN_SUBJECTS_REMOVED` before any store call.
+The SQL Server baseline uses the equivalent types. `AccessProfile.Assignments` carries the typed assignments (users, groups, roles) with their approvals and expiry; it is the only source of who holds a profile. There is no plain subject list: a bulk-consent request that carries `assignedSubjects` is answered with 400 `ACCESS_PROFILE_PLAIN_SUBJECTS_REMOVED` before any store call.
 
 ---
 

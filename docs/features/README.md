@@ -15,7 +15,7 @@ Every feature document includes an architectural overview, configuration options
 | **F-AI-05** | Human-in-the-Loop Step-Up Approval & Two-Phase Admin MCP Planning | [f-ai-05-hitl-step-up-approval.md](f-ai-05-hitl-step-up-approval.md) |
 | **F-AI-11** | MCP Dataset Tools (Catalog Discovery and GraphQL Queries for AI Agents) | [f-ai-11-mcp-dataset-tools.md](f-ai-11-mcp-dataset-tools.md) |
 | **F-AI-12** | Official Hybrid MCP Gateway (Query Tools, Schema Grounding, Safety Simulator & Provenance) | [f-ai-12-hybrid-mcp-gateway.md](f-ai-12-hybrid-mcp-gateway.md) |
-| **F-AI-14** | MCP Schema-RAG & Hybrid-Vector Search Engine | [f-ai-14-mcp-schema-rag-vector-search.md](f-ai-14-mcp-schema-rag-vector-search.md) |
+| **F-AI-14** | MCP Schema Search (Lexical by Default, Semantic with an Embedding Model) | [f-ai-14-mcp-schema-rag-vector-search.md](f-ai-14-mcp-schema-rag-vector-search.md) |
 | **F-AI-16** | Universal Multi-App Document Store, Omnichannel Passthrough & MCP Doc Tools | [f-ai-16-universal-doc-store-mcp.md](f-ai-16-universal-doc-store-mcp.md) |
 | **F-AI-17** | Privacy-Coarsened Column Value Profiles & Externally Uploaded Sample Rows | [f-ai-17-column-value-profiles-and-synthetic-samples.md](f-ai-17-column-value-profiles-and-synthetic-samples.md) |
 | **F-API-03** | Dual-Access Exposure (OData v4 for Power BI / Excel & Dynamic OpenAPI 3.1) | [f-api-03-odata-openapi.md](f-api-03-odata-openapi.md) |
@@ -23,7 +23,7 @@ Every feature document includes an architectural overview, configuration options
 | **F-API-09** | Pre-Flight Datasource Connectivity Testing, Secret Scrubbing & System Metadata | [f-api-09-datasource-connectivity-testing.md](f-api-09-datasource-connectivity-testing.md) |
 | **F-ARCH-10** | Standardized Connector SPI & Customer DLL Plugin Host | [f-arch-10-connector-spi.md](f-arch-10-connector-spi.md) |
 | **F-ARCH-11** | Envoy External Authorization (`ext_authz`) Decision Endpoint | [f-arch-11-envoy-external-authorization.md](f-arch-11-envoy-external-authorization.md) |
-| **F-AUDIT-01** | Hardened Cryptographic Audit & Asymmetric KMS Anchors | [f-audit-01-hardened-cryptographic-audit.md](f-audit-01-hardened-cryptographic-audit.md) |
+| **F-AUDIT-01** | Hardened Cryptographic Audit & Asymmetrically Signed Anchors | [f-audit-01-hardened-cryptographic-audit.md](f-audit-01-hardened-cryptographic-audit.md) |
 | **F-AUDIT-02** | Cryptographic Audit Retention Purge & Checkpoint Anchors | [f-audit-02-retention-purge-and-checkpoints.md](f-audit-02-retention-purge-and-checkpoints.md) |
 | **F-AUTH-03** | RFC 6238 TOTP Two-Factor Authentication & HitL Step-Up Engine | [f-auth-03-rfc6238-totp-2fa-stepup.md](f-auth-03-rfc6238-totp-2fa-stepup.md) |
 | **F-AUTH-04** | SQL Server Windows Authentication (NTLM & Kerberos) in Containers | [f-auth-04-sqlserver-windows-auth-ntlm-kerberos.md](f-auth-04-sqlserver-windows-auth-ntlm-kerberos.md) |

@@ -411,7 +411,7 @@ public sealed class DatabricksStatementExecutionContractTests
                 : Ok("{\"statement_id\":\"" + StatementId + "\",\"status\":{\"state\":\"FAILED\",\"error\":{\"error_code\":\"BAD_REQUEST\",\"message\":\"org.apache.spark.SparkException at /internal/path secret_table\"}}}"));
 
         var failedClient = CreateClient(failedHandler);
-        var failedEx = await Should.ThrowAsync<DatabricksProviderException>(() =>
+        var failedEx = await Should.ThrowAsync<DatabricksStatementFailedException>(() =>
             failedClient.ExecuteAsync(CreateRequest(), CancellationToken.None));
 
         failedEx.Code.ShouldBe(DatabricksErrorCodes.StatementFailed);

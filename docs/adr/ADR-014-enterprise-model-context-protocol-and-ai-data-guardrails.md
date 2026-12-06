@@ -1,38 +1,27 @@
-# ADR-014: Enterprise Model Context Protocol (MCP) Server & AI Data Guardrails
+# ADR-014: Enterprise Model Context Protocol (MCP) Server and AI Data Guardrails
 
 ## Status
-Akzeptiert
+Accepted
 
-## Kontext
-Unternehmen stehen vor der Herausforderung, generative KI-Modelle und autonome Agenten (Anthropic Claude, OpenAI, AutoGen, LangChain) an relationale und analytische Datenbestände anzubinden.
-- **Problem**: Direkte relationale Datenbankabfragen oder ungeschützte REST/GraphQL-APIs bergen massive Risiken von PII- und DSGVO-Art.-9-Datenlecks, Prompt Injections und ausufernden LLM-Token-Kosten durch überdimensionierte Payloads.
-- **Marktlücke**: Weder Apollo GraphOS noch Hasura DDN bieten native Model Context Protocol (MCP) Server mit integrierten Zero-Trust-Guardrails für KI-Agenten.
+## Context
+Enterprises need to connect generative AI models and autonomous agents to relational and analytical data. Direct database queries or unprotected REST/GraphQL APIs risk leaks of PII and GDPR Art. 9 data, prompt injection and excessive LLM token costs from oversized payloads.
 
-## Entscheidung
-Wir etablieren einen nativen, standardkonformen **Model Context Protocol (MCP) Server** (Spezifikation 2024-11-05) direkt im `Autheris`:
-1. **Transport & Protokoll**:
-   - `GET /mcp/sse`: Server-Sent Events (SSE) Handshake zur Etablierung langlebiger Client-Sessions (`McpSessionContext`).
-   - `POST /mcp/message`: Empfang und Verarbeitung von JSON-RPC 2.0 Payloads (`initialize`, `tools/list`, `tools/call`, `ping`).
-2. **Dynamische Tool-Exposition**:
-   - Freigegebene GraphQL Persisted Queries werden über `IMcpToolRegistry` automatisch in typisierte MCP-Tools mit formalem JSON-Schema übersetzt.
-3. **AI Data Guardrail Engine (`IAiDataGuardrailService`)**:
-   - **Automatisches PII- & DSGVO-Art.-9-Scrubbing**: E-Mail-Adressen, IBANs und sensible Gesundheits-/Biometriedaten werden automatisiert maskiert (`u***@domain.com`, `****1234`, `[REDACTED-GDPR-ART9]`), *bevor* die Daten an das LLM-Kontextfenster gestreamt werden.
-   - **Token-Budgeting**: Berechnet geschätzte Token-Größen und trunkiert Ergebnisse kontrolliert bei Überschreitung von `MaxTokensPerCall`.
-   - **Sicherheits-Insecure-Modi**: `danger_bypass_mcp_auth` (in Produktion verboten) und `warn_allow_unmasked_ai_access` für Dev/Sandbox-Tests.
+## Decision
+We provide a native, standards-based **Model Context Protocol (MCP) server** inside the gateway:
+1. **Transport:** one Streamable HTTP endpoint `/mcp`, implemented on the official MCP C# SDK (`ModelContextProtocol.AspNetCore`). It is stateless: there are no MCP sessions, and every request runs with the identity of its own HTTP request, so load balancing needs no session affinity. The stdio runner uses `McpProtocolHandler`.
+2. **OAuth discovery (RFC 9728):** with Entra ID / AD FS enabled, `/.well-known/oauth-protected-resource/mcp` lists the authorization servers, and 401 responses refer to it.
+3. **Dynamic tool exposure:** approved GraphQL persisted queries are translated into typed MCP tools with a formal JSON schema through `IMcpToolRegistry`. The resource template `autheris://datasets/{dataset}` returns the dataset description through the same guardrail path as `describe_dataset`.
+4. **AI data guardrail engine (`IAiDataGuardrailService`):**
+   - Automatic PII and GDPR Art. 9 scrubbing: e-mail addresses, IBANs and sensitive health or biometric data are masked (`[REDACTED-GDPR-ART9]`) before data reaches the LLM context window.
+   - Token budgeting: estimated token size is computed and results are truncated when `MaxTokensPerCall` is exceeded.
+   - Insecure modes: `danger_bypass_mcp_auth` (forbidden in production) and `warn_allow_unmasked_ai_access` for development and sandbox tests.
 
-### Nachtrag 2026-10-08: offizielles MCP-SDK
-Der HTTP-Transport läuft jetzt auf dem offiziellen MCP-C#-SDK (`ModelContextProtocol.AspNetCore`) statt auf dem selbst geschriebenen JSON-RPC-Server:
-- **Ein Endpunkt** `/mcp` (Streamable HTTP) mit den aktuellen Protokollversionen; der alte SSE-Transport (`/mcp/sse`, `/mcp/message`) und `DELETE /mcp/session/{id}` entfallen.
-- **Zustandslos**: keine MCP-Sitzungen. Jede Anfrage wird mit der Identität ihrer eigenen HTTP-Anfrage ausgeführt; die Sitzungsbindung (SEC H-16) ist damit strukturell erfüllt, und Lastverteilung braucht keine Session-Affinität.
-- **OAuth-Erkennung** (RFC 9728): Bei aktiviertem Entra ID / AD FS liefert `/.well-known/oauth-protected-resource/mcp` die Autorisierungsserver; 401-Antworten verweisen darauf.
-- **Ressourcen-Templates**: `autheris://datasets/{dataset}` liefert die Dataset-Beschreibung (über denselben Guardrail-Pfad wie `describe_dataset`).
-- Werkzeuge, Ressourcen und alle Guardrails (ABAC, Vier-Augen, PII-Scrubbing, Token-Budget, Audit) bleiben unverändert in den Gateway-Diensten. Der stdio-Runner nutzt weiterhin `McpProtocolHandler`.
+Tools, resources and all guardrails (ABAC, four-eyes, PII scrubbing, token budget, audit) live in the gateway services.
 
-## Konsequenzen
-### Positiv
-- Klare Marktdifferenzierung als erstes Enterprise GraphQL Gateway mit integrierter KI-Agent-Absicherung.
-- Verhinderung von DSGVO-Verstößen beim Einsatz generativer KI im Unternehmenskontext.
-- Standardisierte Anbindung ohne proprietäre SDKs über die offene MCP-Spezifikation.
+## Consequences
+### Positive
+- GDPR violations are prevented when generative AI is used on enterprise data.
+- Standardized connection through the open MCP specification, without proprietary SDKs.
 
-### Negativ / Risiken
-- SSE-Streams erfordern langlebige HTTP-Verbindungen. Gegenmaßnahme: Saubere Session-Timeouts, Keepalive-Pings alle 15 Sekunden und explizite Teardown-Endpunkte (`DELETE /mcp/session/{id}`).
+### Negative / Risks
+- The MCP SDK transport and its protocol versions are an external dependency that must be kept current.

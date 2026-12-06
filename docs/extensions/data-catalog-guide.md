@@ -19,7 +19,7 @@ flowchart LR
     end
 
     subgraph GatewayCore ["Autheris Enforcement"]
-        Policy["ABAC / Field Masking"]
+        Policy["Grants / Field Masking"]
     end
 
     Catalogs --> Mirror
@@ -46,8 +46,8 @@ Configuration is located in `appsettings.json` under `Gateway:Catalog` and `Gate
     "OpenMetadata": {
       "Enabled": true,
       "ServerUrl": "https://openmetadata.corp.internal/api/v1",
-      "AuthToken": "${OPENMETADATA_JWT}",
-      "WebhookSecret": "${OPENMETADATA_WEBHOOK_SECRET}"
+      "AuthToken": "<token>",
+      "WebhookSecret": "<secret>"
     }
   }
 }
@@ -59,15 +59,14 @@ Configure OpenMetadata webhook subscriptions to send `POST /api/webhooks/openmet
 
 ---
 
-## 3. Automatic GDPR Art. 9 Tag Mapping
+## 3. Tag mapping and GDPR Art. 9 handling
 
-Catalogs mark sensitive columns with standardized or custom tags. The extension maps these tags deterministically to protection policies:
+Catalogs mark sensitive columns with tags and classifications. The sync maps them with configurable lists ([`DataCatalogOptions`](../../src/Autheris.Domain/Options/Integrations/DataCatalogOptions.cs), [`OpenMetadataOptions`](../../src/Autheris.Domain/Options/Integrations/OpenMetadataOptions.cs)):
 
-| Catalog Tag / Classification | Gateway Sensitivity | Masking Action | Additional Policy |
-| :--- | :--- | :--- | :--- |
-| `PII.Email`, `EmailAddress` | `MEDIUM` | `MASK_EMAIL` (`u***@domain.com`) | ABAC Policy Check |
-| `PII.IBAN`, `Financial.AccountNumber` | `HIGH` | `MASK_LAST_FOUR` (`**** **** **** 1234`) | Audit-Log Mandatory |
-| `GDPR.Art9.Health`, `HealthRecord` | `CRITICAL` | `REDACT` (`[REDACTED-GDPR-ART9]`) | **RequiresFourEyes = true** |
-| `GDPR.Art9.Biometric`, `Fingerprint` | `CRITICAL` | `REDACT` (`[REDACTED-GDPR-ART9]`) | **RequiresFourEyes = true** |
-| `GDPR.Art9.Religion`, `PoliticalBelief` | `CRITICAL` | `REDACT` (`[REDACTED-GDPR-ART9]`) | **RequiresFourEyes = true** |
-| `Security.PasswordHash`, `Secret` | `CRITICAL` | `DROP_COLUMN` | Blocks Query / Schema Exclusion |
+| Option | Effect |
+| :--- | :--- |
+| `TagToMaskingRuleMap` | Maps a column tag to a masking rule type. Defaults: `PII.Sensitive` to `REDACT`, `PII.Email` to `MASK_EMAIL`, `PII.Pseudonym` to `HMAC_SHA256`, `PersonalData.Personal` to `REDACT` (`Gateway:Catalog` also maps `Classification.PII`, `Classification.Email`, `Confidential` and `Restricted`). |
+| `GdprArticle9Tags` | Tags or classifications that mark a column as GDPR Art. 9 data (default list includes `GDPR.Article9`, `GDPR.Art9`, `HealthData`, `Biometric`, `Genetic`). Without an explicit masking rule such a column is redacted, and the table counts as an Art. 9 table. |
+| `PiiTags` | Tags that flag a column as PII classification. |
+
+Existing manual masking rules of a column are preserved. A catalog asset that belongs to a different tenant than the existing table is skipped (cross-tenant overwrite prevention). Tables synchronized from a catalog stay inactive unless `ActivateNewTables` is set. OpenMetadata allow policies create grants automatically only when `OpenMetadata:AutoCreateConsents` is set, and never for Art. 9, high-sensitivity or inactive tables.

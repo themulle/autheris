@@ -5,7 +5,7 @@
 **Components:** 
 - Domain: [`TableModels.cs`](../../src/Autheris.Domain/Model/TableModels.cs), `ClassificationModels.cs`
 - Application: `DataClassificationService.cs`, `SmartDataClassifier.cs`, `AutoMaskingPolicyEnforcer.cs`
-- Persistence: `SqliteGovernanceRepository.Catalog.cs`, `PostgreSqlGovernanceRepository.Catalog.cs`, `SqlServerGovernanceRepository.Catalog.cs`
+- Persistence: `PostgreSqlGovernanceRepository.Catalog.cs`, `SqlServerGovernanceRepository.Catalog.cs`
 - API & MCP: `ClassificationEndpoints.cs`, `ClassificationMutationTypes.cs`, `McpAdminTools.cs`
 - Enforcers: [`TableAccessPolicy.cs`](../../src/Autheris.Application/Policy/TableAccessPolicy.cs), [`ColumnMaskingProvider.cs`](../../src/Autheris.Application/Services/ColumnMaskingProvider.cs), [`AstSecurityVisitor.cs`](../../src/TrinoSqlEngine/Ast/Visitors/AstSecurityVisitor.cs)
 
@@ -264,7 +264,7 @@ Autheris exposes dedicated REST endpoints designed for enterprise governance coc
 
 ## 4. Multi-Engine Governance Database Schema
 
-Persistence is implemented backward-compatibly across SQLite, PostgreSQL, and Microsoft SQL Server:
+Persistence is implemented backward-compatibly across PostgreSQL and Microsoft SQL Server:
 
 ### 1. `TABLES` Schema Extensions:
 ```sql
@@ -316,4 +316,4 @@ Once a classification is activated, Autheris projects it across all 4 client int
 | **TEST-CLASS-03** | 4-Eyes Segregation of Duties: Unilateral downgrade of `RESTRICTED` table is rejected. | GraphQL Mutation Test (`AntiSelfApproval`) |
 | **TEST-CLASS-04** | Smart Profiler: Verified detection of IBANs and credit card numbers with checksum validation. | Unit Test in `SmartDataClassifierTests.cs` |
 | **TEST-CLASS-05** | MCP Schema Enrichment: `tools/list` reflects PII annotations in `InputSchema`. | MCP Protocol Runner Test |
-| **TEST-CLASS-06** | Multi-DB Persistence: Migrations execute cleanly on SQLite, Postgres, and SQL Server. | Testcontainers Integration Test |
+| **TEST-CLASS-06** | Multi-DB Persistence: Migrations execute cleanly on Postgres and SQL Server. | Testcontainers Integration Test |

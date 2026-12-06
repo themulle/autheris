@@ -1,57 +1,36 @@
-# ADR-016: Remediation externer Security Code Review Findings (Mandantenisolation, Invarianten, Secret & ABAC Hardening)
+# ADR-016: Remediation of External Security Code Review Findings (Tenant Isolation, Invariants, Secret and ABAC Hardening)
 
 ## Status
-Akzeptiert & Vollständig Implementiert
+Accepted and implemented
 
-## Kontext
-Im Rahmen eines externen Security Code Reviews wurden 5 spezifische Schwachstellen und Härtungspotenziale identifiziert:
-1. **Finding 1 (🔴 Kritisch - Cross-Tenant Bypass via `X-Tenant-ID`-Header)**:
-   - `TenantResolutionMiddleware` prüfte Claim-Tenant vs. Header-Tenant nur, wenn beide gesetzt waren. Weder `BasicAuthenticationHandler` noch `ForwardAuthAuthenticationHandler` setzten zuvor Tenant-Claims (`tenant_id`, `tid`, `tenant`). Ein authentifizierter Angreifer konnte über den `X-Tenant-ID`-Header auf beliebige Fremdmandanten zugreifen.
-2. **Finding 2 (🟠 Hoch - Inkonsistente Security-Gates rund um `EnableTestAuthHandler` / `IsAnonymousAccessAllowed`)**:
-   - `EnableTestAuthHandler` und `IsAnonymousAccessAllowed` wurden in Validation, DI-Registrierung und Scheme-Auswahl unterschiedlich behandelt. In Nicht-Development-Umgebungen konnte bei `IsAnonymousAccessAllowed=true` die Validierung umgangen werden, was zur Laufzeit zu DoS (`InvalidOperationException`) oder potenzieller Rechte-Eskalation führte.
-3. **Finding 3 (🟡 Mittel - `eval(p.sub_rule)` im Casbin-Matcher)**:
-   - Dynamic ABAC Matching via Casbin-Govaluate birgt RCE-Gefahr, falls `sub_rule` dynamisch aus nicht vertrauenswürdigen Quellen ohne strikte Token-Filterung injiziert wird.
-4. **Finding 4 (🟡 Mittel - Breite Alias-Derivation in `DefaultEnvironmentSecretProvider`)**:
-   - `Contains("hmac")` und `Contains("itsm")` führten zu breiten Wildcard-Kandidaten, wodurch generische Umgebungsvariablen unbeabsichtigt für sensitive HMAC/ITSM-Zwecke gebunden werden konnten.
-5. **Finding 5 (🟡 Mittel - Deterministisches HMAC-Pseudonymisieren für Low-Entropy-Felder)**:
-   - Deterministisches Hashing ohne pro-Zeile-Salt ermöglicht statistische Korrelation und Brute-Force über kleine Wertebereiche (z. B. SSN, Telefonnummern).
+## Context
+An external security code review identified five specific weaknesses:
+1. **Finding 1 (critical): cross-tenant bypass via the `X-Tenant-ID` header.** The tenant claim was compared with the header tenant only when both were set, and the basic-auth and forward-auth handlers did not set tenant claims. An authenticated attacker could access other tenants through the header.
+2. **Finding 2 (high): inconsistent security gates around `EnableTestAuthHandler` and anonymous access.** The options were handled differently in validation, DI registration and scheme selection, so outside Development the validation could be bypassed, leading to a runtime denial of service or privilege escalation.
+3. **Finding 3 (medium): expression evaluation in dynamic policy matchers.** Evaluating policy sub-rules dynamically carries a remote code execution risk if rules come from untrusted sources. The policy engine concerned was removed later (see ADR-020), which retires this finding.
+4. **Finding 4 (medium): broad alias derivation in `DefaultEnvironmentSecretProvider`.** Substring matching produced wildcard candidates, so generic environment variables could be bound unintentionally to sensitive HMAC or ITSM purposes.
+5. **Finding 5 (medium): deterministic HMAC pseudonymization of low-entropy fields.** Deterministic hashing without a per-row salt allows statistical correlation and brute force over small value ranges (for example SSNs, phone numbers).
 
-## Entscheidung
-Wir implementieren eine umfassende, mehrschichtige Behebung und architektonische Härtung:
+## Decision
+### 1. Authoritative tenant claims and anti-spoofing guard (Finding 1)
+- The basic-auth and forward-auth handlers always emit the tenant claims `tenant_id`, `tenant` and `tid` (forward-auth from a verified proxy header or a configured default).
+- For authenticated requests the tenant claim is **strictly authoritative**. A client-supplied `X-Tenant-ID` that differs from the claim is rejected with `403 Forbidden` (`CROSS_TENANT_ACCESS_FORBIDDEN`).
+- A user without a tenant claim cannot select a tenant through the header unless the user has administrative gateway rights.
 
-### 1. Strikt autoritative Mandanten-Claims & Anti-Spoofing Guard (Finding 1)
-- **Modell- & Handler-Erweiterung**:
-  - `BasicAuthUserConfig` erhält Eigenschaft `TenantId` (Default: `"default"`). `BasicAuthenticationHandler` emittiert zwingend `tenant_id`, `tenant` und `tid` Claims.
-  - `ForwardAuthOptions` erhält `TenantHeader` (`"X-Forwarded-Tenant"`) und `DefaultTenantId`. `ForwardAuthAuthenticationHandler` liest den Mandanten aus verifizierten Proxy-Headern oder Fallbacks und emittiert zwingend `tenant_id`, `tenant` und `tid`.
-- **TenantResolutionMiddleware Guard**:
-  - Für authentifizierte Anfragen ist der Tenant-Claim **strikt autoritativ**.
-  - Stimmt ein vom Client gesendeter `X-Tenant-ID`-Header nicht mit dem Token-Claim überein, wird die Anfrage mit `403 Forbidden` (`CROSS_TENANT_ACCESS_FORBIDDEN`) abgewiesen.
-  - Besitzt ein authentifizierter Nutzer keinen Mandanten-Claim, ist das Überschreiben via Header verboten (Abweisung mit 403), es sei denn, er besitzt administrative Gateway-Rechte (`GatewayAdmin`, `PlatformAdmin`).
+### 2. One invariant for test and anonymous auth (Finding 2)
+- `EnableTestAuthHandler` and `danger_allow_anonymous_access` are **restricted strictly to the Development environment**.
+- Options validation throws outside Development, and registration and scheme selection use one shared condition. In production the test auth handler is neither registered nor selected.
 
-### 2. Zentrale, redundanzfreie Invarianten für Test- & Anonymous-Auth (Finding 2)
-- `EnableTestAuthHandler` und `danger_allow_anonymous_access` sind **strikt und ausnahmslos auf die Development-Umgebung beschränkt**.
-- Sowohl `ValidateGatewayOptions` als auch `AddOptions<GatewayOptions>().Validate(...)` werfen außerhalb von Development unweigerlich eine `ValidationException`.
-- Die Registrierung und Scheme-Selektion nutzen einheitlich `isTestAuthAllowed = environment.IsDevelopment() && (EnableTestAuthHandler || IsAnonymousAccessAllowed)`. In Produktion wird `TestAuthHandler` weder registriert noch ausgewählt.
+### 3. Bounded candidate derivation and audit logging (Finding 4)
+- `DefaultEnvironmentSecretProvider` derives candidates only for explicit prefixes or exact standard names, not by substring checks.
+- Secret resolution is logged at `Debug` level for audit purposes (key name only, never the secret value).
 
-### 3. Casbin sub_rule Input-Validierung (Finding 3)
-- `CasbinEnforcementService.AddPolicy` validiert eingehende `subRule`-Ausdrücke zur Laufzeit gegen eine strikte Blacklist von CLR- und Reflection-Tokens (`System.`, `Process`, `File.`, `Directory.`, `Assembly`, `GetType`, `Activator`, `Environment.`, `AppDomain`, `MethodInfo`, `Invoke`, `Type.`, `Reflection`).
-- Nicht konforme Regeln werden sofort mit `ArgumentException` abgewiesen.
+### 4. Risk compensation for deterministic masking (Finding 5)
+- Deterministic HMAC hashing (`IColumnMaskingProvider`) is required to preserve joins and grouping over pseudonymized attributes in federation scenarios.
+- Compensating controls: secure key vault secrets outside Development, per-column and per-type key derivation (`hmacKeyId`), and regular rotation of the master keys.
 
-### 4. Bounded Candidate Derivation & Audit-Logging (Finding 4)
-- `DefaultEnvironmentSecretProvider` entfernt unspezifische Substring-Prüfungen (`Contains`).
-- Kandidaten werden ausschließlich für explizite Präfixe (`itsm:`, `hmac:`) oder exakte Standard-Namen abgeleitet.
-- Die Auflösung von Secrets wird über `ILogger` für Audit-Zwecke auf `Debug`-Ebene protokolliert (Schlüsselname ohne Offenlegung des Secret-Wertes).
-
-### 5. Risiko-Kompensation für deterministisches Masking (Finding 5)
-- Deterministisches HMAC-Hashing (`IColumnMaskingProvider`) ist architektonisch erforderlich, um relationale Verknüpfungen (JOINs/GROUP BY) über pseudonymisierte Attribute in Föderations-Szenarien zu erhalten.
-- Kompensierende Kontrollen:
-  - Pflicht zur Nutzung sicherer Key-Vault-Schlüssel außerhalb von Development.
-  - Schlüssel-Derivation (`GetOrDeriveKey`) mit isolierten Schlüsseln je Spalte/Typ (`hmacKeyId`).
-  - Regelmäßige Rotation der Master-Schlüssel in Azure Key Vault / HashiCorp Vault.
-
-## Konsequenzen
-### Positiv
-- Vollständige Eliminierung des Cross-Tenant-Bypass-Risikos: Mandanten-Identitäten sind kryptografisch bzw. über Identity-Provider-Claims verankert.
-- Ausfallsicherheit und Robustheit: Keine Diskrepanzen mehr zwischen Options-Validierung und Scheme-Registrierung.
-- Erhöhte Transparenz im Audit-Trail durch strukturierte Secret-Resolution-Logs.
-- Sämtliche 535 Tests (417 Unit, 5 Architecture, 84 Integration, 29 Extensions) sind grün.
+## Consequences
+### Positive
+- The cross-tenant bypass is eliminated: tenant identities are anchored in identity provider claims.
+- No discrepancies remain between options validation and scheme registration.
+- Better transparency in the audit trail through structured secret resolution logs.

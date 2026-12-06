@@ -8,7 +8,7 @@ Accepted by the owner on 2026-11-05 (OD-30). This ADR revises OD-7 (ReBAC enforc
 
 Autheris evaluates data access through six overlapping mechanisms. The owner reports that role-based and relationship-based authorization have conflicted in practice. Binding inputs: OD-22 (subject = user or AD group; objects = tables, views, procedures; controls = row-level security by IN list or subquery, PII masking with separately requested clear access, column invisibility; data-owner consent), OD-26 (explicit write grants operation x column set x row scope), OD-21 (authn/authz is core, both direct and upstream-header modes; Envoy ext_authz stays), OD-27 (effective groups = token groups plus SCIM-provisioned AD groups), OD-9 (global operations only for canonical `ClusterAdmin`).
 
-### Inventory (verified on branch `docs/simplification-plans`, worktree `simpl-od19`, commit `db45aa80`)
+### Inventory (verified against the code at the time of the decision)
 
 | Mechanism | Where evaluated | Decides | Configured/used today |
 |---|---|---|---|
@@ -104,6 +104,6 @@ Read paths use `TableAccessPolicy.DecideAsync` until WP-SIMPL-46 moves them onto
 - PDP p95 latency above 5 ms per object on the parity benchmark after caching.
 
 ## References
-- PRD `docs/plans/2026-11-05-req-project-simplification.md` OD-7, OD-9, OD-19, OD-21, OD-22, OD-26, OD-27, OD-29, OD-32..OD-44
-- Phase 3 `docs/plans/2026-11-05-sec-project-simplification.md` SEC-SIMPL-30, 31, 33, 85
+- The project simplification PRD (GitHub issues) OD-7, OD-9, OD-19, OD-21, OD-22, OD-26, OD-27, OD-29, OD-32..OD-44
+- The Phase 3 security conditions of the project simplification (GitHub issues) SEC-SIMPL-30, 31, 33, 85
 - WP-SIMPL-14, 36, 41, 42, 43, 45, 46, 47, 48, 49

@@ -4,7 +4,30 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+> **Releases before 1.8.0 were reconstructed.** The entries for 1.0.0 through 1.7.0 were written after the fact; their headings carry reconstructed dates, not release dates, and the work they list may have landed later than stated. The repository history starts on 2026-10-04. The tag (commit) dates are authoritative:
+>
+> | Version | Tag date |
+> |---|---|
+> | 1.0.0 | 2026-10-05 |
+> | 1.1.0 | 2026-10-08 |
+> | 1.2.0 | 2026-10-19 |
+> | 1.3.0 | 2026-10-23 |
+> | 1.4.0 | 2026-10-26 |
+> | 1.5.0 | 2026-10-26 |
+> | 1.6.0 | 2026-10-30 |
+> | 1.7.0 | 2026-11-02 |
+>
+> From 1.8.0 (2026-11-16) on, entries and dates are written at release time.
+
 ## [Unreleased]
+
+### Changed
+- Helm chart: the render now fails for releases with more than one replica or autoscaling unless Redis is fully configured and either a shared scratch claim (`highAvailability.sharedScratch.existingClaim`) or session affinity (`highAvailability.sessionAffinity.enabled`, default on, Secure HttpOnly sticky cookie plus Service `ClientIP`) is set; `Gateway__AsyncJobs__*` and `Gateway__Caching__Redis__*` are reserved `extraEnv` prefixes (#1573).
+- WebSQL cost model: the row term of a root aggregate statement (`GROUP BY`, `DISTINCT` or aggregate-only projection) is weighted by the new `Gateway:WebSql:Cost:AggregateRowCostWeight` (default 0.1), `Gateway:WebSql:Cost:MaxStatementCost` now defaults to 6000, and start-up fails when `MaxStatementCost` is below the cost of a statement with the largest permitted `LIMIT` and two joins. `GET /api/v1/me/limits`, `describe_my_access` and the MCP guide show the caller's SQL cost ceiling and the cost model, and the `QUERY_COST_QUOTA_EXCEEDED` message now says to lower the `LIMIT` or page (#1572).
+
+### Security
+
+- The release workflow now refuses to release a `v*` tag unless the tagged commit has a completed, successful `ci.yml` run from a push to `main`; a cancelled or failed run must be re-run on the same commit.
 
 ## [2.5.0] - 2026-12-06
 

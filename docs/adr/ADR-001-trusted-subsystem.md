@@ -1,22 +1,22 @@
-# ADR-001: Virtualisierte Berechtigungen via Trusted Subsystem statt individueller Datenbank-Logins
+# ADR-001: Virtualised Permissions via Trusted Subsystem Instead of Individual Database Logins
 
 ## Status
-Akzeptiert
+Accepted
 
-## Kontext
-Das Gateway agiert als zentraler Zugangsknoten für Unternehmensdatenbanken (PostgreSQL, SQL Server, Databricks) mit bis zu 50.000 Tabellen. Zur Laufzeit greifen tausende Benutzer über Single-Sign-On (Active Directory) zu. Die Verwaltung individueller Datenbank-Logins und RBAC-Rollen in den Quelldatenbanken skaliert organisatorisch und technisch nicht (Connection-Pool-Erschöpfung, hohe Verwaltungskosten, mangelnde Flexibilität).
+## Context
+The gateway is the central access point to enterprise databases (PostgreSQL, SQL Server, Oracle, Databricks). Many users reach it through single sign-on. Managing individual database logins and RBAC roles in every source database does not scale organizationally or technically (connection pool exhaustion, administration cost, lack of flexibility).
 
-## Entscheidung
-Wir etablieren das **Trusted Subsystem Pattern**:
-1. Das GraphQL-Gateway verbindet sich mit den Quelldatenbanken über ein dediziertes, technisches Dienstkonto mit striktem Least-Privilege (ausschließlich Lesezugriff `SELECT` auf katalogisierte Tabellen).
-2. Alle Berechtigungsprüfungen (Data-Owner-Consent nach F-CONS-07, Spaltenmaskierung, Zeilenfilter) werden virtualisiert im Gateway und der Governance-DB vollzogen, **bevor** eine Abfrage die Quelle erreicht.
-3. Zur Sicherung der Attribution wird der Endnutzer-Kontext (SID) pro Verbindung session-spezifisch an die Quelle weitergereicht (SQL Server `SESSION_CONTEXT`, PostgreSQL `set_config`).
+## Decision
+We use the **trusted subsystem pattern**:
+1. The gateway connects to the source databases through a dedicated technical service account with strict least privilege (read-only `SELECT` on cataloged tables).
+2. All authorization checks (data owner consent, column masking, row filters) are evaluated virtually in the gateway and the governance database, **before** a query reaches the source.
+3. To keep attribution, the end-user context is passed to the source per session (SQL Server `SESSION_CONTEXT`, PostgreSQL `set_config`).
 
-## Konsequenzen
-### Positiv
-- Vollständige Erhaltung des Connection-Poolings für maximale Abfrage-Performance.
-- Zentrale, feingranulare Governance (Data-Owner-Consents) ohne Eingriffe in Quellsysteme.
-- Keine Passwort- oder Login-Verwaltung für Fachnutzer auf DB-Ebene.
+## Consequences
+### Positive
+- Connection pooling stays fully effective.
+- Central, fine-grained governance (data owner consents) without changes in the source systems.
+- No password or login management for business users at database level.
 
-### Negativ / Risiken
-- Größerer Blast-Radius bei einer hypothetischen Kompromittierung des Dienstkontos. Gegenmaßnahme: Physische Isolation, Read-Only-Rechte, WORM-Audit-Logging und STRIDE Threat Model (DOK-07).
+### Negative / Risks
+- A larger blast radius if the service account is compromised. Mitigation: isolation, read-only rights, tamper-evident audit logging and the threat model.

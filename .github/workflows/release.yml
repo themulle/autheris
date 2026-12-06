@@ -58,6 +58,29 @@ jobs:
           # MISC-02: build exactly the tagged commit, never the dispatching branch head.
           ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
 
+      # Tags release only from a commit with a complete green main push run (owner decision 2026-12-06).
+      # A cancelled or failed run must be re-run (gh run rerun), not skipped; there is no skip input.
+      - name: Main CI gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TARGET_SHA="$(git rev-parse HEAD)"
+          else
+            TARGET_SHA="$GITHUB_SHA"
+          fi
+          echo "Checking for a successful main CI push run for commit $TARGET_SHA..."
+          RUN_JSON=$(gh run list --workflow ci.yml --commit "$TARGET_SHA" --event push --branch main --status success --limit 20 --json headSha,conclusion,status,event,headBranch,workflowName,databaseId)
+          RUN_ID=$(jq -r --arg sha "$TARGET_SHA" '[.[] | select(.headSha == $sha and .conclusion == "success" and .status == "completed" and .event == "push" and .headBranch == "main" and .workflowName == "CI Build & Test")] | .[0].databaseId // empty' <<< "$RUN_JSON")
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::Main CI gate failed: no completed, successful push run of ci.yml on main for commit '$TARGET_SHA'. Wait for or re-run the main CI run for that commit (gh run rerun <id>), then re-run this release." >&2
+            exit 1
+          fi
+          echo "Main CI run $RUN_ID is green for $TARGET_SHA."
+
       - name: Nightly gate
         env:
           GH_TOKEN: ${{ github.token }}

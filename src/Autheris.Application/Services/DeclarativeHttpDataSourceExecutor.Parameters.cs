@@ -15,10 +15,19 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
     internal static IReadOnlyList<string> ExtractPathPlaceholders(string? pathTemplate) =>
         HttpEndpointParameterRules.ExtractPathPlaceholders(pathTemplate);
 
+    /// <summary>
+    /// Builds the upstream URL from the descriptor and the arguments. Path values are checked for traversal and dot
+    /// segments; query values are only checked for control characters because they are fully percent-encoded.
+    /// </summary>
+    /// <param name="gatewayQueryArguments">
+    /// Names of query arguments whose values the gateway generated itself (pagination offset, page, upstream cursor).
+    /// They are not validated as caller input but are still percent-encoded. Path placeholders are always validated.
+    /// </param>
     internal string BuildValidatedUrl(
         HttpEndpointDescriptor descriptor,
         IReadOnlyDictionary<string, object?> arguments,
-        TenantId? tenant)
+        TenantId? tenant,
+        IReadOnlySet<string>? gatewayQueryArguments = null)
     {
         var baseUrl = descriptor.BaseUrl.TrimEnd('/');
         var pathTemplate = descriptor.PathTemplate.StartsWith('/', StringComparison.Ordinal)
@@ -66,7 +75,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             }
 
             var strVal = FormatArgumentValue(rawVal);
-            ThrowIfUnsafeArgumentValue(placeholderName, strVal);
+            ThrowIfUnsafePathArgumentValue(placeholderName, strVal);
             if (string.IsNullOrWhiteSpace(strVal))
             {
                 throw new HttpRequiredArgumentMissingException(
@@ -103,7 +112,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
                 if (val is not null)
                 {
                     var formatted = FormatArgumentValue(val);
-                    ThrowIfUnsafeArgumentValue(param.Name, formatted);
+                    ThrowIfUnsafePathArgumentValue(param.Name, formatted);
                     if (param.Required && string.IsNullOrWhiteSpace(formatted))
                     {
                         throw new HttpRequiredArgumentMissingException(
@@ -164,7 +173,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             }
 
             var strVal = FormatArgumentValue(rawVal);
-            ThrowIfUnsafeArgumentValue(param.Name, strVal);
+            if (gatewayQueryArguments?.Contains(param.Name) != true)
+            {
+                ThrowIfUnsafeQueryArgumentValue(param.Name, strVal);
+            }
+
             if (param.Required && string.IsNullOrWhiteSpace(strVal))
             {
                 throw new HttpRequiredArgumentMissingException(
@@ -191,7 +204,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             }
 
             var strVal = FormatArgumentValue(v);
-            ThrowIfUnsafeArgumentValue(k, strVal);
+            if (gatewayQueryArguments?.Contains(k) != true)
+            {
+                ThrowIfUnsafeQueryArgumentValue(k, strVal);
+            }
+
             queryParams.Add($"{Uri.EscapeDataString(k)}={Uri.EscapeDataString(strVal)}");
         }
 
@@ -209,7 +226,42 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             fullUrl += separator + string.Join("&", queryParams);
         }
 
+        ThrowIfPathChangedByNormalization(fullUrl, baseUrl, expandedPath);
         return fullUrl;
+    }
+
+    /// <summary>
+    /// Defense in depth: <see cref="Uri"/> removes dot segments and may rewrite the path. The request must target exactly
+    /// the expanded template path, so the parsed path is compared segment by segment with the path that was built.
+    /// </summary>
+    private static void ThrowIfPathChangedByNormalization(string fullUrl, string baseUrl, string expandedPath)
+    {
+        if (!Uri.TryCreate(fullUrl, UriKind.Absolute, out var uri) ||
+            !Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri))
+        {
+            // An unparsable URL is rejected by the destination validation before any request is sent.
+            return;
+        }
+
+        var templatePathEnd = expandedPath.AsSpan().IndexOfAny('?', '#');
+        var templatePath = templatePathEnd >= 0 ? expandedPath[..templatePathEnd] : expandedPath;
+        var expectedSegments = (baseUri.AbsolutePath.TrimEnd('/') + templatePath).Split('/');
+        var actualSegments = uri.AbsolutePath.Split('/');
+
+        var matches = expectedSegments.Length == actualSegments.Length;
+        for (var i = 0; matches && i < expectedSegments.Length; i++)
+        {
+            matches = string.Equals(
+                Uri.UnescapeDataString(expectedSegments[i]),
+                Uri.UnescapeDataString(actualSegments[i]),
+                StringComparison.Ordinal);
+        }
+
+        if (!matches)
+        {
+            throw new SecurityException(
+                "Potential path traversal attack: the upstream path changed during URL normalization (dot segments are not allowed).");
+        }
     }
 
     private static Dictionary<string, object?> BuildCaseInsensitiveArgumentLookup(IReadOnlyDictionary<string, object?> arguments)
@@ -238,16 +290,65 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             _ => value.ToString() ?? string.Empty
         };
 
-    internal static void ThrowIfUnsafeArgumentValue(string parameterName, string value)
+    /// <summary>
+    /// Validates an argument value against the check of its location: template placeholders and declared
+    /// <see cref="HttpParameterLocation.Path"/> parameters get the path check, every other argument the query check.
+    /// </summary>
+    internal static void ThrowIfUnsafeArgumentValue(HttpEndpointDescriptor descriptor, string parameterName, string value)
+    {
+        if (IsPathArgument(descriptor, parameterName))
+        {
+            ThrowIfUnsafePathArgumentValue(parameterName, value);
+        }
+        else
+        {
+            ThrowIfUnsafeQueryArgumentValue(parameterName, value);
+        }
+    }
+
+    private static bool IsPathArgument(HttpEndpointDescriptor descriptor, string parameterName)
+    {
+        foreach (var param in descriptor.Parameters ?? [])
+        {
+            if (param.Location == HttpParameterLocation.Path &&
+                string.Equals(param.Name, parameterName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        foreach (var placeholder in ExtractPathPlaceholders(descriptor.PathTemplate))
+        {
+            if (string.Equals(placeholder, parameterName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Query values are percent-encoded completely, so separators and dots cannot change the path; only control
+    /// characters are rejected.
+    /// </summary>
+    internal static void ThrowIfUnsafeQueryArgumentValue(string parameterName, string value) =>
+        ThrowIfControlCharacters(parameterName, value);
+
+    /// <summary>
+    /// Path values must stay one path segment: control characters, separators, <c>..</c> and dot segments
+    /// (<c>.</c> or <c>..</c> after trimming) are rejected, also after up to two percent-decoding passes.
+    /// </summary>
+    internal static void ThrowIfUnsafePathArgumentValue(string parameterName, string value)
     {
         if (string.IsNullOrEmpty(value))
         {
             return;
         }
 
-        CheckRawUnsafe(parameterName, value);
+        CheckRawUnsafePath(parameterName, value);
 
-        // Decode up to two percent-encoding passes so %2f, %5c, %2e%2e, double-encoded %252e%252e, etc. are rejected fail-closed.
+        // Decode up to two percent-encoding passes so %2f, %5c, %2e, %2e%2e, double-encoded %252e%252e, etc. are rejected fail-closed.
         var current = value;
         for (int pass = 0; pass < 2; pass++)
         {
@@ -271,12 +372,12 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
                 break;
             }
 
-            CheckRawUnsafe(parameterName, decoded);
+            CheckRawUnsafePath(parameterName, decoded);
             current = decoded;
         }
     }
 
-    private static void CheckRawUnsafe(string parameterName, string candidate)
+    private static void ThrowIfControlCharacters(string parameterName, string candidate)
     {
         foreach (var ch in candidate)
         {
@@ -285,12 +386,22 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
                 throw new SecurityException($"Potential injection attack in parameter '{parameterName}': control characters are not allowed.");
             }
         }
+    }
+
+    private static void CheckRawUnsafePath(string parameterName, string candidate)
+    {
+        ThrowIfControlCharacters(parameterName, candidate);
 
         if (candidate.Contains("..", StringComparison.Ordinal) ||
             candidate.Contains('/', StringComparison.Ordinal) ||
             candidate.Contains('\\', StringComparison.Ordinal))
         {
             throw new SecurityException($"Potential path traversal attack in parameter '{parameterName}': path separators and '..' are not allowed.");
+        }
+
+        if (candidate.AsSpan().Trim().SequenceEqual("."))
+        {
+            throw new SecurityException($"Potential path traversal attack in parameter '{parameterName}': dot segments are not allowed.");
         }
     }
 }

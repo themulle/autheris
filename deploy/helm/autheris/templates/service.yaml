@@ -1,11 +1,30 @@
+{{- $affinity := include "autheris.sessionAffinityEnabled" . }}
+{{- $ha := .Values.highAvailability | default dict }}
+{{- $aff := $ha.sessionAffinity | default dict }}
+{{- $cookie := $aff.cookie | default dict }}
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "autheris.fullname" . }}
   labels:
     {{- include "autheris.labels" . | nindent 4 }}
+  {{- if and $affinity (eq (toString .Values.ingress.className) "traefik") }}
+  annotations:
+    # Traefik sticky cookie: opaque value, fixed generic name, Secure and HttpOnly. A performance hint only, never a security boundary.
+    traefik.ingress.kubernetes.io/service.sticky.cookie: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.name: {{ include "autheris.affinityCookieName" . | quote }}
+    traefik.ingress.kubernetes.io/service.sticky.cookie.secure: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.httponly: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.samesite: {{ $cookie.sameSite | toString | lower | quote }}
+  {{- end }}
 spec:
   type: {{ .Values.service.type }}
+  {{- if $affinity }}
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: {{ include "autheris.haSeconds" (dict "key" "highAvailability.sessionAffinity.clientIPTimeoutSeconds" "value" $aff.clientIPTimeoutSeconds "min" 1 "max" 86400) }}
+  {{- end }}
   ports:
     - port: {{ .Values.service.port }}
       targetPort: {{ .Values.service.targetPort }}

@@ -10,7 +10,7 @@ High-throughput enterprise API gateways operating in multi-tenant environments e
 4. **Caller Application Attribution in WORM Audit Logs:** Services operating on behalf of end users need to record upstream application identity, version, and curated query operations within the tamper-evident HMAC audit log.
 5. **Machine-Readable Error Codes Without an Existence Oracle:** Clients require distinguishable GraphQL/REST error codes (`COLUMN_NOT_RELEASED`, `FILTER_ON_MASKED_COLUMN`, `COST_LIMIT`, `ROW_LIMIT`, `RATE_LIMIT`), while queries against unknown datasets must remain indistinguishable from unauthorized ones (`FORBIDDEN` / `Access denied.`).
 
-`F-SEC-05` delivers an integrated gateway hardening suite resolving these challenges with zero allocation overhead in .NET 10.
+`F-SEC-05` delivers an integrated gateway hardening suite resolving these challenges.
 
 ---
 
@@ -28,7 +28,7 @@ flowchart TD
 
     JwtDefault --> SecFactory["SecurityContextFactory"]
     SecFactory -->|"Extract X-Caller-* Headers"| SecCtx["SecurityPrincipalContext (CallerContext)"]
-    SecCtx --> Audit["Sqlite / PostgreSql Governance Repositories"]
+    SecCtx --> Audit["PostgreSQL / SQL Server Governance Repository"]
     Audit -->|"Merge 'caller' into details_json"| WormChain["WORM HMAC-SHA256 Audit Chain"]
 
     SecCtx --> GqlFilter["ErrorSanitizingFilter"]
@@ -40,6 +40,7 @@ flowchart TD
 
 - **`PreAuthIpRateLimitingMiddleware`:** Inspects incoming `Authorization: Bearer <token>` headers. When `ExemptAuthenticatedRequests = true`, authenticated requests skip the crude IP-based pre-auth bucket while remaining strictly constrained by downstream identity-based SID and cost limiters. Dynamic `Retry-After: <seconds>` headers inform throttled clients of the remaining window duration.
 - **Protocol Kill-Switches (`GatewayOptions`):** Independent toggle switches for `OData.Enabled`, `Arrow.Enabled`, `Lakehouse.Enabled`, and `DuckDbOlap.Enabled`. Disabled protocols are not mapped in Kestrel and are filtered out of `McpDatasetCatalog`.
+- **Inbound Kerberos/Negotiate is experimental:** it is not tested end to end (no KDC-backed integration test). The hardening below is covered by unit tests only.
 - **`NegotiateHardening` & Authentication Schemes:** `AddNegotiate(...)` is only registered when `gatewayOptions.Authentication.IsKerberosConfigured = true`. Fallback challenges return `Bearer`. `OnAuthenticationFailed` intercepts malformed SPNEGO payloads and cleanly fails with 401.
 - **`ICallerContextProvider` & `CallerContext`:** Extracts sanitized client headers (`X-Caller-Application`, `X-Caller-Version`, `X-Caller-Query-Name`), attaching them to `SecurityPrincipalContext` and automatically embedding `"caller": { "app", "ver", "query" }` into `AuditLogEntry.DetailsJson` and the immutable HMAC-SHA256 hash chain.
 - **`ErrorSanitizingFilter`:** Whitelists machine-readable codes (`COLUMN_NOT_RELEASED`, `FILTER_ON_MASKED_COLUMN`, `COST_LIMIT`, `ROW_LIMIT`, `RATE_LIMIT`) while enforcing anti-oracle masking for `TableNotFoundException` in staging and production environments.

@@ -10,6 +10,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Internal;
@@ -426,6 +427,66 @@ public sealed class GovernedSqlExecutorX1Tests
 
         var ex = await Should.ThrowAsync<GovernedSqlException>(() => ExecuteAsync(h, compiled));
         ex.Code.ShouldBe(GovernedSqlErrorCodes.StatementRejected);
+    }
+
+    private sealed class FakeStatementFailure(string message, string? errorClass) : Exception(message), IProviderStatementFailure
+    {
+        public string? ErrorClass { get; } = errorClass;
+    }
+
+    private const string ProviderSecret = "tok-leak /internal/path secret_table";
+
+    private static async Task<GovernedSqlException> RunDatabricksFailureAsync(string? errorClass)
+    {
+        var compiled = await CompileAsync("Databricks", "SELECT id FROM orders");
+        var h = CreateHarness("Databricks", () => new FakeDbCommand
+        {
+            OnExecuteReader = (_, _) => throw new FakeStatementFailure($"The Databricks statement failed (error code {errorClass}). {ProviderSecret}", errorClass)
+        });
+
+        var ex = await Should.ThrowAsync<GovernedSqlException>(() => ExecuteAsync(h, compiled));
+        ex.Message.ShouldNotContain(ProviderSecret);
+        if (errorClass is not null)
+        {
+            ex.Message.ShouldNotContain(errorClass);
+        }
+
+        return ex;
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DatabricksStatementFailure_RejectedClass_MapsToStatementRejected()
+    {
+        (await RunDatabricksFailureAsync("PARSE_SYNTAX_ERROR")).Code.ShouldBe(GovernedSqlErrorCodes.StatementRejected);
+        (await RunDatabricksFailureAsync("WRONG_NUM_ARGS")).Code.ShouldBe(GovernedSqlErrorCodes.StatementRejected);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DatabricksStatementFailure_UnknownClass_MapsToProviderError()
+    {
+        (await RunDatabricksFailureAsync("INVALID_LIMIT_LIKE_EXPRESSION")).Code.ShouldBe(GovernedSqlErrorCodes.ProviderError);
+        (await RunDatabricksFailureAsync("UNKNOWN")).Code.ShouldBe(GovernedSqlErrorCodes.ProviderError);
+        (await RunDatabricksFailureAsync(null)).Code.ShouldBe(GovernedSqlErrorCodes.ProviderError);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DatabricksStatementFailure_DataClass_MapsToDataError()
+    {
+        (await RunDatabricksFailureAsync("CAST_INVALID_INPUT")).Code.ShouldBe(GovernedSqlErrorCodes.DataError);
+        (await RunDatabricksFailureAsync("ARITHMETIC_OVERFLOW")).Code.ShouldBe(GovernedSqlErrorCodes.DataError);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DatabricksStatementFailure_NoProviderTextReachesCaller()
+    {
+        var ex = await RunDatabricksFailureAsync("INVALID_LIMIT_LIKE_EXPRESSION");
+
+        ex.Message.ShouldNotContain("Databricks");
+        ex.ToString().ShouldNotContain(ProviderSecret);
     }
 
     [Fact]

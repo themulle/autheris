@@ -59,7 +59,7 @@ Virtual filters define reusable filter predicates independently of target tables
        ▼                                                          ▼
 ┌──────────────────────────────────┐               ┌──────────────────────────────────┐
 │ Relational SQL Backends          │               │ Non-Relational / External Sources│
-│ (PostgreSQL, MSSQL, SQLite, ...) │               │ (In-Memory, Lakehouse raw, Mesh) │
+│ (PostgreSQL, MSSQL, ...)         │               │ (In-Memory, Lakehouse raw, Mesh) │
 │ Predicate pushed down into WHERE │               │ Fail-closed: 403 Forbidden       │
 └──────────────────────────────────┘               └──────────────────────────────────┘
 ```
@@ -69,7 +69,7 @@ Virtual filters define reusable filter predicates independently of target tables
 A `VirtualFilter` is scoped to a catalog data source and specifies either:
 1. **Structured Definition**: Starting table (`from`), join chain (`joins`), and equality/null conditions (`where`).
 2. **SQL Predicate**: Trino SQL expression referencing the protected entity as `target` (e.g. `EXISTS (SELECT 1 FROM finance.dbo.accounts a WHERE a.id = target.account_id AND a.is_active = true)`).
-   - SQL definitions automatically translate Trino date/time functions (`date_add`, `date_diff`, `now()`, etc.) into target database dialect functions (MSSQL `DATEADD`, PostgreSQL `+ INTERVAL`, SQLite `datetime(...)`).
+   - SQL definitions automatically translate Trino date/time functions (`date_add`, `date_diff`, `now()`, etc.) into target database dialect functions (MSSQL `DATEADD`, PostgreSQL `+ INTERVAL`).
    - Length capped at 4,000 characters to prevent denial-of-service.
 
 ### 3.2 Access Profiles & Binding Matching

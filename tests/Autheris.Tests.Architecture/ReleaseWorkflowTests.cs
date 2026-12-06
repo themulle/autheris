@@ -108,6 +108,121 @@ public sealed class ReleaseWorkflowTests
         nightlyGateIndex.ShouldBeLessThan(publishIndex, "Nightly gate must run before dotnet publish.");
     }
 
+    private static string ReadReleaseWorkflow() =>
+        File.ReadAllText(Path.Combine(RepositoryScan.RepoRoot, ".github", "workflows", "release.yml"));
+
+    private static string MainCiGateStep()
+    {
+        var content = ReadReleaseWorkflow();
+        var start = content.IndexOf("- name: Main CI gate", StringComparison.Ordinal);
+        start.ShouldBeGreaterThan(0, "release.yml must contain a 'Main CI gate' step.");
+        var end = content.IndexOf("- name: Nightly gate", StringComparison.Ordinal);
+        end.ShouldBeGreaterThan(start, "Main CI gate must be placed directly before Nightly gate.");
+        return content.Substring(start, end - start);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void MainCiGate_RunsBeforePublish_AndFiltersEventPushBranchMainAndWorkflowPath()
+    {
+        var content = ReadReleaseWorkflow();
+        var gate = MainCiGateStep();
+
+        var checkoutIndex = content.IndexOf("ref: refs/tags/", StringComparison.Ordinal);
+        var gateIndex = content.IndexOf("- name: Main CI gate", StringComparison.Ordinal);
+        var publishIndex = content.IndexOf("dotnet publish", StringComparison.Ordinal);
+        checkoutIndex.ShouldBeGreaterThan(0);
+        gateIndex.ShouldBeGreaterThan(checkoutIndex, "Main CI gate must run after the tag checkout.");
+        publishIndex.ShouldBeGreaterThan(gateIndex, "Main CI gate must run before dotnet publish.");
+
+        gate.ShouldContain("gh run list --workflow ci.yml");
+        gate.ShouldContain("--commit \"$TARGET_SHA\"");
+        gate.ShouldContain("--event push");
+        gate.ShouldContain("--branch main");
+        gate.ShouldContain("git rev-parse HEAD");
+        gate.ShouldContain("GITHUB_SHA");
+
+        // The jq predicate must require every property; gh has no `path` JSON field, so the
+        // workflow name of ci.yml is pinned instead of relying on the name alone.
+        gate.ShouldContain(".headSha == $sha");
+        gate.ShouldContain(".conclusion == \"success\"");
+        gate.ShouldContain(".status == \"completed\"");
+        gate.ShouldContain(".event == \"push\"");
+        gate.ShouldContain(".headBranch == \"main\"");
+        gate.ShouldContain(".workflowName == \"CI Build & Test\"");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void MainCiGate_FailsClosedOnEmptyOrMismatchedRun()
+    {
+        var gate = MainCiGateStep();
+
+        gate.ShouldContain("set -euo pipefail");
+        gate.ShouldContain("::error::");
+        gate.ShouldContain("exit 1");
+        gate.ShouldContain("gh run rerun");
+        gate.ShouldNotContain("|| true");
+        gate.ShouldNotContain("continue-on-error");
+        gate.ShouldNotContain("${{ secrets.");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void MainCiGate_HasNoSkipInput_AndKeepsMinimalPermissions()
+    {
+        var content = ReadReleaseWorkflow();
+
+        Regex.IsMatch(content, @"(?im)^\s*skip[_a-z]*\s*:").ShouldBeFalse("release.yml must not define skip inputs.");
+        content.ShouldNotContain("SKIP_MAIN_CI");
+        content.ShouldMatch(@"permissions:\s*\{\}");
+
+        var buildJobIndex = content.IndexOf("build:", StringComparison.Ordinal);
+        var releaseJobIndex = content.IndexOf("release:", StringComparison.Ordinal);
+        var buildJobBlock = content.Substring(buildJobIndex, releaseJobIndex - buildJobIndex);
+        buildJobBlock.ShouldContain("actions: read");
+        buildJobBlock.ShouldContain("contents: read");
+        buildJobBlock.ShouldNotContain("contents: write");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ReleaseWorkflow_TagInput_NeverInterpolatedIntoRunScripts()
+    {
+        var lines = ReadReleaseWorkflow().Split('\n');
+        var runIndent = -1;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimEnd('\r');
+            if (line.Trim().Length == 0)
+            {
+                continue;
+            }
+
+            var indent = line.Length - line.TrimStart().Length;
+            if (runIndent >= 0 && indent <= runIndent)
+            {
+                runIndent = -1;
+            }
+
+            if (runIndent >= 0 && line.Contains("${{", StringComparison.Ordinal))
+            {
+                Assert.Fail($"release.yml line {i + 1} interpolates an expression inside a run script: {line.Trim()}");
+            }
+
+            var trimmed = line.TrimStart().TrimStart('-', ' ');
+            if (trimmed.StartsWith("run:", StringComparison.Ordinal))
+            {
+                if (trimmed.Contains("${{", StringComparison.Ordinal))
+                {
+                    Assert.Fail($"release.yml line {i + 1} interpolates an expression inside a run script: {line.Trim()}");
+                }
+
+                runIndent = line.Length - line.TrimStart().Length + (line.TrimStart().StartsWith("- ", StringComparison.Ordinal) ? 2 : 0);
+            }
+        }
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public void Release_workflow_permissions_stay_least_privilege()

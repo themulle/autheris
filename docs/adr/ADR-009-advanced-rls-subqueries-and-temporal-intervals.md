@@ -1,37 +1,21 @@
-# ADR-009: Advanced RLS Subqueries, Multi-Hop Joins & Temporal Validity Predicates
+# ADR-009: Advanced RLS Subqueries and Temporal Validity Predicates
 
 ## Status
 Accepted
 
-## Kontext
-Reale Berechtigungs- und Compliance-Regeln (Row-Level Security, RLS) beschränken sich häufig nicht auf statische Spaltenvergleiche derselben Tabelle. Typische fachliche Szenarien erfordern:
-1. **Relational abhängige Berechtigungen (Single-Source):** Berechtigung auf Zeilen einer Tabelle $T_A$ hängt vom Vorhandensein verknüpfter Zeilen in $T_B$ ab.
-2. **Multi-Hop-Relationen:** Berechtigungsketten über mehrere Tabellen hinweg (z. B. `Invoices -> Customers -> AssetOwnership -> Assets`).
-3. **Temporale Gültigkeitsprüfungen:** Ein Zugriff ist nur für Transaktionen gestattet, die innerhalb eines zeitlichen Gültigkeitsintervalls stattfanden (z. B. `InvoiceDate >= ValidFrom AND (ValidTo IS NULL OR InvoiceDate < ValidTo)`).
-4. **Cross-Source / Federated Virtual Sets:** Wenn abhängige Datenquellen in heterogenen Datenbanken liegen, müssen ID-Mengen zweistufig geladen und parameter-budgetiert injiziert werden.
-5. **Schutz des DB-Parameter-Budgets (NF-SEC-01 / NF-PERF-01):** RDBMS-Parameterlimits (SQLite: 999, SQL Server: 2.100) dürfen niemals überschritten werden.
+## Context
+Real-world row-level security (RLS) rules often go beyond static column comparisons on the same table:
+1. **Relationally dependent permissions:** access to rows of a table `T_A` depends on the existence of related rows in a table `T_B`.
+2. **Temporal validity:** access is permitted only for records that fall inside a validity interval (for example `InvoiceDate >= ValidFrom AND (ValidTo IS NULL OR InvoiceDate < ValidTo)`).
+3. **Cross-source dependencies:** when the dependent data lives in a different database, ID sets must be loaded in two stages and injected within the parameter budget.
+4. **Protection of the database parameter budget (NF-SEC-01 / NF-PERF-01).**
 
-## Entscheidung
+## Decision
+1. **Single-source correlated subquery pushdown:** if target and filter tables are in the same data source, the gateway generates a correlated `EXISTS (SELECT 1 FROM ... WHERE ...)` clause, evaluated by the database optimizer. This is implemented by virtual filters (`StructuredFilterSqlBuilder`).
+2. **Temporal predicates:** a virtual filter can declare a validity window with `ValidFromColumn` and `ValidToColumn`, compared against a column of the target table.
+3. **Cross-source filters:** virtual filters over several data sources are planned by the federation planner (`VirtualFilterFederationPlanner`), which loads key sets in two stages within the parameter budget.
+4. **SQL injection guardrails:** all table, schema, alias and column identifiers are validated and quoted per dialect. An invalid identifier is rejected.
 
-### 1. Hybrid Federated RLS Architecture
-Wir etablieren einen hybriden Ansatz:
-- **Single-Source Correlated Subquery Pushdown:** Befinden sich Ziel- und Filtertabellen in derselben Datenquelle, generiert das Gateway eine korrelierte `EXISTS (SELECT 1 FROM ... WHERE ...)`-Klausel.
-  - **Parameter-Overhead:** $P = 0$ für ID-Mengen; Ausführung erfolgt direkt über den RDBMS-Query-Optimizer mittels Index-Seeks.
-  - **Dialekt-Sicherheit:** Automatische Bezeichner-Quotierung für SQL Server (`[...]`), PostgreSQL (`"..."`), SQLite (`"..."`) und Databricks (`` `...` ``).
-- **Cross-Source Virtual Set Injection:** Bei verteilten Datenquellen werden IDs über den (inzwischen entfernten) `IChunkedQueryExecutor` in partitionierte Chunks aufgeteilt und mit `OR` verknüpft, wodurch die Parameter-Limits strikt eingehalten werden.
-
-### 2. Domänen- und Metadaten-Erweiterung
-- Erweiterung von `ConsentRowFilter` um:
-  - `FilterType`: `RowFilterType` (`SimpleColumnPredicate`, `SubqueryCorrelated`, `CrossSourceSetFilter`).
-  - `DependentTable`, `DependentTableAlias`, `ForeignKeyColumn`, `PrimaryKeyColumn`.
-  - `SubqueryFilterPredicateJson`: Strukturierte Prädikate für abhängige Tabellen.
-  - `TargetTemporalColumn`, `DependentValidFromColumn`, `DependentValidToColumn`: Interval-Checks.
-  - `AdditionalHops`: Liste von `SubqueryJoinHop` für $N$-stufige Relationen-Ketten.
-
-### 3. SQL Injection Guardrails
-- Sämtliche Tabellennamen, Schemanamen, Aliase und Spaltenbezeichner werden strikt gegen Regex `^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$` validiert. Jeder unzulässige Bezeichner führt zu einer sofortigen `InvalidOperationException`.
-
-## Konsequenzen
-- **Positiv:** Komplexe Governance-Anforderungen wie temporale Besitzwechsel (*"Kunde besaß Baukran zum Rechnungszeitpunkt"*) werden hocheffizient ohne Client-Einfluss erzwungen.
-- **Positiv:** Zero Parameter Overhead im Standardfall (Single-Source Pushdown).
-- **Positiv:** Vollständige Rückwärtskompatibilität zu bestehenden atomaren Zeilenfiltern.
+## Consequences
+- Positive: complex rules such as temporal ownership changes are enforced efficiently without client influence.
+- Positive: no parameter overhead in the single-source case.

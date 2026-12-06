@@ -21,7 +21,9 @@ public sealed record SqlQueryLimits(
     LimitValue MaxListValues,
     LimitValue MaxListParameters,
     LimitValue ExecutionTimeoutSeconds,
-    LimitValue PageTokenLifetimeMinutes);
+    LimitValue PageTokenLifetimeMinutes,
+    LimitValue MaxCostPerStatement,
+    string CostModel);
 
 /// <summary>Limits of a GraphQL operation.</summary>
 public sealed record GraphQlQueryLimits(

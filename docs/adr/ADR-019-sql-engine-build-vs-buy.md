@@ -8,11 +8,11 @@ Supplements ADR-017 §2 and its amendments of 2026-10-11 and 2026-10-13. ADR-017
 
 ## Context
 
-The project simplification PRD (`docs/plans/2026-11-05-req-project-simplification.md`, REQ-SIMPL-07, decision D5, OD-1, OD-2/D14) asks whether Autheris should keep building its own SQL engine or adopt an existing one. The question is asked now because:
+The project simplification PRD (GitHub issues; REQ-SIMPL-07, decision D5, OD-1, OD-2/D14) asks whether Autheris should keep building its own SQL engine or adopt an existing one. The question is asked now because:
 
 - The engine is a large, permanent maintenance cost. Measured on 2026-11-05: `src/TrinoSqlEngine` 25,698 lines; `TrinoSqlEngine.Tests` 33,692; `Autheris.Tests.SqlCompilerGate` 5,772; plus `Autheris.Tests.Fuzz` and 3 Stryker configurations (the engine config breaks below 72%). Engine plus engine tests: 59,390 lines.
-- The dialect surface is wider than the evidence. `TargetSqlDialect` has 8 values (Ansi, PostgreSql, SqlServer, Sqlite, DuckDb, Snowflake, Oracle, Databricks) and there are 6 generator files (SqlServer 693, Oracle 559, Sqlite 433, PostgreSql 375, Databricks 364, Analytical for DuckDb/Snowflake/Ansi 453 lines) on a shared base of about 1,900 lines. The parity suite is SQLite-centric (33 SQLite cases vs. 1 DuckDB), and the master plan still lists the SQL Server, PostgreSQL and DuckDB parity baselines as open.
-- OD-1 (binding) removes SQLite as the governance store; OD-2 (default taken) removes SQLite as a data source as well, staged last.
+- The dialect surface is wider than the evidence. `TargetSqlDialect` had 8 values (Ansi, PostgreSql, SqlServer, DuckDb, Oracle, Databricks, plus two since removed) and there were 6 generator files on a shared base of about 1,900 lines. The parity evidence was uneven: one dialect was covered far more than the others, and the SQL Server, PostgreSQL and DuckDB parity baselines were still open.
+- OD-1 (binding) removed SQLite as the governance store; OD-2 removed it as a data source as well. SQLite is no longer supported and is rejected as a governance store at startup.
 
 Not all of the engine was written in-house. Parsing uses ANTLR4 (`Antlr4.Runtime.Standard` 4.13.1) with a grammar derived from Trino (`SqlBase.g4`, 1,573 lines). The in-house parts are the typed AST and `SqlAstBuilder` (1,673 lines), the `AstSecurityVisitor` (13 partials, 3,234 lines), capability validation, and the dialect generators and binders. The engine package has 3 package references in total.
 
@@ -51,14 +51,14 @@ Notes:
 
 - Option 2 replaces only the grammar and `SqlAstBuilder` (about 3,200 lines). The visitor and generators stay. The saving is small and two dialect-specific ASTs are added, which the current single typed AST avoids.
 - The GraphQL tree compiler emits SQL through the same generators. So option 5 does not remove the generators; it removes only the parser, builder and part of the visitor.
-- Option 4 goes against the product positioning in ADR-015 (no external warehouse cluster, enforcement in the gateway).
+- Option 4 goes against the product positioning (no external warehouse cluster, enforcement in the gateway).
 
 ## Decision
 
 **Option 1: keep the in-house engine and shrink it to the dialects that have parity tests.**
 
-1. **Core dialect set = PostgreSQL, SQL Server, Oracle and Databricks** (D5 as amended by binding owner decision OD-12, 2026-11-05: Oracle database support and Databricks as data source are kept). These are the only `TargetSqlDialect` values that the core accepts once the shrink is done, plus SQLite until OD-2 stage 3. Oracle keeps its `Production` status from the ADR-017 amendment of 2026-10-11; Databricks keeps `DatabricksOboTokenProvider`, the statement-execution executor and its connection types. The governance store stays PostgreSQL and SQL Server only (OD-1); Oracle and Databricks are governed data sources, never governance stores.
-2. **SQLite is removed in OD-2 stages.** First the governance store (OD-1, binding). Then the tests and the parity suite move to PostgreSQL Testcontainers and fakes. Last, `SqliteDialectGenerator`, `SqliteTypeAffinity` and the SQLite enum value are removed. The owner may stop after any stage. Until the last stage, SQLite stays a supported dialect and must meet the same parity rule.
+1. **Core dialect set = PostgreSQL, SQL Server, Oracle and Databricks** (D5 as amended by binding owner decision OD-12, 2026-11-05: Oracle database support and Databricks as data source are kept). These are the only `TargetSqlDialect` values that the core accepts as data sources. Oracle keeps its `Production` status from the ADR-017 amendment of 2026-10-11; Databricks keeps `DatabricksOboTokenProvider`, the statement-execution executor and its connection types. The governance store stays PostgreSQL and SQL Server only (OD-1); Oracle and Databricks are governed data sources, never governance stores.
+2. **SQLite is removed.** The governance store went first (OD-1, binding), then the tests and the parity suite moved to PostgreSQL Testcontainers and fakes, and finally the SQLite generator and enum value were removed. SQLite is not a supported dialect.
 3. **Ansi stays a generator-only dialect; the Snowflake generator is deleted** (binding owner decision OD-14, revised 2026-11-05). Ansi emits SQL as today but is not admitted as a data source (`SqlDialectMapper`, `DialectAdmissionTests`). **DuckDB stays core** (binding OD-15: cross-source joins are core): the DuckDB generator emits the federated staging SQL for `FederatedDuckDbExecutionService`/`CrossSourcePlanner`; it is an internal federation target, not an admitted data source.
 4. **A configured dialect outside the core set fails closed at startup** through configuration validation. Compile-time rejection stays as a second line of defence.
 5. **No new parser dependency.** ANTLR4 and the Trino-derived grammar stay. Grammar productions that only the deleted dialects used may be pruned when an allowlist test proves them unreachable.
@@ -71,14 +71,14 @@ The detailed work packages are in the implementation plan. This ADR fixes only t
 1. **Parity first.** PostgreSQL and SQL Server parity baselines are built against Testcontainers and turned green on every PR. Oracle runs a security-tagged smoke subset on PR (Testcontainers.Oracle, pre-pulled image) and the full suite nightly. Databricks runs contract tests on PR (generated-SQL snapshots plus an executor contract against a fake statement-execution API) and the full suite nightly against a real workspace when credentials exist, otherwise against the Spark container. Pending cells for the four core dialects are closed before any generator is deleted.
 2. **Non-core generators.** Only the Snowflake generator and enum value are deleted (OD-14). Ansi stays generator-only and DuckDB stays the core federation staging target (OD-15); `DialectAdmissionTests` keeps both out of data-source admission. Federation/DuckDB paths get core parity and integration coverage. Oracle and Databricks generators, connectivity and packages stay (OD-12).
 3. **Startup validation.** An out-of-set dialect in data-source configuration fails the start with a typed configuration error.
-4. **SQLite stages per OD-2.** The governance store goes first, then tests and parity, then the dialect. The SQLite parity suite is removed only after step 1 is green.
+4. **SQLite removal per OD-2.** The governance store went first, then tests and parity, then the dialect. The SQLite parity suite was removed only after step 1 was green.
 5. **Gate trim.** Stryker configurations are merged to at most 2, and the engine `break` threshold stays at 72 or higher.
 
 ## Consequences
 
 ### Positive
 
-- The code to maintain shrinks to four generators on a shared base (plus SQLite until OD-2 stage 3). Every remaining generator has parity evidence: PostgreSQL, SQL Server and Oracle against a real engine, Databricks by contract on PR and against a real workspace or the Spark container nightly.
+- The code to maintain shrinks to four generators on a shared base. Every remaining generator has parity evidence: PostgreSQL, SQL Server and Oracle against a real engine, Databricks by contract on PR and against a real workspace or the Spark container nightly.
 - The security-critical path keeps a single typed AST and a single fail-closed visitor. There is no IPC hop and no second runtime.
 - The supply chain stays at 3 engine packages. `Oracle.ManagedDataAccess.Core` stays in Infrastructure (OD-12); Databricks needs no driver package (HTTP statement-execution API).
 - The engine tests that remain protect code that remains.
@@ -86,18 +86,17 @@ The detailed work packages are in the implementation plan. This ADR fixes only t
 ### Negative / Risks
 
 - Oracle and Databricks stay, so the engine shrinks less (about 2,200 more engine lines than a two-dialect core) and CI carries an Oracle container and a Databricks/Spark nightly lane. Mitigation: full Oracle and Databricks suites run nightly; PRs run only the security-tagged Oracle smoke subset and the Databricks contract tests.
-- The zero-dependency SQLite quickstart goes away after OD-2 stage 3, and DB-backed tests get slower (Testcontainers).
-- A parity gap exists between SQLite parity removal and full PostgreSQL/SQL Server parity. Mitigation: the SQLite parity suite is not deleted until both new baselines are green.
+- The zero-dependency SQLite quickstart is removed, and DB-backed tests are slower (Testcontainers).
 - The team still owns grammar and generator maintenance (ongoing driver 4). The revisit triggers below bound this cost.
 
 ## Measurable Targets
 
 | Metric | Baseline (2026-11-05) | Target |
 |---|---|---|
-| `TargetSqlDialect` values accepted by the core | 8 | 4 as data sources (PostgreSql, SqlServer, Oracle, Databricks); 5 while SQLite stage 3 is pending; Ansi and DuckDb stay as non-admitted generator values (OD-14, OD-15); Snowflake removed |
-| Generator files in `src/TrinoSqlEngine/Ast/Generators` (excluding base/factory) | 6 | 5 (PostgreSql, SqlServer, Oracle, Databricks, Analytical with Ansi + DuckDb) (+1 SQLite until stage 3) |
+| `TargetSqlDialect` values accepted by the core | 8 | 4 as data sources (PostgreSql, SqlServer, Oracle, Databricks); Ansi and DuckDb stay as non-admitted generator values (OD-14, OD-15); Snowflake removed |
+| Generator files in `src/TrinoSqlEngine/Ast/Generators` (excluding base/factory) | 6 | 5 (PostgreSql, SqlServer, Oracle, Databricks, Analytical with Ansi + DuckDb) |
 | TrinoSqlEngine + TrinoSqlEngine.Tests lines | 59,390 | <= 48,500 (previous 45,000 + kept Oracle/Databricks generators 923 and engine tests 1,284 + kept Ansi/DuckDb generators about 360 and DuckDb engine tests 279, rounded up) |
-| Parity cells per supported dialect, in CI | SQLite-centric; SQL Server/PostgreSQL baselines open | 100% of matrix cells, 0 `Pending`/`KnownGap` entries for core dialects; PG/SS on PR, Oracle smoke on PR + full nightly, Databricks contract on PR + real/Spark nightly |
+| Parity cells per supported dialect, in CI | one dialect over-covered; SQL Server/PostgreSQL baselines open | 100% of matrix cells, 0 `Pending`/`KnownGap` entries for core dialects; PG/SS on PR, Oracle smoke on PR + full nightly, Databricks contract on PR + real/Spark nightly |
 | `sql-compiler-gate` (G1-G10) | green | green for each core dialect |
 | Engine mutation score (Stryker `break`) | 72 | >= 72; not lowered |
 | Stryker configurations | 3 | <= 2 |
@@ -115,12 +114,10 @@ Re-open this ADR when any of the following happens:
 3. The product drops free-form SQL (Web SQL, async SQL jobs, MCP SQL tools). Re-assess option 5.
 4. The engine's mutation score stays below the floor for two consecutive releases, or engine-originated security advisories exceed one per quarter for two quarters.
 5. The ANTLR4 C# runtime becomes unmaintained, or has an unfixed CVE on the parse path.
-6. The product strategy moves federation to an external lakehouse engine (would amend ADR-015). Re-assess option 4.
+6. The product strategy moves federation to an external lakehouse engine. Re-assess option 4.
 
 ## References
 
 - ADR-017 §2 and its amendments 2026-10-11 and 2026-10-13 (`docs/adr/ADR-017-distributed-state-ast-generator-and-rbac.md`)
-- ADR-015 (positioning without an external warehouse cluster)
-- PRD `docs/plans/2026-11-05-req-project-simplification.md` (section 3.3, REQ-SIMPL-07, REQ-SIMPL-12, REQ-SIMPL-13, D5, D14, OD-1, OD-2)
-- Implementation plan `docs/plans/2026-11-05-plan-project-simplification.md`
-- `docs/plans/2026-10-10-plan-ast-dialect-generator.md` (gate G1-G10)
+- The project simplification PRD in GitHub issues (section 3.3, REQ-SIMPL-07, REQ-SIMPL-12, REQ-SIMPL-13, D5, D14, OD-1, OD-2)
+- The project simplification implementation plan and the AST dialect generator plan (gate G1-G10), both in GitHub issues

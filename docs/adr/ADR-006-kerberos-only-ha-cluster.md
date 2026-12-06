@@ -1,22 +1,23 @@
-# ADR-006: Stateless Kerberos-Only Windows-Authentifizierung im HA-Cluster
+# ADR-006: Stateless Kerberos-Only Windows Authentication in an HA Cluster
 
 ## Status
-Akzeptiert
+Accepted
 
-## Kontext
-Das Gateway läuft in einem hochverfügbaren Cluster hinter einem Load Balancer. Windows-Authentifizierung (`Negotiate`) unterstützt standardmäßig Kerberos und NTLM. NTLM ist jedoch verbindungsbehaftet (Connection-Bound) und erfordert Sticky Sessions (Session-Affinity) am Load Balancer. Bei Reboots oder Ausfällen von Knoten brechen NTLM-Verbindungen ab und können nicht nahtlos von Nachbarknoten übernommen werden.
+## Context
+The gateway runs in a highly available cluster behind a load balancer. Windows authentication (`Negotiate`) supports Kerberos and NTLM by default. NTLM is connection-bound and requires sticky sessions at the load balancer. When nodes reboot or fail, NTLM connections break and cannot be taken over by neighbouring nodes.
 
-## Entscheidung
-1. **Kerberos-Only Betrieb:** Der Cluster erzwingt `RequireKerberosOnly = true`. NTLM-Fallbacks werden im Clusterbetrieb unterbunden: `NTLM `-Header werden nicht an Negotiate geroutet, Negotiate-Identitäten ohne Authentifizierungstyp Kerberos werden in `OnAuthenticated` abgelehnt, und `PersistNtlmCredentials`/`PersistKerberosCredentials` sind deaktiviert (keine Credential-Übernahme auf geteilten Upstream-Verbindungen hinter einem Reverse Proxy).
-2. **Gemeinsamer SPN:** Alle Gateway-Instanzen teilen denselben Service Principal Name (SPN, z. B. `HTTP/gql-gateway.corp.local`) und denselben Dienst-Account bzw. dieselbe Keytab.
-3. **Stateless Execution:** Authentifizierung erfolgt pro Kerberos-Ticket; gelöste transitive Gruppen-SIDs werden in Redis gecacht (`GroupCacheTtlMinutes: 5`).
-4. **Pre-Auth IP-Rate-Limiter:** Ein In-Memory-Limiter vor der Negotiate-Middleware schützt den Domain Controller vor Ticket-Flooding / Kerberos-DoS.
+## Decision
+1. **Kerberos-only operation:** `RequireKerberosOnly = true` is the default. Negotiate identities whose authentication type is not Kerberos are rejected in `OnAuthenticated`, and `PersistNtlmCredentials` / `PersistKerberosCredentials` are disabled (`NegotiateHardening`).
+2. **Shared SPN:** all gateway instances share the same service principal name and the same service account or keytab.
+3. **Stateless execution:** authentication happens per Kerberos ticket. Resolved group SIDs are cached (`GroupCacheTtlMinutes`, default 5).
+4. **Pre-auth IP rate limiter:** a limiter in front of the Negotiate middleware protects the domain controller from ticket flooding.
 
-## Konsequenzen
-### Positiv
-- Vollkommen zustandsloser Cluster ohne Notwendigkeit für Sticky Sessions.
-- Nahtloses Load Balancing und Zero-Downtime Rolling Updates.
-- Keine Belastung des Active Directory Domain Controllers bei wiederholten Requests.
+Inbound Kerberos/Negotiate is experimental and not tested end to end.
 
-### Negativ
-- Striktes Kerberos-Setup (SPN-Registrierung, DNS, Zeitsynchronisation) im Active Directory erforderlich.
+## Consequences
+### Positive
+- A fully stateless cluster without sticky sessions.
+- Seamless load balancing and rolling updates.
+
+### Negative
+- A strict Kerberos setup (SPN registration, DNS, time synchronization) is required in Active Directory.

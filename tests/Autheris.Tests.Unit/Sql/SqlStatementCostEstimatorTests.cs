@@ -253,4 +253,96 @@ public sealed class SqlStatementCostEstimatorTests
         // Must match the exact formula
         gateEstimate.Should().Be(576);
     }
+
+    private int Estimate(string sql, SqlRowLimit rowLimit, bool isPaged = false)
+    {
+        var metadata = FastSqlEngine.Default.Analyze(sql.AsMemory());
+        return SqlStatementCostEstimator.EstimateCost(metadata, rowLimit, _costOptions, _analysisOptions, _webSqlCostOptions, isPaged: isPaged);
+    }
+
+    [Fact]
+    public void AggregateWithLimitAtMaxRowsWithLimit_IsAdmissibleWithDefaults()
+    {
+        var rowLimit = SqlRowLimit.For(new WebSqlOptions());
+
+        int cost = Estimate(
+            "SELECT o.customer_id, COUNT(*) FROM orders o JOIN customers c ON o.customer_id = c.id JOIN regions r ON c.region_id = r.id GROUP BY o.customer_id LIMIT 10000",
+            rowLimit);
+
+        cost.Should().Be(1 + 500 + 50);
+        (cost <= WebSqlCostOptions.DefaultMaxStatementCost).Should().BeTrue();
+    }
+
+    [Fact]
+    public void PlainSelectWithLimitAtMaxRowsWithLimitAndTwoJoins_IsAdmissibleWithDefaults()
+    {
+        var rowLimit = SqlRowLimit.For(new WebSqlOptions());
+
+        int cost = Estimate(
+            "SELECT o.id FROM orders o JOIN customers c ON o.customer_id = c.id JOIN regions r ON c.region_id = r.id LIMIT 10000",
+            rowLimit);
+
+        cost.Should().Be(5051);
+        (cost <= WebSqlCostOptions.DefaultMaxStatementCost).Should().BeTrue();
+    }
+
+    [Fact]
+    public void PagedAggregate_RowTermWeighted()
+    {
+        var rowLimit = SqlRowLimit.For(new WebSqlOptions());
+
+        int aggregate = Estimate("SELECT a, COUNT(*) FROM t GROUP BY a ORDER BY a", rowLimit, isPaged: true);
+        int plain = Estimate("SELECT a FROM t ORDER BY a", rowLimit, isPaged: true);
+
+        aggregate.Should().Be(1 + (int)Math.Ceiling(0.5 * rowLimit.DefaultMaxRows * 0.1));
+        plain.Should().Be(1 + (int)Math.Ceiling(0.5 * rowLimit.DefaultMaxRows));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void AggregateDiscount_KeepsUnboundedPenalty()
+    {
+        var rowLimit = SqlRowLimit.For(new WebSqlOptions());
+
+        int bounded = Estimate("SELECT a, COUNT(*) FROM t GROUP BY a LIMIT 1000", rowLimit);
+        int unbounded = Estimate("SELECT a, COUNT(*) FROM t GROUP BY a", rowLimit);
+
+        (unbounded - bounded).Should().Be(_analysisOptions.UnboundedScanPenalty + (int)Math.Ceiling(0.5 * 0.1 * rowLimit.DefaultMaxRows) - (int)Math.Ceiling(0.5 * 0.1 * 1000));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("SELECT a FROM t GROUP BY a UNION ALL SELECT b FROM u LIMIT 10000")]
+    [InlineData("SELECT COUNT(*) OVER () FROM t LIMIT 10000")]
+    [InlineData("SELECT * FROM (SELECT a, COUNT(*) FROM t GROUP BY a) s LIMIT 10000")]
+    [InlineData("WITH c AS (SELECT a FROM t GROUP BY a) SELECT a FROM c LIMIT 10000")]
+    public void NonAggregateShapes_KeepFullRowWeight(string sql)
+    {
+        var rowLimit = SqlRowLimit.For(new WebSqlOptions());
+
+        (Estimate(sql, rowLimit) >= 1 + 5000).Should().BeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void RecursiveCte_KeepsFullRowWeight()
+    {
+        var metadata = FastSqlEngine.Default.Analyze(
+            "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 10) SELECT n, COUNT(*) FROM r GROUP BY n LIMIT 10000".AsMemory());
+
+        SqlStatementCostEstimator.IsAggregateStatement(metadata).Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void DefaultOptions_AreConsistent()
+    {
+        long required = SqlStatementCostEstimator.MinimumConsistentStatementCost(
+            _costOptions,
+            _analysisOptions,
+            new WebSqlOptions().MaxAllowedRows);
+
+        required.Should().Be(5051);
+        (required <= _webSqlCostOptions.MaxStatementCost).Should().BeTrue();
+    }
 }

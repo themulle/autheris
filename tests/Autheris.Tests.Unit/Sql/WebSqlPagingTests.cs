@@ -329,6 +329,59 @@ public sealed class WebSqlPagingTests
                     compiled.Sql.ShouldContain("LIMIT 501 OFFSET");
                     break;
             }
+
+            if (dialect is TargetSqlDialect.Databricks or TargetSqlDialect.PostgreSql)
+            {
+                var command = new Autheris.Tests.Unit.Sql.Policy.RecordingDbConnection().CreateCommand();
+                CompiledSqlBinders.For(dialect).Bind(command, compiled, new Dictionary<string, object?>());
+                if (dialect == TargetSqlDialect.Databricks)
+                {
+                    command.CommandText.ShouldContain("LIMIT 501 OFFSET 250");
+                    command.CommandText.ShouldNotContain(pageSlot.Marker);
+                    command.Parameters.Count.ShouldBe(compiled.Parameters.Length - 1);
+                    command.Parameters.Cast<System.Data.Common.DbParameter>().ShouldNotContain(x => x.ParameterName == pageSlot.Name);
+                }
+                else
+                {
+                    command.CommandText.ShouldContain(pageSlot.Marker);
+                    command.Parameters.Count.ShouldBe(compiled.Parameters.Length);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Databricks_PagedOrderBy_CompileAndBind_FirstPageAndNextPage()
+    {
+        // Full compile + bind path: page 1 compiles (cache miss), page 2 is the cached template rebound with the next offset.
+        var env = new TestCompileEnv(TargetSqlDialect.Databricks, "crm")
+            .Table("customers", null, "id:int", "name:varchar");
+        var cache = new CompiledSqlTemplateCache();
+        var compiler = new GovernedSqlCompiler(env.Engine, DialectCapabilityTable.Default, cache);
+        string rawSql = "SELECT id, name FROM crm.customers ORDER BY id";
+        var client = new Dictionary<string, object?>();
+
+        System.Data.Common.DbCommand BindPage(long offset)
+        {
+            var request = env.Request() with { BindPageOffset = true, EnforcedMaxRows = 101, PageOffset = offset, MaxAllowedOffset = 10_000 };
+            var compiled = compiler.Compile(rawSql.AsMemory(), request, CancellationToken.None);
+            compiled.Parameters.Single(p => p.Origin == ParameterOrigin.PageOffset).Value.ShouldBe(offset);
+            var command = new Autheris.Tests.Unit.Sql.Policy.RecordingDbConnection().CreateCommand();
+            CompiledSqlBinders.For(TargetSqlDialect.Databricks).Bind(command, compiled, client);
+            return command;
+        }
+
+        var first = BindPage(0);
+        first.CommandText.ShouldContain("LIMIT 101 OFFSET 0");
+        var second = BindPage(100);
+        second.CommandText.ShouldContain("LIMIT 101 OFFSET 100");
+        cache.Snapshot().Count.ShouldBe(1);
+
+        foreach (var command in new[] { first, second })
+        {
+            // No bound value carries the page offset.
+            command.Parameters.Cast<System.Data.Common.DbParameter>().ShouldNotContain(p => p.Value is long);
         }
     }
 

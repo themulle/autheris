@@ -820,6 +820,7 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 if (value is not null)
                 {
                     DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(
+                        desc,
                         name,
                         DeclarativeHttpDataSourceExecutor.FormatArgumentValue(value));
                 }

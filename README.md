@@ -4,11 +4,11 @@ Autheris is a policy-enforcement data gateway that authorizes, enforces, and pro
 
 Built on .NET 11, Autheris sits between data consumers (applications, BI analysts, and AI agents) and data sources:
 
-1. **Identity**: Callers authenticate directly at Autheris (Microsoft Entra ID / OIDC, Kerberos / Negotiate, Basic, RFC 6238 TOTP) or through an upstream reverse proxy via verified `ForwardAuth` headers. Group memberships combine token claims with on-premises Active Directory groups provisioned via SCIM 2.0.
-2. **Authorization on data**: Users and AD groups access tables, views, and stored procedures in Oracle, Databricks, Microsoft SQL Server, PostgreSQL, declarative HTTP/OpenAPI sources, and DuckDB OLAP through a single access decision point (`IAccessDecisionPoint`). Row-level security, PII column masking, column-level visibility, and explicit write grants are enforced identically across GraphQL, REST, OData, Trino `/v1/statement`, and MCP.
+1. **Identity**: Callers authenticate directly at Autheris (Microsoft Entra ID / OIDC, Basic, RFC 6238 TOTP, and experimental Kerberos / Negotiate) or through an upstream reverse proxy via verified `ForwardAuth` headers. Group memberships combine token claims with on-premises Active Directory groups provisioned via SCIM 2.0.
+2. **Authorization on data**: Users and AD groups access tables, views, and stored procedures in Oracle, Databricks, Microsoft SQL Server, PostgreSQL, declarative HTTP/OpenAPI sources, and DuckDB OLAP through a single access decision point (`IAccessDecisionPoint`). Row-level security, PII column masking, and column-level visibility are decided by that one decision point and compiled into every channel's SQL; other controls (cost quotas, scope limits, step-up completion, writes, error detail) differ per channel, as listed in the [Channel Coverage Matrix](docs/reference/channel-coverage.md).
 3. **Discovery**: Every authenticated user and AI agent can browse catalog metadata, data owners, column descriptions, sensitivity classifications, and externally uploaded pseudonymized samples, statistics, and documentation without exposing raw row data.
 4. **Approval workflow**: Configurable per tenant (and optionally per data owner or data source) to run either the built-in workflow engine (data-owner approval, four-eyes segregation of duties, self-approval guards) or an external workflow triggered via signed webhook and completed through the Consent API.
-5. **Cryptographic proof and time-limited grants**: Every consent or access-profile approval materializes time-limited grant records (`valid_from` to `valid_until`) verified on every request, revocable early, and recorded in an HMAC-SHA256 hash-chained audit trail with asymmetric KMS/HSM checkpoints.
+5. **Cryptographic proof and time-limited grants**: Every consent or access-profile approval materializes time-limited grant records (`valid_from` to `valid_until`) verified on every request, revocable early, and recorded in an HMAC-SHA256 hash-chained audit trail with asymmetrically signed checkpoints. The signing key is supplied via environment variable or mounted secret file and loaded into the gateway; signing through a remote KMS/HSM requires a custom `IAuditAnchorSigner`. `*KeyVaultRef` options are secret names resolved from environment, configuration or `/run/secrets`, not vault calls.
 6. **Usage and per-source cost models**: Queries, row counts, outcomes, and cost units are attributed to the caller's user SID and AD groups using configurable, versioned cost models per data source and optional quotas.
 7. **External metadata and least-privilege source access**: Schemas, primary keys, indexes, samples, and statistics are supplied externally through the Catalog API; Autheris holds only data-access privileges on target sources and never queries database system catalogs.
 
@@ -23,7 +23,7 @@ Built on .NET 11, Autheris sits between data consumers (applications, BI analyst
 - **Governed aggregations**: Small-group suppression (minimum group size) and time bucketing to prevent re-identification in aggregate queries.
 - **Governed stored procedures**: Declarative contract execution inheriting source column masking and row-scope filtering.
 - **Tamper-evident audit and GDPR Art. 15 reporting**: Hash-chained audit log entries, signed retention purge checkpoints, and 365-day GDPR Art. 15 disclosure reports.
-- **Authorized discovery and document search**: Hybrid semantic and vector search over catalog schemas and linked markdown documentation for users and MCP agents.
+- **Authorized discovery and document search**: Lexical (BM25 keyword) search over catalog schemas and linked markdown documentation for users and MCP agents; semantic and hybrid vector ranking only when an Ollama or local ONNX embedding model is configured.
 - **Customer DLL plugin narrowing hooks**: SHA-256 allowlisted plugins for custom HTTP data sources and narrowing-only authorization hooks.
 - **Governance persistence**: Forward-only schema migrations and cluster locking on PostgreSQL (default) and Microsoft SQL Server.
 
@@ -95,7 +95,7 @@ Key local endpoints on `http://127.0.0.1:8080`:
 Autheris authenticates every request before reaching the access decision point:
 
 - **OIDC / JWT Bearer**: Microsoft Entra ID and AD FS tokens normalized into canonical user and group SIDs.
-- **Kerberos / Negotiate**: Windows Integrated Authentication for domain-joined clients and containers.
+- **Kerberos / Negotiate (experimental, not tested end to end)**: Windows Integrated Authentication for domain-joined clients and containers.
 - **HTTP Basic & TOTP**: Salted PBKDF2 Basic credentials (`/api/auth/login`) and RFC 6238 TOTP step-up verification (`/api/v1/auth/2fa/*`).
 - **Ingress `ForwardAuth`**: Trusted reverse-proxy identity headers (`X-Forwarded-User`, `X-Forwarded-Groups`) verified by CIDR allowlist and shared secret (`X-Forwarded-Secret`).
 - **SCIM 2.0 Provisioning**: On-premises Active Directory users, groups, and memberships synchronized via `/scim/v2/*` and combined with token groups.
@@ -114,7 +114,7 @@ Autheris is under active development and is **not yet production-hardened**.
 Performance and footprint figures are tracked exclusively through reproducible scripts and checked-in artifacts:
 
 - **Measurement protocol and budgets**: See [Benchmark Protocol](benchmarks/protocol/README.md) and `benchmarks/budgets.json`.
-- **Warm latency and ReadyToRun baseline**: Non-R2R warm P50 of 1.17 ms and P99 of 3.47 ms vs. R2R warm P50 of 2.97 ms and P99 of 10.24 ms are recorded in the [R2R Spike Report](benchmarks/results/r2r-spike-report.md).
+- **Probe latency and ReadyToRun baseline (no governed query)**: Non-R2R warm probe P50 of 1.17 ms and P99 of 3.47 ms vs. R2R warm P50 of 2.97 ms and P99 of 10.24 ms (GraphQL `{ __typename }`, no data access) are recorded in the [R2R Spike Report](benchmarks/results/r2r-spike-report.md). The CI budget `warmP99Milliseconds` gates the warm health-probe latency of `GET /health/ready` ([Benchmark Protocol](benchmarks/protocol/README.md)). No published figure measures a governed query.
 - **Footprint and repository metrics**: Checked-in measurements reside in [benchmarks/results/footprint-2026-11-05-7900268.json](benchmarks/results/footprint-2026-11-05-7900268.json), [benchmarks/results/footprint-2026-11-18-feeab35.json](benchmarks/results/footprint-2026-11-18-feeab35.json) and [benchmarks/results/repo-metrics-2026-11-05-7900268.json](benchmarks/results/repo-metrics-2026-11-05-7900268.json).
 
 Run the microbenchmark suite locally with:

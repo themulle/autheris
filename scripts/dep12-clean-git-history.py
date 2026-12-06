@@ -140,7 +140,6 @@ def execute_sanitization(replacements, force=False):
     print("    To synchronize remotes, run:")
     print("      git push origin --force --all")
     print("      git push origin --force --tags")
-    print("    Consult docs/security/dep-12-git-history-cleanup.md for full post-cleanup instructions.")
 
 def main():
     parser = argparse.ArgumentParser(description="DEP-12 Git History Sanitization Tool")

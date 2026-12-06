@@ -109,6 +109,30 @@ resources:
     cpu: 500m
     memory: 512Mi
 
+# High availability (more than one replica, or autoscaling). The render fails closed for such a release unless
+#   1. gateway.redis is complete (enabled, existingSecret and configurationSecretKey set), and
+#   2. highAvailability.sharedScratch.existingClaim is set OR highAvailability.sessionAffinity.enabled is true.
+# Affinity is a performance hint for cookie-bearing clients only; correctness and security never depend on it.
+highAvailability:
+  sharedScratch:
+    # ReadWriteMany PersistentVolumeClaim dedicated to this release. With a claim, async job results are written to mountPath on
+    # the shared volume and any replica can serve them (recommended for API clients that do not keep cookies). Empty: node-local /tmp.
+    existingClaim: ""
+    # Absolute path inside the gateway container; must not be /, /app, /app/data, /tmp or a path above or below them.
+    mountPath: /var/lib/autheris/scratch
+  sessionAffinity:
+    # The sticky cookie is rendered for ingress.className traefik or nginx only; other classes get the Service ClientIP hint.
+    enabled: true
+    # Service sessionAffinity ClientIP timeout, 1 to 86400 seconds. Behind a proxy or NAT many clients share one source IP,
+    # which can skew load; never rely on it for isolation.
+    clientIPTimeoutSeconds: 10800
+    # Sticky cookie (Traefik Service annotations, nginx Ingress annotations). The cookie name is fixed by the chart.
+    # secure and httpOnly cannot be disabled while affinity is enabled; sameSite is lax or strict.
+    cookie:
+      secure: true
+      httpOnly: true
+      sameSite: lax
+
 autoscaling:
   enabled: true
   minReplicas: 2

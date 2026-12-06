@@ -9,7 +9,7 @@ Modern enterprise data architectures require governance systems that integrate s
 3. **Approver & Requester Visibility Gaps:** Requesters lack self-service visibility into their active and pending consent requests, and data stewards need a dedicated inbox query (`pendingApprovalsForMe`) to inspect pending approvals assigned directly or via data owner delegations.
 4. **Scope Privilege Bleed & Monotonic Hardening:** When an end user possesses broad permissions (e.g., clear access to sensitive columns in a web application), an AI agent acting on their behalf with an `Agent.Read` or `App.Read` scope must not inherit full unmasked access. Security rules must apply monotonic hardening: permissions can only be tightened when delegated scopes are present.
 
-`F-GOV-15` provides an integrated suite addressing these challenges, delivering declarative GitOps synchronization, introspection endpoints, requester/approver inboxes, and monotonic scope-based access hardening in .NET 10.
+`F-GOV-15` provides an integrated suite addressing these challenges, delivering declarative GitOps synchronization, introspection endpoints, requester/approver inboxes, and monotonic scope-based access hardening.
 
 ---
 
@@ -20,7 +20,7 @@ flowchart TD
     subgraph GitOps["Declarative GitOps Pipeline"]
         Manifest["consent-policies.json (Manifest)"] --> ApplyApi["POST /api/v1/governance/consents/apply?dryRun=true/false"]
         ApplyApi --> ApplySvc["DeclarativeConsentApplyService"]
-        ApplySvc --> GovRepo["Sqlite / PostgreSql Governance Repositories"]
+        ApplySvc --> GovRepo["PostgreSql / SqlServer Governance Repositories"]
         ApplySvc --> WormAudit["Immutable WORM Audit Trail (GITOPS_CONSENT_APPLY)"]
     end
 
@@ -266,4 +266,4 @@ query CheckGovernanceStatus {
 4. **All-or-Nothing Apply:**
    - A manifest is applied in one transaction with one epoch bump; a failure or a refused individual grant leaves the consent store unchanged.
 5. **Tenant Isolation:**
-   - Both SQLite and PostgreSQL governance repositories strictly scope request lookups, consents, and declarative policies by `TenantId`. Requesters cannot view requests or consents belonging to other tenants.
+   - Both the PostgreSQL and SQL Server governance repositories strictly scope request lookups, consents, and declarative policies by `TenantId`. Requesters cannot view requests or consents belonging to other tenants.

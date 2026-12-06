@@ -8,7 +8,7 @@ SUMMARY_FILE="${RESULTS_DIR}/autheris_ramp_10000.json"
 mkdir -p "${RESULTS_DIR}"
 
 echo "================================================================================"
-echo " Starting Ramp-Up Benchmark up to 10,000 RPS on Autheris (.NET 10)"
+echo " Starting Ramp-Up Benchmark up to 10,000 RPS on Autheris (.NET 11)"
 echo " Target URL: ${TARGET_URL}"
 echo " Peak RPS:   10,000"
 echo " Stages:     10s @ 1k -> 20s @ 3k -> 20s @ 6k -> 20s @ 10k -> 10s @ 1k"

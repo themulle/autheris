@@ -58,7 +58,7 @@ The key tables are probed once per repository instance (a positive result is cac
 
 ## 3. Persistence
 
-The definition is stored in three normalized tables that are part of the governance baseline schema on SQLite, PostgreSQL and SQL Server. Columns are referenced by `TABLE_COLUMNS.id` (rename-safe); ordinals are 1-based. There are no database-level foreign keys; integrity is enforced by the validator on write and on read.
+The definition is stored in three normalized tables that are part of the governance baseline schema on PostgreSQL and SQL Server. Columns are referenced by `TABLE_COLUMNS.id` (rename-safe); ordinals are 1-based. There are no database-level foreign keys; integrity is enforced by the validator on write and on read.
 
 ```sql
 CREATE TABLE TABLE_PRIMARY_KEY_COLUMNS (
@@ -88,7 +88,7 @@ CREATE TABLE TABLE_INDEX_COLUMNS (
 CREATE UNIQUE INDEX UX_TABLE_INDEX_COLUMNS_COLUMN ON TABLE_INDEX_COLUMNS (index_id, table_column_id);
 ```
 
-The DDL above is the SQLite form. PostgreSQL uses the same structure with lower-case index names and a `BOOLEAN` direction flag; SQL Server uses `NVARCHAR(128)` ids and names, `INT` ordinals and `BIT` flags in schema `dbo`.
+The DDL above is a portable sketch. PostgreSQL uses the same structure with lower-case index names and a `BOOLEAN` direction flag; SQL Server uses `NVARCHAR(128)` ids and names, `INT` ordinals and `BIT` flags in schema `dbo`.
 
 **Directions (`is_descending`).** The two `is_descending` columns are added by the governance migration step `0002_key_and_index_column_direction` (guarded and idempotent on every engine; the column is `NOT NULL` with the constant default `0` / `FALSE`, so existing rows read as ascending and an older binary that inserts without the column also reads ascending). The reader accepts only `0` / `1` (or a boolean); any other value makes the table's definition unavailable (section 2.2) instead of ordering by a guess.
 
@@ -220,9 +220,9 @@ Precedence:
 
 **Clear only, all or nothing.** A key or index candidate with any column that is not readable in clear text (`Deny`, `Mask`, HMAC rules, catalog-sensitive columns without an explicit `Clear`) is skipped as a whole and the next rule applies. A prefix or subset of a key is never used, and skipping causes no error, so a response never reveals that a key contains a hidden column. The chosen rule is internal (logs, telemetry) and never appears in a response.
 
-**Orderable types.** Unknown types count as orderable. Not orderable: `json`/`jsonb`, `xml`, binary types (`binary`, `varbinary`, `bytea`, `blob`, `image`, `raw`, `long raw`, `bfile`), spatial types (`geometry`, `geography`, `hierarchyid`, `sdo_geometry`), `sql_variant`/`variant`, structured types (`array`, `map`, `struct`, `list`, `union`, `row`, `object`, `...[]`) and any `(max)` type; on SQL Server and Oracle also LOBs (`text`, `ntext`, `clob`, `nclob`, Oracle `long`). `text` stays orderable on PostgreSQL, SQLite and Databricks.
+**Orderable types.** Unknown types count as orderable. Not orderable: `json`/`jsonb`, `xml`, binary types (`binary`, `varbinary`, `bytea`, `blob`, `image`, `raw`, `long raw`, `bfile`), spatial types (`geometry`, `geography`, `hierarchyid`, `sdo_geometry`), `sql_variant`/`variant`, structured types (`array`, `map`, `struct`, `list`, `union`, `row`, `object`, `...[]`) and any `(max)` type; on SQL Server and Oracle also LOBs (`text`, `ntext`, `clob`, `nclob`, Oracle `long`). `text` stays orderable on PostgreSQL and Databricks.
 
-**Directions.** The default order follows the declared direction of the chosen key or unique index: `ORDER BY a, b DESC` for a primary key `(a ASC, b DESC)`. Which candidate is chosen never depends on the direction, so the all-or-nothing rule above works the same for a descending key. Marker keys, the `(client_id, ts)` convention and the clear-column composite are ascending. A table without a declared direction compiles to byte-identical SQL. No `NULLS FIRST` / `NULLS LAST` is emitted: the placement of `NULL` values is defined by the engine (PostgreSQL sorts them first under `DESC`, SQL Server and SQLite treat `NULL` as the smallest value); declare keys on `NOT NULL` columns. Filters, row filters, masking and an explicit order are unaffected.
+**Directions.** The default order follows the declared direction of the chosen key or unique index: `ORDER BY a, b DESC` for a primary key `(a ASC, b DESC)`. Which candidate is chosen never depends on the direction, so the all-or-nothing rule above works the same for a descending key. Marker keys, the `(client_id, ts)` convention and the clear-column composite are ascending. A table without a declared direction compiles to byte-identical SQL. No `NULLS FIRST` / `NULLS LAST` is emitted: the placement of `NULL` values is defined by the engine (PostgreSQL sorts them first under `DESC`, SQL Server treats `NULL` as the smallest value); declare keys on `NOT NULL` columns. Filters, row filters, masking and an explicit order are unaffected.
 
 **Explicit ordering.** An explicit order (`orderBy`, `$orderby`, GraphQL `order`) is validated as before: unknown and denied columns get the same "does not exist" message (no existence oracle); masked columns are rejected. The default ordering columns that the caller did not name are then appended with their declared direction as a **tiebreaker** (a column the caller names keeps the caller's direction), so pages stay stable when the explicit columns contain duplicates. The tiebreaker is recomputed on the server for every request and is never written into a next link.
 
@@ -269,7 +269,6 @@ Governed reads, OData and ingestion run no key or index catalog queries against 
 | SQL Server | `CONNECT`; `SELECT` on each governed table or view (or on the schema). |
 | PostgreSQL | `CONNECT`; `USAGE` on the schema; `SELECT` on each governed table or view. |
 | Oracle | `CREATE SESSION`; `SELECT` on each governed table or view. |
-| SQLite / DuckDB | Read-only file access (`Mode=ReadOnly`). |
 | Databricks | `USE CATALOG`, `USE SCHEMA`, `SELECT`. |
 
 The column-metadata readers (`sys.columns`/`sys.types`, `pg_catalog.pg_attribute`, `ALL_TAB_COLUMNS`, `pragma_table_info`, `information_schema.columns`) read column types for the compiler's type and collation safety. They read only metadata that the engine exposes for objects the login can select, so they need no extra grant.
@@ -280,16 +279,16 @@ Optional features need more than `SELECT`:
 | :--- | :--- |
 | Governed stored procedures ([F-SQL-02](f-sql-02-governed-stored-procedures.md)) | `EXECUTE` on each declared procedure or TVF in `AllowedSchemas` (no `SELECT`, DML, or `VIEW DEFINITION`; contract validation is declared-only against the local catalog). |
 | Procedure row scope (`SqlProcedureRowScopeResolver`) | Reads `sys.indexes` / `pg_index` on the source to prove **physical** uniqueness of the row-scope key (an authorization path, fails closed). It needs only the metadata visibility that `SELECT` grants. Declared indexes do not replace it. |
-| Catalog sync key directions (`SqlServerKeyIndexMetadataReader`, `PostgreSqlKeyIndexMetadataReader`, used only by `GovernedCatalogProvider`) | Reads `sys.index_columns.is_descending_key` / `pg_index.indoption` with bound parameters to fill the direction of an already declared key whose column list matches the physical primary key or unique index exactly. It never adds, removes or reorders key columns, and declared or stored directions take precedence. Any read failure, ambiguity or mismatch leaves the key unchanged. SQL Server needs `VIEW DEFINITION` on the table; without it the directions stay unknown (ascending). SQLite, Oracle, DuckDB and Databricks are not read. |
+| Catalog sync key directions (`SqlServerKeyIndexMetadataReader`, `PostgreSqlKeyIndexMetadataReader`, used only by `GovernedCatalogProvider`) | Reads `sys.index_columns.is_descending_key` / `pg_index.indoption` with bound parameters to fill the direction of an already declared key whose column list matches the physical primary key or unique index exactly. It never adds, removes or reorders key columns, and declared or stored directions take precedence. Any read failure, ambiguity or mismatch leaves the key unchanged. SQL Server needs `VIEW DEFINITION` on the table; without it the directions stay unknown (ascending). Oracle, DuckDB and Databricks are not read. |
 | MSSQL change tracking ([F-CDC-02](f-cdc-02-mssql-change-tracking.md), `MssqlChangeTrackingPoller`) | `VIEW CHANGE TRACKING` on the tracked tables; reads the source index catalog for the primary key. |
 | Governed DML | `INSERT`, `UPDATE`, `DELETE` on the target, only when DML is enabled for the data source. |
 
 ### 6.2 Governance database
 
-| Login | SQLite | PostgreSQL | SQL Server |
-| :--- | :--- | :--- | :--- |
-| Runtime (`GovernanceDb:Migrations:Mode=Verify`) | Read/write on the database file (WAL). SQLite has no login separation. | `CONNECT`; `USAGE` on the schema; `SELECT, INSERT, UPDATE, DELETE` on all governance tables except `audit_log_entries` (`SELECT, INSERT`) and `autheris_schema_migrations` (`SELECT`); `USAGE, SELECT` on the `audit_log_entries` id sequence. Neither the owner of the objects nor a member of the owner role. | `CONNECT`; `SELECT, INSERT, UPDATE, DELETE` on all governance tables except `AUDIT_LOG_ENTRIES` (`SELECT, INSERT`), `autheris_schema_migrations` (`SELECT`) and `AUDIT_LOG_TRUNCATE_GUARD` (`VIEW DEFINITION` only, so that Verify can see the truncate guard; no data grant). No `ALTER`, `CONTROL`, `db_owner` or `db_ddladmin`. |
-| Migration (`Mode=Apply`, `GovernanceDb:MigrationConnectionString` or a separate `--migrate-governance` job) | Same file. | Owner of the schema objects (`CREATE` on the schema; creates functions and triggers). | `db_ddladmin` plus `ALTER` on `dbo` (trigger). |
+| Login | PostgreSQL | SQL Server |
+| :--- | :--- | :--- |
+| Runtime (`GovernanceDb:Migrations:Mode=Verify`) | `CONNECT`; `USAGE` on the schema; `SELECT, INSERT, UPDATE, DELETE` on all governance tables except `audit_log_entries` (`SELECT, INSERT`) and `autheris_schema_migrations` (`SELECT`); `USAGE, SELECT` on the `audit_log_entries` id sequence. Neither the owner of the objects nor a member of the owner role. | `CONNECT`; `SELECT, INSERT, UPDATE, DELETE` on all governance tables except `AUDIT_LOG_ENTRIES` (`SELECT, INSERT`), `autheris_schema_migrations` (`SELECT`) and `AUDIT_LOG_TRUNCATE_GUARD` (`VIEW DEFINITION` only, so that Verify can see the truncate guard; no data grant). No `ALTER`, `CONTROL`, `db_owner` or `db_ddladmin`. |
+| Migration (`Mode=Apply`, `GovernanceDb:MigrationConnectionString` or a separate `--migrate-governance` job) | Owner of the schema objects (`CREATE` on the schema; creates functions and triggers). | `db_ddladmin` plus `ALTER` on `dbo` (trigger). |
 
 DDL rights are needed only for `Mode=Apply`. The schema lock (`pg_advisory_lock`, `sp_getapplock`) needs no grant beyond `public`. A runtime login without DDL rights fails `Mode=Apply` on an unmigrated database and reports the drift in `Mode=Verify` (see [F-GOV-12](f-gov-12-multi-engine-governance-storage.md#schema-shape-verification)).
 

@@ -57,7 +57,7 @@ The extended masking engine operates in two execution modes:
    - [`AstSecurityVisitor`](../../src/TrinoSqlEngine/Ast/Visitors/AstSecurityVisitor.cs) transforms AST projection expressions directly into dialect-specific SQL functions:
      - **T-SQL:** `ROUND(...) + ((CHECKSUM(...) % 100) / 10000.0)` for `GEO_JITTER`; `LEFT(col, 4) + REPLICATE('*', LEN(col) - 8) + RIGHT(col, 4)` for `PARTIAL_MASK`.
      - **PostgreSQL:** `ROUND(...) + ...` and `overlay(...)` or `substr(...)`.
-     - **DuckDB & SQLite:** Native mathematical and string concatenation functions.
+     - **DuckDB:** Native mathematical and string concatenation functions.
    - Result: Masking executes directly inside the target database engine at bare-metal speed before data crosses the network.
 
 2. **In-Memory Streaming Mode:**

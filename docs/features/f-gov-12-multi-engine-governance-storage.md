@@ -1,22 +1,22 @@
-# F-GOV-12: Multi-Engine Governance Database Storage (MSSQL, PostgreSQL, SQLite)
+# F-GOV-12: Multi-Engine Governance Database Storage (PostgreSQL, SQL Server)
 
 ## Executive Summary
 
 Autheris provides native **Multi-Engine Governance Persistence**, allowing organizations to host the gateway's metadata, policies, consents, and cryptographic audit records on their enterprise database of choice without external dependencies.
 
-Complete feature, schema, and concurrency parities are maintained across **Microsoft SQL Server (MSSQL)**, **PostgreSQL**, and **SQLite**.
+Feature, schema, and concurrency behavior are the same on **PostgreSQL** (default) and **Microsoft SQL Server (MSSQL)**. SQLite is rejected as a governance store at startup.
 
 ---
 
 ## Architectural Comparison & Engine Parity
 
-| Capability | Microsoft SQL Server (`SqlServerGovernanceRepository`) | PostgreSQL (`PostgreSqlGovernanceRepository`) | SQLite (`SqliteGovernanceRepository`) |
-|---|---|---|---|
-| **Production Target** | Enterprise on-premises & Azure SQL Database | Cloud Native (AWS RDS, Aurora, Cloud SQL) | Embedded developer mode & standalone edge deployments |
-| **Cluster Concurrency Locking** | Native session/tx application locks via `sp_getapplock` (`Review PG-1`) | Transaction-level advisory locks via `pg_advisory_xact_lock` | In-process reader-writer coordination via `SemaphoreSlim` |
-| **Audit Hash Chaining** | Transaction-enrolled SHA-256 HMAC with rollback state synchronization | Transaction-enrolled SHA-256 HMAC with rollback state synchronization | Transaction-enrolled SHA-256 HMAC with rollback state synchronization |
-| **KMS WORM Sealing** | Mandatory external anchor outside Dev/Test (AU-01/AU-03) | Mandatory external anchor outside Dev/Test (AU-01/AU-03) | Mandatory external anchor outside Dev/Test (AU-01/AU-03) |
-| **Schema Managed** | Consents, Delegations, Audit Log, Catalogs (incl. declared keys and indexes), Virtual Filters, ITSM Outbox, Access Profiles, Webhook Outbox, CDC Watermarks | Consents, Delegations, Audit Log, Catalogs (incl. declared keys and indexes), Virtual Filters, ITSM Outbox, Access Profiles, Webhook Outbox, CDC Watermarks | Consents, Delegations, Audit Log, Catalogs (incl. declared keys and indexes), Virtual Filters, ITSM Outbox, Access Profiles, Webhook Outbox, CDC Watermarks |
+| Capability | Microsoft SQL Server (`SqlServerGovernanceRepository`) | PostgreSQL (`PostgreSqlGovernanceRepository`) |
+|---|---|---|
+| **Production Target** | Enterprise on-premises & Azure SQL Database | Cloud Native (AWS RDS, Aurora, Cloud SQL) |
+| **Cluster Concurrency Locking** | Native session/tx application locks via `sp_getapplock` (`Review PG-1`) | Transaction-level advisory locks via `pg_advisory_xact_lock` |
+| **Audit Hash Chaining** | Transaction-enrolled SHA-256 HMAC with rollback state synchronization | Transaction-enrolled SHA-256 HMAC with rollback state synchronization |
+| **Audit Anchor Signature** | Mandatory external anchor outside Dev/Test (AU-01/AU-03), signed with a key supplied via environment or secret file (a remote KMS/HSM needs a custom `IAuditAnchorSigner`) | Mandatory external anchor outside Dev/Test (AU-01/AU-03), signed with a key supplied via environment or secret file (a remote KMS/HSM needs a custom `IAuditAnchorSigner`) |
+| **Schema Managed** | Consents, Delegations, Audit Log, Catalogs (incl. declared keys and indexes), Virtual Filters, ITSM Outbox, Access Profiles, Webhook Outbox, CDC Watermarks | Consents, Delegations, Audit Log, Catalogs (incl. declared keys and indexes), Virtual Filters, ITSM Outbox, Access Profiles, Webhook Outbox, CDC Watermarks |
 
 ---
 
@@ -30,12 +30,12 @@ The governance schema is created and evolved by ordered, checksummed migrations 
 
 Migrations are forward-only. An older build refuses to start against a newer schema (`GOVERNANCE_SCHEMA_NEWER_THAN_BUILD`) unless `GovernanceDb:Migrations:AllowNewerSchema` is `true`; even then no DDL runs and the history, checksums and shape of the known steps are verified.
 
-**Supported base and upgrades.** v1.5.0 is the oldest supported base. Step `0001` is frozen: its checksum is the constant identity `<engine>:0001:baseline_governance_schema:v1` (changing it would reject every v1.5.0 database), and the three baseline sources and the v1.5.0 shape snapshots are pinned byte-for-byte by golden hashes in the architecture tests. Every later schema change is a new step `NNNN_<snake_name>`:
+**Supported base and upgrades.** v1.5.0 is the oldest supported base. Step `0001` is frozen: its checksum is the constant identity `<engine>:0001:baseline_governance_schema:v1` (changing it would reject every v1.5.0 database), and the baseline sources and the v1.5.0 shape snapshots are pinned byte-for-byte by golden hashes in the architecture tests. Every later schema change is a new step `NNNN_<snake_name>`:
 
 - It exists per engine as embedded SQL (`Persistence/Migrations/Steps/<engine>/NNNN_<name>.sql`) plus a shape delta (`NNNN_<name>.shape.json`; operations `addTable`, `dropTable`, `addColumn`, `dropColumn`, `alterColumn`, `setPrimaryKey`, `addIndex`, `dropIndex`). The catalogue has the same steps for all engines.
 - The checksum is `SHA-256("<engine>:<NNNN>:<name>:" + LF-normalized SQL)`, computed over exactly the executed text; released step checksums are pinned in goldens (append-only).
 - SQL is idempotent (guards), is linted at build time (no `DROP`/`TRUNCATE` of audit objects, `GRANT`/`REVOKE`, role or login DDL, dynamic SQL, transaction control, access to the history table) and may touch the audit objects only with a security-reviewed `-- phase3:` marker.
-- On PostgreSQL and SQL Server each step runs in one transaction together with its shape check and its history row; on SQLite all pending steps share the run transaction. After every step the append-only audit trigger and truncate guard are re-verified; a step that disables them rolls back.
+- Each step runs in one transaction together with its shape check and its history row. After every step the append-only audit trigger and truncate guard are re-verified; a step that disables them rolls back.
 - Steps never read or rewrite audit rows, so the audit hash chain stays verifiable across upgrades.
 
 **Older than v1.5.0 is unsupported.** Autheris does not upgrade, repair or rename pre-v1.5.0 schemas. A database that is not at the supported base fails with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` and a drift report **before any statement runs**: with a history table, the actual shape is compared with the shape of the highest applied version first; without one, every existing governance table must match its v1.5.0 definition (missing tables are allowed, a partial baseline is completed) before step `0001` runs. The caller reinstalls from v1.5.0 or newer, or supplies the newest schema itself.
@@ -54,12 +54,12 @@ Migrations are forward-only. An older build refuses to start against a newer sch
 
 At every start in `Apply` and `Verify` mode the migration runner compares the actual governance schema with the shape that the build expects (`Apply` under the cross-replica schema lock, `Verify` without a lock). Any deviation throws `GovernanceSchemaDriftException` (with the list in `Deviations`), fails startup and, in `Apply` mode, leaves the version unrecorded, so a drifted database fails on every start until it is fixed.
 
-**Expected shape.** Each engine embeds the frozen v1.5.0 snapshot `governance-shape.<engine>.v0001.json` (`sqlite`, `postgresql`, `sqlserver`), generated by tests from a fresh database that ran the baseline; it is never edited by hand. The expected shape of version *N* is the snapshot folded with the shape deltas of steps `0002..N`; the runner checks the version it is about to leave (before applying), each step's own version (before its history row) and the latest version (after the run and in `Verify`). A missing, empty or unparseable snapshot or delta fails startup (an empty expected shape never passes).
+**Expected shape.** Each engine embeds the frozen v1.5.0 snapshot `governance-shape.<engine>.v0001.json` (`postgresql`, `sqlserver`), generated by tests from a fresh database that ran the baseline; it is never edited by hand. The expected shape of version *N* is the snapshot folded with the shape deltas of steps `0002..N`; the runner checks the version it is about to leave (before applying), each step's own version (before its history row) and the latest version (after the run and in `Verify`). A missing, empty or unparseable snapshot or delta fails startup (an empty expected shape never passes).
 
 | Object | Compared | Tolerated / not compared |
 | :--- | :--- | :--- |
 | Table | Existence (case-insensitive). | Extra tables (one Information log). |
-| Column | Existence; type family (`string`, `integer`, `decimal`, `float`, `boolean`, `datetime`, `binary`, `json`, `other`; SQLite by type affinity); nullability (primary key columns are normalised to NOT NULL). | Length, defaults, extra columns. |
+| Column | Existence; type family (`string`, `integer`, `decimal`, `float`, `boolean`, `datetime`, `binary`, `json`, `other`); nullability (primary key columns are normalised to NOT NULL). | Length, defaults, extra columns. |
 | Primary key | Ordered column set. | Constraint name. |
 | Index | Every explicitly named index: existence, uniqueness, ordered columns. | Auto-named constraint indexes, extra indexes. |
 | Not compared | Foreign keys, check constraints, data. Triggers are checked by the post-conditions. | |
@@ -73,7 +73,7 @@ At every start in `Apply` and `Verify` mode the migration runner compares the ac
 **Drift message.** Deterministic (ordered by kind, table and name), at most 50 deviation lines plus `... and N more`, logged once as an Error and tagged on the current activity as `autheris.governance.schema.deviations`:
 
 ```text
-Governance schema drift on SQLite database 'gov.db': the schema does not match this build (applied migrations: 0001; pending: none).
+Governance schema drift on PostgreSQL database 'gov': the schema does not match this build (applied migrations: 0001; pending: none).
   missing table      TABLE_PRIMARY_KEY_COLUMNS
   missing column     CONSENT_COLUMN_RULES.applicable_scopes (expected TEXT, family string)
   wrong primary key  ACCESS_PROFILES (expected tenant_id, profile_id; found id)
@@ -83,7 +83,7 @@ Autheris upgrades governance schemas only forward from the v1.5.0 baseline. Rest
 
 The exception carries the governed code (`GOVERNANCE_SCHEMA_DRIFT` or `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE`), which is prefixed to the message. "Applied" lists the versions in the history, "pending" the steps of the build that are not applied. The deviation kinds are `missing table`, `missing column`, `wrong type`, `wrong nullability`, `wrong primary key`, `missing index`, `wrong index`. The report is capped at 50 lines.
 
-The database label is the SQLite file name or the PostgreSQL / SQL Server database name; the message never contains a connection string, host, user, password or directory path. The drift exception reaches only the startup log; no health or HTTP endpoint exposes it.
+The database label is the PostgreSQL / SQL Server database name; the message never contains a connection string, host, user, password or directory path. The drift exception reaches only the startup log; no health or HTTP endpoint exposes it.
 
 **Remedy.** Load the governance data in the current schema of the build (all tables, columns, keys and named indexes of the snapshot, including `TABLE_PRIMARY_KEY_COLUMNS`, `TABLE_INDEXES` and `TABLE_INDEX_COLUMNS`), or restore the backup that matches the build.
 
@@ -97,7 +97,7 @@ The catalog stores declared primary keys and indexes of governed tables in `TABL
 
 ## Consent Query Indexes
 
-The consent lookup of the request path (`GetActiveConsentsForSubjectsAsync`) filters in SQL by tenant, table, revocation flag and grantee instead of loading every consent of a table. All three baselines create:
+The consent lookup of the request path (`GetActiveConsentsForSubjectsAsync`) filters in SQL by tenant, table, revocation flag and grantee instead of loading every consent of a table. Both baselines create:
 
 | Index | Columns |
 | :--- | :--- |
@@ -129,9 +129,9 @@ Run the application with a runtime login in `Mode=Verify` and apply the schema w
 {
   "Gateway": {
     "GovernanceDb": {
-      "Provider": "sqlserver", // "sqlserver" | "postgresql" | "sqlite"
+      "Provider": "sqlserver", // "sqlserver" | "postgresql"
       "ConnectionString": "Server=tcp:db.corp.local,1433;Database=AutherisGov;User Id=autheris_app;Password=${DB_PASS};TrustServerCertificate=False;Encrypt=True;",
-      "AuditHmacKeyVaultRef": "azure-keyvault://my-vault/secrets/governance-audit-key",
+      "AuditHmacKeyVaultRef": "file:/run/secrets/audit-hmac-key",
       "SeedDemoData": false
     }
   }

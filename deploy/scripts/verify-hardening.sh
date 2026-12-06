@@ -369,6 +369,84 @@ if command -v helm >/dev/null 2>&1; then
             fi
         fi
     fi
+
+    # High availability guard (always on, independent of enforceRequiredSettings): replicas > 1 or autoscaling need complete Redis and
+    # either a shared scratch claim or session affinity. Failure output must name the values path and never echo a value.
+    HA_REDIS_MSG="gateway.redis.enabled must be true"
+    HA_AFF_MSG="highAvailability.sharedScratch.existingClaim .* or highAvailability.sessionAffinity.enabled=true is required"
+    NO_AFF=(--set highAvailability.sessionAffinity.enabled=false)
+    expect_failure_no_leak() {
+        local label="$1" pattern="$2" sentinel="$3"; shift 3
+        local out
+        if out="$(helm template t "${CHART}" "$@" 2>&1)"; then
+            echo "ERROR: HA Helm render must fail: ${label}" >&2
+            FAILURES=$((FAILURES + 1))
+        elif ! grep -qE "${pattern}" <<<"${out}"; then
+            echo "ERROR: HA Helm render failed for the wrong reason (${label}): ${out}" >&2
+            FAILURES=$((FAILURES + 1))
+        elif [ -n "${sentinel}" ] && grep -q -- "${sentinel}" <<<"${out}"; then
+            echo "ERROR: HA Helm failure output echoes a configured value (${label})" >&2
+            FAILURES=$((FAILURES + 1))
+        fi
+    }
+    expect_failure_no_leak "replicas 2 without Redis" "${HA_REDIS_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set replicaCount=2 --set autoscaling.enabled=false --set gateway.redis.enabled=false
+    expect_failure_no_leak "autoscaling without Redis" "${HA_REDIS_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set gateway.redis.enabled=false
+    expect_failure_no_leak "string false Redis enabled" "${HA_REDIS_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set-string gateway.redis.enabled=false
+    expect_failure_no_leak "blank Redis configurationSecretKey" "${HA_REDIS_MSG}" "sentinel-redis-secret" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.redis.existingSecret=sentinel-redis-secret --set gateway.redis.configurationSecretKey=
+    expect_failure_no_leak "whitespace Redis configurationSecretKey" "${HA_REDIS_MSG}" "sentinel-redis-secret" "${BASE[@]}" "${ENTRA[@]}" \
+        --set gateway.redis.existingSecret=sentinel-redis-secret --set 'gateway.redis.configurationSecretKey=   '
+    expect_failure_no_leak "blank Redis existingSecret" "${HA_REDIS_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set gateway.redis.existingSecret=
+    expect_failure_no_leak "whitespace Redis existingSecret" "${HA_REDIS_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set 'gateway.redis.existingSecret=   '
+    expect_failure_no_leak "HA without shared scratch and without affinity" "${HA_AFF_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}"
+    expect_failure_no_leak "string false affinity does not count" "${HA_AFF_MSG}" "" "${BASE[@]}" "${ENTRA[@]}" --set-string highAvailability.sessionAffinity.enabled=false
+    expect_failure_no_leak "sticky cookie Secure disabled" "cookie.secure and .httpOnly must stay true" "" "${BASE[@]}" "${ENTRA[@]}" --set highAvailability.sessionAffinity.cookie.secure=false
+    expect_failure_no_leak "sticky cookie HttpOnly disabled" "cookie.secure and .httpOnly must stay true" "" "${BASE[@]}" "${ENTRA[@]}" --set highAvailability.sessionAffinity.cookie.httpOnly=false
+    expect_failure_no_leak "sticky cookie SameSite none" "cookie.sameSite must be lax or strict" "" "${BASE[@]}" "${ENTRA[@]}" --set highAvailability.sessionAffinity.cookie.sameSite=none
+    expect_failure_no_leak "affinity timeout above bound" "clientIPTimeoutSeconds must be between 1 and 86400" "" "${BASE[@]}" "${ENTRA[@]}" --set highAvailability.sessionAffinity.clientIPTimeoutSeconds=86401
+    for badmount in /tmp /a/../b /app /app/data / /tmp/x; do
+        expect_failure_no_leak "shared scratch mountPath ${badmount}" "highAvailability.sharedScratch.mountPath must" "sentinel-claim" "${BASE[@]}" "${ENTRA[@]}" \
+            --set highAvailability.sharedScratch.existingClaim=sentinel-claim --set "highAvailability.sharedScratch.mountPath=${badmount}"
+    done
+    expect_failure_no_leak "relative shared scratch mountPath" "highAvailability.sharedScratch.mountPath must" "sentinel-claim" "${BASE[@]}" "${ENTRA[@]}" \
+        --set highAvailability.sharedScratch.existingClaim=sentinel-claim --set highAvailability.sharedScratch.mountPath=scratch
+    expect_failure "extraEnv SharedScratchDirectory is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Gateway__AsyncJobs__SharedScratchDirectory' --set-string 'extraEnv[0].value=true'
+    expect_failure "extraEnv Redis configuration is reserved" "reserved environment variable prefix" "${BASE[@]}" "${ENTRA[@]}" \
+        --set 'extraEnv[0].name=Gateway__Caching__Redis__Configuration' --set-string 'extraEnv[0].value=x'
+
+    expect_success "default HA values (affinity on, default Redis) render" "${BASE[@]}" "${ENTRA[@]}"
+    expect_success "HA with shared scratch claim and affinity off" "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}" --set highAvailability.sharedScratch.existingClaim=scratch-rwx
+    expect_success "single replica without Redis and without affinity" "${BASE[@]}" "${ENTRA[@]}" --set replicaCount=1 --set autoscaling.enabled=false \
+        --set gateway.redis.enabled=false "${NO_AFF[@]}"
+    if ! HAOUT="$(render "${BASE[@]}" "${ENTRA[@]}" "${NO_AFF[@]}" --set highAvailability.sharedScratch.existingClaim=scratch-rwx --set governanceMigrationJob.enabled=true)"; then
+        echo "ERROR: HA Helm render with a shared scratch claim failed: ${HAOUT}" >&2
+        FAILURES=$((FAILURES + 1))
+    else
+        HA_DEP="$(awk '/^kind: Deployment$/{flag=1} /^---$/{flag=0} flag' <<<"${HAOUT}")"
+        HA_JOB="$(awk '/^kind: Job$/{flag=1} /^---$/{flag=0} flag' <<<"${HAOUT}")"
+        grep -q 'name: Gateway__AsyncJobs__SharedScratchDirectory$' <<<"${HA_DEP}" || { echo "ERROR: Deployment render lacks SharedScratchDirectory with a claim" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'claimName: scratch-rwx' <<<"${HA_DEP}" || { echo "ERROR: Deployment render does not mount the shared scratch claim" >&2; FAILURES=$((FAILURES + 1)); }
+        [ -n "${HA_JOB}" ] || { echo "ERROR: HA render did not contain the migration Job" >&2; FAILURES=$((FAILURES + 1)); }
+        if grep -qE 'SharedScratchDirectory|scratch-rwx|shared-scratch' <<<"${HA_JOB}"; then
+            echo "ERROR: migration Job must never reference the shared scratch claim or flag" >&2
+            FAILURES=$((FAILURES + 1))
+        fi
+        grep -q '/tmp/autheris-jobs' <<<"${HA_JOB}" || { echo "ERROR: migration Job must keep the node-local scratch directory" >&2; FAILURES=$((FAILURES + 1)); }
+    fi
+    if ! AFFOUT="$(render "${BASE[@]}" "${ENTRA[@]}")"; then
+        echo "ERROR: default HA Helm render failed: ${AFFOUT}" >&2
+        FAILURES=$((FAILURES + 1))
+    else
+        if grep -q 'SharedScratchDirectory' <<<"${AFFOUT}"; then
+            echo "ERROR: SharedScratchDirectory must never render without a shared scratch claim" >&2
+            FAILURES=$((FAILURES + 1))
+        fi
+        grep -q 'sessionAffinity: ClientIP' <<<"${AFFOUT}" || { echo "ERROR: default render lacks Service ClientIP affinity" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'timeoutSeconds: 10800' <<<"${AFFOUT}" || { echo "ERROR: default render lacks the bounded ClientIP timeout" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'service.sticky.cookie.secure: "true"' <<<"${AFFOUT}" || { echo "ERROR: Traefik sticky cookie must be Secure" >&2; FAILURES=$((FAILURES + 1)); }
+        grep -q 'service.sticky.cookie.httponly: "true"' <<<"${AFFOUT}" || { echo "ERROR: Traefik sticky cookie must be HttpOnly" >&2; FAILURES=$((FAILURES + 1)); }
+    fi
 else
     echo "--> helm not installed; skipping Helm render checks (CI job helm-render runs them)."
 fi

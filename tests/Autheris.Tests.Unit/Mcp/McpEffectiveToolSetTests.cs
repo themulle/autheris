@@ -615,7 +615,7 @@ public sealed class McpEffectiveToolSetTests
             new ConcurrencyLimits(v, v, v),
             v,
             v,
-            new SqlQueryLimits(v, v, v, v, v, v, v),
+            new SqlQueryLimits(v, v, v, v, v, v, v, v, "cost model"),
             new GraphQlQueryLimits(v, v, v, v));
     }
 

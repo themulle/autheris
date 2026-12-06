@@ -92,7 +92,7 @@ public static class GovernedSqlErrorCodes
         MethodNotAllowed => "This SQL endpoint cannot be executed via HTTP GET.",
         WriteBudgetExhausted => "Write budget exhausted for this tenant and identity. Retry after the budget window resets.",
         DmlWriteConnectionMissing => "DML execution is not enabled for this data source because no dedicated write connection string is configured.",
-        QueryCostExceeded => "The statement cost exceeds the allowed limit. Add a LIMIT, a filter or fewer joins.",
+        QueryCostExceeded => "The statement cost exceeds the allowed limit. Lower the LIMIT or page with page.size, add a filter or use fewer joins.",
         RateLimitExceeded => "Query cost quota exhausted.",
         ServiceUnavailable => "The service is temporarily unavailable.",
         PagingUnsupported => "Statement paging is not supported for this request.",

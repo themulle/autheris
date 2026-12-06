@@ -2,10 +2,10 @@ using System.Text.RegularExpressions;
 
 namespace Autheris.Tests.Parity.Matrix;
 
-/// <summary>Rule for a matrix <see cref="Pending"/> reason: <c>inexpressible: &lt;reason&gt;</c> or a reference to a follow-up id registered in the plan (fail closed on unknown ids).</summary>
+/// <summary>Rule for a matrix <see cref="Pending"/> reason: <c>inexpressible: &lt;reason&gt;</c> or a reference to a follow-up id registered in tests/Autheris.Tests.Parity/parity-gap-registry.md (fail closed on unknown ids).</summary>
 public static partial class PendingReasons
 {
-    private const string PlanFile = "2026-10-23-plan-nightly-parity-tests.md";
+    private const string PlanFile = "parity-gap-registry.md";
 
     [GeneratedRegex(@"^###\s+(PARITY-FU-\d{3})\s*$", RegexOptions.Multiline)]
     private static partial Regex FollowUpHeading();
@@ -31,13 +31,13 @@ public static partial class PendingReasons
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var candidate = Path.Combine(dir.FullName, "docs", "plans", PlanFile);
+            var candidate = Path.Combine(dir.FullName, "tests", "Autheris.Tests.Parity", PlanFile);
             if (File.Exists(candidate))
             {
                 return File.ReadAllText(candidate);
             }
         }
 
-        throw new FileNotFoundException($"Plan {PlanFile} not found above {AppContext.BaseDirectory}.");
+        throw new FileNotFoundException($"Registry {PlanFile} not found above {AppContext.BaseDirectory}.");
     }
 }

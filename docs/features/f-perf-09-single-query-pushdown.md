@@ -20,7 +20,7 @@ Standard GraphQL gateways suffer from the notorious N+1 query problem when fetch
 
 ## 3. Architecture & Capabilities
 
-- Dialect-aware compilation for SQL Server (`FOR JSON PATH`), PostgreSQL (`json_build_object`, `json_agg`), and SQLite (`json_group_array`).
+- Dialect-aware compilation for SQL Server (`FOR JSON PATH`) and PostgreSQL (`json_build_object`, `json_agg`).
 - Injects RLS filters and column masking directly into sub-select JSON projections.
 - Queries beyond the configured row budget or offset are rejected (no silent fallback).
 

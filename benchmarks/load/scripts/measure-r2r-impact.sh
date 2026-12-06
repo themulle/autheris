@@ -31,7 +31,7 @@ mkdir -p "$DIST_DIR" "$OUT_DIR"
 
 echo "================================================================================"
 echo " PLAN-OPS-174: ReadyToRun Compilation Impact Measurement Spike"
-echo " Environment: .NET 10 / Linux x64 / Restarts: $RESTARTS / Warm Queries: $WARM_REQUESTS"
+echo " Environment: .NET 11 / Linux x64 / Restarts: $RESTARTS / Warm probes: $WARM_REQUESTS"
 echo "================================================================================"
 
 ms_since() {
@@ -331,16 +331,16 @@ final_decision = 'GO (Approve R2R)' if (gate1_pass and gate2_pass and gate3_pass
 report = f'''# ReadyToRun Empirical Impact Measurement Report (PLAN-OPS-174)
 
 **Date:** {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}  
-**Architecture:** Linux x64 (.NET 10.0, C# 13)  
-**Sample Sizes:** {len(non_r2r_cold)} Cold Restarts | {warm_non_r2r['count']} Warm Queries  
+**Architecture:** Linux x64 (.NET 11)  
+**Sample Sizes:** {len(non_r2r_cold)} Cold Restarts | {warm_non_r2r['count']} Warm Probes (GraphQL `{ __typename }`, no data access)  
 
 ## 1. Executive Summary & Decision Gates (Resolving #150 OQ-9)
 
 | Gate | Criterion | Target Threshold | Measured Empirical Delta | Status |
 |---|---|---|---|---|
 | **Gate 1** | Cold-Start Ready Reduction (P50) | &ge; 25.0% | **{cold_reduction_pct:+.1f}%** ({cold_p50_base:.1f} ms &rarr; {cold_p50_cand:.1f} ms) | **{'PASS' if gate1_pass else 'FAIL'}** |
-| **Gate 2** | Warm Query P50 Non-Regression | &le; +5.0% (ceiling +10%) | **{warm_p50_delta_pct:+.1f}%** ({warm_p50_base:.2f} ms &rarr; {warm_p50_cand:.2f} ms) | **{'PASS' if gate2_pass else 'FAIL'}** |
-| **Gate 3** | Warm Query Tail Latency (P99) | &le; +10.0% | **{warm_p99_delta_pct:+.1f}%** ({warm_p99_base:.2f} ms &rarr; {warm_p99_cand:.2f} ms) | **{'PASS' if gate3_pass else 'FAIL'}** |
+| **Gate 2** | Warm Probe P50 Non-Regression | &le; +5.0% (ceiling +10%) | **{warm_p50_delta_pct:+.1f}%** ({warm_p50_base:.2f} ms &rarr; {warm_p50_cand:.2f} ms) | **{'PASS' if gate2_pass else 'FAIL'}** |
+| **Gate 3** | Warm Probe Tail Latency (P99) | &le; +10.0% | **{warm_p99_delta_pct:+.1f}%** ({warm_p99_base:.2f} ms &rarr; {warm_p99_cand:.2f} ms) | **{'PASS' if gate3_pass else 'FAIL'}** |
 | **Gate 4** | Container Image Footprint Penalty | &le; +60 MB uncompressed | **+{'$IMG_DELTA_MB'} MB** (+{'$IMG_COMP_DELTA_MB'} MB compressed) | **{'PASS' if gate4_pass else 'FAIL'}** |
 | **Gate 5** | SC-04 Metadata Security Check | 100% PASS (0 TestAuth) | **{'$SC04_R2R_STATUS'}** | **{'PASS' if gate5_pass else 'FAIL'}** |
 
@@ -365,9 +365,9 @@ report = f'''# ReadyToRun Empirical Impact Measurement Report (PLAN-OPS-174)
 |---|---|---|---|
 | **Cold Start P50 (Median)** | {cold_p50_base:.1f} ms | {cold_p50_cand:.1f} ms | {cold_reduction_pct:+.1f}% |
 | **Cold Start Mean** | {cold_mean_base:.1f} ms | {cold_mean_cand:.1f} ms | {((cold_mean_base - cold_mean_cand) / cold_mean_base) * 100.0:+.1f}% |
-| **Warm Query P50** | {warm_p50_base:.2f} ms | {warm_p50_cand:.2f} ms | {warm_p50_delta_pct:+.1f}% |
-| **Warm Query P90** | {warm_non_r2r['p90']:.2f} ms | {warm_r2r['p90']:.2f} ms | {((warm_r2r['p90'] - warm_non_r2r['p90']) / warm_non_r2r['p90']) * 100.0:+.1f}% |
-| **Warm Query P99** | {warm_p99_base:.2f} ms | {warm_p99_cand:.2f} ms | {warm_p99_delta_pct:+.1f}% |
+| **Warm Probe P50** | {warm_p50_base:.2f} ms | {warm_p50_cand:.2f} ms | {warm_p50_delta_pct:+.1f}% |
+| **Warm Probe P90** | {warm_non_r2r['p90']:.2f} ms | {warm_r2r['p90']:.2f} ms | {((warm_r2r['p90'] - warm_non_r2r['p90']) / warm_non_r2r['p90']) * 100.0:+.1f}% |
+| **Warm Probe P99** | {warm_p99_base:.2f} ms | {warm_p99_cand:.2f} ms | {warm_p99_delta_pct:+.1f}% |
 '''
 
 with open('$OUT_DIR/r2r-spike-report.md', 'w') as f:

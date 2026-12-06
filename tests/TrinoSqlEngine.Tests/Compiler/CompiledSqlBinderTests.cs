@@ -249,9 +249,32 @@ public class CompiledSqlBinderTests
             return;
         }
 
+        if (dialect == TargetSqlDialect.Databricks)
+        {
+            // Databricks inlines the server-issued offset into the OFFSET clause; the caller p0 stays a bound parameter of its own.
+            var inlined = compiled with { Sql = "SELECT @p1 LIMIT 5 OFFSET @p0" };
+            using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
+            binder.Bind(cmd, inlined, CallerP0("evil"));
+            Assert.Equal("SELECT @p1 LIMIT 5 OFFSET 20", cmd.CommandText);
+            var bound = Assert.Single(cmd.Parameters.Cast<System.Data.Common.DbParameter>());
+            Assert.Equal("evil", bound.Value);
+            return;
+        }
+
         var values = BoundValues(binder, compiled, CallerP0("evil"));
         Assert.Equal(20L, Convert.ToInt64(values[0]));
         Assert.Equal("evil", values[1]);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Databricks_PageOffsetMarkerMissingFromSql_FailsClosed()
+    {
+        // The generator always emits the page offset marker; a slot whose marker is missing is a broken template and is refused.
+        var compiled = Compiled("SELECT 1",
+            Param(0, 20L, SqlParameterType.Int64, ParameterOrigin.PageOffset)) with { Dialect = TargetSqlDialect.Databricks };
+        using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
+        Assert.Throws<System.Security.SecurityException>(() => new DatabricksCompiledSqlBinder().Bind(cmd, compiled, CallerP0("evil")));
     }
 
     [Theory]

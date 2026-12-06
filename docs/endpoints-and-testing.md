@@ -10,14 +10,14 @@ CSRF Protection: Mandatory for GraphQL; required for REST when browser indicator
 
 | Group | Paths | Auth Requirements | Activation Switch | Primary Test Coverage |
 |---|---|---|---|---|
-| **GraphQL** | `/graphql`, `/graphql/{domain}` (GET/POST/WebSocket) | Authenticated + CSRF | Always active; Nitro IDE in Dev only | `WalkingSkeleton`, `EndToEndSqlite` |
-| **Metrics & Health** | `/metrics`, `/health/live`, `/health/ready` | Metrics: Auth; Health: Anonymous | Always active | `WalkingSkeleton`, `EndToEndSqlite` |
+| **GraphQL** | `/graphql`, `/graphql/{domain}` (GET/POST/WebSocket) | Authenticated + CSRF | Always active; Nitro IDE in Dev only | `WalkingSkeleton` |
+| **Metrics & Health** | `/metrics`, `/health/live`, `/health/ready` | Metrics: Auth; Health: Anonymous | Always active | `WalkingSkeleton` |
 | **GraphQL Schema Status** | `GET /api/v1/catalog/graphql-schema-status` (200 `Current`, 503 `Updating` with `Retry-After: 1`) | Authenticated | Always active | `CatalogGraphQlChangeSignalTests` |
 | **Authentication & Session** | `/api/auth/login` (GET/POST), `/session`, `/logout` | Basic / ForwardAuth / Session | Always active | `WalkingSkeleton`, `BasicAuthOptimizationTests` |
 | **Developer Hub** | `/`, `/getting-started`, `/api/dev/info`, `/personas`, `/login/{persona}` | Anonymous | `Development` environment only | `InsecureGettingStarted` |
 | **System & Monitoring** | `/api/governance/system/{metrics,health,resource-groups}` | Role-gated | `SystemMetrics.Enabled` | Unit tests |
-| **Governed WebSQL** | `POST /api/v1/sql`, `/api/sql` | Authenticated (DML requires explicit approved `WriteRules`) | `WebSql.Enabled` | `GovernedWebSql`, `EndToEndSqlite` |
-| **Declarative SQL Endpoints** | `/api/v1/queries/`, `/openapi.json`, `/{name}` (GET/POST) | Authenticated | `SqlEndpoints.Enabled` + `WebSql.Enabled` | `EndToEndSqlite`, Unit tests |
+| **Governed WebSQL** | `POST /api/v1/sql`, `/api/sql` | Authenticated (DML requires explicit approved `WriteRules`) | `WebSql.Enabled` | `GovernedWebSql` |
+| **Declarative SQL Endpoints** | `/api/v1/queries/`, `/openapi.json`, `/{name}` (GET/POST) | Authenticated | `SqlEndpoints.Enabled` + `WebSql.Enabled` | Unit tests |
 | **Stored Procedures** | `/api/v1/procedures/*` | Authenticated | `SqlEndpoints.Procedures.Enabled` (SQL Server) | Unit tests (`ProcedureYamlGeneratorTests`) |
 | **Data Product & HTTP API Git Sync** | `POST /api/v1/products/sync/{plan,apply}`, `POST /api/v1/products/sync/webhook/{tenant}` | `DataProductSync` (Webhook: HMAC-signed anonymous) | Always active | Unit tests (`ProductSyncTests`, `HttpApiSyncTests`) |
 | **OData v4 & OpenAPI 3.1** | `/odata/v4`, `$metadata`, `$openapi`, `/{domain}/{schema}/{table}`, `/ui/swagger`, `/docs` | Authenticated (or Development) | Always active | `ODataIntegration`, `OpenApiDocsEndToEnd` |
@@ -57,9 +57,9 @@ Autheris maintains a comprehensive test suite of **5,600+ automated tests** veri
 | Project | Type | Count | Focus |
 |---|---|---|---|
 | [`Autheris.Tests.Unit`](../tests/Autheris.Tests.Unit) | Unit & Property-Based | **3,820** | Policy evaluation, column masking, ReBAC, AST transforms, audit hashing, access profiles, 2FA, REST Data API, MCP Tools & HitL, and cryptographic fail-closed validation. |
-| [`TrinoSqlEngine.Tests`](../tests/TrinoSqlEngine.Tests) | Parser & Compiler | **1,421** | SQL AST generation, dialect pushdown (T-SQL, PostgreSQL, SQLite, DuckDB, Oracle, Snowflake), constant folding, keyword support, and injection prevention. |
+| [`TrinoSqlEngine.Tests`](../tests/TrinoSqlEngine.Tests) | Parser & Compiler | **1,421** | SQL AST generation, dialect pushdown (T-SQL, PostgreSQL, DuckDB, Oracle, Snowflake), constant folding, keyword support, and injection prevention. |
 | [`Autheris.Tests.Architecture`](../tests/Autheris.Tests.Architecture) | Architecture & Layering | **13** | Clean / Onion Architecture constraints, zero-dependency domain, no foreign SDK leaks into core, and isolation rules. |
-| [`Autheris.Tests.Integration`](../tests/Autheris.Tests.Integration) | End-to-End Integration | **239** | HTTP endpoints via `WebApplicationFactory<Program>`, SQLite/PostgreSQL flows, OData, WebSQL, and ForwardAuth. |
+| [`Autheris.Tests.Integration`](../tests/Autheris.Tests.Integration) | End-to-End Integration | **239** | HTTP endpoints via `WebApplicationFactory<Program>`, PostgreSQL flows, OData, WebSQL, and ForwardAuth. |
 | [`Autheris.Extensions.Tests`](../tests/Autheris.Extensions.Tests) | Foreign Connectors | **60+** | Iceberg Lakehouse, DataCatalog orchestration, and OpenLineage. |
 | [`Autheris.Modules.Dbt.Tests`](../modules/Autheris.Modules.Dbt.Tests) | dbt Module | **40+** | dbt manifest sync, model contracts, proposals, exposures, and Cloud webhooks. |
 | [`Autheris.Modules.OpenMetadata.Tests`](../modules/Autheris.Modules.OpenMetadata.Tests) | OpenMetadata Module | **50+** | OpenMetadata sync, consent reconciliation, tenant filtering, and replay protection. |

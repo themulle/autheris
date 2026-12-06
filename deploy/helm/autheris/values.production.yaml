@@ -61,6 +61,12 @@ resources:
     cpu: 1000m
     memory: 1024Mi
 
+# Multi-replica release: affinity stays on (cookie and ClientIP hint); prefer a dedicated ReadWriteMany claim for async results:
+#   --set highAvailability.sharedScratch.existingClaim=<rwx-pvc>
+highAvailability:
+  sessionAffinity:
+    enabled: true
+
 autoscaling:
   enabled: true
   minReplicas: 3
@@ -105,3 +111,6 @@ gateway:
   redis:
     enabled: true
     instanceName: "AutherisProd:"
+    # Required for replicas > 1 (the render fails otherwise); the Secret holds the StackExchange.Redis configuration string.
+    existingSecret: "autheris-redis-secrets"
+    configurationSecretKey: "configuration"

@@ -132,4 +132,78 @@ public sealed class CallerQueryLimitsServiceTests
         section.ShouldContain("Retry-After");
         section.ShouldNotContain("7777");
     }
+
+    private static GatewayOptions CostOptions(int? standardCapacity = null, int? scopeCapacity = null)
+    {
+        var o = Options();
+        if (standardCapacity is { } c)
+        {
+            o.RateLimiting.ClientTiers.TierLimits["Standard"] = new ClientTierLimitOverride { MaxTokensCapacity = c };
+        }
+
+        if (scopeCapacity is { } s)
+        {
+            o.RateLimiting.ClientTiers.ScopeLimits["agent.read"] = new ClientTierLimitOverride { MaxTokensCapacity = s };
+        }
+
+        return o;
+    }
+
+    [Fact]
+    public async Task SqlCostPerStatement_Default_IsInstallationValue()
+    {
+        var limits = await Service(CostOptions(standardCapacity: 10_000)).ResolveAsync(Caller("u1", null), null, null);
+
+        limits.Sql!.MaxCostPerStatement.ShouldBe(new LimitValue(6000, "installation"));
+    }
+
+    [Fact]
+    public async Task SqlCostPerStatement_StandardTier_IsCappedByBucketCapacity()
+    {
+        var limits = await Service(CostOptions()).ResolveAsync(Caller("u1", null), null, null);
+
+        limits.Sql!.MaxCostPerStatement.ShouldBe(new LimitValue(1000, "installation"));
+    }
+
+    [Fact]
+    public async Task SqlCostPerStatement_TierOverride_ReportsTier()
+    {
+        var limits = await Service(CostOptions(standardCapacity: 2000)).ResolveAsync(Caller("u1", null), null, null);
+
+        limits.Sql!.MaxCostPerStatement.ShouldBe(new LimitValue(2000, "tier"));
+    }
+
+    [Fact]
+    public async Task SqlCostPerStatement_ScopeCapacity_ReportsScope_AndNeverLeaksOtherScopes()
+    {
+        var service = Service(CostOptions(scopeCapacity: 500));
+
+        var agent = await service.ResolveAsync(Caller("u1", "agent.read"), null, null);
+        var plain = await service.ResolveAsync(Caller("u2", null), null, null);
+
+        agent.Sql!.MaxCostPerStatement.ShouldBe(new LimitValue(500, "scope"));
+        plain.Sql!.MaxCostPerStatement.ShouldBe(new LimitValue(1000, "installation"));
+        JsonSerializer.Serialize(plain, McpResultJson.Options).ShouldNotContain("\"scope\"");
+    }
+
+    [Fact]
+    public async Task CostModel_DefaultText()
+    {
+        var limits = await Service(CostOptions()).ResolveAsync(Caller("u1", null), null, null);
+
+        limits.Sql!.CostModel.ShouldBe(
+            "Estimate: 1 + 0.5 per row of the LIMIT or page.size (0.05 for GROUP BY, DISTINCT or aggregate-only statements) + 25 per join + 30 per subquery level + 50 without LIMIT or paging; delivered rows are settled afterwards.");
+    }
+
+    [Fact]
+    public async Task GuideSection_ListsSqlCostPerStatementAndModel()
+    {
+        var limits = await Service(CostOptions()).ResolveAsync(Caller("u1", null), null, null);
+
+        var section = McpCallerLimitsGuideSection.Render(limits);
+
+        section.ShouldContain("**SQL cost per statement:** 1000 (source: installation)");
+        section.ShouldContain("**SQL cost model:** Estimate: 1 + 0.5 per row");
+        section.ShouldContain("estimate stays under the SQL cost per statement");
+    }
 }

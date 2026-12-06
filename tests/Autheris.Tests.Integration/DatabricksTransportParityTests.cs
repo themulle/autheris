@@ -40,7 +40,7 @@ using Xunit;
 /// </summary>
 [Trait("Category", "Spark")]
 [Trait("Category", "Security")]
-public sealed class DatabricksTransportParityTests : IClassFixture<SparkProxyFixture>, IAsyncLifetime, IDisposable
+public sealed partial class DatabricksTransportParityTests : IClassFixture<SparkProxyFixture>, IAsyncLifetime, IDisposable
 {
     private const string Source = "dbx";
     private const string SourceNoTrino = "dbx_notrino";
