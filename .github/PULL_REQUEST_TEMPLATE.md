@@ -15,7 +15,7 @@
 ## Labels
 
 ### freeze-exception
-- Reserved for security fixes (SEC-SIMPL-70: GHSA id, Dependabot/Trivy alert, or Phase 3 condition) or owner-mandated work packages WP-SIMPL-38..47 listed in `docs/plans/simplification/README.md` (named with their OD in the PR description).
+- Reserved for security fixes (SEC-SIMPL-70: GHSA id, Dependabot/Trivy alert, or Phase 3 condition) or owner-mandated work packages WP-SIMPL-38..47 (named with their OD and GitHub issue in the PR description).
 - Allows raising ratchet baselines in the same PR and bypasses the PR size step.
 - The baseline diff requires CODEOWNERS approval with neutral title (SEC-SIMPL-70/01).
 

@@ -153,9 +153,9 @@ Every change bumps the policy epoch of the target table in the same database tra
 
 ## 7. Persistence
 
-The baseline DDL of all three engines (PostgreSQL, SQL Server, SQLite) defines:
+The baseline DDL of both engines (PostgreSQL and SQL Server) defines:
 
-| Table | Column | Type (SQLite notation) | Meaning |
+| Table | Column | Type (PostgreSQL-style notation) | Meaning |
 | :--- | :--- | :--- | :--- |
 | `CONSENT_ROW_FILTERS` | `key_set_strategy` | `INTEGER NULL` | Rule-level strategy (0 `Exists`, 1 `KeySetCache`) |
 | | `key_set_duration_seconds` | `INTEGER NULL` | Rule-level duration |
@@ -219,10 +219,10 @@ A violation of a security control (`SecurityException`) or a limit (`SqlLimitExc
 
 | Key type | Foreign key type |
 | :--- | :--- |
-| Integer | Integer of equal or wider range (SQLite: all integer types are one class) |
+| Integer | Integer of equal or wider range |
 | Exact numeric with scale 0 (`decimal`/`numeric`, `number` on Oracle) | Exact numeric with scale 0 |
 | Bounded non-Unicode text (`char`, `varchar`, `varchar2`) | Bounded non-Unicode or Unicode text |
-| Bounded Unicode text (`nchar`, `nvarchar`, `nvarchar2`; all bounded text on PostgreSQL and SQLite) | Bounded Unicode text |
+| Bounded Unicode text (`nchar`, `nvarchar`, `nvarchar2`; all bounded text on PostgreSQL) | Bounded Unicode text |
 | `uniqueidentifier` (SQL Server) / `uuid` (PostgreSQL) | The same |
 
 Everything else is not bindable: LOB and `MAX` types, unbounded text, floating point, dates, binary, unknown types, and `nvarchar` to `varchar` (it would convert lossily and could match unrelated values). **Collation rule:** when both columns expose a collation and the two differ (case-insensitive comparison of the names), the pair is not bindable; a missing collation on either side does not reject.

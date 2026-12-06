@@ -1,101 +1,81 @@
-# Apache Iceberg & Modern Lakehouse Connector Guide
+# Lakehouse Connector Guide (Apache Iceberg and Delta Lake)
 
-Dieser Leitfaden beschreibt die direkte Anbindung von **Apache Iceberg** Tabellen auf Object Storage (AWS S3, Azure ADLS Gen2, MinIO, lokales Dateisystem) über `Autheris.Extensions`.
-
----
-
-## 1. Übersicht & Zielsetzung
-
-Traditionelle Ansätze zur Abfrage von Lakehouse-Daten über GraphQL erfordern permanente, teure SQL-Warehouses (Snowflake, Databricks, Trino).
-
-Das Modul `Lakehouse` ermöglicht:
-1. **Direkte Abfrage von Iceberg-Metadaten & Parquet-Dateien**: Ohne externe SQL-Cluster, direkt im Arbeitsspeicher des Gateways.
-2. **Automatisches Partition & Stats Pruning**: Überspringt bis zu 95% der Dateien anhand von Partitions- und Min/Max-Metadaten.
-3. **In-Memory Zero-Trust Governance**: Automatische Mandantentrennung (`tenantId`) und PII-Maskierung vor der Bereitstellung an GraphQL, OData oder KI-Agenten (MCP).
+This guide describes the `lakehouse` runtime module ([`modules/Autheris.Modules.Lakehouse`](../../modules/Autheris.Modules.Lakehouse), configuration section `Gateway:Lakehouse`).
 
 ---
 
-## 2. Architektur & Scan-Workflow
+## 1. What the module does
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Client as GraphQL / Power BI / AI Agent
-    participant GW as Autheris Execution Core
-    participant Exec as LakehouseDataSourceExecutor
-    participant Meta as IcebergMetadataReader
-    participant Pruner as IcebergPartitionPruner
-    participant Storage as Object Storage (S3 / Azure / MinIO)
+- **Table metadata.** `IcebergMetadataReader` and `DeltaMetadataReader` read Iceberg and Delta table metadata (current schema, partition spec, snapshot, data file list) through an `ILakehouseStorageProvider`.
+- **File pruning.** `IcebergPartitionPruner` and `DeltaPartitionPruner` drop data files using partition values and column lower/upper bounds. The tenant column predicate is mandatory and fails closed.
+- **Governed scan.** `LakehouseDataSourceExecutor` (data source type `LakehouseIceberg`) and `DeltaLakeDataSourceExecutor` apply tenant isolation and column masking to a scan. A scan without a tenant context is rejected.
+- **Iceberg REST catalog federation.** `IcebergRestCatalogFederationService` serves namespace, table and credential endpoints (below).
+- **Storage providers.** `LocalStorageProvider`, `S3LakehouseStorageProvider` (SigV4 signing) and `AzureBlobStorageProvider`, combined by `CompositeLakehouseStorageProvider` according to `Storage:Provider`.
 
-    Client->>GW: Query { orders(where: { orderDate: { gte: "2026-06-01" } }) }
-    GW->>Exec: ExecuteScanAsync(request)
-    Exec->>Meta: LoadTableMetadataAsync(location)
-    Meta->>Storage: Read v2.metadata.json
-    Storage-->>Meta: Table Metadata & Current Snapshot
-    Exec->>Meta: LoadDataFilesAsync(metadata)
-    Meta->>Storage: Read manifest-list.json
-    Storage-->>Meta: Candidate Data Files
-    Exec->>Pruner: PruneDataFiles(files, predicates, spec)
-    Pruner-->>Exec: Pruned Files (80-95% skipped)
-    Exec->>Storage: Scan Matching Parquet Chunks
-    Exec->>Exec: Apply PII & GDPR Art. 9 Masking
-    Exec-->>GW: Sanitized LakehouseScanResult
-    GW-->>Client: Filtered & Masked JSON
-```
+Reading Parquet data files is not implemented. When a scan matches data files, the executors answer with a "not implemented" error (HTTP 501), except with demo data enabled (Development), where they return sample rows synthesized from file metadata.
 
 ---
 
-## 3. Konfiguration (`appsettings.json`)
+## 2. Configuration
+
+Options are bound from `Gateway:Lakehouse`:
 
 ```json
 {
   "Gateway": {
+    "Modules": { "Enabled": [ "lakehouse" ] },
     "Lakehouse": {
       "Enabled": true,
       "MetadataCacheTtlMinutes": 15,
-      "MaxConcurrentFileScans": 16,
       "MaxScanRowsLimit": 50000,
       "Storage": {
-        "Provider": "S3", // "Local" | "S3" | "AzureBlob"
-        "S3": {
-          "Endpoint": "http://minio:9000",
-          "Bucket": "analytics-lake",
-          "AccessKey": "minioadmin",
-          "SecretKey": "${LAKEHOUSE_S3_SECRET}"
-        },
-        "Local": {
-          "BasePath": "/data/lakehouse"
-        }
+        "Provider": "S3",
+        "S3Endpoint": "http://minio:9000",
+        "S3Bucket": "analytics-lake",
+        "S3Region": "us-east-1",
+        "S3AccessKey": "<value>",
+        "S3SecretKey": "<value>",
+        "S3AllowedBuckets": [ "analytics-lake" ],
+        "MaxReadBytes": 67108864
       },
       "Tables": {
         "orders": {
           "Format": "Iceberg",
           "Location": "tables/orders/metadata/v2.metadata.json",
-          "PartitionColumns": ["tenantId", "orderDate"],
+          "PartitionColumns": [ "tenantId", "orderDate" ],
           "Sensitivity": "HIGH"
         }
-      },
-      "InsecureFlags": {
-        "warn_allow_unsigned_s3_requests": false,
-        "danger_bypass_lakehouse_auth": false
       }
     }
   }
 }
 ```
 
+| Option | Meaning |
+| :--- | :--- |
+| `Storage:Provider` | `Local` (default), `S3` or `AzureBlob`. |
+| `Storage:LocalBasePath` | Base directory for `Local`. |
+| `Storage:S3Endpoint`, `S3Bucket`, `S3Region`, `S3AccessKey`, `S3SecretKey` | S3-compatible storage (AWS S3, MinIO). |
+| `Storage:AzureAccountName`, `AzureContainer`, `AzureAccountKey` | Azure Blob Storage / ADLS Gen2. |
+| `Storage:S3AllowedBuckets`, `AzureAllowedContainers` | Allowlists of buckets and containers the module may read. |
+| `Storage:MaxReadBytes` | Per-read size limit (default 64 MiB). |
+| `MetadataCacheTtlMinutes` | Metadata cache lifetime, 1 to 1440 (default 15). |
+| `MaxScanRowsLimit` | Upper bound for rows per scan, 1 to 500000 (default 50000). |
+| `Tables:<name>` | `Format`, `Location`, `PartitionColumns`, `Sensitivity` (default `LOW`) of a configured table. |
+
+Two `Gateway:Insecure` flags relax the module for local test rigs: `warn_allow_unsigned_s3_requests` and `danger_bypass_lakehouse_auth`. Storage calls use the hardened outbound handler with the `Lakehouse` egress integration.
+
 ---
 
-## 4. Partition Pruning & Min/Max Bounds
+## 3. Iceberg REST catalog endpoints
 
-- **Präfix-Filter**: Filter wie `>= 2026-06-01` oder `== tenant-alpha` werten sowohl die exakten `PartitionValues` als auch die Spalten-Bounds `LowerBounds` und `UpperBounds` aus.
-- **Vorteil**: Liegt der gesuchte Zeitraum komplett außerhalb von `[LowerBounds, UpperBounds]`, wird die Datei gar nicht erst über das Netzwerk geladen.
+All routes live under `/modules/lakehouse/iceberg/v1`, require authentication and a tenant context:
 
----
+| Endpoint | Method |
+| :--- | :---: |
+| `/{prefix}/namespaces` | `GET` |
+| `/{prefix}/namespaces/{namespace}/tables` | `GET` |
+| `/{prefix}/namespaces/{namespace}/tables/{table}` | `GET` |
+| `/{prefix}/namespaces/{namespace}/tables/{table}/credentials` | `POST` |
 
-## 5. Testen & Lokale Verifikation
-
-```bash
-# Alle Lakehouse-Integrationstests ausführen
-dotnet test AutherisExtensions.slnx --filter "FullyQualifiedName~Lakehouse"
-```
+Errors use the Iceberg REST `ErrorModel` with fixed messages (`403 ACCESS_DENIED` / `TRANSPORT_NOT_ALLOWED`, `404 NO_SUCH_TABLE`, `400 BAD_REQUEST`, `501 NOT_IMPLEMENTED`).

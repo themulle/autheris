@@ -1,260 +1,121 @@
-# GraphQL Gateway Benchmark Suite auf Hetzner (Autheris)
+# Autheris Comparison Benchmark (Hetzner)
 
-Dieses Verzeichnis enthält alle Skripte, Konfigurationen, Dockerfiles und Anleitungen, um **Autheris** objektiv und reproduzierbar gegen führende GraphQL-Engines (**Hasura**, **Apollo Server 5**, **PostGraphile**) auf **Hetzner Cloud oder Dedicated Servern** zu benchmarken.
+This directory contains the scripts, configurations, Dockerfiles and instructions to benchmark **Autheris** reproducibly against **Hasura**, **Apollo Server 5** and **PostGraphile** on Hetzner Cloud servers, or on a single host.
 
-Als Referenzbasis dient der bewährte Standard-Benchmark [`hasura/graphql-bench`](https://github.com/hasura/graphql-bench) mit der relationalen **Chinook-Datenbank** (PostgreSQL) und dem Lasttest-Tool **k6**.
+The workload is modeled on [`hasura/graphql-bench`](https://github.com/hasura/graphql-bench) with the **Chinook** PostgreSQL database; load is generated with **k6**. Published results and the measurement protocol are in [`../results`](../results) and [`../protocol`](../protocol).
 
 ---
 
-## 1. Übersicht & Zielsetzung
+## 1. Overview
 
-| Komponente | Details |
+| Component | Details |
 |---|---|
-| **Gateways im Test** | • **GqlGateway** (.NET 10 / HotChocolate / FastSqlEngine)<br>• **Hasura GraphQL Engine v2** (Haskell / C++)<br>• **Apollo Server 5** (Node.js 20)<br>• **PostGraphile** (Node.js 20 / Graphile Engine) |
-| **Datenbank** | PostgreSQL 16 mit **Chinook-Datensatz** (Artists, Albums, Tracks, Genres, Customers) |
-| **Lastgenerator** | **k6** (High-Performance C++/Go Load Generator) & **graphql-bench** / **autocannon** |
-| **Ziel-Infrastruktur** | Hetzner Cloud (z.B. CPX41 / CCX33) oder Hetzner Dedicated Server (AX42 / AX52) |
-| **Messgrößen** | RPS (Durchsatz), Latenzen (P50, P90, P95, P99), Fehlerrate, CPU- & RAM-Effizienz |
+| Gateways under test | Autheris (.NET 11, container `bench-gqlgateway`, port 5000), Hasura GraphQL Engine v2 (port 8085), Apollo Server 5 (port 4000), PostGraphile 5 (port 5001) |
+| Database | PostgreSQL with the Chinook data set (`configs/chinook.sql`) |
+| Load generator | k6 (`configs/k6/load_test.js`), plus the `graphql-bench` configuration in `configs/graphql-bench/config.yaml` |
+| Metrics | Throughput, latency percentiles, error rate |
+
+All gateway containers in `docker/docker-compose.yml` are limited to `cpus: 4.0` and `memory: 4G`; PostgreSQL gets `cpus: 4.0` and `memory: 6G`.
 
 ---
 
-## 2. Hetzner Server-Empfehlungen & Topologie
+## 2. Topologies
 
-Für valide, unverfälschte Messergebnisse ohne "Noisy Neighbors" oder CPU-Throttling:
-
-### Variante A: 2-Server Topologie (Empfohlen für exakte Messungen)
-* **Server 1 (Load Generator):** Hetzner Cloud `CPX31` (4 vCPU, 8 GB RAM) – Führt k6 / graphql-bench aus.
-* **Server 2 (SUT: Gateways & DB):** Hetzner Cloud `CCX33` (8 **Dedicated** AMD vCPU, 32 GB RAM) oder `CPX41` (8 vCPU, 16 GB RAM).
-* **Netzwerk:** Privates Hetzner Cloud Netzwerk (10 Gbit/s, Latenz < 0.3 ms im selben RZ, z.B. Falkenstein `fsn1`).
-
-### Variante B: All-in-One Server (Schnell & Kostengünstig)
-* **Einzelsystem:** Hetzner Cloud `CPX41` (~0,045 €/Std. / ~27 €/Monat) oder Hetzner Dedicated `AX42` (AMD Ryzen 7, 64 GB RAM).
-* Alle Komponenten laufen isoliert via Docker Compose mit festgelegten CPU- und RAM-Limits (`cpus: 4.0`, `mem_limit: 4G`).
+- **Single host** (`run_single_host.sh`): all components run in Docker Compose on one machine.
+- **Three hosts** (`run_multi_host.sh`): `hcloud/provision_3tier_cluster.sh` creates a database host, a gateway host and a client host on a private Hetzner network (`10.0.1.10`, `10.0.1.20`, `10.0.1.30`). Server types default to `cpx42` (database), `ccx33` (gateway) and `cpx32` (client) and can be overridden with `TYPE_DB`, `TYPE_GATEWAY` and `TYPE_CLIENT`.
 
 ---
 
-## 3. Verzeichnisstruktur in `gql_bench`
+## 3. Directory layout
 
 ```
-gql_bench/
-├── README.md                      # Diese Dokumentation
-├── configs/
-│   ├── chinook.sql                # Vollständiges Chinook DB-Schema & Daten
-│   ├── apollo-server/             # Apollo Server 5 Implementierung mit PostgreSQL-Pool
-│   │   ├── package.json
-│   │   └── index.js
-│   ├── postgraphile/              # PostGraphile Node.js Benchmark-Runner
-│   │   ├── package.json
-│   │   └── index.js
-│   ├── hasura-metadata/           # Hasura Chinook Tabellen- & Beziehungs-Tracking
-│   │   ├── psql_track_chinook_tables.json
-│   │   └── psql_track_chinook_relationships.json
-│   ├── gql-gateway/               # Benchmark-Konfiguration für GqlGateway
-│   │   └── appsettings.bench.json # Tuning: Hohe Rate-Limits, Test-Auth, Server-GC
-│   ├── graphql-bench/             # Original graphql-bench Query-Konfiguration
-│   │   └── config.yaml
-│   └── k6/                        # Modulare k6-Testskripte
-│       └── load_test.js
-├── docker/
-│   ├── docker-compose.yml         # Startet Postgres, Hasura, Apollo, PostGraphile, GqlGateway
-│   ├── Dockerfile.gql             # Multi-Stage Build für GqlGateway (.NET 10)
-│   ├── Dockerfile.apollo          # Dockerfile für Apollo Server 5
-│   └── Dockerfile.postgraphile    # Dockerfile für PostGraphile
-├── hcloud/
-│   ├── cloud-init.yaml            # Automatisches Hetzner Cloud-Init Provisioning
-│   └── provision_hetzner_servers.sh # CLI-Skript zur Server-Erstellung mit hcloud
-├── scripts/
-│   ├── 01_hetzner_setup.sh        # Host-Provisioning, Docker, .NET, Node, Kernel-Tuning
-│   ├── 02_init_database.sh        # Startet Postgres & verifiziert Chinook-Tabellen
-│   ├── 03_start_gateways.sh       # Baut/startet Gateways, setzt Hasura-Metadaten, Warmup
-│   ├── 04_run_benchmarks.sh       # Führt k6 Benchmark-Matrix über alle Gateways aus
-│   └── 05_analyze_results.py      # Wertet JSON-Ergebnisse aus, erzeugt Markdown/CSV-Report
-└── results/                       # Verzeichnis für JSON-Ergebnisse und Berichte
+benchmarks/load/
+  configs/
+    chinook.sql                 Chinook schema and data
+    governance-db.sql           Governance database setup for Autheris
+    gql-gateway/                appsettings.bench.json (high rate limits, test auth)
+    apollo-server/, postgraphile/   Node.js benchmark runners
+    hasura-metadata/            Hasura table and relationship tracking
+    graphql-bench/config.yaml   graphql-bench query configuration
+    k6/load_test.js             k6 test script
+  docker/                       docker-compose.yml, docker-compose.gateway.yml and the Dockerfiles
+  hcloud/                       cloud-init.yaml, provision_hetzner_servers.sh, provision_3tier_cluster.sh
+  scripts/
+    01_hetzner_setup.sh         Host provisioning (Docker, k6, .NET, Node.js) and kernel tuning
+    02_init_database.sh         Starts PostgreSQL and verifies the Chinook tables
+    03_start_gateways.sh        Builds and starts the gateways, sets Hasura metadata, warms up
+    04_run_benchmarks.sh        Runs the k6 matrix over all gateways
+    05_analyze_results.py       Produces Markdown and CSV reports
+    lib_secrets.sh              Per-run random credentials
+    cold-start.sh, measure-r2r-impact.sh, run_autheris_ramp10k.sh   Additional measurement scripts
+  results/                      JSON results and reports
+  run_single_host.sh, run_multi_host.sh, run_multi_host.ps1
 ```
 
 ---
 
-## 4. Ausführung: Single-Host vs. 3-Tier Multi-Host
+## 4. Running
 
-In der Wurzel des Verzeichnisses stehen zwei komfortable Master-Skripte bereit:
+### Single host
 
-### Variante A: Single-Host Schnellstart (`run_single_host.sh`)
-Führt alle Schritte (Setup, DB, Gateways, k6-Lauf, Analyse) auf einem einzigen Server aus:
 ```bash
-cd /root/autheris/benchmarks/load
-
-# Standard-Benchmark (30s, 1.000 RPS)
-./run_single_host.sh --full
-
-# Schneller Funktionstest (10s, 500 RPS)
-./run_single_host.sh --quick
-
-# Stufenweiser Lasttest (Ramp-up von 100 bis 5.000 RPS)
-./run_single_host.sh --ramp
+cd benchmarks/load
+./run_single_host.sh --full     # 30 s, 1000 RPS (default)
+./run_single_host.sh --quick    # 10 s, 500 RPS
+./run_single_host.sh --deep     # 60 s, 2500 RPS
+./run_single_host.sh --ramp     # ramp from 100 to 5000 RPS
 ```
 
----
+Further options: `--duration <time>`, `--rps <number>`, `--vus <number>` (default 50), `--skip-setup`; see `--help`.
 
-### Variante B: Offizieller 3-Tier Multi-Host Benchmark (`run_multi_host.sh`)
-Orchestriert automatisch die **vollständige 3-Server-Architektur** auf Hetzner Cloud (DB, Gateway, Client-Loadgenerator im 10G-Privatnetz):
+### Three hosts on Hetzner Cloud
+
 ```bash
-cd /root/autheris/benchmarks/load
-export HCLOUD_TOKEN="dein-hetzner-cloud-api-token"
-
-# Startet Cluster, initialisiert DB, deployt Gateways, führt Lasttest aus und sammelt Ergebnisse
+cd benchmarks/load
+export HCLOUD_TOKEN="<hetzner-cloud-api-token>"
 ./run_multi_host.sh --full
-
-# Nach Abschluss Server automatisch löschen (Kostenminimierung)
-./run_multi_host.sh --full --auto-destroy
+./run_multi_host.sh --full --auto-destroy   # delete the servers afterwards
 ```
 
----
+Options include `--quick`, `--deep`, `--duration`, `--rps` and `--skip-provision`; see `--help`.
 
-### Manuelle Einzelschritte (falls gewünscht)
-
----
-
-### Schritt 1: Workspace auf den Hetzner Server kopieren
-
-Vom lokalen Entwicklungsrechner:
-```bash
-# Workspace auf den Hetzner Server übertragen
-rsync -avz --exclude 'bin' --exclude 'obj' --exclude 'node_modules' \
-  /root/autheris/ root@<HETZNER_SERVER_IP>:/root/autheris/
-
-# Per SSH einloggen
-ssh root@<HETZNER_SERVER_IP>
-cd /root/autheris/benchmarks/load
-```
-
----
-
-### Schritt 2: Host einrichten & Kernel tunen
-
-Das Skript `scripts/01_hetzner_setup.sh` optimiert den Linux-Kernel für hohen Netzwerkdurchsatz (`somaxconn=65535`, `tcp_tw_reuse`, erweiterte Port-Range, `nofile=1048576`) und installiert Docker, k6, .NET 10 und Node.js:
+### Manual steps
 
 ```bash
-./scripts/01_hetzner_setup.sh
-```
-
----
-
-### Schritt 3: Chinook PostgreSQL Datenbank initialisieren
-
-Startet PostgreSQL 16 mit der Chinook-Datenbank und führt ein automatisches `VACUUM ANALYZE` durch:
-
-```bash
-./scripts/02_init_database.sh
-```
-
----
-
-### Schritt 4: Gateways starten & aufwärmen
-
-Baut und startet alle vier GraphQL Gateways, konfiguriert die Relationen in Hasura und führt **Warmup-Requests** durch, um JIT-Kompilierungsartefakte vor der eigentlichen Messung zu eliminieren:
-
-```bash
-./scripts/03_start_gateways.sh
-```
-
-Endpoints nach dem Start:
-* **Hasura GraphQL Engine:** `http://localhost:8085/v1/graphql`
-* **Apollo Server 5:** `http://localhost:4000/`
-* **PostGraphile:** `http://localhost:5001/graphql`
-* **GqlGateway:** `http://localhost:5000/graphql`
-
----
-
-### Schritt 5: Benchmark Matrix ausführen
-
-Führt die Lasttests über alle konfigurierten Gateways und Abfragetypen aus:
-
-```bash
-# Standardlauf: 30s pro Test bei 1.000 RPS
-./scripts/04_run_benchmarks.sh
-
-# Benutzerdefinierte Parameter:
+./scripts/01_hetzner_setup.sh     # host setup and kernel tuning (somaxconn, tcp_tw_reuse, nofile limit)
+./scripts/02_init_database.sh     # PostgreSQL with Chinook, VACUUM ANALYZE
+./scripts/03_start_gateways.sh    # build, start, 20 warmup requests per gateway
+./scripts/04_run_benchmarks.sh    # DURATION=30s RPS=1000 VUS=50 SCENARIO=rps by default
 DURATION=60s RPS=2500 VUS=100 ./scripts/04_run_benchmarks.sh
-
-# Stufenweiser Lastrampen-Test (Ramp-up bis 5.000 RPS):
 SCENARIO=ramp DURATION=70s ./scripts/04_run_benchmarks.sh
+python3 ./scripts/05_analyze_results.py   # re-run the analysis
 ```
 
----
-
-### Schritt 6: Ergebnisse analysieren & Berichte einsehen
-
-Nach dem Benchmark-Lauf generiert `scripts/05_analyze_results.py` automatisch:
-1. Eine sortierte Markdown-Tabelle im Terminal.
-2. Einen Markdown-Bericht in `results/report_<timestamp>.md`.
-3. Eine strukturierte CSV-Datei in `results/report_<timestamp>.csv`.
-
-Manueller Aufruf zur Neuanalyse:
-```bash
-python3 ./scripts/05_analyze_results.py
-```
+`SCENARIO` is one of `rps`, `vus` or `ramp`. Reports are written to `results/report_<timestamp>.md` and `results/report_<timestamp>.csv`.
 
 ---
 
-## 5. Getestete Abfragetypen (Workloads)
+## 5. Workloads
 
-1. **`pk` (Primary Key Lookup):**
-   ```graphql
-   query AlbumByPK {
-     albums_by_pk(id: 1) { id title }
-   }
-   ```
-   *Misst den minimalen Gateway-Overhead: HTTP-Parsing, GraphQL-AST, Auth/Validierung, Serialisierung.*
-
-2. **`filter` (Gefilterte Suche):**
-   ```graphql
-   query SearchAlbums {
-     albums(where: {title: {_like: "%Rock%"}}) { id title }
-   }
-   ```
-   *Misst Filter-Klauseln und Parameter-Handling.*
-
-3. **`join` (1-Level Relation):**
-   ```graphql
-   query SearchAlbumsWithArtist {
-     albums(where: {title: {_like: "%Rock%"}}) {
-       id
-       title
-       artist { id name }
-     }
-   }
-   ```
-   *Misst N+1 Vermeidung, DataLoader vs. SQL-Join Compilation.*
-
-4. **`deep` (Mehrstufige Verschachtelung):**
-   ```graphql
-   query AlbumWithTracksAndGenre {
-     albums_by_pk(id: 1) {
-       id
-       title
-       tracks { id name genre { name } }
-     }
-   }
-   ```
-   *Misst komplexe Objektgraphen-Auflösung.*
+The Chinook workloads are `pk` (primary key lookup), `filter` (`LIKE` filter), `join` (one-level relation) and `deep` (albums with tracks and genre). Each gateway receives the equivalent query in its own dialect; Autheris additionally runs a `table(domain, name, first)` query on a governed finance table (see `configs/k6/load_test.js`).
 
 ---
 
-## 6. Wichtige Grundsätze für faire Vergleiche
+## 6. Fair-comparison rules
 
-1. **Gleiche Ressourcen (cgroups):** Alle Gateway-Container im `docker-compose.yml` sind exakt auf `cpus: 4.0` und `mem_limit: 4G` begrenzt.
-2. **JIT & Cache Warmup:** Vor jeder Messung werden mindestens 20 Warmup-Requests gesendet, damit .NET Tiered Compilation und V8 TurboFan aktiv sind.
-3. **Logging minimiert:** Alle Gateways laufen mit `LogLevel: Warning`, da Festplatten-I/O bei tausenden RPS sonst zum künstlichen Flaschenhals wird.
-4. **Verbindungspools:** Alle Datenbank-Pools sind identisch auf `100` Verbindungen konfiguriert.
+1. Equal resources: identical container CPU limits (see section 1).
+2. Warmup: at least 20 warmup requests per gateway before measurement so that .NET tiered compilation and V8 are active.
+3. Logging: the Autheris benchmark configuration uses log level `Warning`.
+4. Connection pools: Hasura (`HASURA_GRAPHQL_PG_CONNECTIONS`), Apollo and PostGraphile (`PG_MAX_POOL`) are set to 100 connections.
 
 ## Security notes (benchmark-only environment)
 
 The benchmark stack intentionally runs the gateway in Development mode with the test auth
 handler and `danger_bypass_consent_checks`. It must never be reachable from the public Internet.
 
-* Credentials are not committed. `scripts/lib_secrets.sh` generates a random Postgres password
+* Credentials are not committed. `benchmarks/load/scripts/lib_secrets.sh` generates a random Postgres password
   and Hasura admin secret per run (`openssl rand`) and stores them in the untracked
-  `benchmarks/load/.bench-secrets.env`. Override via `BENCH_DB_PASSWORD` / `BENCH_HASURA_ADMIN_SECRET`.
+  `.bench-secrets.env` in this directory. Override via `BENCH_DB_PASSWORD` / `BENCH_HASURA_ADMIN_SECRET`.
 * Published ports bind to `127.0.0.1` by default. The multi-host orchestrators set
   `DB_BIND_IP` / `GATEWAY_BIND_IP` to the private network addresses (10.0.1.x).
 * `hcloud/provision_3tier_cluster.sh` creates an hcloud firewall (`bench-fw`) that allows only

@@ -8,14 +8,14 @@ An automatically generated, complete reference of all bound configuration keys i
 
 ## 1. Configuration Architecture
 
-The configuration is based on the .NET 10 options pattern (`IOptions<GatewayOptions>`) with strict validation at application startup (**fail-fast** via `ValidateOnStart()`).
+The configuration is based on the .NET 11 options pattern (`IOptions<GatewayOptions>`) with strict validation at application startup (**fail-fast** via `ValidateOnStart()`).
 
 ### 1.1 Hierarchy & Load Order
 Configuration values are evaluated in the following priority (later sources override earlier ones):
 1. **`appsettings.json`**: Base configuration for default settings.
 2. **`appsettings.{Environment}.json`**: Environment-specific overrides (e.g. `appsettings.Development.json` or `appsettings.Production.json`).
 3. **Environment variables**: Container and host configuration (syntax: double underscores `Gateway__Section__Property`).
-4. **Secrets provider**: Key Vault / environment secret fallback for sensitive cryptographic keys.
+4. **Secrets provider**: `*KeyVaultRef` and `*Ref` options hold secret *names*. `DefaultEnvironmentSecretProvider` resolves `file:/run/secrets/<name>` from a mounted file and every other name from configuration or environment variables (also upper-cased with `:` -> `__` and `-` -> `_`; for an `https://<vault>.vault.azure.net/secrets/<name>` URI only `<name>` is used). No Key Vault, KMS or HSM is contacted; an external vault needs a custom `IKeyVaultSecretProvider`.
 
 ### 1.2 Startup Validation & Security Invariants
 When the host starts (`Program.cs`), `GatewayServiceCollectionExtensions.AddGatewayOptions` performs recursive DataAnnotation and semantic security checks. If a condition fails, the startup process aborts immediately with a `ValidationException`:
@@ -71,6 +71,9 @@ The Helm chart renders these four keys as `Gateway__HighAvailability__*` from `g
 The gateway supports a flexible, multi-track authentication concept with automatic protocol selection (**Smart Dynamic Scheme Selector**). It combines Kubernetes Ingress ForwardAuth, Microsoft Entra ID (Azure AD), AD FS, HTTP Basic Authentication and Windows Kerberos.
 
 #### 2.2.1 Base Settings & Kerberos / Negotiate
+
+Inbound Kerberos/Negotiate authentication is **experimental**: it is not tested end to end (no KDC-backed integration test).
+
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `Domain` | `string` | Valid FQDN | `"CORP.LOCAL"` | Active Directory domain. |
@@ -90,7 +93,7 @@ When the gateway runs in Kubernetes, authentication can be delegated to the upst
 | `RolesHeader` | `string` | Header name | `"X-Forwarded-Roles"` | Comma-separated list of roles (e.g. `GovernanceAdmin,DataOwner`). |
 | `SharedSecretHeader` | `string` | Header name | `"X-Forwarded-Secret"` | Header for the pre-shared secret between ingress and gateway. |
 | `SharedSecret` | `string` | Secret token | `""` | Pre-Shared Secret for ForwardAuth validation. Outside Development, mandatory if `SharedSecretKeyVaultRef` is unset, and must be at least 32 UTF-8 bytes long (`Encoding.UTF8.GetByteCount >= 32`). Recommended: Base64 string of >= 32 cryptographically random bytes (256 bits). |
-| `SharedSecretKeyVaultRef` | `string` | Secret name | `""` | Name of the secret in Azure Key Vault / HashiCorp Vault. |
+| `SharedSecretKeyVaultRef` | `string` | Secret name | `""` | Secret name, resolved from a mounted file (`file:/run/secrets/...`), configuration or environment (see section 1, secrets provider). |
 | `RequireTrustedProxy` | `bool` | `true \| false` | `true` | **Zero-Trust**: Requires that requests originate from an IP in `TrustedNetworks` or `TrustedProxies`. |
 | `TrustedProxies` | `List<string>` | IP addresses | `[]` | Fixed IP addresses of the trusted Traefik pods / proxies. |
 | `TrustedNetworks` | `List<string>` | CIDR blocks | `["127.0.0.1/32", "::1/128"]` | Allowed subnets (e.g. Kubernetes pod CIDR `"10.244.0.0/16"`). |
@@ -195,7 +198,7 @@ Storage for metadata, grants, delegations, four-eyes approvals and audit logs.
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `Provider` | `string` | `"PostgreSql"`, `"SqlServer"` | `"PostgreSql"` | Database driver for governance storage. Any other value (including `"Sqlite"`) makes startup fail (see `docs/operations/migration-simplification.md`). |
-| `ConnectionString` | `string` | ADO.NET ConnStr | `"Data Source=governance.db;Cache=Shared"` | Connection string to the governance DB. |
+| `ConnectionString` | `string` | ADO.NET ConnStr | `""` | Connection string to the PostgreSQL or SQL Server governance DB. Required; a SQLite connection string is rejected at startup. |
 | `CommandTimeoutSeconds` | `int` | `1 .. 60` | `15` | Timeout for governance SQL statements. |
 | `EnableOutboxProcessor` | `bool` | `true \| false` | `true` | Starts the asynchronous outbox worker for invalidation events. |
 | `SeedDemoData` | `bool` | `true \| false` | `true` | Initializes demo tables and default governance rules when the DB is empty. |
@@ -215,7 +218,7 @@ Storage for metadata, grants, delegations, four-eyes approvals and audit logs.
 
 The command-line jobs ignore `Migrations:Mode`: `Autheris.Api --migrate-governance` always applies (and logs that the mode is ignored; it uses `MigrationConnectionString` when set), `Autheris.Api --verify-governance` only verifies like `Mode=Verify`. Both exit `0` on success and `1` on failure and print the error code to stderr.
 
-Per-step checks: before the first pending step the actual schema must equal the expected shape of the highest applied version; inside each step the shape of that version (including column nullability) is verified before its history row is written, so a step whose result differs from its declared shape rolls back. Exactly one process migrates at a time (PostgreSQL advisory lock, SQL Server application lock, SQLite write transaction); the others wait up to `LockTimeoutSeconds`, then re-read the history and only verify. Error codes:
+Per-step checks: before the first pending step the actual schema must equal the expected shape of the highest applied version; inside each step the shape of that version (including column nullability) is verified before its history row is written, so a step whose result differs from its declared shape rolls back. Exactly one process migrates at a time (PostgreSQL advisory lock, SQL Server application lock); the others wait up to `LockTimeoutSeconds`, then re-read the history and only verify. Error codes:
 
 PostgreSQL 16 or later is required for the governance store: step `0031_access_profile_items` validates stored JSON with `IS JSON`, which older versions reject. The step also needs every node to run the new build first (see the migration guide).
 
@@ -266,13 +269,13 @@ Run the migrations as a one-off job with `Autheris.Api --migrate-governance`: it
 
 ### 2.4 `DataSources` (Backend Business Databases & RLS Pushdown)
 
-Configures real relational database backends for the queried business data. Via `ISqlConnectionFactory` the gateway supports the providers `"SqlServer"`, `"PostgreSql"` and `"Sqlite"`. See [source-least-privilege-roles.md](operations/source-least-privilege-roles.md) for least-privilege source database role templates.
+Configures real relational database backends for the queried business data. Via `ISqlConnectionFactory` the gateway supports the providers `"SqlServer"`, `"PostgreSql"`, `"Oracle"` and `"Databricks"`. See [source-least-privilege-roles.md](operations/source-least-privilege-roles.md) for least-privilege source database role templates.
 
 SQL table reads (GraphQL, OData, MCP, connectors) run through the governed SQL pipeline (`SqlTableReadExecutor`, the AST compiler and the dialect binder): the compiler **applies the tenant filter, the row-level security policy and the column masks inside the statement sent to the database**. There is no synthetic-data fallback:
 
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `DataSources:Connections:{sourceName}:Provider` | `string` | `"SqlServer"`, `"PostgreSql"`, `"Sqlite"` | `"Sqlite"` | Database driver for the target data source. |
+| `DataSources:Connections:{sourceName}:Provider` | `string` | `"SqlServer"`, `"PostgreSql"`, `"Oracle"`, `"Databricks"` | `""` (required) | Database driver for the target data source. Any other value fails with `NotSupportedException`. |
 | `DataSources:Connections:{sourceName}:ConnectionString` | `string` | ADO.NET ConnStr | `""` | Connection string to the target database. DEP-7: outside Development, startup requires `SSL Mode=VerifyFull` (or `VerifyCA`) for PostgreSQL and `Encrypt=Mandatory`/`Strict` without `TrustServerCertificate=true` for SQL Server. |
 | `DataSources:RequireTenantColumn` | `bool` | `true`, `false` | `false` | Review E-5: when `true`, a table without a tenant column (`tenant_id`, `TenantId`, ...) is refused fail-closed instead of being read unscoped. |
 | `DataSources:TenantColumnExemptTables` | `string[]` | `schema.table` or `table` | `[]` | Tables that are deliberately shared across tenants and therefore exempt from `RequireTenantColumn`. For WebSQL DML an entry exempts a table only by its exact `schema.table` name (case-insensitive); a bare table name or a suffix never matches, and DML on any other table without a tenant column is refused. |
@@ -305,7 +308,7 @@ The official Autheris container image (`Dockerfile`) pre-installs `libgssapi-krb
 
 ##### Option A: Per-Datasource `WindowsAuth` Configuration with Secret Reference (Recommended)
 
-Configure `DataSources:Connections:<name>:WindowsAuth` with `Domain`, `Username`, and `PasswordRef` (pointing to a mounted container secret `file:/run/secrets/...` or Key Vault secret). Autheris automatically enforces `Integrated Security=true`, resolves the secret, materializes a `0600`-restricted `NTLM_USER_FILE` in `/app/data/gss/ntlm_users`, and sets `NTLM_USER_FILE`, `NTLMUSER`, and `NETBIOS_DOMAIN_NAME`:
+Configure `DataSources:Connections:<name>:WindowsAuth` with `Domain`, `Username`, and `PasswordRef` (pointing to a mounted container secret `file:/run/secrets/...` or a secret name resolved from configuration or environment). Autheris automatically enforces `Integrated Security=true`, resolves the secret, materializes a `0600`-restricted `NTLM_USER_FILE` in `/app/data/gss/ntlm_users`, and sets `NTLM_USER_FILE`, `NTLMUSER`, and `NETBIOS_DOMAIN_NAME`:
 
 Optional per data source: `WindowsAuth.UseManagedNtlm` (`true` managed NTLM, `false` gss-ntlmssp; unset follows `DOTNET_System_Net_Security_UseManagedNtlm`, default managed) and `LoginFailureCooldownSeconds` (default 300, `0` disables the login circuit breaker). See F-AUTH-04 sections 3.3 and 3.7.
 
@@ -587,7 +590,7 @@ Configures deterministic pseudonymization (`HMAC_SHA256`) and masking caches.
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `HmacKeyId` | `string` | Identifier | `"key-2026-q1"` | Key ID to support key rotations. |
-| `HmacSecretKeyVaultRef` | `string` | Secret-Name | `"DEV_INSECURE_...` | Name of the secret in Azure Key Vault / HashiCorp Vault or environment fallback. Outside Development, must resolve to at least 32 UTF-8 bytes. |
+| `HmacSecretKeyVaultRef` | `string` | Secret-Name | `"DEV_INSECURE_...` | Secret name, resolved from a mounted file, configuration or environment. Outside Development, must resolve to at least 32 UTF-8 bytes. |
 | `MaskingCacheTtlHours` | `int` | `1 .. 168` | `24` | Validity period of the cache for precomputed masking rules. |
 
 > [!NOTE]
@@ -605,14 +608,14 @@ Configures deterministic pseudonymization (`HMAC_SHA256`) and masking caches.
 
 ### 2.8 `Audit` (Tamper-Proof HMAC-SHA256 Audit Hash Chain)
 
-Logs data accesses tamper-proof in a cryptographically chained HMAC-SHA256 audit chain (`AUDIT_LOG_ENTRIES`). By using a secret HMAC key (from Key Vault or environment), the chain cannot be modified unnoticed even with direct write access to the relational governance DB.
+Logs data accesses tamper-proof in a cryptographically chained HMAC-SHA256 audit chain (`AUDIT_LOG_ENTRIES`). By using a secret HMAC key (from a mounted secret file, configuration or environment), the chain cannot be modified unnoticed even with direct write access to the relational governance DB.
 
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `TierBAggregationWindowSeconds` | `int` | `1 .. 3600` | `60` | Aggregation interval for non-critical tier-B bulk accesses. |
 | `AuditLogRetentionDays` | `int` | `1 .. 7300` | `3650` (10 years) | Statutory retention period for audit logs. |
 | `VerifyHashChainIntervalHours` | `int` | `1 .. 168` | `24` | Cyclic background integrity check of the entire audit chain using timing-safe `FixedTimeEquals`. |
-| `HmacSecretKeyVaultRef` | `string` | Secret name | `"GQL-GATEWAY-AUDIT-HMAC-SECRET"` | Key Vault reference for the secret HMAC key of the audit chain. Outside Development, must resolve to at least 32 UTF-8 bytes (recommended: Base64 of >= 32 random bytes). |
+| `HmacSecretKeyVaultRef` | `string` | Secret name | `"GQL-GATEWAY-AUDIT-HMAC-SECRET"` | Secret name of the HMAC key of the audit chain. Outside Development, must resolve to at least 32 UTF-8 bytes (recommended: Base64 of >= 32 random bytes). |
 | `ElasticsearchSinkUrl` | `string` | URL | `""` | Optional secondary sink for SIEM systems (Splunk / Elasticsearch). |
 
 ```json
@@ -1002,7 +1005,7 @@ Autheris supports the native Trino REST client protocol, so standard Trino tools
 - **Three-part identifiers (`<catalog>.<schema>.<table>`):**
   - Tables can be addressed as `catalog.schema.table` by default.
   - The `catalog` part is validated against the data source or automatically inferred as the target data source.
-  - The dialect generator strips the catalog prefix before execution on PostgreSQL (`"schema"."table"`), SQL Server (`[schema].[table]`) or SQLite (`[table]`), which prevents cross-database and DB-escape collisions.
+  - The dialect generator strips the catalog prefix before execution on PostgreSQL (`"schema"."table"`) or SQL Server (`[schema].[table]`), which prevents cross-database and DB-escape collisions.
 - **Header support:**
   - `X-Trino-Catalog`: Selects the target data source.
   - `X-Trino-Schema`: Default schema.
@@ -1292,7 +1295,7 @@ spec:
 | `GraphQL:EnableIntrospection` | `true` | `false` |
 | `GraphQL:EnableBananaCakePop` | `true` (Nitro IDE in the browser) | `false` |
 | `GraphQL:PersistedQueriesOnly` | `false` | `true` (recommended) |
-| `DataMasking:HmacSecretKeyVaultRef` | `"DEV_INSECURE_TEST_KEY_ONLY"` | Key Vault secret reference (**validated**) |
+| `DataMasking:HmacSecretKeyVaultRef` | `"DEV_INSECURE_TEST_KEY_ONLY"` | Secret name (**validated**) |
 | `Audit:TierBAggregationWindowSeconds` | `5` seconds | `60` seconds |
 
 ---
@@ -1303,7 +1306,7 @@ Before releasing a new production environment, verify the following items:
 
 - [ ] **Auth security**: `Gateway:Authentication:EnableTestAuthHandler` is set to `false`.
 - [ ] **ForwardAuth / Traefik trust**: In Kubernetes deployments `RequireTrustedProxy = true` is set, `TrustedNetworks` contains only the Traefik ingress pod CIDR and `SharedSecretKeyVaultRef` is configured.
-- [ ] **Cryptography**: `Gateway:DataMasking:HmacSecretKeyVaultRef` points to a valid Key Vault secret and not to dev defaults.
+- [ ] **Cryptography**: `Gateway:DataMasking:HmacSecretKeyVaultRef` resolves to a real secret (mounted file or environment) and not to dev defaults.
 - [ ] **Introspection**: `Gateway:GraphQL:EnableIntrospection` and `EnableBananaCakePop` are set to `false`.
 - [ ] **Zero-Trust fail-closed**: `Gateway:Caching:EpochValidation:FailClosedOnSensitiveTables` is `true`.
 - [ ] **Anti-CSRF & CORS**: `Gateway:GraphQL:TrustedOrigins` contains only verified domains (no wildcard `*` in production!).

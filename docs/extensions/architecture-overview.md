@@ -1,75 +1,42 @@
-# Autheris Extensions Architecture Overview
+# Extensions Architecture Overview
 
-Dieses Dokument beschreibt die Architektur, Schichtentrennung und Integrationsmuster des Repositories `Autheris.Extensions`.
-
----
-
-## 1. Architektur-Ziele & Entkopplung
-
-`Autheris.Extensions` stellt optionale Enterprise-Konnektoren, Third-Party-Adapter und Integrationsdienste für das Core-Gateway bereit.
-
-### Leitprinzipien
-1. **Zero Coupling to Core Hosting**: Extensions implementieren reine Application-Interfaces aus `Autheris.Application` und `Autheris.Domain`. Sie binden sich nicht transitiv an den ASP.NET Core Kestrel-Host oder HotChocolate-Execution-Engine des Core-Gateways.
-2. **Pluggable Registration**: Die Registrierung erfolgt über eine einzige Erweiterungsmethode:
-   ```csharp
-   services.AddGatewayExtensions(gatewayOptions, hostEnvironment);
-   ```
-3. **Resilient Outbound I/O**: Sämtliche HTTP-basierten Clients (`PurviewDataCatalogClient`, `CollibraDataCatalogClient`, `AlationCatalogClient`, `ServiceNowTableApiClient`, `JiraCloudRestClient`, `OpenMetadataClient`, `OpenLineageClient`) nutzen `IHttpClientFactory` mit `SocketsHttpHandler` (Connection Pooling, DNS-Refresh, Circuit Breaking).
-4. **Zero-Trust & Governance-Konformität**: Sensitivitätsklassifizierungen aus Drittsystemen werden strikt validiert. Bei Erkennung von DSGVO Art. 9 Daten (Gesundheit, Biometrie, Ethnie, Glaube, Gewerkschaft) erzwingen die Adapter automatische Redaction und Vier-Augen-Freigabe.
+This document describes how optional integrations are packaged and loaded next to the Autheris core: the `Autheris.Extensions` project and the runtime modules under `modules/`.
 
 ---
 
-## 2. Modul-Übersicht
+## 1. Building blocks
 
-```mermaid
-graph TD
-    subgraph CoreGateway ["Autheris Core"]
-        CoreDomain["Autheris.Domain"]
-        CoreApp["Autheris.Application"]
-    end
+| Part | Location | Purpose |
+| :--- | :--- | :--- |
+| `Autheris.Extensions` | [`src/Autheris.Extensions`](../../src/Autheris.Extensions) | Data catalog sync orchestration (`DataCatalogSyncService`, `DataCatalogSyncBackgroundService`), the OpenMetadata background sync registration, and the shared `BoundedHttpContent` helper for bounded outbound reads. |
+| Runtime modules | [`modules/`](../../modules) | Optional features implementing `IAutherisModule` ([`src/Autheris.Modules.Abstractions`](../../src/Autheris.Modules.Abstractions/IAutherisModule.cs)). |
 
-    subgraph Extensions ["Autheris.Extensions"]
-        DC["DataCatalog/<br/>OpenMetadata Catalog Sync"]
-        DBT["Dbt/<br/>Manifest Ingestion, Lineage & Contracts"]
-        ODATA["OData/<br/>CSDL & Formatters for PowerBI/Excel"]
-        LAKE["Lakehouse/<br/>Iceberg v2, S3 SigV4, Azure ADLS, Parquet"]
-    end
+Registration of the extension services is a single call:
 
-    DC -->|implements IDataCatalogClient| CoreApp
-    DBT -->|implements IDbtMetadataIngestionService,<br/>IDbtContractValidator, IDbtExposurePublisher| CoreApp
-    ODATA -->|implements IODataHandler| CoreApp
-    LAKE -->|implements ILakehouseDataSourceExecutor,<br/>ILakehouseStorageProvider| CoreApp
-    Extensions -.-> CoreDomain
+```csharp
+services.AddGatewayExtensions(gatewayOptions, hostEnvironment);
 ```
 
-### Komponenten-Matrix
+[`ExtensionsServiceCollectionExtensions.cs`](../../src/Autheris.Extensions/ExtensionsServiceCollectionExtensions.cs) registers the shared `SsrfProtectionHandler` for outbound HTTP clients, the OpenMetadata sync job and background service when `Gateway:OpenMetadata:Enabled` is `true`, and the data catalog integration. The catalog background sync is only registered when `Gateway:Catalog:Enabled` is `true`. Every `Add*Integration` method is idempotent (`ExtensionRegistration.TryBegin`).
 
-| Modul | Hauptklassen / Services | Core-Schnittstellen | Anwendungsfall |
+## 2. Runtime modules
+
+Modules are signed assemblies loaded from `Gateway:Modules:Path` according to the ordered allowlist `Gateway:Modules:Enabled` (see [`ModuleLoader`](../../src/Autheris.Api/Hosting/ModuleLoader.cs)). Each module owns one or more configuration sections; configuring a section whose module is not enabled fails startup.
+
+| Module id | Project | Configuration section | Guide |
 | :--- | :--- | :--- | :--- |
-| **DataCatalog** | [`DataCatalogSyncService`](../../src/Autheris.Extensions/DataCatalog/DataCatalogSyncService.cs) | `IDataCatalogSyncService` | Core catalog orchestration reading `IDataCatalogClient` classifications and tags. |
-| **OpenMetadata** | [`OpenMetadataSyncService`](../../modules/Autheris.Modules.OpenMetadata/OpenMetadataSyncService.cs)<br/>[`OpenMetadataClient`](../../modules/Autheris.Modules.OpenMetadata/OpenMetadataClient.cs)<br/>[`OpenMetadataCatalogAdapter`](../../modules/Autheris.Modules.OpenMetadata/OpenMetadataCatalogAdapter.cs) | `IOpenMetadataSyncService`<br/>`IOpenMetadataWebhookHandler`<br/>`IDataCatalogClient` | Runtime module (`openmetadata`): OpenMetadata catalog synchronization, consent reconciliation, and webhook handling. |
-| **Dbt** | [`DbtMetadataIngestionService`](../../modules/Autheris.Modules.Dbt/DbtMetadataIngestionService.cs)<br/>[`DbtContractValidator`](../../modules/Autheris.Modules.Dbt/DbtContractValidator.cs)<br/>[`DbtArtifactStreamingParser`](../../modules/Autheris.Modules.Dbt/DbtArtifactStreamingParser.cs)<br/>[`DbtExposurePublisher`](../../modules/Autheris.Modules.Dbt/DbtExposurePublisher.cs) | `IDbtMetadataIngestionService`<br/>`IDbtContractValidator`<br/>`IDbtExposurePublisher` | Automatisierte Ingestion von dbt `manifest.json`, Zero-Trust Proposal Approval Workflow, Lineage Impact Graph und CI Breaking-Change Contract Enforcement. |
-| **OData** | [`ODataHandler`](../../src/Autheris.Application/OData/ODataHandler.cs)<br/>[`ODataCsdlGenerator`](../../src/Autheris.Application/OData/ODataCsdlGenerator.cs)<br/>[`ODataResponseFormatter`](../../src/Autheris.Application/OData/ODataResponseFormatter.cs) | `IODataHandler` | Bereitstellung eines standardisierten OData v4 Endpunkts für Power BI, Microsoft Excel und SAP-Systeme. |
-| **Lakehouse** | [`LakehouseDataSourceExecutor`](../../modules/Autheris.Modules.Lakehouse/Services/LakehouseDataSourceExecutor.cs)<br/>[`CompositeLakehouseStorageProvider`](../../modules/Autheris.Modules.Lakehouse/Services/CompositeLakehouseStorageProvider.cs)<br/>[`S3LakehouseStorageProvider`](../../modules/Autheris.Modules.Lakehouse/Services/S3LakehouseStorageProvider.cs)<br/>[`AzureBlobStorageProvider`](../../modules/Autheris.Modules.Lakehouse/Services/AzureBlobStorageProvider.cs)<br/>[`IcebergMetadataReader`](../../modules/Autheris.Modules.Lakehouse/Services/IcebergMetadataReader.cs)<br/>[`IcebergPartitionPruner`](../../modules/Autheris.Modules.Lakehouse/Services/IcebergPartitionPruner.cs) | `ILakehouseDataSourceExecutor`<br/>`ILakehouseStorageProvider`<br/>`IIcebergMetadataReader`<br/>`IIcebergPartitionPruner` | In-Process Ausführung analytischer Abfragen auf Apache Iceberg v2 Tabellen in Object Storage (AWS S3, Azure ADLS Gen2, MinIO) mit vektorisiertem Partition- & Min/Max-Pruning. |
+| `dbt` | [`modules/Autheris.Modules.Dbt`](../../modules/Autheris.Modules.Dbt) | `Gateway:Dbt` | [dbt integration](dbt-integration-guide.md) |
+| `lakehouse` | [`modules/Autheris.Modules.Lakehouse`](../../modules/Autheris.Modules.Lakehouse) | `Gateway:Lakehouse` | [Lakehouse](lakehouse-connector-guide.md) |
+| `openmetadata` | [`modules/Autheris.Modules.OpenMetadata`](../../modules/Autheris.Modules.OpenMetadata) | `Gateway:OpenMetadata` | [Data catalog](data-catalog-guide.md) |
+| `lineage` | [`modules/Autheris.Modules.Lineage`](../../modules/Autheris.Modules.Lineage) | see module | none |
+| `events` | [`modules/Autheris.Modules.Events`](../../modules/Autheris.Modules.Events) | see module | none |
 
----
+Modules register their services in `ConfigureServices` and their HTTP routes in `MapEndpoints` (for example `/modules/dbt/...`). Without the module, its routes answer `404`.
 
-## 3. Dependency Injection & Lebenszyklen
+## 3. Outbound HTTP
 
+Outbound clients of the extensions use `IHttpClientFactory` with the hardened outbound handlers (SSRF protection and the egress allowlist, see [`EgressAllowlist`](../../src/Autheris.Application/Security/EgressAllowlist.cs)). The Lakehouse integration never trusts internal-network exceptions because its target URLs come from producer data.
 
-Die Abhängigkeiten werden in [`ExtensionsServiceCollectionExtensions.cs`](../../src/Autheris.Extensions/ExtensionsServiceCollectionExtensions.cs) konfiguriert:
+## 4. OData
 
-- **HTTP-Clients**: Werden über Typed Clients mit Scoped/Transient-Lebensdauer registriert; `HttpMessageHandler` wird durch die Factory verwaltet (keine Socket-Erschöpfung).
-- **Sync Services**: Werden als `Scoped` instanziiert, um per-Request oder per-Job State Isolation zu garantieren.
-- **Hosted Services**: 
-  - `OpenMetadataSyncBackgroundService`: Läuft zyklisch im Hintergrund, falls `OpenMetadata.Enabled == true`.
-  - `DataCatalogSyncBackgroundService`: Läuft zyklisch im Hintergrund, falls `Catalog.Enabled == true`.
-
----
-
-## 4. Sicherheit & Insecure Modes
-
-In Dev- und Sandbox-Umgebungen können externe Testinstanzen selbstsignierte TLS-Zertifikate verwenden. Hierfür stehen die standardisierten Präfixe zur Verfügung:
-- `warn_allow_self_signed_certs`: Akzeptiert nicht-vertrauenswürdige TLS-Zertifikate in Nicht-Produktionsumgebungen.
-- `danger_bypass_catalog_auth`: Überspringt Bearer-Token-Header (nur für lokale Mock-Server).
-- In Produktion (`environment.IsProduction()`) blockiert das Gateway den Start, wenn `danger_`-Optionen aktiviert sind.
+OData v4 is served by the core (`/odata/...`, [`ODataEndpoints`](../../src/Autheris.Api/Endpoints/ODataEndpoints.cs)); it is not an extension. See [`f-api-03-odata-openapi.md`](../features/f-api-03-odata-openapi.md).

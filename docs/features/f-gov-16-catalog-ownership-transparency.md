@@ -9,7 +9,7 @@ Enterprise data architectures require transparent, federated data discovery with
 3. **Binary Discovery vs. Access Status:** In traditional systems, catalog discovery is either binary-closed (users cannot see what they do not have access to, preventing access requests) or binary-open (users see sensitive metadata for all tables). A graduated access status model (`GRANTED`, `PENDING`, `NONE`) is intended to be combined with dataset visibility tiers (`Hidden`, `Summary`, `Full`) to allow controlled discovery while eliminating existence oracles for confidential assets. The tiers are part of the catalog model but are not persisted in the governance database, see the limitation in section 2.
 4. **Opaque Masked Responses in GraphQL:** When column-level masking (e.g., hash, redaction, partial email masking) is applied, consumers cannot distinguish between genuine database `null`/blank values and intentionally masked sensitive fields. Standardized response extensions (`extensions.maskedFields`) provide machine-readable transparency without leaking raw values or salt keys.
 
-`F-GOV-16` resolves these challenges by introducing tag-based catalog discovery, automated data owner resolution across MCP and GraphQL, graduated access status calculation, and transparent GraphQL response masking metadata in .NET 10.
+`F-GOV-16` resolves these challenges by introducing tag-based catalog discovery, automated data owner resolution across MCP and GraphQL, graduated access status calculation, and transparent GraphQL response masking metadata.
 
 ---
 

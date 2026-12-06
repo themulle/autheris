@@ -1,25 +1,24 @@
-# ADR-002: Multi-Tier Caching mit deterministischer Epoch-Invalidierung
+# ADR-002: Multi-Tier Caching with Deterministic Epoch Invalidation
 
 ## Status
-Akzeptiert
+Accepted
 
-## Kontext
-Um Latenzen < 1 ms bei der Consent-Auflösung (Q-01) zu erreichen, ist Caching unerlässlich. Ein Widerruf eines Zugriffsrechts muss jedoch innerhalb von <= 1 s clusterweit wirksam werden (Q-07). Ein reiner TTL-basierter Cache wäre zu träge; reines Pub/Sub ist unzuverlässig bei Netzwerk-Partitionen ("Fire and Forget").
+## Context
+Caching is essential for low-latency consent resolution. A revoked access right must nevertheless take effect cluster-wide within about one second. A TTL-only cache is too slow to converge; pure pub/sub is unreliable under network partitions (fire and forget).
 
-## Entscheidung
-Wir implementieren eine **Epoch-basierte Cache-Validierung**:
-1. Jede Tabelle besitzt eine fortlaufende `POLICY_EPOCHS.epoch` Versionsnummer in der Governance-DB.
-2. Jede Änderung oder jeder Widerruf erhöht die Epoch atomar in derselben Transaktion.
-3. Berechnungsentscheide werden in L1 (`IMemoryCache`) und L2 (`IDistributedCache`) unter Angabe der Berechnungs-Epoch abgelegt.
-4. Bei Abfrage wird die aktuelle Epoch via pipelined `MGET` abgeglichen. Weicht die gespeicherte Epoch ab, wird der Cache sofort verworfen.
-5. Redis Pub/Sub (`consent:invalidations`) dient als reiner Beschleuniger für proaktive L1-Eviction. Bei Reconnect wird der L1-Cache vollständig geleert.
-6. Fail-Closed: Bei Ausfall der Epoch-Validierung wird der Zugriff auf hochsensible Tabellen verweigert.
+## Decision
+We use **epoch-based cache validation**:
+1. Every table has a running `POLICY_EPOCHS.epoch` version number in the governance database.
+2. Every change or revocation increments the epoch atomically in the same transaction.
+3. Decisions are stored in L1 (`IMemoryCache`) and L2 (distributed cache) together with the epoch they were computed under.
+4. On lookup the current epoch is compared with the stored one. A mismatch discards the cached entry immediately.
+5. Redis pub/sub (`consent:invalidations`) is only an accelerator for proactive L1 eviction. On reconnect the L1 cache is flushed completely.
+6. Fail-closed: if epoch validation is unavailable, access to highly sensitive tables is denied.
 
-## Konsequenzen
-### Positiv
-- Mathematische Garantie für Korrektheit und sofortigen Widerruf (<= 1s).
-- Keine Abhängigkeit der Korrektheit von verlustbehaftetem Pub/Sub.
-- Hohe Trefferquote bei regulärem Lesezugriff.
+## Consequences
+### Positive
+- Correctness and fast revocation do not depend on lossy pub/sub.
+- High hit rate for regular reads.
 
-### Negativ
-- Zusätzlicher Roundtrip zur Epoch-Prüfung bei L1-Hits (kompensiert durch pipelined MGET und Sub-Millisekunden-Redis-Latenz).
+### Negative
+- An additional epoch check on every L1 hit.

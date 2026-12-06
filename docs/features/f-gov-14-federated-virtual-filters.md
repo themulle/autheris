@@ -109,7 +109,7 @@ Other types (date/time, boolean, floating point, binary) are denied with `VF_KEY
 
 `SqlVirtualFilterKeySetProvider` renders `SELECT DISTINCT <keys> FROM <from> [JOIN ...] WHERE <conditions> AND <key> IS NOT NULL` from the structured definition and runs it in the key source with bound parameters.
 
-- Supported key source dialects: SQL Server, PostgreSQL and SQLite. All tables of the definition must be SQL tables of one data source.
+- Supported key source dialects: SQL Server and PostgreSQL. All tables of the definition must be SQL tables of one data source.
 - The key query is tenant-isolated: every table with a tenant column is restricted to the caller's tenant; a table without a tenant column is refused when `DataSources:RequireTenantColumn` is on and the table is not exempt. A filter of another tenant is refused.
 - The key set does not depend on the principal (structured filters contain no principal reference).
 - At most `MaxAuthorizedKeys` keys are read; one more denies with `VF_KEY_SET_TOO_LARGE`. A key set is never truncated. The key query has its own timeout (`KeyQueryTimeoutSeconds`).
@@ -383,7 +383,7 @@ Logs at Information and above on the federated, OLAP and WebSQL paths carry the 
 
 ## 5. Performance
 
-Tier 3 semi-join over 50,000 upstream rows against 10,000 authorized keys, half of the rows authorized (BenchmarkDotNet 0.15.8 `ShortRun`, in process, .NET 10, Release). Run it with `dotnet run -c Release --project benchmarks/Autheris.Benchmarks -- vfenf`. Timings of a short run are indicative; the allocation column is exact.
+Tier 3 semi-join over 50,000 upstream rows against 10,000 authorized keys, half of the rows authorized (BenchmarkDotNet 0.15.8 `ShortRun`, in process, .NET, Release). Run it with `dotnet run -c Release --project benchmarks/Autheris.Benchmarks -- vfenf`. Timings of a short run are indicative; the allocation column is exact.
 
 | Key shape | Mean | Allocated |
 |---|---|---|
@@ -399,7 +399,7 @@ Tier 3 semi-join over 50,000 upstream rows against 10,000 authorized keys, half 
 
 - Only the WebSQL cross-source path federates. REST, GraphQL, OData and MCP answer 403 for a Web-API table that carries a Virtual Filter.
 - Only structured Virtual Filters (`from`/`where`/`joins`) are supported as key sources. Stage-2 SQL filters and filters with a validity window are denied (`VF_KEY_SOURCE_UNSUPPORTED`).
-- The key source must be a SQL data source (SQL Server, PostgreSQL or SQLite). A Web-API table, a lakehouse table or any other dialect cannot be a key source. All tables of the definition must be in one data source.
+- The key source must be a SQL data source (SQL Server or PostgreSQL). A Web-API table, a lakehouse table or any other dialect cannot be a key source. All tables of the definition must be in one data source.
 - Key types: integer family, `decimal`/`numeric`, `uuid` and text. Other types are denied (`VF_KEY_TYPE_MISMATCH`). Key comparison is ordinal and case-sensitive; case-insensitive key columns are not supported.
 - Pushdown formats: query parameter list, bare JSON array body and path lookup. `RepeatedParam`, `ODataIn` and `PostBatch` with an object body are not produced; a binding that asserts them reads Tier 3 (`Adaptive`) or is denied (`PushdownOnly`).
 - Pushdown capability is taken from the `HttpEndpointDescriptor` batch fields and a gateway-wide budget; there is no per-endpoint URL length or key limit. The pushed column is the endpoint's `PrimaryKeyField`. Only single-key pairs on that column are pushed; composite keys are enforced by the semi-join only.

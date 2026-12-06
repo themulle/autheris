@@ -1,10 +1,10 @@
-# F-AUDIT-01: Hardened Cryptographic Audit & Asymmetric KMS Anchors (AU-01..AU-19)
+# F-AUDIT-01: Hardened Cryptographic Audit & Asymmetrically Signed Anchors (AU-01..AU-19)
 
 ## Executive Summary
 
 Autheris features an enterprise-grade, cryptographically verifiable audit subsystem designed for high throughput, tamper resistance, and regulatory compliance (SEC Rule 17a-4, GDPR Art. 17/30, HIPAA, and BaFin). 
 
-The audit subsystem decouples in-memory high-throughput hash chaining from asymmetric hardware-backed KMS/HSM sealing. It enforces strict **fail-closed startup guarantees** in production, **transactional audit enrollment** to prevent phantom records upon database rollbacks, and **PII redaction** to reconcile the GDPR "Right to be Forgotten" with immutable audit logging.
+The audit subsystem decouples in-memory high-throughput hash chaining from periodic, asymmetrically signed chain anchors. It enforces strict **fail-closed startup guarantees** in production, **transactional audit enrollment** to prevent phantom records upon database rollbacks, and **PII redaction** to reconcile the GDPR "Right to be Forgotten" with immutable audit logging.
 
 ---
 
@@ -12,14 +12,15 @@ The audit subsystem decouples in-memory high-throughput hash chaining from asymm
 
 ### 1. Dual-Tier Cryptographic Architecture (AU-02)
 - **Tier A (In-Process High Throughput):** Every query execution, authorization check, and consent decision is chained in-memory using HMAC-SHA256 (`PrevHash -> EntryHash`). Keys are derived via HKDF key separation from root secrets.
-- **Tier B (Asymmetric KMS/HSM WORM Anchoring):** Block anchors are periodically sealed using asymmetric hardware keys (e.g. AWS KMS, Azure Key Vault, or GCP Cloud KMS). The gateway only holds public verification keys or calls sign operations via dedicated IAM roles. Internal database administrators cannot retroactively alter or forge the audit history.
+- **Tier B (Asymmetrically Signed WORM Anchoring):** Block anchors are periodically written to the anchor file, optional mirrors and an optional WORM directory, and signed with an ECDSA or RSA private key (`Audit:ChainAnchorSignerKeyVaultRef`, PEM/PKCS#8). The built-in signer (`AsymmetricAuditAnchorSigner`) loads that private key into the gateway process; the key is supplied through an environment variable, configuration or a mounted secret file (see *Secret references* below). No KMS, Key Vault or HSM SDK is built in. To sign through a remote KMS/HSM so that the private key never enters the gateway, register a custom `IAuditAnchorSigner` in DI; it takes precedence over the built-in signer.
+- **Threat model:** the chain and the signed anchors detect tampering by an attacker who can write only to the governance database. An attacker who controls the gateway host or its environment holds both the HMAC chain key and (with the built-in signer) the anchor signing key, and can rewrite and re-sign the history. Only a remote signer whose key stays outside the gateway closes that gap.
 
 ### 2. Production Fail-Closed Default (AU-01 & AU-03)
-- In non-development/production environments (`ASPNETCORE_ENVIRONMENT != Development`), the gateway strictly refuses to start (`InvalidOperationException`) if a persistent audit anchor path (`Audit:ChainAnchorPath`, `Audit:ChainAnchorWormDirectory`) or KMS signer (`Audit:ChainAnchorSignerKeyVaultRef`) is not configured.
+- In non-development/production environments (`ASPNETCORE_ENVIRONMENT != Development`), the gateway strictly refuses to start (`InvalidOperationException`) if a persistent audit anchor path (`Audit:ChainAnchorPath`, `Audit:ChainAnchorWormDirectory`) or anchor signer (`Audit:ChainAnchorSignerKeyVaultRef`) is not configured.
 - Ephemeral fallback keys and in-memory audit chains are explicitly prohibited outside development and test environments.
 
 ### 3. Transaction-Enrolled Audit Coupling (AU-04)
-- Audit log entries generated during database mutations (such as consent granting or access profile updates) participate directly in the underlying database transaction (`DbTransaction` / `SqliteTransaction`).
+- Audit log entries generated during database mutations (such as consent granting or access profile updates) participate directly in the underlying database transaction (`DbTransaction`).
 - If the outer transaction commits (`OnTransactionCommitted`), the audit sequence numbers and entry hashes are permanently finalized.
 - If the transaction is rolled back (`OnTransactionRolledBack`), the in-memory sequence numbers and chain hashes automatically revert to the committed state. This completely eliminates phantom audit records.
 
@@ -44,7 +45,7 @@ The audit subsystem decouples in-memory high-throughput hash chaining from asymm
 
 ### 8. Unsequenced Rows
 - Every audit row is written with a sequence number; there is no legacy HMAC key and no migration path for rows without one.
-- On startup, SQLite audit rows without a sequence number latch a chain violation, and chain verification rejects them.
+- Chain verification rejects audit rows without a sequence number.
 
 ### 9. Unified Audit Contract (`IAuditWriter`)
 - Endpoints and services write audit records through `Autheris.Application.Audit.IAuditWriter` instead of resolving `IAuditLogRepository` ad hoc.
@@ -120,7 +121,7 @@ Items carry `sequence`, `occurredAt`, `eventType`, `decision`, `actorSid`, `targ
       "Enabled": true,
       "ChainAnchorPath": "/var/data/autheris/audit_anchors.dat",
       "ChainAnchorWormDirectory": "/mnt/worm/audit_anchors",
-      "ChainAnchorSignerKeyVaultRef": "azure-keyvault://my-vault/keys/audit-signer",
+      "ChainAnchorSignerKeyVaultRef": "file:/run/secrets/audit-anchor-signer.pem",
       "FlushIntervalSeconds": 10,
       "MaxBatchSize": 500,
       "SanitizeLiterals": true,
@@ -129,11 +130,21 @@ Items carry `sequence`, `occurredAt`, `eventType`, `decision`, `actorSid`, `targ
     "GovernanceDb": {
       "Provider": "sqlserver",
       "ConnectionString": "Server=tcp:sql.corp.local;Database=Governance;Integrated Security=SSPI;TrustServerCertificate=True;",
-      "AuditHmacKeyVaultRef": "azure-keyvault://my-vault/secrets/audit-hmac-key"
+      "AuditHmacKeyVaultRef": "audit-hmac-key"
     }
   }
 }
 ```
+
+### Secret references (`*KeyVaultRef`)
+
+Despite their names, the `*KeyVaultRef` options (`Audit:ChainAnchorSignerKeyVaultRef`, `Audit:ChainAnchorVerifyKeyVaultRef`, `GovernanceDb:AuditHmacKeyVaultRef`, `DataMasking:HmacSecretKeyVaultRef` and the others) hold **secret names, not vault calls**. The built-in provider (`DefaultEnvironmentSecretProvider`) resolves them as follows:
+
+- `file:/run/secrets/<name>` reads the mounted secret file (only below `/run/secrets`; symlinks must stay inside it).
+- Any other value is looked up as a configuration key and as an environment variable, also in the upper-case form with `:` replaced by `__` and `-` by `_` (for example `audit-hmac-key` -> `AUDIT_HMAC_KEY`).
+- For an `https://<vault>.vault.azure.net/secrets/<name>` value only `<name>` is derived and looked up the same way; the vault is not contacted.
+
+Outside Development an unresolvable reference fails startup.
 
 ## Unrouted request handling
 

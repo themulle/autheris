@@ -1,10 +1,10 @@
-# TrinoSqlEngine: SQL Parser, Query Analyzer and Governed AST Compiler for .NET 10
+# TrinoSqlEngine: SQL Parser, Query Analyzer and Governed AST Compiler for .NET 11
 
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4.svg?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![ANTLR 4](https://img.shields.io/badge/ANTLR-4.13.1-C9252B.svg)](https://www.antlr.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-A SQL library for multi-tenant data gateways, written in C# for .NET 10. It parses Trino SQL with an ANTLR4 grammar ported from the
+A SQL library for multi-tenant data gateways, written in C# for .NET 11. It parses Trino SQL with an ANTLR4 grammar ported from the
 official [Trino](https://github.com/trinodb/trino) `SqlBase.g4`, analyzes statements, and compiles a user statement into
 **governed, parameterized SQL for a target database dialect**. The compiler injects tenant isolation, row policies and column masks
 as typed AST nodes, proves that every table access is covered, and binds every value as a parameter.

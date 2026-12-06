@@ -1,23 +1,24 @@
-# F-AI-14: MCP Schema-RAG & Hybrid-Vector Search Engine
+# F-AI-14: MCP Schema Search (Lexical by Default, Semantic with an Embedding Model)
 
-**Components:** [`CatalogSearchEngine.cs`](../../src/Autheris.Application/Catalog/Search/CatalogSearchEngine.cs), [`Bm25SearchIndex.cs`](../../src/Autheris.Application/Catalog/Search/Bm25SearchIndex.cs), [`VectorSearchIndex.cs`](../../src/Autheris.Application/Catalog/Search/VectorSearchIndex.cs), [`LocalDeterministicEmbeddingGenerator.cs`](../../src/Autheris.Infrastructure/AI/LocalDeterministicEmbeddingGenerator.cs), [`CatalogSearchSnapshot.cs`](../../src/Autheris.Application/Catalog/Search/CatalogSearchSnapshot.cs), [`McpDatasetTools.cs`](../../src/Autheris.Application/Mcp/Services/McpDatasetTools.cs)
-
----
-
-## 1. Overview & Problem Statement
-
-Large enterprise data catalogs often encompass thousands of tables, schemas, and columns across ERP, CRM, and Data Lakehouse systems. Ingesting full catalog schemas directly into Large Language Model (LLM) context windows during Model Context Protocol (MCP) agent sessions leads to context window overflow, hallucination, and exorbitant token costs.
-
-**F-AI-14** provides an ultra-low-latency, zero-external-dependency **Hybrid Schema-RAG Engine** embedded directly within Autheris. It empowers AI agents and data analysts to discover relevant tables and semantic relations using natural language queries without relying on external cloud vector databases or third-party embedding APIs.
+**Components:** [`CatalogSearchEngine.cs`](../../src/Autheris.Application/Catalog/Search/CatalogSearchEngine.cs), [`Bm25SearchIndex.cs`](../../src/Autheris.Application/Catalog/Search/Bm25SearchIndex.cs), [`VectorSearchIndex.cs`](../../src/Autheris.Application/Catalog/Search/VectorSearchIndex.cs), [`CatalogEmbeddingGeneratorFactory.cs`](../../src/Autheris.Application/Catalog/Search/CatalogEmbeddingGeneratorFactory.cs), [`CatalogSearchSnapshot.cs`](../../src/Autheris.Application/Catalog/Search/CatalogSearchSnapshot.cs), [`McpDatasetTools.cs`](../../src/Autheris.Application/Mcp/Services/McpDatasetTools.cs)
 
 ---
 
-## 2. Business Value
+## 1. Overview
 
-- **Zero-Dependency & Air-Gapped**: Runs entirely on-premises with native C#/.NET 10 SIMD vector primitives. No OpenAI, Azure OpenAI, or external vector service dependencies required.
-- **Sub-Millisecond Search Latency**: In-memory Okapi BM25 and hardware-accelerated cosine vector similarity deliver results in under 5 milliseconds across tens of thousands of tables.
-- **Zero-Lock Concurrency**: Implements a lock-free, double-buffered snapshot architecture with atomic pointer swaps (`Interlocked.Exchange`), ensuring zero read-write contention during catalog background refreshes.
-- **ReBAC & Tenant-Aware**: Automatically filters search results through the caller's Relationship-Based Access Control (ReBAC) Zanzibar graph, preventing unauthorized metadata enumeration.
+Large catalogs hold thousands of tables and columns. Passing whole schemas into an LLM context during MCP agent sessions overflows the context window and wastes tokens. F-AI-14 is an in-process catalog search that returns a short, authorized list of candidate tables for a query from users (REST) and AI agents (MCP `search_catalog`, `find_relevant_tables`).
+
+**What the default search is.** With the default configuration (`Gateway:CatalogSearch:EmbeddingProvider = None`) the search is **lexical**: Okapi BM25 over tokenized table, column and description text. It has no notion of synonyms beyond the tokenizer's normalization, so a query for "client" finds a `customer` table only if the term occurs in its metadata. A request for `mode=hybrid` or `mode=semantic` falls back to keyword ranking; each hit carries the effective mode (`keyword`).
+
+**When the search is semantic.** Only when an embedding model is configured (`EmbeddingProvider = LocalOnnx` with a verified local ONNX model, or `Ollama` with an Ollama endpoint and model) does the engine add dense-vector similarity and fuse it with BM25 (hybrid mode), or rank by vectors alone (semantic mode).
+
+---
+
+## 2. Properties
+
+- **Local by default**: the default lexical search and the `LocalOnnx` provider run in process without cloud services. `Ollama` calls a configured Ollama endpoint subject to the egress rules (`Gateway:Egress`).
+- **Snapshot-based**: the index is rebuilt in the background (`RefreshSeconds`) and swapped atomically, so searches do not block on refreshes.
+- **Authorized results**: hits are filtered through the caller's catalog visibility; tables the caller cannot see are not returned, and for tables with hidden columns only table-level text contributes to the score.
 
 ---
 
@@ -25,38 +26,22 @@ Large enterprise data catalogs often encompass thousands of tables, schemas, and
 
 ```mermaid
 flowchart TD
-    QUERY["Agent / REST Query<br/>'customer invoices paid in Q3'"] --> ENGINE["CatalogSearchEngine"]
-    
-    subgraph Parallel_Search["Parallel Retrieval"]
-        ENGINE --> BM25["Okapi BM25 Indexer<br/>(k1=1.2, b=0.75, Smart Tokenizer)"]
-        ENGINE --> VEC["SIMD Vector Matcher<br/>(LocalDeterministicEmbeddingGenerator<br/>+ TensorPrimitives.CosineSimilarity)"]
-    end
-    
-    BM25 --> RRF["Reciprocal Rank Fusion (RRF)<br/>Score = SUM( weight / (K + rank) )"]
+    QUERY["Agent / REST query"] --> ENGINE["CatalogSearchEngine"]
+    ENGINE --> BM25["Okapi BM25 index<br/>(SmartSchemaTokenizer)"]
+    ENGINE -->|"only with LocalOnnx or Ollama"| VEC["Vector index<br/>(cosine similarity)"]
+    BM25 --> RRF["Reciprocal Rank Fusion (hybrid mode)"]
     VEC --> RRF
-    
-    RRF --> GRAPH["1st-Degree Foreign Key Graph Traversal<br/>(Enriches candidate tables with join relations)"]
-    GRAPH --> REBAC["ReBAC Zanzibar Authorization Filter<br/>(Zero Enumeration Oracle)"]
-    REBAC --> RESULT["Enriched Schema Candidates<br/>(Relevance Score, Matched Columns, Join Hints)"]
+    RRF --> GRAPH["Foreign key relations of the candidates<br/>(join hints)"]
+    GRAPH --> AUTHZ["Caller catalog visibility filter"]
+    AUTHZ --> RESULT["Ranked candidates<br/>(score, matched columns, join hints)"]
 ```
 
 ### Key Capabilities
 
-1. **Smart Schema Tokenizer (`SmartSchemaTokenizer.cs`)**:
-   - Tokenizes camelCase, snake_case, kebab-case, SAP table identifiers (e.g. `BSEG`, `KNA1`), and alphanumeric column names.
-   - Cleans domain stop-words and provides edit-distance tolerance for typo resilience.
-
-2. **Okapi BM25 Full-Text Ranker (`Bm25SearchIndex.cs`)**:
-   - Uses Robertson-Spärck-Jones Inverse Document Frequency (IDF) weighting.
-   - Boosts exact table name and primary key column matches over general descriptions.
-
-3. **Hardware-Accelerated SIMD Vector Matching (`VectorSearchIndex.cs`)**:
-   - Computes 384-dimensional deterministic, L2-normalized embeddings via [`LocalDeterministicEmbeddingGenerator.cs`](../../src/Autheris.Infrastructure/AI/LocalDeterministicEmbeddingGenerator.cs).
-   - Leverages `System.Numerics.Tensors.TensorPrimitives.CosineSimilarity` for AVX-512 / ARM Neon vector processing.
-
-4. **Reciprocal Rank Fusion (RRF)**:
-   - Fuses BM25 keyword rankings and dense vector rankings with constant $K=60$.
-   - Balances keyword precision with semantic intent.
+1. **Smart Schema Tokenizer (`SmartSchemaTokenizer.cs`)**: tokenizes camelCase, snake_case, kebab-case and alphanumeric identifiers and normalizes diacritics.
+2. **Okapi BM25 ranker (`Bm25SearchIndex.cs`)**: inverse document frequency weighting over table and column metadata. This is the default search.
+3. **Vector matching (`VectorSearchIndex.cs`)**: cosine similarity over embeddings from the configured provider (`LocalOnnxEmbeddingGenerator`, `OllamaEmbeddingGenerator`). Disabled when `EmbeddingProvider = None`.
+4. **Reciprocal Rank Fusion**: in hybrid mode, fuses the BM25 and vector rankings with the constant `RrfConstantK` (default 60).
 
 ---
 
@@ -119,18 +104,35 @@ curl -X GET "http://localhost:8080/api/v1/catalog/search?query=invoices&limit=10
 
 ## 5. Configuration Example
 
+Default (lexical search only):
+
 ```json
 {
   "Gateway": {
     "CatalogSearch": {
-      "Enabled": true,
-      "DefaultMode": "Hybrid",
-      "Bm25Weight": 0.5,
-      "VectorWeight": 0.5,
-      "RrfKConstant": 60,
-      "MaxCandidateLimit": 50,
-      "BackgroundWarmupEnabled": true
+      "EmbeddingProvider": "None",
+      "RrfConstantK": 60,
+      "DefaultLimit": 5,
+      "WarmupOnStartup": true
     }
   }
 }
 ```
+
+Semantic and hybrid search with a local ONNX model:
+
+```json
+{
+  "Gateway": {
+    "CatalogSearch": {
+      "EmbeddingProvider": "LocalOnnx",
+      "ModelPath": "/models/multilingual-e5-small.onnx",
+      "TokenizerPath": "/models/tokenizer.json",
+      "ModelSha256": "<hex sha-256 of the model file>",
+      "EmbeddingDimensions": 384
+    }
+  }
+}
+```
+
+All keys are listed in the [Configuration Reference](../reference/configuration.md) under `Gateway:CatalogSearch`.

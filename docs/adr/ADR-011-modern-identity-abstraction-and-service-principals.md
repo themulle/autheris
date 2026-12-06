@@ -1,24 +1,22 @@
-# ADR-011: Moderne Identitäts-Abstraktion (Entra ID/OIDC) & M2M Service-Principals
+# ADR-011: Modern Identity Abstraction (Entra ID/OIDC) and M2M Service Principals
 
 ## Status
-Akzeptiert
+Accepted
 
-## Kontext
-Traditionelle On-Premises-Architekturen basieren auf Windows Active Directory und Kerberos. Moderne Cloud- und Hybrid-Landschaften migrieren schrittweise zu OpenID Connect (OIDC) und Microsoft Entra ID (Azure AD). Zudem erfordern automatisierte Batch-Pipelines, ETL-Jobs und Fremdsysteme unpersönliche Machine-to-Machine (M2M) Zugriffe, die nicht an interaktive Benutzer-SIDs gebunden sind.
+## Context
+Traditional on-premises architectures rely on Windows Active Directory and Kerberos. Modern cloud and hybrid landscapes move to OpenID Connect (OIDC) and Microsoft Entra ID. Automated batch pipelines, ETL jobs and third-party systems also need impersonal machine-to-machine (M2M) access that is not bound to interactive user SIDs.
 
-## Entscheidung
-1. **Identitätsquellen-Abstraktion (`IIdentityProvider`)**: Entkopplung der Gateway-Kernlogik von Active Directory. Das Gateway unterstützt parallelen Hybrid-Betrieb von Kerberos und Entra ID / OIDC.
-2. **Standardisierte Claims-Transformation (`EnterpriseClaimsTransformation`)**: Vereinheitlicht Claims (`oid`, `sub`, `appid`, `client_id`, `onprem_sid`) in typsichere `Sid`-Identifikatoren.
-3. **M2M-Dienst-Prinzipale**:
-   - Eigene Identifikations-Präfixe (`SP-<client_id>` oder Service-Account-SIDs) für OAuth2 Client-Credentials und mutual TLS (mTLS).
-   - Eigenständiges Consent-Modell für Dienstkonten mit technischer Begründung, Ablaufdatum und Data-Owner-Freigabe.
-4. **Mandantenfähigkeit (Multi-Tenancy)**: Zweistufige Isolation über SQL-Prädikate (`tenant_id = @tenant`) und native PostgreSQL Row-Level Security (`SET LOCAL app.tenant_id = @tenant`).
+## Decision
+1. **Identity source abstraction:** the gateway core is decoupled from Active Directory through an identity pipeline (`IIdentityPipeline`) and supports Kerberos and Entra ID / OIDC side by side.
+2. **Standardized claims transformation (`EnterpriseClaimsTransformation`):** unifies claims (`oid`, `sub`, `appid`, `client_id`, `onprem_sid`) into typed `Sid` identifiers.
+3. **M2M service principals:** a dedicated identifier prefix for OAuth2 client credentials and mutual TLS (mTLS), and a separate consent model for service accounts with technical justification, expiry date and data owner approval.
+4. **Multi-tenancy:** two-level isolation through SQL predicates (`tenant_id = @tenant`) and native PostgreSQL row-level security (`app.tenant_id`).
 
-## Konsequenzen
-### Positiv
-- Zukunftssichere Hybrid-Architektur ohne Refactoring bei Cloud-Migration.
-- Saubere Trennung zwischen interaktiven Endbenutzern und automatisierten Batch-Jobs.
-- Vollständige Revisionssicherheit für M2M-Datenabfragen.
+## Consequences
+### Positive
+- A hybrid architecture that needs no refactoring for a cloud migration.
+- Clean separation of interactive users and automated batch jobs.
+- Full auditability of M2M data queries.
 
-### Negativ / Risiken
-- Erhöhte Komplexität bei der Validierung und Verwaltung verschiedener Token-Typen. Gegenmaßnahme: Smart Dynamic Scheme Selector und einheitliche Claims-Normalisierung.
+### Negative / Risks
+- More complexity in validating and managing different token types. Mitigation: dynamic scheme selection and unified claims normalization.

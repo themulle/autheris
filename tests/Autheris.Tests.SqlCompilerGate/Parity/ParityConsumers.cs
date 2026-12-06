@@ -117,7 +117,7 @@ internal sealed class GateConnectionFactory(GateDatabase database) : ISqlConnect
         await database.OpenAsync();
 }
 
-/// <summary><c>TreeSqlCompiler</c>: the GraphQL tree compiler (ADR-004).</summary>
+/// <summary><c>TreeSqlCompiler</c>: the GraphQL tree compiler (outside ISqlEngine.Compile, see F-DIALECT-02).</summary>
 public sealed class TreeSqlCompilerConsumer : IParityConsumer
 {
     public string Name => "TreeSqlCompiler";

@@ -94,12 +94,12 @@ if ! command -v k6 &> /dev/null; then
     apt-get install -y k6 || true
 fi
 
-# 7. Install .NET 10 SDK (if not present)
+# 7. Install .NET 11 SDK (if not present)
 if ! command -v dotnet &> /dev/null; then
-    echo "Installing .NET 10 SDK..."
+    echo "Installing .NET 11 SDK..."
     # Download first, then execute (no curl|bash). No stable checksum is published for the script itself.
     curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-    bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet
+    bash /tmp/dotnet-install.sh --channel 11.0 --install-dir /usr/share/dotnet
     rm -f /tmp/dotnet-install.sh
     ln -sf /usr/share/dotnet/dotnet /usr/bin/dotnet
 fi
