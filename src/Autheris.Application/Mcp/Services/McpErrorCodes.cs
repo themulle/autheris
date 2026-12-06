@@ -109,6 +109,24 @@ public static class McpErrorCodes
     /// <summary>Human-in-the-loop step-up approval is required before executing an operation on restricted data.</summary>
     public const string StepUpRequired = "STEP_UP_REQUIRED";
 
+    /// <summary>The async query job is unknown, malformed or owned by another caller (one answer for all causes).</summary>
+    public const string JobNotFound = "JOB_NOT_FOUND";
+
+    /// <summary>The tenant or the caller has reached the maximum number of queued or running async jobs, or the scratch quota.</summary>
+    public const string JobQueueLimitExceeded = "JOB_QUEUE_LIMIT_EXCEEDED";
+
+    /// <summary>The change cursor is older than the retention of the source or than its maximum age.</summary>
+    public const string CursorExpired = Autheris.Application.DataSources.Changes.ChangeDetectionErrorCodes.CursorExpired;
+
+    /// <summary>The change cursor is malformed, tampered with, or issued to another caller or dataset (one answer for all causes).</summary>
+    public const string CursorInvalid = Autheris.Application.DataSources.Changes.ChangeDetectionErrorCodes.CursorInvalid;
+
+    /// <summary>The dataset's source has no change tracking for this caller, or a single change version exceeds the per-call cap.</summary>
+    public const string ChangeTrackingNotSupported = Autheris.Application.DataSources.Changes.ChangeDetectionErrorCodes.ChangeTrackingNotSupported;
+
+    /// <summary>A primary key column of the dataset is masked or hidden for the caller, so changes cannot be keyed.</summary>
+    public const string PrimaryKeyNotClear = Autheris.Application.DataSources.Changes.ChangeDetectionErrorCodes.PrimaryKeyNotClear;
+
     internal const string DefaultMessage = "Tool execution failed.";
 
     /// <summary>The fixed message of a query_graphql failure whose code is the GraphQL error code (not a catalogue code).</summary>
@@ -158,6 +176,12 @@ public static class McpErrorCodes
         AggregationColumnUnavailable => "An aggregation column is not available.",
         AggregationRowCapExceeded => "The aggregation exceeds the row cap.",
         StepUpRequired => "Human-in-the-loop step-up approval is required before executing this operation.",
+        JobNotFound => "The job was not found.",
+        JobQueueLimitExceeded => "Too many queued or running async jobs. Retry later.",
+        CursorExpired => "The change cursor has expired; start again without a cursor.",
+        CursorInvalid => "The change cursor is invalid for this caller and dataset.",
+        ChangeTrackingNotSupported => "Change tracking is not available for this dataset and request.",
+        PrimaryKeyNotClear => "A primary key column of the dataset is not visible in clear text to the caller.",
         not null when IsAggregationCode(code) => "The aggregation request was rejected.",
         not null when IsGovernedSqlCode(code) => GovernedSqlErrorCodes.FixedMessage(code),
         _ => DefaultMessage
@@ -170,7 +194,8 @@ public static class McpErrorCodes
     /// </summary>
     public static string TargetDeniedCode(string? toolName)
     {
-        if (string.Equals(toolName, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase)) return GovernedSqlErrorCodes.PolicyDenied;
+        if (string.Equals(toolName, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(toolName, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase)) return GovernedSqlErrorCodes.PolicyDenied;
         if (string.Equals(toolName, McpSemanticTools.QueryMetrics, StringComparison.OrdinalIgnoreCase)) return MetricNotFound;
         if (string.Equals(toolName, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase)) return ResourceNotFound;
         return McpDatasetTools.IsDatasetTool(toolName) || string.Equals(toolName, SimulateQueryTool, StringComparison.OrdinalIgnoreCase) ? DatasetNotFound : ToolNotAvailable;
@@ -197,6 +222,10 @@ public static class McpErrorCodes
         (QueryTimeout, "Narrow the request or retry later."),
         (RateLimitExceeded, "Retry after retryAfterSeconds."),
         (ScopeConcurrencyExceeded, "Retry after retryAfterSeconds."),
+        (JobNotFound, "Use a jobId that submit_query_job returned to you."),
+        (JobQueueLimitExceeded, "Wait for one of your jobs to finish (or cancel one), then retry after retryAfterSeconds."),
+        (CursorExpired, "Call get_changes without a cursor to get a new baseline, then re-read the dataset if you need the full state."),
+        (CursorInvalid, "Use the nextCursor of your own last get_changes call for the same dataset, or start without a cursor."),
         (StepUpRequired, "Have a different authorized approver approve the returned ticketId (or challengeId), then retry the exact same call passing approvalTicketId."),
         (RequestBlocked, "Rephrase the request without instructions aimed at the assistant."),
         (InternalError, "Retry later; report the problem to an operator if it persists.")

@@ -26,7 +26,7 @@ public sealed partial class GovernedSqlRewriter
 
         await _hitlStepUpEnforcer.EnforceAsync(
             new HitLStepUpRequest(
-                Surface: "http:sql",
+                Surface: HitLStepUpEnforcer.SqlSurface,
                 Principal: user,
                 TenantId: tenantId.Value,
                 RequesterSid: user.GetUserSid()?.Value,

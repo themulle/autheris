@@ -75,6 +75,8 @@ Error responses (RFC 7807 problem details):
 | `503` | `5` | The cluster state store is unavailable (cluster-wide topology): every submit, and requests for jobs this node does not hold locally. "Unknown" is never reported as "not found". |
 | `503` | `5` | `GET .../result` for a job owned by another node while the scratch directory is not shared; the problem body carries `code: ASYNC_JOB_RESULT_NODE_LOCAL`. |
 
+MCP agents reach the same job manager through the `submit_query_job`, `get_query_job` and `cancel_query_job` tools (F-AI-12). They return the job handle and the routes above, never rows; jobs submitted over MCP carry the ingress `Mcp`. An MCP step-up ticket (see F-AI-12) reaches the worker the same way as the `X-Autheris-HitL-Ticket` header of an HTTP submit. An agent token downloading a result through `GET /api/v1/jobs/{jobId}/result` passes the agent output guard: JSON results up to 16 MiB are sanitized and scrubbed, CSV results are refused with `406`.
+
 ### 3.4 Failed Jobs and Step-Up Approval
 
 A failed job keeps only the fixed message of its error, never exception or driver text. `errorCode` is the stable code of the failure, the same as `code` on `POST /api/v1/sql` (for example `REQUIRED_FILTER_COLUMN_MISSING` or `STEP_UP_REQUIRED`). It is null when the failure has no governed code.

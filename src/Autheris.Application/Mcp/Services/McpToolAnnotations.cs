@@ -73,19 +73,20 @@ public static class McpToolAnnotations
             McpDatasetTools.FindRelevantTables, McpDatasetTools.GetTableSchema, McpDatasetTools.ListDatasources, McpDatasetTools.ListContainers,
             McpDatasetTools.GetDataLineage, McpDatasetTools.DescribeApi, McpDatasetTools.GetMyPermissions,
             McpDatasetTools.DescribeMyAccess, McpDatasetTools.AnalyzeQuery, McpDatasetTools.QueryGraphQl, McpDatasetTools.QueryDataset,
-            McpDatasetTools.SampleRows, McpSemanticTools.ListMetrics, McpSemanticTools.DescribeMetric,
+            McpDatasetTools.SampleRows, McpDatasetTools.GetQueryJob, McpDatasetTools.GetChanges, McpSemanticTools.ListMetrics, McpSemanticTools.DescribeMetric,
             McpSemanticTools.QueryMetrics, "query_data_catalog", "get_golden_queries", "simulate_query",
             "query_customers", "query_invoices", McpAdminTools.ResolvePrincipal,
             McpDocTools.SearchDocs, McpDocTools.LookupErrorCode, McpDocTools.GetProcedure,
             McpDocTools.ListDocTopics, McpDocTools.ListApplications, McpDocTools.ReadDocument);
 
-        Add(Effect.Adds, McpDatasetTools.RequestAccess, McpAdminTools.PlanAccess, McpAdminTools.RegisterDatasource);
+        // submit_query_job adds a job (a result file of a SELECT); it never changes data.
+        Add(Effect.Adds, McpDatasetTools.RequestAccess, McpDatasetTools.SubmitQueryJob, McpAdminTools.PlanAccess, McpAdminTools.RegisterDatasource);
 
         Add(Effect.Overwrites,
-            McpAdminTools.ApplyAccess, McpAdminTools.SetDatasetState,
+            McpAdminTools.ApplyAccess, McpAdminTools.SetDatasetState, McpDatasetTools.CancelQueryJob,
             McpAdminTools.SetDatasetCatalog, McpDocTools.DepositDocumentation);
 
-        // invoke_api reaches the same governed SQL path through POST /api/v1/statement.
+        // invoke_api reaches the same governed SQL path through POST /api/v1/sql.
         Add(Effect.SqlStatement, McpDatasetTools.QuerySql, McpDatasetTools.InvokeApi);
         Add(Effect.Procedure, McpDatasetTools.CallProcedure);
 

@@ -59,6 +59,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer _stepUpEnforcer;
+    private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
 
     private static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex EmailRegex = new(@"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, DefaultRegexTimeout);
@@ -94,8 +95,10 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         Autheris.Application.Docs.Services.IDocLinkCallerView? docLinkReader = null,
         TimeProvider? timeProvider = null,
         IProtectionSnapshotProvider? protectionProvider = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null)
+        Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null,
+        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null)
     {
+        _stepUpTicketContext = stepUpTicketContext;
         _docLinkReader = docLinkReader;
         _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -420,6 +423,26 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 sqlSyntaxError = syntaxErr;
                 sqlFailure = failure;
             }
+        }
+        else if (string.Equals(tool.Name, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase))
+        {
+            // The job runs the statement later on the default data source: its tables are resolved and gated now, before a job exists.
+            var sql = McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "sql", out var s) ? s : null;
+            if (string.IsNullOrWhiteSpace(sql))
+            {
+                return McpToolError.Fail(McpErrorCodes.InvalidParams, "Missing required argument 'sql'.");
+            }
+
+            if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql))
+            {
+                return McpToolError.Fail(McpErrorCodes.InvalidParams, "submit_query_job runs a SELECT query; CALL statements are not accepted.");
+            }
+
+            var (tables, syntaxErr, failure) = await McpDataTargetResolver.TryResolveSqlTablesWithFailureAsync(
+                sql, _sqlEngine, _options.Value.WebSql?.DefaultDataSourceName, cancellationToken).ConfigureAwait(false);
+            resolvedTables = tables;
+            sqlSyntaxError = syntaxErr;
+            sqlFailure = failure;
         }
         else
         {

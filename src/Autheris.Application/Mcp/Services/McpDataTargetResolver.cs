@@ -19,7 +19,6 @@ using TrinoSqlEngine.Analysis;
 internal static class McpDataTargetResolver
 {
     private const string DataApiPrefix = "/api/v1/data";
-    private const string StatementEndpoint = "/api/v1/statement";
 
     /// <summary>The <c>SyntaxError</c> value of <see cref="TryResolveSqlTables"/> that denotes an unsupported construct (not a parse error).</summary>
     internal const string ConstructNotSupportedMarker = TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.ConstructNotSupported;
@@ -132,7 +131,7 @@ internal static class McpDataTargetResolver
 
     /// <summary>
     /// Tables of an <c>invoke_api</c> call: the dataset of a <c>/api/v1/data</c> call (path and the <c>dataset</c> parameter the
-    /// dispatcher prefers) or every table of the SQL sent to <c>/api/v1/statement</c>. Other endpoints read no dataset rows.
+    /// dispatcher prefers) or every table of the SQL sent to <c>/api/v1/sql</c> (or its former alias). Other endpoints read no dataset rows.
     /// </summary>
     internal static IReadOnlyList<TableIdentifier>? ResolveInvokeApiTables(string? argumentsJson, ISqlEngine? sqlEngine, string? defaultDataSourceName)
     {
@@ -197,7 +196,8 @@ internal static class McpDataTargetResolver
                 return true;
             }
 
-            if (endpoint.Equals(StatementEndpoint, StringComparison.Ordinal))
+            // Every SQL route the dispatcher accepts resolves its statement here, never the no-table stand-in.
+            if (ApiDispatcherService.IsSqlEndpoint(endpoint))
             {
                 object? body = root.TryGetProperty("body", out var bProp) ? bProp : null;
                 statementSql = ApiDispatcherService.ExtractStatementSql(parameters, body) ?? string.Empty;

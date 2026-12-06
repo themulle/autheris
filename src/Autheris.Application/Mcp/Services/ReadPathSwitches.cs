@@ -101,6 +101,7 @@ public sealed class ReadPathSwitches : IReadPathSwitches
         string.Equals(name, "get_async_job_status", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(name, "get_async_job_result", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(name, "cancel_async_job", StringComparison.OrdinalIgnoreCase) ||
+        McpDatasetTools.IsQueryJobTool(name) ||
         name.Contains("async_job", StringComparison.OrdinalIgnoreCase) ||
         name.Contains("async_query", StringComparison.OrdinalIgnoreCase);
 
