@@ -84,11 +84,18 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     {
         if (_failures.TryGetValue(key, out var reason))
         {
-            throw new Xunit.Sdk.XunitException($"Fixture seeding of '{key}' failed, the row cannot run: {reason}");
+            reason += _notes.TryGetValue(key, out var note) ? " (also: " + note + ")" : string.Empty;
+            throw new Xunit.Sdk.XunitException(
+                $"Fixture seeding of '{key}' failed, the row cannot run: {reason}" +
+                (reason.StartsWith("load failed", StringComparison.Ordinal) ? " [a view product over a SQL source cannot be loaded in a real host: product bug #1653]" : string.Empty));
         }
     }
 
     private readonly Dictionary<string, string> _failures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _notes = new(StringComparer.Ordinal);
+
+    /// <summary>The identity of a seeded product without the seeding check: for the rows whose decision does not depend on a successful seed.</summary>
+    public ParityProduct Identity(string key) => _products.TryGetValue(key, out var product) ? product : throw new KeyNotFoundException($"No seeded data product '{key}'.");
 
     /// <summary>The product seeded for P9 may be refused at creation; both outcomes fail closed on every channel.</summary>
     public string P9Outcome { get; private set; } = "not seeded";

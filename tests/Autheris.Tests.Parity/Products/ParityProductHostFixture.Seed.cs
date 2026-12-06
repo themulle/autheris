@@ -42,7 +42,7 @@ public sealed partial class ParityProductHostFixture
             "SELECT a.id, a.region, b.amount FROM default.public.parity_sales a JOIN second.public.parity_sales b ON a.id = b.id", ScheduleHourly);
 
         // P3: loaded, but no grant at all (default deny).
-        await SeedViewAsync("p3", "p3_no_grant", SingleSourceSql, ScheduleHourly, grant: false);
+        await SeedViewAsync("p3", "p3_no_grant", SingleSourceSql, ScheduleHourly, grant: false, loadOptional: true);
 
         // P4: a deny on the base object does not reach the product, the grant on the product opens it.
         await SeedViewAsync(
@@ -69,7 +69,7 @@ public sealed partial class ParityProductHostFixture
         await SeedProductOverProductAsync(_products["p1"]);
 
         // P12: a retired product answers like a product that never existed, although its grant is still there.
-        await SeedViewAsync("p12", "p12_retired", SingleSourceSql, ScheduleHourly, after: p => ProductService.RetireAsync(AdminCaller, p.Schema, p.Name));
+        await SeedViewAsync("p12", "p12_retired", SingleSourceSql, ScheduleHourly, loadOptional: true, after: p => ProductService.RetireAsync(AdminCaller, p.Schema, p.Name));
 
         // P13: onDemand with a one-minute ttl, not loaded: the first read loads it, a back-dated result is reloaded by the next read.
         // One product per channel, so every channel exercises the first-read load.
@@ -88,7 +88,7 @@ public sealed partial class ParityProductHostFixture
     }
 
     /// <summary>
-    /// P0 (#1653): a product loaded without a grant of its definer principal on the base objects. Its load is expected to fail today; the outcome is
+    /// P0 (#1653): a view product over a SQL source loaded by the host as it is wired (the definer principal is re-decided and has no group resolution). Its load is expected to fail today; the outcome is
     /// recorded, never thrown.
     /// </summary>
     private async Task SeedDefinerWithoutGrantProductAsync()
@@ -108,50 +108,11 @@ public sealed partial class ParityProductHostFixture
         }
     }
 
-    /// <summary>Whether a product loads without a grant of its definer principal on the base objects (it does not today, #1653).</summary>
+    /// <summary>Whether a view product over a SQL source can be loaded at all (it cannot today, #1653).</summary>
     public bool DefinerLoadsWithoutBaseGrant { get; private set; }
 
     /// <summary>The recorded outcome of the load of <c>p0_definer</c>.</summary>
     public string DefinerOutcome { get; private set; } = "not attempted";
-
-    /// <summary>
-    /// Workaround for #1653: an Allow consent of the definer principal (<c>product:&lt;id&gt;</c>, the primary SID claim of <see cref="ProductDefiner"/>)
-    /// on every base object, clear on all columns. Keyed to the product principal only, so the caller's grants and denies are untouched.
-    /// </summary>
-    private async Task GrantDefinerAsync(ParityProduct product)
-    {
-        var current = await ProductService.GetAsync(AdminCaller, product.Schema, product.Name);
-        var definerSid = new Sid("product:" + current.Id.ToString("N"));
-        var repository = Services.GetRequiredService<ITableMetadataRepository>();
-        var governance = Services.GetRequiredService<IGovernanceRepository>();
-        foreach (var baseObject in current.BaseObjects)
-        {
-            var meta = await repository.GetTableMetadataAsync(baseObject)
-                       ?? throw new InvalidOperationException($"The catalog object '{baseObject}' is missing.");
-            var consentId = Guid.NewGuid();
-            var now = DateTimeOffset.UtcNow;
-            await governance.CreateConsentAsync(new Consent
-            {
-                Id = consentId,
-                TableId = meta.Table.Id,
-                TableIdentifier = baseObject,
-                TenantId = Tenant,
-                Effect = ConsentEffect.Allow,
-                GranteeType = GranteeType.User,
-                GranteeSid = definerSid,
-                ValidFrom = now.AddDays(-1),
-                ValidTo = now.AddDays(30),
-                ColumnRules = meta.Columns.Select(c => new ConsentColumnRule
-                {
-                    Id = Guid.NewGuid(),
-                    ConsentId = consentId,
-                    TableColumnId = c.Id,
-                    ColumnName = c.ColumnName,
-                    AccessLevel = ColumnAccessLevel.Clear,
-                }).ToList(),
-            });
-        }
-    }
 
     /// <summary>P0 (#1646): a product without explicit limits. Its load is expected to fail today; the outcome is recorded, never thrown.</summary>
     private async Task SeedDefaultLimitsProductAsync()
@@ -203,6 +164,19 @@ public sealed partial class ParityProductHostFixture
         }
     }
 
+    /// <summary>An optional seeding step: its failure is recorded as a note of the product (appended to the message of a later failure) and never fails a row.</summary>
+    private async Task Optional(string key, string step, Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _notes[key] = $"{step} failed: {Describe(ex)}";
+        }
+    }
+
     /// <summary>Creates a view and runs its steps in order; the first failing step is recorded and the later steps of that product are skipped.</summary>
     private async Task SeedViewAsync(
         string key,
@@ -211,6 +185,7 @@ public sealed partial class ParityProductHostFixture
         LoadSettings load,
         bool grant = true,
         bool loadResult = true,
+        bool loadOptional = false,
         IReadOnlyList<(string Column, string Operator, string ValueType, string ValueJson)>? rowFilters = null,
         Func<ParityProduct, Task>? beforeLoad = null,
         Func<ParityProduct, Task>? after = null)
@@ -222,20 +197,22 @@ public sealed partial class ParityProductHostFixture
             return;
         }
 
-        // workaround until #1653: the stage-1 read re-decides the base objects for the definer principal instead of reusing the definer decision
-        if (!await Step(key, "definer grant", () => GrantDefinerAsync(product)))
-        {
-            return;
-        }
-
         if (beforeLoad is not null && !await Step(key, "prepare", () => beforeLoad(product)))
         {
             return;
         }
 
-        if (loadResult && !await Step(key, "load", () => LoadAsync(product)))
+        if (loadResult)
         {
-            return;
+            if (loadOptional)
+            {
+                // a Security row (no grant, retired) denies whether or not the product could be loaded: the outcome is recorded, the row does not need it
+                await Optional(key, "load", () => LoadAsync(product));
+            }
+            else if (!await Step(key, "load", () => LoadAsync(product)))
+            {
+                return;
+            }
         }
 
         if (grant && !await Step(key, "grant", () => GrantAsync(product, rowFilters: rowFilters)))
@@ -380,24 +357,9 @@ public sealed partial class ParityProductHostFixture
         }
         catch (ProductLoadException ex)
         {
-            // the load error carries a code only: add what the definer authorisation compares (the product's base objects and their catalog entries)
-            throw new InvalidOperationException($"{Describe(ex)}; stage-1 error: {LoadError(product.Name) ?? "none captured"}; {await BaseObjectDiagnosticsAsync(current)}", ex);
+            // the load error carries a code only: add the real stage-1 exception captured by the query runner decorator
+            throw new InvalidOperationException($"{Describe(ex)}; stage-1 error: {LoadError(product.Name) ?? "none captured"}", ex);
         }
-    }
-
-    private async Task<string> BaseObjectDiagnosticsAsync(DataProduct product)
-    {
-        var repository = Services.GetRequiredService<ITableMetadataRepository>();
-        var parts = new List<string>();
-        foreach (var baseObject in product.BaseObjects)
-        {
-            var meta = await repository.GetTableMetadataAsync(baseObject);
-            parts.Add(meta is null
-                ? $"base object {baseObject} has no catalog entry"
-                : $"base object {baseObject} -> catalog {meta.Identifier}, source '{meta.Table.SourceName}', owner tenant '{meta.OwnerTenantId}', active {meta.Table.IsActive}");
-        }
-
-        return string.Join("; ", parts);
     }
 
     /// <summary>A grant of the test caller on the product object: clear rules on every column (<paramref name="columns"/>), optional row policy and write rules.</summary>

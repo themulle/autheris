@@ -58,7 +58,8 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     {
         host.RequireSeeded("control");
         DataProductAssert.ControlReadable(await _channels.ControlReadAsync(channel));
-        var read = await _channels.ReadAsync(channel, host[key], SalesColumns);
+        // a channel without product routing rejects whether or not the seeding of the product succeeded: the identity alone is enough
+        var read = await _channels.ReadAsync(channel, host.Identity(key), SalesColumns);
         var neverExisted = await _channels.ReadAsync(channel, host.Missing, SalesColumns);
         DataProductAssert.Denied(read, neverExisted);
     }
