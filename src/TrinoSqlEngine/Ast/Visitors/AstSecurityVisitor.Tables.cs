@@ -269,6 +269,10 @@ internal static class CatalogProjectionNodes
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TableCatalogEntry, Column[]> Cache = new();
 
+    // The select items built here, by reference. A parsed statement never yields one of these instances, so only text the gateway
+    // generated from a catalog entry is recognized (record equality is not used: a user item "c" AS "c" is equal but not the same).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ColumnSelectItem, object> Items = new();
+
     public static Column[] For(TableCatalogEntry entry) => Cache.GetValue(entry, static e =>
     {
         var nodes = new Column[e.Columns.Length];
@@ -276,9 +280,14 @@ internal static class CatalogProjectionNodes
         {
             var id = new SqlIdentifier(e.Columns[i].Name, IsQuoted: true);
             var reference = new ColumnReference(new SqlQualifiedName(new[] { id }));
-            nodes[i] = new Column(id, reference, new ColumnSelectItem(reference, id));
+            var item = new ColumnSelectItem(reference, id);
+            Items.AddOrUpdate(item, e);
+            nodes[i] = new Column(id, reference, item);
         }
 
         return nodes;
     });
+
+    /// <summary>True for an unmasked catalog projection item built by <see cref="For"/> (reference identity).</summary>
+    public static bool IsCatalogItem(SelectItem item) => item is ColumnSelectItem column && Items.TryGetValue(column, out _);
 }

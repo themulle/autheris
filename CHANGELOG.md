@@ -21,8 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-06
+
+Patch release on top of 2.6.0. Ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart and the versioned query-language reference artifacts with this version. No new governance schema steps.
+
 ### Fixed
 - Declarative consents: a manifest refused with `SECRET_GRANT_REQUIRES_FOUR_EYES` now names the refused policy and its catalog table (`policyIndex`, `target`) in the problem body, and lists every refused policy as `violations` (at most 1000, with `violationsTruncated`) instead of stopping at the first. This applies to apply, dry run, proposal submit and confirm. The manifest is still refused as a whole (#1662).
+- Short governed statements on wide tables (for example `SELECT COUNT(*)`, a one-column read or `SELECT *` on a 300-column table) no longer fail with `SQL_LIMIT_EXCEEDED`: the unmasked catalog columns of the governed projection are gateway-generated text and are no longer charged to the output expansion factor. Masks, row policies, tenant predicates and guards stay charged, and the absolute emitted-length cap (`4 x MaxQueryLength`) still bounds the whole statement. `SQL_LIMIT_EXCEEDED` problem bodies on WebSQL, REST and MCP name the limit kind in `limit` (for example `PolicyExpansionFactor`), without lengths (#1676).
 
 ## [2.6.0] - 2026-12-06
 

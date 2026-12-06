@@ -43,7 +43,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     /// Generates with the capabilities the compiler resolved for the request (the bind limit comes from them, not from a second lookup in
     /// the default table), so the capability provider of the compiler governs the whole pipeline.
     /// </summary>
-    internal CompiledSql Generate(SqlStatement statement, ParameterSource values, DialectCapabilities capabilities, CancellationToken cancellationToken, bool timeZoneCallsValidated = false, int maxRecursionDepth = CompileLimits.DefaultMaxRecursionDepth)
+    internal CompiledSql Generate(SqlStatement statement, ParameterSource values, DialectCapabilities capabilities, CancellationToken cancellationToken, bool timeZoneCallsValidated = false, int maxRecursionDepth = CompileLimits.DefaultMaxRecursionDepth, EmitMeasurements? measurements = null)
     {
         ArgumentNullException.ThrowIfNull(statement);
         ArgumentNullException.ThrowIfNull(values);
@@ -58,6 +58,11 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         {
             GenerateSql(statement, ref builder, context);
             sql = builder.ToString();
+            if (measurements is not null)
+            {
+                measurements.CatalogProjectionLength = context.CatalogProjectionLength;
+            }
+
             sql = CompilerHooks.Current.InterceptEmitted(sql);
         }
         catch (InsufficientExecutionStackException)
@@ -325,8 +330,14 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         context.InProjectionContext = true;
         for (int i = 0; i < spec.Projections.Count; i++)
         {
+            int start = builder.Length;
             if (i > 0) builder.Append(", ");
             GenerateSelectItem(spec.Projections[i], ref builder, context);
+            if (TrinoSqlEngine.Ast.Visitors.CatalogProjectionNodes.IsCatalogItem(spec.Projections[i]))
+            {
+                // Text the gateway generated from the catalog (an unmasked column of a governed projection and its separator).
+                context.CatalogProjectionLength += builder.Length - start;
+            }
         }
         context.InPredicateContext = prevPred;
 

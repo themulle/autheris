@@ -219,7 +219,7 @@ no capability entry and is not compilable.
 | `AllowedFunctions` / `AllowedTableFunctions` | `null` | Narrow the function map of the dialect and the permitted `TABLE(...)` functions. |
 | `TranslateTrinoDateFunctions` | `false` | Translate `date_add`, `date_trunc`, `now()` and interval arithmetic into the date arithmetic of the dialect. |
 | `CompileTimeout` | 2 s | Compile budget, clamped to 30 s. |
-| `MaxExpansionFactor` | 64 | Maximum emitted length divided by the input length, clamped to 256. |
+| `MaxExpansionFactor` | 64 | Maximum emitted length divided by the input length (minimum basis 64 characters), clamped to 256. Not charged: the unmasked catalog columns of each governed projection and the marker text of expanded client lists. The whole emitted text is capped at `4 * MaxQueryLength` independently. |
 
 ### `SqlTokenSecurityOptions`
 

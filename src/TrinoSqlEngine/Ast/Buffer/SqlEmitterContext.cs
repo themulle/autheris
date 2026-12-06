@@ -47,6 +47,12 @@ public sealed class SqlEmitterContext
     internal bool TimeZoneCallsValidated { get; init; }
 
     /// <summary>
+    /// Characters emitted for the unmasked catalog columns of governed projections (each item with its separator). The compiler subtracts
+    /// them from the expansion budget: they follow from the width of the catalog entry, not from the statement or a policy.
+    /// </summary>
+    internal long CatalogProjectionLength { get; set; }
+
+    /// <summary>
     /// Issue #132: When true, the SQL Server dialect generator emits physical
     /// three-part table names [database].[schema].[table] for multi-database co-located execution.
     /// </summary>
