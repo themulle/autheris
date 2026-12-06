@@ -66,7 +66,7 @@ public sealed class FederatedVirtualFilterTierTests(FederatedVirtualFilterWebApi
         {
             JsonValueKind.Number => element.GetRawText() == key,
             JsonValueKind.String => token.IsMatch(element.GetString() ?? string.Empty),
-            JsonValueKind.Object => element.EnumerateObject().Any(p => Mentions(p.Value)),
+            JsonValueKind.Object => element.EnumerateObject().Any(p => token.IsMatch(p.Name) || Mentions(p.Value)),
             JsonValueKind.Array => element.EnumerateArray().Any(Mentions),
             _ => false
         };
