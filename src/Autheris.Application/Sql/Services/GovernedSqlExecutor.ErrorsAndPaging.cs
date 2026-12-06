@@ -69,18 +69,18 @@ public sealed partial class GovernedSqlExecutor
             mapped = new GovernedSqlException(GovernedSqlErrorCodes.StatementRejected, dialect);
 
         // a recursion limit (SQL Server 530, Oracle ORA-32044) is logged by type and number only, never with the driver message.
+        var diagnostics = DataAccessErrorClassifier.Describe(error);
+        var traceId = Activity.Current?.TraceId.ToString();
         if (clientListsBound || mapped.Code == GovernedSqlErrorCodes.LimitExceeded)
         {
-            // 07 / BC-129-16: driver messages can carry bound values; exception is not logged when client lists are bound.
-            var driver = error as DbException;
-            var errorClass = (error as IProviderStatementFailure)?.ErrorClass;
-            _logger?.LogWarning("WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorCode={ErrorCode} ErrorClass={ErrorClass} TraceId={TraceId}",
-                dataSourceName, dialect, error.GetType().Name, driver?.ErrorCode, errorClass, Activity.Current?.TraceId.ToString());
+            // driver messages can carry bound values; the exception is not logged when client lists are bound.
+            _logger?.LogWarning("WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} TraceId={TraceId}",
+                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, traceId);
         }
         else
         {
-            _logger?.LogWarning(error, "WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. TraceId={TraceId}",
-                dataSourceName, dialect, Activity.Current?.TraceId.ToString());
+            _logger?.LogWarning(error, "WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorNumber={ErrorNumber} ErrorSeverityClass={ErrorSeverityClass} ErrorState={ErrorState} ErrorClass={ErrorClass} TraceId={TraceId}",
+                dataSourceName, dialect, diagnostics.ErrorType, diagnostics.ErrorNumber, diagnostics.ErrorSeverityClass, diagnostics.SqlState, diagnostics.ErrorClass, traceId);
         }
 
         return mapped;
