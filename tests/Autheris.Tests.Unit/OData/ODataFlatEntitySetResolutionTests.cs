@@ -98,6 +98,7 @@ public sealed class ODataFlatEntitySetResolutionTests
         (await handler.ResolveEntitySetAsync(Caller(), ODataEntityNames.SuffixedName(SalesEuPublic))).ShouldBeNull();
     }
 
+    // SR15-31: an entity set of another tenant never resolves.
     [Fact]
     [Trait("Category", "Security")]
     public async Task Resolve_ForeignTenantTable_DoesNotResolve()
