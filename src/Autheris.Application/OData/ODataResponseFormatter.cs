@@ -12,11 +12,17 @@ public static class ODataResponseFormatter
     {
         var cleanRoot = serviceRootUrl.TrimEnd('/');
         var entitySets = new List<object>(tables.Count);
+        var names = ODataEntityNames.For(tables);
+        var emitted = new HashSet<TableIdentifier>();
 
         foreach (var table in tables)
         {
             var id = table.Identifier;
-            var name = $"{id.Domain}_{id.Schema}_{id.TableName}";
+            if (names.NameOf(id) is not { } name || !emitted.Add(id))
+            {
+                continue;
+            }
+
             var relativeUrl = $"{id.Domain}/{id.Schema}/{id.TableName}";
 
             entitySets.Add(new Dictionary<string, object?>
@@ -42,7 +48,7 @@ public static class ODataResponseFormatter
         string? nextLink = null)
     {
         var cleanRoot = serviceRootUrl.TrimEnd('/');
-        var entitySetName = $"{table.Domain}_{table.Schema}_{table.TableName}";
+        var entitySetName = ODataEntityNames.BaseName(table);
         var context = $"{cleanRoot}/$metadata#{entitySetName}";
 
         var result = new Dictionary<string, object?>

@@ -467,8 +467,9 @@ public sealed class GoldenQuerySecurityTests
 
         var result = await CallGolden(guardrail, Session("MCP15E", "AiAgent"));
 
+        // The candidate list is read first (cheap early exit); no entry is ever served when visibility cannot be evaluated.
         ExtractQueryIds(result.ContentJson).ShouldBeEmpty();
-        golden.ReceivedCalls().ShouldBeEmpty();
+        golden.ReceivedCalls().Select(c => c.GetMethodInfo().Name).ShouldNotContain(nameof(IGoldenQueryService.GetGoldenQueriesAsync));
     }
 
     [Fact]
@@ -541,5 +542,171 @@ public sealed class GoldenQuerySecurityTests
         var ids = ExtractQueryIds(result.ContentJson);
         ids.ShouldContain("golden-customers");
         ids.ShouldNotContain("golden-alias");
+    }
+
+    private static readonly TableIdentifier FinanceOrders = new("finance", "dbo", "orders");
+    private static readonly TableIdentifier Unrelated = new("finance", "dbo", "ledger");
+
+    private static TableMetadata Meta(TableIdentifier id) => new()
+    {
+        Identifier = id,
+        Table = new Table { SchemaName = id.Schema, TableName = id.TableName },
+        Columns = [new TableColumn { ColumnName = "id", DataType = "varchar" }]
+    };
+
+    private static Consent AllowConsent(TableIdentifier table, string sid) => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = new TenantId("tenant-1"),
+        TableIdentifier = table,
+        Effect = ConsentEffect.Allow,
+        GranteeType = GranteeType.User,
+        GranteeSid = new Sid("S-1-5-21-" + sid),
+        RowFilters = [],
+        ColumnRules = []
+    };
+
+    /// <summary>customers has a relation <c>orders</c> to finance.dbo.orders; a golden query of customers selects it.</summary>
+    private (AiDataGuardrailService Guardrail, List<TableIdentifier> Decided) RelationScenario(string sid, params TableIdentifier[] consented)
+    {
+        _metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>(
+            [_customersTable, Meta(FinanceOrders), _ordersTable, Meta(Unrelated)]));
+        _goldenService.RegisterGoldenQuery(new GoldenQuery(
+            "golden-rel", "finance", "customers", "Customers with orders", "Relation", "query { customers { id orders { id } } }"));
+        _consentRepo.GetAllActiveConsentsForSubjectsAsync(
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), new TenantId("tenant-1"), Arg.Any<CancellationToken>())
+            .Returns(consented.Select(t => AllowConsent(t, sid)).ToArray());
+
+        var map = Substitute.For<IGraphQlCatalogMap>();
+        map.GetTableAsync(_customersTable.Identifier, Arg.Any<CancellationToken>()).Returns(new GraphQlTableMapping(
+            _customersTable.Identifier, "customers", "Customer", "CustomerFilter", "CustomerOrder",
+            [new GraphQlColumnMapping("id", "id", "String")],
+            [new GraphQlRelationMapping("orders", FinanceOrders, true)]));
+        map.GetTableAsync(FinanceOrders, Arg.Any<CancellationToken>()).Returns(new GraphQlTableMapping(
+            FinanceOrders, "orders", "Order", "OrderFilter", "OrderOrder", [new GraphQlColumnMapping("id", "id", "String")], []));
+
+        var decided = new List<TableIdentifier>();
+        var pdp = Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
+        pdp.DecideManyAsync(default!, default!, default, default, default).ReturnsForAnyArgs(ci =>
+        {
+            var tables = ci.Arg<IReadOnlyList<TableMetadata>>();
+            lock (decided)
+            {
+                decided.AddRange(tables.Select(t => t.Identifier));
+            }
+
+            return ValueTask.FromResult<IReadOnlyList<Autheris.Domain.Interfaces.TableAccessDecision>>(tables
+                .Select(t => Autheris.Domain.Interfaces.TableAccessDecision.Allowed(
+                    t.Identifier, new Dictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true))
+                .ToList());
+        });
+
+        var guardrail = new AiDataGuardrailService(
+            _toolRegistry,
+            Options.Create(new GatewayOptions()),
+            NullLogger<AiDataGuardrailService>.Instance,
+            global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance,
+            tableMetadataRepository: _metadataRepo,
+            goldenQueryService: _goldenService,
+            graphQlCatalogMap: map,
+            consentRepository: _consentRepo,
+            decisionPoint: pdp);
+        return (guardrail, decided);
+    }
+
+    [Fact]
+    public async Task GetGoldenQueries_NoCandidates_MakesNoDecisionAndNoCatalogRead()
+    {
+        var (guardrail, decided) = RelationScenario("GQ1", _customersTable.Identifier, FinanceOrders, _ordersTable.Identifier, Unrelated);
+        _metadataRepo.ClearReceivedCalls();
+        var session = Session("GQ1", "AiAgent");
+
+        var result = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest("get_golden_queries", """{ "domain": "finance", "tableName": "ledger" }""", session.SessionId), session);
+
+        result.IsSuccess.ShouldBeTrue();
+        ExtractQueryIds(result.ContentJson).ShouldBeEmpty();
+        decided.ShouldBeEmpty();
+        await _metadataRepo.DidNotReceiveWithAnyArgs().QueryTablesAsync(default!, default);
+        await _metadataRepo.DidNotReceiveWithAnyArgs().GetAllTablesAsync(default);
+    }
+
+    [Fact]
+    public async Task GetGoldenQueries_DecidesOnlySeedAndReachableTargets()
+    {
+        var (guardrail, decided) = RelationScenario("GQ2", _customersTable.Identifier, FinanceOrders, _ordersTable.Identifier, Unrelated);
+        var session = Session("GQ2", "AiAgent");
+
+        var result = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest("get_golden_queries", """{ "domain": "finance", "tableName": "customers" }""", session.SessionId), session);
+
+        result.IsSuccess.ShouldBeTrue();
+        var ids = ExtractQueryIds(result.ContentJson);
+        ids.ShouldContain("golden-customers");
+        ids.ShouldContain("golden-rel");
+        decided.ShouldBe([_customersTable.Identifier, FinanceOrders], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task GetGoldenQueries_HiddenRelationTarget_StaysHidden()
+    {
+        // Narrowing the decisions must not widen visibility: a golden query reaching a relation target the caller cannot see stays hidden.
+        var (guardrail, decided) = RelationScenario("GQ3", _customersTable.Identifier);
+        var session = Session("GQ3", "AiAgent");
+
+        var result = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest("get_golden_queries", """{ "domain": "finance", "tableName": "customers" }""", session.SessionId), session);
+
+        result.IsSuccess.ShouldBeTrue();
+        var ids = ExtractQueryIds(result.ContentJson);
+        ids.ShouldContain("golden-customers");
+        ids.ShouldNotContain("golden-rel");
+        decided.ShouldNotContain(FinanceOrders);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task GetGoldenQueries_TargetDecisionFails_ReturnsEmpty()
+    {
+        var (guardrail, _) = RelationScenario("GQ4", _customersTable.Identifier, FinanceOrders);
+        var pdp = Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
+        pdp.DecideManyAsync(default!, default!, default, default, default).ReturnsForAnyArgs(ci =>
+        {
+            var tables = ci.Arg<IReadOnlyList<TableMetadata>>();
+            if (tables.Any(t => t.Identifier == FinanceOrders))
+            {
+                throw new InvalidOperationException("pdp down");
+            }
+
+            return ValueTask.FromResult<IReadOnlyList<Autheris.Domain.Interfaces.TableAccessDecision>>(tables
+                .Select(t => Autheris.Domain.Interfaces.TableAccessDecision.Allowed(
+                    t.Identifier, new Dictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true))
+                .ToList());
+        });
+        var map = Substitute.For<IGraphQlCatalogMap>();
+        map.GetTableAsync(_customersTable.Identifier, Arg.Any<CancellationToken>()).Returns(new GraphQlTableMapping(
+            _customersTable.Identifier, "customers", "Customer", "CustomerFilter", "CustomerOrder",
+            [new GraphQlColumnMapping("id", "id", "String")],
+            [new GraphQlRelationMapping("orders", FinanceOrders, true)]));
+        map.GetTableAsync(FinanceOrders, Arg.Any<CancellationToken>()).Returns(new GraphQlTableMapping(
+            FinanceOrders, "orders", "Order", "OrderFilter", "OrderOrder", [new GraphQlColumnMapping("id", "id", "String")], []));
+        guardrail = new AiDataGuardrailService(
+            _toolRegistry,
+            Options.Create(new GatewayOptions()),
+            NullLogger<AiDataGuardrailService>.Instance,
+            global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance,
+            tableMetadataRepository: _metadataRepo,
+            goldenQueryService: _goldenService,
+            graphQlCatalogMap: map,
+            consentRepository: _consentRepo,
+            decisionPoint: pdp);
+        var session = Session("GQ4", "AiAgent");
+
+        var result = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest("get_golden_queries", """{ "domain": "finance", "tableName": "customers" }""", session.SessionId), session);
+
+        result.IsSuccess.ShouldBeTrue();
+        ExtractQueryIds(result.ContentJson).ShouldBeEmpty();
     }
 }

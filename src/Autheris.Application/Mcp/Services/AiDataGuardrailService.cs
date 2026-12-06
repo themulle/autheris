@@ -612,88 +612,11 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             }
             else if (_consentRepository != null)
             {
-                // MCP-15: visibility is evaluated first and applied before the cap; any failure yields an empty list, never "all".
-                HashSet<(string Domain, string Table)>? visibleKeys = null;
-                IReadOnlyList<TableMetadata>? visibleTables = null;
-                System.Security.Claims.ClaimsPrincipal? callerPrincipal = null;
-                try
-                {
-                    callerPrincipal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext, _timeProvider);
-                    var allTables = _tableMetadataRepository != null
-                        ? await CatalogTablePageReader.ReadAllAsync(_tableMetadataRepository, new CatalogTableQuery(IncludeInactive: false), static t => t.Table.IsActive, ct: cancellationToken).ConfigureAwait(false)
-                        : Array.Empty<TableMetadata>();
-                    visibleTables = await McpCatalogVisibility.VisibleTablesAsync(allTables, callerPrincipal, _consentRepository, _options.Value, _catalogVisibility, cancellationToken).ConfigureAwait(false);
-                    visibleKeys = visibleTables?.Select(t => (Domain: t.Identifier.Domain.ToLowerInvariant(), Table: t.Identifier.TableName.ToLowerInvariant())).ToHashSet();
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
-                {
-                    visibleKeys = null;
-                }
-
-                // Caller visibility, hidden and denied columns and relation targets come from the shared caller view and are applied before the cap.
-                var hiddenByTable = new Dictionary<Autheris.Domain.Common.TableIdentifier, IReadOnlySet<string>>();
-                var resolved = visibleKeys is not null;
-                if (resolved && _decisionPoint is not null && callerPrincipal is not null && visibleTables is { Count: > 0 })
-                {
-                    try
-                    {
-                        var decisions = await _decisionPoint.DecideManyAsync(
-                            Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(callerPrincipal, sessionContext.TenantId, timeProvider: _timeProvider),
-                            visibleTables,
-                            Autheris.Application.Policy.Pdp.AccessOperation.Discover,
-                            Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
-                            cancellationToken).ConfigureAwait(false);
-                        foreach (var d in decisions ?? [])
-                        {
-                            if (d is null) continue;
-                            var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                            foreach (var column in d.HiddenCatalogTextColumns ?? new HashSet<string>())
-                            {
-                                if (d.IsCatalogTextHidden(column)) hidden.Add(column);
-                            }
-
-                            foreach (var (column, level) in d.ColumnAccess)
-                            {
-                                if (level == Autheris.Domain.Interfaces.ColumnAccessLevel.Deny) hidden.Add(column);
-                            }
-
-                            if (hidden.Count > 0) hiddenByTable[d.Table] = hidden;
-                        }
-                    }
-                    catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
-                    {
-                        resolved = false;
-                    }
-                }
-
-                if (!resolved)
-                {
-                    queries = Array.Empty<GoldenQuery>();
-                }
-                else
-                {
-                    var candidateSet = await _goldenQueryService.GetCandidateQueriesAsync(callerTenant, domain, tableName, cancellationToken).ConfigureAwait(false);
-                    if (candidateSet.HasKnownCandidates && candidateSet.Queries.Count == 0)
-                    {
-                        queries = Array.Empty<GoldenQuery>();
-                    }
-                    else
-                    {
-                        var visibleSet = visibleTables!.Select(t => t.Identifier).ToHashSet();
-                        var seeds = visibleTables!
-                            .Where(t => (string.IsNullOrWhiteSpace(domain) || string.Equals(t.Identifier.Domain, domain, StringComparison.OrdinalIgnoreCase)) &&
-                                        (string.IsNullOrWhiteSpace(tableName) || string.Equals(t.Identifier.TableName, tableName, StringComparison.OrdinalIgnoreCase)))
-                            .Select(t => new GoldenQueryCallerView.Seed(t.Identifier.Domain, t.Identifier.TableName, t.Identifier));
-                        var view = await GoldenQueryCallerView.BuildAsync(
-                            seeds,
-                            _graphQlCatalogMap,
-                            (targets, _) => Task.FromResult<IReadOnlySet<Autheris.Domain.Common.TableIdentifier>>(targets.Where(visibleSet.Contains).ToHashSet()),
-                            (id, _, _, _, _) => Task.FromResult<IReadOnlySet<string>?>(id is { } ident && hiddenByTable.TryGetValue(ident, out var h) ? h : new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
-                            candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
-                            cancellationToken).ConfigureAwait(false);
-                        queries = await _goldenQueryService.GetGoldenQueriesAsync(view.ToContext(callerTenant), domain, tableName, cancellationToken).ConfigureAwait(false);
-                    }
-                }
+                // The candidate entries come first: no candidate means no catalog read and no access decision at all.
+                var candidateSet = await _goldenQueryService.GetCandidateQueriesAsync(callerTenant, domain, tableName, cancellationToken).ConfigureAwait(false);
+                queries = candidateSet.HasKnownCandidates && candidateSet.Queries.Count == 0
+                    ? Array.Empty<GoldenQuery>()
+                    : await ReadVisibleGoldenQueriesAsync(sessionContext, callerTenant, domain, tableName, candidateSet, cancellationToken).ConfigureAwait(false);
             }
             else
             {

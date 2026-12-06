@@ -3,6 +3,7 @@ namespace Autheris.Application.OData;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 public static class ODataCsdlGenerator
@@ -19,10 +20,19 @@ public static class ODataCsdlGenerator
         sb.AppendLine("  <edmx:DataServices>");
         sb.AppendLine($"    <Schema Namespace=\"{escapedNamespace}\" xmlns=\"http://docs.oasis-open.org/odata/ns/edm\">");
 
+        // Names are unique within the set: a colliding {domain}_{schema}_{table} gets a stable hash suffix (one shared rule with the
+        // service document and the flat entity set route).
+        var names = ODataEntityNames.For(tables);
+
         // 1. Generate EntityTypes
+        var emittedTypes = new HashSet<TableIdentifier>();
         foreach (var table in tables)
         {
-            var rawEntityName = GetEntityName(table);
+            if (names.NameOf(table.Identifier) is not { } rawEntityName || !emittedTypes.Add(table.Identifier))
+            {
+                continue;
+            }
+
             var entityName = EscapeAttribute(rawEntityName);
             sb.AppendLine($"      <EntityType Name=\"{entityName}\">");
 
@@ -93,9 +103,14 @@ public static class ODataCsdlGenerator
 
         // 2. Generate EntityContainer & EntitySets
         sb.AppendLine("      <EntityContainer Name=\"Container\">");
+        var emittedSets = new HashSet<TableIdentifier>();
         foreach (var table in tables)
         {
-            var rawEntityName = GetEntityName(table);
+            if (names.NameOf(table.Identifier) is not { } rawEntityName || !emittedSets.Add(table.Identifier))
+            {
+                continue;
+            }
+
             var entityName = EscapeAttribute(rawEntityName);
             sb.AppendLine($"        <EntitySet Name=\"{entityName}\" EntityType=\"{escapedNamespace}.{entityName}\" />");
         }
@@ -126,12 +141,6 @@ public static class ODataCsdlGenerator
             .Replace("\r", "&#13;", StringComparison.Ordinal)
             .Replace("\n", "&#10;", StringComparison.Ordinal)
             .Replace("\t", "&#9;", StringComparison.Ordinal);
-    }
-
-    public static string GetEntityName(TableMetadata table)
-    {
-        var id = table.Identifier;
-        return $"{id.Domain}_{id.Schema}_{id.TableName}";
     }
 
     public static string MapToEdmType(string? dataType)
