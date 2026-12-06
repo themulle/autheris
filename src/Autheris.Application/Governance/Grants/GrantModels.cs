@@ -1,6 +1,7 @@
 namespace Autheris.Application.Governance.Grants;
 
 using System;
+using System.Collections.Generic;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
@@ -100,13 +101,40 @@ public interface IGrantPolicy
     GrantDecision Evaluate(GrantRequest request);
 }
 
+/// <summary>
+/// One refused policy of a declarative manifest: its position in the manifest, the catalog identifier of the table it resolved to (never the
+/// request text) and the refusal code.
+/// </summary>
+public sealed record DeclarativeGrantViolation(int PolicyIndex, string Target, string Code);
+
 /// <summary>Thrown by write paths when <see cref="IGrantPolicy"/> denies a grant. Endpoints map it to HTTP 400/422 with <see cref="ErrorCode"/>.</summary>
 public sealed class GrantPolicyViolationException(GrantDecision decision)
     : InvalidOperationException(decision.Reason)
 {
+    /// <summary>A refusal of a declarative manifest that names the refused policies (first one in manifest order first).</summary>
+    public GrantPolicyViolationException(GrantDecision decision, IReadOnlyList<DeclarativeGrantViolation> violations, bool violationsTruncated)
+        : this(decision)
+    {
+        ArgumentNullException.ThrowIfNull(violations);
+        Violations = violations;
+        ViolationsTruncated = violationsTruncated;
+    }
+
     public string ErrorCode { get; } = decision.ErrorCode ?? GrantErrorCodes.Indeterminate;
     public DateTimeOffset? MaxValidTo { get; } = decision.MaxValidTo;
     public GrantDecision Decision { get; } = decision;
+
+    /// <summary>The refused manifest policies; empty for a refusal that is not tied to a manifest policy.</summary>
+    public IReadOnlyList<DeclarativeGrantViolation> Violations { get; } = [];
+
+    /// <summary>True when more policies were refused than <see cref="Violations"/> lists.</summary>
+    public bool ViolationsTruncated { get; }
+
+    /// <summary>Position in the manifest of the first refused policy, if the refusal names one.</summary>
+    public int? PolicyIndex => Violations.Count > 0 ? Violations[0].PolicyIndex : null;
+
+    /// <summary>Catalog identifier of the table of the first refused policy, if the refusal names one.</summary>
+    public string? Target => Violations.Count > 0 ? Violations[0].Target : null;
 
     public static void ThrowIfDenied(GrantDecision decision)
     {
