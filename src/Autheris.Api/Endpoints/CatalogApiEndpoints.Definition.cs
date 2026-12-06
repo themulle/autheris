@@ -74,10 +74,17 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.CatalogReservedSourceName, "The dataset references a reserved system schema, catalog or dictionary view name.", httpContext);
         }
 
+        // Same answer for "not allowed for this tenant" and "not configured": no existence oracle.
+        const string dataSourceNotConfiguredMessage = "The specified dataSource is not configured.";
+        if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value.WebSql, EndpointSecurity.GetRequestTenant(httpContext), tableId.Domain))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, dataSourceNotConfiguredMessage, httpContext);
+        }
+
         var connectionOptions = SqlDataSourceResolver.ResolveConnectionOptions(gatewayOptions.Value, tableId.Domain);
         if (connectionOptions == null)
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The specified dataSource is not configured.", httpContext);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, dataSourceNotConfiguredMessage, httpContext);
         }
 
         if (!DataSourceProvider.TryResolveDialect(connectionOptions.Provider, out var dialect))
