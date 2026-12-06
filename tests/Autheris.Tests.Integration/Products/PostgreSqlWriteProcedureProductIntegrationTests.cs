@@ -341,6 +341,15 @@ public sealed class PostgreSqlWriteProcedureProductIntegrationTests(GovernancePo
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task Sync_MixedCaseDeclaredName_ResolvesLowerCaseProcedure()
+    {
+        if (!Store.IsAvailable) return;
+        var p = BuildPipeline();
+
+        (await SyncAsync(p, ProductName, "Main.Usp_Post_Note")).Applied.ShouldBeTrue();
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task Write_InternalCommit_Rejected_NothingPersisted()
     {
         if (!Store.IsAvailable) return;

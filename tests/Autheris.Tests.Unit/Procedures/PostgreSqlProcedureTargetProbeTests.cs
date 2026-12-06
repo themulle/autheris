@@ -105,10 +105,18 @@ public sealed class PostgreSqlProcedureTargetProbeTests
         text!.ShouldNotContain("Api", Case.Insensitive);
         text!.ShouldNotContain("Usp_Post", Case.Insensitive);
         parameters.ShouldNotBeNull();
-        parameters["@schema"].ShouldBe("Api");
-        parameters["@name"].ShouldBe("Usp_Post");
-        PostgreSqlProcedureTargetProbe.ProbeSql.ShouldContain("lower(@schema)");
-        PostgreSqlProcedureTargetProbe.ProbeSql.ShouldContain("lower(@name)");
+        parameters["@schema"].ShouldBe("api");
+        parameters["@name"].ShouldBe("usp_post");
+        PostgreSqlProcedureTargetProbe.ProbeSql.ShouldNotContain("lower(");
+        PostgreSqlProcedureTargetProbe.ProbeSql.ShouldContain("n.nspname = @schema AND p.proname = @name");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Evaluate_MixedCaseName_FoldsLikeNpgsql()
+    {
+        PostgreSqlProcedureTargetProbe.FoldIdentifier("Public").ShouldBe("public");
+        PostgreSqlProcedureTargetProbe.FoldIdentifier("Proc_Parity_Touch").ShouldBe("proc_parity_touch");
     }
 
     [Fact]

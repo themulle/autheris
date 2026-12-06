@@ -108,4 +108,10 @@ public sealed class ProcedureDefinitionModelTests
             Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ErrorCodes_SqlState2D000_Rejected() =>
+        Should.Throw<FormatException>(() => ProcedureDefinitionParser.ParseYaml(
+            "name: p\nprocedure: api.usp_P\nresult_table: md.t\nerror_codes:\n  - sqlstate: 2D000\n    code: ABC\n    message: m\n", "x", false, 60));
 }

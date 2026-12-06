@@ -41,7 +41,7 @@ public sealed class PostgreSqlProcedureTargetProbe : IProcedureTargetProbe
     internal const string ProbeSql =
         "SELECT p.prokind::text, p.prosecdef, (p.provariadic <> 0), p.proconfig, p.proargmodes::text[], p.proargnames " +
         "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace " +
-        "WHERE n.nspname = lower(@schema) AND p.proname = lower(@name) LIMIT 2";
+        "WHERE n.nspname = @schema AND p.proname = @name LIMIT 2";
 
     private readonly ProcedureConnectionProvider _connections;
     private readonly ILogger<PostgreSqlProcedureTargetProbe>? _logger;
@@ -78,8 +78,9 @@ public sealed class PostgreSqlProcedureTargetProbe : IProcedureTargetProbe
                 cmd.CommandType = CommandType.Text;
                 cmd.CommandTimeout = TimeoutSeconds;
                 cmd.CommandText = ProbeSql;
-                AddText(cmd, "@schema", segments[0]);
-                AddText(cmd, "@name", segments[1]);
+                // unquoted identifiers fold to lower case in PostgreSQL, exactly as Npgsql sends the name; the guarded names are ASCII.
+                AddText(cmd, "@schema", FoldIdentifier(segments[0]));
+                AddText(cmd, "@name", FoldIdentifier(segments[1]));
 
                 var rows = new List<PgProcRow>(2);
                 await using var reader = await cmd.ExecuteReaderAsync(timeout.Token).ConfigureAwait(false);
@@ -141,6 +142,8 @@ public sealed class PostgreSqlProcedureTargetProbe : IProcedureTargetProbe
         bool pinned = row.Config is not null && row.Config.Any(c => c.StartsWith("search_path=", StringComparison.OrdinalIgnoreCase));
         return row.SecurityDefiner && !pinned && rejectUnpinnedSecurityDefiner ? UnpinnedSecurityDefiner : null;
     }
+
+    internal static string FoldIdentifier(string identifier) => identifier.ToLowerInvariant();
 
     private static void AddText(DbCommand cmd, string name, string value)
     {

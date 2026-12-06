@@ -123,5 +123,7 @@ public sealed partial class ProcedureInvoker
 
     /// <summary>SQLSTATE 2D000 (invalid transaction termination) from a driver without a SQL Server error number.</summary>
     internal static bool IsTransactionControlViolation(DbException ex) =>
-        ex.SqlState == TransactionControlSqlState && ex.GetType().GetProperty("Number")?.GetValue(ex) is null;
+        ex.SqlState == TransactionControlSqlState && NumberProperties.GetOrAdd(ex.GetType(), static t => t.GetProperty("Number"))?.GetValue(ex) is null;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, System.Reflection.PropertyInfo?> NumberProperties = new();
 }
