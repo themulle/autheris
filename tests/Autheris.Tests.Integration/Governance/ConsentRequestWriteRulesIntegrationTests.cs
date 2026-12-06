@@ -127,17 +127,17 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
                     new
                     {
                         id = insertRuleId,
-                        operation = (int)WriteOperation.Insert,
+                        operation = "INSERT",
                         columns = new[] { "id", "status" },
-                        rowScope = (int)WriteRowScope.AllRows,
+                        rowScope = "ALL_ROWS",
                         maxRowsPerStatement = 25L
                     },
                     new
                     {
                         id = updateRuleId,
-                        operation = (int)WriteOperation.Update,
+                        operation = "UPDATE",
                         columns = new[] { "status" },
-                        rowScope = (int)WriteRowScope.OwnRows,
+                        rowScope = "OWN_ROWS",
                         maxRowsPerStatement = 10L
                     }
                 }
