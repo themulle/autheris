@@ -93,8 +93,7 @@ public static class ParityAssert
 
     /// <summary>
     /// The product codes of a data product that cannot be served right now (stale, failed or running load, inactive base object, unavailable): the designed
-    /// answer is a 503 with the stable code and a retry hint, not a server fault. Trino carries no product code in its protocol error and reports the
-    /// kind (<c>SERVICE_UNAVAILABLE</c>). Only these exact codes are tolerated; every other 503 stays a hard failure.
+    /// answer is a 503 with the stable code and a retry hint, not a server fault. The Trino protocol error carries the product code as its error name. Only these exact codes are tolerated; every other 503 stays a hard failure.
     /// </summary>
     private static readonly string[] ProductUnavailableCodes =
     [
@@ -103,7 +102,6 @@ public static class ParityAssert
         Autheris.Application.Products.ProductErrorCodes.Stale,
         Autheris.Application.Products.ProductErrorCodes.LoadInProgress,
         Autheris.Application.Products.ProductErrorCodes.BaseObjectInactive,
-        "SERVICE_UNAVAILABLE",
     ];
 
     private static bool IsToleratedProductUnavailable(ChannelResult r) =>

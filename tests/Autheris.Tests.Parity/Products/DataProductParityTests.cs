@@ -35,7 +35,8 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     {
         if (pinNonRouting && !RoutesProducts(channel))
         {
-            await AssertRejectedLikeMissingAsync(channel, key);
+            // P4, P5 and P7: the caller holds a grant on the product, so uniformity with a product that never existed is not the oracle
+            await AssertRejectedLikeMissingAsync(channel, key, uniformWithMissing: false);
             return;
         }
 
@@ -55,13 +56,17 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
         DataProductAssert.Denied(read, neverExisted);
     }
 
-    private async Task AssertRejectedLikeMissingAsync(string channel, string key)
+    /// <param name="uniformWithMissing">
+    /// True for an ungranted or retired product (the existence of the product is secret). False for a product the caller holds a grant on: its existence is
+    /// no secret there, so the rejection is only required to carry no row and a stable code.
+    /// </param>
+    private async Task AssertRejectedLikeMissingAsync(string channel, string key, bool uniformWithMissing = true)
     {
         host.RequireSeeded("control");
         DataProductAssert.ControlReadable(await _channels.ControlReadAsync(channel));
         // a channel without product routing rejects whether or not the seeding of the product succeeded: the identity alone is enough
         var read = await _channels.ReadAsync(channel, host.Identity(key), SalesColumns);
-        var neverExisted = await _channels.ReadAsync(channel, host.Missing, SalesColumns);
+        var neverExisted = uniformWithMissing ? await _channels.ReadAsync(channel, host.Missing, SalesColumns) : null;
         DataProductAssert.Denied(read, neverExisted);
     }
 
@@ -73,7 +78,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     {
         if (!RoutesProducts(channel))
         {
-            await AssertRejectedLikeMissingAsync(channel, "p8");
+            await AssertRejectedLikeMissingAsync(channel, "p8", uniformWithMissing: false);
             return;
         }
 

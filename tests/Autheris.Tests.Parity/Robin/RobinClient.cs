@@ -69,7 +69,7 @@ public sealed class RobinClient(IParityHost host)
     /// <summary>
     /// Posts a statement to the Trino protocol endpoint (<c>POST /v1/statement</c>, header <c>X-Trino-User</c>) and follows <c>nextUri</c> until the
     /// statement ends. The protocol answers HTTP 200 even for a failed statement; a failure is reported here as status 400 with the Trino error name as
-    /// code (status 503 for SERVICE_UNAVAILABLE, 500 for an internal error), so the shared no-5xx invariant applies to it like to every other channel.
+    /// code (status 503 for an EXTERNAL error, 500 for an internal error), so the shared no-5xx invariant applies to it like to every other channel.
     /// </summary>
     public async Task<ChannelResult> TrinoAsync(string sql)
     {
@@ -137,8 +137,9 @@ public sealed class RobinClient(IParityHost host)
     {
         var name = error.TryGetProperty("errorName", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
         var type = error.TryGetProperty("errorType", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-        // SERVICE_UNAVAILABLE is the kind of a transient server-side condition (for example a data product that cannot be served): a 503, like the other channels
-        var status = string.Equals(type, "USER_ERROR", StringComparison.Ordinal) ? 400 : string.Equals(name, "SERVICE_UNAVAILABLE", StringComparison.Ordinal) ? 503 : 500;
+        // Trino error types: USER_ERROR is a rejection (400); EXTERNAL is a transient server-side condition with a stable name (a data product that
+        // cannot be served carries its product code as the error name): 503; anything else is an internal fault (500).
+        var status = string.Equals(type, "USER_ERROR", StringComparison.Ordinal) ? 400 : string.Equals(type, "EXTERNAL", StringComparison.Ordinal) ? 503 : 500;
         return new ChannelResult(status, name, ChannelResult.NoRows, body);
     }
 
