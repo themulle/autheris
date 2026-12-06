@@ -20,6 +20,9 @@ public sealed partial class GovernanceBaseSecurityTests
     [GeneratedRegex(@"IF\s+NOT\s+EXISTS|IF\s+EXISTS|IF\s+OBJECT_ID|OR\s+REPLACE|CREATE\s+OR\s+ALTER|ON\s+CONFLICT", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex IdempotencyGuard();
 
+    [GeneratedRegex(@"N?'(?:[^']|'')*'", RegexOptions.CultureInvariant)]
+    private static partial Regex StringLiteral();
+
     [Fact]
     public void BaseSql_PostgreSql_AuditFunctionKeepsPurgeAuthorizationAndErrcode()
     {
@@ -49,7 +52,11 @@ public sealed partial class GovernanceBaseSecurityTests
     [InlineData("sqlserver")]
     public void BaseSql_HasNoGuardedOrPrivilegeStatements(string engine)
     {
-        var batches = GovernanceBaseStep.Batches(GovernanceBaseStep.ReadSql(engine)).Select(BaseSqlParser.StripComments).Select(b => b.Trim()).ToArray();
+        // String literals are values (for example the 'DENY' default of CONSENT_ROW_SCOPES.uncovered), not statements.
+        var batches = GovernanceBaseStep.Batches(GovernanceBaseStep.ReadSql(engine))
+            .Select(BaseSqlParser.StripComments)
+            .Select(b => StringLiteral().Replace(b, "''").Trim())
+            .ToArray();
 
         batches.Where(b => Forbidden().IsMatch(b)).ShouldBeEmpty();
 
