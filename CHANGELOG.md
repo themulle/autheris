@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-06
+
+Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps.
+
 ### Added
 - MCP tools `submit_query_job`, `get_query_job` and `cancel_query_job` (async SQL jobs with the same caps, metering and step-up as `POST /api/v1/jobs/query`; owner-only status and cancel) and `get_changes` (governed change detection, bounded by `Mcp:MaxResultRows`) (#1556).
 - REST table reads: `count=true` returns `totalCount`, keyset paging via `nextCursor`/`after`; `GET /api/v1/catalog/datasets/{id}?include=examples,lineage` and the GraphQL `examples` field expose golden queries and lineage outside MCP; `POST /api/v1/sql` accepts `"dryRun": true` (#1556).
