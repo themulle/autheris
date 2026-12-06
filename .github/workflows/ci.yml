@@ -287,7 +287,7 @@ jobs:
   sqlserver-2019-compiler-tests:
     name: SQL Server 2019 compiler execution tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.dotnet != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -423,7 +423,7 @@ jobs:
   helm-boot:
     name: Helm Boot (kind)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.dotnet != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -455,7 +455,7 @@ jobs:
   compose-smoke:
     name: Compose Smoke
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.dotnet != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

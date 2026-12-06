@@ -188,6 +188,7 @@ public sealed partial class CiWorkflowArchitectureTests
         {
             ("ci.yml", "integration-tests"), ("ci.yml", "oracle-smoke"), ("ci.yml", "spark-integration-tests"),
             ("ci.yml", "helm-render"), ("ci.yml", "sql-compiler-gate"), ("codeql.yml", "analyze"),
+            ("ci.yml", "sqlserver-2019-compiler-tests"), ("ci.yml", "helm-boot"), ("ci.yml", "compose-smoke"),
         };
         foreach (var (workflow, name) in gated)
         {
