@@ -12,7 +12,10 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// The JSON answer of a governed SQL error (<see cref="SqlCompilerErrorMapper"/>): the status, the stable code and the fixed message of
-/// that code (as a governed problem body), the limit kind of a limit error and the trace id. It never carries <c>Exception.Message</c>, driver text, values or counts.
+/// that code (as a governed problem body), the limit kind of a limit error and the trace id. It never carries <c>Exception.Message</c>, driver text,
+/// values or row counts. A cost refusal adds <c>estimatedCost</c> and <c>maxAllowedCost</c>: the estimate of the caller's own statement (from its
+/// shape, the configured row limits, index metadata and a coarse size class of cross-joined tables; the same numbers MCP <c>analyze_query</c>
+/// returns) and the configured limit. Neither is a row count or a value.
 /// Shared by WebSQL and the dataset endpoints (Phase 5 M4), so both surfaces answer the same error the same way.
 /// </summary>
 internal static class SqlErrorResponse
