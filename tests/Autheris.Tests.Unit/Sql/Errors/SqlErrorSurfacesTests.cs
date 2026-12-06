@@ -37,6 +37,7 @@ using Shouldly;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
+using Autheris.Application.Sql.Errors;
 using Xunit;
 
 /// <summary>WP-X0a (SEC-X1-01): no governed error surface returns or persists <c>Exception.Message</c> in any environment.</summary>
@@ -161,6 +162,41 @@ public sealed class SqlErrorSurfacesTests
         var root = JsonDocument.Parse(body).RootElement;
         root.GetProperty("code").GetString().ShouldBe("SQL_LIMIT_EXCEEDED");
         root.GetProperty("detail").GetString().ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage("SQL_LIMIT_EXCEEDED"));
+    }
+
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData(TargetSqlDialect.PostgreSql)]
+    [InlineData(TargetSqlDialect.SqlServer)]
+    [InlineData(TargetSqlDialect.Oracle)]
+    [InlineData(TargetSqlDialect.DuckDb)]
+    public void DriverValueOverflow_MapsToDataError_WithoutDriverText(TargetSqlDialect dialect)
+    {
+        var overflow = new OverflowException(HostileMarker);
+
+        GovernedSqlExecutor.IsProviderError(overflow).ShouldBeTrue();
+        GovernedSqlExecutor.IsProviderError(new InvalidOperationException("w", overflow)).ShouldBeTrue();
+        var mapped = DmlErrorSanitizer.Map(dialect, overflow);
+
+        mapped.Code.ShouldBe("SQL_DATA_ERROR");
+        mapped.Message.ShouldNotContain(HostileMarker);
+        SqlCompilerErrorMapper.TryMap(mapped, out var mapping).ShouldBeTrue();
+        mapping.Status.ShouldBe(422);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void PostgresNumericOutOfRange_MapsToDataError()
+    {
+        var mapped = DmlErrorSanitizer.Map(TargetSqlDialect.PostgreSql, new FakeSqlStateDbException(HostileMarker, "22003"));
+
+        mapped.Code.ShouldBe("SQL_DATA_ERROR");
+        mapped.Message.ShouldNotContain(HostileMarker);
+    }
+
+    private sealed class FakeSqlStateDbException(string message, string sqlState) : System.Data.Common.DbException(message)
+    {
+        public override string? SqlState { get; } = sqlState;
     }
 
     private sealed class FakeRecursionDbException(string message, int number) : System.Data.Common.DbException(message)

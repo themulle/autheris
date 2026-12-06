@@ -100,11 +100,12 @@ public sealed partial class GovernedSqlExecutor
         return new SqlUnknownColumnException(name, line, column, dialect);
     }
 
-    private static bool IsProviderError(Exception error)
+    // An OverflowException is the driver failing to hold a result value in its CLR type (PostgreSQL exp(numeric) beyond decimal): a data error, not a gateway fault.
+    internal static bool IsProviderError(Exception error)
     {
         for (var current = error; current is not null; current = current.InnerException)
         {
-            if (current is DbException)
+            if (current is DbException or OverflowException)
             {
                 return true;
             }

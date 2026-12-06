@@ -411,7 +411,7 @@
       "signatures": [
         { "args": ["double"], "returns": "double" }
       ],
-      "example": "exp(amount)"
+      "example": "exp(x / 100.0)"
     },
     {
       "name": "extract",
