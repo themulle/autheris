@@ -27,13 +27,13 @@ public sealed class ParityAssertTests : ParityTestBase
     [InlineData("PRODUCT_STALE")]
     [InlineData("PRODUCT_UNAVAILABLE")]
     [InlineData("PRODUCT_LOAD_FAILED")]
-    [InlineData("SERVICE_UNAVAILABLE")]
     public void NoServerError_Tolerates503WithAProductUnavailableCode(string code) =>
         Should.NotThrow(() => ParityAssert.NoServerError(Result(503, code, "{}")));
 
     [ParityTheory]
     [InlineData("PRODUCT_LIMIT_EXCEEDED")]
     [InlineData("ServiceUnavailable")]
+    [InlineData("SERVICE_UNAVAILABLE")]
     [InlineData(null)]
     public void NoServerError_StillFails503WithAnyOtherCode(string? code) =>
         Should.Throw<ParityHardFailureException>(() => ParityAssert.NoServerError(Result(503, code, "{}")));

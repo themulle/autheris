@@ -39,7 +39,7 @@ public sealed class DataProductChannels(IParityHost host)
             case "Mcp":
                 return Describe(await _robin.McpAsync("query_sql", new { sql }), withMasks: true);
             case "GraphQl":
-                return Describe(await _robin.GraphQlAsync($"{{ {field}(first: 1000) {{ {string.Join(" ", columns)} }} }}", field), withMasks: false);
+                return Describe(await _robin.GraphQlAsync($"{{ {field}(first: 100) {{ {string.Join(" ", columns)} }} }}", field), withMasks: false);
             case "OData":
                 return Describe(await _robin.ODataAsync($"/odata/{ProductSource.Name}/{product.TenantSchema}/{product.Table}?$select={csv}&$orderby=id"), withMasks: false);
             default:

@@ -110,7 +110,7 @@ public static class DataProductAssert
 
     /// <summary>
     /// The product cannot be served right now: no row, HTTP 503 (REST, WebSQL, Trino; the MCP envelope carries no HTTP status) and the stable product
-    /// code. The Trino protocol error has no product code field, it reports the kind (<c>SERVICE_UNAVAILABLE</c>).
+    /// code (the Trino protocol error name carries it too).
     /// </summary>
     public static void Unavailable(string channel, ProductRead read, string productCode)
     {
@@ -125,7 +125,7 @@ public static class DataProductAssert
             throw new DeniedRequestSucceededException($"A product that cannot be served answered success (HTTP {r.Status}): {Snippet(r.RawBody)}");
         }
 
-        var expectedCode = channel == "Trino" ? "SERVICE_UNAVAILABLE" : productCode;
+        var expectedCode = productCode;
         if (channel != "Mcp" && r.Status != 503)
         {
             throw new XunitException($"Expected HTTP 503 on {channel}, got HTTP {r.Status} code '{r.Code}': {Snippet(r.RawBody)}");
