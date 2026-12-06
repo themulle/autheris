@@ -117,7 +117,7 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             "/api/v1/consent/requests",
             new
             {
-                table = tableIdentifier.ToString(),
+                objectId = tableIdentifier.ToString(),
                 kind = "DATA",
                 justification = "Write consent request PK regression verification",
                 requestedValidTo = DateTimeOffset.UtcNow.AddDays(30),

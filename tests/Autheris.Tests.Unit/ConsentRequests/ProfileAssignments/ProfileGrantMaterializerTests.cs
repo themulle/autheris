@@ -55,6 +55,25 @@ public sealed class ProfileGrantMaterializerTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task MaterializeApprovedAsync_GrantRecordInput_GranteeType_StaysPascalCase()
+    {
+        // SEC-1627-6: the wire spelling (USER) never reaches the persisted grant record.
+        var fx = new MaterializerFixture();
+        var validTo = FixedNow.AddDays(20);
+        var req = fx.CreateRequest(null, validTo);
+
+        await fx.Materializer.MaterializeApprovedAsync(
+            new DummyTransaction(), req, fx.Context,
+            [new ProfileAssignmentItemRow(Tenant, req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
+            [fx.Table], Owner, [], validTo, FixedNow,
+            description: null, narrowedWriteRules: null, approvedItemNos: null, approvedClearColumns: null);
+
+        fx.LastGrantInput.ShouldNotBeNull();
+        fx.LastGrantInput!.GranteeType.ShouldBe("User");
+    }
+
+    [Fact]
     public async Task MaterializeApprovedAsync_PastOrNullRequestedValidFrom_FallsBackToDecidedAt()
     {
         var fx = new MaterializerFixture();
