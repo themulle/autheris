@@ -241,7 +241,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         return second;
     }
 
-    /// <summary>The extra PostgreSQL objects: the P4 base table copy, a table function (P10, read) and a stored procedure (P11, write).</summary>
+    /// <summary>The extra PostgreSQL objects: the P4 base table copy, a table function (P10, read) and a stored procedure (P11, write; not named <c>sp_*</c>: the procedure policy refuses system-style names).</summary>
     private static async Task CreateProcedureObjectsAsync(string connectionString)
     {
         await using var conn = new NpgsqlConnection(connectionString);
@@ -251,7 +251,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
             $"CREATE TABLE public.{DeniedBaseTable} AS SELECT * FROM public.parity_sales;" +
             "CREATE FUNCTION public.fn_parity_sales_by_region(p_region text) RETURNS TABLE (id integer, region text, qty integer) " +
             "LANGUAGE sql STABLE AS $$ SELECT s.id, s.region, s.qty FROM public.parity_sales s WHERE s.region = p_region ORDER BY s.id $$;" +
-            "CREATE PROCEDURE public.sp_parity_touch_sale(p_id integer) LANGUAGE sql AS $$ UPDATE public.parity_sales SET note = note WHERE id = p_id $$;";
+            "CREATE PROCEDURE public.proc_parity_touch_sale(p_id integer) LANGUAGE sql AS $$ UPDATE public.parity_sales SET note = note WHERE id = p_id $$;";
         await cmd.ExecuteNonQueryAsync();
     }
 

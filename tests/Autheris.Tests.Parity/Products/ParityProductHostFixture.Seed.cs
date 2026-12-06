@@ -112,10 +112,12 @@ public sealed partial class ParityProductHostFixture
 
     private static string Describe(Exception ex) => ex switch
     {
-        ProductLoadException load => $"{load.GetType().Name} {load.Code}{(load.InnerException is null ? string.Empty : " (" + load.InnerException.GetType().Name + ")")}",
+        ProductLoadException load => $"{load.GetType().Name} {load.Code}{(load.InnerException is null ? string.Empty : " (" + load.InnerException.GetType().Name + ": " + Truncate(load.InnerException.Message) + ")")}",
         ProductException product => $"{product.GetType().Name} {product.Code}",
         _ => ex.GetType().Name + (ex.InnerException is null ? string.Empty : " (" + ex.InnerException.GetType().Name + ")") + ": " + ex.Message,
     };
+
+    private static string Truncate(string text) => text.Length <= 200 ? text : text[..200] + "...";
 
     /// <summary>One seeding step of a product: a failure is recorded under the product's key (the rows of that product then fail with it) and seeding continues.</summary>
     private async Task<bool> Step(string key, string step, Func<Task> action)
@@ -276,7 +278,7 @@ public sealed partial class ParityProductHostFixture
         $"schema: {ProductSchema}\n" +
         $"owner_group_sid: {OwnerGroup.Value}\n" +
         "data_source: default\n" +
-        "procedure: public.sp_parity_touch_sale\n" +
+        "procedure: public.proc_parity_touch_sale\n" +
         "kind: procedure\n" +
         "mode: write\n" +
         "rls: session-context\n" +
@@ -297,7 +299,30 @@ public sealed partial class ParityProductHostFixture
     private async Task LoadAsync(ParityProduct product)
     {
         var current = await ProductService.GetAsync(AdminCaller, product.Schema, product.Name);
-        await Services.GetRequiredService<ProductLoadService>().LoadAsync(current);
+        try
+        {
+            await Services.GetRequiredService<ProductLoadService>().LoadAsync(current);
+        }
+        catch (ProductLoadException ex)
+        {
+            // the load error carries a code only: add what the definer authorisation compares (the product's base objects and their catalog entries)
+            throw new InvalidOperationException($"{Describe(ex)}; {await BaseObjectDiagnosticsAsync(current)}", ex);
+        }
+    }
+
+    private async Task<string> BaseObjectDiagnosticsAsync(DataProduct product)
+    {
+        var repository = Services.GetRequiredService<ITableMetadataRepository>();
+        var parts = new List<string>();
+        foreach (var baseObject in product.BaseObjects)
+        {
+            var meta = await repository.GetTableMetadataAsync(baseObject);
+            parts.Add(meta is null
+                ? $"base object {baseObject} has no catalog entry"
+                : $"base object {baseObject} -> catalog {meta.Identifier}, source '{meta.Table.SourceName}', owner tenant '{meta.OwnerTenantId}', active {meta.Table.IsActive}");
+        }
+
+        return string.Join("; ", parts);
     }
 
     /// <summary>A grant of the test caller on the product object: clear rules on every column (<paramref name="columns"/>), optional row policy and write rules.</summary>
