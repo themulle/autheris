@@ -29,6 +29,9 @@ public sealed partial class ODataHandler : IODataHandler
     private const int UnavailableRetryAfterSeconds = 5;
     private const int TimeoutRetryAfterSeconds = 5;
 
+    /// <summary>The entity name index is keyed by the catalog version, so its longer lifetime only bounds memory, not staleness.</summary>
+    private static readonly TimeSpan EntityNameIndexLifetime = TimeSpan.FromMinutes(10);
+
     // G3 / RR-L3: detailed denial and not-found messages are only returned in Development (fail-closed when unknown).
     private readonly bool _verboseErrors;
 
@@ -348,42 +351,11 @@ public sealed partial class ODataHandler : IODataHandler
         var authorizedTables = new List<Autheris.Domain.Model.TableMetadata>();
         foreach (var tableMeta in candidateTables)
         {
-            try
+            var (visible, decided) = await AuthorizeForMetadataAsync(principal, tableMeta, ct).ConfigureAwait(false);
+            complete &= decided;
+            if (visible is not null)
             {
-                TableAccessDecision? decision = await _policyEnforcer.EnforceAsync(principal, tableMeta, requestedColumns: null, ct).ConfigureAwait(false);
-
-                // SR-M-16: fail closed. A null decision is treated as deny.
-                if (decision == null)
-                {
-                    complete = false;
-                    _logger.LogWarning("Access check for table {Table} returned no decision during OData metadata generation; table omitted.", tableMeta.Identifier);
-                    continue;
-                }
-
-                if (!decision.IsAllowed)
-                {
-                    continue;
-                }
-
-                // SEC EX-05: filter columns based on caller's effective permissions (omit Deny columns).
-                var allowedColumns = tableMeta.Columns
-                    .Where(c => decision.GetEffectiveColumnAccess(c.ColumnName, tableMeta) != ColumnAccessLevel.Deny).ToList();
-
-                if (allowedColumns.Count == 0 && tableMeta.Columns.Count > 0)
-                {
-                    continue;
-                }
-
-                // SD-4: keys, indexes and Meta marker keys that touch a hidden column are dropped as a whole.
-                var filteredMeta = Autheris.Application.DataSources.Services.TableKeyVisibility.Restrict(tableMeta, allowedColumns);
-
-                authorizedTables.Add(filteredMeta);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // SR-M-16: fail closed - table is omitted and the (partial) result is not cached.
-                complete = false;
-                _logger.LogWarning(ex, "Failed to check access for table {Table} during OData metadata generation; table omitted.", tableMeta.Identifier);
+                authorizedTables.Add(visible);
             }
         }
 
@@ -394,6 +366,121 @@ public sealed partial class ODataHandler : IODataHandler
         }
 
         return (authorized, complete, version);
+    }
+
+    /// <summary>
+    /// The metadata view of one candidate table for <paramref name="principal"/>: the table restricted to its visible columns, or
+    /// <c>null</c> when it is denied, has no visible column, or cannot be decided. <c>Decided</c> is false when the decision was missing
+    /// or failed (fail closed: the table is omitted).
+    /// </summary>
+    private async Task<(Autheris.Domain.Model.TableMetadata? Visible, bool Decided)> AuthorizeForMetadataAsync(
+        ClaimsPrincipal principal, Autheris.Domain.Model.TableMetadata tableMeta, CancellationToken ct)
+    {
+        try
+        {
+            TableAccessDecision? decision = await _policyEnforcer.EnforceAsync(principal, tableMeta, requestedColumns: null, ct).ConfigureAwait(false);
+
+            // SR-M-16: fail closed. A null decision is treated as deny.
+            if (decision == null)
+            {
+                _logger.LogWarning("Access check for table {Table} returned no decision during OData metadata generation; table omitted.", tableMeta.Identifier);
+                return (null, false);
+            }
+
+            if (!decision.IsAllowed)
+            {
+                return (null, true);
+            }
+
+            // SEC EX-05: filter columns based on caller's effective permissions (omit Deny columns).
+            var allowedColumns = tableMeta.Columns
+                .Where(c => decision.GetEffectiveColumnAccess(c.ColumnName, tableMeta) != ColumnAccessLevel.Deny).ToList();
+
+            if (allowedColumns.Count == 0 && tableMeta.Columns.Count > 0)
+            {
+                return (null, true);
+            }
+
+            // SD-4: keys, indexes and Meta marker keys that touch a hidden column are dropped as a whole.
+            return (Autheris.Application.DataSources.Services.TableKeyVisibility.Restrict(tableMeta, allowedColumns), true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // SR-M-16: fail closed - table is omitted and the (partial) result is not cached.
+            _logger.LogWarning(ex, "Failed to check access for table {Table} during OData metadata generation; table omitted.", tableMeta.Identifier);
+            return (null, false);
+        }
+    }
+
+    /// <summary>
+    /// The entity set name <c>$metadata</c> shows <paramref name="principal"/> for <paramref name="table"/>, for <c>@odata.context</c>.
+    /// A table whose name never depends on another catalog table keeps its base name without further work. For a table that shares a
+    /// candidate name with other tables, the name is computed over the members of that group the caller passes the metadata rules for,
+    /// which gives the same name as the full authorized set without reading the catalog per query.
+    /// </summary>
+    private async Task<string> EntitySetNameForAsync(ClaimsPrincipal? principal, TableIdentifier table, CancellationToken ct)
+    {
+        var baseName = ODataEntityNames.BaseName(table);
+        if (principal?.Identity?.IsAuthenticated != true)
+        {
+            return baseName;
+        }
+
+        ODataEntityNameIndex index;
+        try
+        {
+            index = await GetEntityNameIndexAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not build the OData entity name index; the context of {Table} uses its base name.", table);
+            return baseName;
+        }
+
+        if (!index.TryGetGroup(table, out var group))
+        {
+            return baseName;
+        }
+
+        var candidates = CandidateTablesFor(principal, group);
+        var visible = new List<Autheris.Domain.Model.TableMetadata>(candidates.Count);
+        foreach (var member in candidates)
+        {
+            if ((await AuthorizeForMetadataAsync(principal, member, ct).ConfigureAwait(false)).Visible is { } allowed)
+            {
+                visible.Add(allowed);
+            }
+        }
+
+        return ODataEntityNames.For(visible).NameOf(table) ?? baseName;
+    }
+
+    /// <summary>
+    /// The principal-independent entity name index of the current catalog version. One catalog read per catalog version serves every
+    /// caller; a cold entry is rebuilt with the same content, so the names never depend on the cache state.
+    /// </summary>
+    private async Task<ODataEntityNameIndex> GetEntityNameIndexAsync(CancellationToken ct)
+    {
+        var version = await _versionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
+        var cacheKey = $"odata:names:s{version.StructureVersion}:c{version.ContentVersion}";
+        if (_memoryCache.TryGetValue(cacheKey, out ODataEntityNameIndex? cached) && cached != null)
+        {
+            return cached;
+        }
+
+        var allTables = await CatalogTablePageReader.ReadAllAsync(
+            _metadataRepo,
+            new CatalogTableQuery(IncludeInactive: false),
+            static t => t.Table.IsActive,
+            ct: ct).ConfigureAwait(false);
+        var index = ODataEntityNameIndex.For(allTables);
+        _memoryCache.Set(cacheKey, index, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = EntityNameIndexLifetime,
+            Size = 256L + index.GroupedTableCount * 1024L
+        });
+
+        return index;
     }
 
     /// <summary>
@@ -778,7 +865,9 @@ public sealed partial class ODataHandler : IODataHandler
             rows = rows.Take(effectiveTop).ToList();
         }
 
-        var payload = ODataResponseFormatter.FormatEntitySetResponse(serviceRootUrl, table, rows, totalCount, nextLink);
+        // @odata.context names the entity set exactly as $metadata does for this caller (collision suffixes included).
+        var entitySetName = await EntitySetNameForAsync(principal, table, ct).ConfigureAwait(false);
+        var payload = ODataResponseFormatter.FormatEntitySetResponse(serviceRootUrl, table, rows, totalCount, nextLink, entitySetName);
 
         return new ODataQueryResult(
             Success: true,

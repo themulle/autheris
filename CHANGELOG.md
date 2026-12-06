@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- OData query responses emit `@odata.context` with the same (possibly collision-suffixed) entity-set name as `$metadata` for the caller, on the structured and the flat route, without a catalog read per query; a table the caller cannot see never changes the name (#1605).
+
 ## [2.6.0] - 2026-12-06
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps.
