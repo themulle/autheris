@@ -200,4 +200,41 @@ public sealed class ChangesSinceDisclosureTests
 
         await provider.Received(1).GetChangesBetweenAsync(Table, 1L, 5L, 11, Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task ChangesSince_MaxChanges_LowersCapWithoutSkipping()
+    {
+        var store = new InMemoryChangeVersionStore();
+        store.RecordChange(Table, Delete(1, 2));
+        store.RecordChange(Table, Delete(2, 3));
+        store.RecordChange(Table, Delete(3, 4));
+        var (service, _, cursor) = Setup(store, Customers(), maxChanges: 1000);
+
+        var first = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, MaxChanges: 2));
+
+        first.HasMore.ShouldBeTrue();
+        first.SyncVersion.ShouldBe(3L);
+        first.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([1, 2]);
+
+        var second = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, first.NextCursor, User(), Tenant, MaxChanges: 2));
+
+        second.HasMore.ShouldBeFalse();
+        second.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([3]);
+    }
+
+    [Fact]
+    public async Task ChangesSince_MaxChangesAboveOption_DoesNotRaiseCap()
+    {
+        var provider = Substitute.For<IChangeVersionProvider>();
+        provider.ProvidesPreImages.Returns(true);
+        provider.GetCurrentVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(5L));
+        provider.GetMinValidVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(0L));
+        provider.GetChangesBetweenAsync(Table, Arg.Any<long>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<SourceChangeRecord>>(Array.Empty<SourceChangeRecord>()));
+        var (service, _, cursor) = Setup(provider, Customers(), maxChanges: 10);
+
+        await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, MaxChanges: 500));
+
+        await provider.Received(1).GetChangesBetweenAsync(Table, 1L, 5L, 11, Arg.Any<CancellationToken>());
+    }
 }

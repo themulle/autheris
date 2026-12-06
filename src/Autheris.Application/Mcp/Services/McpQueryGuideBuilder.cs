@@ -88,6 +88,16 @@ public static partial class McpQueryGuideBuilder
             sb.AppendLine($"- **Stored Procedures:** `{McpDatasetTools.CallProcedure}` invokes governed stored procedures.");
         }
 
+        if (Tool(switches, McpDatasetTools.SubmitQueryJob))
+        {
+            sb.AppendLine($"- **Large Extracts:** `{McpDatasetTools.SubmitQueryJob}` starts an async SQL job and returns a job handle (no rows); poll `{McpDatasetTools.GetQueryJob}` and download the result over HTTP from `resultDownloadUrl`.");
+        }
+
+        if (Tool(switches, McpDatasetTools.GetChanges))
+        {
+            sb.AppendLine($"- **Change Detection:** `{McpDatasetTools.GetChanges}` returns the rows upserted and the keys removed since the cursor of your previous call (at most `Mcp:MaxResultRows` per call).");
+        }
+
         sb.AppendLine();
     }
 

@@ -421,6 +421,26 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                 sqlFailure = failure;
             }
         }
+        else if (string.Equals(tool.Name, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase))
+        {
+            // The job runs the statement later on the default data source: its tables are resolved and gated now, before a job exists.
+            var sql = McpDatasetTools.TryGetStringArgument(request.ArgumentsJson, "sql", out var s) ? s : null;
+            if (string.IsNullOrWhiteSpace(sql))
+            {
+                return McpToolError.Fail(McpErrorCodes.InvalidParams, "Missing required argument 'sql'.");
+            }
+
+            if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql))
+            {
+                return McpToolError.Fail(McpErrorCodes.InvalidParams, "submit_query_job runs a SELECT query; CALL statements are not accepted.");
+            }
+
+            var (tables, syntaxErr, failure) = await McpDataTargetResolver.TryResolveSqlTablesWithFailureAsync(
+                sql, _sqlEngine, _options.Value.WebSql?.DefaultDataSourceName, cancellationToken).ConfigureAwait(false);
+            resolvedTables = tables;
+            sqlSyntaxError = syntaxErr;
+            sqlFailure = failure;
+        }
         else
         {
             resolvedTables = await ParseTablesFromToolAsync(tool, request.ArgumentsJson, _sqlEngine, _options.Value.WebSql?.DefaultDataSourceName, cancellationToken).ConfigureAwait(false);

@@ -33,6 +33,15 @@ public static class McpDatasetTools
     public const string InvokeApi = "invoke_api";
     public const string CallProcedure = "call_procedure";
 
+    // Long-running extracts (async query jobs) and pull-based change detection.
+    public const string SubmitQueryJob = "submit_query_job";
+    public const string GetQueryJob = "get_query_job";
+    public const string CancelQueryJob = "cancel_query_job";
+    public const string GetChanges = "get_changes";
+
+    /// <summary>ABAC pseudo object of the job status and cancel tools: they read no table and are owner-checked by the job manager.</summary>
+    public static readonly TableIdentifier QueryJobTable = new("governance", "jobs", "query");
+
     /// <summary>Sent as MCP <c>instructions</c> on initialize: how an agent finds and queries data, naming only tools the switches leave on.</summary>
     public static string BuildServerInstructions(Autheris.Application.Mcp.Interfaces.IReadPathSwitches? switches)
         => new McpAccessHints(switches).ServerInstructions();
@@ -67,16 +76,29 @@ public static class McpDatasetTools
         string.Equals(toolName, GetDataLineage, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, DescribeApi, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, InvokeApi, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, CallProcedure, StringComparison.OrdinalIgnoreCase);
+        string.Equals(toolName, CallProcedure, StringComparison.OrdinalIgnoreCase) ||
+        IsQueryJobTool(toolName) ||
+        string.Equals(toolName, GetChanges, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Tools that return rows; only these need four-eyes approval on a four-eyes table.</summary>
+    /// <summary>The async query job tools (<c>submit_query_job</c>, <c>get_query_job</c>, <c>cancel_query_job</c>).</summary>
+    public static bool IsQueryJobTool(string? toolName) =>
+        string.Equals(toolName, SubmitQueryJob, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(toolName, GetQueryJob, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(toolName, CancelQueryJob, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Tools that return rows or produce a downloadable result; only these need four-eyes approval on a four-eyes table.
+    /// <c>submit_query_job</c> returns no rows itself, but its job does, so its tables are gated before the job exists.
+    /// </summary>
     public static bool ReadsRows(string? toolName) =>
         string.Equals(toolName, SampleRows, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, QueryGraphQl, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, QuerySql, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, QueryDataset, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, InvokeApi, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(toolName, CallProcedure, StringComparison.OrdinalIgnoreCase);
+        string.Equals(toolName, CallProcedure, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(toolName, SubmitQueryJob, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(toolName, GetChanges, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The table a dataset tool call targets. Null (fail-closed) when a table tool has no valid <c>dataset</c> argument.
@@ -112,8 +134,15 @@ public static class McpDatasetTools
             return new TableIdentifier("governance", "api", "describe");
         }
 
+        if (string.Equals(toolName, GetQueryJob, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(toolName, CancelQueryJob, StringComparison.OrdinalIgnoreCase))
+        {
+            return QueryJobTable;
+        }
+
         if (string.Equals(toolName, InvokeApi, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(toolName, QuerySql, StringComparison.OrdinalIgnoreCase))
+            string.Equals(toolName, QuerySql, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(toolName, SubmitQueryJob, StringComparison.OrdinalIgnoreCase))
         {
             // SR-H-01: these tools read any number of tables chosen by the caller (SQL text, API path). A single table cannot
             // describe them; AiDataGuardrailService resolves all of them via McpDataTargetResolver. Null is fail-closed.
@@ -184,6 +213,11 @@ public static class McpDatasetTools
         foreach (var tool in Definitions())
         {
             if (switches is not null && !switches.ProceduresEnabled && tool.Name == CallProcedure)
+            {
+                continue;
+            }
+
+            if (switches is not null && !switches.AsyncJobsEnabled && IsQueryJobTool(tool.Name))
             {
                 continue;
             }
@@ -503,7 +537,7 @@ public static class McpDatasetTools
               "type": "object",
               "required": ["endpoint"],
               "properties": {
-                "endpoint": { "type": "string", "description": "API route path (e.g. '/api/v1/data/{domain}/{table}')." },
+                "endpoint": { "type": "string", "description": "API route path (e.g. '/api/v1/data/{domain}/{schema}/{table}')." },
                 "method": { "type": "string", "description": "Optional HTTP method (GET, POST, PUT, DELETE)." }
               }
             }
@@ -542,6 +576,68 @@ public static class McpDatasetTools
             }
             """,
             TargetGraphQLOperation: CallProcedure);
+
+        yield return new McpToolDefinition(
+            Name: SubmitQueryJob,
+            Description: "Starts a long-running governed SQL extract (SELECT) as an async query job and returns a job handle, never rows: 'jobId', 'state', and the HTTP 'resultDownloadUrl' and 'statusUrl' of the job. Use it when a result is too large to page through query_sql. The job runs with your identity under the same row-level security, column masking, row and time limits and cost quota as POST /api/v1/jobs/query; follow it with get_query_job and download the result with the same token (agent tokens receive only JSON results up to 16 MiB, inspected by the agent output guard)." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "INVALID_PARAMS", "JOB_QUEUE_LIMIT_EXCEEDED", "QUERY_COST_QUOTA_EXCEEDED", "RATE_LIMIT_EXCEEDED", "STEP_UP_REQUIRED"),
+            InputJsonSchema: """
+            {
+              "type": "object",
+              "required": ["sql"],
+              "properties": {
+                "sql": { "type": "string", "description": "SQL SELECT query on the default data source, as in POST /api/v1/jobs/query. CALL statements are not accepted." },
+                "format": { "type": "string", "enum": ["json", "csv"], "description": "Result file format (default json). Agent tokens can download only json." },
+                "maxRows": { "type": "integer", "minimum": 1, "description": "Optional row limit of the job; the server limit applies when it is lower." }
+              }
+            }
+            """,
+            TargetGraphQLOperation: SubmitQueryJob);
+
+        yield return new McpToolDefinition(
+            Name: GetQueryJob,
+            Description: "Returns the status of one of your async query jobs: 'state' (Queued, Running, Completed, Failed, Cancelled), timestamps, 'rowsProduced', 'bytesProduced', a fixed 'errorMessage' when it failed, and 'resultDownloadUrl' once it is Completed. Only the user who submitted a job can see it." + McpErrorCodes.ErrorsSentence("JOB_NOT_FOUND"),
+            InputJsonSchema: """
+            {
+              "type": "object",
+              "required": ["jobId"],
+              "properties": {
+                "jobId": { "type": "string", "description": "The jobId returned by submit_query_job." }
+              }
+            }
+            """,
+            TargetGraphQLOperation: GetQueryJob);
+
+        yield return new McpToolDefinition(
+            Name: CancelQueryJob,
+            Description: "Cancels one of your queued or running async query jobs. Returns 'cancelled' (false when the job had already finished) and the job 'state'. Only the user who submitted a job can cancel it." + McpErrorCodes.ErrorsSentence("JOB_NOT_FOUND"),
+            InputJsonSchema: """
+            {
+              "type": "object",
+              "required": ["jobId"],
+              "properties": {
+                "jobId": { "type": "string", "description": "The jobId returned by submit_query_job." }
+              }
+            }
+            """,
+            TargetGraphQLOperation: CancelQueryJob);
+
+        yield return new McpToolDefinition(
+            Name: GetChanges,
+            Description: "Returns what changed in a dataset since your last call (pull-based change detection, as POST /api/v1/data/{domain}/{schema}/{table}/changes). Without 'cursor' it returns an empty baseline and a 'nextCursor'; pass that cursor next time to receive 'upserted' rows (row-level security and column masking applied) and 'removed' primary keys, plus a new 'nextCursor'. At most Mcp:MaxResultRows changes are returned per call; 'hasMore': true means call again with the new cursor. A cursor is bound to you and the dataset. Requires a source with change tracking." + McpErrorCodes.ErrorsSentence("DATASET_NOT_FOUND", "CURSOR_EXPIRED", "CURSOR_INVALID", "CHANGE_TRACKING_NOT_SUPPORTED", "PRIMARY_KEY_NOT_CLEAR", "INVALID_QUERY", "STEP_UP_REQUIRED"),
+            InputJsonSchema: """
+            {
+              "type": "object",
+              "required": ["dataset"],
+              "properties": {
+                "dataset": { "type": "string", "description": "Dataset identifier (domain.schema.table)." },
+                "cursor": { "type": "string", "description": "Optional 'nextCursor' of the previous get_changes call; omit it for the baseline." },
+                "select": { "type": "array", "items": { "type": "string" }, "description": "Optional columns of the upserted rows (default: all columns you may see)." },
+                "knownKeys": { "type": "array", "items": { "type": "object", "additionalProperties": true }, "description": "Optional primary keys you hold (objects of primary-key column values); when given, removals are reported only for these keys." },
+                "limit": { "type": "integer", "minimum": 1, "description": "Optional maximum number of changes; it can lower Mcp:MaxResultRows, never raise it." }
+              }
+            }
+            """,
+            TargetGraphQLOperation: GetChanges);
     }
 
     /// <summary>
