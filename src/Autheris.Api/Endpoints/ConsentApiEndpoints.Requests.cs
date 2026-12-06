@@ -505,7 +505,7 @@ public static partial class ConsentApiEndpoints
                     context);
             }
 
-            return Results.Ok(new { requestId = id, status = "WITHDRAWN" });
+            return Results.Ok(new { requestId = id, status = ApiStatusValues.Withdrawn });
         }
         catch (ConsentRequestException ex) when (ex.Code == "INVALID_STATE")
         {

@@ -25,7 +25,7 @@ public static class TrustedDocumentAdminEndpoints
     public const string ReadScope = "trusted-documents:read";
     public const long MaxPutBodyBytes = 1024 * 1024;
 
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
     public static IEndpointRouteBuilder MapTrustedDocumentAdminEndpoints(this IEndpointRouteBuilder app)
     {

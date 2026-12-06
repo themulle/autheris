@@ -291,7 +291,7 @@ public static partial class CatalogApiEndpoints
             domain = tableId.Domain,
             schema = tableId.Schema,
             table = tableId.TableName,
-            status = "saved"
+            status = ApiStatusValues.Saved
         });
     }
 }

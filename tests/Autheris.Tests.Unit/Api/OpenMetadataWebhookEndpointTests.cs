@@ -90,7 +90,7 @@ public sealed class OpenMetadataWebhookEndpointTests
         valid.Context.Request.Headers["X-OpenMetadata-Signature"] = "sha256=" + Hex(Payload, Secret);
         var (status, body) = await InvokeAsync(valid);
         status.ShouldBe(StatusCodes.Status200OK);
-        body.ShouldContain("Processed");
+        body.ShouldContain("PROCESSED");
         valid.HandlerResolutions().ShouldBe(1);
         valid.Handler.Calls.ShouldBe(1);
     }

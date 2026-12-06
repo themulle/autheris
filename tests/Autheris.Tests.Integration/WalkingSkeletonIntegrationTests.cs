@@ -66,7 +66,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
-        content.ShouldContain("Live");
+        content.ShouldContain("LIVE");
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
-        content.ShouldContain("Ready");
+        content.ShouldContain("READY");
     }
 
     [Fact]

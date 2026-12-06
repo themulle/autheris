@@ -77,7 +77,7 @@ public sealed class AccessExplanationServiceTests
 
     private static ExplainRequest Req(string sid) => new(new ExplainSubjectRef(sid, null), "default.dbo.orders", AccessOperation.Read);
 
-    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Web = Autheris.Api.Serialization.ApiJson.Apply(new(JsonSerializerDefaults.Web));
 
     [Fact]
     public async Task Foreign_object_returns_uniform_404_and_no_predicate_values()

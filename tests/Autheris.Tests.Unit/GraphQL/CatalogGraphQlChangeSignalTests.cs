@@ -394,8 +394,8 @@ public sealed class CatalogGraphQlChangeSignalTests
     }
 
     [Theory]
-    [InlineData(true, 200, "Current")]
-    [InlineData(false, 503, "Updating")]
+    [InlineData(true, 200, "CURRENT")]
+    [InlineData(false, 503, "UPDATING")]
     [Trait("Category", "Security")]
     public async Task StatusEndpoint_BodyCarriesStatusOnly(bool current, int expectedStatus, string expectedText)
     {

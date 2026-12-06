@@ -29,7 +29,7 @@ using Microsoft.Extensions.Logging;
 public static class ProcedureEndpointRoutes
 {
     private const int MaxBodyBytes = 256 * 1024;
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
     public static IEndpointRouteBuilder MapProcedureEndpoints(this IEndpointRouteBuilder app, GatewayOptions? gatewayOptions = null)
     {

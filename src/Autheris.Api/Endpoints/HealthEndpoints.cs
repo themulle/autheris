@@ -41,7 +41,7 @@ public static class HealthEndpoints
             {
                 return Results.Ok(new
                 {
-                    status = "Live",
+                    status = ApiStatusValues.Live,
                     timestamp = DateTimeOffset.UtcNow,
                     securityMode = GetSecurityMode(gatewayOptions)
                 });
@@ -49,7 +49,7 @@ public static class HealthEndpoints
 
             return Results.Ok(new
             {
-                status = "Live",
+                status = ApiStatusValues.Live,
                 timestamp = DateTimeOffset.UtcNow
             });
         }).AllowAnonymous().WithHealthProbe().WithAuditExemption("Operational health probe");
@@ -90,7 +90,7 @@ public static class HealthEndpoints
                 {
                     return Results.Json(new
                     {
-                        status = "Unhealthy",
+                        status = ApiStatusValues.Unhealthy,
                         timestamp = DateTimeOffset.UtcNow,
                         securityMode = GetSecurityMode(gatewayOptions),
                         activeBypasses = gatewayOptions.GetAllActiveBypasses(),
@@ -101,7 +101,7 @@ public static class HealthEndpoints
 
                 return Results.Json(new
                 {
-                    status = "Unhealthy",
+                    status = ApiStatusValues.Unhealthy,
                     timestamp = DateTimeOffset.UtcNow
                 }, statusCode: StatusCodes.Status503ServiceUnavailable);
             }
@@ -110,27 +110,27 @@ public static class HealthEndpoints
         var gateState = executorGate?.State ?? ExecutorGateState.Pending;
         if (gateState != ExecutorGateState.Ready)
         {
-            return NotReady(gateState == ExecutorGateState.Pending ? "Warming" : "Unhealthy", gateState, warmupState?.Phase);
+            return NotReady(gateState == ExecutorGateState.Pending ? ApiStatusValues.Warming : ApiStatusValues.Unhealthy, gateState, warmupState?.Phase);
         }
 
         // Issue #1109: the MCP tools are discovered from the built executor in the background; not registered means no MCP.
         var mcpPhase = mcpDiscovery?.Phase ?? McpSchemaDiscoveryPhase.Ready;
         if (mcpPhase != McpSchemaDiscoveryPhase.Ready)
         {
-            return NotReady(mcpPhase == McpSchemaDiscoveryPhase.Pending ? "Warming" : "Unhealthy", gateState, warmupState?.Phase);
+            return NotReady(mcpPhase == McpSchemaDiscoveryPhase.Pending ? ApiStatusValues.Warming : ApiStatusValues.Unhealthy, gateState, warmupState?.Phase);
         }
 
         var phase = warmupState?.Phase ?? WarmupPhase.Pending;
         if (phase != WarmupPhase.Ready)
         {
-            return NotReady("Warming", gateState, phase);
+            return NotReady(ApiStatusValues.Warming, gateState, phase);
         }
 
         if (environment.IsDevelopment())
         {
             return Results.Ok(new
             {
-                status = "Ready",
+                status = ApiStatusValues.Ready,
                 timestamp = DateTimeOffset.UtcNow,
                 securityMode = GetSecurityMode(gatewayOptions),
                 activeBypasses = gatewayOptions.GetAllActiveBypasses(),
@@ -140,7 +140,7 @@ public static class HealthEndpoints
 
         return Results.Ok(new
         {
-            status = "Ready",
+            status = ApiStatusValues.Ready,
             timestamp = DateTimeOffset.UtcNow
         });
 

@@ -245,7 +245,7 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.Conflict(ApiErrorCodes.GrantAlreadyEnded, $"Catalog grant '{id}' has already expired or been revoked.", context);
         }
 
-        var responsePayload = new { grantId = id, status = "REVOKED", revokedAt = now };
+        var responsePayload = new { grantId = id, status = ApiStatusValues.Revoked, revokedAt = now };
         await StoreIdempotentResponseAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
         return Results.Ok(responsePayload);
     }

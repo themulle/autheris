@@ -32,7 +32,7 @@ public static partial class ProductEndpoints
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { Autheris.Api.Serialization.ApiJson.CreateEnumConverter() }
     };
 
     public static IEndpointRouteBuilder MapProductEndpoints(this IEndpointRouteBuilder app)

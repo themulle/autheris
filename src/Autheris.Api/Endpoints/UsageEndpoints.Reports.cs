@@ -763,17 +763,16 @@ public static partial class UsageEndpoints
         return true;
     }
 
-    private static bool TryReadOptionalFilters(HttpContext httpContext, out OptionalQueryFilters filters, out IResult? error)
+    internal static bool TryReadOptionalFilters(HttpContext httpContext, out OptionalQueryFilters filters, out IResult? error)
     {
         var q = httpContext.Request.Query;
         string? transportRaw = ReadQueryString(q, "transport");
         DataSourceTransportFlags? transport = null;
         if (transportRaw is not null)
         {
-            if (Enum.TryParse<DataSourceTransportFlags>(transportRaw, true, out var parsed)
+            if (EnumWireFormat.TryParse<DataSourceTransportFlags>(transportRaw, out var parsed)
                 && parsed != DataSourceTransportFlags.None
-                && parsed != DataSourceTransportFlags.All
-                && Enum.IsDefined(parsed))
+                && parsed != DataSourceTransportFlags.All)
             {
                 transport = parsed;
             }
@@ -809,7 +808,7 @@ public static partial class UsageEndpoints
         return s.Length == 0 ? null : s;
     }
 
-    private readonly record struct OptionalQueryFilters(
+    internal readonly record struct OptionalQueryFilters(
         string? DataSource,
         string? TableId,
         DataSourceTransportFlags? Transport,

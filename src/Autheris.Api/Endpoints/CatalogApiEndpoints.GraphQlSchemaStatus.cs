@@ -55,11 +55,11 @@ public static partial class CatalogApiEndpoints
 
         if (await freshness.IsSchemaCurrentAsync(ct).ConfigureAwait(false))
         {
-            return Results.Ok(new { status = "Current" });
+            return Results.Ok(new { status = ApiStatusValues.Current });
         }
 
         httpContext.Response.Headers.RetryAfter = "1";
-        return Results.Json(new { status = "Updating" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        return Results.Json(new { status = ApiStatusValues.Updating }, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }
 

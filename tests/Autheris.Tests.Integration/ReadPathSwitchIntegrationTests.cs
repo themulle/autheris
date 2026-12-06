@@ -562,7 +562,7 @@ public sealed class ReadPathAsyncJobWebSqlOffIntegrationTests : IClassFixture<Re
             var text = await status.Content.ReadAsStringAsync();
             using var json = JsonDocument.Parse(text);
             var state = json.RootElement.GetProperty("state").ToString();
-            if (state is "Failed" or "failed" or "3" or "Completed" or "completed" or "2" or "Cancelled" or "4")
+            if (state is "FAILED" or "COMPLETED" or "CANCELLED")
             {
                 terminal = state;
             }
@@ -573,7 +573,7 @@ public sealed class ReadPathAsyncJobWebSqlOffIntegrationTests : IClassFixture<Re
         }
 
         terminal.ShouldNotBeNull("the job reached no terminal state in time");
-        terminal.ShouldBeOneOf("Failed", "failed", "3");
+        terminal.ShouldBe("FAILED");
         var result = await client.GetAsync($"/api/v1/jobs/{jobId}/result");
         (await result.Content.ReadAsStringAsync()).ShouldNotContain("visible-row");
     }

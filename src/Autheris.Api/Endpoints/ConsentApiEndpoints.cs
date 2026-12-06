@@ -36,7 +36,7 @@ public static partial class ConsentApiEndpoints
 {
     private const int MaxIdempotencyKeyLength = 256;
     private static readonly TimeSpan IdempotencyTtl = TimeSpan.FromHours(24);
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new(JsonSerializerDefaults.Web));
 
     public static IEndpointRouteBuilder MapConsentApiEndpoints(this IEndpointRouteBuilder app)
     {
