@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Truncation;
+namespace Autheris.Tests.Unit.Api;
 
 using System;
 using System.Collections.Generic;
@@ -18,12 +18,12 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -94,9 +94,7 @@ public sealed class TruncationSignalTests : IDisposable
     [InlineData(false)]
     public async Task Olap_Endpoint_WritesTruncatedFlagAndHeader(bool truncated)
     {
-        var staging = Substitute.For<IOlapStagingService>();
-        staging.ExecuteAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<Autheris.Domain.Security.SecurityPrincipalContext>(), Arg.Any<OlapQueryCommand>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new OlapStagingOutcome(200, Result: new OlapQueryResult(["id"], [new List<object?> { 1 }], 1, TimeSpan.Zero, truncated)));
+        var staging = new FixedOlapStaging(new OlapStagingOutcome(200, Result: new OlapQueryResult(["id"], [new List<object?> { 1 }], 1, TimeSpan.Zero, truncated)));
         var context = OlapContext();
 
         await DuckDbOlapEndpoints.HandleOlapQueryAsync(
@@ -145,14 +143,11 @@ public sealed class TruncationSignalTests : IDisposable
     [InlineData(false)]
     public async Task AsyncJob_CompletedJob_KeepsTheTruncationOfItsResult(bool truncated)
     {
-        var audit = Substitute.For<IAuditLogRepository>();
-        var env = Substitute.For<IHostEnvironment>();
-        env.ContentRootPath.Returns(_dir);
+        IAuditLogRepository audit = new InMemoryAuditLogRepository();
+        var env = new TestHostEnvironment { ContentRootPath = _dir };
         var options = Options.Create(new GatewayOptions());
         var manager = new AsyncQueryJobManager(audit, environment: env, options: options);
-        var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new GovernedSqlResult("s", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1, Truncated: truncated)));
+        IGovernedSqlExecutionService sql = new FixedBufferedSql(new GovernedSqlResult("s", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1, Truncated: truncated));
         var services = new ServiceCollection();
         services.AddScoped(_ => sql);
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options);
@@ -170,5 +165,33 @@ public sealed class TruncationSignalTests : IDisposable
 
         job.ShouldNotBeNull();
         job.Truncated.ShouldBe(truncated);
+    }
+
+    private sealed class FixedOlapStaging(OlapStagingOutcome outcome) : IOlapStagingService
+    {
+        public Task<OlapStagingOutcome> ExecuteAsync(
+            ClaimsPrincipal user,
+            Autheris.Domain.Security.SecurityPrincipalContext caller,
+            OlapQueryCommand command,
+            bool isDevelopment,
+            string traceId,
+            CancellationToken ct) => Task.FromResult(outcome);
+    }
+
+    private sealed class FixedBufferedSql(GovernedSqlResult result) : IGovernedSqlExecutionService
+    {
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+            Task.FromResult(result);
+
+        public Task ExecuteGovernedQueryAsync(
+            GovernedSqlQueryRequest request,
+            ClaimsPrincipal user,
+            TenantId tenantId,
+            Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter,
+            CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+            Task.CompletedTask;
     }
 }

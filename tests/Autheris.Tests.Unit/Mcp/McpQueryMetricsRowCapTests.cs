@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using Autheris.Application.Analytics;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Mcp.Services;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -33,14 +32,11 @@ public sealed class McpQueryMetricsRowCapTests
     private static (ISemanticMetricQueryService Service, List<MetricQueryRequest> Seen) Service(Func<MetricQueryRequest, MetricQueryResult> answer)
     {
         var seen = new List<MetricQueryRequest>();
-        var service = Substitute.For<ISemanticMetricQueryService>();
-        service.QueryMetricsAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<MetricQueryRequest>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var request = ci.Arg<MetricQueryRequest>();
-                seen.Add(request);
-                return Task.FromResult(answer(request));
-            });
+        var service = new RecordingMetricQueryService(request =>
+        {
+            seen.Add(request);
+            return answer(request);
+        });
         return (service, seen);
     }
 
@@ -139,14 +135,12 @@ public sealed class McpQueryMetricsRowCapTests
     [Trait("Category", "Security")]
     public async Task InvokeApi_DataLimitAboveCap_IsClampedBeforeTheRead()
     {
-        var data = Substitute.For<Autheris.Application.DataSources.Interfaces.IGovernedDataQueryService>();
         Autheris.Domain.Model.DatasetQueryRequest? seen = null;
-        data.ExecuteQueryAsync(Arg.Any<Autheris.Domain.Model.DatasetQueryRequest>(), Arg.Any<Autheris.Domain.Model.RequestContext>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                seen = ci.Arg<Autheris.Domain.Model.DatasetQueryRequest>();
-                return Task.FromResult(new Autheris.Domain.Model.DatasetQueryEnvelope("sales.dbo.orders", 0, 0, seen.Limit, false, [], []));
-            });
+        var data = new RecordingDataQueryService(request =>
+        {
+            seen = request;
+            return new Autheris.Domain.Model.DatasetQueryEnvelope("sales.dbo.orders", 0, 0, request.Limit, false, [], []);
+        });
         var options = Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions
         {
             Mcp = new Autheris.Domain.Options.McpOptions { MaxResultRows = 12 },
@@ -158,5 +152,21 @@ public sealed class McpQueryMetricsRowCapTests
 
         seen.ShouldNotBeNull();
         seen!.Limit.ShouldBe(12);
+    }
+
+    private sealed class RecordingMetricQueryService(Func<MetricQueryRequest, MetricQueryResult> answer) : ISemanticMetricQueryService
+    {
+        public Task<MetricQueryResult> QueryMetricsAsync(ClaimsPrincipal principal, MetricQueryRequest request, CancellationToken ct = default) =>
+            Task.FromResult(answer(request));
+    }
+
+    private sealed class RecordingDataQueryService(
+        Func<Autheris.Domain.Model.DatasetQueryRequest, Autheris.Domain.Model.DatasetQueryEnvelope> answer)
+        : Autheris.Application.DataSources.Interfaces.IGovernedDataQueryService
+    {
+        public Task<Autheris.Domain.Model.DatasetQueryEnvelope> ExecuteQueryAsync(
+            Autheris.Domain.Model.DatasetQueryRequest request,
+            Autheris.Domain.Model.RequestContext context,
+            CancellationToken ct = default) => Task.FromResult(answer(request));
     }
 }

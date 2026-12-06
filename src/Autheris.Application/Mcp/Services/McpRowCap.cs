@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Autheris.Application.Analytics;
 using Autheris.Application.Common.Quota;
 using Autheris.Application.Sql;
 using Autheris.Domain.Options;
@@ -23,7 +24,8 @@ public static class McpRowCap
     // Tools serialize camelCase or, like invoke_api, PascalCase: the row arrays and their companions match in any casing.
     private static readonly JsonNodeOptions CaseInsensitive = new() { PropertyNameCaseInsensitive = true };
 
-    private static readonly string[] RowArrayNames = ["rows", "data", "groups"];
+    // The metric groups array is named after the result property (case-insensitive lookup), not a group-claim literal.
+    private static readonly string[] RowArrayNames = ["rows", "data", nameof(MetricQueryResult.Groups)];
     private static readonly string[] CountNames = ["rowCount", "count"];
 
     /// <summary>the option clamped to 1..10000; a misconfigured value (&lt;= 0) means the default, never unbounded.</summary>
