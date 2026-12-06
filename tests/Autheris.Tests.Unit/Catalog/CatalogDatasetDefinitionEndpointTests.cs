@@ -458,7 +458,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
             "ghost.public.orders",
             new CatalogDatasetDefinitionRequest(1, "ghost", "table", [new CatalogDatasetDefinitionColumn("id", "int")]),
             new FakeTableMetadataRepository(), new NullAuditWriter(),
-            CreateOptions(tenantAllowlist: Allowlist("tenant-a", "sales")), CreateContext(), CancellationToken.None);
+            CreateOptions(), CreateContext(), CancellationToken.None);
 
         var a = notAllowed.ShouldBeOfType<ProblemHttpResult>();
         var b = notConfigured.ShouldBeOfType<ProblemHttpResult>();
