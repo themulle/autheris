@@ -198,7 +198,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     }
 
     /// <summary>
-    /// Stage 1 of a data product: the definition runs as the product. Only the consent decision of the base objects is skipped; admission,
+    /// Stage 1 of a data product: the definition runs as the product. Only the consent decision of the base objects, the interactive statement-cost gate and the per-principal cost quota are skipped; admission,
     /// reserved names, the security visitor, read-only enforcement, timeouts, limits and auditing apply as for any federated query.
     /// </summary>
     public async Task<GovernedSqlResult> ExecuteAsync(Autheris.Application.Products.ProductDefiner definer, GovernedSqlQueryRequest request, CancellationToken ct)
@@ -309,7 +309,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         var metadata = await _sqlEngine.AnalyzeAsync(sqlForAnalysis.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
 
         Autheris.Application.Common.Quota.QueryCostAdmission? admission = request.Admission;
-        bool isMeteredTransport = SqlTransports.IsCostMetered(request.Transport);
+        // the product definer is an owner-configured load bounded by the row limit, timeouts and source admission: it skips the interactive cost gate and quota bucket
+        bool isMeteredTransport = definer is null && SqlTransports.IsCostMetered(request.Transport);
         if (admission == null && _costQuota != null && !request.PlannedTableRead && isMeteredTransport)
         {
             var rowLimit = request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql ?? new WebSqlOptions());

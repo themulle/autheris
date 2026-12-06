@@ -31,4 +31,12 @@ public sealed class SqlTransportsCostMeteringTests
     [Trait("Category", "Security")]
     public void IsCostMetered_OnlyClientSqlTransports_SEC_51_12(string? transport, bool expected)
         => SqlTransports.IsCostMetered(transport).ShouldBe(expected);
+
+    [Theory]
+    [InlineData("ProductLoad")]
+    [InlineData("productload")]
+    [InlineData("PRODUCTLOAD")]
+    [Trait("Category", "Security")]
+    public void IsCostMetered_ProductLoad_StaysMetered(string transport)
+        => SqlTransports.IsCostMetered(transport).ShouldBeTrue();
 }
