@@ -68,6 +68,7 @@ public static partial class TrinoMetadataQueryHandler
         IConsentResolutionService? consentResolver,
         TrinoMetadataVisibility visibility,
         int? rowLimit = null,
+        Autheris.Application.Sql.TimeZones.ITimeZoneConversionState? timeZoneState = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -84,6 +85,12 @@ public static partial class TrinoMetadataQueryHandler
         if (string.IsNullOrWhiteSpace(normalized))
         {
             return null;
+        }
+
+        if (TryParseShowFunctions(normalized, out var functionSources, out var functionLike))
+        {
+            return await ShowFunctionsAsync(
+                rawSql, functionSources, functionLike, user, tenantId, metadataRepository, consentRepository, gatewayOptions, visibility, timeZoneState, rowLimit, ct).ConfigureAwait(false);
         }
 
         var showCatalogsMatch = ShowCatalogsRegex.Match(normalized);
@@ -122,19 +129,8 @@ public static partial class TrinoMetadataQueryHandler
             catalogQuery,
             static t => t.Table.IsActive,
             ct: ct).ConfigureAwait(false);
-        var (_, ambiguousMetadata) = IndexActiveMetadata(activeTables);
-        var visibleTables = await CatalogVisibility.VisibleTablesAsync(activeTables, user, tenantId, consentRepository, contract: null, Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(gatewayOptions?.Tenancy), gatewayOptions?.Catalog.SharedTables, ct).ConfigureAwait(false);
-
-        var discovered = await LoadVisibleObjectsAsync(visibility, user, tenantId, ct).ConfigureAwait(false);
-        visibleTables = visibleTables
-            .Where(t =>
-            {
-                var key = VisibleKey(t.Identifier.Domain, t.Identifier.Schema, t.Identifier.TableName);
-                return !ambiguousMetadata.Contains(key) &&
-                    discovered.TryGetValue(key, out var item) &&
-                    MatchesOrdinal(item, t);
-            })
-            .ToList();
+        var (visibleTables, discovered) = await LoadVisibleTablesAsync(
+            activeTables, user, tenantId, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
 
         if (showCatalogsMatch.Success)
         {
@@ -341,6 +337,35 @@ public static partial class TrinoMetadataQueryHandler
 
         string[] colNames = ["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type"];
         return BuildResult(rawSql, colNames, colRows, sw.ElapsedMilliseconds, rowLimit);
+    }
+
+    /// <summary>
+    /// The caller's visible tables among <paramref name="activeTables"/> (consent visibility, discovery intersection, ambiguity drop)
+    /// and the discovery objects they were matched against.
+    /// </summary>
+    private static async Task<(List<TableMetadata> VisibleTables, Dictionary<string, DiscoveryObject> Discovered)> LoadVisibleTablesAsync(
+        IReadOnlyList<TableMetadata> activeTables,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        IConsentRepository? consentRepository,
+        GatewayOptions? gatewayOptions,
+        TrinoMetadataVisibility visibility,
+        CancellationToken ct)
+    {
+        var (_, ambiguousMetadata) = IndexActiveMetadata(activeTables);
+        var visibleTables = await CatalogVisibility.VisibleTablesAsync(activeTables, user, tenantId, consentRepository, contract: null, Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(gatewayOptions?.Tenancy), gatewayOptions?.Catalog.SharedTables, ct).ConfigureAwait(false);
+
+        var discovered = await LoadVisibleObjectsAsync(visibility, user, tenantId, ct).ConfigureAwait(false);
+        var visible = visibleTables
+            .Where(t =>
+            {
+                var key = VisibleKey(t.Identifier.Domain, t.Identifier.Schema, t.Identifier.TableName);
+                return !ambiguousMetadata.Contains(key) &&
+                    discovered.TryGetValue(key, out var item) &&
+                    MatchesOrdinal(item, t);
+            })
+            .ToList();
+        return (visible, discovered);
     }
 
     /// <summary>The caller's consent subjects and their active consents grouped by table (input of the column filter).</summary>

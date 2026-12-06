@@ -115,7 +115,7 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("### What Is Refused");
         sb.AppendLine("- **Masked columns** come back masked (`columns[].masked: true`). They cannot be used in `WHERE`, `JOIN ... ON` or `ORDER BY` (403 `FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (403 `AGGREGATION_ON_MASKED_COLUMN`).");
-        sb.AppendLine("- **Functions:** only functions the gateway permits for the data source's dialect; any other function is refused (403 `SQL_FUNCTION_NOT_PERMITTED`, with `function`).");
+        AppendSqlFunctionRule(sb);
         sb.AppendLine("- **Comments:** single-line `--` and non-nested `/* */` comments are accepted on WebSQL and stripped before execution (never sent to the data source; optimizer hints are not passed on). Nested block comments — and any comment on surfaces where comments are disallowed — are refused (400 `SQL_COMMENT_NOT_PERMITTED`).");
         sb.AppendLine();
     }
@@ -141,8 +141,8 @@ public static partial class McpQueryGuideBuilder
     private static void AppendSqlErrors(StringBuilder sb)
     {
         sb.AppendLine("### Errors");
-        sb.AppendLine("- Errors are `application/problem+json`: `type` (`urn:autheris:error:<CODE>`), `title`, `status`, `detail`, `code`, `traceId`, `correlationId`, `instance`; some also carry the optional members `line`, `column`, `limit`, `hint`, `function`, `construct`, `columnName` or `retryAfterSeconds`. Branch on `code`, never on `detail`.");
-        sb.AppendLine("- Common codes: 400 `SQL_SYNTAX_ERROR`, `SQL_COMMENT_NOT_PERMITTED`, `UNKNOWN_COLUMN` (with `columnName` when all referenced tables are visible to the caller; hidden or denied columns return 403 `SQL_POLICY_DENIED`), `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`; 403 `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `SQL_FUNCTION_NOT_PERMITTED` (with `function`), `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`; 422 `SQL_CONSTRUCT_NOT_SUPPORTED` (with `construct`), `SQL_LIMIT_EXCEEDED`, `SQL_DATA_ERROR`; 429 `RATE_LIMIT_EXCEEDED` (with `Retry-After`); 504 `SQL_TIMEOUT`.");
+        sb.AppendLine("- Errors are `application/problem+json`: `type` (`urn:autheris:error:<CODE>`), `title`, `status`, `detail`, `code`, `traceId`, `correlationId`, `instance`; some also carry the optional members `line`, `column`, `limit`, `hint`, `function`, `reason`, `construct`, `columnName` or `retryAfterSeconds`. Branch on `code`, never on `detail`.");
+        sb.AppendLine("- Common codes: 400 `SQL_SYNTAX_ERROR`, `SQL_COMMENT_NOT_PERMITTED`, `UNKNOWN_COLUMN` (with `columnName` when all referenced tables are visible to the caller; hidden or denied columns return 403 `SQL_POLICY_DENIED`), `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`; 403 `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `SQL_FUNCTION_NOT_PERMITTED` (with `function`, and `reason: federated` when the function is permitted only on a single source), `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`; 422 `SQL_CONSTRUCT_NOT_SUPPORTED` (with `construct`), `SQL_LIMIT_EXCEEDED`, `SQL_DATA_ERROR`; 429 `RATE_LIMIT_EXCEEDED` (with `Retry-After`); 504 `SQL_TIMEOUT`.");
         sb.AppendLine();
     }
 
