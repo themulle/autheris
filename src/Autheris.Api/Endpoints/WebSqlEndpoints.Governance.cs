@@ -78,6 +78,11 @@ public static partial class WebSqlEndpoints
                 await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, failure.Code ?? ApiErrorCodes.BadRequest, failure.FixedMessage, ct);
                 break;
 
+            case SqlFailureKind.Unavailable:
+                logger.Warning(ex, "WebSQL service unavailable. TraceId={TraceId}", httpContext.TraceIdentifier);
+                await WriteUnavailableAsync(httpContext, failure, ct);
+                break;
+
             case SqlFailureKind.Canceled:
                 logger.Warning(ex, "WebSQL execution cancelled by client. TraceId={TraceId}", httpContext.TraceIdentifier);
                 await ApiProblems.WriteAsync(httpContext, 499, ApiErrorCodes.BadRequest, "The client closed the request.", CancellationToken.None);
@@ -89,6 +94,16 @@ public static partial class WebSqlEndpoints
                 await ApiProblems.WriteAsync(httpContext, StatusCodes.Status500InternalServerError, ApiErrorCodes.InternalError, GenericServerErrorMessage, ct);
                 break;
         }
+    }
+
+    private const int UnavailableRetryAfterSeconds = 5;
+
+    /// <summary>A 503 answer with the stable code, the fixed text and the fixed retry hint (header and extension).</summary>
+    internal static Task WriteUnavailableAsync(HttpContext httpContext, SqlFailure failure, CancellationToken ct)
+    {
+        httpContext.Response.Headers.RetryAfter = UnavailableRetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var ext = new Dictionary<string, object?> { ["retryAfterSeconds"] = UnavailableRetryAfterSeconds };
+        return ApiProblems.WriteAsync(httpContext, StatusCodes.Status503ServiceUnavailable, failure.Code ?? ApiErrorCodes.InternalError, failure.FixedMessage, ct, ext);
     }
 
     private static async Task WriteMappedErrorAsync(
@@ -305,12 +320,15 @@ public static partial class WebSqlEndpoints
 
         // The stable governed code and the server hint of the failure, same as POST /api/v1/sql; the message is the fixed message of the code.
         var failure = status.Failure!;
+        var (errorType, errorCode, _) = failure.Kind == SqlFailureKind.Unavailable
+            ? TrinoQueryResultsWriter.Category(failure.Kind)
+            : ("USER_ERROR", 1, string.Empty);
         var error = new Dictionary<string, object?>
         {
             ["message"] = failure.FixedMessage,
-            ["errorCode"] = 1,
+            ["errorCode"] = errorCode,
             ["errorName"] = TrinoQueryResultsWriter.GovernedErrorName(failure, failure.Kind),
-            ["errorType"] = "USER_ERROR"
+            ["errorType"] = errorType
         };
         if (failure.Hint is { Length: > 0 } hint)
         {

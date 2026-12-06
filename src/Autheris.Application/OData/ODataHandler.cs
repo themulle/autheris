@@ -709,12 +709,12 @@ public sealed partial class ODataHandler : IODataHandler
                 ErrorMessage: secMessage
             );
         }
-        catch (Exception ex) when (DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Timeout)
+        catch (Exception ex) when (Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is null && DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Timeout)
         {
             _logger.LogWarning(ex, "OData query for {Table} timed out.", table);
             return Error(504, ODataErrorCodes.ExecutionTimeout, ODataErrorCodes.FixedMessage(ODataErrorCodes.ExecutionTimeout)!, TimeoutRetryAfterSeconds);
         }
-        catch (Exception ex) when (DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Unavailable)
+        catch (Exception ex) when (Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is null && DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Unavailable)
         {
             // O7: deadlock, failover, exhausted pool: retryable, and the database error text stays in the log.
             _logger.LogWarning(ex, "OData query for {Table} failed with a transient data source error.", table);
@@ -729,7 +729,8 @@ public sealed partial class ODataHandler : IODataHandler
                 StatusCode: mapped.Status,
                 Payload: ODataResponseFormatter.FormatErrorResponse(mapped.Code, mapped.Title),
                 ErrorCode: mapped.Code,
-                ErrorMessage: mapped.Title
+                ErrorMessage: mapped.Title,
+                RetryAfterSeconds: mapped.Status == 503 ? UnavailableRetryAfterSeconds : null
             );
         }
         catch (Exception ex)

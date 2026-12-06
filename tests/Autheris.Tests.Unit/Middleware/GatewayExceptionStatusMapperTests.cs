@@ -62,4 +62,15 @@ public sealed class GatewayExceptionStatusMapperTests
     {
         GatewayExceptionStatusMapper.Resolve(new Antlr4.Runtime.Misc.ParseCanceledException()).ShouldBe(StatusCodes.Status400BadRequest);
     }
+
+    [Theory]
+    [InlineData("PRODUCT_STALE", 503)]
+    [InlineData("PRODUCT_LIMIT_EXCEEDED", 422)]
+    [InlineData("PRODUCT_DEFINITION_CHANGED", 409)]
+    [Trait("Category", "Security")]
+    public void MapStatus_ProductLoadWithTimeoutInner_UsesTheProductStatus(string code, int status)
+    {
+        GatewayExceptionStatusMapper.MapStatus(new Autheris.Application.Products.ProductLoadException(code, new TimeoutException())).ShouldBe(status);
+        GatewayExceptionStatusMapper.Resolve(new Autheris.Application.Products.ProductLoadException(code, new TimeoutException())).ShouldBe(status);
+    }
 }

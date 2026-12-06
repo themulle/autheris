@@ -283,4 +283,64 @@ public sealed class ErrorSanitizingFilterCodeTests
         result.Message.ShouldNotContain("ssn");
         result.Message.ShouldNotBe("An internal server error occurred.");
     }
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public void ProductLoadException_KeepsWhitelistedCodeAndFixedMessage(string env)
+    {
+        var error = ErrorBuilder.New().SetMessage("raw message").SetException(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Stale)).Build();
+
+        var result = CreateFilter(env).OnError(error);
+
+        result.Code.ShouldBe("PRODUCT_STALE");
+        result.Message.ShouldNotBe("raw message");
+        result.Extensions!["retryAfterSeconds"].ShouldBe(5);
+    }
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public void ProductLoadException_WithInnerMessage_DoesNotLeakInner(string env)
+    {
+        var error = ErrorBuilder.New().SetMessage("secret-definer-table")
+            .SetException(new Autheris.Application.Products.ProductLoadException("PRODUCT_UNKNOWN_NEW", new System.Security.SecurityException("secret-definer-table"))).Build();
+
+        var result = CreateFilter(env).OnError(error);
+
+        result.Code.ShouldBe("PRODUCT_LOAD_FAILED");
+        result.Message.ShouldNotContain("secret-definer-table");
+        result.Message.ShouldNotContain("PRODUCT_UNKNOWN_NEW");
+    }
+
+    [Fact]
+    public void ProductLimitExceeded_HasNoRetryAfterExtension()
+    {
+        var error = ErrorBuilder.New().SetMessage("x").SetException(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.LimitExceeded)).Build();
+
+        var result = CreateFilter("Production").OnError(error);
+
+        result.Code.ShouldBe("PRODUCT_LIMIT_EXCEEDED");
+        (result.Extensions?.ContainsKey("retryAfterSeconds") ?? false).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void AggregateErrors_ProductLoadWithTimeoutInner_IsLeftToTheErrorFilter()
+    {
+        Autheris.GraphQL.Catalog.AggregateFailureMapper.ForAggregate(new TimeoutException()).ShouldNotBeNull();
+        Autheris.GraphQL.Catalog.AggregateFailureMapper.ForAggregate(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Stale, new TimeoutException())).ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void FindProductLoad_ReturnsFirstProductExceptionOfTheChain()
+    {
+        var product = new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Stale);
+        var chain = new InvalidOperationException("outer", new TimeoutException("mid", product));
+
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(chain).ShouldBeSameAs(product);
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(new TimeoutException()).ShouldBeNull();
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(null).ShouldBeNull();
+    }
 }
