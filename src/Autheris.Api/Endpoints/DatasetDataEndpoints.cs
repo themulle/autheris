@@ -157,9 +157,13 @@ public static class DatasetDataEndpoints
         int? limit = null,
         int? offset = null)
     {
+        var includeCount = false;
+        string? after = null;
         if (limit is null || offset is null)
         {
-            if (!TryParsePaging(httpContext.Request, out var parsedLimit, out var parsedOffset))
+            if (!TryParsePaging(httpContext.Request, out var parsedLimit, out var parsedOffset) ||
+                !TryParseCount(httpContext.Request, out includeCount) ||
+                !TryParseAfter(httpContext.Request, out after))
             {
                 await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.InvalidQuery, InvalidQueryMessage, httpContext.RequestAborted).ConfigureAwait(false);
                 return;
@@ -186,7 +190,11 @@ public static class DatasetDataEndpoints
             OrderBy: orderBy,
             Limit: limit.Value,
             Offset: offset.Value,
-            Transport: SqlTransports.Rest);
+            Transport: SqlTransports.Rest)
+        {
+            IncludeTotalCount = includeCount,
+            After = after
+        };
 
         SqlErrorMapping mapped = default;
         try
@@ -203,6 +211,22 @@ public static class DatasetDataEndpoints
                 "Too many concurrent queries are active for this client scope. Retry later.",
                 ex.RetryAfterSeconds,
                 ct).ConfigureAwait(false);
+        }
+        catch (InvalidCursorException ex)
+        {
+            // Tampered, expired, foreign or other-surface cursors share one fixed answer; the reason stays in the log.
+            logger.LogWarning("Invalid keyset cursor for {Table}: {Reason}", tableId, ex.Message);
+            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.InvalidCursor, InvalidCursorMessage, httpContext.RequestAborted).ConfigureAwait(false);
+        }
+        catch (KeysetStreamingUnavailableException)
+        {
+            logger.LogInformation("Keyset paging unavailable for {Table}", tableId);
+            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.KeysetStreamingUnavailable, KeysetUnavailableMessage, httpContext.RequestAborted).ConfigureAwait(false);
+        }
+        catch (TotalCountUnavailableException)
+        {
+            logger.LogInformation("Total count unavailable for {Table}", tableId);
+            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status501NotImplemented, ApiErrorCodes.NotImplemented, TotalCountUnavailableException.FixedMessage, httpContext.RequestAborted).ConfigureAwait(false);
         }
         catch (Exception ex) when (SqlCompilerErrorMapper.TryMap(ex, out mapped))
         {
@@ -265,6 +289,41 @@ public static class DatasetDataEndpoints
     }
 
     private const string InvalidQueryMessage = "The query parameters are invalid.";
+    private const string InvalidCursorMessage = "The supplied cursor is invalid.";
+    private const string KeysetUnavailableMessage = "Keyset paging is unavailable for this dataset or request.";
+    private const int MaxCursorLength = 4096;
+
+    /// <summary><c>count</c>: absent, or exactly once with <c>true</c> or <c>false</c> (case-insensitive).</summary>
+    internal static bool TryParseCount(HttpRequest request, out bool includeCount)
+    {
+        includeCount = false;
+        var values = request.Query["count"];
+        if (values.Count == 0)
+        {
+            return true;
+        }
+
+        return values.Count == 1 && bool.TryParse(values[0], out includeCount);
+    }
+
+    /// <summary><c>after</c>: absent, or exactly once, non-empty and at most <see cref="MaxCursorLength"/> characters (the content is verified by the encoder).</summary>
+    internal static bool TryParseAfter(HttpRequest request, out string? after)
+    {
+        after = null;
+        var values = request.Query["after"];
+        if (values.Count == 0)
+        {
+            return true;
+        }
+
+        if (values.Count != 1 || string.IsNullOrWhiteSpace(values[0]) || values[0]!.Length > MaxCursorLength)
+        {
+            return false;
+        }
+
+        after = values[0];
+        return true;
+    }
     private const int DefaultLimit = 50;
     private const int MaxParamDigits = 10;
 
@@ -326,6 +385,15 @@ public static class DatasetDataEndpoints
         writer.WriteNumber("offset", envelope.Offset);
         writer.WriteNumber("limit", envelope.Limit);
         writer.WriteBoolean("hasMore", envelope.HasMore);
+        if (envelope.TotalCount is { } totalCount)
+        {
+            writer.WriteNumber("totalCount", totalCount);
+        }
+
+        if (envelope.NextCursor is { } nextCursor)
+        {
+            writer.WriteString("nextCursor", nextCursor);
+        }
 
         writer.WriteStartArray("columns");
         foreach (var col in envelope.Columns)

@@ -252,6 +252,13 @@ public static partial class WebSqlEndpoints
             return;
         }
 
+        // A dry run analyzes the statement with the analysis service of analyze_query and returns its verdict; nothing is executed.
+        if (bodyDto?.DryRun == true)
+        {
+            await HandleWebSqlDryRunAsync(httpContext, sql, dataSource, bodyDto, logger, ct).ConfigureAwait(false);
+            return;
+        }
+
         // Governed stored procedure CALL statements delegate directly to IProcedureExecutionService and never reach raw SQL compilation.
         if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql))
         {

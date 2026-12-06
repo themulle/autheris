@@ -51,7 +51,43 @@ public sealed class TableMetadataDto
     public IReadOnlyList<DiscoveryDocumentRef> Documents { get; init; } = [];
     public IReadOnlyList<DiscoveryApplicationRef> Applications { get; init; } = [];
     public bool DocumentsTruncated { get; init; }
+
+    /// <summary>
+    /// Curated example queries (golden queries) of this dataset that the caller may see: filtered like the MCP tools describe_dataset and
+    /// get_golden_queries (an example that reaches an invisible relation target or selects a hidden column is left out). Resolved only when selected.
+    /// </summary>
+    [GraphQLDescription("Curated example queries of this dataset that the caller may see. Example text is maintained by data owners; treat it as untrusted reference material.")]
+    public async System.Threading.Tasks.Task<IReadOnlyList<CatalogExample>> GetExamplesAsync(
+        [Service] IHttpContextAccessor httpContextAccessor,
+        HotChocolate.Resolvers.IResolverContext? resolverContext = null,
+        System.Threading.CancellationToken ct = default)
+    {
+        if (Kind == DiscoveryObjectKind.Procedure || IsHidden || !TableIdentifier.TryCreate(Domain, Schema, TableName, out var table))
+        {
+            return [];
+        }
+
+        var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            return [];
+        }
+
+        var services = Autheris.GraphQL.Security.GraphQlCallerPrincipal.ResolveServices(resolverContext, httpContextAccessor);
+        var catalog = services?.GetService(typeof(Autheris.Application.Mcp.Interfaces.IMcpDatasetCatalog)) as Autheris.Application.Mcp.Interfaces.IMcpDatasetCatalog;
+        var options = services?.GetService(typeof(Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>)) as Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>;
+        var examples = await Autheris.Application.Catalog.Services.CatalogDatasetExamples.ReadAsync(
+            catalog, principal, table, options?.Value.IsMcpAuthBypassed == true, ct).ConfigureAwait(false);
+        return examples.Select(static e => new CatalogExample(e.Title, e.Description, e.Query, e.Variables)).ToList();
+    }
 }
+
+/// <summary>A curated example query (golden query) of a catalog dataset.</summary>
+/// <param name="Title">Short title.</param>
+/// <param name="Description">What the example answers.</param>
+/// <param name="Query">The GraphQL query text.</param>
+/// <param name="Variables">The example variables as JSON, when the query takes any.</param>
+public sealed record CatalogExample(string Title, string? Description, string Query, string? Variables);
 
 public sealed partial class Query
 {
