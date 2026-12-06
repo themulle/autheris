@@ -348,7 +348,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
     private static DocIndexKey KeyOf(DocChunk chunk) =>
         new(chunk.TenantId?.Trim() ?? string.Empty, chunk.Id);
 
-    /// <summary>0 = exact match on the error-code metadata, 1 = the title contains the code, -1 = no match.</summary>
+    /// <summary>The best documentation section for a code that the caller may read, or null.</summary>
     private DocChunk? FindErrorCodeChunk(string cleanCode, DocAccessScope scope) =>
         _chunks.Values
             .Where(c => scope.CanSee(c))
@@ -397,6 +397,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         return string.Join(", ", names);
     }
 
+    /// <summary>0 = exact match on the error-code metadata, 1 = the title contains the code, -1 = no match.</summary>
     private static int ErrorCodeMatchRank(DocChunk chunk, string cleanCode)
     {
         if (chunk.ErrorCodes.Any(ec => ec.Equals(cleanCode, StringComparison.OrdinalIgnoreCase)))
