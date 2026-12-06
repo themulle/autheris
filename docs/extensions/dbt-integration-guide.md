@@ -10,7 +10,7 @@ The module connects dbt projects to Autheris governance:
 
 1. **Streaming manifest ingestion.** `manifest.json` models, seeds and sources (top-level `sources`), column types, tags and dependencies flow into the governance catalog and the lineage graph ([`ILineageGraphStore`](../../src/Autheris.Application/Lineage/ILineageGraphStore.cs)).
 2. **Proposal workflow.** Detected PII and GDPR attributes do not become active unchecked. They create [`DbtMetadataProposal`](../../src/Autheris.Domain/Model/DbtMetadataModels.cs) entries (`PendingReview`). When a proposal is approved, masking rules are written to the table metadata and the policy epoch of the table is incremented.
-3. **Contract check.** [`DbtContractValidator`](../../modules/Autheris.Modules.Dbt/DbtContractValidator.cs) compares a manifest against the active table schemas and reports breaking changes for models with `contract.enforced: true`.
+3. **Contract check.** [`DbtContractComparer`](../../modules/Autheris.Modules.Dbt/DbtContractComparer.cs) compares a manifest against the active table schemas and reports breaking changes for models with `contract.enforced: true`. The result is the `contractValidation` field of `POST /modules/dbt/sync?dryRun=true`.
 4. **Exposures.** [`DbtExposurePublisher`](../../modules/Autheris.Modules.Dbt/DbtExposurePublisher.cs) renders an `exposures.yaml` for dbt.
 
 Runtime health of dbt-backed tables is tracked by `DbtHealthCircuitBreaker` and enforced for GraphQL by `DbtHealthExecutionMiddleware`.

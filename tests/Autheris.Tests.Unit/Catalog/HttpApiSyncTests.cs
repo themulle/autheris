@@ -591,7 +591,6 @@ public sealed partial class HttpApiSyncTests
         var noRoleResult = await ProductEndpoints.SyncAsync(
             CreateHttpContext(payload, hasSyncRole: false, readOnly: false, dryRun: true),
             service: null,
-            
             httpApiSync: service);
         StatusOf(noRoleResult).ShouldBe(StatusCodes.Status403Forbidden);
 
@@ -608,7 +607,6 @@ public sealed partial class HttpApiSyncTests
         var readOnlyPlan = await ProductEndpoints.SyncAsync(
             CreateHttpContext(payload, hasSyncRole: true, readOnly: true, dryRun: true),
             service: null,
-            
             httpApiSync: service);
         StatusOf(readOnlyPlan).ShouldBe(StatusCodes.Status200OK);
         repo.Tables.ShouldBeEmpty();

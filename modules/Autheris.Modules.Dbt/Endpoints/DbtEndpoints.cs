@@ -511,7 +511,6 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-
         var rebindOrphaned = false;
         if (context.Request.Query.TryGetValue("rebindOrphaned", out var rebindRaw) &&
             !string.IsNullOrWhiteSpace(rebindRaw))
