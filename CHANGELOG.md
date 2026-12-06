@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - Helm chart: the render now fails for releases with more than one replica or autoscaling unless Redis is fully configured and either a shared scratch claim (`highAvailability.sharedScratch.existingClaim`) or session affinity (`highAvailability.sessionAffinity.enabled`, default on, Secure HttpOnly sticky cookie plus Service `ClientIP`) is set; `Gateway__AsyncJobs__*` and `Gateway__Caching__Redis__*` are reserved `extraEnv` prefixes (#1573).
 
+### Security
+
+- The release workflow now refuses to release a `v*` tag unless the tagged commit has a completed, successful `ci.yml` run from a push to `main`; a cancelled or failed run must be re-run on the same commit.
+
 ## [2.5.0] - 2026-12-06
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts.
