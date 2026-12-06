@@ -192,6 +192,84 @@ public static class DataAccessErrorClassifier
         return DataAccessErrorKind.Other;
     }
 
+    /// <summary>
+    /// Value-free diagnostics of the first provider failure in the inner-exception chain: type name, provider error number, severity class,
+    /// SQLSTATE and Databricks error class. Never the message, which can quote bound values.
+    /// </summary>
+    public static ProviderErrorDiagnostics Describe(Exception error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        var depth = 0;
+        for (var current = error; current is not null && depth++ < 32; current = current.InnerException)
+        {
+            if (current is not (DbException or IProviderStatementFailure))
+            {
+                continue;
+            }
+
+            string? number = null;
+            int? severity = null;
+            string? sqlState = null;
+            if (current is DbException db)
+            {
+                if (TryGetErrorNumber(db) is { } n)
+                {
+                    var oracle = db.GetType().FullName?.StartsWith("Oracle.", StringComparison.Ordinal) == true;
+                    number = oracle ? "ORA-" + n.ToString("D5", System.Globalization.CultureInfo.InvariantCulture) : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+
+                var classProperty = db.GetType().GetProperty("Class");
+                if (classProperty?.PropertyType == typeof(byte))
+                {
+                    severity = (byte)classProperty.GetValue(db)!;
+                }
+
+                sqlState = IsSqlState(db.SqlState) ? db.SqlState : null;
+            }
+
+            var errorClass = (current as IProviderStatementFailure)?.ErrorClass;
+            return new ProviderErrorDiagnostics(current.GetType().Name, number, severity, sqlState, IsErrorClassToken(errorClass) ? errorClass : null);
+        }
+
+        return new ProviderErrorDiagnostics(error.GetType().Name, null, null, null, null);
+    }
+
+    private static bool IsSqlState(string? value)
+    {
+        if (value is not { Length: 5 })
+        {
+            return false;
+        }
+
+        foreach (var c in value)
+        {
+            if (!(c is >= '0' and <= '9' or >= 'A' and <= 'Z'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsErrorClassToken(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 64)
+        {
+            return false;
+        }
+
+        foreach (var c in value)
+        {
+            if (!(c is >= '0' and <= '9' or >= 'A' and <= 'Z' or '_' or '.'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static int? TryGetErrorNumber(DbException db)
     {
         var property = db.GetType().GetProperty("Number");
@@ -225,3 +303,6 @@ public static class DataAccessErrorClassifier
         }
     }
 }
+
+/// <summary>Value-free provider error fields that are safe to log (see <see cref="DataAccessErrorClassifier.Describe"/>).</summary>
+public readonly record struct ProviderErrorDiagnostics(string ErrorType, string? ErrorNumber, int? ErrorSeverityClass, string? SqlState, string? ErrorClass);

@@ -181,7 +181,65 @@ public sealed class LoggingRedactionDep8Tests
         normalVal.Length.ShouldBe(1024);
 
         statementVal.ShouldNotBeNull();
-        statementVal.Length.ShouldBe(4096);
+        statementVal.ShouldContain("[truncated at 4096 of 5007 chars]");
+        statementVal.Length.ShouldBeLessThan(4096 + 64);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void StatementLog_Truncated_HasMarkerAndTail()
+    {
+        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var statement = "SELECT-HEAD " + new string('a', 13812 - 12 - 8) + "TAIL-END";
+        statement.Length.ShouldBe(13812);
+
+        logger.LogDebug("Governed: {StatementText}", statement);
+
+        var value = records.Single().Attributes!.First(a => a.Key == "StatementText").Value!.ToString()!;
+        value.ShouldStartWith("SELECT-HEAD ");
+        value.ShouldContain("...[truncated at 4096 of 13812 chars]...");
+        value.ShouldEndWith("TAIL-END");
+        value.Length.ShouldBeLessThan(4096 + 64);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void StatementLog_ExactlyAtBound_IsUnchanged_AndNonStatementKeysKeepPlainCut()
+    {
+        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var atBound = new string('s', 4096);
+
+        logger.LogDebug("Governed: {StatementText} and {NormalAttr}", atBound, new string('n', 5000));
+
+        var attributes = records.Single().Attributes!;
+        attributes.First(a => a.Key == "StatementText").Value.ShouldBe(atBound);
+        attributes.First(a => a.Key == "NormalAttr").Value!.ToString()!.Length.ShouldBe(1024);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void StatementLog_Truncation_DoesNotSplitSurrogatePairs()
+    {
+        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var emoji = "\U0001F600"; // two UTF-16 chars
+        // a pair straddles the head cut (index 3071/3072) and the tail cut
+        var statement = new string('a', 3071) + emoji + new string('b', 9000) + emoji + new string('c', 1023);
+
+        logger.LogDebug("Governed: {StatementText}", statement);
+
+        var value = records.Single().Attributes!.First(a => a.Key == "StatementText").Value!.ToString()!;
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]))
+            {
+                (i + 1 < value.Length && char.IsLowSurrogate(value[i + 1])).ShouldBeTrue();
+                i++;
+            }
+            else
+            {
+                char.IsLowSurrogate(value[i]).ShouldBeFalse();
+            }
+        }
     }
 
     [Fact]
