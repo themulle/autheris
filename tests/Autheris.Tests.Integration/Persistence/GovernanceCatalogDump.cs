@@ -7,6 +7,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
@@ -18,7 +19,7 @@ using Npgsql;
 /// schema-equivalent when their dumps are equal. A section that comes back empty throws (fail closed): an equivalence check that compares
 /// two empty dumps would prove nothing.
 /// </summary>
-internal static class GovernanceCatalogDump
+internal static partial class GovernanceCatalogDump
 {
     private const string HistoryTable = "autheris_schema_migrations";
     private const string Timestamp = "<ts>";
@@ -28,7 +29,49 @@ internal static class GovernanceCatalogDump
         "updated_at", "created_at", "purged_at", "applied_at", "archived_at", "audited_at"
     };
 
-    private sealed record Section(string Name, string Sql, bool Required = true);
+    private sealed record Section(string Name, string Sql, bool Required = true, bool NormalizeBody = false);
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")]
+    private static partial Regex IsoTimestampPattern();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceRun();
+
+    /// <summary>
+    /// Normalises a function, trigger or module definition so that a body submitted with different indentation or header spelling compares equal:
+    /// per line trim, empty lines dropped, whitespace runs collapsed, a leading CREATE OR ALTER / CREATE OR REPLACE mapped to CREATE and a
+    /// trailing semicolon after the final line removed. Tokens (names, error codes, setting names) are preserved.
+    /// </summary>
+    internal static string NormalizeDefinition(string definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var lines = definition.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
+            .Select(l => WhitespaceRun().Replace(l.Trim(), " "))
+            .Where(l => l.Length > 0)
+            .ToList();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            foreach (var prefix in new[] { "CREATE OR ALTER ", "CREATE OR REPLACE " })
+            {
+                if (lines[i].StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    lines[i] = "CREATE " + lines[i][prefix.Length..];
+                    break;
+                }
+            }
+        }
+
+        if (lines.Count > 0 && lines[^1].EndsWith(';'))
+        {
+            lines[^1] = lines[^1][..^1].TrimEnd();
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>True for an ISO-8601 timestamp text whose year is not 1970 (the fixed literal seed epoch stays comparable).</summary>
+    internal static bool IsVolatileTimestampText(string value) =>
+        IsoTimestampPattern().IsMatch(value) && !value.StartsWith("1970-", StringComparison.Ordinal);
 
     private static readonly Section[] PostgreSqlSections =
     [
@@ -50,11 +93,11 @@ internal static class GovernanceCatalogDump
         new("triggers",
             "SELECT c.relname || ' ' || t.tgname || ' enabled=' || t.tgenabled::text || ' ' || pg_get_triggerdef(t.oid)"
             + " FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace"
-            + " WHERE NOT t.tgisinternal AND n.nspname = 'public'"),
+            + " WHERE NOT t.tgisinternal AND n.nspname = 'public'", NormalizeBody: true),
         new("functions",
             "SELECT pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
             + " WHERE n.nspname = 'public' AND p.prokind IN ('f', 'p')"
-            + " AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')"),
+            + " AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')", NormalizeBody: true),
         new("views", "SELECT viewname || ' ' || definition FROM pg_views WHERE schemaname = 'public'", Required: false),
         new("sequences",
             "SELECT sequencename || ' ' || data_type::text || ' start=' || start_value::text || ' inc=' || increment_by::text"
@@ -115,10 +158,10 @@ internal static class GovernanceCatalogDump
             "SELECT t.name + N' ' + tr.name + N' instead=' + CAST(tr.is_instead_of_trigger AS nvarchar(1)) + N' disabled=' + CAST(tr.is_disabled AS nvarchar(1))"
             + " + N' events=' + ISNULL((SELECT STRING_AGG(CAST(te.type_desc AS nvarchar(max)), N',') WITHIN GROUP (ORDER BY te.type_desc) FROM sys.trigger_events te WHERE te.object_id = tr.object_id), N'')"
             + " + NCHAR(10) + ISNULL(OBJECT_DEFINITION(tr.object_id), N'')"
-            + " FROM sys.triggers tr JOIN sys.tables t ON t.object_id = tr.parent_id WHERE tr.parent_class = 1 AND SCHEMA_NAME(t.schema_id) = N'dbo'"),
+            + " FROM sys.triggers tr JOIN sys.tables t ON t.object_id = tr.parent_id WHERE tr.parent_class = 1 AND SCHEMA_NAME(t.schema_id) = N'dbo'", NormalizeBody: true),
         new("modules",
             "SELECT o.type_desc + N' ' + o.name + NCHAR(10) + ISNULL(sm.definition, N'') FROM sys.sql_modules sm JOIN sys.objects o ON o.object_id = sm.object_id"
-            + " WHERE o.is_ms_shipped = 0 AND o.type <> 'TR' AND SCHEMA_NAME(o.schema_id) = N'dbo'", Required: false),
+            + " WHERE o.is_ms_shipped = 0 AND o.type <> 'TR' AND SCHEMA_NAME(o.schema_id) = N'dbo'", Required: false, NormalizeBody: true),
     ];
 
     private static string TablesSql(string engine) => engine == "postgresql"
@@ -156,7 +199,7 @@ internal static class GovernanceCatalogDump
                 throw new InvalidOperationException($"The catalog dump section '{section.Name}' is empty (fail closed): the dump would prove nothing.");
             }
 
-            AddSorted(lines, "[" + section.Name + "]", items);
+            AddSorted(lines, "[" + section.Name + "]", section.NormalizeBody ? items.ConvertAll(NormalizeDefinition) : items);
         }
 
         var seeds = await SeedLinesAsync(engine, conn, ct);
@@ -231,12 +274,13 @@ internal static class GovernanceCatalogDump
             return Timestamp;
         }
 
-        return reader.GetValue(ordinal) switch
+        var rendered = reader.GetValue(ordinal) switch
         {
             byte[] bytes => Convert.ToHexString(bytes),
             IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
             var other => Convert.ToString(other, CultureInfo.InvariantCulture) ?? string.Empty
         };
+        return IsVolatileTimestampText(rendered) ? Timestamp : rendered;
     }
 
     /// <summary>Only the differing lines of two dumps (multiset difference), for an actionable assertion message.</summary>

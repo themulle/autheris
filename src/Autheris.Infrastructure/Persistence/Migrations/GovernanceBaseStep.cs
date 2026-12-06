@@ -170,6 +170,6 @@ internal static class GovernanceBaseStep
         return new GovernanceSchemaDriftException(
             GovernanceMigrationCodes.UnsupportedBase,
             string.Create(CultureInfo.InvariantCulture,
-                $"The governance database was created by the retired base '{LegacyBaseName}' (or is not based on '{Name}'); the highest applied version is {maxApplied:D4} and this build requires base '{Name}'. Recreate the governance database with this build; nothing was executed."));
+                $"The governance database was created by an earlier build (former base '{LegacyBaseName}') or is not based on '{Name}'; the highest applied version is {maxApplied:D4} and this build requires base '{Name}'. Recreate the governance database with this build; nothing was executed."));
     }
 }

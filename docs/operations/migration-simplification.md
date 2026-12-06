@@ -175,7 +175,7 @@ The governance schema of PostgreSQL and SQL Server starts from a single base, mi
 **Databases created by an earlier build are not upgraded.** A governance database whose history was written by the former base (`baseline_governance_schema`), or by any of the folded steps, fails closed:
 
 - Startup, `Autheris.Api --migrate-governance` and `Autheris.Api --verify-governance` end with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` and a drift report.
-- Nothing is executed: no DDL, no history write, no lock side effect.
+- Nothing is executed: the migration lock is released; no DDL runs and no history row is written.
 - `GovernanceDb:Migrations:AllowNewerSchema` does not help, and editing `autheris_schema_migrations` does not help either.
 
 To move such an installation to this build, create a new, empty governance database with this build (`--migrate-governance` or the first start in `Mode=Apply`) and re-create the governance data through the Admin API or through seeding. The role grantee and access profile conversions described in section 4 are part of the base; there is nothing left to convert.
