@@ -324,8 +324,9 @@ internal sealed class GovernedSqlCompiler
         Pass("emit");
         var generator = SqlDialectGeneratorFactory.GetGenerator(request.TargetDialect, request.SqlServerVersion);
         var parameterSource = new ParameterSource(typed.PolicyValues, ClientNoValues);
+        var measurements = new EmitMeasurements();
         var compiled = (generator is SqlDialectGeneratorBase capabilityAware
-                ? capabilityAware.Generate(secured, parameterSource, caps, token, timeZoneCallsValidated: timeZoneCallsValidated, maxRecursionDepth: request.MaxRecursionDepth)
+                ? capabilityAware.Generate(secured, parameterSource, caps, token, timeZoneCallsValidated: timeZoneCallsValidated, maxRecursionDepth: request.MaxRecursionDepth, measurements: measurements)
                 : generator.Generate(secured, parameterSource, token))
             with
             {
@@ -343,16 +344,21 @@ internal sealed class GovernedSqlCompiler
             };
 
         // 10. output budget
-        // The marker text of the lists that were actually expanded is not policy expansion: it is subtracted from the
-        // emitted length, derived from the expander counter and never from the request shapes.
+        // Only policy expansion (row filters, tenant predicates, masks, guards) is charged to the factor. Not charged: the marker text of
+        // the lists that were actually expanded (from the expander counter, never from the request shapes) and the unmasked catalog
+        // columns of each governed projection, measured by the generator on the text it emitted from the catalog entry. Neither is
+        // caller-controlled text, and the second grows with the width of the table rather than with the statement (#1676).
         long limit = (long)request.MaxExpansionFactor * Math.Max(rawSql.Length, CompileLimits.MinimumInputForExpansion);
-        long emitted = compiled.Sql.Length - (expander?.ExpandedItems ?? 0) * ClientListExpander.MarkerAllowance;
+        long emitted = compiled.Sql.Length
+            - (expander?.ExpandedItems ?? 0) * ClientListExpander.MarkerAllowance
+            - measurements.CatalogProjectionLength;
         if (emitted > limit)
         {
-            throw new SqlLimitExceededException(SqlLimitKind.PolicyExpansionFactor, request.TargetDialect, compiled.Sql.Length, limit);
+            throw new SqlLimitExceededException(SqlLimitKind.PolicyExpansionFactor, request.TargetDialect, emitted, limit);
         }
 
         // Enforce an absolute emitted length ceiling proportional to the engine query cap so dialect function wrappers cannot amplify unboundedly.
+        // It bounds the whole text, the catalog projections included, so referencing a wide table many times stays bounded.
         long hardCap = 4L * _engine.MaxQueryLength;
         if (compiled.Sql.Length > hardCap)
         {

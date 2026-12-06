@@ -119,6 +119,43 @@ public sealed class SqlErrorSurfacesTests
         root.GetProperty("detail").GetString().ShouldNotBeNullOrWhiteSpace();
     }
 
+    // Issue #1676: an expansion refusal names its limit kind on WebSQL, REST and MCP, with the fixed text and without the emitted or
+    // permitted length (both follow from the policies of the table).
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData(SqlLimitKind.PolicyExpansionFactor)]
+    [InlineData(SqlLimitKind.EmittedSqlLength)]
+    public async Task ExpansionRefusal_NamesTheLimitKind_WithoutFigures_OnWebSqlRestAndMcp(SqlLimitKind kind)
+    {
+        var refusal = new SqlLimitExceededException(kind, TargetSqlDialect.SqlServer, 918273, 7341);
+        string fixedText = GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.LimitExceeded);
+
+        var webSql = Context("Production");
+        await WebSqlEndpoints.WriteWebSqlErrorAsync(webSql, refusal, NullLogger.Instance, CancellationToken.None);
+        var rest = Context("Production");
+        await new GatewayExceptionHandler(NullLogger<GatewayExceptionHandler>.Instance).TryHandleAsync(rest, refusal, CancellationToken.None);
+
+        foreach (var context in new[] { webSql, rest })
+        {
+            var (status, body) = await ReadAsync(context);
+            status.ShouldBe(422);
+            body.ShouldNotContain("918273");
+            body.ShouldNotContain("7341");
+            var root = JsonDocument.Parse(body).RootElement;
+            root.GetProperty("code").GetString().ShouldBe("SQL_LIMIT_EXCEEDED");
+            root.GetProperty("limit").GetString().ShouldBe(kind.ToString());
+            // WebSQL carries the fixed text as detail, the global handler as title.
+            (root.TryGetProperty("detail", out var detail) ? detail : root.GetProperty("title")).GetString().ShouldBe(fixedText);
+        }
+
+        var mcp = McpToolError.FailSql(refusal).ContentJson;
+        mcp.ShouldNotContain("918273");
+        mcp.ShouldNotContain("7341");
+        var error = JsonDocument.Parse(mcp).RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().ShouldBe("SQL_LIMIT_EXCEEDED");
+        error.GetProperty("limit").GetString().ShouldBe(kind.ToString());
+    }
+
     [Fact]
     public async Task WebSql_UnregisteredAndDeniedTable_AreByteIdentical_ExceptTraceId()
     {
