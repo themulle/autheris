@@ -87,7 +87,7 @@ public sealed class DbtModuleContractTests
     {
         using var app = new ContractEndpointRouteBuilder();
         var endpoints = MapModule(app);
-        endpoints.Count.ShouldBe(12);
+        endpoints.Count.ShouldBe(11);
 
         foreach (var endpoint in endpoints)
         {
@@ -139,7 +139,6 @@ public sealed class DbtModuleContractTests
             ["GET /modules/dbt/health"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
             ["POST /modules/dbt/health/reset"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
             ["POST /modules/dbt/semantic-manifest"] = (AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ["GET /modules/dbt/metrics"] = (AuditLevel.Summarized, AuditEventTypes.CatalogRead),
         };
 
         using var app = new ContractEndpointRouteBuilder();

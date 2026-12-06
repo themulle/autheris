@@ -52,7 +52,6 @@ public sealed class CatalogKeysEndpointAuthIntegrationTests : IClassFixture<Cata
 
     [Theory]
     [InlineData("/api/v1/catalog/datasets/sales.dbo.orders/keys")]
-    [InlineData("/api/catalog/datasets/sales.dbo.orders/keys")]
     public async Task Anonymous_Returns401(string url)
     {
         var response = await CreateClient(null).PutAsJsonAsync(url, new { primaryKey = new[] { "id" } });
@@ -62,7 +61,6 @@ public sealed class CatalogKeysEndpointAuthIntegrationTests : IClassFixture<Cata
 
     [Theory]
     [InlineData("/api/v1/catalog/datasets/sales.dbo.orders/keys")]
-    [InlineData("/api/catalog/datasets/sales.dbo.orders/keys")]
     public async Task NonAdmin_Returns403(string url)
     {
         var response = await CreateClient("DataConsumer").PutAsJsonAsync(url, new { primaryKey = new[] { "id" } });

@@ -61,24 +61,12 @@ public static partial class VirtualFilterEndpoints
             ConfigSyncStatusAsync(context, service, options))
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapGet("/virtual-filters/sync/status", (HttpContext context, VirtualFilterAdministrationService service, IOptions<GatewayOptions>? options) =>
-            ConfigSyncStatusAsync(context, service, options))
-            .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapGet("/effective-filters", (HttpContext context, IEffectiveFilterInspector inspector) =>
             EffectiveFiltersAsync(context, inspector))
             .RequireAuthorization(GatewayPolicies.EffectiveFilterInspect)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         // GitOps Webhook Triggers (GitHub push events)
-        app.MapPost("/api/webhooks/config-sync", (
-            HttpContext context,
-            VirtualFilterAdministrationService service,
-            IOptions<GatewayOptions> options) => HandleConfigSyncWebhookAsync(context, service, options))
-            .AllowAnonymous()
-            .WithRequestBodyLimit(2 * 1024 * 1024)
-            .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
         app.MapPost("/api/v1/governance/virtual-filters/sync/webhook", (
             HttpContext context,
             VirtualFilterAdministrationService service,

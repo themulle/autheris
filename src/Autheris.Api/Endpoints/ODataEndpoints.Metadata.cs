@@ -86,7 +86,7 @@ public static partial class ODataEndpoints
         let primaryName = 'All Domains (Monolithic)';
 
         try {
-          const res = await fetch('/odata/v4/$openapi/index', { credentials: 'same-origin' });
+          const res = await fetch('/api/v1/openapi/index', { credentials: 'same-origin' });
           if (res.ok) {
             const data = await res.json();
             if (data && Array.isArray(data.apis)) {

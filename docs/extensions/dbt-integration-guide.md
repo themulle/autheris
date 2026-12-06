@@ -60,7 +60,6 @@ Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route an
 | `/modules/dbt/run-results` | `POST` | Receives dbt run results. |
 | `/modules/dbt/health`, `/modules/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
 | `/modules/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest. |
-| `/modules/dbt/metrics` | `GET` | Lists imported dbt metrics. |
 | `/api/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. |
 
 Further limits in `Gateway:Dbt`: `MaxRelationsPerManifest` (default 10000) and `MaxPendingDependsOn` (default 500000).

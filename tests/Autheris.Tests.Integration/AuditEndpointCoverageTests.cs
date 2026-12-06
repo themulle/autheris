@@ -25,11 +25,8 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         "/metrics",
         "/",
         "/getting-started",
-        "/docs",
         "/ui/bcp",
-        "/ui/swagger",
-        "/odata/v4/$swagger",
-        "/swagger"
+        "/ui/swagger"
     };
 
     /// <summary>

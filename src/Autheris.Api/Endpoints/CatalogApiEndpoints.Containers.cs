@@ -34,14 +34,6 @@ public static partial class CatalogApiEndpoints
         return await ListTilesAsync(http, filter, limit, service, static tiles => new { items = tiles }, ct).ConfigureAwait(false);
     }
 
-    internal static async Task<IResult> ListBusinessDomainsAsync(
-        HttpContext http,
-        int? limit,
-        [FromServices] IContainerCatalogService? service,
-        CancellationToken ct) =>
-        await ListTilesAsync(http, ContainerKind.Domain, limit, service, static tiles => new { domains = tiles, totalDomains = tiles.Count }, ct)
-            .ConfigureAwait(false);
-
     internal static async Task<IResult> GetContainerAsync(
         HttpContext http,
         string kind,
