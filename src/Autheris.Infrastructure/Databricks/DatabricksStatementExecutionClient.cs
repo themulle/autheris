@@ -437,6 +437,79 @@ public sealed partial class DatabricksStatementExecutionClient(
 
     private static bool IsTerminalState(string state) => state is "SUCCEEDED" or "FAILED" or "CANCELED" or "CLOSED";
 
+    /// <summary>
+    /// The error class of a failed statement and the coarse service code. The SQL error class is the bracketed token that starts
+    /// <c>status.error.message</c> (only the top-level class is kept); without it the validated service code, else <c>UNKNOWN</c>. Nothing else
+    /// of the provider message is read.
+    /// </summary>
+    internal static (string ErrorClass, string ServiceCode) ReadFailure(JsonElement root)
+    {
+        if (!root.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.Object ||
+            !status.TryGetProperty("error", out var err) || err.ValueKind != JsonValueKind.Object)
+        {
+            return ("UNKNOWN", "UNKNOWN");
+        }
+
+        var serviceCode = err.TryGetProperty("error_code", out var codeEl) && codeEl.ValueKind == JsonValueKind.String &&
+                          codeEl.GetString() is { } c && SqlIdentifierGuard.IsValidIdentifier(c, maxLength: 64, allowLeadingDigit: true)
+            ? c
+            : "UNKNOWN";
+        if (err.TryGetProperty("message", out var messageEl) && messageEl.ValueKind == JsonValueKind.String &&
+            messageEl.GetString() is { } message && TryReadLeadingErrorClass(message, out var topLevel))
+        {
+            return (topLevel, serviceCode);
+        }
+
+        return (serviceCode, serviceCode);
+    }
+
+    /// <summary>Reads <c>[CLASS]</c> or <c>[CLASS.SUB_CLASS]</c> at the very start of the text (token length at most 128) and returns the part before the first dot.</summary>
+    internal static bool TryReadLeadingErrorClass(ReadOnlySpan<char> message, out string topLevel)
+    {
+        topLevel = string.Empty;
+        if (message.Length < 3 || message[0] != '[')
+        {
+            return false;
+        }
+
+        var segmentStart = 1;
+        var firstSegmentEnd = -1;
+        for (var i = 1; i < message.Length && i <= 129; i++)
+        {
+            var ch = message[i];
+            if (ch == '.' || ch == ']')
+            {
+                // A segment is [A-Z][A-Z0-9_]*, never empty.
+                if (i == segmentStart)
+                {
+                    return false;
+                }
+
+                if (firstSegmentEnd < 0)
+                {
+                    firstSegmentEnd = i;
+                }
+
+                if (ch == ']')
+                {
+                    topLevel = message[1..firstSegmentEnd].ToString();
+                    return true;
+                }
+
+                segmentStart = i + 1;
+                continue;
+            }
+
+            var first = i == segmentStart;
+            if (!(char.IsAsciiLetterUpper(ch) || (!first && (char.IsAsciiDigit(ch) || ch == '_'))))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     private async Task<DatabricksStatementResult> ReadResultAsync(DatabricksDataSourceOptions db, string token, string statementId, JsonElement root, DelegationContext? delegation, CancellationToken ct)
     {
         var state = ReadState(root);
@@ -445,15 +518,11 @@ public sealed partial class DatabricksStatementExecutionClient(
             case "SUCCEEDED":
                 break;
             case "FAILED":
-                var code = root.GetProperty("status").TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object &&
-                           err.TryGetProperty("error_code", out var codeEl) && codeEl.ValueKind == JsonValueKind.String &&
-                           codeEl.GetString() is { } c && SqlIdentifierGuard.IsValidIdentifier(c, maxLength: 64, allowLeadingDigit: true)
-                    ? c
-                    : "UNKNOWN";
-                logger?.LogWarning("Databricks statement failed with error code {ErrorCode}.", code);
-                throw new DatabricksProviderException(DatabricksErrorCodes.StatementFailed, $"The Databricks statement failed (error code {code}).") { ErrorClass = code };
+                var (errorClass, serviceCode) = ReadFailure(root);
+                logger?.LogWarning("Databricks statement failed with service error code {ServiceErrorCode} and error class {ErrorClass}.", serviceCode, errorClass);
+                throw new DatabricksStatementFailedException($"The Databricks statement failed (error code {errorClass}).") { ErrorClass = errorClass };
             case "CANCELED" or "CLOSED":
-                throw new DatabricksProviderException(DatabricksErrorCodes.StatementFailed, $"The Databricks statement ended in state {state}.");
+                throw new DatabricksStatementFailedException($"The Databricks statement ended in state {state}.");
             default:
                 throw Protocol("The statement state is not recognised.");
         }

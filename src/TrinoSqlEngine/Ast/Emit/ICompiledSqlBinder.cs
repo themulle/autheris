@@ -172,6 +172,59 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
         return false;
     }
 
+    /// <summary>True when the provider only accepts a constant in <c>OFFSET</c>; the page offset slot is then rendered into the text instead of bound.</summary>
+    protected virtual bool InlinesPageOffset => false;
+
+    private static void InlinePageOffset(DbCommand command, BoundParameter bound, object? value)
+    {
+        long offset = value switch
+        {
+            long l when l >= 0 => l,
+            int i when i >= 0 => i,
+            _ => throw new SecurityException("A PageOffset slot requires a non-negative integer value."),
+        };
+
+        string text = command.CommandText;
+        ReadOnlySpan<char> span = text;
+        ReadOnlySpan<char> marker = bound.Marker;
+        if (marker.IsEmpty)
+        {
+            throw new SecurityException("The PageOffset marker is empty.");
+        }
+
+        int found = -1;
+        int from = 0;
+        while (from <= span.Length - marker.Length)
+        {
+            int rel = span[from..].IndexOf(marker, StringComparison.Ordinal);
+            if (rel < 0)
+            {
+                break;
+            }
+
+            int at = from + rel;
+            int end = at + marker.Length;
+            if (end == span.Length || !(char.IsAsciiLetterOrDigit(span[end]) || span[end] == '_'))
+            {
+                if (found >= 0)
+                {
+                    throw new SecurityException("The PageOffset marker is ambiguous in the SQL text.");
+                }
+
+                found = at;
+            }
+
+            from = at + 1;
+        }
+
+        if (found < 0)
+        {
+            throw new SecurityException("The PageOffset marker was not found in the SQL text.");
+        }
+
+        command.CommandText = string.Concat(span[..found], offset.ToString(CultureInfo.InvariantCulture), span[(found + marker.Length)..]);
+    }
+
     private static bool IsIdentifierPart(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '$' or '#';
 
     private const string CheckAliasText = "autheris_ins";
@@ -258,6 +311,12 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
             else if (bound.Origin == ParameterOrigin.KeysetSeek && value is null)
             {
                 throw new SecurityException("A KeysetSeek slot requires a server-issued bound value.");
+            }
+
+            if (bound.Origin == ParameterOrigin.PageOffset && InlinesPageOffset)
+            {
+                InlinePageOffset(command, bound, value);
+                continue;
             }
 
             if (bound.RequiredFamily is { } family && bound.Origin == ParameterOrigin.ClientNamed
@@ -544,9 +603,12 @@ public sealed class OracleCompiledSqlBinder : DbCommandCompiledSqlBinder
 
 /// <summary>
 /// Databricks binder: markers are <c>:p1</c>, <c>:p2</c> ... and the parameters are named <c>p1</c>, <c>p2</c> ... (named typed
-/// parameters of the Statement Execution API). The REST connector adapter is a separate work package (C3).
+/// parameters of the Statement Execution API). The page offset is the exception: Databricks expects a constant in <c>OFFSET</c>, so it
+/// is inlined as an integer literal (its value comes from the server-signed page token). The REST connector adapter is a separate work package (C3).
 /// </summary>
 public sealed class DatabricksCompiledSqlBinder : DbCommandCompiledSqlBinder
 {
+    protected override bool InlinesPageOffset => true;
+
     protected override TargetSqlDialect Dialect => TargetSqlDialect.Databricks;
 }

@@ -73,8 +73,9 @@ public sealed partial class GovernedSqlExecutor
         {
             // 07 / BC-129-16: driver messages can carry bound values; exception is not logged when client lists are bound.
             var driver = error as DbException;
-            _logger?.LogWarning("WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorCode={ErrorCode} TraceId={TraceId}",
-                dataSourceName, dialect, error.GetType().Name, driver?.ErrorCode, Activity.Current?.TraceId.ToString());
+            var errorClass = (error as IProviderStatementFailure)?.ErrorClass;
+            _logger?.LogWarning("WebSQL provider error on data source {DataSource} ({Dialect}); the caller receives a sanitized error. ErrorType={ErrorType} ErrorCode={ErrorCode} ErrorClass={ErrorClass} TraceId={TraceId}",
+                dataSourceName, dialect, error.GetType().Name, driver?.ErrorCode, errorClass, Activity.Current?.TraceId.ToString());
         }
         else
         {
@@ -105,7 +106,7 @@ public sealed partial class GovernedSqlExecutor
     {
         for (var current = error; current is not null; current = current.InnerException)
         {
-            if (current is DbException or OverflowException)
+            if (current is DbException or OverflowException or IProviderStatementFailure)
             {
                 return true;
             }
