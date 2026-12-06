@@ -47,6 +47,10 @@ public sealed class DataProductChannels(IParityHost host)
         }
     }
 
+    /// <summary>A WebSQL read through the raw JSON helper, so the response headers (<c>Retry-After</c>) are visible.</summary>
+    public async Task<RobinHttpResponse> WebSqlWithHeadersAsync(ParityProduct product, IReadOnlyList<string> columns) =>
+        await _robin.PostJsonAsync("/api/v1/sql", new { sql = $"SELECT {string.Join(", ", columns)} FROM {product.ObjectName} ORDER BY id" });
+
     /// <summary>
     /// Control read of a non-routing channel: the base table the caller is granted. It proves a rejected product read there is not a transport or
     /// authentication artefact.

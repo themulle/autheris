@@ -23,14 +23,6 @@ public sealed partial class ParityProductHostFixture
 
     private DataProductService ProductService => Services.GetRequiredService<DataProductService>();
 
-    /// <summary>
-    /// Explicit row limit of every fixture view. Without a limit the stage-1 load asks for the hard maximum of 1,000,000 rows and the cost estimate
-    /// (0.5 per row) exceeds <c>WebSql:Cost:MaxStatementCost</c> (10000) of the parity host (#1646). The estimate of a <c>MaxRows + 1</c> statement is
-    /// base 1 + ceil(0.5 * 101) = 51 + unbounded-scan penalty 50 = 102 (single table), plus 25 for the join of P2 = 127: far below the ceiling; the seeds
-    /// hold at most 18 rows.
-    /// </summary>
-    private static readonly ProductLimits RowLimit = new(MaxRows: 100);
-
     private async Task SeedProductsAsync()
     {
         // P1: view, schedule, single source. P3, P4, P5, P6, P7 and P12 are single source views too, one per row so no row shares state.
@@ -55,8 +47,9 @@ public sealed partial class ParityProductHostFixture
             beforeLoad: p => ProductService.ClassifyColumnAsync(AdminCaller, p.Schema, p.Name, "amount", ProductColumnClass.PiiMasked, reason: null));
 
         // P6: a PiiClearEligible column is clear with a clear rule on the grant.
+        // Every classified column (PiiClearEligible is classified PII) is clear only with a clear rule and an unmask grant on the column.
         await SeedViewAsync(
-            "p6", "p6_clear_eligible", SingleSourceSql, ScheduleHourly,
+            "p6", "p6_clear_eligible", SingleSourceSql, ScheduleHourly, unmaskColumns: ["amount"],
             beforeLoad: p => ProductService.ClassifyColumnAsync(
                 AdminCaller, p.Schema, p.Name, "amount", ProductColumnClass.PiiClearEligible, "Parity fixture: approved for clear access with a clear rule"));
 
@@ -82,61 +75,8 @@ public sealed partial class ParityProductHostFixture
         // Control of the non-routing channels (GraphQL, OData): the caller may read this base table, so a rejection of a product there is no auth artefact.
         await Step("control", "grant", () => GrantAsync(BaseTable));
 
-        await SeedDefaultLimitsProductAsync();
-        await SeedDefinerWithoutGrantProductAsync();
         await SeedProceduresAsync();
     }
-
-    /// <summary>
-    /// P0 (#1653): a view product over a SQL source loaded by the host as it is wired (the definer principal is re-decided and has no group resolution). Its load is expected to fail today; the outcome is
-    /// recorded, never thrown.
-    /// </summary>
-    private async Task SeedDefinerWithoutGrantProductAsync()
-    {
-        try
-        {
-            var created = await ProductService.PutAsync(new ProductPutRequest(
-                AdminCaller, ProductSchema, "p0_definer", DataProductKind.View, SingleSourceSql, OwnerGroup, ScheduleHourly, RowLimit));
-            await Services.GetRequiredService<ProductLoadService>().LoadAsync(created);
-            DefinerLoadsWithoutBaseGrant = true;
-            DefinerOutcome = "loaded";
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            DefinerLoadsWithoutBaseGrant = false;
-            DefinerOutcome = $"{Describe(ex)}; stage-1 error: {LoadError("p0_definer") ?? "none captured"}";
-        }
-    }
-
-    /// <summary>Whether a view product over a SQL source can be loaded at all (it cannot today, #1653).</summary>
-    public bool DefinerLoadsWithoutBaseGrant { get; private set; }
-
-    /// <summary>The recorded outcome of the load of <c>p0_definer</c>.</summary>
-    public string DefinerOutcome { get; private set; } = "not attempted";
-
-    /// <summary>P0 (#1646): a product without explicit limits. Its load is expected to fail today; the outcome is recorded, never thrown.</summary>
-    private async Task SeedDefaultLimitsProductAsync()
-    {
-        try
-        {
-            var created = await ProductService.PutAsync(new ProductPutRequest(
-                AdminCaller, ProductSchema, "p0_default_limits", DataProductKind.View, "SELECT id FROM default.public.parity_sales", OwnerGroup, ScheduleHourly));
-            await Services.GetRequiredService<ProductLoadService>().LoadAsync(created);
-            DefaultLimitsProductLoads = true;
-            DefaultLimitsOutcome = "loaded";
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            DefaultLimitsProductLoads = false;
-            DefaultLimitsOutcome = Describe(ex);
-        }
-    }
-
-    /// <summary>Whether a product without explicit limits can be loaded (it cannot today, #1646: the default load limit exceeds the statement cost ceiling).</summary>
-    public bool DefaultLimitsProductLoads { get; private set; }
-
-    /// <summary>The recorded outcome of the load of the product without limits.</summary>
-    public string DefaultLimitsOutcome { get; private set; } = "not attempted";
 
     private static string Describe(Exception ex) => ex switch
     {
@@ -186,13 +126,14 @@ public sealed partial class ParityProductHostFixture
         bool grant = true,
         bool loadResult = true,
         bool loadOptional = false,
+        IReadOnlyList<string>? unmaskColumns = null,
         IReadOnlyList<(string Column, string Operator, string ValueType, string ValueJson)>? rowFilters = null,
         Func<ParityProduct, Task>? beforeLoad = null,
         Func<ParityProduct, Task>? after = null)
     {
         var product = _products[key] = Describe(name);
         if (!await Step(key, "create", () => ProductService.PutAsync(new ProductPutRequest(
-                AdminCaller, ProductSchema, name, DataProductKind.View, sql, OwnerGroup, load, RowLimit))))
+                AdminCaller, ProductSchema, name, DataProductKind.View, sql, OwnerGroup, load))))
         {
             return;
         }
@@ -215,7 +156,7 @@ public sealed partial class ParityProductHostFixture
             }
         }
 
-        if (grant && !await Step(key, "grant", () => GrantAsync(product, rowFilters: rowFilters)))
+        if (grant && !await Step(key, "grant", () => GrantAsync(product, rowFilters: rowFilters, unmaskColumns: unmaskColumns)))
         {
             return;
         }
@@ -236,7 +177,7 @@ public sealed partial class ParityProductHostFixture
         {
             created = await ProductService.PutAsync(new ProductPutRequest(
                 AdminCaller, ProductSchema, name, DataProductKind.View,
-                $"SELECT id, region, amount FROM {inner.ObjectName}", OwnerGroup, ScheduleHourly, RowLimit));
+                $"SELECT id, region, amount FROM {inner.ObjectName}", OwnerGroup, ScheduleHourly));
         }
         catch (ProductException ex)
         {
@@ -281,7 +222,8 @@ public sealed partial class ParityProductHostFixture
 
         // Two commits, so a refused write procedure (below) cannot take the read procedure with it: a commit is all or nothing.
         await Step("p10", "procedure sync", () => sync.ApplyAsync(new ProductSyncRequest(caller, "0123456789abcdef", [readFile])));
-        await Step("p10", "grant", () => GrantAsync(_products["p10"]));
+        // every product output is classified PII: clear needs the clear rule and an unmask grant on the outputs
+        await Step("p10", "grant", () => GrantAsync(_products["p10"], unmaskColumns: ["id", "region", "qty"]));
 
         // A write procedure is refused on PostgreSQL: the procedure endpoints admit table-valued functions only there
         // (ProcedureConnectionProvider.CheckAdmission) and a write procedure must be a stored procedure (ProcedureInvoker.ExecuteWriteAsync).
@@ -367,7 +309,8 @@ public sealed partial class ParityProductHostFixture
         ParityProduct product,
         bool columns = true,
         IReadOnlyList<(string Column, string Operator, string ValueType, string ValueJson)>? rowFilters = null,
-        IReadOnlyList<WriteRule>? writeRules = null) => GrantAsync(product.Identifier, columns, rowFilters, writeRules);
+        IReadOnlyList<WriteRule>? writeRules = null,
+        IReadOnlyList<string>? unmaskColumns = null) => GrantAsync(product.Identifier, columns, rowFilters, writeRules, unmaskColumns);
 
     /// <summary>The key of the P13 product of a channel.</summary>
     public static string P13Key(string channel) => "p13_" + channel.ToLowerInvariant();
@@ -379,7 +322,8 @@ public sealed partial class ParityProductHostFixture
         TableIdentifier target,
         bool columns = true,
         IReadOnlyList<(string Column, string Operator, string ValueType, string ValueJson)>? rowFilters = null,
-        IReadOnlyList<WriteRule>? writeRules = null)
+        IReadOnlyList<WriteRule>? writeRules = null,
+        IReadOnlyList<string>? unmaskColumns = null)
     {
         var meta = await Services.GetRequiredService<ITableMetadataRepository>().GetTableMetadataAsync(target)
                    ?? throw new InvalidOperationException($"The catalog object '{target}' is missing.");
@@ -417,6 +361,25 @@ public sealed partial class ParityProductHostFixture
             }).ToList(),
             WriteRules = writeRules ?? [],
         });
+
+        if (unmaskColumns is not null)
+        {
+            // an unmask grant is a separate consent of kind Unmask whose target columns are the unmasked ones (no column rules)
+            await Services.GetRequiredService<IGovernanceRepository>().CreateConsentAsync(new Consent
+            {
+                Id = Guid.NewGuid(),
+                TableId = meta.Table.Id,
+                TableIdentifier = target,
+                TenantId = Tenant,
+                Effect = ConsentEffect.Allow,
+                GranteeType = GranteeType.User,
+                GranteeSid = new Sid(ReaderSid),
+                ValidFrom = now.AddDays(-1),
+                ValidTo = now.AddDays(30),
+                GrantKind = PermissionGrantKind.Unmask,
+                TargetColumns = unmaskColumns.ToArray(),
+            });
+        }
     }
 
     /// <summary>An explicit deny of the test caller on a base object (no column rules: the object is denied as a whole).</summary>

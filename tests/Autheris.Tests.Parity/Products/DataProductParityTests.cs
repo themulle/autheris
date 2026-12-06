@@ -1,3 +1,4 @@
+using Autheris.Application.Products;
 using Autheris.Tests.Parity.Infrastructure;
 using Xunit.Sdk;
 
@@ -65,9 +66,33 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     }
 
     /// <summary>
-    /// A product that cannot be served (stale, or its load failed) is rejected without a row. A 5xx is a hard failure raised by the shared
-    /// <c>RobinClient.Checked</c> / <c>ParityAssert.NoServerError</c> invariant, not here. Where there is no product routing the answer must equal the one
-    /// for a product that never existed.
+    /// P8: a stale product answers 503 with <c>PRODUCT_STALE</c> and no row on every routing channel (WebSQL also with <c>Retry-After: 5</c>, the only
+    /// channel whose headers the harness helper exposes). Where there is no product routing the pin applies instead.
+    /// </summary>
+    private async Task AssertStaleAsync(string channel)
+    {
+        if (!RoutesProducts(channel))
+        {
+            await AssertRejectedLikeMissingAsync(channel, "p8");
+            return;
+        }
+
+        var product = host["p8"];
+        DataProductAssert.Unavailable(channel, await _channels.ReadAsync(channel, product, SalesColumns), ProductErrorCodes.Stale);
+        if (channel == "WebSql")
+        {
+            var raw = await _channels.WebSqlWithHeadersAsync(product, SalesColumns);
+            if (!raw.Headers.TryGetValue("Retry-After", out var retryAfter) || retryAfter != "5")
+            {
+                throw new XunitException($"Expected 'Retry-After: 5' on the WebSQL answer, got '{(raw.Headers.TryGetValue("Retry-After", out var v) ? v : "(none)")}'.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A product whose load failed (P9) is rejected without a row: a 503 with the product code on the routing channels (tolerated by <c>NoServerError</c>
+    /// for the exact product codes only; any other 5xx stays a hard failure). Where there is no product routing the answer must equal the one for a product
+    /// that never existed.
     /// </summary>
     private async Task AssertUnservableAsync(string channel, string key)
     {
@@ -79,57 +104,6 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
 
         DataProductAssert.Denied(await _channels.ReadAsync(channel, host[key], SalesColumns));
     }
-
-    /// <summary>
-    /// P0: the host wires the table cache and the product loading on its own (issue #1645). Registered gap: the fixture registers them for the other
-    /// cells until the host does.
-    /// </summary>
-    [ParityFact]
-    public Task P0_host_wires_product_loading() => ParityCell.RunAsync(
-        new ParityCellInfo("products", "Host", "P0", "host_wires_product_loading", "postgres", GapId: DataProductKnownGaps.For("P0", "Host")),
-        () =>
-        {
-            if (!host.HostWiresProductLoading)
-            {
-                throw new XunitException("The host did not register ProductLoadService: the table cache is enabled by configuration but not registered (#1645).");
-            }
-
-            return Task.CompletedTask;
-        });
-
-    /// <summary>
-    /// P0: a product without explicit limits can be loaded (#1646). Registered gap: the default load limit of 1,000,000 rows exceeds the statement cost
-    /// ceiling, so the load fails; every fixture product therefore carries an explicit row limit.
-    /// </summary>
-    [ParityFact]
-    public Task P0_default_limits_product_loads() => ParityCell.RunAsync(
-        new ParityCellInfo("products", "Host", "P0", "default_limits", "postgres", GapId: DataProductKnownGaps.For("P0b", "Host")),
-        () =>
-        {
-            if (!host.DefaultLimitsProductLoads)
-            {
-                throw new XunitException($"A product without explicit limits did not load (#1646): {host.DefaultLimitsOutcome}");
-            }
-
-            return Task.CompletedTask;
-        });
-
-    /// <summary>
-    /// P0: the definer of a product loads its base objects without a consent of its own principal (#1653). Registered gap: the stage-1 read re-decides
-    /// the base objects for the principal <c>product:&lt;id&gt;</c>, so the fixture grants that principal until the issue is fixed.
-    /// </summary>
-    [ParityFact]
-    public Task P0_definer_loads_without_base_grant() => ParityCell.RunAsync(
-        new ParityCellInfo("products", "Host", "P0", "definer_no_base_grant", "postgres", GapId: DataProductKnownGaps.For("P0c", "Host")),
-        () =>
-        {
-            if (!host.DefinerLoadsWithoutBaseGrant)
-            {
-                throw new XunitException($"A product did not load without a base grant of its definer (#1653): {host.DefinerOutcome}");
-            }
-
-            return Task.CompletedTask;
-        });
 
     [ParityTheory]
     [InlineData("WebSql")]
@@ -210,7 +184,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     [InlineData("GraphQl")]
     [InlineData("OData")]
     public Task P8_stale_beyond_MaxStaleness(string channel) => Cell("P8", channel, "stale_beyond_max_staleness", ParityAspect.None,
-        () => AssertUnservableAsync(channel, "p8"));
+        () => AssertStaleAsync(channel));
 
     [ParityTheory]
     [InlineData("WebSql")]

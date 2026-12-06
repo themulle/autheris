@@ -10,7 +10,6 @@ using Autheris.Tests.Parity.Seed;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
@@ -85,9 +84,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         if (_failures.TryGetValue(key, out var reason))
         {
             reason += _notes.TryGetValue(key, out var note) ? " (also: " + note + ")" : string.Empty;
-            throw new Xunit.Sdk.XunitException(
-                $"Fixture seeding of '{key}' failed, the row cannot run: {reason}" +
-                (reason.StartsWith("load failed", StringComparison.Ordinal) ? " [a view product over a SQL source cannot be loaded in a real host: product bug #1653]" : string.Empty));
+            throw new Xunit.Sdk.XunitException($"Fixture seeding of '{key}' failed, the row cannot run: {reason}");
         }
     }
 
@@ -169,7 +166,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         b.UseSetting("Gateway:WebSql:CrossSource:Enabled", "true");
         b.UseSetting("Gateway:WebSql:AllowedDataSources:0", "default");
         b.UseSetting("Gateway:WebSql:AllowedDataSources:1", "second");
-        // Products exist only where the table cache is enabled (the stage-1 result lives in it).
+        // Products exist only where the table cache is enabled (the stage-1 result lives in it); the host wires it from this configuration.
         b.UseSetting("Gateway:TableCache:Enabled", "true");
         b.UseSetting("Gateway:TableCache:DefaultStorageTier", "Memory");
         b.UseSetting("Gateway:OData:Enabled", "true");
@@ -180,47 +177,10 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         // The schedule and idle-drop workers would race the explicit loads and back-dated results of the rows.
         b.ConfigureTestServices(services =>
         {
-            RegisterTableCacheUntilFixed(services);
             CaptureProductLoadFailures(services);
             DropProductWorkers(services);
         });
     });
-
-    /// <summary>
-    /// Whether the host registered the table cache and the product loading itself (it does not today, see issue #1645: the registration looks the
-    /// configuration up through <c>ImplementationInstance</c>, which the web application builder never sets). Read by the P0 cell.
-    /// </summary>
-    public bool HostWiresProductLoading { get; private set; } = true;
-
-    private bool _wiringRecorded;
-
-    /// <summary>
-    /// Workaround for #1645: registers the governed table cache (and with it the product loading) when the host did not. Remove it once #1645 is
-    /// fixed; the P0 cell then reports the gap as fixed.
-    /// </summary>
-    private void RegisterTableCacheUntilFixed(IServiceCollection services)
-    {
-        var wired = services.Any(d => d.ServiceType == typeof(ProductLoadService));
-        if (!_wiringRecorded)
-        {
-            _wiringRecorded = true;
-            HostWiresProductLoading = wired;
-        }
-
-        if (wired)
-        {
-            return;
-        }
-
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Gateway:TableCache:Enabled"] = "true",
-                ["Gateway:TableCache:DefaultStorageTier"] = "Memory",
-            })
-            .Build();
-        Autheris.Api.Extensions.DependencyInjection.TableCacheServiceCollectionExtensions.AddGovernedTableCache(services, configuration);
-    }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _loadErrors = new(StringComparer.Ordinal);
 
@@ -228,8 +188,8 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     internal string? LoadError(string productName) => _loadErrors.TryGetValue(productName, out var text) ? text : null;
 
     /// <summary>
-    /// Decorates the stage-1 query runner so the real exception of a failed load is on record (type, message and the first stack frames); the load
-    /// service itself keeps only a code. The runner still runs the product definition exactly as the host wires it.
+    /// Decorates the stage-1 query runner so the real exception of a failed load is on record (type, message and the first stack frames), because the load
+    /// service itself keeps only a code; the fixture adds it to the message of a failed seeding step. The runner still runs the product definition exactly as the host wires it.
     /// </summary>
     private void CaptureProductLoadFailures(IServiceCollection services)
     {
