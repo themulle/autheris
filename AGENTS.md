@@ -80,7 +80,7 @@ Track issue progress directly via GitHub Issue state, labels, and comments:
   1. **Executive Summary & Problem Statement**: What customer/architectural challenge is solved.
   2. **Architecture & Component Wiring**: Affected domain models, application services, DI extensions, and enforcers.
   3. **Configuration & Usage Examples**: Concrete `appsettings.json`, GraphQL queries/mutations, REST endpoints, or MCP tool invocations.
-  4. **Security, Zero-Trust & Fail-Closed Behavior**: RLS pushdown, Casbin rules, and error handling.
+  4. **Security, Zero-Trust & Fail-Closed Behavior**: RLS pushdown, grant/consent and access-profile rules, and error handling.
 * **Separation of Concerns Reminder:**
   - Feature documents in `docs/features/` describe **how the feature works and how to use it**.
   - Feature documents **MUST NOT contain development progress, WIP notes, sprint roadmaps, or task checklists** (those belong in GitHub Issues).
@@ -137,7 +137,7 @@ flowchart LR
 
 ## 8. 🏗️ Architectural & Security Principles
 
-* **Zero-Trust & Fail-Closed:** Everything is denied by default unless covered by an explicit Casbin ABAC rule or approved Data-Owner Consent.
+* **Zero-Trust & Fail-Closed:** Everything is denied by default unless covered by an explicit grant, access-profile rule or approved Data-Owner Consent.
 * **AST Pushdown First:** Row-level security and column masking must be rewritten directly into SQL/AST trees whenever possible, minimizing post-retrieval in-memory filtering.
-* **High Performance .NET 10:** Zero-allocation patterns, memory pooling, and `ReadOnlySpan<T>` usage in hot paths.
+* **High Performance .NET 11:** Zero-allocation patterns, memory pooling, and `ReadOnlySpan<T>` usage in hot paths.
 * **Testing & Verification (Local Filtered Unit + Compile-Only Integration; Full & Integration on GitHub Actions):** Every functional addition must include corresponding unit tests (and integration test updates where affected) under `tests/`. Because local CPU and RAM are constrained, local verification runs **only** filtered relevant unit tests (`dotnet test tests/Autheris.Tests.Unit/Autheris.Tests.Unit.csproj --filter <TestClass> -m:2 -nodeReuse:false`), touched architecture ratchet tests, and a compile-only build check of `tests/Autheris.Tests.Integration/Autheris.Tests.Integration.csproj`. Full unit test suites and all Testcontainers/Spark/Oracle/Parity integration suites execute on **GitHub Actions**.
