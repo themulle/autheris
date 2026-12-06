@@ -92,7 +92,7 @@ internal static partial class DbtEndpoints
             }
 
             await circuitBreaker.ResetTableHealthAsync(tableId, context.RequestAborted);
-            return Results.Ok(new { message = $"Table '{tableId}' health reset to healthy." });
+            return Results.NoContent();
         }
 
         // Intended: reset-all has no tenant filter, so it needs a global governance admin; a tenant-scoped DbtAdmin can only reset a single table of its tenant.
@@ -103,7 +103,7 @@ internal static partial class DbtEndpoints
         }
 
         await circuitBreaker.ResetAllAsync(context.RequestAborted);
-        return Results.Ok(new { message = "All table health states reset to healthy." });
+        return Results.NoContent();
     }
 
     private static bool TryAuthorizeHealthAccess(

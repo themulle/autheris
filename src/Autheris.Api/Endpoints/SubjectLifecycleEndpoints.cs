@@ -46,7 +46,7 @@ public static class SubjectLifecycleEndpoints
                 initiatorSid,
                 ct).ConfigureAwait(false);
 
-            return Results.Ok(new { message = $"User {request.UserKey} successfully locked and deprovisioned in realm {request.RealmId}." });
+            return Results.NoContent();
         }).WithAudit(AuditLevel.Full, AuditEventTypes.TokenRevoked);
 
         group.MapGet("/locks/{realmId}/{userKey}", async (
