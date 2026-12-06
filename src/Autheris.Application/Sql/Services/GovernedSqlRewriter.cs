@@ -132,7 +132,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         IOptions<AnalyticsOptions>? analyticsOptions = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
-        IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
+        IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
@@ -164,7 +165,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         _consentCache = consentCache;
         _mandatoryFilters = mandatoryFilters; _contractManager = contractManager;
         _accessProfileRepository = accessProfileRepository; _memoryCache = memoryCache;
-        _dataSourceResolver = dataSourceResolver ?? new SqlDataSourceResolver(_options, logger);
+        _dataSourceResolver = dataSourceResolver ?? new SqlDataSourceResolver(_options, logger, liveEnablement);
     }
 
     internal Autheris.Application.Policy.Pdp.IAccessDecisionPoint AccessDecisionPoint => _accessDecisionPoint;

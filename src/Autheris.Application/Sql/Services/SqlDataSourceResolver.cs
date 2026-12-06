@@ -20,13 +20,20 @@ public sealed class SqlDataSourceResolver
 
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger? _logger;
+    private readonly IDataSourceOptionsResolver? _liveEnablement;
 
+    /// <param name="liveEnablement">
+    /// The hot-reloaded enablement snapshot the transport gate also uses. When wired, a source removed from the allowlist at run time is
+    /// denied here with the same answer as a never-enabled one; an addition still needs a restart (the configured options must list it too).
+    /// </param>
     public SqlDataSourceResolver(
         IOptions<GatewayOptions> options,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IDataSourceOptionsResolver? liveEnablement = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger;
+        _liveEnablement = liveEnablement;
     }
 
     public string ResolveAllowedDataSource(string? requested, TenantId tenantId)
@@ -49,7 +56,7 @@ public sealed class SqlDataSourceResolver
 
     private string? EvaluateAllowed(string? requested, TenantId tenantId, out string resolved)
     {
-        if (!TryResolveGloballyAllowedDataSource(_options.Value, requested, out resolved))
+        if (!TryResolveGloballyEnabled(requested, out resolved))
         {
             return DataSourceNotEnabledMessage;
         }
@@ -61,12 +68,40 @@ public sealed class SqlDataSourceResolver
 
     public string ResolveGloballyAllowedDataSource(string? requested)
     {
-        if (TryResolveGloballyAllowedDataSource(_options.Value, requested, out var resolved))
+        if (TryResolveGloballyEnabled(requested, out var resolved))
         {
             return resolved;
         }
 
         throw new WebSqlPolicyException(DataSourceNotEnabledMessage);
+    }
+
+    private bool TryResolveGloballyEnabled(string? requested, out string resolved)
+    {
+        if (!TryResolveGloballyAllowedDataSource(_options.Value, requested, out resolved))
+        {
+            return false;
+        }
+
+        if (_liveEnablement is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            if (_liveEnablement.IsEnabled(resolved))
+            {
+                return true;
+            }
+        }
+        catch (Exception)
+        {
+            // an unreadable live snapshot denies
+        }
+
+        resolved = string.Empty;
+        return false;
     }
 
     /// <summary>The global enablement decision (<see cref="DataSourceEnablement"/>); the tenant allowlist is applied by the callers.</summary>
