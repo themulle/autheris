@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Integration;
 
+using Autheris.Tests.Integration.Persistence.LegacyGovernanceBase;
 using System;
 using System.IO;
 using System.Threading;
@@ -33,7 +34,7 @@ public sealed class GovernanceShapeSnapshotGenerator
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
-        PostgreSqlBaselineSchema.Apply(conn, null);
+        LegacyPostgreSqlBaselineSchema.Apply(conn, null);
         var reader = new PostgreSqlSchemaCatalogReader();
         var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
         var shape = await reader.ReadAsync(conn, tables, CancellationToken.None);
@@ -52,7 +53,7 @@ public sealed class GovernanceShapeSnapshotGenerator
         await using var db = await SqlServerTestDatabase.CreateAsync();
         await using var conn = new SqlConnection(db.ConnectionString);
         await conn.OpenAsync();
-        SqlServerBaselineSchema.Apply(conn);
+        LegacySqlServerBaselineSchema.Apply(conn);
         var reader = new SqlServerSchemaCatalogReader();
         var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
         var shape = await reader.ReadAsync(conn, tables, CancellationToken.None);

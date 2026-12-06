@@ -27,6 +27,10 @@ internal sealed class GovernanceSchemaShapeVerifier
     /// <summary>The expected shape. Throws when the snapshot is missing or empty (fail closed).</summary>
     public GovernanceSchemaShape Expected => _expected.Value;
 
+    /// <summary>Names of all user tables of the governance schema (without the migration bookkeeping table).</summary>
+    public Task<IReadOnlyList<string>> ListTablesAsync(DbConnection connection, CancellationToken ct, DbTransaction? transaction = null) =>
+        _reader.ListTablesAsync(connection, ct, transaction);
+
     public Task<SchemaShapeResult> VerifyAsync(DbConnection connection, CancellationToken ct, DbTransaction? transaction = null) =>
         VerifyAsync(connection, _expected.Value, ct, transaction);
 

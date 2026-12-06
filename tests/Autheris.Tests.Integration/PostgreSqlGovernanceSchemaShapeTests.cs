@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Integration;
 
+using Autheris.Tests.Integration.Persistence.LegacyGovernanceBase;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,7 +58,7 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
         {
             await conn.OpenAsync();
             // The baseline DDL is applied directly: the runner itself depends on the snapshot that this test generates.
-            PostgreSqlBaselineSchema.Apply(conn, null);
+            LegacyPostgreSqlBaselineSchema.Apply(conn, null);
             var reader = new PostgreSqlSchemaCatalogReader();
             var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
             var actual = await reader.ReadAsync(conn, tables, CancellationToken.None);
@@ -121,7 +122,7 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
-        PostgreSqlBaselineSchema.Apply(conn, null);
+        LegacyPostgreSqlBaselineSchema.Apply(conn, null);
         foreach (var statement in statements)
         {
             await using var cmd = conn.CreateCommand();

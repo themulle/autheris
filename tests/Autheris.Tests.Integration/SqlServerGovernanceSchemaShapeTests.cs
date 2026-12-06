@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Integration;
 
+using Autheris.Tests.Integration.Persistence.LegacyGovernanceBase;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -56,7 +57,7 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
         await using var conn = new SqlConnection(db.ConnectionString);
         await conn.OpenAsync();
         // The baseline DDL is applied directly: the runner itself depends on the snapshot that this test generates.
-        SqlServerBaselineSchema.Apply(conn);
+        LegacySqlServerBaselineSchema.Apply(conn);
         var reader = new SqlServerSchemaCatalogReader();
         var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
         var actual = await reader.ReadAsync(conn, tables, CancellationToken.None);

@@ -1,10 +1,10 @@
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
-namespace Autheris.Infrastructure.Persistence.Migrations;
+namespace Autheris.Tests.Integration.Persistence.LegacyGovernanceBase;
 
 /// <summary>Baseline governance schema for PostgreSQL (migration 0001), moved verbatim from the former repository constructor DDL. All statements are idempotent.</summary>
-internal static class PostgreSqlBaselineSchema
+internal static class LegacyPostgreSqlBaselineSchema
 {
     private static void ExecuteSchemaCommand(NpgsqlConnection conn, string sql)
     {

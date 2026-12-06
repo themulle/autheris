@@ -38,8 +38,8 @@ public sealed class BaselineSchemaShapeParityTests
     [Fact]
     public void BaselineSchema_PostgreSql_ContainsAll10Wave2Tables()
     {
-        // Verify PostgreSqlBaselineSchema definition text contains all 10 tables
-        var type = typeof(PostgreSqlBaselineSchema);
+        // Verify the governance base step contains all 10 tables
+        var type = typeof(GovernanceBaseStep);
         type.ShouldNotBeNull();
 
         // Check GovernanceSchemaValidator lists all 10
@@ -52,7 +52,7 @@ public sealed class BaselineSchemaShapeParityTests
     [Fact]
     public void BaselineSchema_SqlServer_ContainsAll10Wave2Tables()
     {
-        var type = typeof(SqlServerBaselineSchema);
+        var type = typeof(GovernanceBaseStep);
         type.ShouldNotBeNull();
 
         foreach (var table in RequiredWave2Tables)
