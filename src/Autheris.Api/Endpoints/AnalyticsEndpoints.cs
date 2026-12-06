@@ -72,6 +72,8 @@ public static class AnalyticsEndpoints
     }
 
     private const string NotSupportedMessage = "The requested aggregation is not supported for this dataset.";
+    private static readonly string RequiredFilterColumnMissingMessage =
+        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RequiredFilterColumnMissing);
 
     /// <summary>
     /// #389: translation limits of the governed compiler. Time-zone invalid/argument/unavailable are deliberately excluded and keep reaching
@@ -179,6 +181,11 @@ public static class AnalyticsEndpoints
         {
             ApiProblems.LogRefusal(httpContext, ex.GetType(), AggregationErrorCodes.NotSupported);
             return SafeErrorResults.Problem(StatusCodes.Status422UnprocessableEntity, AggregationErrorCodes.NotSupported, NotSupportedMessage, httpContext);
+        }
+        catch (TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException ex)
+        {
+            ApiProblems.LogRefusal(httpContext, ex.GetType(), ApiErrorCodes.RequiredFilterColumnMissing);
+            return SafeErrorResults.BadRequest(ApiErrorCodes.RequiredFilterColumnMissing, RequiredFilterColumnMissingMessage, httpContext);
         }
         catch (GatewayInvalidQueryException ex)
         {
@@ -297,6 +304,11 @@ public static class AnalyticsEndpoints
         {
             ApiProblems.LogRefusal(httpContext, ex.GetType(), AggregationErrorCodes.NotSupported);
             return SafeErrorResults.Problem(StatusCodes.Status422UnprocessableEntity, AggregationErrorCodes.NotSupported, NotSupportedMessage, httpContext);
+        }
+        catch (TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException ex)
+        {
+            ApiProblems.LogRefusal(httpContext, ex.GetType(), ApiErrorCodes.RequiredFilterColumnMissing);
+            return SafeErrorResults.BadRequest(ApiErrorCodes.RequiredFilterColumnMissing, RequiredFilterColumnMissingMessage, httpContext);
         }
         catch (GatewayInvalidQueryException ex)
         {

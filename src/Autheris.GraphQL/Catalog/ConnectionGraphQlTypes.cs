@@ -402,15 +402,20 @@ internal static class ConnectionGraphQlTypes
         }
         catch (Autheris.Application.DataSources.Relations.CrossSourceRelationException ex)
         {
-            throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode(ex.ErrorCode).Build());
+            // The exception text names relations, join keys and tables of both sides; the client gets the fixed text of the code.
+            throw new GraphQLException(ErrorBuilder.New()
+                .SetMessage(Autheris.Application.DataSources.Relations.CrossSourceRelationErrorCodes.FixedMessage(ex.ErrorCode))
+                .SetCode(ex.ErrorCode)
+                .Build());
         }
         catch (GatewaySecurityException ex)
         {
-            throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode(ex.ErrorCode ?? "ACCESS_DENIED").Build());
+            // Row counts, limits and names stay in the log; the error filter replaces this text with the fixed text of the code.
+            throw new GraphQLException(ErrorBuilder.New().SetMessage(GovernanceRefusedMessage).SetCode(ex.ErrorCode ?? "ACCESS_DENIED").Build());
         }
-        catch (KeysetStreamingUnavailableException ex)
+        catch (KeysetStreamingUnavailableException)
         {
-            throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode("KEYSET_PAGINATION_UNAVAILABLE").Build());
+            throw new GraphQLException(ErrorBuilder.New().SetMessage(KeysetUnavailableMessage).SetCode("KEYSET_PAGINATION_UNAVAILABLE").Build());
         }
         catch (GatewayThrottledException ex)
         {
@@ -564,6 +569,8 @@ internal static class ConnectionGraphQlTypes
     }
 
     private const string MaskedColumnKeysContextKey = "AutherisMaskedColumnKeys";
+    private const string GovernanceRefusedMessage = "The request was refused by data governance policy.";
+    private const string KeysetUnavailableMessage = "Keyset pagination is unavailable for this table or caller.";
 
     private static void RegisterMaskedColumns(IResolverContext ctx, IReadOnlyList<TreeMaskedColumn>? masked)
     {

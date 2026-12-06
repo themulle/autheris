@@ -168,6 +168,9 @@ public static class ApiErrorCodes
     // (mapped.Code, ex.Code, decision.ErrorCode). Anything else is never echoed (NL-SC-27).
     private static readonly HashSet<string> Registered = BuildRegistry();
 
+    /// <summary>The REST echo allowlist: every code a REST problem body may carry (part of <see cref="ErrorCodeRegistry"/>).</summary>
+    internal static IReadOnlyCollection<string> RegisteredCodes => Registered;
+
     /// <summary>True when the code matches the governed format and is a registered code.</summary>
     public static bool IsGoverned(string? code) =>
         !string.IsNullOrEmpty(code) && code.Length <= 64 && CodeFormat.IsMatch(code) &&

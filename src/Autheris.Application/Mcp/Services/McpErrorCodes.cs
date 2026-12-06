@@ -137,6 +137,9 @@ public static class McpErrorCodes
 
     private static readonly FrozenSet<string> Catalogue = BuildCatalogue();
 
+    /// <summary>Every catalogue code (MCP codes, governed SQL codes and aggregation codes).</summary>
+    public static IReadOnlyCollection<string> All => Catalogue;
+
     /// <summary>Whether a code belongs to the catalogue (MCP codes and governed SQL codes).</summary>
     public static bool IsCatalogueCode(string? code) => code is not null && Catalogue.Contains(code);
 

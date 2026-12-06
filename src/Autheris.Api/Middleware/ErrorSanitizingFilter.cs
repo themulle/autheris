@@ -4,6 +4,7 @@ using HotChocolate;
 using HotChocolate.Execution;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using CrossSourceCodes = Autheris.Application.DataSources.Relations.CrossSourceRelationErrorCodes;
 
 namespace Autheris.Api.Middleware;
 
@@ -56,6 +57,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "RELATION_KEY_MASKED",
         "CROSS_SOURCE_KEY_MASKED",
         "CROSS_SOURCE_RELATION_NOT_ENABLED",
+        "CROSS_SOURCE_RELATION_KEY_NOT_CLEAR",
+        "CROSS_SOURCE_SORT_NOT_SUPPORTED",
         // #306: stable column-scoped code for a missing required filter column.
         "REQUIRED_FILTER_COLUMN_MISSING",
         "HTTP_REQUIRED_ARGUMENT_MISSING",
@@ -223,8 +226,29 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["PRIMARY_KEY_REQUIRED"] = "Primary key columns are required for this write operation.",
         ["DML_WRITE_CONNECTION_MISSING"] = "The data source does not have a dedicated write connection configured.",
         ["WRITE_BUDGET_EXHAUSTED"] = "The write rate or row budget has been exceeded. Retry later.",
-        ["STEP_UP_REQUIRED"] = Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage
+        ["STEP_UP_REQUIRED"] = Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage,
+        // The thrower's text carries row counts, limits, relation, join key and table names of both sides of a relation.
+        [Autheris.Domain.Exceptions.CostLimitExceededException.Code] = Autheris.Domain.Exceptions.CostLimitExceededException.FixedMessage,
+        [Autheris.Domain.Exceptions.RowLimitExceededException.Code] = Autheris.Domain.Exceptions.RowLimitExceededException.FixedMessage,
+        [CrossSourceCodes.RelationKeyMasked] = CrossSourceCodes.FixedMessage(CrossSourceCodes.RelationKeyMasked),
+        [CrossSourceCodes.CrossSourceKeyMasked] = CrossSourceCodes.FixedMessage(CrossSourceCodes.CrossSourceKeyMasked),
+        [CrossSourceCodes.CrossSourceRelationNotEnabled] = CrossSourceCodes.FixedMessage(CrossSourceCodes.CrossSourceRelationNotEnabled),
+        [CrossSourceCodes.CrossSourceRelationKeyNotClear] = CrossSourceCodes.FixedMessage(CrossSourceCodes.CrossSourceRelationKeyNotClear),
+        [CrossSourceCodes.CrossSourceSortNotSupported] = CrossSourceCodes.FixedMessage(CrossSourceCodes.CrossSourceSortNotSupported),
+        // Byte sizes and limits, and the column names of a related table, stay in the log.
+        ["RESPONSE_TOO_LARGE"] = "The response exceeds the size limit. Request fewer rows or columns.",
+        ["COLUMN_NOT_RELEASED"] = "A requested column is not released for the current caller."
     };
+
+    /// <summary>Every code a GraphQL error can carry after this filter (for the error-code registry).</summary>
+    internal static IEnumerable<string> ClientCodes =>
+        WhitelistedSafeCodes.Concat(FixedClientMessages.Keys).Concat([MaskedCode, "INTERNAL_SERVER_ERROR"]).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The fixed GraphQL client text of a code, or null when the code has none.</summary>
+    internal static string? FixedClientMessage(string code) =>
+        string.Equals(code, MaskedCode, StringComparison.Ordinal) ? MaskedMessage
+        : string.Equals(code, "INTERNAL_SERVER_ERROR", StringComparison.Ordinal) ? InternalMessage
+        : FixedClientMessages.GetValueOrDefault(code);
 
     internal const string MaskedCode = "MASKED";
     internal const string MaskedMessage = "A requested column is masked for the current caller.";

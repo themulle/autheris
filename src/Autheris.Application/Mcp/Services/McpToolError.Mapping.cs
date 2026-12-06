@@ -25,12 +25,6 @@ public static partial class McpToolError
             return true;
         }
 
-        if (ex is Autheris.Domain.Model.RequiredFilterColumnMissingException)
-        {
-            envelope = Serialize(McpErrorCodes.RequiredFilterColumnMissing, string.Empty);
-            return true;
-        }
-
         if (ex is HttpRequiredArgumentMissingException)
         {
             envelope = Serialize(McpErrorCodes.HttpRequiredArgumentMissing, string.Empty);

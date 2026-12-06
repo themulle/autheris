@@ -136,7 +136,7 @@ public sealed partial class GovernedTableReadPlanner
 
                 if (!anyGroupSatisfied)
                 {
-                    throw new RequiredFilterColumnMissingException("REQUIRED_FILTER_COLUMN_MISSING: Table requires filter satisfying at least one required filter column group.");
+                    throw new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException();
                 }
             }
 
@@ -146,7 +146,7 @@ public sealed partial class GovernedTableReadPlanner
                 {
                     if (!IsSatisfied(req))
                     {
-                        throw new RequiredFilterColumnMissingException("REQUIRED_FILTER_COLUMN_MISSING: Table requires a filter on a required column.");
+                        throw new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException();
                     }
                 }
             }

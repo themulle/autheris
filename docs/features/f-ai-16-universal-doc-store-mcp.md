@@ -131,8 +131,14 @@ Each registered application in the doc lake defines metadata and entry points vi
 | `list_applications` | Lists all registered services, versions, and governance tiers. | `domain` (optional), `tag` (optional) |
 | `deposit_documentation` | Allows agents to deposit runbooks, error resolutions, or architecture notes. | `appId`, `category`, `title`, `content`, `docId` (optional), `errorCode` (optional), `tags` (optional) |
 | `search_docs` | Hybrid search across all multi-app documentation. | `query`, `category` (optional), `limit` (optional) |
-| `lookup_error_code` | Instant lookup for specific error codes. | `errorCode` |
+| `lookup_error_code` | Instant lookup for specific error codes (see below). | `errorCode` |
 | `get_procedure` | Retrieves full markdown procedure for a chunk identifier. | `identifier` |
+
+### Error code lookup
+
+`lookup_error_code` and `GET /api/v1/docs/errors/{errorCode}` resolve a code against the gateway's error-code registry first. The registry holds every code a client channel returns: REST problem codes, governed SQL codes (WebSQL, REST data, MCP `query_sql`, Trino), GraphQL `extensions.code` values, MCP tool error codes, OData `error.code` values (PascalCase, such as `InvalidQueryOption`) and Trino protocol error names (such as `PERMISSION_DENIED`, `AUTHERIS_ROW_LIMIT`). Matching is case-insensitive.
+
+For a registered code the answer carries the code as emitted, its fixed client message (`symptom`), the channels that return it and, for a channel-specific spelling, the code with the same meaning elsewhere (`rootCause`). When a documentation section lists the code (or its equivalent), its content becomes the `resolution` and a runbook section is linked as `runbookRef`; otherwise `sourceFile` is `error-code-registry`. A code that is not registered falls back to the documentation search alone. An architecture test keeps the registry complete for code constants and literal codes at the channel error writers.
 
 ---
 
