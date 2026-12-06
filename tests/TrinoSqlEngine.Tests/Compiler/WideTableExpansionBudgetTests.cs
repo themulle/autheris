@@ -117,7 +117,16 @@ public sealed class WideTableExpansionBudgetTests
         { TargetSqlDialect.SqlServer, "SELECT * FROM dbo.ttdsls401" },
         { TargetSqlDialect.PostgreSql, "SELECT COUNT(*) AS n FROM dbo.ttdsls401" },
         { TargetSqlDialect.PostgreSql, "SELECT t_orno FROM dbo.ttdsls401 ORDER BY t_orno" },
-        { TargetSqlDialect.PostgreSql, "SELECT * FROM dbo.ttdsls401" }
+        { TargetSqlDialect.PostgreSql, "SELECT * FROM dbo.ttdsls401" },
+        { TargetSqlDialect.Oracle, "SELECT COUNT(*) AS n FROM dbo.ttdsls401" },
+        { TargetSqlDialect.Oracle, "SELECT t_orno FROM dbo.ttdsls401 ORDER BY t_orno" },
+        { TargetSqlDialect.Oracle, "SELECT * FROM dbo.ttdsls401" },
+        { TargetSqlDialect.DuckDb, "SELECT COUNT(*) AS n FROM dbo.ttdsls401" },
+        { TargetSqlDialect.DuckDb, "SELECT t_orno FROM dbo.ttdsls401 ORDER BY t_orno" },
+        { TargetSqlDialect.DuckDb, "SELECT * FROM dbo.ttdsls401" },
+        { TargetSqlDialect.Databricks, "SELECT COUNT(*) AS n FROM dbo.ttdsls401" },
+        { TargetSqlDialect.Databricks, "SELECT t_orno FROM dbo.ttdsls401 ORDER BY t_orno" },
+        { TargetSqlDialect.Databricks, "SELECT * FROM dbo.ttdsls401" }
     };
 
     [Theory]
