@@ -88,7 +88,8 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             catalogVisibility: new VisibleOnlyCatalogVisibility(orders),
             accessPolicySettings: new StubPolicyProvider(policy),
             protectionProvider: new StubProtectionProvider(_ => effProtection),
-            maskingProvider: new ColumnMaskingProvider(gatewayOptions));
+            maskingProvider: new ColumnMaskingProvider(gatewayOptions),
+            rowRestrictionProbe: StaticRowRestrictionProbe.Unrestricted);
 
         var discoveryService = new DiscoveryService(
             tables,
@@ -102,7 +103,8 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             discoveryOptions,
             logger: NullLogger<DiscoveryService>.Instance,
             protectionProvider: new StubProtectionProvider(_ => effProtection),
-            accessPolicySettings: new StubPolicyProvider(policy));
+            accessPolicySettings: new StubPolicyProvider(policy),
+            rowRestrictionProbe: StaticRowRestrictionProbe.Unrestricted);
 
         return (artifactService, discoveryService, tables, store, orders);
     }

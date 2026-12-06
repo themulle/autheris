@@ -435,6 +435,13 @@ public sealed partial class DiscoveryService
             var importSamplesAvailable = importArtifact is not null
                 && (tenantPolicy?.ServeImportSamples ?? true)
                 && !(tenantPolicy?.QuarantineSuspectedPiiSamples == true && CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
+            if (importSamplesAvailable && !decision.IsAllowed)
+            {
+                // Same rule as the samples route: no import preview for a caller without access when some reader's rows are restricted.
+                importSamplesAvailable = !await DiscoveryArtifactService.IsTableRowRestrictedOrUndeterminedAsync(
+                    _rowRestrictionProbe, caller.Tenant.Value, table.Identifier, ct).ConfigureAwait(false);
+            }
+
             Dictionary<string, IReadOnlyList<ColumnClassification>>? repoColClasses = null;
             if (_classificationRepository is not null && !table.Table.DiscoveryHidden)
             {

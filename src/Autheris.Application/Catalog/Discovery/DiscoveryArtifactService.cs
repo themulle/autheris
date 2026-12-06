@@ -46,6 +46,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
     private readonly Autheris.Application.Governance.Policy.IAccessPolicySettingsProvider? _accessPolicySettings;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly IColumnMaskingProvider? _maskingProvider;
+    private readonly ITableRowRestrictionProbe? _rowRestrictionProbe;
 
     public DiscoveryArtifactService(
         ITableMetadataRepository metadata,
@@ -62,7 +63,8 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         ICatalogVisibilityService? catalogVisibility = null,
         Autheris.Application.Governance.Policy.IAccessPolicySettingsProvider? accessPolicySettings = null,
         IProtectionSnapshotProvider? protectionProvider = null,
-        IColumnMaskingProvider? maskingProvider = null)
+        IColumnMaskingProvider? maskingProvider = null,
+        ITableRowRestrictionProbe? rowRestrictionProbe = null)
     {
         _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
         _artifacts = artifacts ?? throw new ArgumentNullException(nameof(artifacts));
@@ -79,6 +81,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         _accessPolicySettings = accessPolicySettings;
         _protectionProvider = protectionProvider;
         _maskingProvider = maskingProvider;
+        _rowRestrictionProbe = rowRestrictionProbe;
     }
 
     public async Task<DiscoveryArtifactWriteResult> UpsertAsync(
@@ -344,6 +347,15 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
             var serveImport = (policy?.ServeImportSamples ?? true) &&
                 !(policy?.QuarantineSuspectedPiiSamples == true && CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
+
+            // A caller without an allowed decision carries no row state, so the import preview (unfiltered rows of the whole table) is
+            // offered only when the table's configuration restricts no reader's rows; otherwise, or when that cannot be determined, none.
+            if (serveImport && decision is not { IsAllowed: true } &&
+                await IsTableRowRestrictedOrUndeterminedAsync(_rowRestrictionProbe, resolution.Tenant!.Value, id, ct).ConfigureAwait(false))
+            {
+                return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
+            }
+
             if (serveImport)
             {
                 var visible = _catalogVisibility is null
@@ -375,6 +387,13 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
         return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
     }
+
+    internal static async ValueTask<bool> IsTableRowRestrictedOrUndeterminedAsync(
+        ITableRowRestrictionProbe? probe,
+        TenantId tenant,
+        TableIdentifier table,
+        CancellationToken ct) =>
+        probe is null || await probe.IsRowRestrictedOrUndeterminedAsync(tenant, table, ct).ConfigureAwait(false);
 
     private async Task<(bool Ok, EffectiveProtection? Protection)> TryLoadProtectionAsync(
         TenantId tenantId,
