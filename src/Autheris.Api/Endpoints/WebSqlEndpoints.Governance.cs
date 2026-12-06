@@ -78,6 +78,11 @@ public static partial class WebSqlEndpoints
                 await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, failure.Code ?? ApiErrorCodes.BadRequest, failure.FixedMessage, ct);
                 break;
 
+            case SqlFailureKind.Unavailable:
+                logger.Warning(ex, "WebSQL service unavailable. TraceId={TraceId}", httpContext.TraceIdentifier);
+                await ApiProblems.WriteAsync(httpContext, StatusCodes.Status503ServiceUnavailable, failure.Code ?? ApiErrorCodes.InternalError, failure.FixedMessage, ct);
+                break;
+
             case SqlFailureKind.Canceled:
                 logger.Warning(ex, "WebSQL execution cancelled by client. TraceId={TraceId}", httpContext.TraceIdentifier);
                 await ApiProblems.WriteAsync(httpContext, 499, ApiErrorCodes.BadRequest, "The client closed the request.", CancellationToken.None);
@@ -295,12 +300,13 @@ public static partial class WebSqlEndpoints
 
         // The stable governed code and the server hint of the failure, same as POST /api/v1/sql; the message is the fixed message of the code.
         var failure = status.Failure!;
+        var category = failure.Kind == SqlFailureKind.Unavailable ? TrinoQueryResultsWriter.Category(failure.Kind) : ("USER_ERROR", 1, string.Empty);
         var error = new Dictionary<string, object?>
         {
             ["message"] = failure.FixedMessage,
-            ["errorCode"] = 1,
+            ["errorCode"] = category.Item2,
             ["errorName"] = TrinoQueryResultsWriter.GovernedErrorName(failure, failure.Kind),
-            ["errorType"] = "USER_ERROR"
+            ["errorType"] = category.Item1
         };
         if (failure.Hint is { Length: > 0 } hint)
         {

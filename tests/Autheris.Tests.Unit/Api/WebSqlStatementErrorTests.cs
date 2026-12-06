@@ -81,4 +81,18 @@ public sealed class WebSqlStatementErrorTests
         error.GetProperty("message").GetString().ShouldBe(SqlFailureClassifier.GenericServerErrorMessage);
         error.TryGetProperty("hint", out _).ShouldBeFalse();
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task StatementStatus_ProductLoadFailed_CarriesProductCodeNotInternal()
+    {
+        var failure = SqlFailureClassifier.Classify(new Autheris.Application.Products.ProductLoadException(
+            Autheris.Application.Products.ProductErrorCodes.LoadFailed, new System.Security.SecurityException("secret-definer-table")));
+
+        var error = await ErrorOfAsync(failure);
+
+        error.GetProperty("errorName").GetString().ShouldBe("PRODUCT_LOAD_FAILED");
+        error.GetProperty("errorType").GetString().ShouldBe("EXTERNAL");
+        error.GetRawText().ShouldNotContain("secret-definer-table");
+    }
 }

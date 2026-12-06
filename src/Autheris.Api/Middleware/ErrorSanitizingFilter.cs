@@ -23,8 +23,32 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
     private static IError MapGatewayOutcome(IError error, string message, string code) =>
         error.WithExtensions(ImmutableDictionary<string, object?>.Empty).WithMessage(message).WithCode(code);
 
+    private const int ProductRetryAfterSeconds = 5;
+    private const int ProductChainDepth = 8;
+
+    private static Autheris.Application.Products.ProductLoadException? FindProductLoad(Exception? exception)
+    {
+        for (var (current, depth) = (exception, 0); current is not null && depth < ProductChainDepth; current = current.InnerException, depth++)
+        {
+            if (current is Autheris.Application.Products.ProductLoadException found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     private static readonly HashSet<string> WhitelistedSafeCodes = new(StringComparer.OrdinalIgnoreCase)
     {
+        // Product load failures: fixed code and fixed text only.
+        Autheris.Application.Products.ProductErrorCodes.Unavailable,
+        Autheris.Application.Products.ProductErrorCodes.LoadFailed,
+        Autheris.Application.Products.ProductErrorCodes.Stale,
+        Autheris.Application.Products.ProductErrorCodes.LoadInProgress,
+        Autheris.Application.Products.ProductErrorCodes.LimitExceeded,
+        Autheris.Application.Products.ProductErrorCodes.DefinitionChanged,
+        Autheris.Application.Products.ProductErrorCodes.BaseObjectInactive,
         "FORBIDDEN",
         "ACCESS_DENIED",
         "UNAUTHORIZED",
@@ -276,6 +300,20 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
                 .SetCode(Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code)
                 .SetExtension("ticketId", stepUpEx.TicketId)
                 .Build();
+        }
+        else if (FindProductLoad(error.Exception) is { } productLoad
+            && Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(productLoad, out var productMapping))
+        {
+            // Fixed code and text of the product failure; the inner exception and Exception.Message never reach the client.
+            var productBuilder = ErrorBuilder.FromError(error)
+                .SetMessage(productMapping.Title)
+                .SetCode(productMapping.Code);
+            if (productMapping.Status == 503)
+            {
+                productBuilder.SetExtension("retryAfterSeconds", ProductRetryAfterSeconds);
+            }
+
+            error = productBuilder.Build();
         }
         else if (error.Exception is Autheris.Domain.Exceptions.GatewaySecurityException secEx)
         {

@@ -139,6 +139,8 @@ public static class SqlCompilerErrorMapper
 
     private static readonly Func<Exception, SqlErrorMapping?>[] Rules =
     [
+        // A product load failure precedes every other row: its inner exception belongs to the definer and must never decide the caller's answer.
+        e => e is Autheris.Application.Products.ProductLoadException ple ? MapProductLoad(ple.Code) : null,
         e => e is SqlCostExceededException ? Of(400, GovernedSqlErrorCodes.QueryCostExceeded) : null,
         e => e is Autheris.Application.Policy.WriteGrants.WriteBudgetExhaustedException
             or Autheris.Application.Sql.WebSqlPolicyException { Code: GovernedSqlErrorCodes.WriteBudgetExhausted }
@@ -301,6 +303,30 @@ public static class SqlCompilerErrorMapper
             Column = located ? col.Column : null,
             Hint = $"The column '{name}' does not exist on the referenced tables. Check the spelling against the catalog.",
             Subject = new SqlErrorSubject(SqlErrorSubject.ColumnName, name)
+        };
+    }
+
+    private const string ProductLoadLimit = "ProductLoad";
+    private const string ProductUnavailableTitle = "The data product is temporarily unavailable. Retry later.";
+    private const string ProductLoadFailedTitle = "The data product could not be loaded. Retry later.";
+    private const string ProductStaleTitle = "The data product is out of date and is being refreshed. Retry later.";
+    private const string ProductLoadInProgressTitle = "The data product is being loaded. Retry later.";
+    private const string ProductBaseObjectInactiveTitle = "A base object of the data product is not available. Retry later.";
+    private const string ProductLimitExceededTitle = "The data product exceeds a load limit.";
+    private const string ProductDefinitionChangedTitle = "The data product definition changed. Retry the request.";
+
+    /// <summary>The fixed status, code and text of a product load failure; an unknown code is the generic load failure and is never echoed.</summary>
+    private static SqlErrorMapping MapProductLoad(string? code)
+    {
+        return code switch
+        {
+            Autheris.Application.Products.ProductErrorCodes.Unavailable => new(503, code, ProductUnavailableTitle),
+            Autheris.Application.Products.ProductErrorCodes.Stale => new(503, code, ProductStaleTitle),
+            Autheris.Application.Products.ProductErrorCodes.LoadInProgress => new(503, code, ProductLoadInProgressTitle),
+            Autheris.Application.Products.ProductErrorCodes.BaseObjectInactive => new(503, code, ProductBaseObjectInactiveTitle),
+            Autheris.Application.Products.ProductErrorCodes.LimitExceeded => new(422, code, ProductLimitExceededTitle, ProductLoadLimit),
+            Autheris.Application.Products.ProductErrorCodes.DefinitionChanged => new(409, code, ProductDefinitionChangedTitle),
+            _ => new(503, Autheris.Application.Products.ProductErrorCodes.LoadFailed, ProductLoadFailedTitle)
         };
     }
 

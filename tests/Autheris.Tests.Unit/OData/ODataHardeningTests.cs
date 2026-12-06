@@ -469,7 +469,25 @@ public sealed class ODataHardeningTests
         public string ContentRootPath { get; set; } = string.Empty;
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
+
+    [Theory]
+    [InlineData("PRODUCT_UNAVAILABLE", StatusCodes.Status503ServiceUnavailable, 5)]
+    [InlineData("PRODUCT_STALE", StatusCodes.Status503ServiceUnavailable, 5)]
+    [InlineData("PRODUCT_LIMIT_EXCEEDED", StatusCodes.Status422UnprocessableEntity, null)]
+    [InlineData("PRODUCT_DEFINITION_CHANGED", StatusCodes.Status409Conflict, null)]
+    [Trait("Category", "Security")]
+    public async Task MappedProductLoad_AnswersStatusWithFixedRetryAfterOn503Only(string code, int status, int? retryAfter)
+    {
+        var execService = StubGatewayExecutionService.Throwing(new Autheris.Application.Products.ProductLoadException(code, new InvalidOperationException("secret-definer-table")));
+        var handler = ODataHandlerTestFactory.Create(new InMemoryTableMetadataRepository(), execService, NullLogger<ODataHandler>.Instance);
+
+        var result = await handler.ExecuteEntitySetQueryAsync(
+            CreateUser(), "http://localhost/odata/v4", Table, top: 10, skip: 0, select: null, includeCount: false, headers: null);
+
+        result.Success.ShouldBeFalse();
+        result.StatusCode.ShouldBe(status);
+        result.ErrorCode.ShouldBe(code);
+        result.RetryAfterSeconds.ShouldBe(retryAfter);
+        JsonSerializer.Serialize(result.Payload).ShouldNotContain("secret-definer-table");
+    }
 }
-
-
-

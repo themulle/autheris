@@ -194,6 +194,39 @@ public sealed class ProductCallerQueryTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task UngrantedCaller_StaleExistingAndNonexistentProduct_SameAnswer()
+    {
+        var (product, loader) = await LoadedProductAsync();
+        var existing = ProductCatalogProjector.Project(product, _time.GetUtcNow(), _time.GetUtcNow());
+        var nonexistent = existing with { Identifier = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "ghost_product") };
+        var (service, _) = Staging(loader);
+        var answers = new List<(string Type, string Message)>();
+
+        async Task AskAsync(TableMetadata table)
+        {
+            // a grant on a base table never opens the product: the decision is a denial before any product state is read
+            var decision = await DecideAsync(table, Grant(ProductHarness.Customers));
+            decision.IsAllowed.ShouldBeFalse();
+            var callsBefore = _runner.Calls;
+            var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
+                service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), ProductHarness.Tenant, Budget));
+            _runner.Calls.ShouldBe(callsBefore, "a denied caller never triggers a product load");
+            // the denial may name the table the caller itself asked for; nothing else may differ
+            answers.Add((ex.GetType().Name, ex.Message.Replace(table.Identifier.ToString(), "<table>", StringComparison.Ordinal)
+                .Replace(table.Identifier.TableName, "<table>", StringComparison.Ordinal)));
+        }
+
+        await AskAsync(existing);
+        _time.Advance(TimeSpan.FromHours(3));
+        await AskAsync(existing);
+        await AskAsync(nonexistent);
+
+        answers.Distinct().Count().ShouldBe(1, "existing, stale and nonexistent products answer an ungranted caller identically");
+        answers[0].Message.ShouldNotContain("PRODUCT_");
+    }
+
+    [Fact]
     public async Task A_product_of_another_tenant_is_never_staged()
     {
         var (product, loader) = await LoadedProductAsync();

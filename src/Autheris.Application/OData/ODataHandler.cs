@@ -706,7 +706,8 @@ public sealed partial class ODataHandler : IODataHandler
                 StatusCode: mapped.Status,
                 Payload: ODataResponseFormatter.FormatErrorResponse(mapped.Code, mapped.Title),
                 ErrorCode: mapped.Code,
-                ErrorMessage: mapped.Title
+                ErrorMessage: mapped.Title,
+                RetryAfterSeconds: mapped.Status == 503 ? UnavailableRetryAfterSeconds : null
             );
         }
         catch (Exception ex)
