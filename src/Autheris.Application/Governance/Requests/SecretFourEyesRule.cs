@@ -124,9 +124,25 @@ public static class SecretFourEyesRule
             .ToList();
     }
 
+    /// <summary>Upper bound of the refused policies one manifest refusal lists; further ones only set the truncation flag.</summary>
+    public const int MaxReportedViolations = 1000;
+
     /// <summary>The refusal a declarative or single-actor grant path raises for a <c>secret</c> target.</summary>
-    public static GrantPolicyViolationException DeclarativeRefusal(string target) =>
-        new(GrantDecision.Deny(
-            GrantErrorCodes.SecretRequiresFourEyes,
-            $"A grant on secret data ('{target}') needs two distinct approvals; submit a permission request instead of a declarative grant."));
+    public static GrantPolicyViolationException DeclarativeRefusal(string target) => new(Denial(target));
+
+    /// <summary>The refusal of a declarative manifest that names every refused policy (bounded by <see cref="MaxReportedViolations"/>).</summary>
+    public static GrantPolicyViolationException DeclarativeRefusal(IReadOnlyList<DeclarativeGrantViolation> violations, bool truncated)
+    {
+        ArgumentNullException.ThrowIfNull(violations);
+        if (violations.Count == 0)
+        {
+            throw new ArgumentException("At least one violation is required.", nameof(violations));
+        }
+
+        return new(Denial(violations[0].Target), violations, truncated);
+    }
+
+    private static GrantDecision Denial(string target) => GrantDecision.Deny(
+        GrantErrorCodes.SecretRequiresFourEyes,
+        $"A grant on secret data ('{target}') needs two distinct approvals; submit a permission request instead of a declarative grant.");
 }

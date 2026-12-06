@@ -212,11 +212,20 @@ public static class ApiProblems
         // Step-up approval challenge ticket identifier
         "ticketId",
         // Statement cost estimate and ceiling of a cost rejection (the caller's own figures; numbers only)
-        "estimatedCost", "maxAllowedCost"
+        "estimatedCost", "maxAllowedCost",
+        // Refused policy of the caller's own declarative manifest: its index and the catalog identifier of the table it resolved to, the
+        // bounded list of all refused policies (typed records only, see ViolationsKey) and whether that list was cut
+        "policyIndex", "target", ViolationsKey, "violationsTruncated"
     };
 
+    /// <summary>The one structured extension: admitted only as a <see cref="ProblemPolicyViolation"/> array of at most <see cref="MaxViolations"/> entries.</summary>
+    internal const string ViolationsKey = "violations";
+
+    /// <summary>Upper bound of the <c>violations</c> entries a problem body carries.</summary>
+    public const int MaxViolations = 1000;
+
     // Keys that admit a number only: any other scalar (a string, a date, a bool) or null under them is dropped.
-    private static readonly HashSet<string> NumericOnlyExtensionKeys = new(StringComparer.Ordinal) { "estimatedCost", "maxAllowedCost" };
+    private static readonly HashSet<string> NumericOnlyExtensionKeys = new(StringComparer.Ordinal) { "estimatedCost", "maxAllowedCost", "policyIndex" };
 
     private static void AddAllowedExtensions(IDictionary<string, object?> target, IEnumerable<KeyValuePair<string, object?>>? source)
     {
@@ -227,6 +236,16 @@ public static class ApiProblems
 
         foreach (var (key, value) in source)
         {
+            if (string.Equals(key, ViolationsKey, StringComparison.Ordinal))
+            {
+                if (value is ProblemPolicyViolation[] { Length: <= MaxViolations } violations)
+                {
+                    target[key] = violations;
+                }
+
+                continue;
+            }
+
             if (AllowedExtensionKeys.Contains(key) && (NumericOnlyExtensionKeys.Contains(key) ? IsNumber(value) : IsScalar(value)))
             {
                 target[key] = value;

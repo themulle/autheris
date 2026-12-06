@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Declarative consents: a manifest refused with `SECRET_GRANT_REQUIRES_FOUR_EYES` now names the refused policy and its catalog table (`policyIndex`, `target`) in the problem body, and lists every refused policy as `violations` (at most 1000, with `violationsTruncated`) instead of stopping at the first. This applies to apply, dry run, proposal submit and confirm. The manifest is still refused as a whole (#1662).
+
 ## [2.6.0] - 2026-12-06
 
 Full release: ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart with production wiring, and versioned `websql-reference.md` and `graphql-reference.md` query-language reference artifacts. No new governance schema steps.
