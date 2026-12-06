@@ -186,9 +186,9 @@ public sealed partial class CiWorkflowArchitectureTests
         // schedule and workflow_dispatch events and a missing/unknown draft value always run the full suite.
         var gated = new (string Workflow, string Job)[]
         {
-            ("ci.yml", "integration-tests"), ("ci.yml", "oracle-smoke"), ("ci.yml", "spark-integration-tests"),
-            ("ci.yml", "helm-render"), ("ci.yml", "sql-compiler-gate"), ("codeql.yml", "analyze"),
-            ("ci.yml", "sqlserver-2019-compiler-tests"), ("ci.yml", "helm-boot"), ("ci.yml", "compose-smoke"),
+            ("ci.yml", "integration-tests"), ("ci.yml", "oracle-smoke"), ("ci.yml", "spark-integration-tests"), ("ci.yml", "helm-render"),
+            ("ci.yml", "sql-compiler-gate"), ("codeql.yml", "analyze"), ("ci.yml", "sqlserver-2019-compiler-tests"), ("ci.yml", "helm-boot"),
+            ("ci.yml", "compose-smoke"),
         };
         foreach (var (workflow, name) in gated)
         {
@@ -196,17 +196,14 @@ public sealed partial class CiWorkflowArchitectureTests
             cond.ShouldContain(NotDraftPr, customMessage: $"{workflow}:{name} must carry the draft gate");
             cond.ShouldNotContain("!= false", customMessage: $"{workflow}:{name}: draft must be compared with the literal true");
         }
-
         // The light suite (changes + build-and-test) is never draft-gated.
         JobIf(Job("ci.yml", "build-and-test")).ShouldBe("${{ !cancelled() }}");
         JobIf(Job("ci.yml", "changes")).ShouldBeNull();
 
         // Only the explicit draft gate may reference the draft flag; no job may require it to be false/present.
         foreach (var workflow in new[] { "ci.yml", "codeql.yml" })
-        {
             foreach (var line in Read(workflow).Split('\n').Where(l => l.Contains("pull_request.draft", StringComparison.Ordinal)))
                 line.ShouldContain(NotDraftPr, customMessage: $"{workflow}: unexpected draft expression: {line.Trim()}");
-        }
     }
 
     [Fact]
