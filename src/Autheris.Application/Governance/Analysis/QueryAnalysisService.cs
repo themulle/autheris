@@ -289,7 +289,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             quotaPolicy?.MaxResultRows,
             PolicyUnresolved: policyResolverConfigured && quotaPolicy == null);
         var statementCosts = new List<QueryStatementCost>();
-        var adHocSqlItems = 0;
+        var adHocStatementItems = 0;
         var graphQlItems = 0;
         long graphQlCost = 0;
         string? graphQlName = null;
@@ -361,7 +361,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     sunsetRules,
                     tableLookup,
                     compileDataSource: endpoint.DataSource ?? item.DataSource, runCompileParity: true,
-                    sqlCost: new SqlItemCost(sqlContext, queryName, ReportStatement: false),
+                    sqlCost: new StatementCost(sqlContext, queryName, ReportStatement: false),
                     ct).ConfigureAwait(false);
 
                 VerifyOrPopulateDeclaredReferencedTables(
@@ -411,7 +411,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                         sunsetRules,
                         tableLookup,
                         compileDataSource: null, runCompileParity: false,
-                        sqlCost: new SqlItemCost(sqlContext, queryName, ReportStatement: false),
+                        sqlCost: new StatementCost(sqlContext, queryName, ReportStatement: false),
                         ct).ConfigureAwait(false);
 
                     VerifyOrPopulateDeclaredReferencedTables(
@@ -495,7 +495,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     sunsetRules,
                     tableLookup,
                     compileDataSource: item.DataSource, runCompileParity: true,
-                    sqlCost: new SqlItemCost(sqlContext, queryName, ReportStatement: true, item.PageSize, item.PageOffset),
+                    sqlCost: new StatementCost(sqlContext, queryName, ReportStatement: true, item.PageSize, item.PageOffset),
                     ct).ConfigureAwait(false);
 
                 MergeOutcome(
@@ -519,7 +519,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     plannedSubtrees,
                     coLocatedGroups,
                     indexHints);
-                adHocSqlItems++;
+                adHocStatementItems++;
                 if (sqlOutcome.StatementCost != null)
                 {
                     statementCosts.Add(sqlOutcome.StatementCost);
@@ -560,8 +560,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         }
 
         var (maxAllowedCost, withinCostLimit) = SummarizeCostLimit(
-            adHocSqlItems > 0,
-            adHocSqlItems,
+            adHocStatementItems > 0,
+            adHocStatementItems,
             statementCosts,
             sqlContext,
             legacyMax,

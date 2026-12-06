@@ -36,7 +36,7 @@ public sealed partial class QueryAnalysisService
         IReadOnlyList<FieldSunsettingRule> sunsetRules,
         Dictionary<string, TableMetadata> tableLookup,
         bool adHocStatement,
-        SqlItemCost sqlCost,
+        StatementCost sqlCost,
         CancellationToken ct)
     {
         var outcome = new SingleQueryAnalysisOutcome();

@@ -52,7 +52,7 @@ public sealed partial class QueryAnalysisService
         Dictionary<string, TableMetadata> tableLookup,
         string? compileDataSource,
         bool runCompileParity,
-        SqlItemCost sqlCost,
+        StatementCost sqlCost,
         CancellationToken ct)
     {
         SqlCompileParityOutcome? compileOutcome = null;

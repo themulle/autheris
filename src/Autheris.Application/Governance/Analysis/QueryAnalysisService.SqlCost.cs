@@ -15,7 +15,7 @@ public sealed partial class QueryAnalysisService
     private sealed record SqlCostContext(SqlRowLimit RowLimit, int Ceiling, int? RowCap, bool PolicyUnresolved);
 
     /// <summary>The cost inputs of one SQL item; <see cref="ReportStatement"/> is set for ad-hoc statements only.</summary>
-    private sealed record SqlItemCost(
+    private sealed record StatementCost(
         SqlCostContext Context,
         string QueryName,
         bool ReportStatement,
@@ -25,7 +25,7 @@ public sealed partial class QueryAnalysisService
 
     private const string PagingUnsupported = "unsupported";
 
-    private void PriceStatement(SingleQueryAnalysisOutcome outcome, SqlQueryMetadata metadata, SqlItemCost sqlCost)
+    private void PriceStatement(SingleQueryAnalysisOutcome outcome, SqlQueryMetadata metadata, StatementCost sqlCost)
     {
         var ctx = sqlCost.Context;
         SqlPagePricing? page = null;
@@ -63,7 +63,7 @@ public sealed partial class QueryAnalysisService
     }
 
     /// <summary>The page the statement is priced at: page size within the installation limit and the principal's row cap, offset within the paging maximum.</summary>
-    private bool TryPageWindow(SqlItemCost sqlCost, out SqlPagePricing window)
+    private bool TryPageWindow(StatementCost sqlCost, out SqlPagePricing window)
     {
         window = default;
         long maxRows = _gatewayOptions.WebSql?.MaxAllowedRows > 0 ? _gatewayOptions.WebSql.MaxAllowedRows : int.MaxValue;
@@ -90,7 +90,7 @@ public sealed partial class QueryAnalysisService
     /// </summary>
     private static (int MaxAllowedCost, bool WithinLimit) SummarizeCostLimit(
         bool hasAdHocSql,
-        int sqlItemCount,
+        int statementItemCount,
         IReadOnlyList<QueryStatementCost> statements,
         SqlCostContext sqlContext,
         int legacyMax,
@@ -114,7 +114,7 @@ public sealed partial class QueryAnalysisService
             return (legacyMax, totalCost <= legacyMax);
         }
 
-        bool within = statements.Count > 0 && statements.Count == sqlItemCount;
+        bool within = statements.Count > 0 && statements.Count == statementItemCount;
         foreach (var statement in statements)
         {
             if (statement.IsWithinCostLimit)
