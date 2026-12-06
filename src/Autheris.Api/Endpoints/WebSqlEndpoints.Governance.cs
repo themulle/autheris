@@ -225,7 +225,8 @@ public static partial class WebSqlEndpoints
             responseObj["columns"] = trinoColumns;
         }
 
-        if (status.Data != null)
+        // A failed statement never carries rows (same as the Trino writer), whatever the status holds.
+        if (status.Data != null && webSqlError == null)
         {
             responseObj["data"] = status.Data;
         }
@@ -280,12 +281,31 @@ public static partial class WebSqlEndpoints
         }
 
         bool isInternalError = status.Failure == null || status.Failure.Kind == SqlFailureKind.Internal;
-        return new
+        if (isInternalError)
         {
-            message = isInternalError ? GenericServerErrorMessage : "The SQL statement could not be executed.",
-            errorCode = isInternalError ? 2 : 1,
-            errorName = isInternalError ? "INTERNAL_ERROR" : "SYNTAX_ERROR",
-            errorType = isInternalError ? "INTERNAL_ERROR" : "USER_ERROR"
+            return new
+            {
+                message = GenericServerErrorMessage,
+                errorCode = 2,
+                errorName = "INTERNAL_ERROR",
+                errorType = "INTERNAL_ERROR"
+            };
+        }
+
+        // The stable governed code and the server hint of the failure, same as POST /api/v1/sql; the message is the fixed message of the code.
+        var failure = status.Failure!;
+        var error = new Dictionary<string, object?>
+        {
+            ["message"] = failure.FixedMessage,
+            ["errorCode"] = 1,
+            ["errorName"] = TrinoQueryResultsWriter.GovernedErrorName(failure, failure.Kind),
+            ["errorType"] = "USER_ERROR"
         };
+        if (failure.Hint is { Length: > 0 } hint)
+        {
+            error["hint"] = hint;
+        }
+
+        return error;
     }
 }

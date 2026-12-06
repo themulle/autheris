@@ -411,4 +411,76 @@ public sealed class TrinoQueryResultsWriterTests
 
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
     }
+
+    private static async Task<JsonElement> WriteFailedAsync(SqlFailure failure)
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var status = new StatementExecutionStatus("stmt-gov", "FAILED", ["id"], [[1]], 10, Failure: failure);
+
+        await TrinoQueryResultsWriter.WriteAsync(context, status, token: 0);
+
+        context.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var doc = await JsonDocument.ParseAsync(context.Response.Body);
+        return doc.RootElement.Clone();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Failed_StepUp_ReturnsStepUpRequiredWithTicketAndNoData()
+    {
+        var failure = SqlFailureClassifier.Classify(
+            new Autheris.Domain.Exceptions.HitLStepUpRequiredException("tkt-0001abcd", new Autheris.Domain.Common.TableIdentifier("pg", "hr", "salaries")));
+
+        var root = await WriteFailedAsync(failure);
+
+        root.GetProperty("stats").GetProperty("state").GetString().ShouldBe("FAILED");
+        root.TryGetProperty("data", out _).ShouldBeFalse();
+        var error = root.GetProperty("error");
+        error.GetProperty("errorName").GetString().ShouldBe("STEP_UP_REQUIRED");
+        error.GetProperty("errorType").GetString().ShouldBe("USER_ERROR");
+        error.GetProperty("errorCode").GetInt32().ShouldBe(4);
+        error.GetProperty("ticketId").GetString().ShouldBe("tkt-0001abcd");
+        var message = error.GetProperty("message").GetString()!;
+        message.ShouldStartWith(Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage);
+        message.ShouldContain("tkt-0001abcd");
+        message.ShouldContain("X-Autheris-HitL-Ticket");
+        message.ShouldNotContain("salaries");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Failed_GovernedCode_IsErrorNameWithCategoryAndHint()
+    {
+        var missingFilter = await WriteFailedAsync(SqlFailureClassifier.Classify(new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException()));
+        var filterError = missingFilter.GetProperty("error");
+        filterError.GetProperty("errorName").GetString().ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RequiredFilterColumnMissing);
+        filterError.GetProperty("errorType").GetString().ShouldBe("USER_ERROR");
+        filterError.TryGetProperty("ticketId", out _).ShouldBeFalse();
+
+        var function = await WriteFailedAsync(SqlFailureClassifier.Classify(new TrinoSqlEngine.Ast.Security.FunctionNotPermittedException("pg_sleep", 1, 8)));
+        var functionError = function.GetProperty("error");
+        functionError.GetProperty("errorName").GetString().ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FunctionNotPermitted);
+        functionError.GetProperty("errorCode").GetInt32().ShouldBe(4);
+        functionError.GetProperty("message").GetString().ShouldBe(
+            TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FunctionNotPermitted)
+            + " Hint: The function 'pg_sleep' is not permitted for this data source. Remove it or use a permitted function.");
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(SqlFailureKind.Internal, "SQL_PROVIDER_ERROR", "GENERIC_INTERNAL_ERROR")]
+    [InlineData(SqlFailureKind.PolicyDenied, "ACCESS_DENIED", "PERMISSION_DENIED")]
+    [InlineData(SqlFailureKind.PolicyDenied, "SQL_POLICY_DENIED", "PERMISSION_DENIED")]
+    [InlineData(SqlFailureKind.PolicyDenied, "SQL_POLICY_VIOLATION", "PERMISSION_DENIED")]
+    [InlineData(SqlFailureKind.InvalidQuery, "SQL_SYNTAX_ERROR", "SYNTAX_ERROR")]
+    [InlineData(SqlFailureKind.Timeout, "SQL_TIMEOUT", "EXCEEDED_TIME_LIMIT")]
+    [InlineData(SqlFailureKind.InvalidQuery, "not a code", "SYNTAX_ERROR")]
+    public async Task Failed_InternalOrGenericCode_KeepsTrinoStandardName(SqlFailureKind kind, string code, string expectedName)
+    {
+        var root = await WriteFailedAsync(new SqlFailure(kind, "Fixed test message", code));
+
+        root.GetProperty("error").GetProperty("errorName").GetString().ShouldBe(expectedName);
+        root.GetProperty("error").GetProperty("message").GetString().ShouldBe("Fixed test message");
+    }
 }

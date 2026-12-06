@@ -61,7 +61,7 @@ All routes require an authenticated principal with a resolvable user identity; a
 | Method | Endpoint | Success | Description |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/jobs/query` | `202` + `Location: /api/v1/jobs/{jobId}/status` | Submits an asynchronous query job. |
-| `GET` | `/api/v1/jobs/{jobId}/status` | `200` | Returns `jobId`, `state` (`Queued`, `Running`, `Completed`, `Failed`, `Cancelled`), timestamps, `rowsProduced`, `bytesProduced`, `errorMessage` and, once completed, `resultDownloadUrl`. |
+| `GET` | `/api/v1/jobs/{jobId}/status` | `200` | Returns `jobId`, `state` (`Queued`, `Running`, `Completed`, `Failed`, `Cancelled`), timestamps, `rowsProduced`, `bytesProduced`, `errorMessage`, `errorCode`, `ticketId` and, once completed, `resultDownloadUrl`. Only the job owner can read the status. |
 | `GET` | `/api/v1/jobs/{jobId}/result` | `200` | Streams the staged result file (`application/json` or `text/csv`, file name `query-result-{jobId}.{format}`). |
 | `DELETE` | `/api/v1/jobs/{jobId}` | `204` | Cancels a queued or running job and deletes its staged file. `404` when the job is unknown, not owned by the caller or already terminal. |
 
@@ -75,11 +75,17 @@ Error responses (RFC 7807 problem details):
 | `503` | `5` | The cluster state store is unavailable (cluster-wide topology): every submit, and requests for jobs this node does not hold locally. "Unknown" is never reported as "not found". |
 | `503` | `5` | `GET .../result` for a job owned by another node while the scratch directory is not shared; the problem body carries `code: ASYNC_JOB_RESULT_NODE_LOCAL`. |
 
-### 3.4 Request Limits
+### 3.4 Failed Jobs and Step-Up Approval
+
+A failed job keeps only the fixed message of its error, never exception or driver text. `errorCode` is the stable code of the failure, the same as `code` on `POST /api/v1/sql` (for example `REQUIRED_FILTER_COLUMN_MISSING` or `STEP_UP_REQUIRED`). It is null when the failure has no governed code.
+
+When the job reads a table that requires Human-in-the-Loop step-up approval, the job fails with `errorCode: STEP_UP_REQUIRED` and `ticketId` set to the approval challenge. The job writes no result. Only the job owner can see the ticket: the status of another owner's job answers `404`. After the ticket is approved, the owner submits the job again with the `X-Autheris-HitL-Ticket: <ticketId>` header. The submit carries the header value to the worker, which consumes the approved ticket. The ticket cannot be set in the request body, and it is not stored with the queued job.
+
+### 3.5 Request Limits
 
 The request body is `{ "query": "...", "format": "json" | "csv", "maxRows": 100000, "timeout": "00:05:00" }`. Client values only narrow the server bounds (SR-H-05): `maxRows` is clamped to `[1, Gateway:RowLimits:AsyncJob:MaxAllowedRows]` (falling back to the WebSQL limits), and the timeout defaults to `DefaultTimeoutSeconds` and is clamped to `MaxTimeoutSeconds`. The worker re-derives both bounds before execution; the queued request is never trusted.
 
-### 3.5 Audit Events
+### 3.6 Audit Events
 
 `ASYNC_JOB_SUBMITTED`, `ASYNC_JOB_COMPLETED`, `ASYNC_JOB_DOWNLOADED`, `ASYNC_JOB_CANCELLED`, `ASYNC_JOB_STATUS_READ` and `ASYNC_JOB_ACCESS_DENIED`. `ALLOW` records for submit and download are written fail-closed: when the audit write fails, the job is not accepted or the result is not served.
 

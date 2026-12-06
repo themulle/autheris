@@ -211,7 +211,9 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         d.SubmittedGovernanceEpoch,
         d.TargetTables,
         d.SubmittedGroupResolutionComplete,
-        d.SubmittedTableSnapshots);
+        d.SubmittedTableSnapshots,
+        d.ErrorCode,
+        d.StepUpTicketId);
 
     /// <summary>Writes the cluster record of a job (TTL is reset on every write). A failure is fatal only for the submit.</summary>
     private async ValueTask WriteRecordAsync(AsyncJobDescriptor descriptor, bool throwOnFailure, CancellationToken ct)
@@ -546,7 +548,9 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             SubmittedGovernanceEpoch: record.SubmittedGovernanceEpoch,
             TargetTables: record.TargetTables,
             SubmittedGroupResolutionComplete: record.SubmittedGroupResolutionComplete,
-            SubmittedTableSnapshots: record.SubmittedTableSnapshots);
+            SubmittedTableSnapshots: record.SubmittedTableSnapshots,
+            ErrorCode: record.ErrorCode,
+            StepUpTicketId: record.StepUpTicketId);
 
         // The owner node vanished without a terminal write: computed, never persisted.
         var jobs = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();

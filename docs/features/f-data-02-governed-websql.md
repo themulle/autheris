@@ -154,6 +154,13 @@ curl -X DELETE http://localhost:8080/v1/statement/20261008_080000_00002_def456 \
 # Response: HTTP 204 No Content
 ```
 
+**Failed statements.** A failed Trino statement (`POST /v1/statement` and its `nextUri`) and a failed asynchronous WebSQL statement (`/api/v1/sql/statements/{id}`) answer with state `FAILED`, no `data`, and an `error` object:
+
+- `errorType` and `errorCode` are the Trino category of the failure (`USER_ERROR`, `INSUFFICIENT_RESOURCES`, `INTERNAL_ERROR`).
+- `errorName` is the stable code that `POST /api/v1/sql` returns in `code` for the same statement, for example `REQUIRED_FILTER_COLUMN_MISSING`, `QUERY_COST_QUOTA_EXCEEDED`, `SQL_FUNCTION_NOT_PERMITTED` or `STEP_UP_REQUIRED`. Generic failures keep the Trino standard name (`PERMISSION_DENIED`, `SYNTAX_ERROR`, `EXCEEDED_TIME_LIMIT`, `QUERY_QUEUE_FULL`, `NOT_SUPPORTED`); an internal failure is always `GENERIC_INTERNAL_ERROR` (Trino) or `INTERNAL_ERROR` (asynchronous WebSQL).
+- `message` is the fixed message of the code. On Trino it is followed by ` Hint: <hint>` when the code has a server hint; the asynchronous WebSQL statement returns the hint in a separate `hint` member.
+- A Human-in-the-Loop step-up answers `errorName: STEP_UP_REQUIRED` with a `ticketId` member. On Trino the message also names the ticket, because most Trino clients show only the message. After the ticket is approved, the same caller retries the statement with the `X-Autheris-HitL-Ticket: <ticketId>` header. A statement is bound to the caller who submitted it, so no other caller can read the ticket.
+
 ### 4.3 Standard WebSQL JSON Endpoint (`POST /api/v1/sql`)
 
 The example is a stored statement with a list parameter, run with values (demo data set). The statement text stays fixed; only `parameters` change between runs.

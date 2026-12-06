@@ -442,6 +442,11 @@ public sealed partial class McpToolExecutionHandler
         {
             return McpToolError.Serialize(McpErrorCodes.ResourceNotFound, string.Empty);
         }
+        catch (Autheris.Domain.Exceptions.HitLStepUpRequiredException ex)
+        {
+            // A step-up challenge raised while the procedure ran: the caller gets the ticket to approve, not an internal error.
+            return McpToolError.FailStepUpRequired(ex.TicketId).ContentJson;
+        }
         catch (Autheris.Domain.Exceptions.GatewayForbiddenException)
         {
             return McpToolError.Serialize(McpErrorCodes.ResourceNotFound, string.Empty);

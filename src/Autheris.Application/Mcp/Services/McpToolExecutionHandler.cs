@@ -806,6 +806,11 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         {
             return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, "NOT_AVAILABLE", "Procedure endpoint is currently unavailable.");
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            // A step-up challenge raised while the procedure ran: the caller gets the ticket to approve, not an execution failure.
+            return McpToolError.FailStepUpRequired(ex.TicketId).ContentJson;
+        }
         catch (GatewayForbiddenException)
         {
             return McpToolError.Serialize(McpErrorCodes.ResourceNotFound, string.Empty);
