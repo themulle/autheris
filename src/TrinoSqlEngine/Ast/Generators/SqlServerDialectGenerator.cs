@@ -422,6 +422,14 @@ public sealed class SqlServerDialectGenerator : SqlDialectGeneratorBase
                 case "format" or "lpad" or "rpad" or "octet_length":
                     // No exact T-SQL equivalent: format differs between Trino printf and SQL Server .NET format strings; LPAD/RPAD truncate and repeat.
                     throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, $"{fn.Name.Parts[0].Value.ToLowerInvariant()} on SQL Server");
+                case "iif" when fn.Arguments.Count == 3 && !fn.Distinct:
+                    // T-SQL IIF takes a search condition; a projected predicate wrapped as CASE ... THEN 1 ELSE 0 is an int, which IIF rejects.
+                    FormatFunctionName(ref builder, fn.Name, context);
+                    builder.Append('(');
+                    GeneratePredicate(fn.Arguments[0], ref builder, context);
+                    for (int i = 1; i < 3; i++) { builder.Append(", "); GenerateExpression(fn.Arguments[i], ref builder, context); }
+                    builder.Append(')');
+                    return;
                 case "strpos" when fn.Arguments.Count == 2 && !fn.Distinct:
                     builder.Append("CHARINDEX((");
                     GenerateExpression(fn.Arguments[1], ref builder, context);

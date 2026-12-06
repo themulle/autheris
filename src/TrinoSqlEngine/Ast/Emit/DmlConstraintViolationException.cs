@@ -154,7 +154,11 @@ public static class DmlErrorSanitizer
         return false;
     }
 
-    private static bool IsDataError(TargetSqlDialect dialect, Exception error) => dialect switch
+    private static bool IsDataError(TargetSqlDialect dialect, Exception error) =>
+        // a driver value that does not fit its CLR type (an unbounded numeric result such as exp(numeric)) is a data error on every dialect.
+        error is OverflowException || IsDialectDataError(dialect, error);
+
+    private static bool IsDialectDataError(TargetSqlDialect dialect, Exception error) => dialect switch
     {
         // truncation, conversion, overflow
         TargetSqlDialect.SqlServer => Number(error) is 2628 or 8152 or 245 or 8114 or 8115 or 242 or 241 or 220 or 232 or 295 or 9803,

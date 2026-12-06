@@ -44,7 +44,7 @@ public sealed record ChannelResult(
         JsonValueKind.Null or JsonValueKind.Undefined => null,
         JsonValueKind.True => true,
         JsonValueKind.False => false,
-        JsonValueKind.Number => e.TryGetInt64(out var l) ? l : e.GetDecimal(),
+        JsonValueKind.Number => e.TryGetInt64(out var l) ? l : e.TryGetDecimal(out var d) ? d : e.GetDouble(),
         JsonValueKind.String => e.GetString(),
         _ => e.GetRawText(),
     };
