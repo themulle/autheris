@@ -71,6 +71,8 @@ internal static class ModuleSecurityGuards
         typeof(Autheris.Application.Streaming.Interfaces.ICdcKeyEncryptionKeyProvider),
         typeof(Autheris.Application.Webhooks.IWebhookSecretProtector),
         typeof(Autheris.Application.Webhooks.IWebhookOutbox),
+        // Persistence port of encrypted datasource secrets: registered by the host only.
+        typeof(Autheris.Infrastructure.Security.IDatasourceSecretStore),
     ];
 
     private static readonly string[] ProtectedNamespaces =

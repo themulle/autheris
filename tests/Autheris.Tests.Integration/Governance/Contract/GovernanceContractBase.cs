@@ -109,6 +109,7 @@ public sealed class GovernanceTestStore : IAsyncDisposable
     public IConsumerAggregationRepository ConsumerAggregation => Services.GetRequiredService<IConsumerAggregationRepository>();
     public ISemanticManifestStore SemanticManifests => Services.GetRequiredService<ISemanticManifestStore>();
     public ICdcStreamStore CdcStreams => Services.GetRequiredService<ICdcStreamStore>();
+    public Autheris.Infrastructure.Security.IDatasourceSecretStore DatasourceSecrets => Services.GetRequiredService<Autheris.Infrastructure.Security.IDatasourceSecretStore>();
     public ICdcStreamKeyStore CdcStreamKeys => Services.GetRequiredService<ICdcStreamKeyStore>();
     public ICloudEventSubscriptionStore CloudEventSubscriptions => Services.GetRequiredService<ICloudEventSubscriptionStore>();
     public IConsentWorkflowConfigRepository ConsentWorkflowConfig => Services.GetRequiredService<IConsentWorkflowConfigRepository>();

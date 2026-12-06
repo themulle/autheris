@@ -195,7 +195,7 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
         if (auth != null)
         {
             // A client-supplied SecretRef must lie inside the domain's datasource namespace.
-            DatasourceSecretRefPolicy.ValidateClientRef(auth.SecretRef, DatasourceSecretRefPolicy.DomainPrefix(domain));
+            DatasourceSecretRefPolicy.ValidateApiClientRef(auth.SecretRef, DatasourceSecretRefPolicy.DomainPrefix(domain));
 
             if (string.Equals(auth.Type, "apiKey", StringComparison.OrdinalIgnoreCase))
             {

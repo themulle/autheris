@@ -100,6 +100,34 @@ public sealed class RequiredConstructorContainerTests
         }
     }
 
+    [Fact]
+    public async Task GatewayDiContainer_ResolvesSecretProviderAndGatewayOptions_WithoutCycleOrConnectionString()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "autheris-ctor-secrets-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            var builder = CreateGatewayBuilder(tempRoot);
+            builder.Host.UseDefaultServiceProvider(options =>
+            {
+                options.ValidateScopes = true;
+                options.ValidateOnBuild = true;
+            });
+            await using var app = builder.Build();
+
+            app.Services.GetRequiredService<IKeyVaultSecretProvider>().ShouldNotBeNull();
+            app.Services.GetRequiredService<IOptions<GatewayOptions>>().Value.ShouldNotBeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
     public static IEnumerable<object[]> ODataRequiredServices() =>
     [
         [typeof(ITableMetadataRepository)],
