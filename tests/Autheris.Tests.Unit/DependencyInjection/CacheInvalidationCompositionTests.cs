@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Extensions.DependencyInjection;
+using Autheris.Application.Catalog;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Identity.Caching;
 using Autheris.Domain.Common;
@@ -20,7 +21,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -64,9 +64,7 @@ public sealed class CacheInvalidationCompositionTests
             .ShouldBe(1);
 
         // No governance database in this test: a fixed catalog version stands in for the database-backed provider.
-        var catalog = Substitute.For<Autheris.Application.Catalog.ICatalogVersionProvider>();
-        catalog.GetCatalogVersionAsync(Arg.Any<CancellationToken>()).Returns(new Autheris.Application.Catalog.CatalogVersion(1, 1));
-        services.AddSingleton(catalog);
+        services.AddSingleton<ICatalogVersionProvider>(new FixedCatalogVersionProvider(new CatalogVersion(1, 1)));
 
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         using var hosted = ActivatorUtilities.CreateInstance<GovernanceCacheInvalidationHostedService>(provider);
@@ -159,4 +157,11 @@ public sealed class CacheInvalidationCompositionTests
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             "test");
+
+    private sealed class FixedCatalogVersionProvider(CatalogVersion version) : ICatalogVersionProvider
+    {
+        public ValueTask<CatalogVersion> GetCatalogVersionAsync(CancellationToken ct = default) => ValueTask.FromResult(version);
+
+        public Task<string> GetVersionAsync(CancellationToken ct = default) => Task.FromResult(version.Formatted);
+    }
 }
