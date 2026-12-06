@@ -89,6 +89,22 @@ public sealed class GatewayAuthorizationResultHandlerTests
     }
 
     [Fact]
+    public async Task ForbiddenUnauthenticated_DelegatesToDefaultHandler()
+    {
+        var context = Ctx(false, new AuthorizeAttribute(GatewayPolicies.ClusterAdmin));
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAuthentication("Basic").AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ChallengeHandler>("Basic", _ => { });
+        context.RequestServices = services.BuildServiceProvider();
+
+        await Run(context, PolicyAuthorizationResult.Forbid());
+
+        // The framework default forbids with 403 and no body for the unauthenticated principal.
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        (await BodyAsync(context)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Challenge_StillReturns401WithChallengeHeader()
     {
         var context = Ctx(false);

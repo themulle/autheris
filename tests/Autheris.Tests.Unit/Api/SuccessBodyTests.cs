@@ -21,14 +21,15 @@ public sealed class SuccessBodyTests
     }
 
     [Theory]
-    [InlineData("src/Autheris.Api/Endpoints/GovernanceEndpoints.Access.cs")]
-    [InlineData("src/Autheris.Api/Endpoints/SubjectLifecycleEndpoints.cs")]
-    [InlineData("src/Autheris.Api/Endpoints/DocIngestionEndpoints.cs")]
-    [InlineData("modules/Autheris.Modules.Dbt/Endpoints/DbtEndpoints.Health.cs")]
-    public void RevokeSubjectLifecycleDocIngestionDbtHealth_ContainNoFreeTextOrUserKey(string relativePath)
+    [InlineData("src/Autheris.Api/Endpoints/GovernanceEndpoints.Access.cs", "new { id, revoked = true, auditEventId = auditEvent.Id }")]
+    [InlineData("src/Autheris.Api/Endpoints/SubjectLifecycleEndpoints.cs", "Results.NoContent()")]
+    [InlineData("src/Autheris.Api/Endpoints/DocIngestionEndpoints.cs", "indexedSections = count")]
+    [InlineData("modules/Autheris.Modules.Dbt/Endpoints/DbtEndpoints.Health.cs", "Results.NoContent()")]
+    public void RevokeSubjectLifecycleDocIngestionDbtHealth_ContainNoFreeTextOrUserKey(string relativePath, string expectedBody)
     {
         var source = File.ReadAllText(Path.Combine(RepoRoot(), relativePath));
 
+        source.ShouldContain(expectedBody);
         Regex.IsMatch(source, @"Results\.Ok\(new \{\s*message\s*=").ShouldBeFalse();
         source.ShouldNotContain("successfully revoked");
         source.ShouldNotContain("locked and deprovisioned");

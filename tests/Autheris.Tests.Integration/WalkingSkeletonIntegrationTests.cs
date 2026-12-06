@@ -269,6 +269,32 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task ForbiddenPolicy_NonDevEnvironment_OmitsRolesAndTenant()
+    {
+        // The test auth handler only runs in Development, so verbose errors are switched off to select the production handler.
+        using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Gateway:Dev:VerboseErrors", "false"));
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-READER-FORBIDDEN");
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
+
+        var response = await client.PostAsync("/api/v1/docs/sync", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        var raw = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(raw);
+        doc.RootElement.GetProperty("code").GetString().ShouldBe("ACCESS_DENIED");
+        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe(Autheris.Api.Security.GatewayPolicies.ClusterAdmin);
+        doc.RootElement.TryGetProperty("roles", out _).ShouldBeFalse();
+        doc.RootElement.TryGetProperty("tenant", out _).ShouldBeFalse();
+        doc.RootElement.TryGetProperty("user", out _).ShouldBeFalse();
+        raw.ShouldNotContain("READER-FORBIDDEN");
+        raw.ShouldNotContain("Reader");
+    }
+
+    [Fact]
     public void Startup_WhenEnvironmentIsStaging_AndTestAuthEnabled_ThrowsValidationException()
     {
         // Finding 2 & 23: TestAuthHandler must NEVER be allowed outside of Development environment
