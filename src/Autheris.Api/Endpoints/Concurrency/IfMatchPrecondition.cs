@@ -108,13 +108,13 @@ internal static class IfMatchPrecondition
                 return false;
             }
 
-            var inner = tag.AsSpan(1, tag.Length - 2);
-            if (inner.Length > MaxTagLength)
+            var tagValue = tag.AsSpan(1, tag.Length - 2);
+            if (tagValue.Length > MaxTagLength)
             {
                 return false;
             }
 
-            foreach (var c in inner)
+            foreach (var c in tagValue)
             {
                 if (!(c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-'))
                 {
@@ -122,7 +122,7 @@ internal static class IfMatchPrecondition
                 }
             }
 
-            list.Add(inner.ToString());
+            list.Add(tagValue.ToString());
         }
 
         tags = list;
