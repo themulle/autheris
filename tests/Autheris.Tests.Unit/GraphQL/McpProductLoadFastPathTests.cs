@@ -63,4 +63,27 @@ public sealed class McpProductLoadFastPathTests
         error.GetProperty("code").GetString().ShouldBe("PRODUCT_UNAVAILABLE");
         error.GetProperty("retryAfterSeconds").GetInt32().ShouldBe(5);
     }
+
+    [Theory]
+    [InlineData("PRODUCT_STALE", 5)]
+    [InlineData("PRODUCT_UNAVAILABLE", 5)]
+    [InlineData("PRODUCT_LOAD_IN_PROGRESS", 5)]
+    [InlineData("PRODUCT_BASE_OBJECT_INACTIVE", 5)]
+    [InlineData("PRODUCT_LOAD_FAILED", 5)]
+    [InlineData("PRODUCT_LIMIT_EXCEEDED", null)]
+    [InlineData("PRODUCT_DEFINITION_CHANGED", null)]
+    [Trait("Category", "Security")]
+    public void McpQuerySql_ProductLoadFailure_SurvivesEnvelopeNormalization(string code, int? retryAfter)
+    {
+        // The normalizer of the MCP server drops any code outside the catalogue to EXECUTION_FAILED.
+        var mapped = GatewayMcpQueryExecutor.CreateMappedErrorResult("tenant_a", "query_sql", new ProductLoadException(code, new InvalidOperationException("secret-definer-table")));
+
+        var normalized = McpToolError.Normalize(mapped, "query_sql");
+
+        normalized.ShouldNotContain("secret-definer-table");
+        var error = JsonDocument.Parse(normalized).RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().ShouldBe(code);
+        error.GetProperty("message").GetString().ShouldNotBe(McpErrorCodes.FixedMessage(McpErrorCodes.ExecutionFailed));
+        (error.TryGetProperty("retryAfterSeconds", out var retry) ? retry.GetInt32() : (int?)null).ShouldBe(retryAfter);
+    }
 }

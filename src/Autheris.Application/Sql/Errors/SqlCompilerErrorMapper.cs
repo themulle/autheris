@@ -330,6 +330,9 @@ public static class SqlCompilerErrorMapper
     private const string ProductDefinitionChangedTitle = "The data product definition changed. Retry the request.";
 
     /// <summary>The fixed status, code and text of a product load failure; an unknown code is the generic load failure and is never echoed.</summary>
+    /// <summary>The fixed text of a product load code; the same text on every channel.</summary>
+    internal static string ProductLoadTitle(string code) => MapProductLoad(code).Title;
+
     private static SqlErrorMapping MapProductLoad(string? code)
     {
         return code switch
