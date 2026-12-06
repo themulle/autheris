@@ -29,7 +29,13 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
 
     private readonly MigratedDatabase _shared;
 
-    public SqlServerGovernanceSchemaShapeTests(MigratedDatabase shared) => _shared = shared;
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public SqlServerGovernanceSchemaShapeTests(MigratedDatabase shared, Xunit.Abstractions.ITestOutputHelper output)
+    {
+        _shared = shared;
+        _output = output;
+    }
 
     private static async Task ExecAsync(string connectionString, string sql)
     {
@@ -61,7 +67,7 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
         var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
         var actual = await reader.ReadAsync(conn, tables, CancellationToken.None);
 
-        GovernanceSchemaTestSupport.AssertSnapshotEquals("sqlserver", actual);
+        GovernanceSchemaTestSupport.AssertSnapshotEquals("sqlserver", actual, _output.WriteLine);
     }
 
     [Fact]

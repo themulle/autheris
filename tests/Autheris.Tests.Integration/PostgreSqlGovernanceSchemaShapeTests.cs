@@ -29,7 +29,13 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
 
     private readonly MigratedDatabase _shared;
 
-    public PostgreSqlGovernanceSchemaShapeTests(MigratedDatabase shared) => _shared = shared;
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public PostgreSqlGovernanceSchemaShapeTests(MigratedDatabase shared, Xunit.Abstractions.ITestOutputHelper output)
+    {
+        _shared = shared;
+        _output = output;
+    }
 
     private static async Task ExecAsync(string connectionString, string sql)
     {
@@ -62,7 +68,7 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
             var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
             var actual = await reader.ReadAsync(conn, tables, CancellationToken.None);
 
-            GovernanceSchemaTestSupport.AssertSnapshotEquals("postgresql", actual);
+            GovernanceSchemaTestSupport.AssertSnapshotEquals("postgresql", actual, _output.WriteLine);
         }
     }
 
