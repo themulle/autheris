@@ -119,4 +119,63 @@ public sealed class ProductDefinerBoundaryTests
         observed.ShouldAllBe(active => active, "the per-source reads of a definer load run inside the scope");
         ProductDefinerReadScope.IsActive.ShouldBeFalse();
     }
+
+    private static (FederatedServiceHarness.Pipeline Pipeline, List<bool> Observed) PipelineThatFailsDuringSourceRead(Action<List<bool>> fail)
+    {
+        var observed = new List<bool>();
+        void OnRead(Autheris.Domain.Connectors.ConnectorSessionContext _)
+        {
+            lock (observed) { observed.Add(ProductDefinerReadScope.IsActive); }
+            fail(observed);
+        }
+
+        var pipeline = FederatedServiceHarness.Build(
+            [
+                (Customers, new StubTableConnector("crm", [Row(("id", "1"), ("name", "Alpha"))], OnRead)),
+                (Orders, new StubTableConnector("erp", [Row(("id", "1"), ("total", "10"))], OnRead))
+            ],
+            consents: NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>());
+        return (pipeline, observed);
+    }
+
+    [Fact]
+    public async Task Scope_IsDisposedWhenLoadThrows()
+    {
+        var (pipeline, observed) = PipelineThatFailsDuringSourceRead(_ => throw new InvalidOperationException("source read failed"));
+
+        await Should.ThrowAsync<Exception>(() =>
+            ((IProductDefinerExecutor)pipeline.Service).ExecuteAsync(new ProductDefiner(Product(Join), ProductLimits.Default), Request(Join), default));
+
+        observed.ShouldNotBeEmpty("the failure happened during the source read, inside the scope");
+        observed.ShouldAllBe(active => active);
+        ProductDefinerReadScope.IsActive.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Scope_IsDisposedWhenLoadIsCancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        var (pipeline, observed) = PipelineThatFailsDuringSourceRead(_ =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        });
+
+        await Should.ThrowAsync<Exception>(() =>
+            ((IProductDefinerExecutor)pipeline.Service).ExecuteAsync(new ProductDefiner(Product(Join), ProductLimits.Default), Request(Join), cts.Token));
+
+        observed.ShouldNotBeEmpty("the cancellation was raised during the source read, inside the scope");
+        observed.ShouldAllBe(active => active);
+        ProductDefinerReadScope.IsActive.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CallerPath_WithProductLoadTransport_IsRejected()
+    {
+        var pipeline = Pipeline();
+
+        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User(), Tenant));
+
+        ProductDefinerReadScope.IsActive.ShouldBeFalse("the caller path never enters a definer read scope");
+    }
 }

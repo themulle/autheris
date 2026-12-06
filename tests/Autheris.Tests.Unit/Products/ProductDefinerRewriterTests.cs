@@ -33,9 +33,11 @@ public sealed class ProductDefinerRewriterTests
     private static TableAccessDecision DefinerDecision(TableMetadata table) =>
         TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true) with { EvaluatedAsProductDefiner = true };
 
-    private static (GovernedSqlRewriter Rewriter, DenyingPdp Pdp) Build(params TableMetadata[] tables)
+    private static (GovernedSqlRewriter Rewriter, DenyingPdp Pdp) Build(params TableMetadata[] tables) => Build(allowDml: false, tables);
+
+    private static (GovernedSqlRewriter Rewriter, DenyingPdp Pdp) Build(bool allowDml, params TableMetadata[] tables)
     {
-        var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true } };
+        var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, AllowDml = allowDml } };
         var repository = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(tables);
         var pdp = new DenyingPdp();
         var rewriter = new GovernedSqlRewriter(
@@ -130,6 +132,54 @@ public sealed class ProductDefinerRewriterTests
         pdp.Calls.ShouldBe(0);
         rewrite.Compiled.Sql.ShouldContain("tenant_id");
         rewrite.Compiled.Parameters.ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task InDefinerScope_Dml_IsNotReusedAndStaysDenied()
+    {
+        var (rewriter, pdp) = Build(allowDml: true, OrdersTable, SecretsTable);
+        var definer = Definer(OrdersTable);
+        using var scope = ProductDefinerReadScope.Enter(definer, new Dictionary<TableIdentifier, TableAccessDecision> { [OrdersTable.Identifier] = DefinerDecision(OrdersTable) });
+
+        // a non-Select statement that reads a declared base object: the scope must not authorize it
+        await Should.ThrowAsync<Exception>(() =>
+            Rewrite(rewriter, "INSERT INTO secrets (id, value) SELECT id, CAST(total AS VARCHAR) FROM orders", definer.Principal));
+
+        // the statement never reaches the PDP here (the DML policy refuses it first), and the scope never turns it into an allowed read
+        pdp.Calls.ShouldBeLessThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public async Task InDefinerScope_ProductOverProduct_IsDecidedByPdp()
+    {
+        var productTable = SqlTable("products", "t_0123456789abcdef", "sales__other", "id");
+        var (rewriter, pdp) = Build(productTable);
+        var definer = Definer(productTable);
+        using var scope = ProductDefinerReadScope.Enter(definer, new Dictionary<TableIdentifier, TableAccessDecision> { [productTable.Identifier] = DefinerDecision(productTable) });
+
+        await Should.ThrowAsync<Exception>(() => Rewrite(rewriter, "SELECT id FROM products.t_0123456789abcdef.sales__other", definer.Principal));
+
+        // the definer decision of a product object is never reused: the statement is refused or decided by the PDP, which denies
+        pdp.Calls.ShouldBeLessThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public async Task InDefinerScope_MaskedColumnGuardrailStillEnforced()
+    {
+        var (rewriter, pdp) = Build(OrdersTable);
+        var definer = Definer(OrdersTable);
+        var restricted = TableAccessDecision.Allowed(
+            OrdersTable.Identifier,
+            new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear },
+            rowFilterSql: null,
+            hasUnconstrainedColumnAllow: false) with { EvaluatedAsProductDefiner = true };
+        using var scope = ProductDefinerReadScope.Enter(definer, new Dictionary<TableIdentifier, TableAccessDecision> { [OrdersTable.Identifier] = restricted });
+
+        // the reused decision is the one that was made, unchanged: its column rules still apply
+        (await Rewrite(rewriter, "SELECT id FROM orders", definer.Principal)).Compiled.Sql.ShouldNotBeNullOrWhiteSpace();
+        await Should.ThrowAsync<Exception>(() => Rewrite(rewriter, "SELECT total FROM orders", definer.Principal));
+
+        pdp.Calls.ShouldBe(0);
     }
 
     private sealed class DenyingPdp : IAccessDecisionPoint

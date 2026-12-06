@@ -59,7 +59,7 @@ internal sealed class ProductDefinerReadScope : IDisposable
     {
         decision = null;
         var scope = Current.Value;
-        if (scope is null || scope._disposed || table is null)
+        if (scope is null || scope._disposed)
         {
             return false;
         }

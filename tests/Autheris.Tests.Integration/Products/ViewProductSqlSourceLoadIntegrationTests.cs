@@ -53,9 +53,50 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
     {
         var product = await _host.SeedViewAsync("sales_view_ungranted", "SELECT id, region, amount FROM default.main.sales", grant: false);
 
-        var (status, _) = await _host.SqlAsync($"SELECT id FROM {product.ObjectName}");
+        var (status, body) = await _host.SqlAsync($"SELECT id FROM {product.ObjectName}");
 
-        status.ShouldNotBe(HttpStatusCode.OK);
+        using (body)
+        {
+            status.ShouldNotBe(HttpStatusCode.OK);
+            var text = body.RootElement.ToString();
+            text.ShouldNotContain("North");
+            text.ShouldNotContain("South");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Definer_scope_does_not_authorize_caller_direct_read_of_base_table()
+    {
+        await _host.SeedViewAsync("sales_view_direct", "SELECT id, region, amount FROM default.main.sales", grant: true);
+
+        var (status, body) = await _host.SqlAsync("SELECT id, region, amount FROM default.main.sales");
+
+        using (body)
+        {
+            status.ShouldNotBe(HttpStatusCode.OK);
+            body.RootElement.ToString().ShouldNotContain("North");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Concurrent_load_and_caller_query_do_not_share_definer_decision()
+    {
+        var created = await _host.SeedViewAsync("sales_view_concurrent", "SELECT id, region, amount FROM default.main.sales", grant: false, load: false);
+
+        var load = _host.LoadAsync(created);
+        var callers = Enumerable.Range(0, 8).Select(_ => _host.SqlAsync("SELECT id FROM default.main.sales")).ToArray();
+        await Task.WhenAll(callers.Cast<Task>().Append(load));
+
+        foreach (var caller in callers)
+        {
+            var (status, body) = await caller;
+            using (body)
+            {
+                status.ShouldNotBe(HttpStatusCode.OK, "a caller never reads the base object, whether or not a load runs at the same time");
+            }
+        }
     }
 
     [Fact]
@@ -65,6 +106,18 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
         var created = await _host.SeedViewAsync("sales_view_tampered", "SELECT id, region, amount FROM default.main.sales", grant: false, load: false);
 
         // the stored definition now reads a table that is not among the declared base objects of the product
+        var ex = await _host.LoadWithDefinitionAsync(created, "SELECT id, secret FROM default.main.secrets");
+
+        ex.Code.ShouldBe(ProductErrorCodes.LoadFailed);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Definition_reading_a_table_declared_only_by_another_product_fails_load_closed()
+    {
+        await _host.SeedViewAsync("secrets_view_other", "SELECT id, secret FROM default.main.secrets", grant: false, load: false);
+        var created = await _host.SeedViewAsync("sales_view_other_tampered", "SELECT id, region, amount FROM default.main.sales", grant: false, load: false);
+
         var ex = await _host.LoadWithDefinitionAsync(created, "SELECT id, secret FROM default.main.secrets");
 
         ex.Code.ShouldBe(ProductErrorCodes.LoadFailed);
@@ -208,6 +261,8 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
             return handle;
         }
+
+        public Task LoadAsync(ProductHandle handle) => Services.GetRequiredService<ProductLoadService>().LoadAsync(handle.Created);
 
         /// <summary>Stores another definition under the same declared base objects and loads it; the load must fail.</summary>
         public async Task<ProductLoadException> LoadWithDefinitionAsync(ProductHandle handle, string definition)

@@ -155,6 +155,34 @@ public sealed class ProductDefinerReadScopeTests
         ProductDefinerReadScope.IsActive.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Enter_WhileActiveInFlowedTask_Throws()
+    {
+        var definer = NewDefiner();
+        using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
+
+        await Task.Run(() =>
+            Should.Throw<InvalidOperationException>(() => ProductDefinerReadScope.Enter(NewDefiner(), Decisions(DefinerDecision(Customers)))));
+
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _).ShouldBeTrue("the active scope is not replaced");
+    }
+
+    [Fact]
+    public void Dispose_RestoresPreviousValue()
+    {
+        var definer = NewDefiner();
+        var first = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
+        first.Dispose();
+        first.Dispose();
+        ProductDefinerReadScope.IsActive.ShouldBeFalse();
+
+        using var second = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Orders)));
+
+        ProductDefinerReadScope.IsActive.ShouldBeTrue();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Orders, out _).ShouldBeTrue();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _).ShouldBeFalse("the disposed scope left nothing behind");
+    }
+
     private static async Task EnterInsideAsync(ProductDefiner definer)
     {
         using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
