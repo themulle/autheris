@@ -168,6 +168,10 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<IConsentApprovalRepository>(),
                 sp.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>()?.Value.Governance?.AccessPolicy?.MaxPageSize
                     ?? Autheris.Application.Catalog.Visibility.ContainerCatalogService.DefaultMaxPageSize));
+        // Every governance event marks all tables in the node-local invalidation log, so the caches stamped with it (result cache,
+        // materializations, access views) see tenant-wide writes on every replica, not only on the writer.
+        services.AddSingleton<Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator>(sp =>
+            new Autheris.Application.Governance.Caching.TableInvalidationLogGovernanceInvalidator(sp.GetService<IEpochValidationService>()));
         services.AddHostedService<Autheris.Application.Governance.Caching.GovernanceCacheInvalidationHostedService>();
     }
 

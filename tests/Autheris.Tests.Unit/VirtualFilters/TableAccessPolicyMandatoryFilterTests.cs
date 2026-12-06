@@ -139,7 +139,7 @@ public sealed class TableAccessPolicyMandatoryFilterTests
         decision.CombinedRowFilterSql.ShouldBe("P_filter_a(client_id)");
         await cache.Received(1).SetCachedDecisionAsync(Tenant, David, Air1.Identifier,
             Arg.Is<TableAccessDecision>(d => d.CombinedRowFilterSql == null && d.MandatoryRowPredicateSql == null),
-            Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+            Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

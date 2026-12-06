@@ -48,9 +48,9 @@ public static partial class GatewayGovernanceServiceExtensions
             return registry;
         });
         // The node-local cache plus its broadcasting decorator: invalidations also go out on IEventBus (best effort; the TTL is the backstop).
+        // It subscribes to identity governance events itself; it is not a generic governance cache invalidator (a consent or policy
+        // write does not change group resolutions).
         services.AddSingleton<Autheris.Application.Identity.Caching.RoleResolverCache>();
-        services.AddSingleton<Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator>(sp =>
-            sp.GetRequiredService<Autheris.Application.Identity.Caching.RoleResolverCache>());
         services.AddSingleton<Autheris.Application.Identity.Caching.IRoleResolverCache, Autheris.Application.Identity.Caching.BroadcastingRoleResolverCache>();
         services.AddHostedService<Autheris.Application.Identity.Caching.IdentityGroupsChangedSubscriber>();
         // The provider chain the group resolution relies on. No production Graph or LDAP adapter ships yet: without one the
