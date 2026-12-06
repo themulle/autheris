@@ -1,6 +1,6 @@
 # Autheris Benchmarking & Metrics Measurement Protocol
 
-This document defines the standardized measurement environment, protocols, calculation methods, schemas, and verification commands used to establish and track the Stage 0 baselines and subsequent simplification milestones (per [PLAN-SIMPL](../../docs/plans/2026-11-05-plan-project-simplification.md) section 3 and [WP-SIMPL-10](../../docs/plans/simplification/WP-SIMPL-10-measurement-baselines.md)).
+This document defines the standardized measurement environment, protocols, calculation methods, schemas, and verification commands used to establish and track the Stage 0 baselines and subsequent simplification milestones (per PLAN-SIMPL section 3 and WP-SIMPL-10).
 
 ---
 
@@ -70,7 +70,7 @@ Measures codebase size, structural distribution, dependency injection registrati
 ---
 
 ### 4.2 Binary & Runtime Footprint (`benchmarks/scripts/footprint.sh`)
-Measures uncompressed and compressed image footprint, cold-start latency, warm latency, and lazy-loading assertions.
+Measures uncompressed and compressed image footprint, cold-start latency, warm health-probe latency, and lazy-loading assertions. No governed query is measured: the latency figures cover `GET /health/ready` only (no SQL parsing, grant evaluation or source query).
 
 #### Protocol
 1. **Container Image Build**:
@@ -91,9 +91,9 @@ Measures uncompressed and compressed image footprint, cold-start latency, warm l
    * Polling `/health/ready` every 50 ms (60 s timeout).
    * Elapsed time measured from container run launch to first HTTP 200 OK.
    * Reports $P_{50}$ (median) and $P_{95}$.
-5. **Warm Query Latency**:
-   * 200 sequential warm-up requests.
-   * 2,000 sequential measurement requests of the standard read benchmark query.
+5. **Warm Health-Probe Latency**:
+   * 200 sequential warm-up requests to `/health/ready`.
+   * 2,000 sequential measurement requests to `/health/ready` (the budget key `warmP99Milliseconds` and the result field `warm_p99_ms` keep their names for compatibility).
    * Reports $P_{50}$ and $P_{99}$.
 6. **Lazy-Loading Verification (OD-12 / OD-15)**:
    * In a cold-started container with no federated query and no configured Oracle data source, native assemblies must not be loaded into memory.
@@ -145,5 +145,5 @@ All measurement outputs conform to the following schema:
 
 ## 6. Budgets
 
-Target budgets for container image footprint, startup, warm latency, and pull-request CI wall-clock duration are defined in [`../budgets.json`](../budgets.json) and enforced nightly and on release by [`../scripts/check-budgets.sh`](../scripts/check-budgets.sh) against the measured artifacts. Baseline ("before"): [`../results/footprint-2026-11-05-7900268.json`](../results/footprint-2026-11-05-7900268.json); latest recorded ("after", nightly job on `main`): [`../results/footprint-2026-11-18-feeab35.json`](../results/footprint-2026-11-18-feeab35.json).
+Target budgets for container image footprint, startup, warm health-probe latency, and pull-request CI wall-clock duration are defined in [`../budgets.json`](../budgets.json) and enforced nightly and on release by [`../scripts/check-budgets.sh`](../scripts/check-budgets.sh) against the measured artifacts. Baseline ("before"): [`../results/footprint-2026-11-05-7900268.json`](../results/footprint-2026-11-05-7900268.json); latest recorded ("after", nightly job on `main`): [`../results/footprint-2026-11-18-feeab35.json`](../results/footprint-2026-11-18-feeab35.json).
 

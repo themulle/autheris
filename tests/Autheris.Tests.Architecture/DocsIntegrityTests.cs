@@ -110,6 +110,9 @@ public sealed class DocsIntegrityTests
             string.Join("\n", brokenLinks.Take(50)));
     }
 
+    // Deleted locations that contributor rules still name in order to forbid them (for example "do not add files to docs/plans/").
+    private static readonly HashSet<string> RetiredPaths = new(StringComparer.Ordinal) { "docs/plans/", "docs/plans" };
+
     [Fact]
     public void Backticked_source_paths_exist()
     {
@@ -128,7 +131,7 @@ public sealed class DocsIntegrityTests
             foreach (Match match in matches)
             {
                 var token = match.Groups[1].Value;
-                if (token.Contains('*') || token.Contains('<') || token.Contains('{'))
+                if (token.Contains('*') || token.Contains('<') || token.Contains('{') || RetiredPaths.Contains(token))
                 {
                     continue;
                 }
@@ -182,10 +185,6 @@ public sealed class DocsIntegrityTests
     {
         var gatedFiles = GetGatedMarkdownFiles()
             .Where(f => !f.StartsWith(".agents/", StringComparison.OrdinalIgnoreCase) &&
-                        !f.StartsWith("docs/adr/", StringComparison.OrdinalIgnoreCase) &&
-                        !f.StartsWith("docs/prd/", StringComparison.OrdinalIgnoreCase) &&
-                        !f.StartsWith("docs/extensions/", StringComparison.OrdinalIgnoreCase) &&
-                        !f.Equals("docs/security/dep-12-git-history-cleanup.md", StringComparison.OrdinalIgnoreCase) &&
                         !Path.GetFileName(f).Equals("CHANGELOG.md", StringComparison.OrdinalIgnoreCase))
             .ToList();
 

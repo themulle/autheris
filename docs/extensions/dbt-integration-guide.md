@@ -1,141 +1,95 @@
-# dbt (data build tool) Enterprise Integration Guide
+# dbt Integration Guide
 
-Dieser Leitfaden beschreibt die End-to-End-Integration von **dbt Core / dbt Cloud** in das **Autheris** über die `Autheris.Extensions`.
-
----
-
-## 1. Übersicht & Enterprise-Architektur
-
-Moderne Data-Mesh- und Analytics-Teams nutzen dbt für Transformationen, Datenqualitätsprüfungen (`dbt test`) und Schemaverträge (`contract: { enforced: true }`).
-
-Das Modul `Dbt` schlägt die Brücke zwischen Data Engineering und GraphQL-API-Governance:
-1. **Streaming Ingestion von `manifest.json`**: Modelle, Seeds und Quellen (top-level `sources`), Spaltentypen, DSGVO-Tags und Abhängigkeiten fließen direkt in den [`LineageGraphStore`](../../src/Autheris.Application/Lineage/ILineageGraphStore.cs) und den Governance-Katalog.
-2. **Zero-Trust Proposal & Freigabe-Workflow**: Erkannte PII- und DSGVO-Attribute werden nicht ungeprüft aktiv, sondern erzeugen [`DbtMetadataProposal`](../../src/Autheris.Domain/Model/DbtMetadataModels.cs)-Einträge (`PendingReview`). Nach 4-Augen-Freigabe werden Maskierungsregeln im [`ITableMetadataRepository`](../../src/Autheris.Application/Common/Interfaces/IGovernanceRepository.cs) aktiviert und die Policy-Epoche invalidiert.
-3. **CI/CD Breaking-Change Contract Enforcement**: Der [`DbtContractValidator`](../../modules/Autheris.Modules.Dbt/DbtContractValidator.cs) gleicht neue dbt-Manifeste im Pull-Request-CI gegen aktive GraphQL-Schemata ab und verhindert Breaking Changes (entfernte Pflichtfelder, Typ-Inkompatibilitäten).
-4. **Bidirektionale Exposures**: Der [`DbtExposurePublisher`](../../modules/Autheris.Modules.Dbt/DbtExposurePublisher.cs) meldet aktive GraphQL-Entitäten und Konsumenten als `exposures.yaml` an dbt zurück.
+This guide describes how Autheris ingests dbt metadata through the `dbt` runtime module ([`modules/Autheris.Modules.Dbt`](../../modules/Autheris.Modules.Dbt), configuration section `Gateway:Dbt`).
 
 ---
 
-## 2. End-to-End Governance & Ingestion-Workflow
+## 1. Overview
+
+The module connects dbt projects to Autheris governance:
+
+1. **Streaming manifest ingestion.** `manifest.json` models, seeds and sources (top-level `sources`), column types, tags and dependencies flow into the governance catalog and the lineage graph ([`ILineageGraphStore`](../../src/Autheris.Application/Lineage/ILineageGraphStore.cs)).
+2. **Proposal workflow.** Detected PII and GDPR attributes do not become active unchecked. They create [`DbtMetadataProposal`](../../src/Autheris.Domain/Model/DbtMetadataModels.cs) entries (`PendingReview`). When a proposal is approved, masking rules are written to the table metadata and the policy epoch of the table is incremented.
+3. **Contract check.** [`DbtContractValidator`](../../modules/Autheris.Modules.Dbt/DbtContractValidator.cs) compares a manifest against the active table schemas and reports breaking changes for models with `contract.enforced: true`.
+4. **Exposures.** [`DbtExposurePublisher`](../../modules/Autheris.Modules.Dbt/DbtExposurePublisher.cs) renders an `exposures.yaml` for dbt.
+
+Runtime health of dbt-backed tables is tracked by `DbtHealthCircuitBreaker` and enforced for GraphQL by `DbtHealthExecutionMiddleware`.
+
+---
+
+## 2. Workflow
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor DevOps as CI/CD Pipeline (dbt run / dbt docs)
+    actor CI as CI/CD pipeline
     participant GW as Autheris API
     participant Ingest as DbtMetadataIngestionService
     participant Validator as DbtContractValidator
-    participant Repo as IDbtProposalRepository
-    participant Meta as ITableMetadataRepository
-    participant Epoch as IPolicyEpochRepository
-    actor Steward as Data Steward / Security Officer
+    actor Steward as Data steward
 
-    Note over DevOps,Validator: 1. Pre-Deployment: Contract Gate (PR CI)
-    DevOps->>GW: POST /modules/dbt/validate-contract (manifest.json)
-    GW->>Validator: ValidateContractsStreamAsync(stream)
-    Validator->>Meta: Compare Columns with Active Schemas
-    Validator-->>GW: DbtContractValidationResult (IsCompatible: true/false)
-    GW-->>DevOps: 200 OK / 422 Unprocessable (Breaking Changes)
+    CI->>GW: POST /modules/dbt/validate-contract (manifest.json)
+    GW->>Validator: ValidateContractsStreamAsync
+    Validator-->>GW: DbtContractValidationResult
+    GW-->>CI: 200 OK or 422 (breaking changes)
 
-    Note over DevOps,Repo: 2. Post-Deployment: Manifest & Lineage Ingestion
-    DevOps->>GW: POST /modules/dbt/sync (manifest.json)
-    GW->>Ingest: IngestManifestStreamAsync(stream)
-    Ingest->>Repo: Deduplicate & Add Pending Proposals (PII / DSGVO)
-    Ingest-->>GW: DbtSyncResult (Models: 42, Proposals: 3)
-    GW-->>DevOps: 200 OK
+    CI->>GW: POST /modules/dbt/sync (manifest.json)
+    GW->>Ingest: IngestManifestStreamAsync
+    Ingest-->>GW: sync result (models, pending proposals)
 
-    Note over Steward,Epoch: 3. Zero-Trust Approval Workflow
     Steward->>GW: GET /modules/dbt/proposals
-    GW-->>Steward: List of Pending Proposals
     Steward->>GW: POST /modules/dbt/proposals/{id}/approve
-    GW->>Ingest: ApproveProposalAsync(id, reviewer)
-    Ingest->>Repo: UpdateStatus(Approved)
-    Ingest->>Meta: UpsertTableMetadata(ColumnMaskingRules)
-    Ingest->>Epoch: IncrementTableEpochAsync(table)
-    GW-->>Steward: 200 OK (Masking Active)
+    GW->>Ingest: approve, upsert masking rules, increment table epoch
 ```
 
 ---
 
-## 3. REST-Endpunkte Referenz
+## 3. REST endpoints
 
-The dbt integration is a runtime module (`dbt`, configuration `Gateway:Dbt`). Enable it under `Gateway:Modules:Enabled`; without the module every dbt route answers 404 and `Gateway:Dbt` without the module fails startup. All endpoints under `/modules/dbt/` require authentication. The dbt Cloud webhook is a core route: the HMAC-SHA256 signature is verified in core before the module sees the payload, against `Gateway:Dbt:WebhookSecret` only (no environment fallback). Accepted headers: `X-Dbt-Signature`, `X-Hub-Signature-256` (optional `sha256=` prefix) or `Authorization` carrying the bare 64-character hex digest.
+Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route answers `404`, and `Gateway:Dbt` without the module fails startup. All endpoints under `/modules/dbt/` require authentication. The dbt Cloud webhook is a core route: the HMAC-SHA256 signature is verified in core before the module sees the payload, against `Gateway:Dbt:WebhookSecret` only (no environment fallback). Accepted headers are `X-Dbt-Signature`, `X-Hub-Signature-256` (optional `sha256=` prefix) and `Authorization` carrying the bare 64-character hex digest.
 
-| Endpunkt | Methode | Beschreibung |
+| Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/modules/dbt/sync` | `POST` | Ingestion des dbt `manifest.json`. Unterstützt Query-Parameter `?dryRun=true`. Max. 100 MB. |
-| `/modules/dbt/validate-contract` | `POST` | Prüft dbt Model Contracts (`contract.enforced: true`) gegen aktive Tabellenschemata auf Breaking Changes. |
-| `/modules/dbt/proposals` | `GET` | Listet ausstehende Governance-Vorschläge (`PendingReview`). Optional gefiltert nach `?database=X&schema=Y&table=Z`. |
-| `/modules/dbt/proposals/{id}/approve` | `POST` | Genehmigt einen PII-Maskierungsvorschlag, aktualisiert `TableMetadata` und invalidiert die Policy-Epoche. |
-| `/modules/dbt/proposals/{id}/reject` | `POST` | Weist einen vorgeschlagenen Governance-Eintrag ab. |
-| `/modules/dbt/exposures` | `GET` | Generiert ein valides `exposures.yaml` zur Rückführung aktiver GraphQL-Abhängigkeiten in dbt Docs. |
-| `/api/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Max. 2 MB; 404 without module `dbt`. |
+| `/modules/dbt/sync` | `POST` | Ingests a dbt `manifest.json`; supports `?dryRun=true`. Size limit `Gateway:Dbt:MaxManifestBytes` (default 100 MB). |
+| `/modules/dbt/governance` | `POST` | Governance ingestion endpoint with the same size limit. |
+| `/modules/dbt/validate-contract` | `POST` | Checks enforced model contracts against active table schemas; `422` when breaking changes exist. |
+| `/modules/dbt/proposals` | `GET` | Lists pending proposals. |
+| `/modules/dbt/proposals/{id}/approve` | `POST` | Approves a proposal. |
+| `/modules/dbt/proposals/{id}/reject` | `POST` | Rejects a proposal. |
+| `/modules/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
+| `/modules/dbt/run-results` | `POST` | Receives dbt run results. |
+| `/modules/dbt/health`, `/modules/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
+| `/modules/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest. |
+| `/modules/dbt/metrics` | `GET` | Lists imported dbt metrics. |
+| `/api/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. |
+
+Further limits in `Gateway:Dbt`: `MaxRelationsPerManifest` (default 10000) and `MaxPendingDependsOn` (default 500000).
 
 ---
 
-## 4. dbt Model Contract Enforcement (`contract: { enforced: true }`)
+## 4. Contract enforcement
 
-Wenn ein dbt-Modell mit erzwungenem Vertrag definiert ist:
+For a model with an enforced contract:
 
 ```yaml
-version: 2
 models:
   - name: stg_customers
-    config:
-      materialized: view
     contract:
       enforced: true
     columns:
       - name: customer_id
         data_type: integer
-      - name: email_address
-        data_type: varchar
 ```
 
-Prüft der [`DbtContractValidator`](../../modules/Autheris.Modules.Dbt/DbtContractValidator.cs):
-1. **Entfernte Spalten (`DROPPED_COLUMN`)**: Wurde eine Spalte gelöscht, die in aktiven GraphQL-Clients abgefragt wird?
-2. **Datentyp-Mismatches (`DATA_TYPE_MISMATCH`)**: Wurde ein Typ inkompatibel geändert (z. B. `integer` zu `varchar`), der Serialisierer oder Client-Typen bricht?
+the validator reports two change types:
 
-Rückgabe bei Inkompatibilität (HTTP 422):
-```json
-{
-  "isCompatible": false,
-  "validatedModelsCount": 1,
-  "breakingChanges": [
-    {
-      "table": "postgres.raw.stg_customers",
-      "columnName": "phone_number",
-      "changeType": "DROPPED_COLUMN",
-      "existingType": "varchar",
-      "proposedType": null,
-      "description": "Column 'phone_number' was removed from enforced contract model 'stg_customers', but exists in active gateway schema."
-    }
-  ],
-  "warnings": []
-}
-```
+1. `DROPPED_COLUMN`: a column that exists in the active schema was removed from the contract model.
+2. `DATA_TYPE_MISMATCH`: the declared type differs incompatibly from the active column type.
+
+The `422` response body is a `DbtContractValidationResult` with `isCompatible: false`, `validatedModelsCount`, `breakingChanges` (each with `table`, `columnName`, `changeType`, `existingType`, `proposedType`, `description`) and `warnings`.
 
 ---
 
-## 5. Streaming Ingestion & Performance
+## 5. Streaming ingestion
 
-Da dbt-Manifeste in großen Projekten Hunderte Megabytes groß sein können, liest [`DbtArtifactStreamingParser`](../../modules/Autheris.Modules.Dbt/DbtArtifactStreamingParser.cs) den Stream asynchron mit konfigurierbarer Tiefen- und Kommentar-Toleranz (`JsonDocumentOptions.MaxDepth = 64`, `CommentHandling = Skip`).
-
-- **Selektive Node- & Source-Verarbeitung**: Der Parser verarbeitet `model.*`- und `seed.*`-Knoten aus `nodes` sowie alle deklarierten Tabellen unter dem Top-Level-Objekt `sources`. Makros, Tests und Operationen werden im Lesepfad übersprungen.
-- **Mapping von dbt Sources**:
-  - `UniqueId`: `source.<project>.<database>.<schema>.<table>`
-  - `Materialization`: `"source"`
-  - Attribute: Tabellen- und Spaltenbeschreibungen, Typen, Tags (`tags: ["pii", "gdpr"]`), Meta-Dictionaries (`meta: { "owner": "DataPlatform", "pii": "true" }`) und deklarierte Constraints.
-- **Deduplizierung**: Mehrfache Ingestion-Läufe (z. B. nach jedem nächtlichen Build) führen dank Deduplizierungsprüfung nicht zu redundanten Vorschlägen für dieselbe Spalte.
-
----
-
-## 6. Lokale Tests & Verifikation
-
-```bash
-# Unit-Tests der dbt Extensions ausführen
-dotnet test AutherisExtensions.slnx --filter "FullyQualifiedName~Dbt"
-
-# End-to-End Integrationstests (Sync, Approval, Contract Check)
-dotnet test Autheris.sln --filter "FullyQualifiedName~DbtIntegrationTests"
-```
+The manifest is read as a stream (`DbtManifestStreamReader`, `JsonDocumentOptions.MaxDepth = 64`). The parser processes `model.*` and `seed.*` nodes from `nodes` and all tables declared under the top-level `sources`; other node kinds are skipped. Repeated ingestion runs do not create duplicate proposals for the same column.

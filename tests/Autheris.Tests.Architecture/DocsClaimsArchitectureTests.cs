@@ -11,6 +11,8 @@ namespace Autheris.Tests.Architecture;
 /// 2. Deleted performance benchmarks document (performance-benchmarks.md) must not be referenced outside docs/plans.
 /// 3. Protocol claims (JDBC, ODBC, gRPC, Flight SQL, Arrow Flight) must be backed by an interop test.
 /// 4. Feature index rows in docs/features/README.md must point to existing files.
+/// 5. README.md and docs/ must not repeat stale claims about removed components (SQLite governance storage, Casbin,
+///    .NET 10) or over-broad promises (identical enforcement across channels, KMS/HSM checkpoints).
 /// </summary>
 public sealed class DocsClaimsArchitectureTests
 {
@@ -170,6 +172,88 @@ public sealed class DocsClaimsArchitectureTests
         missing.ShouldBeEmpty(
             $"The following feature links in docs/features/README.md do not exist:\n" +
             string.Join("\n", missing));
+    }
+
+    private static readonly Regex StaleAlwaysForbiddenRegex = new(
+        @"(?i)\.NET 10\b|\bnet10\.0\b|SqliteGovernanceRepository|governance\.db\b|enforced identically|KMS/HSM checkpoints",
+        RegexOptions.Compiled);
+
+    private static readonly Regex CasbinRegex = new(@"(?i)\bcasbin\b", RegexOptions.Compiled);
+
+    private static readonly Regex SqliteRegex = new(@"(?i)\bsqlite\b", RegexOptions.Compiled);
+
+    private static readonly Regex SqliteRejectionRegex = new(
+        @"(?i)reject|unsupported|not supported|removed|no longer|blocked|fail",
+        RegexOptions.Compiled);
+
+    private static readonly HashSet<string> CasbinAllowedFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Records of the removal itself.
+        "docs/operations/migration-simplification.md",
+        "docs/adr/ADR-020-unified-authorization-model.md",
+    };
+
+    [Fact]
+    public void Docs_do_not_repeat_stale_claims()
+    {
+        var files = GetMarkdownFiles()
+            .Where(f => f.Equals("README.md", StringComparison.OrdinalIgnoreCase) ||
+                        f.StartsWith("docs/", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var violations = new List<string>();
+        foreach (var relativePath in files)
+        {
+            var lines = RepositoryScan.ReadText(relativePath).Split(["\r\n", "\r", "\n"], StringSplitOptions.None);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var reason = StaleClaimReason(relativePath, lines[i]);
+                if (reason != null)
+                {
+                    violations.Add($"{relativePath}:{i + 1}: {reason}: {lines[i].Trim()}");
+                }
+            }
+        }
+
+        violations.ShouldBeEmpty(
+            $"Found {violations.Count} stale claims in README.md/docs (SQLite governance storage and Casbin are removed, the build targets .NET 11, " +
+            "channel coverage is listed in docs/reference/channel-coverage.md):\n" +
+            string.Join("\n", violations.Take(50)));
+    }
+
+    [Theory]
+    [InlineData("docs/a.md", "Built on .NET 10 and C# 14.", true)]
+    [InlineData("docs/a.md", "Target framework net10.0.", true)]
+    [InlineData("docs/a.md", "Built on .NET 11.", false)]
+    [InlineData("docs/a.md", "Policies are evaluated by Casbin.", true)]
+    [InlineData("docs/operations/migration-simplification.md", "Casbin was removed.", false)]
+    [InlineData("docs/a.md", "SQLite is the default governance store.", true)]
+    [InlineData("docs/a.md", "SQLite is rejected at startup.", false)]
+    [InlineData("docs/a.md", "`ConnectionString` defaults to `Data Source=governance.db`; SQLite fails.", true)]
+    [InlineData("README.md", "Masking is enforced identically across all channels.", true)]
+    public void Stale_claim_detection_theory(string path, string line, bool isViolation)
+    {
+        (StaleClaimReason(path, line) != null).ShouldBe(isViolation);
+    }
+
+    private static string? StaleClaimReason(string relativePath, string line)
+    {
+        if (StaleAlwaysForbiddenRegex.Match(line) is { Success: true } forbidden)
+        {
+            return $"forbidden '{forbidden.Value}'";
+        }
+
+        if (CasbinRegex.IsMatch(line) && !CasbinAllowedFiles.Contains(relativePath))
+        {
+            return "Casbin was removed (ADR-020)";
+        }
+
+        if (SqliteRegex.IsMatch(line) && !SqliteRejectionRegex.IsMatch(line))
+        {
+            return "SQLite mentioned without stating that it is rejected/removed";
+        }
+
+        return null;
     }
 
     private static IReadOnlyList<string> GetMarkdownFiles()

@@ -27,7 +27,7 @@ DEFAULT_ENGINE = "spark"
 CELL_ID = re.compile(r"^[A-Za-z0-9_.\-]{1,200}$")
 GAP_ID = re.compile(r"^PARITY-GAP-\d{3}$")
 SHORT = re.compile(r"^[A-Za-z0-9_.\- ]{0,64}$")
-PLAN = "docs/plans/2026-10-23-plan-nightly-parity-tests.md"
+PLAN = "tests/Autheris.Tests.Parity/parity-gap-registry.md"
 
 
 class InvalidInput(Exception):

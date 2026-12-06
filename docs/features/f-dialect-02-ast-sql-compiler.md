@@ -4,7 +4,7 @@ Supersedes the legacy dialect pushdown and application-level SQL plan cache. Imp
 
 ## 1. Executive Summary
 
-WebSQL users write SQL in Trino syntax. The gateway runs that text on PostgreSQL, SQL Server, SQLite and Oracle and guarantees that every statement only touches the rows and columns the caller may see or change.
+WebSQL users write SQL in Trino syntax. The gateway runs that text on PostgreSQL, SQL Server, Oracle and Databricks and guarantees that every statement only touches the rows and columns the caller may see or change.
 
 Every governed SQL statement takes **one code path**: the AST compiler. There is no second engine, no runtime switch and no shadow mode. The compiler parses the statement into an immutable typed syntax tree, injects typed tenant, row-policy and mask nodes, proves the coverage, emits dialect text and returns a `CompiledSql`: the SQL text plus a typed list of bound parameters. Every value (user literals, tenant, policy and mask values) reaches the database as a bind parameter.
 
@@ -39,7 +39,7 @@ GovernedSqlExecutor
   ISqlConnectionFactory.CreateOpenConnectionAsync(...)    (session pins, Oracle BindByName wrapper)
   DbSessionContextInitializer.InitializeSessionAsync(...) (tenant context)
   binder dialect == CompiledSql.Dialect, else fail closed before any connection or command is created
-  IProviderExecutionGuard wraps read and DML              (SQLite: statement interrupt at the timeout)
+  IProviderExecutionGuard wraps read and DML
   SELECT: CompiledSqlBinders.For(dialect).Bind(command, compiled, clientValues); ExecuteReader
   DML:    CompiledSqlBinders.CheckedExecutorFor(dialect).ExecuteInTransactionAsync(tx, compiled, clientValues, limits, ct)
   DbException: timeout/unavailable classification first, then DmlErrorSanitizer.Map(dialect, ex)
@@ -57,7 +57,7 @@ GovernedSqlExecutor
 
 Behavior of this path: a table read counts against the WebSQL row cap (`WebSql.MaxAllowedRows`) and compile limits; errors use the `SqlCompilerErrorMapper` codes; each read writes the governed `WEBSQL_QUERY` audit entry in addition to the table-query entry of the calling service; there is no synthetic-data fallback. `SqlConnector` requires an `IColumnMaskingProvider` and resolves the executor in its own DI scope for every read.
 
-**Outside `Compile`.** The GraphQL tree compiler (`TreeSqlCompiler`) is the single documented exception to `ISqlEngine.Compile` for governed SQL reads: it builds one JSON-aggregating statement per selection tree (SQL Server `FOR JSON PATH`, PostgreSQL `jsonb_agg`, SQLite `json_group_array`), a shape the AST compiler does not produce. It renders its predicates and masks from the same typed policy model through `PolicyPredicateRenderer`, uses no legacy API and must not reach the binder. `TreeSqlCompiler.SupportsTreeCompile(dialect)` names the dialects it supports (SQL Server, PostgreSQL, SQLite); tables of other dialects (Oracle) are not exposed in the GraphQL schema (every root query runs through the tree compiler) and stay readable through OData, REST and MCP. The test `TreeVsCompilePolicyParityTests` guards the exception: for the same tenant, row filter and mask, the tree compiler and `Compile` expose the same rows and the same masked values. The other listed exceptions are the OLAP table reads and the federated staging reads. Federated (cross-source) plans run on DuckDB with bound parameters (`CrossSourcePlanner` produces a `CompiledSql`).
+**Outside `Compile`.** The GraphQL tree compiler (`TreeSqlCompiler`) is the single documented exception to `ISqlEngine.Compile` for governed SQL reads: it builds one JSON-aggregating statement per selection tree (SQL Server `FOR JSON PATH`, PostgreSQL `jsonb_agg`), a shape the AST compiler does not produce. It renders its predicates and masks from the same typed policy model through `PolicyPredicateRenderer`, uses no legacy API and must not reach the binder. `TreeSqlCompiler.SupportsTreeCompile(dialect)` names the dialects it supports (SQL Server, PostgreSQL, Databricks); tables of other dialects (Oracle) are not exposed in the GraphQL schema (every root query runs through the tree compiler) and stay readable through OData, REST and MCP. The test `TreeVsCompilePolicyParityTests` guards the exception: for the same tenant, row filter and mask, the tree compiler and `Compile` expose the same rows and the same masked values. The other listed exceptions are the OLAP table reads and the federated staging reads. Federated (cross-source) plans run on DuckDB with bound parameters (`CrossSourcePlanner` produces a `CompiledSql`).
 
 ### 2.2 Compiler passes
 
@@ -69,7 +69,7 @@ token guards -> parse -> AST build -> validate -> simplify (user tree only) -> s
 ```
 
 1. **Gates.** The dialect must have a capability entry and be `Production` (or the request sets `AllowExperimentalDialect`, which an architecture test forbids in production assemblies). The statement classes must be listed in `CompileRequest.Statements` and in the dialect's `DmlStatements`. `CompileRequest.Policy.Dml` must equal `DmlGuardOptions.Strict`, otherwise `SqlCompileConfigurationException`. `CompileLimits.Normalize` bounds `CompileTimeout` (default 2 s, maximum 30 s) and `MaxExpansionFactor` (default 64, maximum 256) and forces the variable-substitution token guard for Databricks.
-2. **Token guards** (`SqlTokenSecurityOptions`, set by `CompileRequestFactory`): comments, backslashes and escaped literals in strings, dollar quoting (every dialect), bracket lexer differentials (`[`, `]` and bracket or comment sequences inside strings and quoted identifiers; SQL Server and SQLite), non-ASCII identifiers, dots in quoted identifiers, time-travel clauses and reserved `autheris_` identifiers. `CompileRequest.Normalize` forces the `${...}` variable-substitution guard for Databricks. `[` is rejected on SQL Server and SQLite only; on PostgreSQL it is array syntax (`tags[1]`, `ARRAY[...]`). Oracle has no array type: array constructors and subscripts are rejected with a typed not-supported error (422 `ConstructNotSupported`), as on SQL Server.
+2. **Token guards** (`SqlTokenSecurityOptions`, set by `CompileRequestFactory`): comments, backslashes and escaped literals in strings, dollar quoting (every dialect), bracket lexer differentials (`[`, `]` and bracket or comment sequences inside strings and quoted identifiers; SQL Server), non-ASCII identifiers, dots in quoted identifiers, time-travel clauses and reserved `autheris_` identifiers. `CompileRequest.Normalize` forces the `${...}` variable-substitution guard for Databricks. `[` is rejected on SQL Server only; on PostgreSQL it is array syntax (`tags[1]`, `ARRAY[...]`). Oracle has no array type: array constructors and subscripts are rejected with a typed not-supported error (422 `ConstructNotSupported`), as on SQL Server.
 3. **Parse** (ANTLR, Trino grammar) with limits: query length 65,536 characters, nesting depth 100, parse-tree depth 3,000.
 4. **AST build and validate.** Function calls are checked against the dialect function map; a qualified or delimited function name (`"lower"(x)`, `"pg_catalog".lower(x)`) is rejected. CAST targets come from a closed type set (`boolean`, `tinyint`, `smallint`, `integer`, `bigint`, `real`, `double`, `decimal`/`numeric`, `varchar`, `char`, `text`, `varbinary`, `date`, `time`, `timestamp` with optional time zone). Identifiers starting with `autheris_` are reserved (`SQL_RESERVED_IDENTIFIER`).
 5. **Simplify** runs on the user tree before injection, so security predicates never exist while the simplifier runs.
@@ -98,7 +98,7 @@ Policy expressions are parsed once and cached by `PolicyExpressionParser` (`Poli
 
 Tables read by a policy subquery (dependent tables) are governed like primary tables: the governance record must belong to the statement's data source, be active and satisfy `DataSources:RequireTenantColumn` (with `TenantColumnExemptTables`); otherwise the policy's own table is denied.
 
-`MaskSpec` kinds: `Nullify`, `Redact`, `PartialMask`, `Hmac`, `GeoJitter`, `Constant`. All mask arguments except the rounding scale are bound parameters. Keyed HMAC is computed inside the database on SQL Server, PostgreSQL and SQLite (the `gateway_hmac_sha256` UDF registered by `SqlConnectionFactory`); on DuckDB, Oracle and Databricks (`InDbHmac = false`) it degrades to `Redact`.
+`MaskSpec` kinds: `Nullify`, `Redact`, `PartialMask`, `Hmac`, `GeoJitter`, `Constant`. All mask arguments except the rounding scale are bound parameters. Keyed HMAC is computed inside the database on SQL Server and PostgreSQL; on DuckDB, Oracle and Databricks (`InDbHmac = false`) it degrades to `Redact`.
 
 ### 2.5 Binders and checked execution
 
@@ -118,13 +118,12 @@ Tables read by a policy subquery (dependent tables) are governed like primary ta
 |---|---|---|---|
 | PostgreSQL | Production | yes | Session pin `search_path` |
 | SQL Server | Production | yes | Session options pinned |
-| SQLite | Production | yes | Statement interrupt at the timeout; HMAC via UDF |
 | Oracle | Production | yes | `BindByName`, TCPS, NLS pins; driver license (section 9) |
 | DuckDB | Production | no (not a data source dialect) | Engine of federated (cross-source) plans |
-| Databricks | Experimental | no | Compiles only with `AllowExperimentalDialect`; not executable through WebSQL |
+| Databricks | Production | yes | Non-transactional executor; Delta DML limits (section 3.2) |
 | Snowflake, ANSI | none | no | No capability entry: `Compile` throws `SqlCompileNotSupportedException(Dialect)` (501 `SQL_DIALECT_NOT_SUPPORTED`); the generators are reachable only from tests |
 
-Admission (`SqlDialectMapper.IsExecutable`) is derived, not listed: a dialect is executable when it maps to an AST dialect, `SqlConnectionFactory` can open a connection for it and its capability entry has the tier `Production`. The admitted set is exactly {PostgreSQL, SQL Server, SQLite, Oracle} (pinned by the test `Admission_ExactSet`). Because a tier change admits a dialect, `DialectCapabilityTable.cs` is under security CODEOWNERS. `ToTargetDialect` throws for an unmapped dialect (never a default). Rejection messages list the admitted dialects from the table. Tables of a data source whose dialect is not admitted appear in the startup report with the code `DIALECT_NOT_ADMITTED` (section 6.3).
+Admission (`SqlDialectMapper.IsExecutable`) is derived, not listed: a dialect is executable when it maps to an AST dialect, `SqlConnectionFactory` can open a connection for it and its capability entry has the tier `Production`. The admitted set is exactly {PostgreSQL, SQL Server, Oracle, Databricks} (pinned by the test `Admission_ExactSet`). Because a tier change admits a dialect, `DialectCapabilityTable.cs` is under security CODEOWNERS. `ToTargetDialect` throws for an unmapped dialect (never a default). Rejection messages list the admitted dialects from the table. Tables of a data source whose dialect is not admitted appear in the startup report with the code `DIALECT_NOT_ADMITTED` (section 6.3).
 
 For Databricks, `CheckedExecutorFor(Databricks)` is non-transactional: it refuses `RequiresRowCountCheck` and refuses any DML while `WebSql:MaxAffectedRows > 0`.
 
@@ -134,7 +133,6 @@ For Databricks, `CheckedExecutorFor(Databricks)` is non-transactional: it refuse
 |---|---|---|---|---|---|
 | SQL Server | yes | yes | yes | yes | yes (one trailing `;`) |
 | PostgreSQL | yes | yes | yes | yes | yes |
-| SQLite | yes | yes | yes | yes | no |
 | Oracle | yes | yes | yes | yes | at most one `UPDATE` and one `INSERT` clause; a `DELETE` clause or a repeated clause kind is rejected |
 | DuckDB | yes | yes | yes | yes | yes |
 | Databricks (Delta) | yes | yes, without the INSERT check option | yes, no subquery in the condition | yes, no subquery in the condition | yes |
@@ -147,7 +145,6 @@ DML needs `WebSql:AllowDml`, explicit approved `WriteRules` on consents/access p
 |---|---|---|---|---|---|
 | SQL Server | 2,100 | none (bind limit) | 128 characters | `@pN` | `OFFSET ... FETCH` |
 | PostgreSQL | 65,535 | none (bind limit) | 63 bytes (longer names are rejected, never truncated) | `$n` | `LIMIT/OFFSET` |
-| SQLite | 32,766 | none (bind limit) | unbounded | `?N` | `LIMIT/OFFSET` |
 | Oracle | 32,767 | 1,000 (ORA-01795) | 128 bytes | `:pN` | `OFFSET ... FETCH` |
 | DuckDB | 65,535 | none (bind limit) | unbounded | `$n` | `LIMIT/OFFSET` |
 | Databricks | 1,000 (provisional budget) | none | 255 characters | `:pN` | `LIMIT/OFFSET` |
@@ -164,13 +161,12 @@ A statement over a limit is rejected with `SqlLimitExceededException`; it is nev
 
 - With `true` and no `DefaultSchema` the gateway refuses to start (the connection factory would refuse the source at request time).
 - A WebSQL-reachable PostgreSQL or Oracle source (default data source, `AllowedDataSources`, `DataSourceMappings`, `TenantDataSourceAllowlist`) always needs `DefaultSchema`, regardless of the flag.
-- `false` is only for a source that no WebSQL path reaches. SQL Server and SQLite ignore both settings.
+- `false` is only for a source that no WebSQL path reaches. SQL Server ignores both settings.
 
 ### 4.2 Other session settings
 
 - PostgreSQL sessions set `standard_conforming_strings = on` and `TimeZone = UTC` with the tenant context.
 - SQL Server sessions pin `ANSI_WARNINGS`, `ANSI_NULLS`, `ANSI_PADDING`, `CONCAT_NULL_YIELDS_NULL`, `ARITHABORT` and `QUOTED_IDENTIFIER` on and `NUMERIC_ROUNDABORT` off on every rental (verified through `@@OPTIONS`), and set the tenant, user and purpose through `sp_set_session_context` (read-only keys). `DataSources:Connections:<name>:ReadUncommitted` (default `false`) selects `READ UNCOMMITTED`.
-- SQLite connections read back `trusted_schema` and register the `gateway_hmac_sha256` UDF. `SqliteProviderExecutionGuard` interrupts a statement at `WebSql:ExecutionTimeoutSeconds` (504 `SQL_TIMEOUT`) and on cancellation. `IProviderExecutionGuard` is a required dependency of the executors.
 - Oracle: section 4.3.
 
 ### 4.3 Oracle connection policy
@@ -205,7 +201,7 @@ Applies to data sources whose provider is Oracle (`DataSources:Connections:<name
 
 ### 5.2 Function and CAST allowlists, CTE identity
 
-- **Functions.** `DialectCapabilities.Functions` is a declarative per-dialect map built from the WebSQL allowlist (`SqlFunctionAllowlists`) plus the Trino functions the compiler rewrites. A function without a rule is rejected. `WebSql:AdditionalAllowedFunctions` and `CompileRequest.AllowedFunctions` can only narrow the map; qualified function names are never accepted from the caller list. A built-in deny list (for example `reflect`, `java_method`, `secret`, `IS_ROLEMEMBER`, `DBURITYPE`, `XMLTYPE`; on SQLite `load_extension`, `pragma_*`, `sqlite_*` and `gateway_hmac_sha256` from user SQL) is never permitted. Table functions are rejected.
+- **Functions.** `DialectCapabilities.Functions` is a declarative per-dialect map built from the WebSQL allowlist (`SqlFunctionAllowlists`) plus the Trino functions the compiler rewrites. A function without a rule is rejected. `WebSql:AdditionalAllowedFunctions` and `CompileRequest.AllowedFunctions` can only narrow the map; qualified function names are never accepted from the caller list. A built-in deny list (for example `reflect`, `java_method`, `secret`, `IS_ROLEMEMBER`, `DBURITYPE`, `XMLTYPE`; `gateway_hmac_sha256` from user SQL) is never permitted. Table functions are rejected.
 - **CAST.** Closed target-type set (section 2.2 step 4). The emitter spells types through the dialect's map; request text is never emitted as a type.
 - **CTEs.** The CTE definition is emitted as a delimited identifier and every reference to it is rewritten to the same identifier. `WITH RECURSIVE` is opt-in (`Gateway:WebSql:AllowRecursiveCte`, default `false`) and read-only: with the switch off, and for any recursive WITH in INSERT, UPDATE, DELETE or MERGE, the statement is a 422 `SQL_CONSTRUCT_NOT_SUPPORTED`; the check runs first, before any table lookup, in the router, the rewriter and the compiler. With the switch on, the analyzer and the compiler agree on scope: the name of a CTE of a `WITH RECURSIVE` is in scope inside its own body (and, per CTE in order, for the following CTEs), so a self-reference is a CTE reference and never a table. The `RECURSIVE` keyword is required in the input: a CTE that references its own name without it is a 422 `SQL_CONSTRUCT_NOT_SUPPORTED` before any table lookup (on the router, the MCP target resolver and the rewriter), whether the name is an existing, a forbidden or an unknown table, because in Trino SQL such a reference names the outer table. A recursive CTE name that equals a table of the request catalog is rejected; a name that equals a table the statement does not reference is a plain CTE and behaves like any unknown name. A recursive CTE across data sources is a 422 before any provider call or staging; the OLAP/DuckDB staging path rejects `RECURSIVE`. Tenant filter, row policy and masks are applied at every table scan, so the anchor and the recursive member are secured identically; the masked-output set of a recursive CTE is the fixed point over all members, so the predicate, aggregate and join guards behave as for a non-recursive CTE. Policy fragments, virtual filters and every request not built by `CompileRequestFactory` keep the switch off. CTE names that differ only by case within one visible scope are rejected. A non-recursive CTE that shadows a physical table has its body secured.
 - **Names.** Three-part names select the catalog and are checked against the data source; one- and two-part names that are ambiguous across catalogs are rejected. Unqualified names resolve through the pinned default schema.
@@ -218,7 +214,6 @@ The tenant predicate is `col = value AND <byte-exact equality>`; the plain equal
 |---|---|
 | SQL Server | `CAST(CAST(col AS nvarchar(256)) AS varbinary(512))` equals the same cast of the value, and `DATALENGTH` matches |
 | PostgreSQL | `textsend(CAST(col AS text))` equals `textsend(CAST(value AS text))` |
-| SQLite | blob cast of both sides |
 | DuckDB | `encode(CAST(col AS varchar))` equals `encode(CAST(value AS varchar))` |
 | Oracle | `"SYS"."UTL_RAW"."CAST_TO_RAW"` of both sides, over `VARCHAR2(4000)` casts; an empty tenant string is rejected because Oracle treats it as NULL |
 | Databricks | plain equality on `UTF8_BINARY` columns, binary comparison for other or unknown collations |
@@ -298,7 +293,7 @@ The client message is always the fixed message of the code; it never contains `E
 | Execution timeout / source unavailable (`DataAccessErrorClassifier`, after all rules) | 504 / 503 | `SQL_TIMEOUT` / `SQL_SOURCE_UNAVAILABLE` |
 
 - `SQL_POLICY_DENIED` is the one code for "table not usable": not registered, inactive, no columns, case-spelling conflict, governance column missing in the database, catalog load failure, unparsable or conflicting policy, access-decision deny. A denied (hidden) column and a column that does not exist produce the same code and message, so a response never tells whether a table or column exists.
-- A recursive statement that is not stopped by a depth or cycle error ends at `Gateway:WebSql:ExecutionTimeoutSeconds` as 504 `SQL_TIMEOUT` (PostgreSQL, SQLite through the execution guard, Oracle when the database does not raise ORA-32044). The driver text of a 530 or ORA-32044 error is never part of the response, the audit record or the log message.
+- A recursive statement that is not stopped by a depth or cycle error ends at `Gateway:WebSql:ExecutionTimeoutSeconds` as 504 `SQL_TIMEOUT` (PostgreSQL through the execution guard, Oracle when the database does not raise ORA-32044). The driver text of a 530 or ORA-32044 error is never part of the response, the audit record or the log message.
 - `SQL_POLICY_VIOLATION` is reserved for statement-level rules that do not depend on a table: DDL, a function that is not permitted, a read-only token, a missing write grant or DML transport gate, a table-less statement.
 - `SQL_COMPILER_INVARIANT` and `DML_CHECKED_EXECUTION_REQUIRED` are counted by `autheris_sql_compiler_invariant_failures_total`.
 - Other codes of the tenant middleware: 403 `TENANT_UNKNOWN`, 429 `TENANT_REGISTRATION_RATE_LIMITED`, 503 `TENANT_REGISTRY_UNAVAILABLE`, 403 `CROSS_TENANT_ACCESS_FORBIDDEN`, 401 `UNAUTHORIZED_NO_SID`.
@@ -314,7 +309,7 @@ The client message is always the fixed message of the code; it never contains `E
 | `SQL_DATA_ERROR` | 2628, 8152, 245, 8114, 8115, 242, 241, 220, 232, 295, 9803 | SQLSTATE class 22 | 12899, 1722, 1858, 1861, 1840, 1843, 1438, 1401, 1476, 6502, 1830 | `CAST_INVALID_INPUT`, `CAST_OVERFLOW`, `ARITHMETIC_OVERFLOW`, `NUMERIC_VALUE_OUT_OF_RANGE`, `INVALID_ARRAY_INDEX`, `DELTA_EXCEED_CHAR_VARCHAR_LIMIT` |
 | `SQL_PROVIDER_ERROR` | every other error | every other error | every other error | every other error |
 
-SQLite and DuckDB errors are classified by their provider error classes and message patterns into the same three results.
+DuckDB errors are classified by their provider error classes and message patterns into the same three results.
 
 ## 6. Audit and Startup
 
@@ -365,7 +360,7 @@ Correlated consent filters and active row/virtual filters are checked at host st
 | `Gateway:WebSql:Enabled` | `false` | Enables WebSQL and the startup checks of section 6 |
 | `Gateway:WebSql:AllowDml` | `false` | Permits DML (with explicit approved `WriteRules`) |
 | `Gateway:WebSql:MaxAffectedRows` | `1000` | Affected-row limit per DML statement, enforced in the transaction; `0` = unlimited (listed as a DANGER bypass when DML is enabled) |
-| `Gateway:WebSql:ExecutionTimeoutSeconds` | `30` | Command timeout; SQLite statements are interrupted at this time (504) |
+| `Gateway:WebSql:ExecutionTimeoutSeconds` | `30` | Command timeout |
 | `Gateway:WebSql:AllowRecursiveCte` | `false` | Permits `WITH RECURSIVE` in read statements. Requires `ExecutionTimeoutSeconds` between 1 and 300 (the start fails otherwise) and logs one startup warning that names the temp-space prerequisite below |
 | `Gateway:WebSql:MaxRecursionDepth` | `100` | Recursion depth, 1 to 10000 (the start fails outside the range); emitted on SQL Server as `OPTION (MAXRECURSION n)`, the only text the invariant checker accepts as an `OPTION` clause. Never taken from SQL text; a user-written `OPTION (...)` is a syntax error |
 | `Gateway:WebSql:AdditionalAllowedFunctions` | empty | Narrows the dialect function map; never widens it |
@@ -407,19 +402,19 @@ On a pull request the `sql-compiler-gate` job starts in parallel with the other 
 | G1 | Build and test suites |
 | G2 | Conformance matrix: Trino input -> expected SQL and parameter list per dialect |
 | G3 | Round-trip identity of generated typed ASTs |
-| G4 | Differential corpus: the live AST outcome of every corpus statement, executed on SQLite, PostgreSQL, SQL Server and Oracle, against the frozen legacy results; `looser` outcomes fail unless approved in `tests/Autheris.Tests.SqlCompilerGate/Corpus/accepted-differences.json` |
+| G4 | Differential corpus: the live AST outcome of every corpus statement, executed on PostgreSQL, SQL Server and Oracle, against the frozen legacy results; `looser` outcomes fail unless approved in `tests/Autheris.Tests.SqlCompilerGate/Corpus/accepted-differences.json` |
 | G5 | Property and fuzz tests (fail-closed typing, partition oracles) |
-| G6 | Real execution (Testcontainers PostgreSQL, SQL Server, Oracle; in-process SQLite and DuckDB; Spark/Delta as Databricks proxy) |
+| G6 | Real execution (Testcontainers PostgreSQL, SQL Server, Oracle; in-process DuckDB; Spark/Delta as Databricks proxy) |
 | G7 | Security regression suites (`Category=Security`); gate tests run in Debug and Release with the security mutant hooks (`ICompilerHooks`, implemented in the test assembly only; production uses the no-op hooks and all controls are always enabled) |
 | G8 | Performance: allocation and Gen2 count compared with `benchmarks/baselines/sql-compiler-legacy.json` (`tools/SqlGate.BenchCheck`) |
 | G9 | Live Databricks SQL warehouse (nightly, secret-gated, skipped without secrets) |
 | G10 | Consumer parity of the IR renderers |
 
-**Frozen legacy results.** The legacy engine no longer exists. Its outcomes were recorded once from the last tree that contained it and are committed as `tests/Autheris.Tests.SqlCompilerGate/golden-results/legacy-<Dialect>.json` (SQLite, PostgreSQL, SQL Server, Oracle; every corpus statement in both scenarios). The files are never regenerated. The differential classifies the live AST outcome against them with unchanged rules (rows, mask and write direction). A corpus statement without a frozen result fails the gate; `FrozenLegacyTests` pins the codec, the coverage and the classification.
+**Frozen legacy results.** The legacy engine no longer exists. Its outcomes were recorded once from the last tree that contained it and are committed as `tests/Autheris.Tests.SqlCompilerGate/golden-results/legacy-<Dialect>.json` (PostgreSQL, SQL Server, Oracle; every corpus statement in both scenarios). The files are never regenerated. The differential classifies the live AST outcome against them with unchanged rules (rows, mask and write direction). A corpus statement without a frozen result fails the gate; `FrozenLegacyTests` pins the codec, the coverage and the classification.
 
 **Accepted differences.** Every differential outcome that deviates from the frozen legacy result is recorded in `tests/Autheris.Tests.SqlCompilerGate/Corpus/accepted-differences.json`. `entries` group statements per dialect, class (`ast-stricter`) and reason (for example `SecurityException`, `MaskedAggregationException`, `UnfilteredDmlException`) and carry a concrete `justification`, an `issue`, a `reviewer` and an `approval` of `pending` or `approved`. `legacyDefects` record statements where the legacy result itself was wrong (for example an unexpanded `WITH RECURSIVE` member). `AcceptedDifferencesWriter` proposes new entries as `pending` with a placeholder justification. Under `SQLGATE_PROFILE=cutover`, `CutoverPrecondition_EveryAcceptedDifferenceIsApproved` fails while any entry is `pending`.
 
-**Recursive CTE tests (issue #277).** `CrossSourceQueryRouterRecursiveCteTests` (gate order, keyword-less self-reference without an existence oracle, cross-source rejection), `WebSqlRecursionOptionsValidationTests` (depth range, timeout 1..300, startup warning), `SqlErrorSurfacesTests.RecursiveCteDisabled_Is422ConstructNotSupported`, `McpRecursiveCteGuardrailTests`, `GovernedSqlExecutorX1Tests` (`recursiveCte` audit field on success, failure and limit records, no driver text), `GovernedWebSqlIntegrationTests.WebSql_RecursiveCte_*` and `WebSql_KeywordlessSelfReference_*` (endpoint level: tenant rows, row policy and masks on both members, guards, 422 codes, user `OPTION` hint is a syntax error), and per provider `RecursiveCte_HierarchyWalk_ReturnsSameRowsAsUnsecuredQuery`, `RecursiveCte_CounterToThree_ReturnsThreeRows`, `RecursiveCte_OuterAggregateOverRunaway_IsBounded` (SQL Server `SQL_LIMIT_EXCEEDED`; PostgreSQL and SQLite timeout; Oracle ORA-32044 or timeout), SQL Server `RecursiveCte_CyclicData_StopsAtMaxRecursionDepth` and Oracle `RecursiveCte_CyclicData_MapsCycleErrorToLimitExceeded`.
+**Recursive CTE tests (issue #277).** `CrossSourceQueryRouterRecursiveCteTests` (gate order, keyword-less self-reference without an existence oracle, cross-source rejection), `WebSqlRecursionOptionsValidationTests` (depth range, timeout 1..300, startup warning), `SqlErrorSurfacesTests.RecursiveCteDisabled_Is422ConstructNotSupported`, `McpRecursiveCteGuardrailTests`, `GovernedSqlExecutorX1Tests` (`recursiveCte` audit field on success, failure and limit records, no driver text), `GovernedWebSqlIntegrationTests.WebSql_RecursiveCte_*` and `WebSql_KeywordlessSelfReference_*` (endpoint level: tenant rows, row policy and masks on both members, guards, 422 codes, user `OPTION` hint is a syntax error), and per provider `RecursiveCte_HierarchyWalk_ReturnsSameRowsAsUnsecuredQuery`, `RecursiveCte_CounterToThree_ReturnsThreeRows`, `RecursiveCte_OuterAggregateOverRunaway_IsBounded` (SQL Server `SQL_LIMIT_EXCEEDED`; PostgreSQL timeout; Oracle ORA-32044 or timeout), SQL Server `RecursiveCte_CyclicData_StopsAtMaxRecursionDepth` and Oracle `RecursiveCte_CyclicData_MapsCycleErrorToLimitExceeded`.
 
 ### 8.2 Architecture guards
 
@@ -440,12 +435,12 @@ On a pull request the `sql-compiler-gate` job starts in parallel with the other 
 - Literal bind types follow the literal's type. Comparing a literal with a column of another type (for example a numeric literal against a text tenant column) is rejected or can raise a provider conversion error.
 - Triggers that change policy columns after an insert are not covered by the check option. Governed tables must not have such triggers.
 - The catalog `DataType` and `Collation` come from database metadata; the INSERT check option, the bind types and the Databricks collation shortcut trust them.
-- Not usable on the governed path: table functions, qualified function names, and on SQL Server and SQLite any `[` token (bracket lexer differential guard).
-- Recursive CTEs (opt-in, section 5.2) are read-only and single-source. The bound per dialect: SQL Server stops at `MaxRecursionDepth` (`OPTION (MAXRECURSION n)`, error 530, `SQL_LIMIT_EXCEEDED`); Oracle stops on a detected cycle (ORA-32044, `SQL_LIMIT_EXCEEDED`; the database also raises it for an unbounded counter); every other runaway, including a non-cyclic one on PostgreSQL and SQLite, ends at the execution timeout (`SQL_TIMEOUT`). The row cap of the outer statement stops a streaming plan early on PostgreSQL, SQLite and SQL Server, but a blocking operator (aggregate, `ORDER BY`, `DISTINCT`, hash join) defeats it, so the cap is best effort and never the bound. A table-less recursive statement is refused like every table-less WebSQL statement.
+- Not usable on the governed path: table functions, qualified function names, and on SQL Server any `[` token (bracket lexer differential guard).
+- Recursive CTEs (opt-in, section 5.2) are read-only and single-source. The bound per dialect: SQL Server stops at `MaxRecursionDepth` (`OPTION (MAXRECURSION n)`, error 530, `SQL_LIMIT_EXCEEDED`); Oracle stops on a detected cycle (ORA-32044, `SQL_LIMIT_EXCEEDED`; the database also raises it for an unbounded counter); every other runaway, including a non-cyclic one on PostgreSQL, ends at the execution timeout (`SQL_TIMEOUT`). The row cap of the outer statement stops a streaming plan early on PostgreSQL and SQL Server, but a blocking operator (aggregate, `ORDER BY`, `DISTINCT`, hash join) defeats it, so the cap is best effort and never the bound. A table-less recursive statement is refused like every table-less WebSQL statement.
 - Client-named parameters are not supported in federated (cross-source) queries; such a statement fails closed.
 - The GraphQL tree compiler and the OLAP/staging reads (section 2.1) do not run through `Compile`; they render the typed policy model.
 - Oracle uses `Oracle.ManagedDataAccess.Core` under the Oracle Free Use Terms and Conditions; the license review is a release gate for announcing Oracle as supported.
-- Databricks is Experimental and not admitted to WebSQL: the bind budget of 1,000 is provisional, Delta has no INSERT check option and no subqueries in `UPDATE`/`DELETE` conditions, and Databricks DML is refused while `MaxAffectedRows > 0`.
+- Databricks is admitted to WebSQL with these limits: the bind budget of 1,000 is provisional, Delta has no INSERT check option and no subqueries in `UPDATE`/`DELETE` conditions, and Databricks DML is refused while `MaxAffectedRows > 0`.
 - Snowflake and ANSI have no capability entry.
 - The compile result is cached per canonical request; a catalog change is detected through table fingerprints, not through events.
 
@@ -463,8 +458,7 @@ Reference for operators and API clients moving from a release with the legacy to
 | `AuditKeyStartupCheck` stops the host outside Development and Test without a usable audit key | Configure `GovernanceDb:AuditHmacKeyVaultRef` or `DataMasking:HmacSecretKeyVaultRef` (at least 32 bytes) |
 | `RequireDefaultSchema` defaults to `true` | Set `DefaultSchema` for every PostgreSQL and Oracle source, or `RequireDefaultSchema = false` for a source that no WebSQL path reaches |
 | The tenant registry is on by default | A tenant selected by header must already be registered (IdP login or `Tenants` configuration), otherwise 403 `TENANT_UNKNOWN`; resolve collisions with the endpoint of section 5.4; `Registry:Enabled = false` opts out |
-| Admitted dialects are exactly PostgreSQL, SQL Server, SQLite and Oracle | Databricks sources are not executable through WebSQL; Snowflake is never executable |
-| SQLite statements are interrupted at `WebSql:ExecutionTimeoutSeconds` | Clients that relied on unbounded SQLite statements receive 504 |
+| Admitted dialects are exactly PostgreSQL, SQL Server, Oracle and Databricks | Snowflake is never executable; SQLite data sources are rejected |
 | `RowFilters.SubqueryStrategy` is ignored | Policy subqueries are always correlated |
 | Startup | Review the `DeniedTablesStartupReporter` (`PolicyPredicateLinter`) startup report for any unparsable production predicates or denied tables |
 
@@ -502,7 +496,7 @@ Reference for operators and API clients moving from a release with the legacy to
 
 ## 11. Performance
 
-Measured with the benchmark runner (`dotnet run -c Release -- compile` in `benchmarks/Autheris.Benchmarks`, `CompilePathBenchmark`), .NET 10 on Linux (WSL2), single thread. Query: an aggregating join with a `WHERE`, `GROUP BY` and `ORDER BY`, two secured tables.
+Measured with the benchmark runner (`dotnet run -c Release -- compile` in `benchmarks/Autheris.Benchmarks`, `CompilePathBenchmark`), .NET on Linux (WSL2), single thread. Query: an aggregating join with a `WHERE`, `GROUP BY` and `ORDER BY`, two secured tables.
 
 | Path | Result | Regression limit of the runner |
 |---|---|---|

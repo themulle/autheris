@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # WP-SIMPL-10 / PLAN-SIMPL: Container Image & Runtime Footprint Measurement Script
-# Measures uncompressed/compressed image size, cold-start latency, warm latency,
+# Measures uncompressed/compressed image size, cold-start latency, warm
+# health-probe latency (GET /health/ready; no governed query is executed),
 # and verifies lazy loading of DuckDB and Oracle native assemblies.
 # ==============================================================================
 set -euo pipefail
@@ -254,8 +255,8 @@ for i in $(seq 1 "$ITERATIONS"); do
   echo "  Iteration $i: $DURATION_MS ms"
 done
 
-# Step 5: Warm Latency Measurement
-echo "Measuring warm latency (Warmup: $WARM_UP, Requests: $WARM_REQUESTS)..."
+# Step 5: Warm health-probe latency (GET /health/ready only; no SQL, grant evaluation or source query)
+echo "Measuring warm health-probe latency (Warmup: $WARM_UP, Requests: $WARM_REQUESTS)..."
 CLEANUP_CONTAINER=$($CONTAINER_ENGINE run -d -p "$PORT:8080" "${RUN_ENV[@]}" autheris:measure)
 DEADLINE=$(( $(date +%s) + 60 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
@@ -265,7 +266,7 @@ while [ "$(date +%s)" -lt "$DEADLINE" ]; do
   sleep 0.05
 done
 
-# Warmup queries
+# Warmup probes
 for _ in $(seq 1 "$WARM_UP"); do
   curl -s -f -o /dev/null "http://127.0.0.1:$PORT/health/ready" 2>/dev/null || true
 done
@@ -305,7 +306,7 @@ WARM_P50=$(calc_percentile 50 "${WARM_TIMES[@]}")
 WARM_P99=$(calc_percentile 99 "${WARM_TIMES[@]}")
 
 echo "Cold Start Latency: P50=$COLD_P50 ms | P95=$COLD_P95 ms"
-echo "Warm Query Latency: P50=$WARM_P50 ms | P99=$WARM_P99 ms"
+echo "Warm Health-Probe Latency (/health/ready): P50=$WARM_P50 ms | P99=$WARM_P99 ms"
 
 # Host metadata
 HOSTNAME_VAL="$(hostname 2>/dev/null || echo "unknown")"

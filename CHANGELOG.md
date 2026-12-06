@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+> **Releases before 1.8.0 were reconstructed.** The entries for 1.0.0 through 1.7.0 were written after the fact; their headings carry reconstructed dates, not release dates, and the work they list may have landed later than stated. The repository history starts on 2026-10-04. The tag (commit) dates are authoritative:
+>
+> | Version | Tag date |
+> |---|---|
+> | 1.0.0 | 2026-10-05 |
+> | 1.1.0 | 2026-10-08 |
+> | 1.2.0 | 2026-10-19 |
+> | 1.3.0 | 2026-10-23 |
+> | 1.4.0 | 2026-10-26 |
+> | 1.5.0 | 2026-10-26 |
+> | 1.6.0 | 2026-10-30 |
+> | 1.7.0 | 2026-11-02 |
+>
+> From 1.8.0 (2026-11-16) on, entries and dates are written at release time.
+
 ## [Unreleased]
 
 ## [2.5.0] - 2026-12-06

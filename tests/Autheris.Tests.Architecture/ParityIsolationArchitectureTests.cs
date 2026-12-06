@@ -14,7 +14,7 @@ public sealed partial class ParityIsolationArchitectureTests
 {
     private const string ParityProject = "Autheris.Tests.Parity";
     private const string NightlyWorkflow = "parity-nightly.yml";
-    private const string PlanPath = "docs/plans/2026-10-23-plan-nightly-parity-tests.md";
+    private const string PlanPath = "tests/Autheris.Tests.Parity/parity-gap-registry.md";
 
     [GeneratedRegex(@"\\\r?\n\s*")]
     private static partial Regex Continuation();
@@ -476,7 +476,7 @@ public sealed partial class ParityIsolationArchitectureTests
         headings.Distinct().Count().ShouldBe(headings.Count, "duplicate gap draft headings");
 
         var used = ParitySourceFiles(root).SelectMany(f => GapIdPattern().Matches(File.ReadAllText(f)).Select(m => m.Value)).Distinct().ToList();
-        used.Except(headings).ShouldBeEmpty("gap ids used in parity sources without a '### PARITY-GAP-NNN' draft in section 5 of the plan");
+        used.Except(headings).ShouldBeEmpty("gap ids used in parity sources without a '### PARITY-GAP-NNN' draft in tests/Autheris.Tests.Parity/parity-gap-registry.md");
 
         // SEC-PAR-05d: no KnownGap on Security-trait tests
         ParitySourceFiles(root).SelectMany(f => SecurityTestsWithKnownGap(File.ReadAllText(f))).ShouldBeEmpty();

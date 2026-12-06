@@ -12,7 +12,7 @@ Comprehensive competitive breakdown between **Autheris Enterprise Gateway** and 
 | **Developer Experience (DX)** | **Frictionless:** App developers and AI agents query standard GraphQL/REST with policies automatically enforced | **Complex:** Requires database drivers, custom proxy configurations, and steep learning curve for developers |
 | **Protocol Diversity** | **Universal:** Single governed view exposed simultaneously as GraphQL, REST, WebSQL, OData v4, Arrow IPC over HTTP | **SQL Only:** Primarily limited to database-level access and SQL data warehouses |
 | **Application-Level Features** | **Full Gateway Capabilities:** Caching (Redis L1/L2), compiled SQL template cache, rate limiting, subscriptions, MCP tools | **Pure Governance:** No API routing, schema stitching, caching, or GraphQL capabilities |
-| **Deployment Complexity** | **Single .NET 10 Binary / Helm Chart:** Lightweight footprint, runs locally or in high-availability Kubernetes | **Heavyweight Infrastructure:** Complex multi-component control plane requiring dedicated infrastructure teams |
+| **Deployment Complexity** | **Single .NET 11 Binary / Helm Chart:** Lightweight footprint, runs locally or in high-availability Kubernetes | **Heavyweight Infrastructure:** Complex multi-component control plane requiring dedicated infrastructure teams |
 
 ---
 

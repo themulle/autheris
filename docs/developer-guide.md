@@ -13,7 +13,7 @@ This guide helps engineers run the gateway locally with a single PostgreSQL depe
 7. [Adding New Queries and Dynamic Tables](#7-adding-new-queries-and-dynamic-tables)
 8. [Testing Data Catalog Synchronization](#8-testing-data-catalog-synchronization)
 9. [Testing Lineage & GDPR Disclosure Queries](#9-testing-lineage--gdpr-disclosure-queries)
-10. [Casbin removal gate](#10-casbin-removal-gate)
+10. [Authorization model](#10-authorization-model)
 11. [Testing In-Memory OLAP & Arrow Export](#11-testing-in-memory-olap--arrow-export-f-data-03--f-data-04)
 
 ---
@@ -365,7 +365,7 @@ query GetGdprDisclosure {
 
 ## 10. Authorization model
 
-Casbin is not part of Autheris (ADR-020): data access is granted only by grant records (consents), column rules and virtual filters. All legacy Casbin models and policies have been removed from the repository.
+Data access (ADR-020) is granted only by grant records (consents), column rules and virtual filters.
 
 ---
 

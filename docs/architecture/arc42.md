@@ -3,15 +3,15 @@
 ## 1. Introduction and Goals
 
 ### 1.1 Requirements Overview
-The GraphQL Enterprise Gateway acts as a centralized, secure data access layer across diverse enterprise databases (SQL Server, PostgreSQL, SQLite). In contrast to conventional role-based access control, this gateway enforces **Data-Owner-Consent**:
+The GraphQL Enterprise Gateway acts as a centralized, secure data access layer across diverse enterprise databases (SQL Server, PostgreSQL, Oracle, Databricks). In contrast to conventional role-based access control, this gateway enforces **Data-Owner-Consent**:
 - Data Owners hold sovereign governance over their tables and schemas.
 - Access requires explicit, approved consents granted to users or Active Directory security groups (SIDs).
 - Granular column-level access controls (PLAIN, MASKED with format preservation / HMAC pseudonymization, NULLIFIED, REDACTED) and row-level SQL filters.
 - Zero-Trust default: Any access without an active, non-expired, non-revoked consent results in immediate `FORBIDDEN` rejection.
 
 ### 1.2 Quality Goals
-1. **Security & Zero Trust**: Strict least-privilege, tamper-evident audit logging (SHA-256 hash chaining), out-of-process credential protection.
-2. **Performance & Low Latency**: P99 consent resolution latency < 15ms via two-tier caching (L1 MemoryCache + L2 Redis) with policy epoch invalidation.
+1. **Security & Zero Trust**: Strict least-privilege, tamper-evident audit logging (keyed HMAC-SHA256 hash chaining), out-of-process credential protection.
+2. **Performance & Low Latency**: Low-latency consent resolution via two-tier caching (L1 MemoryCache + L2 Redis) with policy epoch invalidation.
 3. **High Availability & Zero-Downtime**: Seamless rolling deployments with a 6-phase graceful drain protocol and dual-probe Kubernetes health checks (`/health/live`, `/health/ready`).
 4. **Developer Experience**: Local development against a PostgreSQL governance store (compose stack) with demo data and test authentication simulation.
 
@@ -25,16 +25,16 @@ The GraphQL Enterprise Gateway acts as a centralized, secure data access layer a
 
 ## 2. Architecture Constraints
 
-- **Platform**: .NET 10 / C# 14, ASP.NET Core Minimal API.
-- **GraphQL Engine**: Hot Chocolate 16.6.7 with dynamic schema generation and dynamic type projection.
+- **Platform**: .NET 11 (`net11.0`), ASP.NET Core Minimal API.
+- **GraphQL Engine**: Hot Chocolate 16.7.5 with dynamic schema generation from the table catalog.
 - **Multi-Protocol Authentication**:
   - **Kubernetes Ingress ForwardAuth**: Offloaded authentication via Traefik Ingress (Authelia, Keycloak, Authentik, OAuth2-Proxy) with proxy CIDR filtering and pre-shared secrets (`X-Forwarded-Secret`).
   - **Enterprise Identity Providers**: Microsoft Entra ID (Azure AD) and AD FS JWT Bearer tokens with normalized claims transformation (`EnterpriseClaimsTransformation`).
   - **HTTP Basic Authentication**: Direct Basic Auth headers on queries and dedicated verification endpoint (`/api/auth/login`).
-  - **Kerberos / SPNEGO Negotiate**: Windows Integrated Authentication extracting Windows Security Identifiers (`Sid`).
+  - **Kerberos / SPNEGO Negotiate**: Windows Integrated Authentication extracting Windows Security Identifiers (`Sid`); experimental and not tested end to end.
   - **Development Simulation**: Header-based SID simulation (`X-Test-User-Sid`), strictly restricted to `Development` mode.
-- **Database Dialects & Real Execution**: Native ADO.NET execution with RLS pushdown across Microsoft SQL Server (T-SQL), PostgreSQL (PL/pgSQL), and SQLite (plus Oracle as an AST target dialect without native driver, and Databricks as a catalog dialect without generator and driver).
-- **Zero External Dependencies in Dev**: Fully functional offline development and CI without requiring running Redis or external DB instances.
+- **Database Dialects & Real Execution**: Native ADO.NET execution with RLS pushdown across Microsoft SQL Server (T-SQL), PostgreSQL and Oracle (native driver `Oracle.ManagedDataAccess.Core`), plus Databricks through the SQL Statement Execution API (`DatabricksStatementExecutionClient`). The governance store is PostgreSQL (default) or SQL Server; SQLite is rejected at startup.
+- **Optional Redis**: Redis is not required for development; caches and rate limiters fall back to in-process implementations. The governance store needs a PostgreSQL or SQL Server instance.
 
 ---
 
@@ -51,7 +51,7 @@ flowchart TD
     Gateway -->|Read/Write Governance Catalog| GovDB[(Governance Database / PostgreSQL / SQL Server)]
     Gateway -->|Parameterized Dynamic SQL with RLS Pushdown| TargetDB1[(Finance DB - SQL Server)]
     Gateway -->|Parameterized Dynamic SQL with RLS Pushdown| TargetDB2[(HR DB - PostgreSQL)]
-    Gateway -->|Parameterized Dynamic SQL with RLS Pushdown| TargetDB3[(Analytics DB - SQLite)]
+    Gateway -->|Parameterized Dynamic SQL with RLS Pushdown| TargetDB3[(Analytics DB - Oracle)]
 ```
 
 ### 3.1 Business Context
@@ -83,7 +83,7 @@ The Gateway mediates all queries to enterprise data stores. The caller's identit
    - Distributed sliding-window rate limiters and token buckets protect against cluster-wide DoS attacks.
    - Distributed mutation idempotency deduplicates governance operations across replicas.
 6. **Tamper-Evident Audit Hash Chaining (F-DATA-09)**:
-   - Every mutation and policy transition generates an audit record whose SHA-256 hash incorporates the previous record's hash, forming an unbroken cryptographic chain. Outside Development, HMAC keys require at least 32 UTF-8 bytes (minimum 256 bits of entropy, recommended as Base64, R-DEP-2).
+   - Every mutation and policy transition generates an audit record whose keyed HMAC-SHA256 hash incorporates the previous record's hash, forming an unbroken cryptographic chain. Outside Development, HMAC keys require at least 32 UTF-8 bytes (minimum 256 bits of entropy, recommended as Base64, R-DEP-2).
 7. **Enforced Four-Eyes Lifecycle & Separation of Duties (F-CONS-05)**:
    - High-sensitivity tables require two distinct approvers (`RequiresFourEyes = true`). Under D-4 (ADR-010), high sensitivity applies to `CONFIDENTIAL` and higher (rank >= 3) as well as unknown values; `MEDIUM` is not high sensitivity.
    - Self-approval by requesters and duplicate approvals by the same approver are strictly prohibited.
@@ -128,7 +128,7 @@ classDiagram
     }
 
     namespace Infrastructure {
-        class PostgreSqlGovernanceRepository
+        class GovernanceRepository
         class SqlConnectionFactory
         class ConsentCacheService
         class RedisEventBus
@@ -138,13 +138,13 @@ classDiagram
     }
 
     namespace GraphQL {
-        class DynamicTableType
+        class CatalogGraphQlTypeModule
         class Query
         class Mutation
     }
 
     IGatewayExecutionService <|.. GatewayExecutionService
-    IGovernanceRepository <|.. PostgreSqlGovernanceRepository
+    IGovernanceRepository <|.. GovernanceRepository
     ISqlConnectionFactory <|.. SqlConnectionFactory
 ```
 
@@ -152,20 +152,20 @@ classDiagram
 Contains domain models (`Table`, `Consent`, `AuditLogEntry`, `PolicyEpoch`, `DatasourceAuthDto`, `PrincipalResolutionItem`, `AccessPlanTicket`), value objects (`Sid`, `TableIdentifier`, `ColumnAccessLevel`), and pure domain services (`ConsentResolutionService`, `ColumnMaskingProvider`).
 
 ### 5.2 Autheris.Application
-- Core orchestration and access planning: `IGatewayExecutionService`, `IGovernanceRepository`, `IConsentCacheService`, `ISqlFilterProvider`, `IEventBus`, `ITrafficDrainController`.
+- Core orchestration and access planning: `IGatewayExecutionService`, `IGovernanceRepository`, `IConsentCacheService`, ``IEventBus`, `ITrafficDrainController`.
 - **Catalog & Ingestion:** `CatalogDiscoveryService`, `OpenApiIngestionService`, `DatasourceOnboardingService`, `IKeyVaultSecretProvider`.
 - **Governed REST Data API:** `GovernedDataQueryService`, `VirtualSystemTablesHostedService` (protocol symmetry across REST, WebSQL, GraphQL, OData).
 - **Two-Factor Authentication & HitL:** `TotpVerificationService` (RFC 6238 TOTP with replay cache), `HitLStepUpService`.
-- **Model Context Protocol (MCP):** `GatewayMcpServer`, `HybridMcpTools` (query tools, native resources `autheris://*`, prompts), `AdminMcpTools` (`admin_plan_access`, `admin_apply_access` with two-phase confirmation), and `AccessPlanningService`.
+- **Model Context Protocol (MCP):** `GatewayMcpServer`, dataset tools (`list_datasets`, `describe_dataset`, `query_dataset`, `query_sql`), native resources `autheris://*`, and `AccessPlanningService`.
 
-### 5.3 Autheris.Core & TrinoSqlEngine
+### 5.3 TrinoSqlEngine
 Implements high-performance multi-target SQL AST compiler pipeline:
 - `SqlAstBuilder`: ANTLR4-based parser with FAIL-LOUD validation on advanced SQL constructs (`TABLESAMPLE`, `PIVOT`, `MATCH_RECOGNIZE`).
 - `AstSecurityVisitor`: Deep tree injection of RLS predicates and column masking rules.
 - `ISqlDialectGenerator`: Native dialect emitters for governed data sources (SQL Server, PostgreSQL, Oracle, Databricks) and federated staging (DuckDB).
 
 ### 5.4 Autheris.Infrastructure
-Implements governance persistence using ADO.NET (`PostgreSqlGovernanceRepository`, `SqlServerGovernanceRepository`), in-memory and Redis caching (`ConsentCacheService`), pub/sub event channels (`InProcessChannelEventBus`), policy epoch validation (`EpochValidationService`), and secret storage (`KeyVaultSecretProvider`).
+Implements governance persistence using ADO.NET (`GovernanceRepository` for PostgreSQL and SQL Server), in-memory and Redis caching (`ConsentCacheService`), pub/sub event channels (`InProcessChannelEventBus`), policy epoch validation (`EpochValidationService`), and secret reference resolution (`DefaultEnvironmentSecretProvider`).
 
 ### 5.5 Autheris.GraphQL, Autheris.Api & WebHost
 Configures Hot Chocolate schema, dynamic query resolvers, mutations, REST Data API (`/api/v1/data/*`), OData v4 (`/odata/v4/*`), Trino client protocol (`/v1/statement`), Catalog endpoints (`/api/v1/catalog/*`), TOTP endpoints (`/api/v1/auth/2fa/*`), MCP server (`/mcp`), rate-limiting middlewares, error sanitization, and traffic drain lifecycle.
@@ -192,7 +192,7 @@ sequenceDiagram
     participant Engine as ConsentResolutionEngine
     participant DB as Target Database
 
-    Client->>GW: POST /graphql (Query <domain>_<schema>_<table>)
+    Client->>GW: POST /graphql (query field of a cataloged table)
     GW->>Cache: GetOrCreateResolvedPolicy(UserSid, GroupSids, TableId)
     alt Cache Hit (Epoch Valid)
         Cache-->>GW: Return ResolvedConsent
@@ -264,13 +264,13 @@ sequenceDiagram
 - **GDPR Art. 15 Right of Access Reporting**: Aggregates all disclosed recipients, access timestamps, purposes, and masking rules over up to 365 days.
 
 ### 8.5 Modern Identity Abstraction, M2M Service Principals & Insecure Modes
-- **Hybrid Identity Provider Abstraction (`IIdentityProvider`)**: Allows simultaneous operation of on-prem Active Directory (Kerberos) and cloud-native Microsoft Entra ID (Azure AD / OIDC) without coupling domain components to concrete IdPs.
+- **Hybrid Identity Abstraction (`IIdentityPipeline`)**: Allows simultaneous operation of on-prem Active Directory (Kerberos) and cloud-native Microsoft Entra ID (Azure AD / OIDC) without coupling domain components to concrete IdPs.
 - **Machine-to-Machine (M2M) Service Principals**: Client-credentials and mTLS authentication for background batch jobs and downstream services, issuing dedicated service principal consents (`SP-<client_id>` SIDs).
 ### 8.6 Apache Iceberg Lakehouse Connector & Parquet Metadata Pruning
-- **Apache Iceberg v2 Lakehouse Engine**: Direct querying of tabular datasets stored in open table formats on object storage (Amazon S3 with SigV4, Azure Blob, and local filesystems).
+- **Apache Iceberg v2 Lakehouse Module**: Reads table metadata of datasets stored in open table formats on object storage (Amazon S3 with SigV4, Azure Blob, and local filesystems). Reading Parquet data files is not implemented (see the [lakehouse connector guide](../extensions/lakehouse-connector-guide.md)).
 - **Vectorized Partition & Stats Pruning**: Evaluates table snapshot manifests and column min/max statistics to prune unneeded Parquet files prior to data loading.
 - **Lakehouse Metadata Caching**: Two-tier caching of table metadata and manifest lists with configurable TTL (`MetadataCacheTtlMinutes`).
-- **Pushdown Zero-Trust Governance**: Applies column-level masking and row-level security pushdown (consents, virtual filters, access profiles decided by the access decision point) directly to lakehouse execution plans.
+- **Zero-Trust Governance**: Applies tenant isolation and column-level masking to lakehouse scans.
 
 ### 8.7 Realtime Event Subscriptions & In-Stream RLS
 - **GraphQL Subscriptions Engine**: WebSocket (`graphql-transport-ws`) and Server-Sent Events (SSE) streaming.
@@ -297,36 +297,39 @@ sequenceDiagram
 
 ### 8.12 Data Governance and MCP
 - **Zero-Assumption Ingestion & Dynamic Sensitivity Classification**: Incoming schemas and documentation are ingested with fail-closed sensitivity tagging. Sensitive classifications (e.g. GDPR Art. 9, PII) trigger automated masking rules and four-eyes approval workflows.
-- **Enterprise Model Context Protocol (MCP)**: AI agents access catalog metadata, schema definitions, and governed datasets exclusively through typed MCP tools (`catalog_search`, `query_dataset`, `get_dataset_schema`). All agent tool invocations are checked against row-level security and column masking before query compilation.
+- **Enterprise Model Context Protocol (MCP)**: AI agents access catalog metadata, schema definitions, and governed datasets exclusively through typed MCP tools (`list_datasets`, `describe_dataset`, `query_dataset`). All agent tool invocations are checked against row-level security and column masking before query compilation.
 - **Offline & Air-Gapped Operation**: In-memory catalog discovery and local rule evaluation operate without outbound internet access, ensuring sensitive schema metadata never leaves the perimeter.
-- **Tamper-Evident Audit Trails**: All agent interactions, governance changes, and schema discovery operations are recorded in HMAC-SHA256 hash-chained WORM audit logs.
+- **Tamper-Evident Audit Trails**: All agent interactions, governance changes, and schema discovery operations are recorded in HMAC-SHA256 hash-chained audit logs.
 
 ---
 
 ## 9. Architecture Decisions
 - [ADR-001: Trusted Subsystem Pattern](../adr/ADR-001-trusted-subsystem.md)
 - [ADR-002: Multi-Tier Consent Caching with Policy Epochs](../adr/ADR-002-epoch-cache-validation.md)
-- [ADR-003: Dynamic Object Type Mapping](../adr/ADR-003-dynamic-object-type-mapping.md)
-- [ADR-004: Parameterized SQL Translation with Whitelisting](../adr/ADR-004-ast-to-sql-provider.md)
+- [ADR-003: Dynamic GraphQL Schema from the Table Catalog](../adr/ADR-003-dynamic-object-type-mapping.md)
 - [ADR-005: Tamper-Evident HMAC-SHA256 Audit Log Hash Chain](../adr/ADR-005-sha256-hash-chain-audit.md)
 - [ADR-006: Kerberos-Only HA Cluster Traffic Drain](../adr/ADR-006-kerberos-only-ha-cluster.md)
 - [ADR-007: Permissive Union Semantics](../adr/ADR-007-permissive-union-semantics.md)
-- [ADR-008: Composite Keys, Parameter Budgeting & Four-Eyes Governance Workflow](../adr/ADR-008-composite-keys-and-four-eyes.md)
-- [ADR-009: Advanced RLS Subqueries, Multi-Hop Joins & Temporal Validity Predicates](../adr/ADR-009-advanced-rls-subqueries-and-temporal-intervals.md)
+- [ADR-008: Parameter Budgeting & Four-Eyes Approval Lifecycle](../adr/ADR-008-composite-keys-and-four-eyes.md)
+- [ADR-009: Advanced RLS Subqueries & Temporal Validity Predicates](../adr/ADR-009-advanced-rls-subqueries-and-temporal-intervals.md)
 - [ADR-010: Enterprise Data Catalog Abstraction & GDPR Art. 9 Sensitivity](../adr/ADR-010-data-catalog-abstraction-and-sensitivity-classification.md)
 - [ADR-011: Modern Hybrid Identity Abstraction & M2M Service Principals](../adr/ADR-011-modern-identity-abstraction-and-service-principals.md)
 - [ADR-012: Insecure Modes & Pragmatic Onboarding Governance](../adr/ADR-012-insecure-modes-and-getting-started-governance.md)
 - [ADR-013: Graph Lineage Downstream Impact & GDPR Art. 15 Disclosure](../adr/ADR-013-data-lineage-and-gdpr-art15-disclosure.md)
 - [ADR-014: Enterprise Model Context Protocol & AI Data Guardrails](../adr/ADR-014-enterprise-model-context-protocol-and-ai-data-guardrails.md)
-- [ADR-015: Apache Iceberg Lakehouse Connector & Zero-Trust Pushdown](../adr/ADR-015-apache-iceberg-lakehouse-connector-and-zero-trust-pushdown.md)
+- [ADR-015: Apache Iceberg Lakehouse Connector & Zero-Trust Enforcement](../adr/ADR-015-apache-iceberg-lakehouse-connector-and-zero-trust-pushdown.md)
 - [ADR-016: Security Findings Remediation & Hardening](../adr/ADR-016-security-findings-remediation.md)
+- [ADR-017: Multi-Node State, AST Dialect Generator and Role Check Consolidation](../adr/ADR-017-distributed-state-ast-generator-and-rbac.md)
+- [ADR-018: Governed Stored Procedures](../adr/ADR-018-governed-stored-procedures.md)
+- [ADR-019: SQL Engine Build vs. Buy](../adr/ADR-019-sql-engine-build-vs-buy.md)
+- [ADR-020: Unified Authorization Model](../adr/ADR-020-unified-authorization-model.md)
 
 ---
 
 ## 10. Quality Requirements
 - **Quality Gate 1 (Zero Warnings & Strict Typing)**: Solution compiles with zero warnings under `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
 - **Quality Gate 2 (Architecture Integrity)**: NetArchTest asserts Domain and Application have zero inward or improper dependencies, isolating Hot Chocolate to GraphQL.
-- **Quality Gate 3 (TDD Verification)**: 100% test pass rate (735 / 735 tests green across 589 Unit, 5 Architecture, 98 Integration, and 43 Extensions tests).
+- **Quality Gate 3 (TDD Verification)**: All unit, architecture, integration and module tests pass in CI.
 - **Quality Gate 4 (Walking Skeleton End-to-End)**: Integration tests verify full request pipeline, Traefik ForwardAuth Ingress, Basic Auth login, consent resolution, and graceful drain.
 
 ---
