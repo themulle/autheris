@@ -2,9 +2,10 @@ name: CI Build & Test
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'integration/**' ]
   pull_request:
-    branches: [ main ]
+    # Long-lived integration branches (e.g. integration/1570-api-unification) get the full suite too.
+    branches: [ main, 'integration/**' ]
 
 permissions: {}
 
