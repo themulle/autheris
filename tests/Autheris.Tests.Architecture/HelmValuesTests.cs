@@ -143,6 +143,193 @@ public sealed class HelmValuesTests
         }
     }
 
+    private static string ChartText(string relativePath) =>
+        File.ReadAllText(Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris", relativePath.Replace('/', Path.DirectorySeparatorChar)));
+
+    private static string AllTemplates() =>
+        string.Join("\n", Directory.GetFiles(Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris", "templates"))
+            .OrderBy(f => f, StringComparer.Ordinal)
+            .Select(File.ReadAllText));
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("AUTHERIS_HMAC_SECRET")]
+    [InlineData("Gateway__RestApi__BulkStream__SigningKey")]
+    [InlineData("Gateway__Governance__GrantRecords__SigningKey")]
+    [InlineData("AUTHERIS_AUDIT_ANCHOR_SIGNER_KEY")]
+    [InlineData("Gateway__GovernanceDb__ConnectionString")]
+    [InlineData("Gateway__Authentication__ForwardAuth__SharedSecret")]
+    public void Chart_secret_env_vars_use_secretKeyRef_not_literals(string envName)
+    {
+        var helpers = ChartText("templates/_helpers.tpl");
+        var match = Regex.Match(helpers, $@"- name: {Regex.Escape(envName)}\r?\n(?<body>(?:[ \t]+[^\r\n]*\r?\n)+)");
+        match.Success.ShouldBeTrue($"{envName} is not rendered by the chart helpers");
+        var body = match.Groups["body"].Value;
+        body.ShouldContain("valueFrom:");
+        body.ShouldContain("secretKeyRef:");
+        Regex.IsMatch(body, @"^\s+value:", RegexOptions.Multiline).ShouldBeFalse($"{envName} must not carry a literal value");
+
+        // The values files never carry key material: secrets are referenced by Secret name only.
+        foreach (var file in new[] { "values.yaml", "values.production.yaml" })
+        {
+            Regex.IsMatch(ChartText(file), @"BEGIN [A-Z ]*PRIVATE KEY").ShouldBeFalse($"{file} must not contain a PEM private key");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Chart_configmap_contains_no_key_material_names()
+    {
+        var helpers = ChartText("templates/_helpers.tpl");
+        var start = helpers.IndexOf("define \"autheris.configData\"", StringComparison.Ordinal);
+        var end = helpers.IndexOf("define \"autheris.gatewayEnv\"", StringComparison.Ordinal);
+        start.ShouldBeGreaterThanOrEqualTo(0);
+        end.ShouldBeGreaterThan(start);
+        var configData = helpers[start..end];
+
+        Regex.IsMatch(configData, @"SigningKey|HmacSecret|SignerKey|ConnectionString|Password|ForwardAuth__SharedSecret:")
+            .ShouldBeFalse("the ConfigMap data must not carry key material or connection strings (they are injected through secretKeyRef)");
+        ChartText("templates/configmap.yaml").ShouldNotContain("existingSecret");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Every_existingSecret_value_is_referenced_by_a_template()
+    {
+        var values = ChartText("values.yaml").Split('\n');
+        var templates = AllTemplates();
+        var stack = new List<(int Indent, string Key)>();
+        var checkedCount = 0;
+
+        foreach (var raw in values)
+        {
+            var line = raw.TrimEnd('\r');
+            var m = Regex.Match(line, @"^(?<indent> *)(?<key>[A-Za-z0-9_]+):");
+            if (!m.Success)
+            {
+                continue;
+            }
+
+            var indent = m.Groups["indent"].Length;
+            var key = m.Groups["key"].Value;
+            stack.RemoveAll(e => e.Indent >= indent);
+            if (key.EndsWith("existingSecret", StringComparison.OrdinalIgnoreCase))
+            {
+                var parent = stack.Count > 0 ? stack[^1].Key : string.Empty;
+                templates.ShouldContain("." + key, customMessage: $"values key '{parent}.{key}' is not referenced by any template");
+                parent.ShouldNotBeEmpty();
+                templates.ShouldContain("." + parent, customMessage: $"values section '{parent}' (holding '{key}') is not referenced by any template");
+                checkedCount++;
+            }
+
+            stack.Add((indent, key));
+        }
+
+        checkedCount.ShouldBeGreaterThanOrEqualTo(8, "the scan must find the existingSecret values of the chart");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Helm_render_guards_do_not_print_values()
+    {
+        var failLines = AllTemplates().Split('\n').Where(l => Regex.IsMatch(l, @"\{\{-?\s*fail\b")).ToList();
+        failLines.ShouldNotBeEmpty();
+        foreach (var line in failLines)
+        {
+            Regex.IsMatch(line, @"\.Values|toYaml|toJson|\$entry|\$hmac|\$bulk|\$grant|\$signer|\$keytab|\$pvc|\$mount|\$file|\$security")
+                .ShouldBeFalse($"a render guard must not print values: {line.Trim()}");
+        }
+
+        // The required-settings guards exist and name the values path to set.
+        var helpers = ChartText("templates/_helpers.tpl");
+        foreach (var path in new[]
+        {
+            "gateway.security.hmacSecretExistingSecret",
+            "gateway.security.bulkStreamSigningKey.existingSecret",
+            "gateway.security.grantRecordsSigningKey.existingSecret",
+            "gateway.audit.anchor.signerKey",
+            "gateway.authentication.kerberos.keytab.existingSecret",
+            "reserved environment variable",
+            "must not be inside /app/data or /tmp",
+        })
+        {
+            helpers.ShouldContain(path);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Keytab_mount_is_readonly_with_mode_0400()
+    {
+        var deployment = ChartText("templates/deployment.yaml");
+        Regex.IsMatch(deployment, @"- name: krb5-keytab\r?\n\s+mountPath:[^\r\n]*\r?\n\s+readOnly: true")
+            .ShouldBeTrue("the keytab must be mounted read-only");
+        deployment.ShouldContain("defaultMode: 0400");
+        Regex.IsMatch(deployment, @"secretName:[^\r\n]*\r?\n\s+defaultMode: 0400\r?\n\s+items:")
+            .ShouldBeTrue("the keytab volume must be limited to the configured key with mode 0400");
+        ChartText("templates/_helpers.tpl").ShouldContain("KRB5_KTNAME");
+
+        // The migration job mounts the keytab under the same rules and never mounts the anchor volume claim.
+        var job = ChartText("templates/governance-migration-job.yaml");
+        Regex.IsMatch(job, @"- name: krb5-keytab\r?\n\s+mountPath:[^\r\n]*\r?\n\s+readOnly: true").ShouldBeTrue("the job keytab must be mounted read-only");
+        job.ShouldContain("defaultMode: 0400");
+        job.ShouldNotContain("persistentVolumeClaim");
+
+        // The container hardening is not weakened by the writable data volume.
+        var values = ChartText("values.yaml");
+        values.ShouldContain("readOnlyRootFilesystem: true");
+        values.ShouldContain("allowPrivilegeEscalation: false");
+        values.ShouldContain("runAsNonRoot: true");
+        Regex.IsMatch(values, @"capabilities:\s*\r?\n\s+drop:\s*\r?\n\s+- ALL").ShouldBeTrue();
+        deployment.ShouldNotContain("readOnlyRootFilesystem: false");
+        Regex.IsMatch(deployment, @"- name: data\r?\n\s+\{\{- if \.Values\.dataVolume\.sizeLimit \}\}\r?\n\s+emptyDir:\r?\n\s+sizeLimit:")
+            .ShouldBeTrue("the /app/data volume must be an emptyDir with a size limit");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Ci_helm_boot_job_is_least_privilege_and_pinned()
+    {
+        var ci = RepositoryScan.ReadText(".github/workflows/ci.yml");
+        var jobMatch = Regex.Match(ci, @"(?ms)^  helm-boot:[ \t]*\r?\n(?<body>.*?)(?=^  [A-Za-z0-9_-]+:[ \t]*\r?$|\z)");
+        jobMatch.Success.ShouldBeTrue("ci.yml must define the helm-boot job");
+        var job = jobMatch.Groups["body"].Value;
+
+        ci.ShouldNotContain("pull_request_target");
+        Regex.IsMatch(ci, @"^permissions: \{\}", RegexOptions.Multiline).ShouldBeTrue("top-level permissions must stay empty");
+        Regex.IsMatch(job, @"^    permissions:[ \t]*\r?\n      contents: read[ \t]*\r?\n(?!      )", RegexOptions.Multiline)
+            .ShouldBeTrue("the job must grant contents: read only");
+        var timeout = Regex.Match(job, @"^    timeout-minutes:\s*(?<m>\d+)", RegexOptions.Multiline);
+        timeout.Success.ShouldBeTrue();
+        int.Parse(timeout.Groups["m"].Value).ShouldBeLessThanOrEqualTo(20);
+        job.ShouldNotContain("secrets.");
+        job.ShouldContain("needs: changes");
+        job.ShouldContain("deploy/scripts/helm-boot-test.sh");
+
+        var uses = Regex.Matches(job, @"^\s+(?:- )?uses:\s*(?<ref>\S+)(?<rest>.*)$", RegexOptions.Multiline);
+        uses.Count.ShouldBeGreaterThan(0);
+        foreach (Match u in uses)
+        {
+            Regex.IsMatch(u.Groups["ref"].Value, @"@[0-9a-f]{40}$").ShouldBeTrue($"action must be pinned by full commit SHA: {u.Value.Trim()}");
+            Regex.IsMatch(u.Groups["rest"].Value, @"#\s*v\d").ShouldBeTrue($"action pin needs a version comment: {u.Value.Trim()}");
+        }
+
+        var script = RepositoryScan.ReadText("deploy/scripts/helm-boot-test.sh");
+        Regex.IsMatch(script, @"KIND_NODE_IMAGE='kindest/node:v[0-9.]+@sha256:[0-9a-f]{64}'").ShouldBeTrue("kind node image must be pinned by digest");
+        Regex.IsMatch(script, @"PG_IMAGE='[^']+@sha256:[0-9a-f]{64}'").ShouldBeTrue("PostgreSQL image must be pinned by digest");
+        Regex.IsMatch(script, @"KIND_SHA256='[0-9a-f]{64}'").ShouldBeTrue("kind binary checksum must be pinned");
+        script.ShouldContain("sha256sum -c");
+        script.ShouldContain("openssl rand");
+        script.ShouldContain("openssl req");
+        script.ShouldContain("enforceRequiredSettings: true");
+        script.ShouldNotContain("enforceRequiredSettings: false");
+        script.ShouldContain("rollout restart");
+        script.ShouldNotContain("set -x");
+        script.ShouldNotContain("get secret");
+        script.ShouldNotContain("helm get values");
+        script.ShouldNotContain("-o yaml");
+    }
+
     private static string ExtractSection(string yaml, string sectionKey)
     {
         var match = Regex.Match(
