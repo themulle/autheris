@@ -579,7 +579,7 @@ public static class McpDatasetTools
 
         yield return new McpToolDefinition(
             Name: SubmitQueryJob,
-            Description: "Starts a long-running governed SQL extract (SELECT) as an async query job and returns a job handle, never rows: 'jobId', 'state', and the HTTP 'resultDownloadUrl' and 'statusUrl' of the job. Use it when a result is too large to page through query_sql. The job runs with your identity under the same row-level security, column masking, row and time limits and cost quota as POST /api/v1/jobs/query; follow it with get_query_job and download the result with the same token (agent tokens receive only JSON results up to 16 MiB, inspected by the agent output guard)." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "INVALID_PARAMS", "JOB_QUEUE_LIMIT_EXCEEDED", "QUERY_COST_QUOTA_EXCEEDED", "RATE_LIMIT_EXCEEDED", "STEP_UP_REQUIRED"),
+            Description: "Starts a long-running governed SQL extract (SELECT) as an async query job and returns a job handle, never rows: 'jobId', 'state', and the HTTP 'resultDownloadUrl' and 'statusUrl' of the job. Use it when a result is too large to page through in tool calls. The job runs with your identity under the same row-level security, column masking, row and time limits and cost quota as POST /api/v1/jobs/query; follow it with get_query_job and download the result with the same token (agent tokens receive only JSON results up to 16 MiB, inspected by the agent output guard)." + McpErrorCodes.ErrorsSentence("SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "INVALID_PARAMS", "JOB_QUEUE_LIMIT_EXCEEDED", "QUERY_COST_QUOTA_EXCEEDED", "RATE_LIMIT_EXCEEDED", "STEP_UP_REQUIRED"),
             InputJsonSchema: """
             {
               "type": "object",
