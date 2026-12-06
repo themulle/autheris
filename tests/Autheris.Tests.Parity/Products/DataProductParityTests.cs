@@ -78,6 +78,23 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
         DataProductAssert.Denied(await _channels.ReadAsync(channel, host[key], SalesColumns));
     }
 
+    /// <summary>
+    /// P0: the host wires the table cache and the product loading on its own (issue #1645). Registered gap: the fixture registers them for the other
+    /// cells until the host does.
+    /// </summary>
+    [ParityFact]
+    public Task P0_host_wires_product_loading() => ParityCell.RunAsync(
+        new ParityCellInfo("products", "Host", "P0", "host_wires_product_loading", "postgres", GapId: DataProductKnownGaps.For("P0", "Host")),
+        () =>
+        {
+            if (!host.HostWiresProductLoading)
+            {
+                throw new XunitException("The host did not register ProductLoadService: the table cache is enabled by configuration but not registered (#1645).");
+            }
+
+            return Task.CompletedTask;
+        });
+
     [ParityTheory]
     [InlineData("WebSql")]
     [InlineData("Rest")]

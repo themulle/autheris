@@ -10,6 +10,7 @@ using Autheris.Tests.Parity.Seed;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
@@ -154,8 +155,48 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         b.UseSetting("Gateway:SqlEndpoints:Procedures:ConnectionName", "default");
         b.UseSetting("Gateway:SqlEndpoints:Procedures:AllowedSchemas:0", ParityPostgresHostFixture.Schema);
         // The schedule and idle-drop workers would race the explicit loads and back-dated results of the rows.
-        b.ConfigureTestServices(DropProductWorkers);
+        b.ConfigureTestServices(services =>
+        {
+            RegisterTableCacheUntilFixed(services);
+            DropProductWorkers(services);
+        });
     });
+
+    /// <summary>
+    /// Whether the host registered the table cache and the product loading itself (it does not today, see issue #1645: the registration looks the
+    /// configuration up through <c>ImplementationInstance</c>, which the web application builder never sets). Read by the P0 cell.
+    /// </summary>
+    public bool HostWiresProductLoading { get; private set; } = true;
+
+    private bool _wiringRecorded;
+
+    /// <summary>
+    /// Workaround for #1645: registers the governed table cache (and with it the product loading) when the host did not. Remove it once #1645 is
+    /// fixed; the P0 cell then reports the gap as fixed.
+    /// </summary>
+    private void RegisterTableCacheUntilFixed(IServiceCollection services)
+    {
+        var wired = services.Any(d => d.ServiceType == typeof(ProductLoadService));
+        if (!_wiringRecorded)
+        {
+            _wiringRecorded = true;
+            HostWiresProductLoading = wired;
+        }
+
+        if (wired)
+        {
+            return;
+        }
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gateway:TableCache:Enabled"] = "true",
+                ["Gateway:TableCache:DefaultStorageTier"] = "Memory",
+            })
+            .Build();
+        Autheris.Api.Extensions.DependencyInjection.TableCacheServiceCollectionExtensions.AddGovernedTableCache(services, configuration);
+    }
 
     private static void DropProductWorkers(IServiceCollection services)
     {
