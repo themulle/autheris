@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 - Discovery statistics (REST catalog, GraphQL catalog, MCP `describe_dataset`) no longer publish `minValue`, `maxValue` or `topValues` to a row-restricted caller (row policy, mandatory or Virtual Filter, row-dependent grants) or when the row state is undetermined; such callers keep only `nullable` and `nullRatio`. Tables whose uploaded statistics report fewer than 20 rows, or no row count, publish no min, max or top values, and `nullRatio` is coarsened to 5 % steps (#1599).
+- Owner-uploaded and imported catalog sample rows (`GET /api/v1/catalog/datasets/{id}/samples`, GraphQL `catalogSamples`) are no longer served to a row-restricted caller (row policy, consent filter, mandatory or Virtual Filter, row filter parameters, row-dependent or per-cell grants) or when the row state is undetermined; such callers receive `available: false` and `samplesAvailable: false`, and the REST and GraphQL catalog statistics omit `approxRowCount` and `sizeBytes` for them. MCP `sample_rows` reads live rows through the governed, row-filtered path and is unchanged (#1675).
 
 ### Removed
 - The unused `GovernedTableCacheExecutionService` and its registration (#1599).

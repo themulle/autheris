@@ -59,7 +59,7 @@ Statistics are projected only for a caller whose read decision is allowed, and o
 - **Small tables:** an uploaded `approxRowCount` below 20, or a missing row count, withholds `minValue`, `maxValue` and `topValues` for every caller.
 - **Masked columns:** a `Masked` column or one with an effective mask category never releases `minValue`, `maxValue` or `topValues`.
 
-The table-level statistics (`approxRowCount`, `sizeBytes`, `lastUpdatedAt`, `partitionColumns`) are served under the same allowed-read condition; partition columns the caller cannot see are removed.
+The table-level statistics (`approxRowCount`, `sizeBytes`, `lastUpdatedAt`, `partitionColumns`) are served on the REST and GraphQL catalog under the same allowed-read condition; partition columns the caller cannot see are removed. `approxRowCount` and `sizeBytes` describe the whole table, so a row-restricted caller, or one whose row state is undetermined, receives them as `null`. MCP `describe_dataset` does not publish table-level statistics.
 
 ---
 
@@ -67,7 +67,7 @@ The table-level statistics (`approxRowCount`, `sizeBytes`, `lastUpdatedAt`, `par
 
 ### 4.1 REST and GraphQL catalog
 
-`GET /api/v1/catalog/datasets/{id}` and the GraphQL catalog object return the projected `statistics` per column and table.
+`GET /api/v1/catalog/datasets/{id}` and the GraphQL catalog object return the projected `statistics` per column and table, and `samplesAvailable`. For a row-restricted caller the table statistics carry `approxRowCount` and `sizeBytes` as `null` and `samplesAvailable` is `false`.
 
 ### 4.2 MCP `describe_dataset`
 
@@ -104,7 +104,7 @@ A column whose catalog text is hidden for the caller carries no `valueProfile`. 
 
 ## 5. Sample Rows
 
-- **Uploaded sample rows:** `GET /api/v1/catalog/datasets/{id}/samples` returns the owner-uploaded sample rows for a caller with an allowed read decision. Denied columns are removed, masked columns are masked or removed, and a caller with a restricted token scope receives only `Clear` columns. A table with `SamplesDisabled` serves none. Reads are audited as `METADATA_SYNTHETIC_SAMPLE`.
+- **Uploaded sample rows:** `GET /api/v1/catalog/datasets/{id}/samples` returns the owner-uploaded sample rows for a caller with an allowed read decision. Denied columns are removed, masked columns are masked or removed, and a caller with a restricted token scope receives only `Clear` columns. A table with `SamplesDisabled` serves none. Uploaded and imported sample rows are rows of the whole table and cannot be row filtered, so a row-restricted caller (same definition as in section 3, including an undetermined row state) receives `available: false` with no rows, the same answer as for a table without samples, and `samplesAvailable` is `false` for that caller. GraphQL `catalogSamples` uses the same service and rules. Reads are audited as `METADATA_SYNTHETIC_SAMPLE`.
 - **Live sample rows:** MCP `sample_rows` and `GET /api/v1/catalog/datasets/{dataset}/sample-rows` read live rows through the governed read path, so the caller's consents, masking and row filters apply. They require full catalog access to the dataset; a denied decision raises `GatewayForbiddenException`. The result always reports `isSynthetic: false`.
 
 ---

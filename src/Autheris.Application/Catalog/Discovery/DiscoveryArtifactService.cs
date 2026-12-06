@@ -292,6 +292,13 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 ct).ConfigureAwait(false);
         }
 
+        // Sample rows are stored rows of the whole table and cannot be row filtered: a caller who reads only part of the rows, or whose
+        // row scope cannot be determined, gets the same answer as for a table without samples.
+        if (decision is not null && DiscoveryAccessMapper.IsRowRestrictedOrUndetermined(decision))
+        {
+            return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
+        }
+
         if (dataArtifact is not null && decision is { IsAllowed: true })
         {
             var visible = _catalogVisibility is null
