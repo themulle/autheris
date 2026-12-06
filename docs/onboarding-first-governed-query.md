@@ -21,7 +21,10 @@ A SQL database is registered through configuration, not through a REST call. Eac
 Gateway__DataSources__Connections__shop__Provider=PostgreSql
 Gateway__DataSources__Connections__shop__DefaultSchema=main
 Gateway__DataSources__Connections__shop__ConnectionString=Host=db.example.internal;Database=shop;Username=autheris_reader;Password=<password>;SSL Mode=VerifyFull
+Gateway__WebSql__AllowedDataSources__0=shop
 ```
+
+A connection other than the default one must be enabled for governed SQL queries through `AllowedDataSources` (the REST data, WebSQL and SQL endpoints all run through the governed SQL pipeline). Without that entry every query answers HTTP 403 with `SQL_POLICY_DENIED`, even after approval. If `Gateway:WebSql:TenantDataSourceAllowlist` is set, it must list the source for the tenant as well.
 
 Rules for the connection string:
 

@@ -66,6 +66,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
                 ["Gateway:DataSources:Connections:shop:Provider"] = "PostgreSql",
                 ["Gateway:DataSources:Connections:shop:ConnectionString"] = _sourceConnection,
                 ["Gateway:DataSources:Connections:shop:DefaultSchema"] = PostgresDataSource.Schema,
+                ["Gateway:WebSql:AllowedDataSources:0"] = "shop",
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "500",
             });
         }
@@ -147,6 +148,11 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
         var s4 = await SendAsync(consumer, HttpMethod.Get, DataRoute);
         s4.Status.ShouldBe(HttpStatusCode.Forbidden, s4.Body);
         s4.Body.ShouldNotContain("\"data\"");
+        using (var doc = JsonDocument.Parse(s4.Body))
+        {
+            // A consent denial, not a configuration denial of the source.
+            doc.RootElement.GetProperty("code").GetString().ShouldBe("ACCESS_DENIED", s4.Body);
+        }
 
         // S5: the consumer requests access.
         var s5 = await SendAsync(consumer, HttpMethod.Post, ConsentRequestsRoute, ConsentPayload);
@@ -183,6 +189,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
 
         // S7: the first governed query succeeds only after the approval.
         var s7 = await SendAsync(consumer, HttpMethod.Get, DataRoute + "?orderBy=id");
+        s7.Body.ShouldNotContain("SQL_POLICY_DENIED");
         s7.Status.ShouldBe(HttpStatusCode.OK, s7.Body);
         using (var doc = JsonDocument.Parse(s7.Body))
         {

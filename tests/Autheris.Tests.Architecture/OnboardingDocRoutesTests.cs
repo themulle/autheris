@@ -36,6 +36,10 @@ public sealed class OnboardingDocRoutesTests
             test.ShouldContain(route, customMessage: $"test is missing route {route}");
         }
 
+        // The source must be enabled for governed SQL in both the doc and the test host.
+        doc.ShouldContain("AllowedDataSources");
+        test.ShouldContain("Gateway:WebSql:AllowedDataSources");
+
         // The payloads of the doc are the payloads of the test.
         foreach (var payload in Regex.Matches(test, "\"\"\"(?<json>\\{.*?\\})\"\"\"").Select(m => m.Groups["json"].Value).Where(p => !p.Contains("{{", StringComparison.Ordinal)))
         {
