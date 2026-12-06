@@ -361,6 +361,100 @@ public sealed class IdempotencyKeyEndpointFilterTests
         handler.Calls.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task A_stored_204_replays_as_204_and_the_handler_runs_once()
+    {
+        var store = NewStore();
+        var handler = new Handler { Respond = _ => Results.NoContent() };
+
+        var first = await RunAsync(Ctx(store), handler);
+        var replayCtx = Ctx(store);
+        var replay = await RunAsync(replayCtx, handler);
+
+        StatusOf(first).ShouldBe(204);
+        StatusOf(replay).ShouldBe(204);
+        replayCtx.Response.Headers["Idempotent-Replayed"].ToString().ShouldBe("true");
+        handler.Calls.ShouldBe(1);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task A_cancelled_handler_releases_the_key_for_reuse()
+    {
+        var store = NewStore();
+        var handler = new Handler { Respond = _ => throw new OperationCanceledException() };
+
+        await Should.ThrowAsync<OperationCanceledException>(() => RunAsync(Ctx(store), handler));
+        handler.Respond = _ => Results.Ok(new { ok = true });
+        var retry = await RunAsync(Ctx(store), handler);
+        var replay = await RunAsync(Ctx(store), handler);
+
+        StatusOf(retry).ShouldBe(200);
+        StatusOf(replay).ShouldBe(200);
+        handler.Calls.ShouldBe(2);
+    }
+
+    // Pins which result types are stored (second call replays, handler runs once) and which are not (handler runs twice).
+    [Theory]
+    [InlineData("ok", true, 200)]
+    [InlineData("json-default-status", true, 200)]
+    [InlineData("content-default-status", true, 200)]
+    [InlineData("created", true, 201)]
+    [InlineData("accepted", true, 202)]
+    [InlineData("no-content", true, 204)]
+    [InlineData("plain-object", true, 200)]
+    [InlineData("bad-request", false, 400)]
+    [InlineData("server-error", false, 500)]
+    [InlineData("file", false, 200)]
+    [InlineData("redirect", false, 302)]
+    public async Task Supported_result_types_are_pinned(string kind, bool stored, int status)
+    {
+        var store = NewStore();
+        var handler = new Handler
+        {
+            Respond = _ => kind switch
+            {
+                "ok" => Results.Ok(new { id = 1 }),
+                "json-default-status" => Results.Json(new { id = 1 }),
+                "content-default-status" => Results.Content("{\"id\":1}", "application/json"),
+                "created" => Results.Created("/x/1", new { id = 1 }),
+                "accepted" => Results.Accepted("/x/1", new { id = 1 }),
+                "no-content" => Results.NoContent(),
+                "plain-object" => new { id = 1 },
+                "bad-request" => Results.BadRequest(),
+                "server-error" => Results.StatusCode(500),
+                "file" => Results.File([1, 2, 3]),
+                _ => Results.Redirect("/elsewhere")
+            }
+        };
+
+        await RunAsync(Ctx(store), handler);
+        var replayCtx = Ctx(store);
+        var second = await RunAsync(replayCtx, handler);
+
+        handler.Calls.ShouldBe(stored ? 1 : 2);
+        replayCtx.Response.Headers.ContainsKey("Idempotent-Replayed").ShouldBe(stored);
+        if (stored)
+        {
+            StatusOf(second).ShouldBe(status);
+        }
+    }
+
+    [Fact]
+    public async Task A_stored_content_result_replays_its_content_type()
+    {
+        var store = NewStore();
+        var handler = new Handler { Respond = _ => Results.Content("plain text", "text/plain") };
+        await RunAsync(Ctx(store), handler);
+
+        var replayCtx = Ctx(store);
+        var replay = await RunAsync(replayCtx, handler);
+        await ((IResult)replay!).ExecuteAsync(replayCtx);
+
+        replayCtx.Response.ContentType.ShouldStartWith("text/plain");
+        handler.Calls.ShouldBe(1);
+    }
+
     [Trait("Category", "Security")]
     [Fact]
     public async Task Dry_run_is_never_stored_or_replayed()

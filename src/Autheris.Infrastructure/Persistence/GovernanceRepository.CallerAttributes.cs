@@ -23,12 +23,12 @@ public partial class GovernanceRepository : ICallerAttributeRepository
     }
 
     public async Task<CallerAttributeChangeResult> SaveDefinitionAsync(
-        CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default)
+        CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
         CallerAttributeStore.GuardTenant(definition.Tenant, nameof(definition));
         return await WriteWithAuditAsync(
-            (c, tx) => CallerAttributeStore.SaveDefinitionAsync(c, tx, Dialect, definition, actor, at, ct),
+            (c, tx) => CallerAttributeStore.SaveDefinitionAsync(c, tx, Dialect, definition, actor, at, expectedHashes, ct),
             r => r == CallerAttributeChangeResult.Applied,
             audit is null ? [] : [audit],
             ct).ConfigureAwait(false);
@@ -46,11 +46,11 @@ public partial class GovernanceRepository : ICallerAttributeRepository
 
     public async Task<CallerAttributeChangeResult> SaveServiceSetAsync(
         TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at,
-        AuditLogEntry? audit = null, CancellationToken ct = default)
+        AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
     {
         CallerAttributeStore.GuardTenant(tenant, nameof(tenant));
         return await WriteWithAuditAsync(
-            (c, tx) => CallerAttributeStore.SaveServiceSetAsync(c, tx, Dialect, tenant, applicationId, attributeName, values, actor, at, ct),
+            (c, tx) => CallerAttributeStore.SaveServiceSetAsync(c, tx, Dialect, tenant, applicationId, attributeName, values, actor, at, expectedHashes, ct),
             r => r == CallerAttributeChangeResult.Applied,
             audit is null ? [] : [audit],
             ct).ConfigureAwait(false);

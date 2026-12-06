@@ -163,9 +163,9 @@ public sealed class Issue1431LowPersistenceFindingsTests
             await Should.ThrowAsync<ArgumentException>(() => attrRepo.DeleteDefinitionAsync(default, "cost_center"));
             await Should.ThrowAsync<ArgumentException>(() => attrRepo.SaveServiceSetAsync(default, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0));
 
-            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveDefinitionAsync(conn, null!, dialect, def, "actor-1", T0, CancellationToken.None));
+            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveDefinitionAsync(conn, null!, dialect, def, "actor-1", T0, null, CancellationToken.None));
             await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.DeleteDefinitionAsync(conn, null!, default, "cost_center", CancellationToken.None));
-            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveServiceSetAsync(conn, null!, dialect, default, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0, CancellationToken.None));
+            await Should.ThrowAsync<ArgumentException>(() => CallerAttributeStore.SaveServiceSetAsync(conn, null!, dialect, default, "aaaaaaaa-0000-0000-0000-0000000000a1", "cost_center", ["eng"], "actor-1", T0, null, CancellationToken.None));
             conn.Commands.ShouldBeEmpty();
             conn.Dispose();
         }

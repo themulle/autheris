@@ -283,19 +283,28 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             return false;
         }
 
+        // Supported results: value results (Ok, Created, Accepted, Json), content results, and status-only results (NoContent).
+        // A null status on a result means the framework default of 200. Everything else (files, streams, redirects) is not stored.
         int status;
         object? value = null;
+        string? rawContent = null;
+        var contentType = "application/json";
         switch (result)
         {
             case null:
                 return false;
+            case Microsoft.AspNetCore.Http.HttpResults.ContentHttpResult content:
+                status = content.StatusCode ?? StatusCodes.Status200OK;
+                rawContent = content.ResponseContent ?? string.Empty;
+                contentType = content.ContentType ?? "text/plain; charset=utf-8";
+                break;
             case IResult http:
-                if (http is not IStatusCodeHttpResult { StatusCode: { } code })
+                if (http is not IStatusCodeHttpResult statusResult)
                 {
                     return false;
                 }
 
-                status = code;
+                status = statusResult.StatusCode ?? StatusCodes.Status200OK;
                 if (http is IValueHttpResult valued)
                 {
                     value = valued.Value;
@@ -313,7 +322,7 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             return false;
         }
 
-        var json = string.Empty;
+        var json = rawContent ?? string.Empty;
         if (value is not null)
         {
             var options = context.RequestServices.GetService<IOptions<HttpJsonOptions>>()?.Value.SerializerOptions;
@@ -325,11 +334,11 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             {
                 return false;
             }
+        }
 
-            if (Encoding.UTF8.GetByteCount(json) > IdempotentResponses.MaxStoredBodyBytes)
-            {
-                return false;
-            }
+        if (Encoding.UTF8.GetByteCount(json) > IdempotentResponses.MaxStoredBodyBytes)
+        {
+            return false;
         }
 
         var eTag = context.Response.Headers.ETag.ToString();
@@ -344,7 +353,7 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
         entry = new StoredIdempotentApiResponse(
             string.Empty,
             status,
-            "application/json",
+            contentType,
             json,
             eTag.Length == 0 ? null : eTag,
             location.Length == 0 ? null : location);

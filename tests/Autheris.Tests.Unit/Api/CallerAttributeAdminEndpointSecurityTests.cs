@@ -138,6 +138,18 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
     }
 
     [Fact]
+    public async Task Concurrent_writer_between_load_and_save_returns_412()
+    {
+        // The If-Match matches the snapshot the service loaded, but another writer committed before this save: the store refuses it.
+        var run = await PutDefinitionAsync(ifMatch: CurrentDefinitionETag(), allowed: true, description: "v2", liveHashAtSave: new string('b', 64));
+
+        run.Context.Response.StatusCode.ShouldBe(StatusCodes.Status412PreconditionFailed);
+        run.Repository.DefinitionSaves.ShouldBe(0);
+        run.Audit.Entries.ShouldBeEmpty();
+        run.Body.ShouldNotContain(new string('b', 64));
+    }
+
+    [Fact]
     public async Task Malformed_if_match_returns_412_and_no_write()
     {
         var run = await PutDefinitionAsync(ifMatch: "not-quoted", allowed: true);
@@ -155,9 +167,9 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         run.Repository.DefinitionSaves.ShouldBe(1);
     }
 
-    private static async Task<PutRun> PutDefinitionAsync(string? ifMatch, bool allowed, string description = "v1")
+    private static async Task<PutRun> PutDefinitionAsync(string? ifMatch, bool allowed, string description = "v1", string? liveHashAtSave = null)
     {
-        var repo = new StoredRepository(CallerAttributeTestSupport.Definition() with { Status = FilterApprovalStatus.Active });
+        var repo = new StoredRepository(CallerAttributeTestSupport.Definition() with { Status = FilterApprovalStatus.Active }) { LiveHashAtSave = liveHashAtSave };
         var audit = new InMemoryAuditLogRepository();
         var options = Options.Create(new GatewayOptions { CallerAttributes = CallerAttributeTestSupport.Options() });
         var service = new CallerAttributeAdministrationService(repo, new InMemoryCallerAttributeRegistry(), audit, options, TimeProvider.System, []);
@@ -207,14 +219,23 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
     {
         public int DefinitionSaves { get; private set; }
 
+        /// <summary>The hash a concurrent writer left in the store after the snapshot was loaded; null means nobody wrote in between.</summary>
+        public string? LiveHashAtSave { get; set; }
+
         public Task<CallerAttributeStoreSnapshot> LoadCallerAttributeSnapshotAsync(CancellationToken ct = default) =>
             Task.FromResult(new CallerAttributeStoreSnapshot(1, [new CallerAttributeRecord(existing, "seed", "seed", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)], []));
 
         public Task<long> GetCallerAttributeGenerationAsync(CancellationToken ct = default) => Task.FromResult(1L);
 
         public Task<CallerAttributeChangeResult> SaveDefinitionAsync(
-            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default)
+            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
         {
+            var live = LiveHashAtSave ?? existing.ComputeDefinitionHash();
+            if (!Autheris.Application.Common.EntityTagMatch.Matches(expectedHashes, live))
+            {
+                return Task.FromResult(CallerAttributeChangeResult.PreconditionFailed);
+            }
+
             DefinitionSaves++;
             return Task.FromResult(CallerAttributeChangeResult.Applied);
         }
@@ -224,7 +245,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
             Task.FromResult(CallerAttributeChangeResult.Applied);
 
         public Task<CallerAttributeChangeResult> SaveServiceSetAsync(
-            TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default) =>
+            TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default) =>
             Task.FromResult(CallerAttributeChangeResult.Applied);
     }
 
@@ -238,7 +259,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         public Task<long> GetCallerAttributeGenerationAsync(CancellationToken ct = default) => Task.FromResult(0L);
 
         public Task<CallerAttributeChangeResult> SaveDefinitionAsync(
-            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default) =>
+            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default) =>
             Task.FromResult(CallerAttributeChangeResult.Applied);
 
         public Task<CallerAttributeChangeResult> DeleteDefinitionAsync(
@@ -246,7 +267,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
             Task.FromResult(CallerAttributeChangeResult.Applied);
 
         public Task<CallerAttributeChangeResult> SaveServiceSetAsync(
-            TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default)
+            TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
         {
             ServiceSetSaves++;
             return Task.FromResult(CallerAttributeChangeResult.Applied);

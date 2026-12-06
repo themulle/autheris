@@ -118,7 +118,7 @@ public sealed class CallerAttributeAdministrationService
         var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(definition.Tenant, AuditEventTypes.CallerAttributeDefinitionApplied,
             $"caller_attribute:{definition.Name}", before?.DefinitionHash, definition.ComputeDefinitionHash()));
 
-        EnsureApplied(await _repository.SaveDefinitionAsync(definition, actor.SubjectKey, _time.GetUtcNow(), audit, ct).ConfigureAwait(false));
+        EnsureApplied(await _repository.SaveDefinitionAsync(definition, actor.SubjectKey, _time.GetUtcNow(), audit, expectedHashes, ct).ConfigureAwait(false));
         _registry.Invalidate();
         _invalidator?.InvalidateAttribute(definition.Tenant, definition.Name);
     }
@@ -179,7 +179,7 @@ public sealed class CallerAttributeAdministrationService
         var audit = SelfWideningGuard.AuditEntry(actor.ToWriter(), new SingleApprovalChange(tenant, AuditEventTypes.CallerAttributeServiceSetChanged,
             $"caller_attribute:{attributeName}", before?.Set.ComputeValuesHash(), after.ComputeValuesHash()));
 
-        EnsureApplied(await _repository.SaveServiceSetAsync(tenant, applicationId, attributeName, values, actor.SubjectKey, _time.GetUtcNow(), audit, ct).ConfigureAwait(false));
+        EnsureApplied(await _repository.SaveServiceSetAsync(tenant, applicationId, attributeName, values, actor.SubjectKey, _time.GetUtcNow(), audit, expectedHashes, ct).ConfigureAwait(false));
         _registry.Invalidate();
         _invalidator?.InvalidateAttribute(tenant, attributeName);
     }
@@ -240,6 +240,11 @@ public sealed class CallerAttributeAdministrationService
 
     private static void EnsureApplied(CallerAttributeChangeResult result)
     {
+        if (result == CallerAttributeChangeResult.PreconditionFailed)
+        {
+            throw new ResourcePreconditionFailedException();
+        }
+
         if (result != CallerAttributeChangeResult.Applied)
         {
             throw new CallerAttributeAdminException(result.ToString(), $"The change was refused ({result}).");

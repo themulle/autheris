@@ -1,7 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
 using System;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -68,7 +67,7 @@ internal static class IdempotentResponses
         }
 
         var raw = values.ToString().Trim();
-        if (raw.Length is 0 or > MaxKeyLength || !raw.All(IsKeyChar))
+        if (raw.Length is 0 or > MaxKeyLength || !AllKeyChars(raw))
         {
             error = KeyRequired(context, "Idempotency-Key must be 1 to 256 characters of letters, digits and . _ : ~ = + / -.");
             return false;
@@ -161,6 +160,19 @@ internal static class IdempotentResponses
         {
             // Best effort: a full store only means this response is not replayable.
         }
+    }
+
+    private static bool AllKeyChars(ReadOnlySpan<char> value)
+    {
+        foreach (var c in value)
+        {
+            if (!IsKeyChar(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool IsKeyChar(char c) =>
