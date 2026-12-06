@@ -79,7 +79,7 @@ public static partial class GovernanceEndpoints
             // DT-A-6: the platform bucket (_platform) is readable by canonical ClusterAdmin only; every other reserved value stays rejected.
             if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User) || !StoredTenant.IsValidAudit(tenant))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(ApiErrorCodes.CrossTenantAccessForbidden, "The caller may not read the audit log of another tenant.", context);
             }
 
             effectiveTenant = StoredTenant.ParseAudit(tenant);
@@ -93,7 +93,7 @@ public static partial class GovernanceEndpoints
         }
         catch (UnauthorizedAccessException)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         // without the registered service only the tenant-wide path works; an owner scope then fails closed (403)
@@ -106,7 +106,7 @@ public static partial class GovernanceEndpoints
         switch (result.Outcome)
         {
             case AuditReadOutcome.Forbidden:
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             case AuditReadOutcome.InvalidCursor:
                 return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is malformed.", context);
             case AuditReadOutcome.InvalidView:
@@ -156,7 +156,7 @@ public static partial class GovernanceEndpoints
     {
         if (!await IsAuthorizedForSimulationAsync(context, table).ConfigureAwait(false))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         if (!ConsentApiEndpoints.TryParseGrantKindFilter(kind, out var kindFilter))
@@ -258,7 +258,7 @@ public static partial class GovernanceEndpoints
             var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher]);
             if (!isPrivileged)
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             }
 
             var rules = await sunsettingService.GetRulesAsync(context.RequestAborted);
@@ -285,7 +285,7 @@ public static partial class GovernanceEndpoints
 
             if (!isPrivileged)
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             }
 
             var isCanonicalClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
@@ -333,7 +333,7 @@ public static partial class GovernanceEndpoints
         var userSid = principal.GetUserSid();
         if (userSid == null || string.IsNullOrWhiteSpace(userSid.Value.Value))
         {
-            return Results.StatusCode(StatusCodes.Status401Unauthorized);
+            return ApiProblems.Unauthorized(httpContext: context);
         }
 
         var groupSids = principal.GetGroupSids().ToList();
@@ -362,7 +362,7 @@ public static partial class GovernanceEndpoints
 
         if (effectiveSid.HasValue && !effectiveSid.Value.Equals(callerContext.UserSid) && !canAccessForeignReports)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         GdprDisclosureReport report;
@@ -372,7 +372,7 @@ public static partial class GovernanceEndpoints
         }
         catch (UnauthorizedAccessException)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
         catch (GdprSubjectScopeUnresolvedException)
         {

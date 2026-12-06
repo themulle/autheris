@@ -40,13 +40,13 @@ public static class HitLEndpoints
             // SEC C-05: Only approvers may list tickets, and only those of their own tenant.
             if (!EndpointSecurity.IsRequestApprover(context))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to this resource is denied by gateway security policy.", context);
             }
 
             var effectiveTenant = ResolveListingTenant(context, tenantId);
             if (effectiveTenant == null)
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to this resource is denied by gateway security policy.", context);
             }
 
             var tickets = hitlService.GetPendingTickets(effectiveTenant);
@@ -64,25 +64,7 @@ public static class HitLEndpoints
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
             }
 
-            if (!EndpointSecurity.IsRequestApprover(context) || string.IsNullOrWhiteSpace(request.ApprovalId))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var approver = BuildApproverContext(context);
-            if (approver == null)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var forbidden = await EnsureTableApproverAsync(context, hitlService, request.ApprovalId, approver).ConfigureAwait(false);
-            if (forbidden != null)
-            {
-                return forbidden;
-            }
-
-            var result = await hitlService.ApproveStepUpRequestAsync(request.ApprovalId, approver, request.TotpCode, context.RequestAborted);
-            return result.IsApproved ? Results.Ok(result) : Results.BadRequest(result);
+            return await ApproveAsync(request.ApprovalId, request.TotpCode, "approvalId", context, hitlService).ConfigureAwait(false);
         }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
 
         app.MapPost("/api/governance/hitl/tickets/{ticketId}/approve", async (
@@ -97,25 +79,7 @@ public static class HitLEndpoints
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
             }
 
-            if (!EndpointSecurity.IsRequestApprover(context) || string.IsNullOrWhiteSpace(ticketId))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var approver = BuildApproverContext(context);
-            if (approver == null)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var forbidden = await EnsureTableApproverAsync(context, hitlService, ticketId, approver).ConfigureAwait(false);
-            if (forbidden != null)
-            {
-                return forbidden;
-            }
-
-            var result = await hitlService.ApproveStepUpRequestAsync(ticketId, approver, body?.TotpCode, context.RequestAborted);
-            return result.IsApproved ? Results.Ok(result) : Results.BadRequest(result);
+            return await ApproveAsync(ticketId, body?.TotpCode, "ticketId", context, hitlService).ConfigureAwait(false);
         }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
 
         app.MapPost("/api/governance/hitl/reject", async (
@@ -129,28 +93,63 @@ public static class HitLEndpoints
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
             }
 
-            if (!EndpointSecurity.IsRequestApprover(context) || string.IsNullOrWhiteSpace(request.ApprovalId))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var approver = BuildApproverContext(context);
-            if (approver == null)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var forbidden = await EnsureTableApproverAsync(context, hitlService, request.ApprovalId, approver).ConfigureAwait(false);
-            if (forbidden != null)
-            {
-                return forbidden;
-            }
-
-            var result = await hitlService.RejectStepUpRequestAsync(request.ApprovalId, approver, request.Reason, context.RequestAborted);
-            return Results.Ok(result);
+            return await RejectAsync(request.ApprovalId, request.Reason, context, hitlService).ConfigureAwait(false);
         }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentDenied);
 
         return app;
+    }
+
+    /// <summary>
+    /// Approval flow. Fixed order: approver role (403), then a missing identifier (400), then the approver identity and the table
+    /// ownership check, so a non-approver learns nothing about the request shape.
+    /// </summary>
+    internal static async Task<IResult> ApproveAsync(string? approvalId, string? totpCode, string idField, HttpContext context, IHitLStepUpApprovalService hitlService)
+    {
+        var guard = await GuardAsync(approvalId, idField, context, hitlService).ConfigureAwait(false);
+        if (guard.Failure != null)
+        {
+            return guard.Failure;
+        }
+
+        var result = await hitlService.ApproveStepUpRequestAsync(approvalId!, guard.Approver!, totpCode, context.RequestAborted);
+        return result.IsApproved
+            ? Results.Ok(result)
+            : ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The approval could not be completed.", context);
+    }
+
+    internal static async Task<IResult> RejectAsync(string? approvalId, string? reason, HttpContext context, IHitLStepUpApprovalService hitlService)
+    {
+        var guard = await GuardAsync(approvalId, "approvalId", context, hitlService).ConfigureAwait(false);
+        if (guard.Failure != null)
+        {
+            return guard.Failure;
+        }
+
+        var result = await hitlService.RejectStepUpRequestAsync(approvalId!, guard.Approver!, reason, context.RequestAborted);
+        return Results.Ok(result);
+    }
+
+    private static async Task<(IResult? Failure, HitLApproverContext? Approver)> GuardAsync(
+        string? approvalId, string idField, HttpContext context, IHitLStepUpApprovalService hitlService)
+    {
+        if (!EndpointSecurity.IsRequestApprover(context))
+        {
+            return (ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to this resource is denied by gateway security policy.", context), null);
+        }
+
+        if (string.IsNullOrWhiteSpace(approvalId))
+        {
+            return (ApiProblems.BadRequest(ApiErrorCodes.MissingRequiredField, $"The {idField} field is required.", context), null);
+        }
+
+        var approver = BuildApproverContext(context);
+        if (approver == null)
+        {
+            return (ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to this resource is denied by gateway security policy.", context), null);
+        }
+
+        var forbidden = await EnsureTableApproverAsync(context, hitlService, approvalId, approver).ConfigureAwait(false);
+        return (forbidden, approver);
     }
 
     /// <summary>
@@ -214,19 +213,19 @@ public static class HitLEndpoints
         {
             // MCP-12: fail closed. A missing ticket (unknown, foreign tenant or a transient cluster-state error) must never
             // skip the ownership check; unknown and foreign tickets share one answer (no existence oracle).
-            return Results.NotFound();
+            return ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The requested resource was not found.");
         }
 
         var ownershipRepository = context.RequestServices.GetService<IContainerOwnership>();
         if (ownershipRepository == null)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to this resource is denied by gateway security policy.", context);
         }
 
         var isAuthorized = await ownershipRepository
             .IsAuthorizedApproverForTableAsync(ticket.TargetTable, new Sid(approver.ApproverSid), context.RequestAborted)
             .ConfigureAwait(false);
 
-        return isAuthorized ? null : Results.StatusCode(StatusCodes.Status403Forbidden);
+        return isAuthorized ? null : ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to this resource is denied by gateway security policy.", context);
     }
 }

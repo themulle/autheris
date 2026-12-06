@@ -256,7 +256,7 @@ public static partial class CatalogApiEndpoints
     {
         if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var updated = await relationRepo.SetRelationCrossDataSourceOptInAsync(relationId, request.AllowCrossDataSource, ct);
@@ -426,7 +426,7 @@ public static partial class CatalogApiEndpoints
         if (httpContext.User.GetUserSid() is not { } actorSid)
         {
             // Fail closed: a change without an identifiable actor is never written (no placeholder SID in the HMAC-chained audit).
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: httpContext);
         }
 
         if (request == null)
