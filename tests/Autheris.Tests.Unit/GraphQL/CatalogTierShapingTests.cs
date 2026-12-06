@@ -56,7 +56,7 @@ public sealed class CatalogTierShapingTests
         var tables = Wp0.Tables(Tables);
         var consents = Wp0.Consents();
         return new Query().GetCatalogAsync(
-            domain: null, first: null, after: null, search: search, tag: tag,
+            domain: null, first: null, offset: null, search: search, tag: tag,
             tables, consents, approvalRepository: null, dataOwnershipRepository: null,
             accessor, Options.Create(options), CatalogVisibilityTestFactory.Create(tables, consents, options));
     }

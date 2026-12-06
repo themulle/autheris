@@ -9,13 +9,13 @@ type Query {
     name: String!
     schema: String! = "dbo"
     first: Int! = 50
-    after: Int! = 0
+    offset: Int! = 0
     arguments: [TableQueryArgumentInput!]
   ): TableRecordPayload! @cost(weight: "10")
   catalog(
     domain: String
     first: Int
-    after: Int
+    offset: Int
     search: String
     tag: String
     language: String
@@ -49,11 +49,11 @@ type Query {
     timeWindowDays: Int! = 365
   ): String! @cost(weight: "10")
   myAccess(table: String!): EffectiveTableAccessDto! @cost(weight: "10")
-  myAccessRequests(status: String, first: Int, after: Int): [ConsentRequestDto!]!
+  myAccessRequests(status: String, first: Int, offset: Int): [ConsentRequestDto!]!
     @cost(weight: "10")
-  pendingApprovalsForMe(first: Int, after: Int): [ConsentRequestDto!]!
+  pendingApprovalsForMe(first: Int, offset: Int): [ConsentRequestDto!]!
     @cost(weight: "10")
-  myActiveConsents(table: String, first: Int, after: Int): [ConsentDto!]!
+  myActiveConsents(table: String, first: Int, offset: Int): [ConsentDto!]!
     @cost(weight: "10")
   calculateConsentRevocationImpact(consentId: UUID!): ConsentRevocationImpactReport!
     @cost(weight: "10")

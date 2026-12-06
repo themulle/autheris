@@ -89,7 +89,7 @@ public sealed class OpenSchemaRemovalTests
         var query = new Autheris.GraphQL.Types.Query();
 
         var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => query.GetCatalogAsync(
-            domain: null, first: null, after: null, search: null, tag: null,
+            domain: null, first: null, offset: null, search: null, tag: null,
             tables, consents, approvalRepository: null, dataOwnershipRepository: null,
             accessor));
 

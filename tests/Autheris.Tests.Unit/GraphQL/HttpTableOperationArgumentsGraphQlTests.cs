@@ -472,7 +472,7 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
             name: "tasks",
             schema: "api",
             first: 10,
-            after: 0,
+            offset: 0,
             executionService: stubExec,
             httpContextAccessor: accessor,
             arguments: [new Query.TableQueryArgumentInput("jobId", "j-77")]);

@@ -21,7 +21,10 @@ using Autheris.Domain.Security;
 using Autheris.GraphQL.Types;
 using Autheris.Tests.Unit.TestDoubles;
 using HotChocolate;
+using HotChocolate.Execution;
+using HotChocolate.Language;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -195,13 +198,13 @@ public sealed class QueryConsentAndCatalogPagingTests
         var consentRepo = new CountingConsentRepository(consents);
         var query = new Query();
 
-        (await query.MyAccessRequestsAsync(first: 1000, after: 1, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(3);
-        (await query.MyAccessRequestsAsync(first: 0, after: 0, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(0);
-        (await query.MyActiveConsentsAsync(first: 1000, after: 1, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(3);
+        (await query.MyAccessRequestsAsync(first: 1000, offset: 1, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(3);
+        (await query.MyAccessRequestsAsync(first: 0, offset: 0, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(0);
+        (await query.MyActiveConsentsAsync(first: 1000, offset: 1, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts)).Count.ShouldBe(3);
         consentRepo.LoadedDescriptionBatchSize.ShouldBe(3);
 
         await Should.ThrowAsync<GraphQLException>(() => query.MyAccessRequestsAsync(first: -1, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts));
-        await Should.ThrowAsync<GraphQLException>(() => query.MyActiveConsentsAsync(after: 11, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        await Should.ThrowAsync<GraphQLException>(() => query.MyActiveConsentsAsync(offset: 11, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
     }
 
     [Fact]
@@ -232,7 +235,7 @@ public sealed class QueryConsentAndCatalogPagingTests
         var query = new Query();
         var approvals = await query.PendingApprovalsForMeAsync(
             first: 10,
-            after: 0,
+            offset: 0,
             approvalRepository: approvalRepo,
             httpContextAccessor: accessor,
             effectPreview: previewService);
@@ -245,7 +248,7 @@ public sealed class QueryConsentAndCatalogPagingTests
         var classificationRepo = new CountingClassificationRepository();
         var catalog = await query.GetCatalogAsync(
             first: 2,
-            after: 3,
+            offset: 3,
             metadataRepository: tableRepo,
             consentRepository: consentRepo,
             approvalRepository: approvalRepo,
@@ -336,5 +339,81 @@ public sealed class QueryConsentAndCatalogPagingTests
 
         allowed.Count.ShouldBe(1);
         allowed[0].TableName.ShouldBe("employees");
+    }
+
+    private static async Task<GraphQLException> CaptureAsync(Func<Task> call) => await Should.ThrowAsync<GraphQLException>(call);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Offset_OutOfRange_ReturnsBadRequestNamingOffset()
+    {
+        var accessor = AccessorFor(AuthenticatedUser());
+        var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
+        var query = new Query();
+        var consentRepo = new CountingConsentRepository([]);
+        var approvalRepo = new CountingApprovalRepository([], []);
+
+        var ex = await CaptureAsync(() => query.MyActiveConsentsAsync(offset: -1, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        ex.Errors[0].Code.ShouldBe("BAD_REQUEST");
+        ex.Errors[0].Message.ShouldBe("Argument 'offset' must be between 0 and 10.");
+
+        var ex2 = await CaptureAsync(() => query.MyAccessRequestsAsync(offset: -5, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        ex2.Errors[0].Message.ShouldBe("Argument 'offset' must be between 0 and 10.");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Offset_AboveMaxAllowedOffset_Rejected()
+    {
+        var accessor = AccessorFor(AuthenticatedUser());
+        var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
+        var query = new Query();
+        var consentRepo = new CountingConsentRepository([]);
+        var approvalRepo = new CountingApprovalRepository([], []);
+
+        await CaptureAsync(() => query.MyActiveConsentsAsync(offset: 11, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        await CaptureAsync(() => query.PendingApprovalsForMeAsync(offset: 11, approvalRepository: approvalRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        var ex = await CaptureAsync(() => query.GetTableAsync("d", "t", offset: 11, httpContextAccessor: accessor, gatewayOptions: opts));
+        ex.Errors[0].Message.ShouldBe("Argument 'offset' must be between 0 and 10.");
+
+        var ok = await query.MyActiveConsentsAsync(offset: 10, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts);
+        ok.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task First_Negative_Rejected()
+    {
+        var accessor = AccessorFor(AuthenticatedUser());
+        var opts = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxAllowedOffset = 10 } });
+        var query = new Query();
+        var consentRepo = new CountingConsentRepository([]);
+
+        var ex = await CaptureAsync(() => query.MyActiveConsentsAsync(first: -1, consentRepository: consentRepo, httpContextAccessor: accessor, gatewayOptions: opts));
+        ex.Errors[0].Code.ShouldBe("BAD_REQUEST");
+        ex.Errors[0].Message.ShouldBe("Argument 'first' must not be negative.");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Sdl_HasNoIntAfterArgument()
+    {
+        var services = new ServiceCollection();
+        services.AddGraphQLServer()
+            .AddQueryType<Query>()
+            .AddMutationType<Mutation>();
+        var sp = services.BuildServiceProvider();
+        var executor = await sp.GetRequiredService<IRequestExecutorProvider>().GetExecutorAsync();
+        var doc = Utf8GraphQLParser.Parse(executor.Schema.ToString());
+
+        var offenders = doc.Definitions
+            .OfType<ObjectTypeDefinitionNode>()
+            .SelectMany(o => o.Fields.Select(f => (Type: o.Name.Value, Field: f)))
+            .SelectMany(x => x.Field.Arguments
+                .Where(a => a.Name.Value == "after" && a.Type.NamedType().Name.Value == "Int")
+                .Select(a => $"{x.Type}.{x.Field.Name.Value}"))
+            .ToList();
+
+        offenders.ShouldBeEmpty();
     }
 }
