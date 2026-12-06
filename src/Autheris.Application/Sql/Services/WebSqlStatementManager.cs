@@ -123,21 +123,22 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 var sqlEngine = admitScope.ServiceProvider.GetService<ISqlEngine>();
                 if (costQuota != null && sqlEngine != null)
                 {
-                    var meta = await sqlEngine.AnalyzeAsync(request.Sql.AsMemory(), null, ct).ConfigureAwait(false);
-                    var rowLimit = request.RowLimit ?? SqlRowLimit.For(_gatewayOptions?.WebSql ?? new WebSqlOptions());
-                    var costOpts = _gatewayOptions?.QueryCost ?? new QueryCostOptions();
-                    var analysisOpts = new Autheris.Application.Governance.Analysis.QueryAnalysisOptions();
+                    var meta = await AnalyzeForCostAsync(admitScope.ServiceProvider, sqlEngine, request.Sql, ct).ConfigureAwait(false);
                     var webSqlCost = _gatewayOptions?.WebSql?.Cost ?? new WebSqlCostOptions();
 
-                    int cEst = Autheris.Application.Sql.Cost.SqlStatementCostEstimator.EstimateCost(
-                        meta,
-                        rowLimit,
-                        costOpts,
-                        analysisOpts,
-                        webSqlCost,
-                        pageOffset: request.PageOffset ?? 0,
-                        isPaged: request.IsPaged,
-                        maxAffectedRows: _gatewayOptions?.WebSql?.MaxAffectedRows ?? 1000);
+                    // a statement the client analysis rejects is admitted at the minimum: the governed pipeline rejects it with the
+                    // same token options (and charges the failure fee), or the Trino metadata emulation answers it.
+                    int cEst = meta is null
+                        ? 1
+                        : Autheris.Application.Sql.Cost.SqlStatementCostEstimator.EstimateCost(
+                            meta,
+                            request.RowLimit ?? SqlRowLimit.For(_gatewayOptions?.WebSql ?? new WebSqlOptions()),
+                            _gatewayOptions?.QueryCost ?? new QueryCostOptions(),
+                            new Autheris.Application.Governance.Analysis.QueryAnalysisOptions(),
+                            webSqlCost,
+                            pageOffset: request.PageOffset ?? 0,
+                            isPaged: request.IsPaged,
+                            maxAffectedRows: _gatewayOptions?.WebSql?.MaxAffectedRows ?? 1000);
 
                     var admission = await costQuota.AdmitAsync(
                         new Autheris.Application.Common.Quota.QueryCostRequest(
@@ -172,88 +173,19 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             var sources = new SourceHolder();
             var executionTask = Task.Run(async () =>
             {
+                // the body always starts (no token on Task.Run), so the reservation is settled on every path: success, failure and a
+                // cancellation that arrives before or during the work. Settling twice is a no-op.
                 using var scope = _scopeFactory.CreateScope();
-                // Issue #447: the background scope carries the ingress of the submitting request. An unstamped submit
-                // (None) leaves the scope unset, which the transport gate denies.
-                if (ingress != DataSourceTransportFlags.None)
-                {
-                    scope.ServiceProvider.GetService<IIngressTransportContext>()?.Set(ingress);
-                }
-
-                if (!string.IsNullOrWhiteSpace(request.StepUpTicketId))
-                {
-                    scope.ServiceProvider.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>()?.SetSuppliedTicketId(request.StepUpTicketId);
-                }
-
-                GovernedSqlResult? metadataResult = null;
-                var metadataRowLimit = (int)Math.Min(int.MaxValue, (request.RowLimit ?? SqlRowLimit.For(_gatewayOptions?.WebSql ?? new WebSqlOptions())).Effective(null));
-                if (string.Equals(request.Transport, SqlTransports.Trino, StringComparison.Ordinal))
-                {
-                    var metadataRepo = scope.ServiceProvider.GetService<ITableMetadataRepository>();
-                    var consentRepo = scope.ServiceProvider.GetService<IConsentRepository>();
-                    var consentResolver = scope.ServiceProvider.GetService<IConsentResolutionService>();
-                    var discovery = scope.ServiceProvider.GetRequiredService<Autheris.Application.Catalog.Discovery.IDiscoveryService>();
-                    var decisionPoint = scope.ServiceProvider.GetRequiredService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
-                    var visibility = new TrinoMetadataVisibility(discovery, decisionPoint);
-                    metadataResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
-                        request.Sql, user, tenantId, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
-                        scope.ServiceProvider.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), sessionToken).ConfigureAwait(false);
-                }
-                if (metadataResult != null)
-                {
-                    if (request.Admission != null)
-                    {
-                        try
-                        {
-                            var costQuota = scope.ServiceProvider.GetService<Autheris.Application.Common.Quota.IQueryCostQuota>();
-                            if (costQuota != null)
-                            {
-                                await costQuota.SettleAsync(request.Admission, 1, CancellationToken.None).ConfigureAwait(false);
-                            }
-                        }
-                        catch { }
-                    }
-                    if (metadataResult.Rows.Count > metadataRowLimit)
-                    {
-                        metadataResult = metadataResult with
-                        {
-                            Rows = metadataResult.Rows.Take(metadataRowLimit).ToList(),
-                            RowCount = metadataRowLimit,
-                            Truncated = true
-                        };
-                    }
-
-                    var metadataBudget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
-                    metadataBudget.EnsureWithinBudget(metadataResult);
-                    return PrepareStatementResult(metadataResult);
-                }
-
-                var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
                 try
                 {
-                    var result = await sqlService.ExecuteQueryBufferedAsync(request, user, tenantId, sessionToken).ConfigureAwait(false);
-                    var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
-                    budget.EnsureWithinBudget(result);
-                    return PrepareStatementResult(result);
+                    sessionToken.ThrowIfCancellationRequested();
+                    return await ExecuteSessionAsync(scope, request, user, tenantId, ingress, sources, sessionToken).ConfigureAwait(false);
                 }
                 finally
                 {
-                    // Issue #447: the sources the choke points checked, kept to re-check later pages.
-                    sources.Names = scope.ServiceProvider.GetService<IDataSourceTransportGate>()?.CheckedSources ?? [];
-                    if (request.Admission != null)
-                    {
-                        try
-                        {
-                            var costQuota = scope.ServiceProvider.GetService<Autheris.Application.Common.Quota.IQueryCostQuota>();
-                            if (costQuota != null)
-                            {
-                                await costQuota.SettleAsync(request.Admission, 1, CancellationToken.None).ConfigureAwait(false);
-                            }
-                        }
-                        catch { }
-                    }
+                    await SettleAdmissionAsync(scope.ServiceProvider, request.Admission).ConfigureAwait(false);
                 }
-            }, sessionToken);
+            }, CancellationToken.None);
 
             var session = new StatementSession(statementId, tenantId, userSid, DateTimeOffset.UtcNow, sw, sessionCts, executionTask, ingress, sources);
             CommitSession(reservationKey, session);
@@ -266,6 +198,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             if (!committed)
             {
                 ReleaseReservation(reservationKey);
+                await SettleUncommittedAdmissionAsync(request.Admission).ConfigureAwait(false);
                 if (sessionCts != null)
                 {
                     try { sessionCts.Cancel(); } catch { }
@@ -456,6 +389,133 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         }
 
         return new StatementExecutionStatus(session.StatementId, "RUNNING", null, null, elapsedMillis);
+    }
+
+    /// <summary>The work of one statement session in its own scope: the Trino metadata emulation, else the governed pipeline.</summary>
+    private async Task<PreparedStatementResult> ExecuteSessionAsync(
+        IServiceScope scope,
+        GovernedSqlQueryRequest request,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        DataSourceTransportFlags ingress,
+        SourceHolder sources,
+        CancellationToken sessionToken)
+    {
+        // Issue #447: the background scope carries the ingress of the submitting request. An unstamped submit
+        // (None) leaves the scope unset, which the transport gate denies.
+        if (ingress != DataSourceTransportFlags.None)
+        {
+            scope.ServiceProvider.GetService<IIngressTransportContext>()?.Set(ingress);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.StepUpTicketId))
+        {
+            scope.ServiceProvider.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>()?.SetSuppliedTicketId(request.StepUpTicketId);
+        }
+
+        GovernedSqlResult? metadataResult = null;
+        var metadataRowLimit = (int)Math.Min(int.MaxValue, (request.RowLimit ?? SqlRowLimit.For(_gatewayOptions?.WebSql ?? new WebSqlOptions())).Effective(null));
+        if (string.Equals(request.Transport, SqlTransports.Trino, StringComparison.Ordinal))
+        {
+            var metadataRepo = scope.ServiceProvider.GetService<ITableMetadataRepository>();
+            var consentRepo = scope.ServiceProvider.GetService<IConsentRepository>();
+            var consentResolver = scope.ServiceProvider.GetService<IConsentResolutionService>();
+            var discovery = scope.ServiceProvider.GetRequiredService<Autheris.Application.Catalog.Discovery.IDiscoveryService>();
+            var decisionPoint = scope.ServiceProvider.GetRequiredService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
+            var visibility = new TrinoMetadataVisibility(discovery, decisionPoint);
+            metadataResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
+                request.Sql, user, tenantId, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
+                scope.ServiceProvider.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), sessionToken).ConfigureAwait(false);
+        }
+        if (metadataResult != null)
+        {
+            if (metadataResult.Rows.Count > metadataRowLimit)
+            {
+                metadataResult = metadataResult with
+                {
+                    Rows = metadataResult.Rows.Take(metadataRowLimit).ToList(),
+                    RowCount = metadataRowLimit,
+                    Truncated = true
+                };
+            }
+
+            var metadataBudget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
+            metadataBudget.EnsureWithinBudget(metadataResult);
+            return PrepareStatementResult(metadataResult);
+        }
+
+        var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
+        try
+        {
+            var result = await sqlService.ExecuteQueryBufferedAsync(request, user, tenantId, sessionToken).ConfigureAwait(false);
+            var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
+            budget.EnsureWithinBudget(result);
+            return PrepareStatementResult(result);
+        }
+        finally
+        {
+            // Issue #447: the sources the choke points checked, kept to re-check later pages.
+            sources.Names = scope.ServiceProvider.GetService<IDataSourceTransportGate>()?.CheckedSources ?? [];
+        }
+    }
+
+    /// <summary>
+    /// The analysis behind the submit cost estimate: the client token policy of Stage 1, from the process-wide analysis cache, so the
+    /// governed pipeline that runs next reuses it. <c>null</c> when that analysis rejects the statement. A parse timeout, an exhausted
+    /// parser or a cancellation still fails the submit, so a statement built to exhaust the parse budget is never parsed twice.
+    /// </summary>
+    private static async Task<TrinoSqlEngine.Analysis.SqlQueryMetadata?> AnalyzeForCostAsync(
+        IServiceProvider services,
+        ISqlEngine sqlEngine,
+        string sql,
+        CancellationToken ct)
+    {
+        var cache = services.GetService<SqlStage1AnalysisCache>();
+        try
+        {
+            return cache is not null
+                ? await cache.AnalyzeAsync(sqlEngine, sql, Autheris.Application.Sql.Policy.ClientSqlTokenPolicy.Analysis, ct).ConfigureAwait(false)
+                : await sqlEngine.AnalyzeAsync(sql.AsMemory(), Autheris.Application.Sql.Policy.ClientSqlTokenPolicy.Analysis, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OperationCanceledException { InnerException: TimeoutException })
+        {
+            // a syntax or token-policy rejection (the engine reports some as a canceled parse without a timeout)
+            return null;
+        }
+    }
+
+    private static async Task SettleAdmissionAsync(IServiceProvider services, Autheris.Application.Common.Quota.QueryCostAdmission? admission)
+    {
+        if (admission is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var costQuota = services.GetService<Autheris.Application.Common.Quota.IQueryCostQuota>();
+            if (costQuota != null)
+            {
+                await costQuota.SettleAsync(admission, 1, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>A submit that fails before its session is committed (disposal, a throw while starting) settles the reservation itself.</summary>
+    private async Task SettleUncommittedAdmissionAsync(Autheris.Application.Common.Quota.QueryCostAdmission? admission)
+    {
+        if (admission is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            await SettleAdmissionAsync(scope.ServiceProvider, admission).ConfigureAwait(false);
+        }
+        catch { }
     }
 
     private static PreparedStatementResult PrepareStatementResult(GovernedSqlResult result)

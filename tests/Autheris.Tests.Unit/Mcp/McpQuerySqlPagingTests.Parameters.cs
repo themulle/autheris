@@ -174,8 +174,19 @@ public sealed partial class McpQuerySqlPagingTests
         // an unsupplied placeholder is not rewritten into a bind slot, so the statement does not parse (as on POST /api/v1/sql)
         var mcp = await TryRunAsync(handler, Args(ParamSql, new { other = "x" }));
 
-        mcp.Error.ShouldBeOfType<TrinoSqlEngine.SqlSyntaxErrorException>();
+        ShouldBeTheStage1SyntaxError(mcp.Error);
         executedSql.ShouldBeEmpty();
+    }
+
+    /// <summary>The paged request reports the parse error of Stage 1 (as POST /api/v1/sql does): the syntax error in the chain, its stable code.</summary>
+    private static void ShouldBeTheStage1SyntaxError(Exception? error)
+    {
+        error.ShouldNotBeNull();
+        error.ShouldNotBeAssignableTo<OperationCanceledException>();
+        SqlCompilerErrorMapper.TryMap(error, out var mapping).ShouldBeTrue();
+        mapping.Code.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.SyntaxError);
+        error.InnerException.ShouldNotBeNull();
+        error.InnerException.ShouldBeOfType<TrinoSqlEngine.SqlSyntaxErrorException>();
     }
 
     private const string OptionalSql = "SELECT id, name FROM sales.public.orders WHERE (@n IS NULL OR name <> @n) ORDER BY id";
@@ -215,7 +226,7 @@ public sealed partial class McpQuerySqlPagingTests
         // an absent parameter is never read as NULL: it must not drop the predicate
         var mcp = await TryRunAsync(handler, Args(OptionalSql, new { other = "x" }));
 
-        mcp.Error.ShouldBeOfType<TrinoSqlEngine.SqlSyntaxErrorException>();
+        ShouldBeTheStage1SyntaxError(mcp.Error);
         executedSql.ShouldBeEmpty();
     }
 

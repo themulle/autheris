@@ -715,6 +715,136 @@ public sealed class WebSqlStatementManagerTests : IDisposable
         error.GetProperty("message").GetString().ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded));
     }
 
+    private static Autheris.Application.Common.Quota.QueryCostAdmission AdmittedOutcome() =>
+        new(Autheris.Application.Common.Quota.QueryCostOutcome.Admitted, "user",
+            Autheris.Domain.Model.ClientQuotaPolicy.ForTier(Autheris.Domain.Model.ClientTier.Standard), 50, 100, 50, 0, null);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task MetadataStatementFailure_SettlesTheAdmissionOnce()
+    {
+        var quota = new CountingQueryCostQuota();
+        // no discovery service in the scope: the Trino metadata emulation throws after the admission
+        using var manager = new WebSqlStatementManager(
+            new StubScopeFactory(quota, TrinoSqlEngine.FastSqlEngine.Default, new StubSqlExecutor()),
+            NullLogger<WebSqlStatementManager>.Instance,
+            retentionPeriod: TimeSpan.FromMinutes(1));
+
+        var status = await manager.SubmitOrWaitAsync(
+            new GovernedSqlQueryRequest("SHOW CATALOGS", Transport: SqlTransports.Trino), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+
+        status.State.ShouldBe("FAILED");
+        quota.Admitted.ShouldBe(1);
+        quota.Settled.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task SuccessfulStatement_SettlesTheAdmissionOnce()
+    {
+        var quota = new CountingQueryCostQuota();
+        using var manager = new WebSqlStatementManager(
+            new StubScopeFactory(quota, TrinoSqlEngine.FastSqlEngine.Default, new StubSqlExecutor()),
+            NullLogger<WebSqlStatementManager>.Instance,
+            retentionPeriod: TimeSpan.FromMinutes(1));
+
+        var status = await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+
+        status.State.ShouldBe("FINISHED");
+        quota.Settled.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SubmitThatFailsBeforeTheSessionStarts_SettlesTheAdmission()
+    {
+        WebSqlStatementManager? manager = null;
+        // the manager is disposed while the submit is admitted: the session is never started
+        var quota = new CountingQueryCostQuota(onAdmit: () => manager!.Dispose());
+        manager = new WebSqlStatementManager(
+            new StubScopeFactory(quota, TrinoSqlEngine.FastSqlEngine.Default, new StubSqlExecutor()),
+            NullLogger<WebSqlStatementManager>.Instance,
+            retentionPeriod: TimeSpan.FromMinutes(1));
+
+        await Should.ThrowAsync<ObjectDisposedException>(() =>
+            manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1)));
+
+        quota.Admitted.ShouldBe(1);
+        quota.Settled.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SubmitCostEstimate_UsesTheClientTokenPolicy_AndTheSharedAnalysis()
+    {
+        var quota = new CountingQueryCostQuota();
+        var cache = new SqlStage1AnalysisCache();
+        var engine = TrinoSqlEngine.FastSqlEngine.Default;
+        using var manager = new WebSqlStatementManager(
+            new StubScopeFactory(quota, engine, new StubSqlExecutor(), cache),
+            NullLogger<WebSqlStatementManager>.Instance,
+            retentionPeriod: TimeSpan.FromMinutes(1));
+
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1553"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+
+        quota.LastEstimatedCost.ShouldBeGreaterThan(1);
+        // the governed pipeline that runs next finds the analysis of the same text under the same token options
+        cache.Count.ShouldBe(1);
+        var cached = await cache.AnalyzeAsync(engine, "SELECT 1553", Autheris.Application.Sql.Policy.ClientSqlTokenPolicy.Analysis, CancellationToken.None);
+        cache.Count.ShouldBe(1);
+        cached.StatementType.ShouldBe(TrinoSqlEngine.Analysis.SqlStatementType.Select);
+    }
+
+    [Fact]
+    public async Task StatementRejectedByTheClientTokenPolicy_IsAdmittedAtTheMinimum_AndLeftToThePipeline()
+    {
+        var quota = new CountingQueryCostQuota();
+        using var manager = new WebSqlStatementManager(
+            new StubScopeFactory(quota, TrinoSqlEngine.FastSqlEngine.Default, new StubSqlExecutor()),
+            NullLogger<WebSqlStatementManager>.Instance,
+            retentionPeriod: TimeSpan.FromMinutes(1));
+
+        // a JDBC metadata filter: the backslash escape is rejected by the client analysis, the Trino metadata emulation accepts it
+        var status = await manager.SubmitOrWaitAsync(
+            new GovernedSqlQueryRequest("SELECT table_name FROM system.jdbc.tables WHERE table_name LIKE 'o%' ESCAPE '\\'"),
+            TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+
+        status.State.ShouldBe("FINISHED");
+        quota.LastEstimatedCost.ShouldBe(1);
+        quota.Settled.ShouldBe(1);
+    }
+
+    private sealed class CountingQueryCostQuota(Action? onAdmit = null) : Autheris.Application.Common.Quota.IQueryCostQuota
+    {
+        private int _admitted;
+        private int _settled;
+
+        public int Admitted => Volatile.Read(ref _admitted);
+
+        public int Settled => Volatile.Read(ref _settled);
+
+        public int LastEstimatedCost { get; private set; }
+
+        public Task<Autheris.Application.Common.Quota.QueryCostAdmission> AdmitAsync(Autheris.Application.Common.Quota.QueryCostRequest request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _admitted);
+            LastEstimatedCost = request.EstimatedCost;
+            onAdmit?.Invoke();
+            return Task.FromResult(AdmittedOutcome());
+        }
+
+        public Task<Autheris.Domain.Model.CostQuotaResult?> SettleAsync(Autheris.Application.Common.Quota.QueryCostAdmission admission, int actualCost, CancellationToken ct)
+        {
+            if (admission.TryMarkSettled())
+            {
+                Interlocked.Increment(ref _settled);
+            }
+
+            return Task.FromResult<Autheris.Domain.Model.CostQuotaResult?>(null);
+        }
+
+        public Task ChargeFailureFeeAsync(ClaimsPrincipal principal, CancellationToken ct) => Task.CompletedTask;
+    }
+
     private sealed class StubQueryCostQuota(
         Func<Autheris.Application.Common.Quota.QueryCostRequest, CancellationToken, Task<Autheris.Application.Common.Quota.QueryCostAdmission>> admit)
         : Autheris.Application.Common.Quota.IQueryCostQuota
@@ -740,9 +870,10 @@ public sealed class WebSqlStatementManagerTests : IDisposable
     private sealed class StubScopeFactory(
         Autheris.Application.Common.Quota.IQueryCostQuota quota,
         TrinoSqlEngine.ISqlEngine engine,
-        IGovernedSqlExecutionService executor) : IServiceScopeFactory
+        IGovernedSqlExecutionService executor,
+        SqlStage1AnalysisCache? analysisCache = null) : IServiceScopeFactory
     {
-        public IServiceScope CreateScope() => new Scope(new Provider(quota, engine, executor));
+        public IServiceScope CreateScope() => new Scope(new Provider(quota, engine, executor, analysisCache));
 
         private sealed class Scope(IServiceProvider provider) : IServiceScope
         {
@@ -753,9 +884,11 @@ public sealed class WebSqlStatementManagerTests : IDisposable
         private sealed class Provider(
             Autheris.Application.Common.Quota.IQueryCostQuota quota,
             TrinoSqlEngine.ISqlEngine engine,
-            IGovernedSqlExecutionService executor) : IServiceProvider
+            IGovernedSqlExecutionService executor,
+            SqlStage1AnalysisCache? analysisCache) : IServiceProvider
         {
             public object? GetService(Type serviceType) =>
+                serviceType == typeof(SqlStage1AnalysisCache) ? analysisCache :
                 serviceType == typeof(Autheris.Application.Common.Quota.IQueryCostQuota) ? quota :
                 serviceType == typeof(TrinoSqlEngine.ISqlEngine) ? engine :
                 serviceType == typeof(IGovernedSqlExecutionService) ? executor : null;
