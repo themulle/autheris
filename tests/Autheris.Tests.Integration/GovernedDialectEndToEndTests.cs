@@ -195,47 +195,6 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
         result.Rows.Any(r => r.Values.Any(v => v is string text && text.Contains("@x.example"))).ShouldBeFalse();
     }
 
-    [Fact(Skip = "A governed tenant table refuses every statement that could provoke a provider error (the expression allowlist), and the fixture cannot register a table without a tenant column. The sanitising of a provider error is covered below the compiler by the executor unit tests.")]
-    public async Task ProviderError_IsReducedToAStableCode_WithAFixedMessage()
-    {
-        if (!await EnsureHostAsync()) return;
-        if (!Target!.ConversionFails) return;   // SQLite converts silently
-
-        var ex = await Should.ThrowAsync<GovernedSqlException>(() => QueryAsync($"SELECT CAST('abc' AS integer) FROM {Ref}", "acme"));
-
-        ex.Code.ShouldBeOneOf("SQL_DATA_ERROR", "SQL_PROVIDER_ERROR");
-        ex.Message.ShouldBe(GovernedSqlErrorCodes.FixedMessage(ex.Code));   // no driver text, value or object name
-        ex.InnerException.ShouldBeNull();
-    }
-
-    [Fact(Skip = "DML is refused by the interim deny-all write decision; re-enabled when the governed write decision lands (WP-SIMPL-45). Executor-level behaviour stays covered by unit tests.")]
-    public async Task Dml_IsTenantScoped_ThroughTheCheckedExecutor()
-    {
-        if (!await EnsureHostAsync()) return;
-
-        int audited = await CompiledAuditCountAsync();
-        await QueryAsync($"UPDATE {Ref} SET region = 'ZZ' WHERE id = 1", "acme", roles: ["Writer"]);
-        await AssertCompiledAuditAsync(audited, "DML");
-
-        (await QueryAsync($"SELECT id, region FROM {Ref} WHERE region = 'ZZ'", "acme")).Rows.Select(r => Convert.ToInt64(r.First(kv => kv.Key.Equals("id", StringComparison.OrdinalIgnoreCase)).Value)).ShouldBe([1L]);
-        // the same statement as another tenant reaches none of acme's rows, and acme's other rows are untouched
-        await QueryAsync($"UPDATE {Ref} SET region = 'ZZ' WHERE id = 5", "acme", roles: ["Writer"]);   // id 5 belongs to tenant 'other': zero rows, no error
-        Ids(await QueryAsync($"SELECT id FROM {Ref} WHERE region = 'ZZ' ORDER BY id", "other")).ShouldBeEmpty();
-        await QueryAsync($"UPDATE {Ref} SET region = 'EU' WHERE id = 1", "acme", roles: ["Writer"]);   // restore
-    }
-
-    [Fact(Skip = "DML is refused by the interim deny-all write decision; re-enabled when the governed write decision lands (WP-SIMPL-45). Executor-level behaviour stays covered by unit tests.")]
-    public async Task Dml_AboveMaxAffectedRows_IsRejectedAndRolledBack()
-    {
-        if (!await EnsureHostAsync()) return;
-
-        // acme has three rows; the limit of this host is two
-        var ex = await Should.ThrowAsync<DmlAffectedRowsLimitException>(() => QueryAsync($"UPDATE {Ref} SET region = 'QQ' WHERE id > 0", "acme", roles: ["Writer"]));
-
-        ex.Code.ShouldBe("DML_AFFECTED_ROWS_LIMIT");
-        Ids(await QueryAsync($"SELECT id FROM {Ref} WHERE region = 'QQ'", "acme")).ShouldBeEmpty();   // rolled back
-    }
-
     [Fact]
     public async Task Dml_IsRefused_WithoutAWriteDecision()
     {
