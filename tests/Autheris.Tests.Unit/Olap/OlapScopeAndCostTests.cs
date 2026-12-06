@@ -3,6 +3,7 @@ namespace Autheris.Tests.Unit.Olap;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -91,6 +92,26 @@ public sealed class OlapScopeAndCostTests : IDisposable
         outcome.ErrorCode.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.QueryCostExceeded);
         _engine.Requests.ShouldBeEmpty();
     }
+
+    [Theory]
+    [InlineData("FROM t a CROSS JOIN t b CROSS JOIN t c SELECT a.x")]
+    [InlineData("FROM t a, t b, t c SELECT a.x")]
+    [InlineData("SELECT a.x FROM t a CROSS JOIN t b CROSS JOIN t c QUALIFY true")]
+    public async Task Olap_SqlTheGatewayCannotParse_PaysForTheJoinsDuckDbFound(string duckDbOnly)
+    {
+        // Made unparsable for the gateway analyzer on purpose, the statement must not pass the MaxStatementCost gate at the price
+        // of one scan: it costs what the same joins cost in the gateway dialect.
+        await RunSql(Create(), "SELECT a.x FROM t a CROSS JOIN t b CROSS JOIN t c");
+        await RunSql(Create(), duckDbOnly);
+
+        var estimates = _quota.Admits.Select(a => a.EstimatedCost).ToList();
+        estimates.Count.ShouldBe(2);
+        estimates[1].ShouldBe(estimates[0]);
+        estimates[1].ShouldBeGreaterThan(new WebSqlCostOptions().MaxStatementCost);
+    }
+
+    private Task<OlapStagingOutcome> RunSql(OlapStagingService sut, string sql) =>
+        sut.ExecuteAsync(User(), Caller(), new OlapQueryCommand(sql, [], null), isDevelopment: false, "trace-1", CancellationToken.None);
 
     [Fact]
     public async Task Olap_Admitted_SettlesOnceWithTheResultRows()

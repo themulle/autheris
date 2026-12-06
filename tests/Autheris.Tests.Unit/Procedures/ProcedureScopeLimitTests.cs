@@ -93,6 +93,34 @@ public sealed class ProcedureScopeLimitTests
     }
 
     [Fact]
+    public async Task Procedure_OnFlowThatOutlivedTheOuterLease_AcquiresItsOwnSlot()
+    {
+        // A task started inside an outer lease (fire-and-forget, a lazily started loop) captures the ambient lease; once the outer
+        // call returned it must not count as nested, or it would run without a slot while another call holds the only one.
+        var guard = ScopeGuards.With(maxConcurrent: 1);
+        var svc = Create(guard);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<GovernedProcedureResult>? leaked = null;
+        await guard.RunAsync(Caller(), null, null, (_, _) =>
+        {
+            leaked = Task.Run(async () =>
+            {
+                await release.Task;
+                return await svc.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+            });
+            return Task.FromResult(0);
+        });
+
+        await using (await ScopeGuards.HoldSlotAsync(guard, Caller()))
+        {
+            release.SetResult();
+            await Should.ThrowAsync<ScopeConcurrencyExceededException>(() => leaked!);
+        }
+
+        await _rig.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
+    }
+
+    [Fact]
     public async Task Procedure_ScopeDurationExceeded_SurfacesAsTimeout()
     {
         var svc = Create(ScopeGuards.With(maxDurationSeconds: 1));

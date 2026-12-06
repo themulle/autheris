@@ -184,6 +184,18 @@ public sealed class OlapStagingService(
             ? lease.ClampRows(command.Limit is > 0 ? command.Limit.Value : options.MaxResultRows)
             : command.Limit;
 
+    /// <summary>
+    /// The cost shape of a statement as DuckDB parsed it: an unbounded scan with its joins, cross joins, set operations and recursion,
+    /// so a statement the gateway analyzer cannot read pays for the same constructs as one it can.
+    /// </summary>
+    internal static SqlQueryMetadata CostShape(OlapSqlInspection inspection) =>
+        new(SqlStatementType.Select, [], [], inspection.JoinCount, 0, false, null)
+        {
+            CrossJoinCount = inspection.CrossJoinCount,
+            SetOperationCount = inspection.SetOperationCount,
+            HasRecursiveCte = inspection.HasRecursiveCte
+        };
+
     /// <summary>The cost state of one request: the clamped row limit and the reservation taken before staging.</summary>
     private sealed class OlapCost(int? effectiveLimit)
     {
@@ -197,12 +209,14 @@ public sealed class OlapStagingService(
     /// The client SQL pays the WebSQL statement cost from the caller's bucket before any source is read. Returns the refusal outcome
     /// (the codes and fixed texts of WebSQL), or <c>null</c> when admitted.
     /// </summary>
-    private async Task<OlapStagingOutcome?> AdmitCostAsync(ClaimsPrincipal user, OlapQueryCommand command, OlapCost cost, CancellationToken token)
+    private async Task<OlapStagingOutcome?> AdmitCostAsync(
+        ClaimsPrincipal user, OlapQueryCommand command, OlapSqlInspection inspection, OlapCost cost, CancellationToken token)
     {
         try
         {
+            // DuckDB-only SQL that the gateway analyzer cannot read is priced by the shape DuckDB's own parser found.
             cost.Admission = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.EstimateAndAdmitAsync(
-                costQuota, sqlEngine, user, command.Sql, gatewayOptions.Value, token).ConfigureAwait(false);
+                costQuota, sqlEngine, user, command.Sql, gatewayOptions.Value, CostShape(inspection), token).ConfigureAwait(false);
             cost.StartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
             return null;
         }
@@ -478,7 +492,7 @@ public sealed class OlapStagingService(
                 }
 
                 // Phase C: admission, governed reads, required audits.
-                if (await AdmitCostAsync(user, command, cost, token).ConfigureAwait(false) is { } costRefusal)
+                if (await AdmitCostAsync(user, command, inspection, cost, token).ConfigureAwait(false) is { } costRefusal)
                 {
                     return costRefusal;
                 }
@@ -584,7 +598,7 @@ public sealed class OlapStagingService(
             }
 
             // A request without tables is metered and takes the lease too: the engine work is bounded the same way.
-            if (await AdmitCostAsync(user, command, cost, token).ConfigureAwait(false) is { } noTableCostRefusal)
+            if (await AdmitCostAsync(user, command, inspection, cost, token).ConfigureAwait(false) is { } noTableCostRefusal)
             {
                 return noTableCostRefusal;
             }

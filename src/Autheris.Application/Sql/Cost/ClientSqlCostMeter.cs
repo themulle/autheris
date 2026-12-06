@@ -22,9 +22,13 @@ public static class ClientSqlCostMeter
     /// <summary>
     /// Estimates the cost of <paramref name="sql"/> exactly as the WebSQL statement gate prices it (the WebSQL row limit, not the
     /// larger row cap of the export or job channel; the delivered rows are charged at settlement). A statement the gateway analyzer
-    /// cannot parse (a DuckDB-only construct, or no analyzer) is priced as an unbounded single-table scan, never as free.
+    /// cannot parse (a DuckDB-only construct, or no analyzer) is priced by <paramref name="unparsedShape"/> (the shape the executing
+    /// engine's own parser found: joins, cross joins, set operations) when the channel has one, otherwise as an unbounded single-table
+    /// scan; never as free. Without the shape, a statement made unparsable on purpose would pass the <c>MaxStatementCost</c> gate at
+    /// the price of one scan whatever it joins.
     /// </summary>
-    public static async Task<int> EstimateAsync(ISqlEngine? sqlEngine, string sql, GatewayOptions? options, CancellationToken ct)
+    public static async Task<int> EstimateAsync(
+        ISqlEngine? sqlEngine, string sql, GatewayOptions? options, SqlQueryMetadata? unparsedShape, CancellationToken ct)
     {
         SqlQueryMetadata? metadata = null;
         if (sqlEngine is not null && !string.IsNullOrWhiteSpace(sql))
@@ -40,13 +44,17 @@ public static class ClientSqlCostMeter
         }
 
         return SqlStatementCostEstimator.EstimateCost(
-            metadata ?? UnparsedStatement,
+            metadata ?? unparsedShape ?? UnparsedStatement,
             SqlRowLimit.For(options?.WebSql ?? new WebSqlOptions()),
             options?.QueryCost ?? new QueryCostOptions(),
             new QueryAnalysisOptions(),
             options?.WebSql?.Cost ?? new WebSqlCostOptions(),
             maxAffectedRows: options?.WebSql?.MaxAffectedRows ?? 1000);
     }
+
+    /// <summary>Estimates <paramref name="sql"/> without an engine shape: SQL the gateway analyzer cannot parse is priced as one unbounded scan.</summary>
+    public static Task<int> EstimateAsync(ISqlEngine? sqlEngine, string sql, GatewayOptions? options, CancellationToken ct) =>
+        EstimateAsync(sqlEngine, sql, options, unparsedShape: null, ct);
 
     /// <summary>The price of SQL the analyzer could not read: one unbounded scan without a LIMIT.</summary>
     internal static readonly SqlQueryMetadata UnparsedStatement = new(SqlStatementType.Select, [], [], 0, 0, false, null);
@@ -55,15 +63,29 @@ public static class ClientSqlCostMeter
     /// Estimates <paramref name="sql"/> and reserves its cost in the caller's bucket (see <see cref="AdmitAsync"/>). Without a quota
     /// service nothing is analyzed and <c>null</c> is returned.
     /// </summary>
+    public static Task<QueryCostAdmission?> EstimateAndAdmitAsync(
+        IQueryCostQuota? quota, ISqlEngine? sqlEngine, ClaimsPrincipal user, string sql, GatewayOptions? options, CancellationToken ct) =>
+        EstimateAndAdmitAsync(quota, sqlEngine, user, sql, options, unparsedShape: null, ct);
+
+    /// <summary>
+    /// Like <see cref="EstimateAndAdmitAsync(IQueryCostQuota?, ISqlEngine?, ClaimsPrincipal, string, GatewayOptions?, CancellationToken)"/>;
+    /// SQL the gateway analyzer cannot parse is priced by <paramref name="unparsedShape"/> (the executing engine's own parse).
+    /// </summary>
     public static async Task<QueryCostAdmission?> EstimateAndAdmitAsync(
-        IQueryCostQuota? quota, ISqlEngine? sqlEngine, ClaimsPrincipal user, string sql, GatewayOptions? options, CancellationToken ct)
+        IQueryCostQuota? quota,
+        ISqlEngine? sqlEngine,
+        ClaimsPrincipal user,
+        string sql,
+        GatewayOptions? options,
+        SqlQueryMetadata? unparsedShape,
+        CancellationToken ct)
     {
         if (quota is null)
         {
             return null;
         }
 
-        int estimatedCost = await EstimateAsync(sqlEngine, sql, options, ct).ConfigureAwait(false);
+        int estimatedCost = await EstimateAsync(sqlEngine, sql, options, unparsedShape, ct).ConfigureAwait(false);
         return await AdmitAsync(quota, user, estimatedCost, options, ct).ConfigureAwait(false);
     }
 

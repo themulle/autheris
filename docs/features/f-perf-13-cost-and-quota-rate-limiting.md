@@ -68,7 +68,7 @@ The token bucket of a caller is shared by every channel that accepts client-supp
 
 - Async jobs are metered at submit with the submitting identity. A refused job is not created (`400 QUERY_COST_QUOTA_EXCEEDED` or `429 RATE_LIMIT_EXCEEDED` with `Retry-After`). The worker settles the reservation when the job ends; a job that never started is refunded.
 - OLAP is metered after table authorization and before any table is staged. Arrow export is metered only when the request carries `sql`.
-- The estimate is the WebSQL estimate at the WebSQL row limit; the rows actually delivered (which may exceed it on exports and jobs) are charged at settlement. SQL that the gateway analyzer cannot parse (for example a DuckDB-only construct on OLAP) is priced as an unbounded single-table scan, never as free.
+- The estimate is the WebSQL estimate at the WebSQL row limit; the rows actually delivered (which may exceed it on exports and jobs) are charged at settlement. SQL that the gateway analyzer cannot parse is never free: on OLAP (DuckDB-only syntax) it is priced by the shape DuckDB's own parser reports (joins, cross joins, set operations, recursive CTEs, as an unbounded read), so the same joins cost the same in either dialect and `MaxStatementCost` still applies; on the other channels the executor rejects such SQL and the estimate is one unbounded scan.
 - **Policy:** planned, bounded single-table reads (REST data, OData, MCP `query_dataset`, analytics, and the table-only Arrow export) are outside the token bucket. They are bounded by the row caps of their channel and by the per-scope limits `MaxResultRows`, `MaxConcurrentQueries` and `MaxQueryDurationSeconds`, which also apply to procedures (REST, WebSQL `CALL`, MCP, GraphQL), OLAP and change detection.
 
 ---
