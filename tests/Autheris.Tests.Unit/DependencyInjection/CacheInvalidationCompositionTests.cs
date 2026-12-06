@@ -9,7 +9,9 @@ using System.Threading.Tasks;
 using Autheris.Api.Extensions.DependencyInjection;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Identity.Caching;
+using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Cache;
 using Autheris.Tests.Common;
@@ -18,6 +20,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -30,7 +33,9 @@ public sealed class CacheInvalidationCompositionTests
 {
     private static readonly string Tenant = "tenant-a";
 
-    private static ServiceProvider Build()
+    private static ServiceProvider Build() => Services().BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+    private static ServiceCollection Services()
     {
         var services = new ServiceCollection();
         IHostEnvironment env = new TestHostEnvironment(Environments.Development);
@@ -45,7 +50,47 @@ public sealed class CacheInvalidationCompositionTests
         services.AddAutherisStorage(options, env);
         services.AddAutherisGovernance(options);
         services.AddAutherisSecurity(options, env);
-        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        return services;
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task GovernanceEvent_ReachesConsentCacheAndInvalidationLog_ThroughTheComposedHostedService()
+    {
+        // The consent cache has no subscription of its own and no longer bumps table epochs: without this hosted service a governance
+        // change would neither drop it nor reach the caches stamped with the table invalidation log.
+        var services = Services();
+        services.Count(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(GovernanceCacheInvalidationHostedService))
+            .ShouldBe(1);
+
+        // No governance database in this test: a fixed catalog version stands in for the database-backed provider.
+        var catalog = Substitute.For<Autheris.Application.Catalog.ICatalogVersionProvider>();
+        catalog.GetCatalogVersionAsync(Arg.Any<CancellationToken>()).Returns(new Autheris.Application.Catalog.CatalogVersion(1, 1));
+        services.AddSingleton(catalog);
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var hosted = ActivatorUtilities.CreateInstance<GovernanceCacheInvalidationHostedService>(provider);
+        await hosted.StartAsync(CancellationToken.None);
+        var consent = provider.GetRequiredService<ConsentCacheService>();
+        var tenant = new TenantId(Tenant);
+        var user = new Sid("S-1-5-21-1553-2-2-1001");
+        var table = new TableIdentifier("prod", "sales", "orders");
+        var allow = TableAccessDecision.Allowed(
+            table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
+
+        var epochs = provider.GetRequiredService<Autheris.Application.Common.Interfaces.IEpochValidationService>();
+
+        await consent.SetCachedDecisionAsync(tenant, user, table, allow, TimeSpan.FromMinutes(10));
+        (await consent.GetCachedDecisionAsync(tenant, user, table)).ShouldNotBeNull();
+        var generation = epochs.InvalidationGeneration.ShouldNotBeNull();
+
+        await provider.GetRequiredService<IGovernanceChangeNotifier>().NotifyAsync(new GovernanceChangeEvent(Tenant, 7, null, DateTimeOffset.UtcNow));
+        (await consent.GetCachedDecisionAsync(tenant, user, table)).ShouldBeNull();
+        // No table epoch moved, yet the caches stamped with the invalidation log (result cache, materializations, access views)
+        // must not reuse anything from before the tenant-wide change.
+        epochs.GetInvalidatedSince(generation).ShouldBeNull();
+
+        await hosted.StopAsync(CancellationToken.None);
     }
 
     [Fact]
