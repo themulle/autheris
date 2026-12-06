@@ -123,7 +123,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 var sqlEngine = admitScope.ServiceProvider.GetService<ISqlEngine>();
                 if (costQuota != null && sqlEngine != null)
                 {
-                    var meta = await AnalyzeForCostAsync(admitScope.ServiceProvider, sqlEngine, request.Sql, ct).ConfigureAwait(false);
+                    var meta = await AnalyzeForCostAsync(admitScope.ServiceProvider, sqlEngine, request, ct).ConfigureAwait(false);
                     var webSqlCost = _gatewayOptions?.WebSql?.Cost ?? new WebSqlCostOptions();
 
                     // a statement the client analysis rejects is admitted at the minimum: the governed pipeline rejects it with the
@@ -460,19 +460,29 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
     }
 
     /// <summary>
-    /// The analysis behind the submit cost estimate: the client token policy of Stage 1, from the process-wide analysis cache, so the
-    /// governed pipeline that runs next reuses it. <c>null</c> when that analysis rejects the statement. A parse timeout, an exhausted
-    /// parser or a cancellation still fails the submit, so a statement built to exhaust the parse budget is never parsed twice.
+    /// The analysis behind the submit cost estimate: the client token policy of Stage 1 on the text Stage 1 analyses (client
+    /// placeholders normalized exactly as the governed pipeline does), from the process-wide analysis cache, so the pipeline that runs
+    /// next reuses it. <c>null</c> when that analysis or the parameter checks reject the statement; the pipeline then rejects it the same
+    /// way before it executes anything. A parse timeout, an exhausted parser or a cancellation still fails the submit, so a statement built
+    /// to exhaust the parse budget is never parsed twice.
     /// </summary>
     private static async Task<TrinoSqlEngine.Analysis.SqlQueryMetadata?> AnalyzeForCostAsync(
         IServiceProvider services,
         ISqlEngine sqlEngine,
-        string sql,
+        GovernedSqlQueryRequest request,
         CancellationToken ct)
     {
         var cache = services.GetService<SqlStage1AnalysisCache>();
         try
         {
+            // the raw text of a parameterized statement (@name) does not parse; costing it at the minimum would let the pipeline run an
+            // expensive statement on that admission, because the pipeline reuses the admission instead of estimating again.
+            GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
+            var sql = GovernedSqlExecutionService.NormalizeClientParameters(
+                request.Sql,
+                GovernedSqlExecutionService.MergeGatewayParameters(request),
+                request.GatewayParameters,
+                out _);
             return cache is not null
                 ? await cache.AnalyzeAsync(sqlEngine, sql, Autheris.Application.Sql.Policy.ClientSqlTokenPolicy.Analysis, ct).ConfigureAwait(false)
                 : await sqlEngine.AnalyzeAsync(sql.AsMemory(), Autheris.Application.Sql.Policy.ClientSqlTokenPolicy.Analysis, ct).ConfigureAwait(false);

@@ -813,6 +813,41 @@ public sealed class WebSqlStatementManagerTests : IDisposable
         quota.Settled.ShouldBe(1);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ParameterizedStatement_IsCostedFromTheTextThePipelineAnalyzes_NotAdmittedAtTheMinimum()
+    {
+        // the raw text with an @name placeholder does not parse; the governed pipeline analyses the normalized text. The estimate must come
+        // from that text, or an expensive parameterized statement would run on an admission of 1 (the pipeline reuses the admission).
+        const string Join = "SELECT * FROM a CROSS JOIN b CROSS JOIN c WHERE a.id = ";
+        var literalQuota = new CountingQueryCostQuota();
+        using (var literalManager = new WebSqlStatementManager(
+            new StubScopeFactory(literalQuota, TrinoSqlEngine.FastSqlEngine.Default, new StubSqlExecutor()),
+            NullLogger<WebSqlStatementManager>.Instance,
+            retentionPeriod: TimeSpan.FromMinutes(1)))
+        {
+            await literalManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        }
+
+        var quota = new CountingQueryCostQuota();
+        var cache = new SqlStage1AnalysisCache();
+        using var manager = new WebSqlStatementManager(
+            new StubScopeFactory(quota, TrinoSqlEngine.FastSqlEngine.Default, new StubSqlExecutor(), cache),
+            NullLogger<WebSqlStatementManager>.Instance,
+            retentionPeriod: TimeSpan.FromMinutes(1));
+
+        var parameters = new Dictionary<string, object?> { ["p"] = 1 };
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "@p", parameters), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+
+        literalQuota.LastEstimatedCost.ShouldBeGreaterThan(1);
+        quota.LastEstimatedCost.ShouldBe(literalQuota.LastEstimatedCost);
+        // the pipeline that runs next finds the analysis of exactly the text it analyses
+        var normalized = GovernedSqlExecutionService.NormalizeClientParameters(Join + "@p", parameters, out _);
+        cache.Count.ShouldBe(1);
+        await cache.AnalyzeAsync(TrinoSqlEngine.FastSqlEngine.Default, normalized, Autheris.Application.Sql.Policy.ClientSqlTokenPolicy.Analysis, CancellationToken.None);
+        cache.Count.ShouldBe(1);
+    }
+
     private sealed class CountingQueryCostQuota(Action? onAdmit = null) : Autheris.Application.Common.Quota.IQueryCostQuota
     {
         private int _admitted;
