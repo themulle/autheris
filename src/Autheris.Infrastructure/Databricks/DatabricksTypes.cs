@@ -33,6 +33,10 @@ public class DatabricksProviderException(string code, string message) : Exceptio
     public string? ErrorClass { get; init; }
 }
 
+/// <summary>A Databricks statement ended in FAILED, CANCELED or CLOSED. Mapped like a provider (ADO.NET) error by the governed executor.</summary>
+public sealed class DatabricksStatementFailedException(string message)
+    : DatabricksProviderException(DatabricksErrorCodes.StatementFailed, message), Autheris.Application.Common.IProviderStatementFailure;
+
 /// <summary>The result exceeded the configured byte limit (fail closed, no partial data returned).</summary>
 public sealed class DatabricksResultTooLargeException()
     : DatabricksProviderException(DatabricksErrorCodes.ResultTooLarge, "The Databricks result exceeds the configured byte limit.");

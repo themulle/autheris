@@ -329,6 +329,24 @@ public sealed class WebSqlPagingTests
                     compiled.Sql.ShouldContain("LIMIT 501 OFFSET");
                     break;
             }
+
+            if (dialect is TargetSqlDialect.Databricks or TargetSqlDialect.PostgreSql)
+            {
+                var command = new Autheris.Tests.Unit.Sql.Policy.RecordingDbConnection().CreateCommand();
+                CompiledSqlBinders.For(dialect).Bind(command, compiled, new Dictionary<string, object?>());
+                if (dialect == TargetSqlDialect.Databricks)
+                {
+                    command.CommandText.ShouldContain("LIMIT 501 OFFSET 250");
+                    command.CommandText.ShouldNotContain(pageSlot.Marker);
+                    command.Parameters.Count.ShouldBe(compiled.Parameters.Length - 1);
+                    command.Parameters.Cast<System.Data.Common.DbParameter>().ShouldNotContain(x => x.ParameterName == pageSlot.Name);
+                }
+                else
+                {
+                    command.CommandText.ShouldContain(pageSlot.Marker);
+                    command.Parameters.Count.ShouldBe(compiled.Parameters.Length);
+                }
+            }
         }
     }
 

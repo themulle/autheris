@@ -115,7 +115,7 @@ public sealed class DatabricksStatementExecutionClientTests
 
         var ex = await CaptureAsync(() => client.ExecuteAsync(Request(), CancellationToken.None));
 
-        var provider = ex.ShouldBeOfType<DatabricksProviderException>();
+        var provider = ex.ShouldBeOfType<DatabricksStatementFailedException>();
         provider.Code.ShouldBe(DatabricksErrorCodes.StatementFailed);
         provider.Message.ShouldNotContain("SparkException");
         provider.Message.ShouldNotContain("secret_table");
