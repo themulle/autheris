@@ -186,71 +186,11 @@ public sealed class StepSqlLintTests
     }
 
     [Fact]
-    public void ShippedCatalogues_HoldExactlySteps0002To0005()
+    public void ShippedCatalogues_HoldNoStepAfterTheRebaseline()
     {
         foreach (var engine in new[] { "postgresql", "sqlserver" })
         {
-            SqlMigrationStep.LoadEmbedded(engine).Select(s => (s.Version, s.Name)).ShouldBe([
-                (2, "key_and_index_column_direction"),
-                (3, "tenant_default_removal_and_request_tenant"),
-                (4, "physical_nonunique_indexes"),
-                (5, "catalog_min_group_size"),
-                (6, "remove_breakglass_assignments"),
-                (7, "orphan_tables"),
-                (8, "column_collation"),
-                (9, "write_grants"),
-                (10, "table_column_ordinal"),
-                (11, "role_grantee_and_profile_assignment_retirement"),
-                (12, "dbt_unique_id"),
-                (13, "scim_identity_correlation"),
-                (14, "catalog_discovery"),
-                (15, "consent_api"),
-                (16, "policy_epochs_change_version"),
-                (17, "usage_accounting"),
-                (18, "consent_row_scopes"),
-                (19, "pattern_grants"),
-                (20, "data_classifications"),
-                (21, "consent_classification_access"),
-                (22, "docs_store"),
-                (23, "drop_is_sensitive"),
-                (24, "drop_superseded_governance_columns"),
-                (25, "golden_queries"),
-                (26, "doc_links"),
-                (27, "drop_legacy_governance_columns"),
-                (28, "data_products"),
-                (29, "drop_role_grantee"),
-                (30, "table_object_kind"),
-                (31, "access_profile_items"),
-                (32, "functional_right_mapping_pending_approval"),
-                (33, "metric_view_kind_and_column_role"),
-                (34, "virtual_filter_key_set_max_keys"),
-                (35, "drop_consent_row_filter_key_set_columns"),
-                (36, "governance_domains_and_protection"),
-                (37, "drop_recertification"),
-                (38, "drop_table_sensitivity"),
-                (39, "data_product_container"),
-                (40, "discovery_artifact_provenance"),
-                (41, "permission_requests_and_grant_kinds"),
-                (42, "expiry_notice_stages"),
-                (43, "single_approval_cleanup"),
-                (44, "retire_classification_clear"),
-                (45, "drop_table_ownership"),
-                (46, "manifest_proposals"),
-                (47, "approval_step_identifiers"),
-                (48, "deputy_relations"),
-                (49, "table_write_policies"),
-                (50, "external_system_role"),
-                (51, "consents_request_generation"),
-                (52, "uc_provisioning"),
-                (53, "uc_drift_revert_intents"),
-                (54, "table_source_metadata"),
-                (55, "procedure_definitions"),
-                (56, "tables_object_kind_procedure"),
-                (57, "tables_object_kind_semantic_model"),
-                (58, "table_relations_source"),
-                (59, "data_product_source_meta"),
-                (60, "datasource_secrets")
-            ]);
+            SqlMigrationStep.LoadEmbedded(engine).ShouldBeEmpty($"{engine} ships only the governance base until the first forward step is added");
         }
     }
 }

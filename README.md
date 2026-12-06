@@ -106,7 +106,7 @@ Full configuration details are in the [Configuration Guide](docs/configuration-g
 
 Autheris is under active development and is **not yet production-hardened**.
 
-- **Upgrade base**: Forward-only governance schema migrations start from the frozen `v1.5.0` baseline; earlier versions are unsupported.
+- **Upgrade base**: Forward-only governance schema migrations start from the frozen base `governance_base_v2`; governance databases created by an earlier build are unsupported and must be recreated.
 - **Deprecation policy**: While the project has no declared production release, breaking simplifications and removals take effect immediately without compatibility shims and are documented in [CHANGELOG.md](CHANGELOG.md) and the [Simplification Migration Guide](docs/operations/migration-simplification.md). After the first declared production release, any capability or configuration key will be deprecated for at least two minor releases with a runtime startup warning and a `CHANGELOG.md` notice before removal.
 
 ## Benchmarks

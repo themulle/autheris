@@ -8,6 +8,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 using NSubstitute;
 using Autheris.Domain.Common;
 using Autheris.Infrastructure.Persistence;
+using Autheris.Infrastructure.Persistence.Migrations;
 using Shouldly;
 using Xunit;
 
@@ -97,15 +98,7 @@ public sealed class GovernanceTenantScopeTests
     public void Global_tables_have_no_tenant_id_column_in_baseline_schema()
     {
         // SEC-SIMPL-22: a table with a tenant_id column must never be allowlisted as global.
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Autheris.sln")))
-        {
-            dir = dir.Parent;
-        }
-
-        dir.ShouldNotBeNull();
-        string Schema(string file) => File.ReadAllText(Path.Combine(dir.FullName, "src", "Autheris.Infrastructure", "Persistence", "Migrations", file));
-        var tenantTables = new[] { Schema("PostgreSqlBaselineSchema.cs"), Schema("SqlServerBaselineSchema.cs") }
+        var tenantTables = new[] { GovernanceBaseStep.ReadSql("postgresql"), GovernanceBaseStep.ReadSql("sqlserver") }
             .SelectMany(ddl => Regex.Matches(ddl, @"CREATE TABLE (?:IF NOT EXISTS )?(?:dbo\.)?""?(\w+)""?\s*\((.*?)\n\s*\);", RegexOptions.Singleline | RegexOptions.IgnoreCase))
             .Where(m => Regex.IsMatch(m.Groups[2].Value, @"\btenant_id\b", RegexOptions.IgnoreCase))
             .Select(m => m.Groups[1].Value.ToUpperInvariant())

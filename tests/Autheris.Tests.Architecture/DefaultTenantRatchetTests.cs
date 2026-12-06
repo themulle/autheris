@@ -9,7 +9,7 @@ namespace Autheris.Tests.Architecture;
 /// single-tenant bridge (<c>Mode=Single</c> shim, the <c>legacy-single-tenant</c> tenant) is gone, and no code falls back to a literal
 /// tenant named <c>default</c> (DT-A-9). The scan covers every text file under src/, deploy/, benchmarks/ and the root docker-compose and
 /// Dockerfile files (appsettings and Helm included). Explicit exclusions, each with its reason:
-/// the three frozen governance baseline schemas (column DEFAULT 'legacy-single-tenant'; dropped by a migration step in WP-DT-2b) and
+/// the (retired) frozen governance baseline schemas and
 /// <c>LegacySwitchGuard.cs</c>, which must name the removed keys to reject them.
 /// </summary>
 [Trait("Category", "Security")]
@@ -20,12 +20,8 @@ public sealed partial class DefaultTenantRatchetTests(ITestOutputHelper output)
 
     private static readonly string[] SkippedFiles = ["packages.lock.json"];
 
-    /// <summary>Frozen governance baselines: the column default 'legacy-single-tenant' is the only allowed remaining literal.</summary>
-    private static readonly string[] FrozenBaselines =
-    [
-        "src/Autheris.Infrastructure/Persistence/Migrations/PostgreSqlBaselineSchema.cs",
-        "src/Autheris.Infrastructure/Persistence/Migrations/SqlServerBaselineSchema.cs"
-    ];
+    /// <summary>The governance base declares no tenant default any more, so no file may keep the literal.</summary>
+    private static readonly string[] FrozenBaselines = [];
 
     /// <summary>The removed-key guard names the removed keys by design.</summary>
     private const string RemovedKeyGuard = "src/Autheris.Api/Configuration/LegacySwitchGuard.cs";
@@ -147,16 +143,14 @@ public sealed partial class DefaultTenantRatchetTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void DT_SC_12_The_Frozen_Baselines_Are_The_Only_Place_Of_The_Legacy_Tenant_Literal()
+    public void DT_SC_12_No_File_Holds_The_Legacy_Tenant_Literal()
     {
         var holders = ScannedFiles()
             .Where(f => LegacyTenantLiteral().IsMatch(f.Text))
             .Select(f => f.Path)
             .ToList();
 
-        holders.Except(FrozenBaselines).ShouldBeEmpty();
-        // Non-vacuity: the exclusion list is real; drop an entry once WP-DT-2b removes the column default.
-        holders.ShouldBe(FrozenBaselines.Order(StringComparer.Ordinal).ToList(), ignoreOrder: true);
+        holders.ShouldBeEmpty("the governance base (governance_base_v2) has no legacy-single-tenant column default");
     }
 
     [Fact]

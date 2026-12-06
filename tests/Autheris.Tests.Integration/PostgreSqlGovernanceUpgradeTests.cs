@@ -31,7 +31,10 @@ public sealed class PostgreSqlGovernanceUpgradeTests : GovernanceUpgradeTestsBas
     protected override string RequestTenantNullableSql => "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'consent_requests' AND column_name = 'tenant_id' AND is_nullable = 'YES'";
     protected override string AuditHashesSql => "SELECT md5(string_agg(entry_hash, ',' ORDER BY seq)) FROM audit_log_entries";
     protected override string HistoryTableCountSql => "SELECT COUNT(*) FROM pg_class WHERE relname = 'autheris_schema_migrations'";
-    protected override string DropSomeBaselineTableSql => "DROP TABLE consumer_app_daily";
+    protected override string DropSomeBaselineTableSql => "DROP TABLE consumer_app_queryname_daily";
+    protected override string ConflictingObjectSql => "CREATE FUNCTION autheris_audit_append_only() RETURNS trigger AS $f$ BEGIN RETURN NULL; END; $f$ LANGUAGE plpgsql";
+    protected override string DropConflictingObjectSql => "DROP FUNCTION autheris_audit_append_only()";
+    protected override string NonHistoryTableCountSql => "SELECT COUNT(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname <> 'autheris_schema_migrations'";
     protected override string ForeignOldShapeTableSql => "CREATE TABLE consent_column_rules (id TEXT PRIMARY KEY)";
 
     protected override string FingerprintSql =>
@@ -90,9 +93,7 @@ public sealed class PostgreSqlGovernanceUpgradeTests : GovernanceUpgradeTestsBas
         int lockTimeoutSeconds = 300,
         bool requireLeastPrivilege = false,
         List<string>? log = null,
-        List<string>? trace = null,
-        bool baselineOnly = false,
-        int? stepVersionCap = null)
+        List<string>? trace = null)
     {
         var options = Opts(connectionString, mode, allowNewer, lockTimeoutSeconds, requireLeastPrivilege);
         using var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options);
@@ -100,7 +101,6 @@ public sealed class PostgreSqlGovernanceUpgradeTests : GovernanceUpgradeTestsBas
             repository, options, log is null ? null : new CaptureLogger<PostgreSqlGovernanceMigrationRunner>(log))
         {
             AdditionalSteps = extra ?? [],
-            StepVersionCapOverride = stepVersionCap ?? (baselineOnly ? 1 : null),
             Trace = trace is null ? null : s => { lock (trace) { trace.Add(s); } }
         };
         await runner.RunAsync();
@@ -111,31 +111,6 @@ public sealed class PostgreSqlGovernanceUpgradeTests : GovernanceUpgradeTestsBas
         await using var repository = GovernanceStoreFactory.CreatePostgreSql(
             Substitute.For<IEpochValidationService>(), Opts(connectionString, GovernanceMigrationMode.Apply, false, 300, false));
         await SeedCoreAsync(repository, () => repository.FlushAuditChannelAsync());
-    }
-
-    protected override async Task SeedBaselineAsync(string connectionString)
-    {
-        var options = Opts(connectionString, GovernanceMigrationMode.Apply, false, 300, false);
-        using var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options);
-        await new PostgreSqlGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = 1 }.RunAsync();
-        await repository.InitializeAsync();
-        for (var i = 0; i < 25; i++)
-        {
-            await repository.RecordAuditEventAsync(new Autheris.Domain.Model.AuditLogEntry
-            {
-                TenantId = "tenant-390",
-                EventType = "UPGRADE_390",
-                ActorSid = new Autheris.Domain.Common.Sid("S-1-390-" + i),
-                TargetTable = "dbo.t",
-                TraceId = Guid.NewGuid().ToString("N")
-            });
-        }
-
-        await repository.FlushAuditChannelAsync();
-        if (!await repository.VerifyAuditHashChainAsync())
-        {
-            throw new InvalidOperationException("The seeded v1.5.0 audit chain must verify before the upgrade.");
-        }
     }
 
     protected override async Task<bool> AuditChainVerifiesAsync(string connectionString, IReadOnlyList<MigrationStep> extra)

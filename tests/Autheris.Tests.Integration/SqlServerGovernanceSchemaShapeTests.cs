@@ -56,7 +56,7 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
         await using var conn = new SqlConnection(db.ConnectionString);
         await conn.OpenAsync();
         // The baseline DDL is applied directly: the runner itself depends on the snapshot that this test generates.
-        SqlServerBaselineSchema.Apply(conn);
+        await GovernanceBaseSqlApplier.ApplyAsync(conn, "sqlserver");
         var reader = new SqlServerSchemaCatalogReader();
         var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
         var actual = await reader.ReadAsync(conn, tables, CancellationToken.None);
@@ -87,7 +87,7 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
     }
 
     [Fact]
-    public async Task PreCreatedTableWithoutColumn_Apply_ReportsDriftAndRecordsNoVersion()
+    public async Task PreCreatedBaseTableWithoutHistory_Apply_FailsUnsupportedBaseAndRecordsNoVersion()
     {
         await using var db = await SqlServerTestDatabase.CreateAsync();
         await ExecAsync(
@@ -97,8 +97,9 @@ public sealed class SqlServerGovernanceSchemaShapeTests : IClassFixture<SqlServe
         var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(
             () => GovernanceSchemaTestSupport.RunSqlServerAsync(db.ConnectionString, GovernanceMigrationMode.Apply));
 
-        ex.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingColumn && d.Table == "CONSENT_COLUMN_RULES" && d.Name == "applicable_scopes");
-        ex.Message.ShouldContain("SQL Server database");
+        ex.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
+        ex.Message.ShouldContain("CONSENT_COLUMN_RULES", Case.Insensitive);
+        ex.Message.ShouldContain("SQL Server");
         // I388-SC-04: no DDL before the adoption pre-check accepted the schema, so not even the history table exists.
         (await ScalarAsync(db.ConnectionString, "SELECT COUNT(*) FROM sys.tables WHERE name = 'autheris_schema_migrations'")).ShouldBe(0);
         await Should.ThrowAsync<GovernanceSchemaDriftException>(

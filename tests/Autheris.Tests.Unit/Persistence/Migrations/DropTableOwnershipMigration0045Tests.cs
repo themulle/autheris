@@ -19,42 +19,6 @@ public sealed class DropTableOwnershipMigration0045Tests
 {
     private static readonly string[] DroppedTables = ["DATA_OWNER_DELEGATIONS", "TABLE_OWNERS", "DATA_OWNERS"];
 
-    [Theory]
-    [InlineData("postgresql")]
-    [InlineData("sqlserver")]
-    public void Step0045_DropsTheOwnershipTables_RevokesOwnerGrants_AndUpdatesShape(string engine)
-    {
-        var steps = SqlMigrationStep.LoadEmbedded(engine);
-        var step = steps.Single(s => s.Version == 45 && s.Name == "drop_table_ownership");
-        step.Phase3Marker.ShouldBe("MIG-0045");
-        StepSqlLint.Validate(step.Sql, step.GuardSql, step.Phase3Marker).ShouldBeEmpty();
-
-        foreach (var table in DroppedTables)
-        {
-            step.Sql.ShouldContain("DROP TABLE", Case.Insensitive);
-            step.Sql.ShouldContain(table, Case.Insensitive);
-        }
-
-        // Delegations reference owners: they go first, the owners last.
-        step.Sql.IndexOf("DATA_OWNER_DELEGATIONS", StringComparison.OrdinalIgnoreCase)
-            .ShouldBeLessThan(step.Sql.IndexOf("DATA_OWNERS", StringComparison.OrdinalIgnoreCase));
-
-        var revoke = step.Batches.SelectMany(b => b.Split(';')).Single(s => s.Contains("UPDATE", StringComparison.OrdinalIgnoreCase) && s.Contains("CONSENTS", StringComparison.OrdinalIgnoreCase));
-        revoke.ShouldContain("is_revoked = 1");
-        revoke.ShouldContain("'OWNER'");
-        revoke.ShouldContain("is_revoked = 0");
-        step.Sql.ShouldContain("POLICY_EPOCHS SET epoch = epoch + 1", Case.Insensitive);
-        step.Sql.ShouldContain("GOVERNANCE_EPOCHS SET epoch = epoch + 1", Case.Insensitive);
-
-        var shape = GovernanceSchemaShapeLoader.LoadAt(engine, 45, steps.ToDictionary(s => s.Version, s => s.ShapeDelta));
-        foreach (var table in DroppedTables)
-        {
-            shape.Tables.ShouldNotContain(t => string.Equals(t.Name, table, StringComparison.OrdinalIgnoreCase));
-        }
-
-        shape.Tables.ShouldContain(t => string.Equals(t.Name, "governance_domains", StringComparison.OrdinalIgnoreCase));
-    }
-
     [Fact]
     public void DroppedTables_AreNoLongerGovernanceTables_GlobalOrRequiredAtStartup()
     {
