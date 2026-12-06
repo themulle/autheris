@@ -205,5 +205,20 @@ public sealed class CallerQueryLimitsServiceTests
         section.ShouldContain("**SQL cost per statement:** 1000 (source: installation)");
         section.ShouldContain("**SQL cost model:** Estimate: 1 + 0.5 per row");
         section.ShouldContain("estimate stays under the SQL cost per statement");
+        section.ShouldContain($"`{McpDatasetTools.AnalyzeQuery}` or `POST /api/v1/governance/queries/analyze`");
+        section.ShouldContain("`pageSize`/`pageOffset`");
+    }
+
+    [Fact]
+    public async Task GuideSection_AnalyzeToolDisabled_NamesOnlyHttpEndpoint()
+    {
+        var limits = await Service(CostOptions()).ResolveAsync(Caller("u1", null), null, null);
+        var sqlOnly = McpEffectiveToolSet.Create(
+            [McpDatasetTools.QuerySql], ReadPathSwitches.From(new GatewayOptions()), session: null, isAuthBypassed: false);
+
+        var section = McpCallerLimitsGuideSection.Render(limits, sqlOnly);
+
+        section.ShouldContain("Check the cost before you run a statement: `POST /api/v1/governance/queries/analyze`");
+        section.ShouldNotContain(McpDatasetTools.AnalyzeQuery);
     }
 }

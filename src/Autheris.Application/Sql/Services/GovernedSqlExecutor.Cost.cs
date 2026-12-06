@@ -21,41 +21,48 @@ public sealed partial class GovernedSqlExecutor
     private int CalculateEstimatedCost(
         GovernedSqlQueryRequest request,
         SqlQueryMetadata? metadata,
+        SqlPagePricing? page = null,
         IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>? indexHints = null)
     {
         if (metadata == null) return 1;
 
         var rowLimit = request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql ?? new WebSqlOptions());
-        var costOpts = _options.Value.QueryCost ?? new QueryCostOptions();
-        var analysisOpts = new QueryAnalysisOptions();
-        var webSqlCost = _options.Value.WebSql?.Cost ?? new WebSqlCostOptions();
+        return WebSqlStatementCost.Estimate(metadata, rowLimit, page, indexHints, _options.Value);
+    }
 
-        int cost = SqlStatementCostEstimator.EstimateCost(
-            metadata,
-            rowLimit,
-            costOpts,
-            analysisOpts,
-            webSqlCost,
-            pageOffset: request.PageOffset ?? 0,
-            isPaged: request.IsPaged,
-            maxAffectedRows: _options.Value.WebSql?.MaxAffectedRows ?? 1000);
-
-        if (request.IsPaged && indexHints is { Count: > 0 } && costOpts.UnindexedRootListSurchargeMultiplier > 1.0)
+    /// <summary>Lowers the row limit and the requested page size to the principal's result-row cap, so a page cannot deliver more rows than a plain read.</summary>
+    private GovernedSqlQueryRequest ClampToLease(GovernedSqlQueryRequest request, Autheris.Application.Common.Quota.ScopeExecutionLease lease)
+    {
+        var clamped = request with { RowLimit = lease.ClampRowLimit(request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql)) };
+        if (request.Page is { } page && lease.MaxResultRows is > 0 and var cap && page.Size > cap)
         {
-            double factor = (costOpts.RowCostFactor <= 0.0) ? 0.01 : costOpts.RowCostFactor;
-            long effectiveRows = rowLimit.DefaultMaxRows;
-            long rTerm = SqlStatementCostEstimator.RowTerm(factor, effectiveRows, SqlStatementCostEstimator.IsAggregateStatement(metadata), webSqlCost);
-            long surchargedRTerm = (long)Math.Ceiling(rTerm * costOpts.UnindexedRootListSurchargeMultiplier);
-            cost = (int)Math.Clamp((long)cost + (surchargedRTerm - rTerm), 1, int.MaxValue);
+            clamped = clamped with { Page = page with { Size = cap } };
         }
 
-        return cost;
+        return clamped;
+    }
+
+    /// <summary>The page window a statement is priced at: only when the rewrite bound that page, so a page that did not apply never lowers the price.</summary>
+    private static SqlPagePricing? PagePricingFor(GovernedSqlQueryRequest request, GovernedRewrite rewrite)
+    {
+        if (request.Page is not { } page)
+        {
+            return null;
+        }
+
+        if (rewrite.BindPageOffset)
+        {
+            return new SqlPagePricing(page.Size, page.Offset);
+        }
+
+        return rewrite.KeysetPage ? new SqlPagePricing(page.Size, 0) : null;
     }
 
     private async Task<QueryCostAdmission?> AdmitCostAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
         SqlQueryMetadata? metadata,
+        SqlPagePricing? page,
         IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>? indexHints,
         CancellationToken ct)
     {
@@ -76,8 +83,8 @@ public sealed partial class GovernedSqlExecutor
             return null;
         }
 
-        int cEst = CalculateEstimatedCost(request, metadata, indexHints);
-        int maxCost = _options.Value.WebSql?.Cost?.MaxStatementCost ?? WebSqlCostOptions.DefaultMaxStatementCost;
+        int cEst = CalculateEstimatedCost(request, metadata, page, indexHints);
+        int maxCost = WebSqlStatementCost.InstallationCeiling(_options.Value.WebSql?.Cost);
 
         QueryCostAdmission admission;
         try

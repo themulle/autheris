@@ -43,6 +43,7 @@ public static class SqlStatementCostEstimator
         return (long)c.BaseCost + rowTerm + ((long)joinAllowance * a.CostPerJoin);
     }
 
+    /// <summary>Estimates a statement. When <paramref name="isPaged"/> is set, <paramref name="rowLimit"/> is the page window (its default is the page size).</summary>
     public static int EstimateCost(
         SqlQueryMetadata metadata,
         SqlRowLimit rowLimit,

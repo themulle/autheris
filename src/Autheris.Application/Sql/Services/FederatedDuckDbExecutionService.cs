@@ -313,18 +313,9 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         if (admission == null && _costQuota != null && !request.PlannedTableRead && isMeteredTransport)
         {
             var rowLimit = request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql ?? new WebSqlOptions());
-            var costOpts = _options.Value.QueryCost ?? new QueryCostOptions();
-            var analysisOpts = new Autheris.Application.Governance.Analysis.QueryAnalysisOptions();
             var webSqlCost = _options.Value.WebSql?.Cost ?? new WebSqlCostOptions();
 
-            int cEst = Autheris.Application.Sql.Cost.SqlStatementCostEstimator.EstimateCost(
-                metadata,
-                rowLimit,
-                costOpts,
-                analysisOpts,
-                webSqlCost,
-                pageOffset: request.PageOffset ?? 0,
-                isPaged: request.IsPaged);
+            int cEst = Autheris.Application.Sql.Cost.WebSqlStatementCost.Estimate(metadata, rowLimit, page: null, indexHints: null, _options.Value);
 
             try
             {
@@ -334,7 +325,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                         ApiKey: null,
                         ClientIp: null,
                         EstimatedCost: cEst,
-                        TransportMaxCost: webSqlCost.MaxStatementCost,
+                        TransportMaxCost: Autheris.Application.Sql.Cost.WebSqlStatementCost.InstallationCeiling(webSqlCost),
                         CapByTierMaxCostPerQuery: false),
                     ct).ConfigureAwait(false);
             }

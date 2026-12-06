@@ -21,6 +21,7 @@ using Autheris.Application.Security;
 using Autheris.Application.Services;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Errors;
+using Autheris.Application.Sql.Cost;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
 using Autheris.Application.Sql.ListParameters;
@@ -325,7 +326,7 @@ public sealed partial class GovernedSqlExecutor
         var executionResult = await _scopeGuard.RunAsync(user, apiKey: null, Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.ResolveClientIp(_clientIpResolver), async (lease, scopedCt) =>
         {
             var effectiveRequest = !request.PlannedTableRead && lease.MaxResultRows is > 0
-                ? request with { RowLimit = lease.ClampRowLimit(request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql)) }
+                ? ClampToLease(request, lease)
                 : request;
             var (result, denyEntry, denyException) = await ExecuteCoreScopedAsync(effectiveRequest, user, tenantId, rowWriter, scopedCt).ConfigureAwait(false);
             pendingDenyEntry = denyEntry;
@@ -405,6 +406,11 @@ public sealed partial class GovernedSqlExecutor
                     throw new SqlPagingTokenInvalidException();
                 }
 
+                if (_scopeGuard.TryGetAmbient(out var tokenLease) && tokenLease.MaxResultRows is > 0 and var tokenCap && decoded.Size > tokenCap)
+                {
+                    throw new SqlPagingTokenInvalidException();
+                }
+
                 request = request with
                 {
                     Page = new SqlPageWindow(decoded.Offset, decoded.Size, decoded.PageNumber),
@@ -459,7 +465,7 @@ public sealed partial class GovernedSqlExecutor
                 try
                 {
                     var meta = await FastSqlEngine.Default.AnalyzeAsync(request.Sql.AsMemory(), null, CancellationToken.None).ConfigureAwait(false);
-                    deniedDetails.WithField("estimatedCost", CalculateEstimatedCost(request, meta));
+                    deniedDetails.WithField("estimatedCost", CalculateEstimatedCost(request, meta, page: null));
                 }
                 catch { }
                 if (dmlContext.HasRecursiveCte)
@@ -578,7 +584,7 @@ public sealed partial class GovernedSqlExecutor
             // Issue #447 C1: the resolved source of the rewrite, before the ALLOW audit record and before any connection exists.
             await _transportGate.EnsureCatalogSourceAsync(dsName, ct).ConfigureAwait(false);
 
-            admission ??= await AdmitCostAsync(request, user, rewrite.Metadata, rewrite.IndexHints, ct).ConfigureAwait(false);
+            admission ??= await AdmitCostAsync(request, user, rewrite.Metadata, PagePricingFor(request, rewrite), rewrite.IndexHints, ct).ConfigureAwait(false);
 
             if (rewrite.IndexHints is { Count: > 0 })
             {
