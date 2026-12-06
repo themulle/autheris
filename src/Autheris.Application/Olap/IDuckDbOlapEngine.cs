@@ -25,11 +25,13 @@ public sealed record OlapQueryRequest(
     CompiledSql? Compiled = null,
     IReadOnlyDictionary<string, object?>? ClientValues = null);
 
+/// <param name="Truncated">true when the row limit (request limit or DuckDbOlap:MaxResultRows) stopped the read while more rows existed.</param>
 public sealed record OlapQueryResult(
     IReadOnlyList<string> Columns,
     IReadOnlyList<IReadOnlyList<object?>> Rows,
     int TotalRowCount,
-    TimeSpan ExecutionDuration);
+    TimeSpan ExecutionDuration,
+    bool Truncated = false);
 
 public sealed record GeneratedOlapQuery(
     string Sql,

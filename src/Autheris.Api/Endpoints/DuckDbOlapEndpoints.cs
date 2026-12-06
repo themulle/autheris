@@ -90,11 +90,17 @@ public static class DuckDbOlapEndpoints
             try
             {
                 httpContext.Response.ContentType = "application/json; charset=utf-8";
+                if (result.Truncated)
+                {
+                    httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
+                }
+
                 await httpContext.Response.WriteAsJsonAsync(new
                 {
                     columns = result.Columns,
                     rows = result.Rows,
                     totalRows = result.TotalRowCount,
+                    truncated = result.Truncated,
                     executionDurationMs = result.ExecutionDuration.TotalMilliseconds
                 }, ct);
             }

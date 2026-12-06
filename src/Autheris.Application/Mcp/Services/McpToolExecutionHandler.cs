@@ -696,7 +696,8 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 return McpToolError.Serialize("NOT_AVAILABLE", "Semantic metric query service is not configured.");
             }
 
-            return await McpSemanticTools.ExecuteQueryMetricsAsync(_metricQueryService, userPrincipal, argumentsJson, ct).ConfigureAwait(false);
+            return await McpSemanticTools.ExecuteQueryMetricsAsync(
+                _metricQueryService, userPrincipal, argumentsJson, McpRowCap.ResolveToolCap(_gatewayOptions?.Mcp), ct).ConfigureAwait(false);
         }
 
         if (string.Equals(tool.Name, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase))
@@ -751,10 +752,12 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             }
         }
 
-        int maxRows = 100;
+        // the procedure reads no more rows than the MCP row cap allows; a client value only lowers it.
+        int rowCap = McpRowCap.ResolveToolCap(_gatewayOptions?.Mcp);
+        int maxRows = Math.Min(100, rowCap);
         if (root.TryGetProperty("max_rows", out var mrProp) && mrProp.TryGetInt32(out var mr))
         {
-            maxRows = Math.Clamp(mr, 1, 1000);
+            maxRows = Math.Clamp(mr, 1, rowCap);
         }
         rawInputs["limit"] = maxRows;
 

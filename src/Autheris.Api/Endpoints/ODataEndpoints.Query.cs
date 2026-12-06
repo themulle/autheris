@@ -190,6 +190,12 @@ public static partial class ODataEndpoints
             context.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
         }
 
+        // a server row cap lowered the requested $top: signalled by header only, the OData payload stays standard.
+        if (result.Truncated)
+        {
+            context.Response.Headers["X-Autheris-Truncated"] = "true";
+        }
+
         if (parquetRequested && parquetService != null && result.StatusCode == StatusCodes.Status200OK)
         {
             var rows = ExtractEntitySetRows(result.Payload);

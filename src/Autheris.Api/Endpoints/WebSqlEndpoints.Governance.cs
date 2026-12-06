@@ -231,6 +231,16 @@ public static partial class WebSqlEndpoints
             responseObj["data"] = status.Data;
         }
 
+        // same signal as the synchronous statement: the row limit cut rows that existed.
+        if (status.State == "FINISHED")
+        {
+            responseObj["truncated"] = status.Truncated;
+            if (status.Truncated)
+            {
+                httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
+            }
+        }
+
         if (webSqlError != null)
         {
             responseObj["error"] = webSqlError;

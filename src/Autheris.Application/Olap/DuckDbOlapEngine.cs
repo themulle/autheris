@@ -200,6 +200,7 @@ public sealed class DuckDbOlapEngine : IDuckDbOlapEngine
 
             var columns = new List<string>();
             var rows = new List<IReadOnlyList<object?>>();
+            var truncated = false;
 
             using (var queryCmd = connection.CreateCommand())
             {
@@ -250,6 +251,8 @@ public sealed class DuckDbOlapEngine : IDuckDbOlapEngine
                 {
                     if (rows.Count >= rowLimit)
                     {
+                        // a row beyond the limit exists: the result is cut, never silently.
+                        truncated = true;
                         break;
                     }
 
@@ -291,7 +294,7 @@ public sealed class DuckDbOlapEngine : IDuckDbOlapEngine
             }
 
             sw.Stop();
-            return new OlapQueryResult(columns, rows, rows.Count, sw.Elapsed);
+            return new OlapQueryResult(columns, rows, rows.Count, sw.Elapsed, truncated);
         }
         finally
         {

@@ -33,7 +33,8 @@ public sealed record DatasetQueryEnvelope(
     int Limit,
     bool HasMore,
     IReadOnlyList<DatasetColumnInfo> Columns,
-    IReadOnlyList<IReadOnlyDictionary<string, object?>> Data)
+    IReadOnlyList<IReadOnlyDictionary<string, object?>> Data,
+    bool Truncated = false)
 {
     /// <summary>Total rows under the caller's row policy and the client filter; set only when requested.</summary>
     public long? TotalCount { get; init; }

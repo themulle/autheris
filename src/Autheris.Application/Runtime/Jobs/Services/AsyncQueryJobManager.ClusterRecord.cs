@@ -30,7 +30,8 @@ public sealed partial class AsyncQueryJobManager
         d.SubmittedGroupResolutionComplete,
         d.SubmittedTableSnapshots,
         d.ErrorCode,
-        d.StepUpTicketId);
+        d.StepUpTicketId,
+        d.Truncated);
 
     private AsyncJobDescriptor ToDescriptor(AsyncJobClusterRecord record)
     {
@@ -56,7 +57,8 @@ public sealed partial class AsyncQueryJobManager
             SubmittedGroupResolutionComplete: record.SubmittedGroupResolutionComplete,
             SubmittedTableSnapshots: record.SubmittedTableSnapshots,
             ErrorCode: record.ErrorCode,
-            StepUpTicketId: record.StepUpTicketId);
+            StepUpTicketId: record.StepUpTicketId,
+            Truncated: record.Truncated);
 
         // The owner node vanished without a terminal write: computed, never persisted.
         var jobs = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();

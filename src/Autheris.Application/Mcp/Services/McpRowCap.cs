@@ -20,8 +20,21 @@ public static class McpRowCap
 
     private static readonly JsonSerializerOptions Relaxed = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    // Tools serialize camelCase or, like invoke_api, PascalCase: the row arrays and their companions match in any casing.
+    private static readonly JsonNodeOptions CaseInsensitive = new() { PropertyNameCaseInsensitive = true };
+
+    private static readonly string[] RowArrayNames = ["rows", "data", "groups"];
+    private static readonly string[] CountNames = ["rowCount", "count"];
+
     /// <summary>the option clamped to 1..10000; a misconfigured value (&lt;= 0) means the default, never unbounded.</summary>
     public static int ResolveCap(int option) => option <= 0 ? DefaultCap : Math.Clamp(option, 1, MaxCap);
+
+    /// <summary>The cap of a row tool: <c>Mcp:MaxResultRows</c> resolved by <see cref="ResolveCap"/>, lowered by an active scope row limit.</summary>
+    public static int ResolveToolCap(McpOptions? mcpOptions)
+    {
+        var cap = ResolveCap(mcpOptions?.MaxResultRows ?? DefaultCap);
+        return ScopeQueryExecutionGuard.TryGetCurrent(out var scopeLease) ? scopeLease.ClampRows(cap) : cap;
+    }
 
     /// <summary>a client value can lower the cap, never raise it.</summary>
     public static int Effective(int? requested, int optionCap) => Math.Min(requested ?? optionCap, optionCap);
@@ -89,7 +102,7 @@ public static class McpRowCap
     }
 
     /// <summary>
-    /// Trims the first row array (<c>rows</c> or <c>data</c>) of a tool result to <paramref name="cap"/>. Only when rows were cut the result
+    /// Trims the first row array (<c>rows</c>, <c>data</c> or the metric <c>groups</c>, in any casing) of a tool result to <paramref name="cap"/>. Only when rows were cut the result
     /// carries <c>truncated: true</c> and <c>rowCap</c>; the row count and any continuation cursor (which would skip the cut rows) follow.
     /// </summary>
     public static string TrimRows(string json, int cap)
@@ -99,7 +112,7 @@ public static class McpRowCap
             return json;
         }
 
-        foreach (var name in new[] { "rows", "data" })
+        foreach (var name in RowArrayNames)
         {
             if (obj[name] is not JsonArray rows || rows.Count <= cap)
             {
@@ -107,7 +120,7 @@ public static class McpRowCap
             }
 
             Cut(rows, cap);
-            foreach (var countName in new[] { "rowCount", "count" })
+            foreach (var countName in CountNames)
             {
                 if (obj[countName] is not null)
                 {
@@ -149,7 +162,7 @@ public static class McpRowCap
     {
         try
         {
-            node = JsonNode.Parse(json);
+            node = JsonNode.Parse(json, CaseInsensitive);
             return true;
         }
         catch (JsonException)

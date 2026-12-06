@@ -66,14 +66,20 @@ public sealed class TransportRowLimitsOptions
 
     /// <summary>Asynchronous query jobs (POST /api/v1/jobs/query); the client MaxRows is clamped to MaxAllowedRows (SR-H-05).</summary>
     public ChannelRowLimitOptions AsyncJob { get; init; } = new();
+
+    /// <summary>
+    /// OData entity sets (/odata/v4/...): DefaultMaxRows is the page size without $top (unset or 0 or less = 100), MaxAllowedRows the
+    /// ceiling of $top (unset or 0 or less = 1000, never unbounded). Unlike the SQL transports, no WebSql fallback applies.
+    /// </summary>
+    public ChannelRowLimitOptions OData { get; init; } = new();
 }
 
 /// <summary>Row limits of one transport; null keeps the WebSql value.</summary>
 public sealed class ChannelRowLimitOptions
 {
-    /// <summary>Rows returned when the statement has no LIMIT.</summary>
+    /// <summary>Rows returned when the statement has no LIMIT (OData: page size without $top, default 100).</summary>
     public long? DefaultMaxRows { get; init; }
 
-    /// <summary>Upper bound for an explicit LIMIT (0 = no bound).</summary>
+    /// <summary>Upper bound for an explicit LIMIT (0 = no bound; OData: ceiling of $top, default 1000, 0 or less = 1000).</summary>
     public long? MaxAllowedRows { get; init; }
 }
