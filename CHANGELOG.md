@@ -25,6 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Helm chart: the render now fails for releases with more than one replica or autoscaling unless Redis is fully configured and either a shared scratch claim (`highAvailability.sharedScratch.existingClaim`) or session affinity (`highAvailability.sessionAffinity.enabled`, default on, Secure HttpOnly sticky cookie plus Service `ClientIP`) is set; `Gateway__AsyncJobs__*` and `Gateway__Caching__Redis__*` are reserved `extraEnv` prefixes (#1573).
 - WebSQL cost model: the row term of a root aggregate statement (`GROUP BY`, `DISTINCT` or aggregate-only projection) is weighted by the new `Gateway:WebSql:Cost:AggregateRowCostWeight` (default 0.1), `Gateway:WebSql:Cost:MaxStatementCost` now defaults to 6000, and start-up fails when `MaxStatementCost` is below the cost of a statement with the largest permitted `LIMIT` and two joins. `GET /api/v1/me/limits`, `describe_my_access` and the MCP guide show the caller's SQL cost ceiling and the cost model, and the `QUERY_COST_QUOTA_EXCEEDED` message now says to lower the `LIMIT` or page (#1572).
 
+### Fixed
+- WebSQL, the REST dataset data endpoint and the Arrow export now return `estimatedCost` and `maxAllowedCost` in the `QUERY_COST_QUOTA_EXCEEDED` problem body, as MCP `query_sql` does; both members admit numbers only (#1647).
+
 ### Security
 
 - The release workflow now refuses to release a `v*` tag unless the tagged commit has a completed, successful `ci.yml` run from a push to `main`; a cancelled or failed run must be re-run on the same commit.
