@@ -72,6 +72,7 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly Autheris.Application.Products.IDataProductRepository? _productRepository;
     private readonly Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager? _jobManager;
     private readonly Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? _changeDetection;
+    private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
 
     public McpToolExecutionHandler(
         IGovernedSqlExecutionService sqlExecutionService,
@@ -99,9 +100,11 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
         Autheris.Application.Products.IDataProductRepository? productRepository = null,
         Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager? jobManager = null,
-        Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? changeDetection = null)
+        Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? changeDetection = null,
+        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null)
     {
         _jobManager = jobManager;
+        _stepUpTicketContext = stepUpTicketContext;
         _changeDetection = changeDetection;
         _catalogVisibility = catalogVisibility;
         _switches = switches;

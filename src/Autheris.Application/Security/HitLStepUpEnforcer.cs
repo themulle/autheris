@@ -26,6 +26,9 @@ namespace Autheris.Application.Security;
 /// </summary>
 public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
 {
+    /// <summary>The surface a governed SQL statement is bound to, whatever channel submitted it.</summary>
+    public const string SqlSurface = "http:sql";
+
     private static readonly string[] StepUpSensitiveCodes =
     [
         ClassificationScopes.PiiSpecialCode,
@@ -159,6 +162,9 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
             }
         }
 
+        var deferConsumption = !request.ConsumeWhenRestrictedScopeHeld && request.Principal is not null &&
+            _restrictedScopePolicy.HeldBy(TokenAccessScope.GetScopeSet(request.Principal.Claims)).Count > 0;
+
         var tenantId = !string.IsNullOrWhiteSpace(request.TenantId)
             ? request.TenantId.Trim()
             : ResolveSafeTenantId(request.Principal);
@@ -207,7 +213,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
         try
         {
             return await EnforceRestrictedTablesAsync(
-                _approvalService, request, restrictedTables, tenantId, requesterSid, effectiveSurface, effectivePayload, suppliedTicketId, ct).ConfigureAwait(false);
+                _approvalService, request, restrictedTables, tenantId, requesterSid, effectiveSurface, effectivePayload, suppliedTicketId, deferConsumption, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -224,6 +230,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
         string surface,
         string payload,
         string? suppliedTicketId,
+        bool deferConsumption,
         CancellationToken ct)
     {
         // Phase 1: read-only lookups. Nothing is consumed until every table is approved.
@@ -298,6 +305,12 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
             }
 
             return new HitLStepUpOutcome(Allowed: false, IsChallenge: true, TicketId: firstChallengeId, BlockedTable: blocked);
+        }
+
+        if (deferConsumption)
+        {
+            // Every table is approved; the statement's execution consumes the tickets (see HitLStepUpRequest.ConsumeWhenRestrictedScopeHeld).
+            return HitLStepUpOutcome.Allow;
         }
 
         // Phase 2: every table is approved, consume all tickets all-or-nothing.

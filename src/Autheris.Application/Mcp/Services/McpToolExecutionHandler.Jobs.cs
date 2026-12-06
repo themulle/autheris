@@ -116,6 +116,10 @@ public sealed partial class McpToolExecutionHandler
             request = request with { MaxRows = maxRows };
         }
 
+        // Like the HTTP submit, the step-up ticket comes only from the server-side ticket context (the guardrail's approval ticket or the
+        // ticket header), never from a tool argument read here; the worker consumes it for this caller and statement.
+        request = request with { StepUpTicketId = _stepUpTicketContext?.SuppliedTicketId };
+
         AsyncJobDescriptor job;
         try
         {
@@ -163,6 +167,10 @@ public sealed partial class McpToolExecutionHandler
 
         // The persisted message is already the fixed message of a stable code (the worker never stores exception text).
         errorMessage = job.State is AsyncJobState.Failed or AsyncJobState.Cancelled ? job.ErrorMessage : null,
+        errorCode = job.State == AsyncJobState.Failed ? job.ErrorCode : null,
+
+        // The job is resolved for its owner only, so the step-up challenge never reaches another caller.
+        ticketId = job.State == AsyncJobState.Failed ? job.StepUpTicketId : null,
         resultDownloadUrl = job.State == AsyncJobState.Completed ? $"{JobsRoute}/{job.JobId}/result" : null,
     };
 

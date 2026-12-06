@@ -59,6 +59,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer _stepUpEnforcer;
+    private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
 
     private static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex EmailRegex = new(@"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, DefaultRegexTimeout);
@@ -94,8 +95,10 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         Autheris.Application.Docs.Services.IDocLinkCallerView? docLinkReader = null,
         TimeProvider? timeProvider = null,
         IProtectionSnapshotProvider? protectionProvider = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null)
+        Autheris.Application.Security.IHitLStepUpEnforcer? stepUpEnforcer = null,
+        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null)
     {
+        _stepUpTicketContext = stepUpTicketContext;
         _docLinkReader = docLinkReader;
         _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
         _options = options ?? throw new ArgumentNullException(nameof(options));

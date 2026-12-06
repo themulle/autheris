@@ -28,7 +28,8 @@ internal static class McpParityTestDoubles
         IGovernedChangeDetectionService? changeDetection = null,
         Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>? gatewayOptions = null,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
-        IReadPathSwitches? switches = null) =>
+        IReadPathSwitches? switches = null,
+        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null) =>
         new(
             StubGovernedSqlExecutionService.Empty,
             new RecordingDataQueryService(),
@@ -40,7 +41,8 @@ internal static class McpParityTestDoubles
             scopeGuard: scopeGuard,
             switches: switches,
             jobManager: jobManager,
-            changeDetection: changeDetection);
+            changeDetection: changeDetection,
+            stepUpTicketContext: stepUpTicketContext);
 }
 
 /// <summary>Records dataset queries and answers an empty envelope.</summary>
