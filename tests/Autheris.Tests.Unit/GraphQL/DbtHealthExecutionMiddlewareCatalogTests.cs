@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Claims;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
+using Autheris.Domain.Model;
+using Autheris.GraphQL.Catalog;
+using Autheris.GraphQL.Interceptors;
+using Autheris.Modules.Dbt;
+using Autheris.Tests.Common;
+using Autheris.Tests.Unit.TestSupport;
+using HotChocolate;
+using HotChocolate.Configuration;
+using HotChocolate.Execution;
+using HotChocolate.Language;
+using HotChocolate.Types.Descriptors.Configurations;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using Shouldly;
+using Xunit;
+
+namespace Autheris.Tests.Unit.GraphQL;
+
+/// <summary>
+/// The dbt quarantine gate resolves catalog root fields and registered relations to the real table ids the circuit breaker
+/// stores health under, and never treats column or other nested field names as dbt models.
+/// </summary>
+public class DbtHealthExecutionMiddlewareCatalogTests
+{
+    private static readonly TableIdentifier OrdersId = new("sales", "mart", "orders");
+    private static readonly TableIdentifier CustomersId = new("sales", "mart", "customers");
+
+    private const string Sdl = """
+        type Query { salesOrders: [Order] salesOrdersConnection: OrderConnection customers: [Customer] }
+        type Order { id: Int status: String customer: Customer }
+        type Customer { id: Int status: String }
+        type OrderConnection { edges: [OrderEdge] }
+        type OrderEdge { node: Order }
+        """;
+
+    private static CatalogTableType CreateTable(TableIdentifier id, string typeName, string queryField, IReadOnlyList<CatalogRelationField> relations) =>
+        new(
+            id,
+            typeName,
+            queryField,
+            typeName + "Filter",
+            typeName + "OrderBy",
+            new TableMetadata
+            {
+                Identifier = id,
+                Table = new Table { Id = Guid.NewGuid(), SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, IsActive = true },
+                Columns = []
+            },
+            [],
+            relations);
+
+    private static readonly CatalogTableType OrdersTable = CreateTable(
+        OrdersId,
+        "Order",
+        "salesOrders",
+        [new CatalogRelationField("customer", "orders_customer", CustomersId, "Customer", false, ["customer_id"], ["id"], RelationCardinality.ManyToOne)]);
+
+    private static readonly CatalogTableType CustomersTable = CreateTable(CustomersId, "Customer", "customers", []);
+
+    /// <summary>Attaches the catalog root field feature the production schema builder attaches to every table root field.</summary>
+    public sealed class CatalogFeatureInterceptor : TypeInterceptor
+    {
+        public override void OnBeforeCompleteType(ITypeCompletionContext completionContext, TypeSystemConfiguration configuration)
+        {
+            if (configuration is ObjectTypeConfiguration { Name: "Query" } query)
+            {
+                query.Fields.Single(f => f.Name == "salesOrders").Features.Set(new CatalogRootFieldFeature(OrdersTable, null!));
+                query.Fields.Single(f => f.Name == "salesOrdersConnection").Features.Set(new CatalogRootFieldFeature(OrdersTable, null!));
+                query.Fields.Single(f => f.Name == "customers").Features.Set(new CatalogRootFieldFeature(CustomersTable, null!));
+            }
+        }
+    }
+
+    private static ClaimsPrincipal Caller() =>
+        new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice")], "TestAuth"));
+
+    private static ITableAccessResolver AllowingResolver(ClaimsPrincipal principal)
+    {
+        var accessResolver = Substitute.For<ITableAccessResolver>();
+        accessResolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                var id = ci.ArgAt<TableIdentifier>(1);
+                var meta = new TableMetadata { Identifier = id, Table = new Table { TableName = id.TableName, SchemaName = id.Schema, SourceName = id.Domain } };
+                return new ResolvedTableAccess(
+                    meta,
+                    TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), null, true),
+                    TestTenants.Default,
+                    new Sid("user-1"),
+                    principal);
+            });
+        return accessResolver;
+    }
+
+    private static IDbtHealthCircuitBreaker QuarantinedOnly(params TableIdentifier[] quarantined)
+    {
+        var circuitBreaker = Substitute.For<IDbtHealthCircuitBreaker>();
+        circuitBreaker.GetTableHealthAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                var id = ci.Arg<TableIdentifier>();
+                var status = quarantined.Contains(id) ? DbtModelHealthStatus.Quarantined : DbtModelHealthStatus.Healthy;
+                return new DbtHealthState(id, status, [], DateTimeOffset.UtcNow);
+            });
+        return circuitBreaker;
+    }
+
+    private static async Task<string> ExecuteAsync(
+        string document,
+        IDbtHealthCircuitBreaker circuitBreaker,
+        ITableAccessResolver accessResolver,
+        ClaimsPrincipal principal,
+        IDbtTestTargetMap? targetMap = null)
+    {
+        var services = new ServiceCollection()
+            .AddSingleton(circuitBreaker)
+            .AddSingleton(Substitute.For<ITableMetadataRepository>())
+            .AddSingleton(accessResolver);
+        if (targetMap != null)
+        {
+            services.AddSingleton(targetMap);
+        }
+
+        var builder = services.AddGraphQLServer().AddDocumentFromString(Sdl).TryAddTypeInterceptor<CatalogFeatureInterceptor>();
+        foreach (var type in Utf8GraphQLParser.Parse(Sdl).Definitions.OfType<ObjectTypeDefinitionNode>())
+        {
+            foreach (var field in type.Fields)
+            {
+                builder = builder.AddResolver(type.Name.Value, field.Name.Value, _ => (object?)null);
+            }
+        }
+
+        var executor = await builder
+            .UseRequest<DbtHealthExecutionMiddleware>()
+            .UseDefaultPipeline()
+            .BuildRequestExecutorAsync();
+
+        var request = OperationRequestBuilder.New()
+            .SetDocument(document)
+            .SetGlobalState("ClaimsPrincipal", principal)
+            .Build();
+
+        await using var result = await executor.ExecuteAsync(request);
+        return result.ToJson();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DbtHealthMiddleware_MappedCatalogModelInError_ReturnsTableInQuarantine()
+    {
+        // The manifest maps model "orders" to sales.mart.orders; an error run result quarantines that real table id.
+        var targetMap = new DbtTestTargetMap();
+        targetMap.Replace(
+            TestTenants.Default,
+            new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["model.shop.orders"] = OrdersId,
+                ["orders"] = OrdersId
+            },
+            new Dictionary<string, IReadOnlyList<string>>());
+        var circuitBreaker = new DbtHealthCircuitBreaker(targetMap);
+        const string runResults = """
+            { "results": [ { "status": "error", "unique_id": "model.shop.orders", "message": "boom" } ] }
+            """;
+        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(runResults)))
+        {
+            await circuitBreaker.RecordRunResultsAsync(stream, TestTenants.Default);
+        }
+
+        (await circuitBreaker.GetTableHealthAsync(OrdersId)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
+
+        var principal = Caller();
+        var accessResolver = AllowingResolver(principal);
+        var json = await ExecuteAsync("{ salesOrders { id } }", circuitBreaker, accessResolver, principal, targetMap);
+
+        json.ShouldContain("TABLE_IN_QUARANTINE");
+        await accessResolver.Received().ResolveTableAccessAsync(
+            Arg.Any<ClaimsPrincipal>(), OrdersId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DbtHealthMiddleware_MappedCatalogModelViaConnectionRoot_ReturnsTableInQuarantine()
+    {
+        var principal = Caller();
+        var json = await ExecuteAsync(
+            "{ salesOrdersConnection { edges { node { id } } } }",
+            QuarantinedOnly(OrdersId),
+            AllowingResolver(principal),
+            principal);
+
+        json.ShouldContain("TABLE_IN_QUARANTINE");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DbtHealthMiddleware_QuarantinedRelationTarget_ReturnsTableInQuarantine()
+    {
+        var principal = Caller();
+        var json = await ExecuteAsync(
+            "{ salesOrders { id ...C } } fragment C on Order { customer { id } }",
+            QuarantinedOnly(CustomersId),
+            AllowingResolver(principal),
+            principal);
+
+        json.ShouldContain("TABLE_IN_QUARANTINE");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DbtHealthMiddleware_UnmappedCatalogModelGuessedKey_ReturnsTableInQuarantine()
+    {
+        // No manifest mapping: the circuit breaker stores the model's health under (tenant, "default", model).
+        var principal = Caller();
+        var json = await ExecuteAsync(
+            "{ salesOrders { id } }",
+            QuarantinedOnly(new TableIdentifier(TestTenants.DefaultId, "default", "orders")),
+            AllowingResolver(principal),
+            principal);
+
+        json.ShouldContain("TABLE_IN_QUARANTINE");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DbtHealthMiddleware_ColumnNamedLikeQuarantinedModel_OnHealthyTable_Succeeds()
+    {
+        // A model "status" is quarantined under its fallback key; selecting the column "status" of a healthy table reads no such model.
+        var principal = Caller();
+        var circuitBreaker = QuarantinedOnly(
+            new TableIdentifier(TestTenants.DefaultId, "default", "status"),
+            new TableIdentifier("default", "default", "status"));
+
+        var json = await ExecuteAsync("{ customers { id status } salesOrders { status } }", circuitBreaker, AllowingResolver(principal), principal);
+
+        json.ShouldNotContain("TABLE_IN_QUARANTINE");
+        json.ShouldNotContain("dbt_health");
+    }
+
+    [Fact]
+    public async Task DbtHealthMiddleware_MappedModel_GuessedKeyOfFieldNameIsNotConsulted()
+    {
+        // The model is mapped, so a stale health entry under the guessed key of the field or table name does not apply.
+        var targetMap = new DbtTestTargetMap();
+        targetMap.Replace(
+            TestTenants.Default,
+            new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase) { ["orders"] = OrdersId },
+            new Dictionary<string, IReadOnlyList<string>>());
+        var principal = Caller();
+        var circuitBreaker = QuarantinedOnly(
+            new TableIdentifier(TestTenants.DefaultId, "default", "orders"),
+            new TableIdentifier(TestTenants.DefaultId, "default", "salesOrders"));
+
+        var json = await ExecuteAsync("{ salesOrders { id } }", circuitBreaker, AllowingResolver(principal), principal, targetMap);
+
+        json.ShouldNotContain("TABLE_IN_QUARANTINE");
+    }
+}

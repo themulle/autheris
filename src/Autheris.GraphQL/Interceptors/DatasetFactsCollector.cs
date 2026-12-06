@@ -70,6 +70,7 @@ public sealed class DatasetFactsCollector
                 return;
             }
 
+            collector.PrefetchVisibility(ctx, principal, facts);
             var root = await collector.ResolveAsync(ctx, principal, facts[0]).ConfigureAwait(false);
             if (root is null)
             {
@@ -139,22 +140,64 @@ public sealed class DatasetFactsCollector
         return visible is null ? null : new Facts(visible, facts.RowFilterDescriptions);
     }
 
-    private static async Task<VisibleDataset?> LoadAsync(IResolverContext ctx, ClaimsPrincipal? principal, TableIdentifier table)
+    /// <summary>
+    /// Starts one batched visibility lookup for the distinct tables of a root and its relations that are not cached yet, so a tree
+    /// read costs one catalog round-trip per root instead of one per related table. The caller, tenant and channel are the same as
+    /// for a single lookup; a table missing from the batch result is invisible.
+    /// </summary>
+    private void PrefetchVisibility(IResolverContext ctx, ClaimsPrincipal? principal, IReadOnlyList<DatasetAccessFacts> facts)
     {
+        List<TableIdentifier>? missing = null;
+        var seen = new HashSet<TableIdentifier>(facts.Count);
+        foreach (var fact in facts)
+        {
+            if (seen.Add(fact.Table) && !_visibility.ContainsKey(fact.Table))
+            {
+                (missing ??= []).Add(fact.Table);
+            }
+        }
+
+        if (missing is null)
+        {
+            return;
+        }
+
+        var batch = new Lazy<Task<IReadOnlyDictionary<TableIdentifier, VisibleDataset>>>(() => LoadManyAsync(ctx, principal, missing));
+        foreach (var table in missing)
+        {
+            _visibility.TryAdd(table, new Lazy<Task<VisibleDataset?>>(() => PickAsync(batch.Value, table)));
+        }
+    }
+
+    private static async Task<VisibleDataset?> PickAsync(Task<IReadOnlyDictionary<TableIdentifier, VisibleDataset>> batch, TableIdentifier table) =>
+        (await batch.ConfigureAwait(false)).TryGetValue(table, out var visible) ? visible : null;
+
+    private static async Task<VisibleDataset?> LoadAsync(IResolverContext ctx, ClaimsPrincipal? principal, TableIdentifier table) =>
+        (await LoadManyAsync(ctx, principal, [table]).ConfigureAwait(false)).TryGetValue(table, out var visible) ? visible : null;
+
+    private static async Task<IReadOnlyDictionary<TableIdentifier, VisibleDataset>> LoadManyAsync(
+        IResolverContext ctx,
+        ClaimsPrincipal? principal,
+        IReadOnlyCollection<TableIdentifier> tables)
+    {
+        var result = new Dictionary<TableIdentifier, VisibleDataset>();
         var visibility = ctx.Services.GetService<ICatalogVisibilityService>();
         if (visibility is null)
         {
-            return null;
+            return result;
         }
 
         var caller = new CatalogCaller(principal, ResolveTenant(ctx, principal), CatalogChannel.GraphQl);
-        var batch = await visibility.FindVisibleManyAsync(caller, [table], ctx.RequestAborted).ConfigureAwait(false);
-        if (!batch.Rows.TryGetValue(table, out var row))
+        var batch = await visibility.FindVisibleManyAsync(caller, tables, ctx.RequestAborted).ConfigureAwait(false);
+        foreach (var table in tables)
         {
-            return null;
+            if (batch.Rows.TryGetValue(table, out var row))
+            {
+                result[table] = new VisibleDataset(McpDatasetCatalog.DatasetId(row.Table.Identifier), McpDatasetCatalog.BoundedTags(row.Table, MaxTags, MaxTagLength));
+            }
         }
 
-        return new VisibleDataset(McpDatasetCatalog.DatasetId(row.Table.Identifier), McpDatasetCatalog.BoundedTags(row.Table, MaxTags, MaxTagLength));
+        return result;
     }
 
     // Same tenant the governed tree read decided access with (the principal's tenant claim); the HTTP context is only a fallback.
