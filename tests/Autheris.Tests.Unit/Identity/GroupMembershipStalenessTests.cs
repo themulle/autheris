@@ -75,8 +75,10 @@ public sealed class GroupMembershipStalenessTests
             memoryCache,
             epochService,
             StubEventBus.Instance,
-            timeProvider: time,
-            changeNotifier: changeNotifier);
+            timeProvider: time);
+        // Production wiring: governance change events reach the consent cache through the invalidation hosted service.
+        using var invalidationService = new Autheris.Application.Governance.Caching.GovernanceCacheInvalidationHostedService(changeNotifier, [consentCache]);
+        await invalidationService.StartAsync(CancellationToken.None);
         var profileRepo = new CountingAccessProfileRepository();
         using var profileCache = new AccessProfileCache(
             profileRepo,

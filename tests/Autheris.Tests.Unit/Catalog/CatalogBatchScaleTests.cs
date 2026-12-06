@@ -114,7 +114,7 @@ public sealed class CatalogBatchScaleTests
             DatabaseParameterBudgetProvider.Instance.GetMaxParameters(DatabaseDialect.SqlServer));
     }
 
-    private static List<TableMetadata> BuildBatch(int tableCount, int columnsPerTable)
+    internal static List<TableMetadata> BuildBatch(int tableCount, int columnsPerTable)
     {
         var list = new List<TableMetadata>(tableCount);
         for (var i = 0; i < tableCount; i++)
@@ -153,7 +153,7 @@ public sealed class CatalogBatchScaleTests
         return list;
     }
 
-    private sealed class StubGovernanceDialect(DatabaseDialect dialect, StubDbHarness harness) : IGovernanceSqlDialect
+    internal sealed class StubGovernanceDialect(DatabaseDialect dialect, StubDbHarness harness) : IGovernanceSqlDialect
     {
         public string Upsert(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> valueColumns) => string.Empty;
         public string UpsertAccumulate(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> setOnInsertColumns, ReadOnlySpan<string> counterColumns) => string.Empty;
@@ -176,7 +176,7 @@ public sealed class CatalogBatchScaleTests
         }
     }
 
-    private sealed class StubDbHarness
+    internal sealed class StubDbHarness
     {
         private int _commandCount;
         private int _maxParams;

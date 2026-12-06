@@ -27,14 +27,12 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
     private readonly string _prefix;
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, long>> _tableCacheKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _tenantCacheKeys = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, TableIdentifier>> _tenantTables = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, long> _tenantGenerations = new(StringComparer.OrdinalIgnoreCase);
     private static long _keySequence;
     private long _globalGeneration;
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Catalog.ICatalogVersionProvider? _catalogVersionProvider;
     private readonly IDisposable? _subscription;
-    private readonly IDisposable? _governanceSubscription;
 
     private readonly object _syncLock = new();
     private readonly byte[] _l2IntegrityKey;
@@ -71,8 +69,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         ILogger<ConsentCacheService>? logger = null,
         Autheris.Domain.Security.IRestrictedScopePolicy? restrictedScopes = null,
         TimeProvider? timeProvider = null,
-        Autheris.Application.Catalog.ICatalogVersionProvider? catalogVersionProvider = null,
-        IGovernanceChangeNotifier? changeNotifier = null)
+        Autheris.Application.Catalog.ICatalogVersionProvider? catalogVersionProvider = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         _catalogVersionProvider = catalogVersionProvider;
@@ -107,17 +104,8 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
             }
         });
 
-        _governanceSubscription = changeNotifier?.Subscribe(change =>
-        {
-            if (change.IsFullInvalidation)
-            {
-                InvalidateAll();
-            }
-            else
-            {
-                InvalidateTenant(change.TenantId);
-            }
-        });
+        // Governance change events reach this cache through exactly one path: GovernanceCacheInvalidationHostedService, which
+        // drives every registered IGovernanceCacheInvalidator (this service included) once per event and node.
     }
 
     private static readonly Meter Meter = new("Autheris.Core");
@@ -145,19 +133,20 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         contextHash = await ResolveEffectiveContextHashAsync(contextHash, ct).ConfigureAwait(false);
         var (localGlobalBefore, localTenantBefore) = CaptureLocalGenerations(tenant.Value);
         var now = _timeProvider.GetUtcNow();
+        var keyPrefix = BuildCacheKeyPrefix(tenant, userSid, contextHash);
         var candidateEntries = new Dictionary<TableIdentifier, (string CacheKey, long Epoch, TableAccessDecision Decision, DateTimeOffset ValidUntil, bool FromL2, TimeSpan? L1PromotionTtl, RedisKey? L2Key)>();
-        var missingTables = new List<TableIdentifier>();
+        var missingTables = new List<(TableIdentifier Table, string CacheKey)>();
 
         foreach (var table in tables)
         {
-            var cacheKey = BuildCacheKey(tenant, userSid, table, contextHash);
+            var cacheKey = BuildCacheKey(keyPrefix, table);
             if (_memoryCache.TryGetValue(cacheKey, out CacheEntryEnvelope? envelope) && envelope != null)
             {
                 if (envelope.ValidUntil == default || now >= envelope.ValidUntil || !IsGenerationCurrent(tenant.Value, envelope))
                 {
                     _memoryCache.Remove(cacheKey);
                     RemoveKeyFromTableIndex(table, cacheKey);
-                    missingTables.Add(table);
+                    missingTables.Add((table, cacheKey));
                 }
                 else
                 {
@@ -166,7 +155,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
             }
             else
             {
-                missingTables.Add(table);
+                missingTables.Add((table, cacheKey));
             }
         }
 
@@ -181,7 +170,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                 var l2Reads = new Task<RedisValue>[missingTables.Count];
                 for (var i = 0; i < l2Reads.Length; i++)
                 {
-                    l2Keys[i] = (RedisKey)$"{_prefix}consent:l2:{BuildCacheKey(tenant, userSid, missingTables[i], contextHash)}";
+                    l2Keys[i] = BuildL2Key(missingTables[i].CacheKey);
                     l2Reads[i] = _redisDb.StringGetAsync(l2Keys[i]);
                 }
 
@@ -190,8 +179,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                 var decodedL2 = new List<(TableIdentifier Table, string CacheKey, RedisKey L2Key, CachedConsentEnvelope Env, TableAccessDecision Decision, DateTimeOffset ExpiresAt)>();
                 for (var i = 0; i < missingTables.Count; i++)
                 {
-                    var table = missingTables[i];
-                    var cacheKey = BuildCacheKey(tenant, userSid, table, contextHash);
+                    var (table, cacheKey) = missingTables[i];
                     var decoded = await TryDecodeL2EntryAsync(table, l2Keys[i], l2Reads[i].Result, now).ConfigureAwait(false);
                     if (decoded is { } entry)
                     {
@@ -228,22 +216,21 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
             {
                 // A genuine L2 fault degrades to a cache miss (the decision is re-evaluated); anything else is a bug and propagates.
                 _logger?.LogWarning(ConsentCacheLogEvents.L2ReadFailed, ex, "Consent L2 cache read failed; treating as a cache miss.");
-                foreach (var table in missingTables)
+                foreach (var (table, cacheKey) in missingTables)
                 {
                     if (!result.ContainsKey(table) && !candidateEntries.ContainsKey(table))
                     {
                         result[table] = null;
                         RecordCacheMiss();
-                        RemoveKeyFromTableIndex(table, BuildCacheKey(tenant, userSid, table, contextHash));
+                        RemoveKeyFromTableIndex(table, cacheKey);
                     }
                 }
             }
         }
         else
         {
-            foreach (var table in missingTables)
+            foreach (var (table, cacheKey) in missingTables)
             {
-                var cacheKey = BuildCacheKey(tenant, userSid, table, contextHash);
                 result[table] = null;
                 RecordCacheMiss();
                 RemoveKeyFromTableIndex(table, cacheKey);
@@ -267,7 +254,12 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
             {
                 if (candidate.FromL2 && candidate.L1PromotionTtl.HasValue)
                 {
-                    SetL1Internal(table, candidate.CacheKey, new CacheEntryEnvelope(candidate.Decision, candidate.Epoch, candidate.ValidUntil), candidate.L1PromotionTtl.Value);
+                    SetL1Internal(
+                        table,
+                        tenant.Value,
+                        candidate.CacheKey,
+                        new CacheEntryEnvelope(candidate.Decision, candidate.Epoch, candidate.ValidUntil, localTenantBefore, localGlobalBefore),
+                        candidate.L1PromotionTtl.Value);
                 }
 
                 RecordCacheHit();
@@ -309,7 +301,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         contextHash = await ResolveEffectiveContextHashAsync(contextHash, ct).ConfigureAwait(false);
         var (localGlobalBefore, localTenantBefore) = CaptureLocalGenerations(tenant.Value);
         var now = _timeProvider.GetUtcNow();
-        var cacheKey = BuildCacheKey(tenant, userSid, table, contextHash);
+        var cacheKey = BuildCacheKey(BuildCacheKeyPrefix(tenant, userSid, contextHash), table);
         if (_memoryCache.TryGetValue(cacheKey, out CacheEntryEnvelope? envelope) && envelope != null)
         {
             if (envelope.ValidUntil == default || now >= envelope.ValidUntil || !IsGenerationCurrent(tenant.Value, envelope))
@@ -339,7 +331,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         {
             try
             {
-                var l2Key = (RedisKey)$"{_prefix}consent:l2:{cacheKey}";
+                var l2Key = BuildL2Key(cacheKey);
                 var rawValue = await _redisDb.StringGetAsync(l2Key).ConfigureAwait(false);
                 if (await TryDecodeL2EntryAsync(table, l2Key, rawValue, now).ConfigureAwait(false) is { } entry)
                 {
@@ -354,7 +346,12 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                     {
                         var l1Ttl = ComputeL1PromotionTtl(entry.ExpiresAt, entry.Env.ValidUntil, now);
                         if (l1Ttl > TimeSpan.Zero)
-                            SetL1Internal(table, cacheKey, new CacheEntryEnvelope(entry.Decision, entry.Env.Epoch, entry.Env.ValidUntil), l1Ttl);
+                            SetL1Internal(
+                                table,
+                                tenant.Value,
+                                cacheKey,
+                                new CacheEntryEnvelope(entry.Decision, entry.Env.Epoch, entry.Env.ValidUntil, localTenantBefore, localGlobalBefore),
+                                l1Ttl);
                         RecordCacheHit();
                         return entry.Decision;
                     }
@@ -380,10 +377,38 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         TimeSpan ttl,
         string? contextHash = null,
         CancellationToken ct = default)
-        => SetCachedDecisionAsync(tenant, userSid, table, decision, ttl, contextHash, epochAtLoad: null, ct);
+        => SetCachedDecisionAsync(tenant, userSid, table, decision, ttl, contextHash, snapshot: null, ct);
 
-    public async Task<long?> GetEpochSnapshotAsync(TableIdentifier table, CancellationToken ct = default)
-        => await _epochValidationService.GetCurrentEpochAsync(table, ct).ConfigureAwait(false);
+    /// <inheritdoc />
+    public async Task<ConsentCacheLoadSnapshot?> GetLoadSnapshotAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+    {
+        StoredTenant.RequireWritable(tenant);
+        // Every value is captured before the caller loads consents; a concurrent invalidation can only make the snapshot look
+        // older than the state (the write is skipped or the entry is stale on read), never newer.
+        var (localGlobal, localTenant) = CaptureLocalGenerations(tenant.Value);
+        Autheris.Application.Catalog.CatalogVersion? catalog = _catalogVersionProvider is null
+            ? null
+            : await _catalogVersionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
+        var epoch = await _epochValidationService.GetCurrentEpochAsync(table, ct).ConfigureAwait(false);
+
+        var clusterKnown = true;
+        (long Global, long Tenant) cluster = (0L, 0L);
+        if (_redisDb != null && _serializer != null)
+        {
+            try
+            {
+                cluster = await GetClusterGenerationsAsync(tenant.Value, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsL2Failure(ex))
+            {
+                // Without the cluster generations a shared entry could not be invalidated cluster-wide: it stays node-local.
+                _logger?.LogWarning(ConsentCacheLogEvents.L2ReadFailed, ex, "Consent L2 cluster generation read failed; the decision is cached in L1 only.");
+                clusterKnown = false;
+            }
+        }
+
+        return new ConsentCacheLoadSnapshot(epoch, localGlobal, localTenant, cluster.Global, cluster.Tenant, clusterKnown, catalog);
+    }
 
     public async Task SetCachedDecisionAsync(
         TenantId tenant,
@@ -392,7 +417,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         TableAccessDecision decision,
         TimeSpan ttl,
         string? contextHash,
-        long? epochAtLoad,
+        ConsentCacheLoadSnapshot? snapshot,
         CancellationToken ct = default)
     {
         if (ttl <= TimeSpan.Zero)
@@ -400,40 +425,46 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
             return;
         }
 
-        contextHash = await ResolveEffectiveContextHashAsync(contextHash, ct).ConfigureAwait(false);
-        var (localGlobalBefore, localTenantBefore) = CaptureLocalGenerations(tenant.Value);
-        var cacheKey = BuildCacheKey(tenant, userSid, table, contextHash);
-        var currentEpoch = await _epochValidationService.GetCurrentEpochAsync(table, ct).ConfigureAwait(false);
+        // Without a snapshot from before the load, the state is captured now (no compare-and-set protection).
+        var loaded = snapshot ?? (await GetLoadSnapshotAsync(tenant, table, ct).ConfigureAwait(false))!.Value;
 
-        // RR-L4-06: compare-and-set. If the epoch moved while consents were being loaded (revocation / policy change),
-        // the decision may be stale and must not be cached at all.
-        if ((epochAtLoad.HasValue && epochAtLoad.Value != currentEpoch) ||
-            !IsLocalGenerationUnchanged(tenant.Value, localGlobalBefore, localTenantBefore))
+        // RR-L4-06: compare-and-set. If the epoch, an invalidation generation or the catalog version moved while consents were
+        // being loaded (revocation / policy change), the decision may be stale and must not be cached at all.
+        var currentEpoch = await _epochValidationService.GetCurrentEpochAsync(table, ct).ConfigureAwait(false);
+        var catalogStable = _catalogVersionProvider is null
+            || (loaded.Catalog is { } loadedCatalog && await _catalogVersionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false) == loadedCatalog);
+        if (loaded.Epoch != currentEpoch || !catalogStable ||
+            !IsLocalGenerationUnchanged(tenant.Value, loaded.LocalGlobalGeneration, loaded.LocalTenantGeneration))
         {
             _logger?.LogDebug("Consent decision for table {Table} not cached: epoch changed during evaluation.", table.ToString());
             return;
         }
 
-        var storedEpoch = epochAtLoad ?? currentEpoch;
+        var cacheKey = BuildCacheKey(BuildCacheKeyPrefix(tenant, userSid, AppendCatalogVersion(contextHash, loaded.Catalog)), table);
         var now = _timeProvider.GetUtcNow();
         var validUntil = now.Add(ttl);
-        var envelope = new CacheEntryEnvelope(decision, storedEpoch, validUntil);
 
-        SetL1Internal(table, cacheKey, envelope, ttl);
+        // The entries carry the generations captured before the load: an invalidation during the load makes them stale on read.
+        SetL1Internal(
+            table,
+            tenant.Value,
+            cacheKey,
+            new CacheEntryEnvelope(decision, loaded.Epoch, validUntil, loaded.LocalTenantGeneration, loaded.LocalGlobalGeneration),
+            ttl);
 
         // Store in L2 Distributed Cache (Redis / Garnet via MemoryPack)
-        if (_redisDb != null && _serializer != null)
+        if (_redisDb != null && _serializer != null && loaded.ClusterGenerationsKnown)
         {
             try
             {
-                var (clusterGlobal, clusterTenant) = await GetClusterGenerationsAsync(tenant.Value, ct).ConfigureAwait(false);
-                if (!IsLocalGenerationUnchanged(tenant.Value, localGlobalBefore, localTenantBefore))
+                if (!IsLocalGenerationUnchanged(tenant.Value, loaded.LocalGlobalGeneration, loaded.LocalTenantGeneration))
                 {
                     return;
                 }
 
-                var l2Key = (RedisKey)$"{_prefix}consent:l2:{cacheKey}";
-                var l2Dto = CachedConsentEnvelope.FromDecision(decision, storedEpoch, _restrictionFingerprint, validUntil, clusterGlobal, clusterTenant);
+                var l2Key = BuildL2Key(cacheKey);
+                var l2Dto = CachedConsentEnvelope.FromDecision(
+                    decision, loaded.Epoch, _restrictionFingerprint, validUntil, loaded.ClusterGlobalGeneration, loaded.ClusterTenantGeneration);
                 var binaryPayload = _serializer.Serialize(l2Dto);
                 var protectedPayload = ProtectL2Payload(l2Key.ToString(), binaryPayload, validUntil);
                 await _redisDb.StringSetAsync(l2Key, protectedPayload, ttl).ConfigureAwait(false);
@@ -446,15 +477,10 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         }
     }
 
-    private void SetL1Internal(TableIdentifier table, string cacheKey, CacheEntryEnvelope envelope, TimeSpan ttl)
+    /// <summary>Stores <paramref name="envelope"/> in L1; it must carry the generations captured before its decision was read or computed.</summary>
+    private void SetL1Internal(TableIdentifier table, string tenantKey, string cacheKey, CacheEntryEnvelope envelope, TimeSpan ttl)
     {
         var decision = envelope.Decision;
-        var tenantKey = ExtractTenantKey(cacheKey);
-        var stampedEnvelope = envelope with
-        {
-            TenantGeneration = _tenantGenerations.GetOrAdd(tenantKey, 0),
-            GlobalGeneration = Volatile.Read(ref _globalGeneration)
-        };
 
         // Approximate byte size for L1 MemoryCache size budgeting (NF-PERF-02)
         var estimatedBytes = 512
@@ -520,23 +546,15 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
             {
                 var tenantKeys = _tenantCacheKeys.GetOrAdd(tenantKey, _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal));
                 tenantKeys[cacheKey] = 0;
-                var tenantTables = _tenantTables.GetOrAdd(tenantKey, _ => new ConcurrentDictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase));
-                tenantTables[tableKey] = table;
             }
         }
 
-        _memoryCache.Set(cacheKey, stampedEnvelope, cacheEntryOptions);
+        _memoryCache.Set(cacheKey, envelope, cacheEntryOptions);
     }
 
     private bool IsGenerationCurrent(string tenantId, CacheEntryEnvelope envelope) =>
         envelope.GlobalGeneration == Volatile.Read(ref _globalGeneration)
         && envelope.TenantGeneration == _tenantGenerations.GetOrAdd(tenantId, 0);
-
-    private static string ExtractTenantKey(string cacheKey)
-    {
-        var colonIndex = cacheKey.IndexOf(':', StringComparison.Ordinal);
-        return colonIndex > 0 ? cacheKey[..colonIndex] : string.Empty;
-    }
 
     private async ValueTask<(CachedConsentEnvelope Env, TableAccessDecision Decision, DateTimeOffset ExpiresAt)?> TryDecodeL2EntryAsync(
         TableIdentifier table, RedisKey l2Key, RedisValue rawValue, DateTimeOffset now)
@@ -605,6 +623,11 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         catch (Exception ex) when (IsL2Failure(ex)) { _logger?.LogWarning(ConsentCacheLogEvents.L2WriteFailed, ex, "Consent L2 cluster generation increment failed."); }
     }
 
+    /// <summary>
+    /// Invalidates every consent decision of <paramref name="tenantId"/>: the tenant generation stamped on L1 entries and the cluster
+    /// generation stamped on L2 entries both move, so no decision of the tenant is served again on any node; its tracked L1 entries
+    /// are also removed to free memory. Table epochs are not touched (they belong to per-table invalidation).
+    /// </summary>
     public void InvalidateTenant(string tenantId)
     {
         if (string.IsNullOrWhiteSpace(tenantId))
@@ -617,96 +640,59 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         _tenantGenerations.AddOrUpdate(normalizedTenant, 1, static (_, gen) => gen + 1);
         var clusterBump = DispatchClusterGenerationBump(global: false, normalizedTenant);
 
-        IReadOnlyList<TableIdentifier> tables = [];
         lock (_syncLock)
         {
             if (_tenantCacheKeys.TryRemove(normalizedTenant, out var keys))
             {
-                foreach (var key in keys.Keys)
-                {
-                    _memoryCache.Remove(key);
-                }
-            }
-
-            if (_tenantTables.TryRemove(normalizedTenant, out var trackedTables))
-            {
-                tables = trackedTables.Values.ToArray();
+                RemoveFromMemoryCache(keys.Keys);
             }
         }
 
         _ = ObserveClusterBumpAsync(clusterBump);
-        foreach (var table in tables)
-        {
-            _ = InvalidateEpochSafeAsync(table);
-        }
     }
 
+    /// <summary>
+    /// Invalidates every consent decision of every tenant (global generations move on L1 and L2). Only entries this service
+    /// stored are removed; other entries of the memory cache are never touched.
+    /// </summary>
     public void InvalidateAll()
     {
-        Interlocked.Increment(ref _globalGeneration);
-        _tenantGenerations.Clear();
-        var clusterBump = DispatchClusterGenerationBump(global: true, tenantId: null);
-
-        IReadOnlyList<TableIdentifier> allTables;
-        lock (_syncLock)
-        {
-            if (_memoryCache is MemoryCache mc)
-            {
-                mc.Clear();
-            }
-            else
-            {
-                foreach (var keys in _tenantCacheKeys.Values)
-                {
-                    foreach (var key in keys.Keys)
-                    {
-                        _memoryCache.Remove(key);
-                    }
-                }
-            }
-
-            _tableCacheKeys.Clear();
-            _tenantCacheKeys.Clear();
-            allTables = _tenantTables.Values.SelectMany(d => d.Values).Distinct().ToArray();
-            _tenantTables.Clear();
-        }
-
+        var clusterBump = BumpGlobalGenerationAndRemoveEntries();
         _ = ObserveClusterBumpAsync(clusterBump);
-        foreach (var table in allTables)
-        {
-            _ = InvalidateEpochSafeAsync(table);
-        }
-    }
-
-    private async Task InvalidateEpochSafeAsync(TableIdentifier table)
-    {
-        try
-        {
-            await _epochValidationService.InvalidateEpochAsync(table).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Best-effort epoch invalidation failed for table {Table}.", table.ToString());
-        }
     }
 
     public async Task ClearL1CacheAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        var clusterBump = BumpGlobalGenerationAndRemoveEntries();
+        await ObserveClusterBumpAsync(clusterBump).ConfigureAwait(false);
+    }
+
+    private Task? BumpGlobalGenerationAndRemoveEntries()
+    {
         Interlocked.Increment(ref _globalGeneration);
         _tenantGenerations.Clear();
         var clusterBump = DispatchClusterGenerationBump(global: true, tenantId: null);
         lock (_syncLock)
         {
-            if (_memoryCache is MemoryCache mc)
+            foreach (var keys in _tenantCacheKeys.Values)
             {
-                mc.Clear();
+                RemoveFromMemoryCache(keys.Keys);
             }
+
             _tableCacheKeys.Clear();
             _tenantCacheKeys.Clear();
-            _tenantTables.Clear();
         }
-        await ObserveClusterBumpAsync(clusterBump).ConfigureAwait(false);
+
+        return clusterBump;
+    }
+
+    private void RemoveFromMemoryCache(IEnumerable<string> keys)
+    {
+        foreach (var key in keys)
+        {
+            _memoryCache.Remove(key);
+        }
     }
 
     public int GetTrackedKeyCount(TableIdentifier table)
@@ -752,17 +738,34 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         }
 
         var version = await _catalogVersionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
-        var baseContext = string.IsNullOrWhiteSpace(contextHash) ? "default" : contextHash;
-        return $"{baseContext}|cat:{version.StructureVersion}.{version.ContentVersion}";
+        return AppendCatalogVersion(contextHash, version);
     }
 
-    private static string BuildCacheKey(TenantId tenant, Sid userSid, TableIdentifier table, string? contextHash = null)
+    /// <summary>The single place where the catalog version becomes part of the key (it scopes a decision to the catalog it was made on).</summary>
+    private static string? AppendCatalogVersion(string? contextHash, Autheris.Application.Catalog.CatalogVersion? version)
+    {
+        if (version is not { } v)
+        {
+            return contextHash;
+        }
+
+        var baseContext = string.IsNullOrWhiteSpace(contextHash) ? "default" : contextHash;
+        return $"{baseContext}|cat:{v.StructureVersion}.{v.ContentVersion}";
+    }
+
+    /// <summary>The key part shared by every table of one (tenant, subject, context): built once per call.</summary>
+    private static string BuildCacheKeyPrefix(TenantId tenant, Sid userSid, string? contextHash)
     {
         StoredTenant.RequireWritable(tenant); // DT-SC-04: default(TenantId) never keys a cache entry
         var safeSid = Uri.EscapeDataString(userSid.Value.ToUpperInvariant());
         var safeContext = Uri.EscapeDataString(string.IsNullOrWhiteSpace(contextHash) ? "default" : contextHash);
-        return $"{tenant.Value}:consent:{safeSid}:{safeContext}:{EscapeTablePart(table.Domain)}:{EscapeTablePart(table.Schema)}:{EscapeTablePart(table.TableName)}";
+        return $"{tenant.Value}:consent:{safeSid}:{safeContext}:";
     }
+
+    private static string BuildCacheKey(string keyPrefix, TableIdentifier table) =>
+        string.Concat(keyPrefix, EscapeTablePart(table.Domain), ":", EscapeTablePart(table.Schema), ":", EscapeTablePart(table.TableName));
+
+    private RedisKey BuildL2Key(string cacheKey) => (RedisKey)$"{_prefix}consent:l2:{cacheKey}";
 
     private static bool MatchesTable(CachedConsentEnvelope env, TableIdentifier table)
     {
@@ -872,6 +875,5 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
     public void Dispose()
     {
         _subscription?.Dispose();
-        _governanceSubscription?.Dispose();
     }
 }
