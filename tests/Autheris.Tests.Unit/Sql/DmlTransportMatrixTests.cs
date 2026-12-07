@@ -174,6 +174,30 @@ public sealed class DmlTransportMatrixTests
         decision.Reasons.ShouldNotContain(r => r.Code == "WRITE_TRANSPORT_NOT_WIRED");
     }
 
+    [Theory]
+    [InlineData(SqlTransports.Rest)]
+    [InlineData(SqlTransports.Trino)]
+    [InlineData(SqlTransports.Mcp)]
+    [InlineData(SqlTransports.SqlEndpoints)]
+    [InlineData(null)]
+    public async Task SqlWrite_OnNonWebSqlTransport_ReachesPdpAsUnwiredTransport(string? transport)
+    {
+        // Wiring AccessTransport.Rest for the typed REST row routes must not extend to SQL DML over the REST SQL transport:
+        // the decision point stays a second fail-closed layer behind the DML transport gate.
+        GovernedSqlRewriter.MapWriteTransport(SqlTransports.WebSql).ShouldBe(AccessTransport.WebSql);
+        var mapped = GovernedSqlRewriter.MapWriteTransport(transport);
+        mapped.ShouldBe(AccessTransport.Internal);
+
+        var harness = CreateHarness(allowDml: true, WithInsertGrant());
+        var secContext = SecurityPrincipalContext.FromPrincipal(CreateUser(), Tenant, clientIp: IPAddress.Loopback);
+        var decision = await harness.Pdp.DecideAsync(
+            new AccessRequest(secContext, harness.OrdersMetadata, AccessOperation.Insert, mapped, Columns: ["id", "tenant_id", "amount"]),
+            CancellationToken.None);
+
+        decision.IsAllowed.ShouldBeFalse();
+        decision.Reasons.ShouldContain(r => r.Code == "WRITE_TRANSPORT_NOT_WIRED");
+    }
+
     private static Consent WithInsertGrant() => new()
     {
         Id = Guid.NewGuid(),

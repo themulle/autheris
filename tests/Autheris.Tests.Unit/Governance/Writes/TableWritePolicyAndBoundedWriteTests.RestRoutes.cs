@@ -316,6 +316,29 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         h.PdpRequests.ShouldBeEmpty();
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("""{"param_id":9223372036854775808}""")]
+    [InlineData("""{"param_id":-9223372036854775809}""")]
+    [InlineData("""{"param_id":12345678901234567890123}""")]
+    public async Task RowWrite_RejectsIntegerOutsideInt64_InsteadOfRoundingToDouble(string body)
+    {
+        // A rounded double could address or write a different key than the caller sent; the GraphQL Long scalar refuses it too.
+        DatasetRowWriteEndpoints.TryParseRow(body, out _).ShouldBeFalse();
+        DatasetRowWriteEndpoints.TryParseRow("""{"a":9223372036854775807,"b":-9223372036854775808,"c":1.0,"d":1e3}""", out var row).ShouldBeTrue();
+        row["a"].ShouldBe(long.MaxValue);
+        row["b"].ShouldBe(long.MinValue);
+        row["c"].ShouldBe(1.0d);
+        row["d"].ShouldBe(1000d);
+
+        var h = await CreateRestHarnessAsync();
+        var refused = ShouldBeProblem(await PostAsync(h, RestContext(body)));
+        refused.Status.ShouldBe(StatusCodes.Status400BadRequest);
+        refused.Code.ShouldBe(BoundedRowWriteErrorCodes.ValidationError);
+        h.PdpRequests.ShouldBeEmpty();
+        h.Connection.ExecutedCommands.ShouldBeEmpty();
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task RowWrite_Patch_KeyRowPolicyAndTenantBindTheWhere()

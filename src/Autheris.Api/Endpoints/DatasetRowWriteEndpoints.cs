@@ -378,6 +378,10 @@ public static class DatasetRowWriteEndpoints
             case JsonValueKind.Number when element.TryGetInt64(out var integer):
                 value = integer;
                 return true;
+            case JsonValueKind.Number when IsIntegerLiteral(element):
+                // An integer outside the 64-bit range would silently become a rounded double and could address or write a different
+                // key or value than the caller sent (the GraphQL Long scalar refuses it as well).
+                return false;
             case JsonValueKind.Number when element.TryGetDouble(out var number) && double.IsFinite(number):
                 value = number;
                 return true;
@@ -393,6 +397,9 @@ public static class DatasetRowWriteEndpoints
                 return false;
         }
     }
+
+    private static bool IsIntegerLiteral(JsonElement element) =>
+        element.GetRawText().AsSpan().IndexOfAny('.', 'e', 'E') < 0;
 
     /// <summary>
     /// Maps the path key onto the single primary key column (integer family as <see cref="long"/>, otherwise text). An unknown, inactive
