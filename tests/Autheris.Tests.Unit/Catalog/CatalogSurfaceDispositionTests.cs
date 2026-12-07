@@ -75,10 +75,20 @@ public sealed class CatalogSurfaceDispositionTests
         start.ShouldBeGreaterThan(0);
         var body = source[start..Math.Min(source.Length, start + 4000)];
 
-        body.ShouldContain("_policyEnforcer.EnforceAsync(principal, tableMeta");
-        body.ShouldContain("if (decision == null)");
-        body.ShouldContain("if (!decision.IsAllowed)");
-        body.IndexOf("authorizedTables.Add", StringComparison.Ordinal).ShouldBeGreaterThan(body.IndexOf("if (!decision.IsAllowed)", StringComparison.Ordinal));
+        // The collection loop keeps only the table view the per-table metadata decision returned.
+        body.ShouldContain("await AuthorizeForMetadataAsync(principal, tableMeta, ct)");
+        body.IndexOf("authorizedTables.Add(visible)", StringComparison.Ordinal)
+            .ShouldBeGreaterThan(body.IndexOf("if (visible is not null)", StringComparison.Ordinal));
+
+        var decisionStart = source.IndexOf("AuthorizeForMetadataAsync(\n", StringComparison.Ordinal);
+        decisionStart.ShouldBeGreaterThan(0);
+        var decisionBody = source[decisionStart..Math.Min(source.Length, decisionStart + 3000)];
+
+        decisionBody.ShouldContain("_policyEnforcer.EnforceAsync(principal, tableMeta");
+        decisionBody.ShouldContain("if (decision == null)");
+        decisionBody.ShouldContain("if (!decision.IsAllowed)");
+        decisionBody.IndexOf("return (Autheris.Application.DataSources.Services.TableKeyVisibility.Restrict(", StringComparison.Ordinal)
+            .ShouldBeGreaterThan(decisionBody.IndexOf("if (!decision.IsAllowed)", StringComparison.Ordinal));
     }
 
     [Fact]
