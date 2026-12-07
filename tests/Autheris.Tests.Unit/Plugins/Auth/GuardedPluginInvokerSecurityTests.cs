@@ -170,7 +170,8 @@ public sealed class GuardedPluginInvokerSecurityTests
             invokedWhileOpen.ShouldBeFalse();
             circuitOpenResult.Item1.ShouldBeFalse();
             circuitOpenResult.Item2.ShouldBe("AUTH_PLUGIN_FAILED");
-            sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
+            // Fail-fast is proven against the 5 s call budget; a 1 s wall-clock bound flaked on loaded CI runners (#1701).
+            sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(4));
         }
         finally
         {
@@ -223,7 +224,8 @@ public sealed class GuardedPluginInvokerSecurityTests
             firstResult.Success.ShouldBeFalse();
             firstResult.ErrorMessage.ShouldNotBeNull();
             firstResult.ErrorMessage!.ShouldContain("timed out");
-            sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
+            // The handler blocks for 5 s; returning well before that proves the timeout fired. A 1 s wall-clock bound flaked on loaded CI runners (1.035 s on main 065c57d27, #1701).
+            sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(4));
 
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var bulkheadResult = await manager.ExecuteActionAsync("slow.action", ctx);
