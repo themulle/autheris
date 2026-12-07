@@ -163,6 +163,8 @@ public class DbtHealthExecutionMiddlewareTests
         // Assert: authorized callers SHOULD be blocked by TABLE_IN_QUARANTINE
         json.ShouldContain("TABLE_IN_QUARANTINE");
         json.ShouldContain("Quarantined");
+        result.ExpectOperationResult().Errors![0].Message.ShouldBe(
+            Autheris.GraphQL.Security.GraphQlGateErrorCodes.FixedMessage(Autheris.GraphQL.Security.GraphQlGateErrorCodes.TableInQuarantine));
     }
 
     [Fact]

@@ -211,6 +211,7 @@ public class GraphQLTests
         var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(async () => await enumerator.MoveNextAsync());
 
         ex.Errors[0].Code.ShouldBe("AUTH_TENANT_MISMATCH");
+        ex.Errors[0].Message.ShouldBe("The requested tenant does not match the tenant of the caller.");
         ex.Errors[0].Message.ShouldNotContain("evil-probe-tenant");
         ex.Errors[0].Message.ShouldNotContain("tenant-alpha");
     }

@@ -9,6 +9,7 @@ using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.GraphQL.Security;
 using HotChocolate.Execution;
 using HotChocolate.Language;
 using Microsoft.Extensions.DependencyInjection;
@@ -165,8 +166,8 @@ public sealed partial class DbtHealthExecutionMiddleware
             if (health.Status == DbtModelHealthStatus.Quarantined)
             {
                 var errBuilder = ErrorBuilder.New()
-                    .SetMessage($"The requested table/model '{modelName}' is quarantined due to failed dbt tests.")
-                    .SetCode("TABLE_IN_QUARANTINE")
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.TableInQuarantine))
+                    .SetCode(GraphQlGateErrorCodes.TableInQuarantine)
                     .SetExtension("table", modelName)
                     .SetExtension("dbtHealthStatus", "Quarantined")
                     .SetExtension("httpStatusCode", 400);
