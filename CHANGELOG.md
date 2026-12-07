@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `POST /modules/dbt/sync?updateDisplayNames=true` sets the display name of every synced entry the caller may administer to the node name, also for entries rebound before #1707 whose name looks hand-set; each change is listed in `renamed` (dry run included) (#1717).
+- `POST /modules/dbt/sync?deactivateOrphaned=true` deactivates the orphaned entries the sync reports, limited to the caller's tenant scope: only `is_active` changes, grants and consents are kept, one fail-closed `DBT_ORPHAN_DEACTIVATED` audit record per entry; listed in `deactivated` (dry run reports without writing). Invalid flag values are rejected with `400 INVALID_QUERY` (#1718).
+
 ### Fixed
 - `POST /modules/dbt/sync`: the display name of an existing entry follows the renamed dbt node when dbt assigned it (it equals the node name in the recorded `dbt_unique_id` or in `previous_unique_ids`, or the table name of an entry without recorded id); a name set by hand is kept. The result lists each change in `renamed` (#1707).
 - `POST /modules/dbt/sync` reports active entries of a package in the artifact whose dbt node left the manifest in `orphaned` (dry run included) instead of keeping them silently; they stay unchanged (#1707).
