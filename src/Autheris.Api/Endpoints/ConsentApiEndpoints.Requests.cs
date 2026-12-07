@@ -328,9 +328,9 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Decision body is required.", context);
         }
 
-        if (!TryParseDecisionKind(body.Decision, out var decisionKind))
+        if (!TryParseDecisionKind(body.Action, out var decisionKind))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported decision; expected 'approve' or 'reject'.", context);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported action; expected 'APPROVE' or 'REJECT'.", context);
         }
 
         // The version the decider saw is mandatory: in the body, or as the If-Match ETag of the read.
@@ -647,24 +647,14 @@ public static partial class ConsentApiEndpoints
 
     private static bool TryParseDecisionKind(string? raw, out ConsentDecisionKind kind)
     {
-        if (string.Equals(raw, "approve", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "approved", StringComparison.OrdinalIgnoreCase))
+        if (!Approvals.ApprovalActions.TryRead(raw, out var action))
         {
-            kind = ConsentDecisionKind.Approve;
-            return true;
+            kind = default;
+            return false;
         }
 
-        if (string.Equals(raw, "reject", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "rejected", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "deny", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "denied", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = ConsentDecisionKind.Reject;
-            return true;
-        }
-
-        kind = default;
-        return false;
+        kind = action == Approvals.ApprovalAction.Approve ? ConsentDecisionKind.Approve : ConsentDecisionKind.Reject;
+        return true;
     }
 
     private static IReadOnlyList<AssertedApprover> ResolveExternalApprovers(ConsentDecisionBody body)
@@ -757,7 +747,7 @@ public sealed record CreateConsentRequestBody(
 
 /// <summary>Decision body. <c>expectedVersion</c> is the request version the decider saw; it has no self-grant field.</summary>
 public sealed record ConsentDecisionBody(
-    string? Decision = null,
+    string? Action = null,
     int? ExpectedVersion = null,
     DateTimeOffset? ApprovedValidTo = null,
     string? Reason = null,

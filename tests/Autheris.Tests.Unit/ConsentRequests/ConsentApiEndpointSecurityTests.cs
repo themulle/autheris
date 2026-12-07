@@ -23,23 +23,42 @@ public sealed class ConsentApiEndpointSecurityTests
 
         // Case 1: completely unknown client_id
         var unknownClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", "unregistered-client", ExternalApiPermissions.ConsentDecide);
-        var resp1 = await harness.DecideAsync(unknownClient, req.Id, "approve", "k-unreg-1", "\"r1\"");
+        var resp1 = await harness.DecideAsync(unknownClient, req.Id, "APPROVE", "k-unreg-1", "\"r1\"");
         resp1.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
 
         // Case 2: disabled external system
         var disabledSysId = harness.RegisterExternalSystem("tenant-a", "disabled-client", enabled: false);
         var reqForDisabled = harness.SeedExternalRequest("tenant-a", disabledSysId, "req-2");
         var disabledClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", "disabled-client", ExternalApiPermissions.ConsentDecide);
-        var resp2 = await harness.DecideAsync(disabledClient, reqForDisabled.Id, "approve", "k-disabled-1", "\"r1\"");
+        var resp2 = await harness.DecideAsync(disabledClient, reqForDisabled.Id, "APPROVE", "k-disabled-1", "\"r1\"");
         resp2.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
 
         // Case 3: system registered in another tenant trying to decide tenant-a request
         harness.RegisterExternalSystem("tenant-b", "client-tenant-b", enabled: true);
         var otherTenantClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-b", "client-tenant-b", ExternalApiPermissions.ConsentDecide);
-        var resp3 = await harness.DecideAsync(otherTenantClient, req.Id, "approve", "k-cross-1", "\"r1\"");
+        var resp3 = await harness.DecideAsync(otherTenantClient, req.Id, "APPROVE", "k-cross-1", "\"r1\"");
         resp3.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
 
         harness.Denials.Count.ShouldBeGreaterThanOrEqualTo(3);
+    }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("Reject")]
+    [InlineData("approved")]
+    [InlineData("deny")]
+    [InlineData("")]
+    public async Task LowercaseAction_Returns400(string action)
+    {
+        // SEC-1621-9: only the exact wire values APPROVE and REJECT are accepted.
+        await using var harness = ConsentApiTestHarness.Create();
+        var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-ref-action");
+        var client = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
+
+        var resp = await harness.DecideAsync(client, req.Id, action, "idem-action-1", "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
+
+        resp.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        harness.Store.Consents.Count.ShouldBe(0);
     }
 
     [Fact]
@@ -49,13 +68,13 @@ public sealed class ConsentApiEndpointSecurityTests
         var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-ref-100");
         var client = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
 
-        var first = await harness.DecideAsync(client, req.Id, "approve", "idem-replay-1", "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
+        var first = await harness.DecideAsync(client, req.Id, "APPROVE", "idem-replay-1", "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
         first.StatusCode.ShouldBe(StatusCodes.Status200OK);
         first.Headers.ContainsKey("Idempotent-Replayed").ShouldBeFalse();
         harness.Store.Consents.Count.ShouldBe(1);
 
         // Second request replays exact same key + body with same original If-Match "r1" even though version incremented to r2
-        var second = await harness.DecideAsync(client, req.Id, "approve", "idem-replay-1", "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
+        var second = await harness.DecideAsync(client, req.Id, "APPROVE", "idem-replay-1", "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
         second.StatusCode.ShouldBe(StatusCodes.Status200OK);
         second.Headers.TryGetValue("Idempotent-Replayed", out var vals).ShouldBeTrue();
         vals.ToString().ShouldBe("true");
@@ -69,10 +88,10 @@ public sealed class ConsentApiEndpointSecurityTests
         var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-ref-101");
         var client = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
 
-        var first = await harness.DecideAsync(client, req.Id, "approve", "idem-mismatch-1", "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
+        var first = await harness.DecideAsync(client, req.Id, "APPROVE", "idem-mismatch-1", "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
         first.StatusCode.ShouldBe(StatusCodes.Status200OK);
 
-        var second = await harness.DecideAsync(client, req.Id, "reject", "idem-mismatch-1", "\"r1\"", reason: "Changed mind", approverSid: "S-1-5-21-APPROVER-1");
+        var second = await harness.DecideAsync(client, req.Id, "REJECT", "idem-mismatch-1", "\"r1\"", reason: "Changed mind", approverSid: "S-1-5-21-APPROVER-1");
         second.StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
         second.Body.ShouldContain("IDEMPOTENCY_KEY_REUSED");
     }
@@ -84,11 +103,11 @@ public sealed class ConsentApiEndpointSecurityTests
         var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-ref-102");
         var client = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
 
-        var missingIfMatch = await harness.DecideAsync(client, req.Id, "approve", "idem-no-ifmatch", ifMatch: null, approverSid: "S-1-5-21-APPROVER-1");
+        var missingIfMatch = await harness.DecideAsync(client, req.Id, "APPROVE", "idem-no-ifmatch", ifMatch: null, approverSid: "S-1-5-21-APPROVER-1");
         missingIfMatch.StatusCode.ShouldBe(StatusCodes.Status428PreconditionRequired);
         missingIfMatch.Body.ShouldContain("PRECONDITION_REQUIRED");
 
-        var missingIdempotencyKey = await harness.DecideAsync(client, req.Id, "approve", idempotencyKey: null, ifMatch: "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
+        var missingIdempotencyKey = await harness.DecideAsync(client, req.Id, "APPROVE", idempotencyKey: null, ifMatch: "\"r1\"", approverSid: "S-1-5-21-APPROVER-1");
         missingIdempotencyKey.StatusCode.ShouldBe(StatusCodes.Status428PreconditionRequired);
         missingIdempotencyKey.Body.ShouldContain("IDEMPOTENCY_KEY_REQUIRED");
     }
@@ -100,7 +119,7 @@ public sealed class ConsentApiEndpointSecurityTests
         var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-ref-103");
         var client = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
 
-        var stale = await harness.DecideAsync(client, req.Id, "approve", "idem-stale-1", ifMatch: "\"r99\"", approverSid: "S-1-5-21-APPROVER-1");
+        var stale = await harness.DecideAsync(client, req.Id, "APPROVE", "idem-stale-1", ifMatch: "\"r99\"", approverSid: "S-1-5-21-APPROVER-1");
         stale.StatusCode.ShouldBe(StatusCodes.Status409Conflict);
     }
 
@@ -112,12 +131,12 @@ public sealed class ConsentApiEndpointSecurityTests
 
         // Delegated human user carrying scp=Autheris.Consent.Decide (and even DataSteward role) must receive 403
         var delegatedUser = ConsentApiTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-USER-99", ExternalApiPermissions.ConsentDecide, roles: "DataSteward");
-        var resp = await harness.DecideAsync(delegatedUser, req.Id, "approve", "idem-delegated-1", "\"r1\"", approverSid: "S-1-5-21-USER-99");
+        var resp = await harness.DecideAsync(delegatedUser, req.Id, "APPROVE", "idem-delegated-1", "\"r1\"", approverSid: "S-1-5-21-USER-99");
         resp.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         // Also ensure delegated token without Approver role is denied
         var delegatedPlain = ConsentApiTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-USER-98", ExternalApiPermissions.ConsentDecide);
-        var resp2 = await harness.DecideAsync(delegatedPlain, req.Id, "approve", "idem-delegated-2", "\"r1\"", approverSid: "S-1-5-21-USER-98");
+        var resp2 = await harness.DecideAsync(delegatedPlain, req.Id, "APPROVE", "idem-delegated-2", "\"r1\"", approverSid: "S-1-5-21-USER-98");
         resp2.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
@@ -130,11 +149,11 @@ public sealed class ConsentApiEndpointSecurityTests
         var req3 = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-rl-3");
         var client = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
 
-        var r1 = await harness.DecideAsync(client, req1.Id, "approve", "rl-1", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
+        var r1 = await harness.DecideAsync(client, req1.Id, "APPROVE", "rl-1", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
         r1.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        var r2 = await harness.DecideAsync(client, req2.Id, "approve", "rl-2", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
+        var r2 = await harness.DecideAsync(client, req2.Id, "APPROVE", "rl-2", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
         r2.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        var r3 = await harness.DecideAsync(client, req3.Id, "approve", "rl-3", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
+        var r3 = await harness.DecideAsync(client, req3.Id, "APPROVE", "rl-3", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
         r3.StatusCode.ShouldBe(StatusCodes.Status429TooManyRequests);
         r3.Headers.ContainsKey("Retry-After").ShouldBeTrue();
     }
@@ -214,7 +233,7 @@ public sealed class ConsentApiEndpointSecurityTests
     {
         await using var harness = ConsentApiTestHarness.Create();
         var endpoints = harness.GetMappedRouteEndpoints();
-        endpoints.Count.ShouldBe(23);
+        endpoints.Count.ShouldBe(22);
 
         void AssertPolicy(string pattern, string method, string expectedPolicy)
         {
@@ -231,7 +250,6 @@ public sealed class ConsentApiEndpointSecurityTests
         AssertPolicy("/api/v1/consent/requests/{id:guid}/decision", "POST", GatewayPolicies.ConsentDecide);
         AssertPolicy("/api/v1/consent/requests/{id:guid}/withdraw", "POST", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy("/api/v1/consent/events", "GET", GatewayPolicies.ConsentRead);
-        AssertPolicy("/api/v1/consent/inbox", "GET", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy("/api/v1/governance/containers/{kind}/{id:guid}/grants", "GET", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy("/api/v1/governance/deputies", "GET", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy("/api/v1/governance/deputies/sources/{source}", "PUT", GatewayPolicies.DeputySync);
@@ -274,13 +292,13 @@ public sealed class ConsentApiEndpointSecurityTests
         var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-ref-ev-1");
         var client = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
 
-        var missing = await harness.DecideAsync(client, req.Id, "approve", "idem-ev-1", ifMatch: null, approverSid: "S-1-5-21-APPROVER-1");
+        var missing = await harness.DecideAsync(client, req.Id, "APPROVE", "idem-ev-1", ifMatch: null, approverSid: "S-1-5-21-APPROVER-1");
         missing.StatusCode.ShouldBe(StatusCodes.Status428PreconditionRequired);
 
-        var invalid = await harness.DecideAsync(client, req.Id, "approve", "idem-ev-2", ifMatch: null, approverSid: "S-1-5-21-APPROVER-1", expectedVersion: 0);
+        var invalid = await harness.DecideAsync(client, req.Id, "APPROVE", "idem-ev-2", ifMatch: null, approverSid: "S-1-5-21-APPROVER-1", expectedVersion: 0);
         invalid.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
-        var given = await harness.DecideAsync(client, req.Id, "approve", "idem-ev-3", ifMatch: null, approverSid: "S-1-5-21-APPROVER-1", expectedVersion: 1);
+        var given = await harness.DecideAsync(client, req.Id, "APPROVE", "idem-ev-3", ifMatch: null, approverSid: "S-1-5-21-APPROVER-1", expectedVersion: 1);
         given.StatusCode.ShouldBe(StatusCodes.Status200OK);
     }
 
@@ -309,8 +327,8 @@ public sealed class ConsentApiEndpointSecurityTests
         var foreign = harness.SeedExternalRequest("tenant-b", harness.RegisteredSystemId, "ext-foreign-1");
         var decider = ConsentApiTestHarness.BuildUserPrincipal("tenant-a", "S-1-5-21-GOV-1", "GovernanceAdmin");
 
-        var foreignResp = await harness.DecideAsync(decider, foreign.Id, "approve", "idem-foreign-1", ifMatch: null, expectedVersion: 1);
-        var missingResp = await harness.DecideAsync(decider, Guid.NewGuid(), "approve", "idem-foreign-1", ifMatch: null, expectedVersion: 1);
+        var foreignResp = await harness.DecideAsync(decider, foreign.Id, "APPROVE", "idem-foreign-1", ifMatch: null, expectedVersion: 1);
+        var missingResp = await harness.DecideAsync(decider, Guid.NewGuid(), "APPROVE", "idem-foreign-1", ifMatch: null, expectedVersion: 1);
 
         missingResp.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
         foreignResp.StatusCode.ShouldBe(missingResp.StatusCode);
@@ -325,7 +343,7 @@ public sealed class ConsentApiEndpointSecurityTests
         // The requester holds the governance role and tries to decide their own request: separation of duties denies.
         var requester = ConsentApiTestHarness.BuildUserPrincipal("tenant-a", request.RequesterSid.Value, "GovernanceAdmin");
 
-        var denied = await harness.DecideAsync(requester, request.Id, "approve", "idem-leak-1", ifMatch: null, expectedVersion: 1);
+        var denied = await harness.DecideAsync(requester, request.Id, "APPROVE", "idem-leak-1", ifMatch: null, expectedVersion: 1);
 
         denied.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         denied.Body.ShouldContain("Consent decision is not permitted.");

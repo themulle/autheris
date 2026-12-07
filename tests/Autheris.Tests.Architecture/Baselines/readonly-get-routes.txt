@@ -2,6 +2,7 @@
 # read-only tokens may call every route listed. A side-effecting GET is a defect to fix, never an entry. May only shrink for deleted routes.
 src/Autheris.Api/Endpoints/AccessPolicyEndpoints.cs|PolicyRoute
 src/Autheris.Api/Endpoints/AdminWritePrivilegesEndpoints.cs|/api/v1/admin/datasources/{name}/required-write-privileges
+src/Autheris.Api/Endpoints/ApprovalInboxEndpoints.cs|/api/v1/me/inbox
 src/Autheris.Api/Endpoints/CallerLimitsEndpoints.cs|/api/v1/me/limits
 src/Autheris.Api/Endpoints/ProvisioningEndpoints.cs|/api/v1/admin/provisioning/databricks/{dataSource}
 src/Autheris.Api/Endpoints/AnalyticsEndpoints.cs|/api/v1/analytics/metrics
@@ -35,7 +36,6 @@ src/Autheris.Api/Endpoints/ClassificationAdminEndpoints.cs|ClassificationRoute
 src/Autheris.Api/Endpoints/ClassificationAdminEndpoints.cs|ClassificationRoute + "/mask-rule"
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Decisions.cs|/api/v1/governance/containers/{kind}/{id:guid}/grants
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Deputies.cs|/api/v1/governance/deputies
-src/Autheris.Api/Endpoints/ConsentApiEndpoints.Decisions.cs|/inbox
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grant-records/keys
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grant-records/proof
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grant-records/{seq:long}
@@ -65,7 +65,6 @@ src/Autheris.Api/Endpoints/EnvoyExtAuthzEndpoints.cs|/api/v1/envoy/export/envoyf
 src/Autheris.Api/Endpoints/EnvoyExtAuthzEndpoints.cs|/api/v1/envoy/export/wasmplugin.yaml
 src/Autheris.Api/Endpoints/FunctionalRightEndpoints.cs|
 src/Autheris.Api/Endpoints/GovernanceClassificationEndpoints.cs|/api/governance/classification/config-hash
-src/Autheris.Api/Endpoints/GovernanceClassificationEndpoints.cs|/api/governance/classification/proposals/pending
 src/Autheris.Api/Endpoints/GovernanceClassificationEndpoints.cs|/api/governance/classification/proposals/{proposalId:guid}
 src/Autheris.Api/Endpoints/GovernanceDomainEndpoints.cs|DomainByIdRoute
 src/Autheris.Api/Endpoints/GovernanceDomainEndpoints.cs|DomainsRoute
@@ -80,7 +79,6 @@ src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/profiles/{id}
 src/Autheris.Api/Endpoints/GovernancePlanEndpoints.cs|/api/governance/plans/{planId}
 src/Autheris.Api/Endpoints/HealthEndpoints.cs|/health/live
 src/Autheris.Api/Endpoints/HealthEndpoints.cs|/health/ready
-src/Autheris.Api/Endpoints/HitLEndpoints.cs|/api/governance/hitl/pending
 src/Autheris.Api/Endpoints/McpEndpoints.cs|/.well-known/oauth-authorization-server
 src/Autheris.Api/Endpoints/McpEndpoints.cs|/.well-known/oauth-protected-resource
 src/Autheris.Api/Endpoints/McpEndpoints.cs|/.well-known/openid-configuration

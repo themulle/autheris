@@ -173,6 +173,11 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<Autheris.Application.Common.Interfaces.ICatalogVisibilityGrantRepository>(),
                 sp.GetService<Autheris.Application.Governance.Ownership.IDeputyAuthority>(),
                 sp.GetService<Autheris.Application.Governance.Ownership.IDeputyRelationRepository>()));
+        services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.ConsentInboxSource>();
+        services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.ManifestInboxSource>();
+        services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.ClassificationInboxSource>();
+        services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.DbtInboxSource>();
+        services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.HitLInboxSource>();
         services.AddSingleton<Autheris.Application.Governance.Grants.IGrantRevocationService>(sp => new Autheris.Application.Governance.Grants.GrantRevocationService(
             sp.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentRepository>(),
             sp.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>(),

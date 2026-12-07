@@ -86,7 +86,7 @@ public sealed partial class PermissionInboxServiceTests
     /// <summary>
     /// Fakes that page like the repository (newest first by updated_at, then id) and count every lookup.
     /// </summary>
-    private sealed class InboxFixture
+    internal sealed class InboxFixture
     {
         public InboxFixture(
             IReadOnlyList<ConsentRequest> pending,

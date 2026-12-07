@@ -178,10 +178,6 @@ public sealed class GovernanceClassificationTenantIsolationTests
         authData.ShouldNotBeEmpty();
         authData.ShouldAllBe(a => !string.IsNullOrWhiteSpace(a.Policy));
 
-        var pendingEndpoint = harness.FindEndpoint("GET", "/api/governance/classification/proposals/pending");
-        pendingEndpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
-            .ShouldContain(a => a.Policy == GatewayPolicies.GovernanceAdmin);
-
         var authz = harness.Provider.GetRequiredService<IAuthorizationService>();
         var anon = new ClaimsPrincipal(new ClaimsIdentity());
         (await authz.AuthorizeAsync(anon, new DefaultHttpContext { User = anon }, GatewayPolicies.AuthenticatedCaller)).Succeeded.ShouldBeFalse();
@@ -241,20 +237,10 @@ public sealed class GovernanceClassificationTenantIsolationTests
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             BuildPrincipal(OwnerASid, TenantA, ["Consumer"], new HashSet<Sid> { OwnerGroupASid }));
         ownerAGetA.Status.ShouldBe(StatusCodes.Status200OK);
-
-        // Tenant-B GovernanceAdmin pending list excludes Tenant-A proposals.
-        var adminBPending = await harness.InvokeAsync(
-            "GET",
-            "/api/governance/classification/proposals/pending",
-            new(),
-            BuildPrincipal(AdminBSid, TenantB, ["GovernanceAdmin"]));
-        adminBPending.Status.ShouldBe(StatusCodes.Status200OK);
-        var listed = JsonSerializer.Deserialize<List<TableClassificationProposal>>(adminBPending.Body, JsonWebOptions)!;
-        listed.Select(p => p.ProposalId).ShouldBe([proposalB.ProposalId]);
     }
 
     [Fact]
-    public async Task Endpoints_CrossTenantApproveRejectTransition_Return404AndLeaveProposalUnchanged()
+    public async Task Endpoints_CrossTenantDecision_Return404AndLeaveProposalUnchanged()
     {
         var harness = BuildHarness();
         await using var _ = harness.Provider;
@@ -268,46 +254,28 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Cross-tenant approve returns 404.
         var approveByAdminB = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/proposals/{proposalId:guid}/approve",
+            "/api/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             adminB,
-            """{"columnDecisions":[]}""");
+            """{"action":"APPROVE","columnDecisions":[]}""");
         approveByAdminB.Status.ShouldBe(StatusCodes.Status404NotFound);
 
         var approveByConsumerB = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/proposals/{proposalId:guid}/approve",
+            "/api/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             consumerB,
-            """{"columnDecisions":[]}""");
+            """{"action":"APPROVE","columnDecisions":[]}""");
         approveByConsumerB.Status.ShouldBe(StatusCodes.Status404NotFound);
 
         // Cross-tenant reject returns 404.
         var rejectByAdminB = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/proposals/{proposalId:guid}/reject",
+            "/api/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             adminB,
-            """{"reason":"nope"}""");
+            """{"action":"REJECT","reason":"nope"}""");
         rejectByAdminB.Status.ShouldBe(StatusCodes.Status404NotFound);
-
-        // Cross-tenant transition returns 404.
-        var transitionPayload = JsonSerializer.Serialize(new TableClassificationTransitionPayload(
-            null,
-            new TableClassificationApprovalRequest(
-                proposalA.ProposalId,
-                proposalA.TableIdentifier,
-                default,
-                string.Empty,
-                "APPROVE",
-                [])));
-        var transitionByAdminB = await harness.InvokeAsync(
-            "POST",
-            "/api/governance/classification/transition",
-            new(),
-            adminB,
-            transitionPayload);
-        transitionByAdminB.Status.ShouldBe(StatusCodes.Status404NotFound);
 
         var stillOpen = await harness.Store.GetProposalByIdAsync(proposalA.ProposalId, TenantA);
         stillOpen.ShouldNotBeNull();
@@ -334,10 +302,10 @@ public sealed class GovernanceClassificationTenantIsolationTests
         // Same-tenant GovernanceAdmin can approve.
         var approveByAdminA = await harness.InvokeAsync(
             "POST",
-            "/api/governance/classification/proposals/{proposalId:guid}/approve",
+            "/api/governance/classification/proposals/{proposalId:guid}/decision",
             new() { ["proposalId"] = proposalA.ProposalId.ToString() },
             BuildPrincipal(AdminASid, TenantA, ["GovernanceAdmin"]),
-            """{"columnDecisions":[]}""");
+            """{"action":"APPROVE","columnDecisions":[]}""");
         approveByAdminA.Status.ShouldBe(StatusCodes.Status200OK);
         (await harness.Store.GetProposalByIdAsync(proposalA.ProposalId, TenantA))!.Status.ShouldBe("CLASSIFIED");
     }

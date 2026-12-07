@@ -38,7 +38,7 @@ sequenceDiagram
     Ingest-->>GW: sync result (models, pending proposals)
 
     Steward->>GW: GET /modules/dbt/proposals
-    Steward->>GW: POST /modules/dbt/proposals/{id}/approve
+    Steward->>GW: POST /modules/dbt/proposals/{id}/decision (action APPROVE)
     GW->>Ingest: approve, upsert masking rules, increment table epoch
 ```
 
@@ -54,8 +54,7 @@ Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route an
 | `/modules/dbt/governance` | `POST` | Governance ingestion endpoint with the same size limit. |
 | `/modules/dbt/validate-contract` | `POST` | Checks enforced model contracts against active table schemas; `422` when breaking changes exist. |
 | `/modules/dbt/proposals` | `GET` | Lists pending proposals. |
-| `/modules/dbt/proposals/{id}/approve` | `POST` | Approves a proposal. |
-| `/modules/dbt/proposals/{id}/reject` | `POST` | Rejects a proposal. |
+| `/modules/dbt/proposals/{id}/decision` | `POST` | Decides a proposal. Body `{ "action": "APPROVE" \| "REJECT" }`; only the canonical ClusterAdmin may decide. |
 | `/modules/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
 | `/modules/dbt/run-results` | `POST` | Receives dbt run results. |
 | `/modules/dbt/health`, `/modules/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |

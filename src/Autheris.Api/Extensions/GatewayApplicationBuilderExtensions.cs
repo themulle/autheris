@@ -240,6 +240,7 @@ public static class GatewayApplicationBuilderExtensions
         app.MapAuthorizationExplainEndpoints();
         app.MapEffectiveAccessEndpoints();
         app.MapCallerLimitsEndpoints();
+        app.MapApprovalInboxEndpoints();
         app.MapDataContractEndpoints();
         app.MapDocIngestionEndpoints();
         app.MapDocLinkEndpoints();

@@ -78,7 +78,7 @@ public sealed class ConsentApiGrantAndRequestSecurityTests
         await using var harness = ConsentApiTestHarness.Create();
         var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-revoke-1");
         var decideClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
-        var decideResp = await harness.DecideAsync(decideClient, req.Id, "approve", "idem-make-grant", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
+        var decideResp = await harness.DecideAsync(decideClient, req.Id, "APPROVE", "idem-make-grant", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
         decideResp.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var grantId = decideResp.ReadJson().GetProperty("activatedGrant").GetProperty("id").GetGuid();
 
@@ -118,7 +118,7 @@ public sealed class ConsentApiGrantAndRequestSecurityTests
         await using var harness = ConsentApiTestHarness.Create();
         var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-proof-1");
         var decideClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
-        var decideResp = await harness.DecideAsync(decideClient, req.Id, "approve", "idem-proof-1", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
+        var decideResp = await harness.DecideAsync(decideClient, req.Id, "APPROVE", "idem-proof-1", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
         decideResp.StatusCode.ShouldBe(StatusCodes.Status200OK);
 
         // Service principal with only Catalog.Read is denied on ConsentRead and GrantVerify endpoints (403)

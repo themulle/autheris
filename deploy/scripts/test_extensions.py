@@ -206,9 +206,9 @@ def test_dbt():
 
     # 5. dbt Proposal Approval Lifecycle
     status, _, app_res = http_req(
-        f"{MOCK_URL}/modules/dbt/proposals/prop-1001/approve",
+        f"{MOCK_URL}/modules/dbt/proposals/prop-1001/decision",
         method="POST",
-        data={},
+        data={"action": "APPROVE"},
         expect_status=200
     )
     approved = json.loads(app_res)

@@ -245,7 +245,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         }
 
         var body = new ConsentDecisionBody(
-            Decision: decision,
+            Action: decision,
             Reason: reason,
             ApproverSid: approverSid,
             ExpectedVersion: expectedVersion,

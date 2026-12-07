@@ -1,15 +1,18 @@
 namespace Autheris.Api.Endpoints;
 
 using Autheris.Application.Governance.Ownership;
+using Autheris.Api.Endpoints.Approvals;
 using Autheris.Api.Errors;
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Extensions;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
+using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -19,156 +22,78 @@ using Microsoft.Extensions.Options;
 
 public static class HitLEndpoints
 {
-    public sealed record ApproveTicketRequest(string ApprovalId, string? TotpCode = null);
-    public sealed record ApproveTicketByIdRequest(string? TotpCode = null);
-    public sealed record RejectTicketRequest(string ApprovalId, string? Reason);
+    /// <summary>Body of a ticket decision: <c>action</c> is <c>APPROVE</c> or <c>REJECT</c>; <c>totpCode</c> applies to APPROVE, <c>reason</c> to REJECT.</summary>
+    public sealed record HitLDecisionRequest(string? Action, string? Reason = null, string? TotpCode = null);
+
+    private const int MaxReasonLength = 512;
 
     public static IEndpointRouteBuilder MapHitLEndpoints(this IEndpointRouteBuilder app)
     {
-        // F-AI-05: HitL Step-Up Approval Endpoints
-        app.MapGet("/api/governance/hitl/pending", (
-            string? tenantId,
-            HttpContext context,
-            IHitLStepUpApprovalService hitlService,
-            IOptions<GatewayOptions> options) =>
-        {
-            if (!options.Value.HitLStepUp.Enabled)
-            {
-                return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
-            }
-
-            // SEC C-05: Only approvers may list tickets, and only those of their own tenant.
-            if (!EndpointSecurity.IsRequestApprover(context))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var effectiveTenant = ResolveListingTenant(context, tenantId);
-            if (effectiveTenant == null)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var tickets = hitlService.GetPendingTickets(effectiveTenant);
-            return Results.Ok(tickets);
-        }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested);
-
-        app.MapPost("/api/governance/hitl/approve", async (
-            ApproveTicketRequest request,
-            HttpContext context,
-            IHitLStepUpApprovalService hitlService,
-            IOptions<GatewayOptions> options) =>
-        {
-            if (!options.Value.HitLStepUp.Enabled)
-            {
-                return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
-            }
-
-            if (!EndpointSecurity.IsRequestApprover(context) || string.IsNullOrWhiteSpace(request.ApprovalId))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var approver = BuildApproverContext(context);
-            if (approver == null)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var forbidden = await EnsureTableApproverAsync(context, hitlService, request.ApprovalId, approver).ConfigureAwait(false);
-            if (forbidden != null)
-            {
-                return forbidden;
-            }
-
-            var result = await hitlService.ApproveStepUpRequestAsync(request.ApprovalId, approver, request.TotpCode, context.RequestAborted);
-            return result.IsApproved ? Results.Ok(result) : Results.BadRequest(result);
-        }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
-
-        app.MapPost("/api/governance/hitl/tickets/{ticketId}/approve", async (
-            string ticketId,
-            ApproveTicketByIdRequest? body,
-            HttpContext context,
-            IHitLStepUpApprovalService hitlService,
-            IOptions<GatewayOptions> options) =>
-        {
-            if (!options.Value.HitLStepUp.Enabled)
-            {
-                return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
-            }
-
-            if (!EndpointSecurity.IsRequestApprover(context) || string.IsNullOrWhiteSpace(ticketId))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var approver = BuildApproverContext(context);
-            if (approver == null)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var forbidden = await EnsureTableApproverAsync(context, hitlService, ticketId, approver).ConfigureAwait(false);
-            if (forbidden != null)
-            {
-                return forbidden;
-            }
-
-            var result = await hitlService.ApproveStepUpRequestAsync(ticketId, approver, body?.TotpCode, context.RequestAborted);
-            return result.IsApproved ? Results.Ok(result) : Results.BadRequest(result);
-        }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
-
-        app.MapPost("/api/governance/hitl/reject", async (
-            RejectTicketRequest request,
-            HttpContext context,
-            IHitLStepUpApprovalService hitlService,
-            IOptions<GatewayOptions> options) =>
-        {
-            if (!options.Value.HitLStepUp.Enabled)
-            {
-                return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
-            }
-
-            if (!EndpointSecurity.IsRequestApprover(context) || string.IsNullOrWhiteSpace(request.ApprovalId))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var approver = BuildApproverContext(context);
-            if (approver == null)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var forbidden = await EnsureTableApproverAsync(context, hitlService, request.ApprovalId, approver).ConfigureAwait(false);
-            if (forbidden != null)
-            {
-                return forbidden;
-            }
-
-            var result = await hitlService.RejectStepUpRequestAsync(request.ApprovalId, approver, request.Reason, context.RequestAborted);
-            return Results.Ok(result);
-        }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentDenied);
+        // One decision sub-resource per ticket: the action is part of the body, the gate is shared by both outcomes.
+        app.MapPost("/api/governance/hitl/tickets/{ticketId}/decision", DecideTicketAsync)
+            .RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
 
         return app;
     }
 
     /// <summary>
-    /// SEC C-05: Tenant used for listing pending tickets. Without a query tenant the caller's own tenant is used
-    /// (never "all tenants"). A foreign tenant is only allowed for ClusterAdmin. Returns null when forbidden.
+    /// Decides one ticket. The approver gate runs first and is identical for both actions; the body is read and the action
+    /// is parsed only afterwards, so a caller who may not decide never learns anything about the request shape.
     /// </summary>
-    internal static string? ResolveListingTenant(HttpContext context, string? requestedTenant)
+    internal static async Task<IResult> DecideTicketAsync(
+        string ticketId,
+        HttpContext context,
+        IHitLStepUpApprovalService hitlService,
+        IOptions<GatewayOptions> options)
     {
-        var securityContext = EndpointSecurity.GetSecurityContext(context);
-        var ownTenant = (securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(context)).Value;
-        if (string.IsNullOrWhiteSpace(requestedTenant) ||
-            string.Equals(requestedTenant.Trim(), ownTenant, StringComparison.OrdinalIgnoreCase))
+        if (!options.Value.HitLStepUp.Enabled)
         {
-            return ownTenant;
+            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
         }
 
-        var isClusterAdmin = securityContext?.IsClusterAdmin ?? EndpointSecurity.IsClusterAdmin(context.User);
-        return isClusterAdmin ? requestedTenant.Trim() : null;
+        if (!EndpointSecurity.IsRequestApprover(context) || string.IsNullOrWhiteSpace(ticketId))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var approver = BuildApproverContext(context);
+        if (approver == null)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var forbidden = await EnsureTableApproverAsync(context, hitlService, ticketId, approver).ConfigureAwait(false);
+        if (forbidden != null)
+        {
+            return forbidden;
+        }
+
+        var (body, bodyError) = await ApprovalDecisionRequest.ReadAsync<HitLDecisionRequest>(context, context.RequestAborted).ConfigureAwait(false);
+        if (body == null)
+        {
+            return bodyError!;
+        }
+
+        if (!ApprovalDecisionRequest.TryReadAction(context, body.Action, out var action, out var actionError))
+        {
+            return actionError!;
+        }
+
+        if (!ApprovalDecisionRequest.IsAcceptableTotp(body.TotpCode) ||
+            !ApprovalDecisionRequest.TryNormalizeText(body.Reason, MaxReasonLength, out var reason))
+        {
+            return ApprovalDecisionRequest.BadRequest(context);
+        }
+
+        if (action == ApprovalAction.Reject)
+        {
+            ApprovalDecisionRequest.SetAuditType(context, AuditEventTypes.ConsentDenied);
+            var rejected = await hitlService.RejectStepUpRequestAsync(ticketId, approver, reason, context.RequestAborted).ConfigureAwait(false);
+            return Results.Ok(rejected);
+        }
+
+        var result = await hitlService.ApproveStepUpRequestAsync(ticketId, approver, body.TotpCode, context.RequestAborted).ConfigureAwait(false);
+        return result.IsApproved ? Results.Ok(result) : Results.BadRequest(result);
     }
 
     /// <summary>
@@ -207,26 +132,51 @@ public static class HitLEndpoints
         }
 
         var ticket = await hitlService.GetTicketAsync(approvalId, context.RequestAborted);
-        if (ticket == null ||
-            (!approver.IsCrossTenantAdmin &&
-             (string.IsNullOrWhiteSpace(approver.TenantId) ||
-              !string.Equals(ticket.TenantId, approver.TenantId, StringComparison.OrdinalIgnoreCase))))
+        if (ticket == null || !IsInApproverTenant(ticket, approver))
         {
             // MCP-12: fail closed. A missing ticket (unknown, foreign tenant or a transient cluster-state error) must never
             // skip the ownership check; unknown and foreign tickets share one answer (no existence oracle).
             return Results.NotFound();
         }
 
+        return await MayDecideTicketAsync(context, ticket, approver, context.RequestAborted).ConfigureAwait(false)
+            ? null
+            : Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+
+    private static bool IsInApproverTenant(HitLApprovalTicket ticket, HitLApproverContext approver) =>
+        approver.IsCrossTenantAdmin ||
+        (!string.IsNullOrWhiteSpace(approver.TenantId) &&
+         string.Equals(ticket.TenantId, approver.TenantId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// SEC C-05: whether the approver may decide this ticket: canonical ClusterAdmin, or a ticket of the approver's own tenant
+    /// whose target table the approver owns (or is a delegate of). Fails closed without an ownership repository.
+    /// </summary>
+    internal static async Task<bool> MayDecideTicketAsync(
+        HttpContext context,
+        HitLApprovalTicket ticket,
+        HitLApproverContext approver,
+        CancellationToken ct)
+    {
+        if (EndpointSecurity.IsGlobalGovernanceAdmin(context.User))
+        {
+            return true;
+        }
+
+        if (!IsInApproverTenant(ticket, approver))
+        {
+            return false;
+        }
+
         var ownershipRepository = context.RequestServices.GetService<IContainerOwnership>();
         if (ownershipRepository == null)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return false;
         }
 
-        var isAuthorized = await ownershipRepository
-            .IsAuthorizedApproverForTableAsync(ticket.TargetTable, new Sid(approver.ApproverSid), context.RequestAborted)
+        return await ownershipRepository
+            .IsAuthorizedApproverForTableAsync(ticket.TargetTable, new Sid(approver.ApproverSid), ct)
             .ConfigureAwait(false);
-
-        return isAuthorized ? null : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
 }
