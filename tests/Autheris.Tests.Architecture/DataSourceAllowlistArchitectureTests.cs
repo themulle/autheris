@@ -12,6 +12,7 @@ namespace Autheris.Tests.Architecture;
 public sealed class DataSourceAllowlistArchitectureTests
 {
     private const string EnablementFile = "Autheris.Application/DataSources/DataSourceEnablement.cs";
+    private const string SettingsFile = "Autheris.Application/DataSources/DataSourceEnablementSettings.cs";
     private const string OptionsFile = "Autheris.Domain/Options/Storage/DatabaseOptions.cs";
 
     /// <summary>A read of the list property (<c>DataSources.Allowlist</c>, <c>DataSources?.Allowlist</c>).</summary>
@@ -33,7 +34,7 @@ public sealed class DataSourceAllowlistArchitectureTests
         var offenders = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
             .Select(f => (File: f, Rel: Path.GetRelativePath(src, f).Replace('\\', '/')))
             .Where(x => !x.Rel.Contains("/obj/", StringComparison.Ordinal) && !x.Rel.Contains("/bin/", StringComparison.Ordinal))
-            .Where(x => x.Rel != EnablementFile && x.Rel != OptionsFile)
+            .Where(x => x.Rel != EnablementFile && x.Rel != SettingsFile && x.Rel != OptionsFile)
             .Where(x => Reader.IsMatch(File.ReadAllText(x.File)))
             .Select(x => x.Rel)
             .ToList();

@@ -23,6 +23,7 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
     private readonly IOptionsMonitor<DataSourceConfigurationOptions> _dataSourceOptions;
     private readonly IOptionsMonitor<GatewayOptions>? _gatewayOptions;
     private readonly IOptionsMonitor<TelemetryOptions>? _telemetryOptions;
+    private readonly IOptionsMonitor<DataSourceEnablementSettings>? _enablementOptions;
     private readonly ILogger<HierarchicalDataSourceOptionsResolver>? _logger;
     private readonly List<IDisposable> _subscriptions = new();
     private readonly object _syncRoot = new();
@@ -33,6 +34,13 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
     private volatile Snapshot _snapshot = null!;
     private volatile Exception? _lastRebuildError;
     private long _generation;
+
+    // The first snapshot is the ceiling for the whole process lifetime (guarded by _syncRoot): a reload can only remove sources. The
+    // SQL pre-checks read the options bound at startup, so an addition or a changed default would otherwise enable a source on the gate
+    // channels only.
+    private bool _ceilingFixed;
+    private string _ceilingDefault = string.Empty;
+    private FrozenSet<string> _ceilingEnabled = FrozenSet<string>.Empty;
 
     /// <inheritdoc />
     public long Generation => Interlocked.Read(ref _generation);
@@ -47,8 +55,10 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
         IOptionsMonitor<DataSourceConfigurationOptions> dataSourceOptions,
         IOptionsMonitor<GatewayOptions>? gatewayOptions = null,
         IOptionsMonitor<TelemetryOptions>? telemetryOptions = null,
-        ILogger<HierarchicalDataSourceOptionsResolver>? logger = null)
+        ILogger<HierarchicalDataSourceOptionsResolver>? logger = null,
+        IOptionsMonitor<DataSourceEnablementSettings>? enablementOptions = null)
     {
+        _enablementOptions = enablementOptions;
         _dataSourceOptions = dataSourceOptions ?? throw new ArgumentNullException(nameof(dataSourceOptions));
         _gatewayOptions = gatewayOptions;
         _telemetryOptions = telemetryOptions;
@@ -63,6 +73,11 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
         {
             var subGateway = _gatewayOptions.OnChange(_ => RebuildKeepingLastGood());
             if (subGateway != null) _subscriptions.Add(subGateway);
+        }
+        if (_enablementOptions != null)
+        {
+            var subEnablement = _enablementOptions.OnChange(_ => RebuildKeepingLastGood());
+            if (subEnablement != null) _subscriptions.Add(subEnablement);
         }
         if (_telemetryOptions != null)
         {
@@ -190,12 +205,10 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
             // 10 / decision 5: every configured WebSQL source name gets a profile built from Defaults, so a legitimately
             // configured source never reads as unknown. Explicit profiles are never overwritten (the map is keyed by name).
             AddWebSqlSourceNames(gateway?.WebSql, names);
-            if (gateway is not null)
+            var enabledNames = ResolveEnabledNames(gateway);
+            foreach (var enabled in enabledNames)
             {
-                foreach (var enabled in DataSourceEnablement.EnabledNames(gateway))
-                {
-                    AddName(enabled, names);
-                }
+                AddName(enabled, names);
             }
 
             foreach (var name in names)
@@ -219,16 +232,79 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
                 dict[name] = profile;
             }
 
-            // no gateway options: nothing is enabled (fail-closed)
-            var enabledSet = gateway is null
-                ? FrozenSet<string>.Empty
-                : DataSourceEnablement.EnabledNames(gateway).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+            var enabledSet = enabledNames.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
             _snapshot = new Snapshot(dict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase), defaultProfile, enabledSet);
             _lastRebuildError = null;
 
             // after the swap: a cache that sees the new generation also sees the new snapshot
             Interlocked.Increment(ref _generation);
         }
+    }
+
+    /// <summary>
+    /// The enabled names for the next snapshot. The dedicated enablement settings win; without them the gateway options are the source.
+    /// The first snapshot is the ceiling: later reloads can only remove sources, an added name or a changed default name needs a restart
+    /// (warned without any configured value). Settings that fail validation never replace the last good set; with no valid first
+    /// snapshot nothing is enabled for the process lifetime.
+    /// </summary>
+    private IReadOnlyList<string> ResolveEnabledNames(GatewayOptions? gateway)
+    {
+        var settings = _enablementOptions is not null
+            ? _enablementOptions.CurrentValue
+            : gateway is null ? null : DataSourceEnablementSettings.From(gateway);
+
+        var valid = settings is not null && DataSourceEnablement.TryValidate(settings, out _);
+        if (!_ceilingFixed)
+        {
+            _ceilingFixed = true;
+            if (!valid)
+            {
+                return [];
+            }
+
+            var first = DataSourceEnablement.EnabledNames(settings!);
+            _ceilingDefault = settings!.DefaultDataSourceName;
+            _ceilingEnabled = first.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+            return first;
+        }
+
+        if (!valid)
+        {
+            var reason = settings is null ? "missing settings" : DataSourceEnablement.TryValidate(settings, out var error) ? string.Empty : error;
+            _logger?.LogWarning("Rejected a data source enablement reload ({Reason}). Keeping the last good enablement snapshot.", reason);
+            return [.. _snapshot.Enabled];
+        }
+
+        var restartNeeded = !string.Equals(settings!.DefaultDataSourceName, _ceilingDefault, StringComparison.OrdinalIgnoreCase);
+        var names = new List<string>(settings.Allowlist.Count + 1);
+        if (!string.IsNullOrWhiteSpace(_ceilingDefault))
+        {
+            names.Add(_ceilingDefault);
+        }
+
+        foreach (var entry in settings.Allowlist)
+        {
+            if (string.IsNullOrWhiteSpace(entry))
+            {
+                continue;
+            }
+
+            if (_ceilingEnabled.Contains(entry))
+            {
+                names.Add(entry);
+            }
+            else
+            {
+                restartNeeded = true;
+            }
+        }
+
+        if (restartNeeded)
+        {
+            _logger?.LogWarning("A data source enablement reload added a source or changed the default data source. Restart required to apply additions or default changes; only removals apply live.");
+        }
+
+        return names;
     }
 
     private static void AddWebSqlSourceNames(WebSqlOptions? webSql, HashSet<string> names)

@@ -103,11 +103,6 @@ public sealed partial class TransportEnforcementTests : IClassFixture<TransportE
                 b.ConfigureServices(services =>
                 {
                     services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(new CapturingLoggerProvider(Logs));
-                    // GatewayOptions is bound without a change-token source, so IOptionsMonitor<GatewayOptions> never sees a configuration
-                    // reload. This test shim lets the reloadable source reach the enablement snapshot (see the open item on #1640).
-                    services.AddSingleton<Microsoft.Extensions.Options.IOptionsChangeTokenSource<Autheris.Domain.Options.GatewayOptions>>(sp =>
-                        new Microsoft.Extensions.Options.ConfigurationChangeTokenSource<Autheris.Domain.Options.GatewayOptions>(
-                            sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()));
                     // Counts the connections that are opened to S: a denial must leave this at zero.
                     var original = services.Single(d => d.ServiceType == typeof(ISqlConnectionFactory));
                     services.Remove(original);

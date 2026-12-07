@@ -23,6 +23,21 @@ public sealed partial class TransportEnforcementTests
         return new Restore(() => _config.Put(AllowlistSKey, SourceS));
     }
 
+    /// <summary>The allowlist element is removed from the configuration source itself (no blank or replacement value): the next request is denied.</summary>
+    [Fact]
+    public async Task AllowlistKeyRemoved_DeniesImmediatelyAfterReload()
+    {
+        await EnsureSeededAsync();
+        SourceSAllows("All");
+        using var client = Client();
+        (await client.GetAsync("/api/v1/data/src_s/main/s_items")).IsSuccessStatusCode.ShouldBeTrue();
+
+        _config.Remove(AllowlistSKey);
+        using var restore = new Restore(() => _config.Put(AllowlistSKey, SourceS));
+
+        await AssertForbiddenCodeAsync(await client.GetAsync("/api/v1/data/src_s/main/s_items"));
+    }
+
     [Fact]
     public async Task DisabledSource_RestDataWebSqlGraphQlODataMcpTrino_SameDenialAsUnknown()
     {

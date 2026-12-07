@@ -95,4 +95,52 @@ public static class DataSourceEnablement
 
         return names;
     }
+
+    /// <summary>
+    /// Checks a reloaded input. An oversize entry, a wildcard (<c>*</c> or <c>?</c>) or a blank default name makes the whole input
+    /// invalid (a blank entry is not invalid: like everywhere else it enables nothing and is skipped): the caller then keeps its last good snapshot instead of dropping single entries (a partly applied list could silently
+    /// remove a source the operator meant to keep). The message never contains a configured value.
+    /// </summary>
+    public static bool TryValidate(DataSourceEnablementSettings? settings, out string error)
+    {
+        error = string.Empty;
+        if (settings is null)
+        {
+            error = "enablement settings are missing";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.DefaultDataSourceName) || settings.DefaultDataSourceName.Length > MaxNameLength)
+        {
+            error = "the default data source name is blank or too long";
+            return false;
+        }
+
+        foreach (var entry in settings.Allowlist ?? [])
+        {
+            if (entry is null || entry.Length > MaxNameLength || entry.AsSpan().IndexOfAny('*', '?') >= 0)
+            {
+                error = "an allowlist entry is null, too long or a wildcard";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The enabled logical names of already validated settings: the default data source plus every non-blank allowlist entry.</summary>
+    public static IReadOnlyList<string> EnabledNames(DataSourceEnablementSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var names = new List<string>(settings.Allowlist.Count + 1) { settings.DefaultDataSourceName };
+        foreach (var entry in settings.Allowlist)
+        {
+            if (!string.IsNullOrWhiteSpace(entry))
+            {
+                names.Add(entry);
+            }
+        }
+
+        return names;
+    }
 }
