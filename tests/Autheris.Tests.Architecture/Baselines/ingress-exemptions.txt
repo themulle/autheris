@@ -102,7 +102,7 @@ route /api/v1/governance/virtual-filters/sync/webhook | governance, consent, ReB
 route /api/v1/products/sync/webhook/{tenant} | governance, signed Git push webhook; anonymous, signature-authenticated, no C1..C5 choke point
 route /api/v1/profiles | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/profiles/{id} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/profiles/{id}/assignments/approve | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/profiles/{id}/assignments/{assignmentId:guid}/decision | governance admin route (access profile assignment decision); governance repositories only, no C1..C5 choke point
 route /api/v1/governance/rights/{realmId}/ | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/lifecycle/deprovision | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/lifecycle/locks/{realmId}/{userKey} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point

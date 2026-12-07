@@ -300,7 +300,7 @@
     }
    }
   },
-  "/api/v1/profiles/{id}/assignments/approve": {
+  "/api/v1/profiles/{id}/assignments/{assignmentId}/decision": {
    "post": {
     "requestBody": {
      "required": false,
@@ -331,6 +331,15 @@
        "minLength": 1,
        "maxLength": 64,
        "pattern": "^[A-Za-z0-9-]+$"
+      }
+     },
+     {
+      "name": "assignmentId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
       }
      }
     ]

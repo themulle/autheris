@@ -178,6 +178,18 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void OldApproveRoute_IsNotRegistered()
+    {
+        var routes = MapAndGetEndpoints(b => b.MapGovernanceEndpoints()).Select(e => e.RoutePattern.RawText).ToList();
+
+        routes.ShouldNotContain("/api/v1/profiles/{id}/assignments/approve");
+        routes.ShouldContain("/api/v1/profiles/{id}/assignments/{assignmentId:guid}/decision");
+        // the router answers 404 for the removed path: no other profile route takes a literal "approve" segment
+        routes.Where(r => r!.StartsWith("/api/v1/profiles/{id}/assignments", StringComparison.Ordinal)).ShouldBe(["/api/v1/profiles/{id}/assignments/{assignmentId:guid}/decision"]);
+    }
+
+    [Fact]
     public void GovernanceEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
         var endpoints = MapAndGetEndpoints(b => b.MapGovernanceEndpoints());
@@ -191,7 +203,9 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         AssertProtectedRoutePolicy(endpoints, "DELETE", "/api/v1/profiles/{id}", GatewayPolicies.ProfileAdmin);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/profiles", GatewayPolicies.ProfileRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/profiles/{id}", GatewayPolicies.ProfileRead);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/profiles/{id}/assignments/approve", GatewayPolicies.GovernanceAdmin);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/profiles/{id}/assignments/{assignmentId:guid}/decision", GatewayPolicies.GovernanceAdmin);
+        endpoints.Single(e => e.RoutePattern.RawText == "/api/v1/profiles/{id}/assignments/{assignmentId:guid}/decision")
+            .Metadata.GetMetadata<IdempotencyKeyMetadata>().ShouldNotBeNull("the decision route takes the optional idempotency key");
         // Amendment 6: Data Governance applies, IT administration submits proposals (the handler decides); one Data Governance member decides.
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/apply", GatewayPolicies.AdminOnly);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/consents/proposals/{id:guid}", GatewayPolicies.AdminOnly);

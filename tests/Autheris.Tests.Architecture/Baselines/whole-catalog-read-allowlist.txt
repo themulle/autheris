@@ -2,7 +2,7 @@
 # (CatalogTablePageReader.ReadAllAsync, ListTablesPageAsync, ITableMetadataRepository.GetAllTablesAsync).
 # Format: FullDeclaringType::LogicalMethodName | Rationale
 Autheris.Api.Configuration.Validation.DataSourceTransportConfigurationReporter::ReportUnprofiledCatalogSourcesAsync | Startup validation reporter inspecting unprofiled active catalog sources.
-Autheris.Api.Endpoints.GovernanceEndpoints::ApproveProfileAssignmentAsync | Governance admin access preview resolving matched table identifiers.
+Autheris.Api.Endpoints.GovernanceEndpoints::CheckDataOwnerOfProfileTablesAsync | Governance admin access preview resolving matched table identifiers.
 Autheris.Api.Endpoints.GovernanceEndpoints::CreateBulkConsentAsync | Governance admin bulk-consent endpoint resolving matched table identifiers.
 Autheris.Api.Extensions.DependencyInjection.DeniedTablesStartupReporter::ExecuteAsync | Startup diagnostic reporter scanning denied tables at boot.
 Autheris.Application.Catalog.CatalogSnapshotProvider::RefreshAsync | Snapshot builder populating and refreshing the in-process catalog snapshot.

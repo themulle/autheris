@@ -178,6 +178,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.ClassificationInboxSource>();
         services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.DbtInboxSource>();
         services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.HitLInboxSource>();
+        services.AddSingleton<Autheris.Api.Endpoints.Approvals.IApprovalInboxSource, Autheris.Api.Endpoints.Approvals.ProfileAssignmentInboxSource>();
         services.AddSingleton<Autheris.Application.Governance.Grants.IGrantRevocationService>(sp => new Autheris.Application.Governance.Grants.GrantRevocationService(
             sp.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentRepository>(),
             sp.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>(),

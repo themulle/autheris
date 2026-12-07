@@ -7,7 +7,8 @@ internal enum ApprovalKind
     ManifestProposal = 1,
     ClassificationProposal = 2,
     DbtProposal = 3,
-    HitlTicket = 4
+    HitlTicket = 4,
+    ProfileAssignment = 5
 }
 
 /// <summary>Strict wire mapping of <see cref="ApprovalKind"/> (UPPER_SNAKE values).</summary>
@@ -18,6 +19,7 @@ internal static class ApprovalKinds
     public const string ClassificationProposalWire = "CLASSIFICATION_PROPOSAL";
     public const string DbtProposalWire = "DBT_PROPOSAL";
     public const string HitlTicketWire = "HITL_TICKET";
+    public const string ProfileAssignmentWire = "PROFILE_ASSIGNMENT";
 
     /// <summary>Every kind in wire order.</summary>
     public static readonly ApprovalKind[] All =
@@ -26,7 +28,8 @@ internal static class ApprovalKinds
         ApprovalKind.ManifestProposal,
         ApprovalKind.ClassificationProposal,
         ApprovalKind.DbtProposal,
-        ApprovalKind.HitlTicket
+        ApprovalKind.HitlTicket,
+        ApprovalKind.ProfileAssignment
     ];
 
     public static string ToWire(ApprovalKind kind) => kind switch
@@ -36,10 +39,11 @@ internal static class ApprovalKinds
         ApprovalKind.ClassificationProposal => ClassificationProposalWire,
         ApprovalKind.DbtProposal => DbtProposalWire,
         ApprovalKind.HitlTicket => HitlTicketWire,
+        ApprovalKind.ProfileAssignment => ProfileAssignmentWire,
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
-    /// <summary>Ordinal, case-sensitive match against the five wire values; numerics, case variants and whitespace are refused.</summary>
+    /// <summary>Ordinal, case-sensitive match against the six wire values; numerics, case variants and whitespace are refused.</summary>
     public static bool TryRead(string? raw, out ApprovalKind kind)
     {
         foreach (var candidate in All)

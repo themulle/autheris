@@ -64,11 +64,11 @@ public sealed class AccessProfileStoreSnapshotReadTests
 
             if (sql.Contains("JOIN ACCESS_PROFILE_ASSIGNMENTS", StringComparison.Ordinal))
             {
-                string[] columns = [.. ProfileColumns, "subject", "subject_type", "assigned_at", "expires_at", "created_by", "approved_by", "approved_at", "justification", "kind", "renewal_count"];
+                string[] columns = [.. ProfileColumns, "subject", "subject_type", "assigned_at", "expires_at", "created_by", "approved_by", "approved_at", "justification", "kind", "renewal_count", "assignment_id", "status", "rejected_by", "rejected_at", "reject_reason"];
                 return new StubDbDataReader(columns,
                 [
                     ["p1", "tenant-a", "n", null, null, null, "2026-01-01T00:00:00+00:00", null,
-                     "grp", "Group", "2026-01-01T00:00:00+00:00", null, null, null, null, null, "Standard", 0]
+                     "grp", "Group", "2026-01-01T00:00:00+00:00", null, null, null, null, null, "Standard", 0, Guid.NewGuid(), "APPROVED", null, null, null]
                 ]);
             }
 

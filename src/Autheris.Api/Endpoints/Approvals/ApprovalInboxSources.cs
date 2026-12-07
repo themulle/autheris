@@ -10,6 +10,7 @@ using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Governance.Requests;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
@@ -288,5 +289,54 @@ internal sealed class ConsentInboxSource : IApprovalInboxSource
 
         // Ran out of service calls with a continuation left: more may exist, but only report it when the caller sees something.
         return new InboxSourceResult(items, more && items.Count > 0);
+    }
+}
+
+/// <summary>
+/// Pending access-profile assignments the caller may approve: the items the decision route would accept (the shared decider gate, approve semantics),
+/// so the caller's own requests and assignments granted to the caller never appear. An application identity has no inbox.
+/// </summary>
+internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
+{
+    public ApprovalKind Kind => ApprovalKind.ProfileAssignment;
+
+    public async Task<InboxSourceResult> ListAsync(HttpContext context, int cap, CancellationToken ct)
+    {
+        var (_, userSid, _, isServicePrincipal, _, _) = ConsentApiEndpoints.ResolveCaller(context);
+        var tenantId = EndpointSecurity.GetRequestTenant(context);
+        var callerSid = context.User.GetUserSid()?.Value ?? userSid?.Value;
+        if (isServicePrincipal || string.IsNullOrWhiteSpace(callerSid))
+        {
+            return InboxSourceResult.Empty;
+        }
+
+        var page = await context.RequestServices.GetRequiredService<IAccessProfileRepository>()
+            .ListPendingAssignmentsAsync(tenantId, cap, ct).ConfigureAwait(false);
+        var ownerCache = new Dictionary<string, IResult?>(StringComparer.Ordinal);
+        var items = new List<InboxItemDto>();
+        foreach (var entry in page.Items)
+        {
+            if (items.Count >= cap)
+            {
+                return new InboxSourceResult(items, true);
+            }
+
+            if (await GovernanceEndpoints.CheckProfileAssignmentDeciderAsync(context, entry.Profile, entry.Assignment, callerSid, approve: true, ct, ownerCache).ConfigureAwait(false) is not null)
+            {
+                continue;
+            }
+
+            var profileId = Uri.EscapeDataString(entry.Profile.ProfileId);
+            var id = InboxSourceLimits.Id(entry.Assignment.Id);
+            items.Add(InboxSourceLimits.Item(
+                ApprovalKind.ProfileAssignment,
+                id,
+                entry.Assignment.AssignedAt,
+                entry.Profile.ProfileId,
+                $"/api/v1/profiles/{profileId}",
+                $"/api/v1/profiles/{profileId}/assignments/{id}/decision"));
+        }
+
+        return new InboxSourceResult(items, items.Count > 0 && page.HasMore);
     }
 }
