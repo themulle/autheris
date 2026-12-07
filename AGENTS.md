@@ -115,6 +115,7 @@ flowchart LR
    - **Proactive Integration Test Adaptation (Compile-Only Locally):** Inspects and updates any affected tests in `tests/Autheris.Tests.Integration` or `tests/Autheris.Tests.Parity` and verifies `tests/Autheris.Tests.Integration/Autheris.Tests.Integration.csproj` compiles cleanly without executing integration tests locally.
 5. **Phase 5: Code Review & Quality Gate (`csharp-code-reviewer`)**
    - Audits code quality, C# idioms, allocation efficiency, binding security test coverage, and proactive integration test updates. Loops back to Hydrogen developers if issues arise.
+   - **CI load rules (draft PRs):** Lanes open PRs as **draft** and push **once per review round**. Draft PRs run the light suite only (`changes`, `build-and-test`: build, unit and architecture tests); integration shards, Oracle/Spark smoke, Helm render, the SQL compiler gate and CodeQL are skipped. Mark the PR **ready for review** once Phase 5 review is APPROVED: `ready_for_review` starts the full suite, which must be green before merge (a draft cannot be merged). Push, schedule and manual runs are never narrowed.
 6. **After Phase 5: Issue Update, PR Merge & GitHub Actions Verification (no documentation phase)**
    - Commits and pushes the branch, cleans the worktree, verifies the full unit suite and all integration/parity suites on **GitHub Actions**, merges the PR, removes `in-progress`, and closes the GitHub Issue with the PR/commit reference. No feature documentation is written as part of the lifecycle.
 
