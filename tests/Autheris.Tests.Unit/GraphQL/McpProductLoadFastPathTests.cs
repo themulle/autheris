@@ -23,12 +23,7 @@ public sealed class McpProductLoadFastPathTests
 
     private static async Task<JsonElement> RunAsync(Exception failure)
     {
-        var gateway = Substitute.For<IGatewayExecutionService>();
-        gateway.ExecuteTableQueryAsync(
-                Arg.Any<ClaimsPrincipal?>(), Arg.Any<TableIdentifier>(), Arg.Any<int?>(), Arg.Any<int?>(),
-                Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<IReadOnlyList<string>?>(),
-                Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
-            .Returns<Task<(IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, TableAccessDecision Decision)>>(_ => throw failure);
+        var gateway = Autheris.Tests.Common.Fakes.StubGatewayExecutionService.Throwing(failure);
 
         var executor = new GatewayMcpQueryExecutor(
             Substitute.For<IRequestExecutorProvider>(),

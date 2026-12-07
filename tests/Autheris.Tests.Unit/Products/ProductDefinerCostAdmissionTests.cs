@@ -31,7 +31,7 @@ public sealed class ProductDefinerCostAdmissionTests
                 (Customers, new StubTableConnector("crm", [Row(("id", "1"), ("name", "Alpha")), Row(("id", "2"), ("name", "Beta")), Row(("id", "3"), ("name", "Gamma"))])),
                 (Orders, new StubTableConnector("erp", [Row(("id", "1"), ("total", "10")), Row(("id", "2"), ("total", "20")), Row(("id", "3"), ("total", "30"))]))
             ],
-            consents: NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>(),
+            consents: new Autheris.Tests.Common.Fakes.InMemoryConsentRepository(),
             maxStagedRowsPerTable: maxStagedRowsPerTable,
             costQuota: quota,
             allowedTransports: [SqlTransports.WebSql, SqlTransports.Trino, SqlTransports.Mcp, SqlTransports.Parquet]);

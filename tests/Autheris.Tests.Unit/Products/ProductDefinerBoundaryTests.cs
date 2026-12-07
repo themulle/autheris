@@ -45,7 +45,7 @@ public sealed class ProductDefinerBoundaryTests
                 (Customers, new StubTableConnector("crm", [Row(("id", "1"), ("name", "Alpha"))])),
                 (foreign, new StubTableConnector("erp", [Row(("id", "1"), ("total", "10"))]))
             ],
-            consents: NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>());
+            consents: new Autheris.Tests.Common.Fakes.InMemoryConsentRepository());
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             ((IProductDefinerExecutor)foreignPipeline.Service).ExecuteAsync(
@@ -107,7 +107,7 @@ public sealed class ProductDefinerBoundaryTests
                 (Customers, new StubTableConnector("crm", [Row(("id", "1"), ("name", "Alpha"))], _ => { lock (observed) { observed.Add(ProductDefinerReadScope.IsActive); } })),
                 (Orders, new StubTableConnector("erp", [Row(("id", "1"), ("total", "10"))], _ => { lock (observed) { observed.Add(ProductDefinerReadScope.IsActive); } }))
             ],
-            consents: NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>());
+            consents: new Autheris.Tests.Common.Fakes.InMemoryConsentRepository());
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() => pipeline.RunAsync(Join));
         observed.ShouldBeEmpty("the caller is denied before any source is read");
@@ -134,7 +134,7 @@ public sealed class ProductDefinerBoundaryTests
                 (Customers, new StubTableConnector("crm", [Row(("id", "1"), ("name", "Alpha"))], OnRead)),
                 (Orders, new StubTableConnector("erp", [Row(("id", "1"), ("total", "10"))], OnRead))
             ],
-            consents: NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>());
+            consents: new Autheris.Tests.Common.Fakes.InMemoryConsentRepository());
         return (pipeline, observed);
     }
 

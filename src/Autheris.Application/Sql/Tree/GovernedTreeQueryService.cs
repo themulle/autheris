@@ -153,8 +153,9 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         IGatewayExecutionService? executionService = null,
         IGovernedSqlExecutionService? governedSqlExecution = null,
         IGovernedTableReadPlanner? readPlanner = null) {
-        _governedSql = governedSqlExecution;
-        _readPlanner = readPlanner;
+        _productReader = governedSqlExecution is not null && readPlanner is not null
+            ? new GovernedTreeProductReader(governedSqlExecution, readPlanner)
+            : null;
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _executionService = executionService;
         _securedSourceBuilder = securedSourceBuilder;

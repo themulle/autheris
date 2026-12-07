@@ -22,7 +22,6 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestSupport;
-using DuckDB.NET.Data;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -58,7 +57,7 @@ public sealed partial class OlapStagingServiceTests
 
     private sealed class ProductFixture : IDisposable
     {
-        private readonly DuckDBConnection _cache = new("DataSource=:memory:");
+        private readonly ProductRowsConnection _cache = new(ProductRows());
 
         public OlapStagingService Sut { get; }
 
@@ -89,14 +88,6 @@ public sealed partial class OlapStagingServiceTests
             int maxStagedRowsPerTable = 100_000,
             IEnumerable<TableMetadata>? extraTables = null)
         {
-            _cache.Open();
-            using (var cmd = _cache.CreateCommand())
-            {
-                cmd.CommandText = "CREATE TABLE v_products(id BIGINT, email VARCHAR, segment VARCHAR);"
-                    + "INSERT INTO v_products VALUES (1, 'a@x.io', 'gold'), (2, 'b@x.io', 'silver'), (3, 'c@x.io', 'gold');";
-                cmd.ExecuteNonQuery();
-            }
-
             Metadata = new InMemoryTableMetadataRepository([ProductMeta(ProductObject), ProductMeta(ProductObjectB), .. extraTables ?? []]);
             var meta = Metadata;
             Router = withRouter ? new SpyRouter() : null;
@@ -206,6 +197,83 @@ public sealed partial class OlapStagingServiceTests
         public Task<CostQuotaResult?> SettleAsync(QueryCostAdmission admission, int actualCost, CancellationToken ct) => Task.FromResult<CostQuotaResult?>(null);
 
         public Task ChargeFailureFeeAsync(ClaimsPrincipal principal, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private static System.Data.DataTable ProductRows()
+    {
+        var table = new System.Data.DataTable();
+        table.Columns.Add("id", typeof(long));
+        table.Columns.Add("email", typeof(string));
+        table.Columns.Add("segment", typeof(string));
+        table.Rows.Add(1L, "a@x.io", "gold");
+        table.Rows.Add(2L, "b@x.io", "silver");
+        table.Rows.Add(3L, "c@x.io", "gold");
+        return table;
+    }
+
+    /// <summary>A reader-only connection whose every command returns the fixed product rows.</summary>
+    private sealed class ProductRowsConnection(System.Data.DataTable rows) : DbConnection
+    {
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public override string ConnectionString { get; set; } = string.Empty;
+
+        public override string Database => "products";
+
+        public override string DataSource => "products";
+
+        public override string ServerVersion => "1";
+
+        public override System.Data.ConnectionState State => System.Data.ConnectionState.Open;
+
+        public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+
+        public override void Close()
+        {
+        }
+
+        public override void Open()
+        {
+        }
+
+        protected override DbTransaction BeginDbTransaction(System.Data.IsolationLevel isolationLevel) => throw new NotSupportedException();
+
+        protected override DbCommand CreateDbCommand() => new ProductRowsCommand(this, rows);
+    }
+
+    private sealed class ProductRowsCommand(DbConnection connection, System.Data.DataTable rows) : DbCommand
+    {
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public override string CommandText { get; set; } = string.Empty;
+
+        public override int CommandTimeout { get; set; }
+
+        public override System.Data.CommandType CommandType { get; set; } = System.Data.CommandType.Text;
+
+        public override bool DesignTimeVisible { get; set; }
+
+        public override System.Data.UpdateRowSource UpdatedRowSource { get; set; }
+
+        protected override DbConnection? DbConnection { get; set; } = connection;
+
+        protected override DbParameterCollection DbParameterCollection => throw new NotSupportedException();
+
+        protected override DbTransaction? DbTransaction { get; set; }
+
+        public override void Cancel()
+        {
+        }
+
+        public override int ExecuteNonQuery() => throw new NotSupportedException();
+
+        public override object? ExecuteScalar() => throw new NotSupportedException();
+
+        public override void Prepare()
+        {
+        }
+
+        protected override DbParameter CreateDbParameter() => throw new NotSupportedException();
+
+        protected override DbDataReader ExecuteDbDataReader(System.Data.CommandBehavior behavior) => rows.CreateDataReader();
     }
 
     private sealed class CacheStore(DbConnection connection) : ITableCacheStore
