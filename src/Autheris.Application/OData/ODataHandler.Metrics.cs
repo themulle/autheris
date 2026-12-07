@@ -115,6 +115,19 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
             visibleTables[model.Name] = table;
         }
 
+        // A model only a declared dimension joins hides that dimension, not the metric.
+        foreach (var dimension in plan.DeclaredDimensions ?? [])
+        {
+            foreach (var model in dimension.Involved)
+            {
+                if (!visibleTables.ContainsKey(model.Name) &&
+                    await context.VisibleBaseTableAsync(model, _metadataRepo, ct).ConfigureAwait(false) is { } table)
+                {
+                    visibleTables[model.Name] = table;
+                }
+            }
+        }
+
         return ODataMetricEntitySets.Build(metric, name, plan, visibleTables);
     }
 
