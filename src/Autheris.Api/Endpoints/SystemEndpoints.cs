@@ -39,7 +39,7 @@ public static class SystemEndpoints
 
             if (!IsAuthorized(context, sysOpts.GetEffectiveAllowedRoles()))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             }
 
             var metrics = await metricsService.CollectSystemMetricsAsync(ct).ConfigureAwait(false);
@@ -62,7 +62,7 @@ public static class SystemEndpoints
 
             if (!IsAuthorized(context, sysOpts.GetEffectiveAllowedRoles()))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             }
 
             var metrics = await metricsService.CollectSystemMetricsAsync(ct).ConfigureAwait(false);
@@ -92,7 +92,7 @@ public static class SystemEndpoints
 
             if (!IsAuthorized(context, sysOpts.GetEffectiveAllowedRoles()))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(httpContext: context);
             }
 
             var metrics = resourceGroupManager.GetMetrics();

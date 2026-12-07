@@ -21,7 +21,7 @@ public static partial class GovernanceEndpoints
         // Role first: an unprivileged caller gets 403 before any tenant resolution (a malformed tenant claim throws) or body read.
         if (!ingestionUseCase.HasPublishRole(context.User))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var callerTenant = EndpointSecurity.GetRequestTenant(context);
@@ -38,7 +38,7 @@ public static partial class GovernanceEndpoints
         // Reject before the body is read; IngestAsync re-checks the same authorization.
         if (!ingestionUseCase.IsAuthorized(context.User, callerTenant, isClusterAdmin, domain))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         // SEC M-07: Bounded read instead of a bypassable Content-Length check.
@@ -56,7 +56,7 @@ public static partial class GovernanceEndpoints
             context.User, callerTenant, isClusterAdmin, domain, baseUrl, json, context.TraceIdentifier, context.RequestAborted);
         return outcome.Kind switch
         {
-            OpenApiIngestionOutcomeKind.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+            OpenApiIngestionOutcomeKind.Forbidden => ApiProblems.Forbidden(httpContext: context),
             OpenApiIngestionOutcomeKind.Rejected => Results.BadRequest(outcome.Result),
             _ => Results.Ok(outcome.Result)
         };
@@ -151,7 +151,7 @@ public static partial class GovernanceEndpoints
         catch (UnauthorizedAccessException)
         {
             // Authenticated without a resolvable SID: refused (403) instead of surfacing as a 500.
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         try
@@ -200,7 +200,7 @@ public static partial class GovernanceEndpoints
         }
         catch (UnauthorizedAccessException)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         try

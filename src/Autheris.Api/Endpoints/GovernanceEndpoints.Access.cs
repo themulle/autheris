@@ -102,7 +102,7 @@ public static partial class GovernanceEndpoints
         var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin]);
         if (!isPrivileged)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         if (req == null)
@@ -397,7 +397,7 @@ public static partial class GovernanceEndpoints
                     })
                 };
                 await auditRepo.RecordRequiredAsync(failAudit, CancellationToken.None).ConfigureAwait(false);
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return ApiProblems.ServiceUnavailable(httpContext: context);
             }
         }
         else
@@ -408,7 +408,7 @@ public static partial class GovernanceEndpoints
                 var bumped = await clusterState.IncrementAsync($"profile_epoch:{tenantId.Value}", 1, TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false);
                 if (!bumped.HasValue)
                 {
-                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                    return ApiProblems.ServiceUnavailable(httpContext: context);
                 }
             }
         }
@@ -438,7 +438,7 @@ public static partial class GovernanceEndpoints
         var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);
@@ -455,7 +455,7 @@ public static partial class GovernanceEndpoints
         var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);
@@ -482,7 +482,7 @@ public static partial class GovernanceEndpoints
     {
         if (!GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         if (req == null || string.IsNullOrWhiteSpace(req.Subject) || !Enum.TryParse<AccessProfileSubjectType>(req.SubjectType ?? "User", ignoreCase: true, out var subjectType) ||
@@ -494,7 +494,7 @@ public static partial class GovernanceEndpoints
         var callerSid = context.User.GetUserSid()?.Value ?? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? context.User.Identity?.Name ?? string.Empty;
         if (string.IsNullOrWhiteSpace(callerSid))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);
@@ -524,7 +524,7 @@ public static partial class GovernanceEndpoints
             var metaRepo = context.RequestServices.GetService<ITableMetadataRepository>();
             if (owners == null || metaRepo == null)
             {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); // fail closed: ownership cannot be verified
+                return ApiProblems.ServiceUnavailable(httpContext: context); // fail closed: ownership cannot be verified
             }
 
             var matched = await CatalogTablePageReader.ReadAllAsync(
@@ -592,7 +592,7 @@ public static partial class GovernanceEndpoints
                     TraceId = context.TraceIdentifier,
                     DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { reason = ex.GetType().Name, tenant = tenantId.Value, profileId = id, subject })
                 }, CancellationToken.None).ConfigureAwait(false);
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return ApiProblems.ServiceUnavailable(httpContext: context);
             }
         }
 
@@ -608,7 +608,7 @@ public static partial class GovernanceEndpoints
         var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin]);
         if (!isPrivileged)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var tenantId = EndpointSecurity.GetRequestTenant(context);
@@ -620,7 +620,7 @@ public static partial class GovernanceEndpoints
             var invalidatedOnRetry = await TryInvalidateAccessProfileCacheAsync(context, tenantId, id, callerSid, ct).ConfigureAwait(false);
             if (!invalidatedOnRetry)
             {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return ApiProblems.ServiceUnavailable(httpContext: context);
             }
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The profile was not found.", context);
         }
@@ -653,7 +653,7 @@ public static partial class GovernanceEndpoints
         var invalidated = await TryInvalidateAccessProfileCacheAsync(context, tenantId, id, callerSid, ct).ConfigureAwait(false);
         if (!invalidated)
         {
-            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return ApiProblems.ServiceUnavailable(httpContext: context);
         }
 
         return Results.Ok(new { id, revoked = true, auditEventId = auditEvent.Id });

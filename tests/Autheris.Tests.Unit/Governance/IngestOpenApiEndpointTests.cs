@@ -62,7 +62,7 @@ public sealed class IngestOpenApiEndpointTests
 
         var result = await GovernanceEndpoints.IngestOpenApiAsync(context, UseCase(ingestion));
 
-        result.ShouldBeOfType<StatusCodeHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         body.WasRead.ShouldBeFalse();
     }
 
@@ -73,7 +73,7 @@ public sealed class IngestOpenApiEndpointTests
 
         var result = await GovernanceEndpoints.IngestOpenApiAsync(context, UseCase(ingestion));
 
-        result.ShouldBeOfType<StatusCodeHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         body.WasRead.ShouldBeFalse();
     }
 
@@ -84,7 +84,7 @@ public sealed class IngestOpenApiEndpointTests
 
         var result = await GovernanceEndpoints.IngestOpenApiAsync(context, UseCase(ingestion));
 
-        result.ShouldBeOfType<StatusCodeHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         body.WasRead.ShouldBeFalse();
     }
 }

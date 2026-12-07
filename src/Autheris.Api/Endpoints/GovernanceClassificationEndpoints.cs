@@ -320,14 +320,14 @@ public static class GovernanceClassificationEndpoints
         var callerSid = user.GetUserSid();
         if (callerSid == null || string.IsNullOrWhiteSpace(callerSid.Value.Value))
         {
-            return new ReviewerIdentity(default, null, Results.Unauthorized());
+            return new ReviewerIdentity(default, null, ApiProblems.Unauthorized(httpContext: httpContext));
         }
 
         var tenant = EndpointSecurity.GetRequestTenant(httpContext);
         if (proposal.TenantId is { } proposalTenant &&
             !string.Equals(proposalTenant.Value, tenant.Value, StringComparison.OrdinalIgnoreCase))
         {
-            return new ReviewerIdentity(default, null, Results.StatusCode(StatusCodes.Status403Forbidden));
+            return new ReviewerIdentity(default, null, ApiProblems.Forbidden(httpContext: httpContext));
         }
 
         var isGovernance = GatewayPolicies.HasRequestRole(httpContext, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) || EndpointSecurity.IsGlobalGovernanceAdmin(user);
@@ -365,14 +365,14 @@ public static class GovernanceClassificationEndpoints
         string? role = isGovernance ? "DATA_GOVERNANCE_REVIEWER" : isOwnerCapable ? "DATA_OWNER" : null;
         if (role == null)
         {
-            return new ReviewerIdentity(default, null, Results.StatusCode(StatusCodes.Status403Forbidden));
+            return new ReviewerIdentity(default, null, ApiProblems.Forbidden(httpContext: httpContext));
         }
 
         if (role == "DATA_OWNER" &&
             (string.IsNullOrWhiteSpace(proposal.DataOwnerSid) ||
              !string.Equals(proposal.DataOwnerSid, callerSid.Value.Value, StringComparison.OrdinalIgnoreCase)))
         {
-            return new ReviewerIdentity(default, null, Results.StatusCode(StatusCodes.Status403Forbidden));
+            return new ReviewerIdentity(default, null, ApiProblems.Forbidden(httpContext: httpContext));
         }
 
         return new ReviewerIdentity(callerSid.Value, role, null);

@@ -31,7 +31,7 @@ public static class GovernancePlanEndpoints
             var adminSid = ResolveAdminSid(context);
             if (string.IsNullOrWhiteSpace(adminSid))
             {
-                return Results.Unauthorized();
+                return ApiProblems.Unauthorized(httpContext: context);
             }
 
             if (request == null || string.IsNullOrWhiteSpace(request.DatasetId) || request.Grants == null)
@@ -104,7 +104,7 @@ public static class GovernancePlanEndpoints
         var adminSid = ResolveAdminSid(context);
         if (string.IsNullOrWhiteSpace(adminSid))
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: context);
         }
 
         if (request == null || string.IsNullOrWhiteSpace(request.TotpCode))
@@ -139,7 +139,7 @@ public static class GovernancePlanEndpoints
         var adminSid = ResolveAdminSid(context);
         if (string.IsNullOrWhiteSpace(adminSid))
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: context);
         }
 
         if (request == null || string.IsNullOrWhiteSpace(request.ConfirmationToken))
