@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- OData query responses emit `@odata.context` with the same (possibly collision-suffixed) entity-set name as `$metadata` for the caller, on the structured and the flat route, without a catalog read per query; a table the caller cannot see never changes the name (#1605).
+
 ### Security
 - `file:` secret references open only non-empty regular files: a FIFO, socket, device or empty or whitespace-only file under the secrets directory (also behind a link) is refused with the generic missing-file error before it is opened, so it can no longer block or stream secret resolution (#1634).
 

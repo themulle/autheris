@@ -45,11 +45,11 @@ public static class ODataResponseFormatter
         TableIdentifier table,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         long? totalCount = null,
-        string? nextLink = null)
+        string? nextLink = null,
+        string? entitySetName = null)
     {
         var cleanRoot = serviceRootUrl.TrimEnd('/');
-        var entitySetName = ODataEntityNames.BaseName(table);
-        var context = $"{cleanRoot}/$metadata#{entitySetName}";
+        var context = $"{cleanRoot}/$metadata#{entitySetName ?? ODataEntityNames.BaseName(table)}";
 
         var result = new Dictionary<string, object?>
         {

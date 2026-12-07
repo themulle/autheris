@@ -23,7 +23,7 @@ Modern frontend web applications demand GraphQL, whereas enterprise BI tools (su
 - Dynamic generation of OData v4 CSDL XML metadata (`$metadata`) reflecting live governance schemas.
   - Entity `<Key>`: the row identity of the columns visible to the caller (declared primary key, else the smallest declared unique index, else a column `Meta` marker key, else `(client_id, ts)`), always complete; without one, all visible properties form a composite key. No `id` key is guessed, and a key that touches a hidden column is never emitted, not even partially (see [F-GOV-21](f-gov-21-declared-table-keys-and-read-ordering.md#51-row-identity-for-catalog-consumers)).
   - Character entity escaping (`&#10;`, `&#13;`, `&#9;`) for multi-line and tabbed descriptions to guarantee compatibility with strict XML parsers such as Microsoft Excel's OData connector.
-  - EntityType/EntitySet names: `{domain}_{schema}_{table}`. Because the parts may contain `_`, two tables can share that name (`sales_eu.public.orders` and `sales.eu_public.orders`); each table of such a collision gets a stable suffix `_{8 hex digits}` derived from its full identifier (case-insensitive, independent of catalog order). Collisions are detected within the caller's authorized table set only, so a table the caller cannot see never changes a visible name. The service document uses the same names, and the flat route `/odata/v4/{entitySetName}` resolves exactly these names (case-insensitive) through the caller's cached authorized set; any other name answers the fixed `403 ACCESS_DENIED` (`404` in Development).
+  - EntityType/EntitySet names: `{domain}_{schema}_{table}`. Because the parts may contain `_`, two tables can share that name (`sales_eu.public.orders` and `sales.eu_public.orders`); each table of such a collision gets a stable suffix `_{8 hex digits}` derived from its full identifier (case-insensitive, independent of catalog order). Collisions are detected within the caller's authorized table set only, so a table the caller cannot see never changes a visible name. The service document uses the same names, and the flat route `/odata/v4/{entitySetName}` resolves exactly these names (case-insensitive) through the caller's cached authorized set; any other name answers the fixed `403 ACCESS_DENIED` (`404` in Development). The `@odata.context` of a query response (`$metadata#{entitySetName}`) names the same entity set as `$metadata` does for the caller, on both the structured and the flat route. Only tables that share a candidate name with another catalog table need a per-query check (the caller's visibility of those few tables); the grouping comes from a caller-independent index built once per catalog version, so queries do not read the whole catalog.
 - Full support for standard OData query options:
   - `$select`: Projects requested columns while strictly enforcing column masking rules.
   - `$filter`: SQL-level pushdown supporting equality, inequality, comparison, logical conjunctions, substring/string functions, and collection operators.
@@ -53,7 +53,7 @@ curl -X GET "http://localhost:8080/odata/v4/sales/dbo/orders?\$select=orderId,or
 
 # Response includes @odata.count and sorted, masked records:
 # {
-#   "@odata.context": "http://localhost:8080/odata/v4/$metadata#sales.dbo.orders",
+#   "@odata.context": "http://localhost:8080/odata/v4/$metadata#sales_dbo_orders",
 #   "@odata.count": 142,
 #   "value": [
 #     { "orderId": 1092, "orderDate": "2026-10-07T12:00:00Z", "totalAmount": 1540.00 }
