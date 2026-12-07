@@ -33,6 +33,7 @@ public sealed class AccessProfileStoreDecisionTests
         public List<DbTransaction> Rollbacks { get; } = [];
         public int InvalidationsAtCommit { get; private set; } = -1;
         public Exception? AuditFailure { get; set; }
+        public Exception? CommitHookFailure { get; set; }
         public int Connections { get; private set; }
         public AccessProfileStore Store { get; }
 
@@ -99,13 +100,16 @@ public sealed class AccessProfileStoreDecisionTests
                         return Task.CompletedTask;
                     }
                     : null,
-                commitTransaction: wireAudit
-                    ? async (tx, ct) =>
+                transactionCommitted: wireAudit
+                    ? tx =>
                     {
                         Events.Add("commit");
                         InvalidationsAtCommit = Invalidator.WideCalls.Count;
                         Commits.Add(tx);
-                        await tx.CommitAsync(ct);
+                        if (CommitHookFailure is not null)
+                        {
+                            throw CommitHookFailure;
+                        }
                     }
                     : null,
                 rollbackTransaction: wireAudit
@@ -349,5 +353,21 @@ public sealed class AccessProfileStoreDecisionTests
         keyed["@tenantId"].ShouldBe("tenant-a");
         h.PendingReads[1].ContainsKey("@afterAt").ShouldBeFalse();
         h.PendingReads[1].ContainsKey("@afterId").ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Decide_CommitHookFailsAfterCommit_ReportsPostCommitFailure_DecisionStaysAndApproveInvalidates(bool approve)
+    {
+        var h = new Harness { CommitHookFailure = new AuditUnavailableException("anchor not persisted") };
+
+        var ex = await Should.ThrowAsync<AccessProfileInvalidationFailedException>(() => h.Store.DecideAssignmentAsync(Tenant, "prof", AssignmentId, approve, "adm2", approve ? null : "no", ProfileDecisionAudit.Entry(approve: approve), default));
+
+        ex.Decided.Status.ShouldBe(approve ? AccessProfileAssignmentStatus.Approved : AccessProfileAssignmentStatus.Rejected);
+        ex.InnerException.ShouldBeOfType<AuditUnavailableException>();
+        h.Events.ShouldBe(["update", "audit", "commit"]);
+        h.Rollbacks.ShouldBeEmpty();
+        h.Invalidator.WideCalls.Count.ShouldBe(approve ? 1 : 0);
     }
 }

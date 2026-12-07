@@ -359,6 +359,12 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     internal async Task CommitTransactionAsync(DbTransaction tx, CancellationToken ct)
     {
         await tx.CommitAsync(ct).ConfigureAwait(false);
+        NotifyTransactionCommitted(tx);
+    }
+
+    /// <summary>The bookkeeping that follows a successful commit (audit chain tail and anchor); it may throw after the data is committed.</summary>
+    internal void NotifyTransactionCommitted(DbTransaction tx)
+    {
         _onTransactionCommitted?.Invoke(tx);
         OnTransactionCommitted(tx);
     }

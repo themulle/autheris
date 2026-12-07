@@ -41,8 +41,8 @@ public abstract partial class AccessProfileContract
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var group = Id("grp");
         var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
-        // An event type longer than the column makes the audit insert fail inside the decision transaction.
-        var oversize = ProfileDecisionAudit.Entry(Store.TenantA.Value, true, pending.Id, new string('X', 5000));
+        // A null target table violates a NOT NULL column on both engines, so the audit insert fails inside the decision transaction.
+        var oversize = ProfileDecisionAudit.Entry(Store.TenantA.Value, true, pending.Id, nullTargetTable: true);
 
         await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() =>
             Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, oversize));

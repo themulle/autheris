@@ -668,7 +668,7 @@ public static partial class GovernanceEndpoints
         }
         catch (AccessProfileInvalidationFailedException ex)
         {
-            // The decision is committed; it is audited below together with the failed invalidation, and the caller gets a 503.
+            // The decision is committed, but its follow-up failed (cache invalidation or audit chain anchor); the failure is audited below and the caller gets a 503 that does not claim the decision was lost.
             decided = ex.Decided;
             invalidationFailure = ex.InnerException?.GetType().Name ?? nameof(AccessProfileInvalidationFailedException);
         }

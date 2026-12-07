@@ -39,7 +39,7 @@ internal sealed class AccessProfileStore(
     ILogger? logger = null,
     IGovernanceWriteInvalidator? writeInvalidator = null,
     Func<AuditLogEntry, DbTransaction, CancellationToken, Task>? auditInTransaction = null,
-    Func<DbTransaction, CancellationToken, Task>? commitTransaction = null,
+    Action<DbTransaction>? transactionCommitted = null,
     Func<DbTransaction, CancellationToken, Task>? rollbackTransaction = null)
 {
     private const int MaxTermsPerStatement = 900;
@@ -47,7 +47,7 @@ internal sealed class AccessProfileStore(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly IGovernanceWriteInvalidator? _writeInvalidator = writeInvalidator;
     private readonly Func<AuditLogEntry, DbTransaction, CancellationToken, Task>? _auditInTransaction = auditInTransaction;
-    private readonly Func<DbTransaction, CancellationToken, Task>? _commitTransaction = commitTransaction;
+    private readonly Action<DbTransaction>? _transactionCommitted = transactionCommitted;
     private readonly Func<DbTransaction, CancellationToken, Task>? _rollbackTransaction = rollbackTransaction;
 
     private const string ProfileColumns = "p.profile_id, p.tenant_id, p.name, p.row_scope_json, p.justification, p.created_by, p.created_at, p.valid_to";
@@ -406,7 +406,7 @@ internal sealed class AccessProfileStore(
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         ArgumentNullException.ThrowIfNull(decisionAudit);
-        if (_auditInTransaction is null || _commitTransaction is null || _rollbackTransaction is null)
+        if (_auditInTransaction is null || _transactionCommitted is null || _rollbackTransaction is null)
         {
             // Fail closed: a decision is never committed without its audit row and the hash-chain bookkeeping of the commit.
             throw new InvalidOperationException("The decision audit writer is not configured.");
@@ -462,13 +462,25 @@ internal sealed class AccessProfileStore(
                 throw new AuditUnavailableException("The decision audit could not be written.", ex);
             }
 
-            await _commitTransaction(tx, ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
         }
         catch
         {
             // Releases the pending audit chain state of this transaction; the uncommitted decision is rolled back.
             await _rollbackTransaction(tx, CancellationToken.None).ConfigureAwait(false);
             throw;
+        }
+
+        // The row and its audit are committed from here on. The commit hook advances the audit chain tail and persists its anchor; if that fails the decision is
+        // still effective, so it is reported through the post-commit path below (never as "nothing changed") after the cache invalidation was attempted.
+        Exception? postCommitFailure = null;
+        try
+        {
+            _transactionCommitted(tx);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            postCommitFailure = ex;
         }
 
         if (approve)
@@ -482,6 +494,11 @@ internal sealed class AccessProfileStore(
                 // The row is committed; the caller must see the decision together with the failed invalidation (fail closed, never a bare 500).
                 throw new AccessProfileInvalidationFailedException(decided, ex);
             }
+        }
+
+        if (postCommitFailure is not null)
+        {
+            throw new AccessProfileInvalidationFailedException(decided, postCommitFailure);
         }
 
         return decided;
