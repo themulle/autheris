@@ -107,6 +107,9 @@ public sealed class ODataInteropTests : IClassFixture<ODataInteropTests.Fixture>
             },
             Identifier = OrdersTable,
             PrimaryKeyColumns = ["id"],
+            // The upsert keeps the stored key definition unless asked to replace it; without the declared key the default order is the
+            // clear-column composite, which is not a keyset key, and no skip token would be issued.
+            ReplaceKeyDefinition = true,
             Columns =
             [
                 new TableColumn { ColumnName = "id", DataType = "integer" },
