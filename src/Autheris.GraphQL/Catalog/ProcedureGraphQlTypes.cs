@@ -52,7 +52,6 @@ internal sealed record ProcedureGraphQlDescriptor(
 /// </summary>
 internal static class ProcedureGraphQlTypes
 {
-    private const string NotFoundMessage = "Procedure endpoint not found.";
     private const string UnavailableMessage = "Procedure endpoint is currently unavailable.";
     private const string InvalidArgumentsMessage = "The procedure arguments are invalid.";
     private const string TransportDeniedMessage = "Access to the data source is not allowed over this transport.";
@@ -399,13 +398,10 @@ internal static class ProcedureGraphQlTypes
                 .SetExtension("ticketId", ex.TicketId)
                 .Build());
         }
-        catch (Autheris.Domain.Exceptions.GatewayForbiddenException)
+        catch (Exception ex) when (ex is Autheris.Domain.Exceptions.GatewayForbiddenException or KeyNotFoundException)
         {
+            // A missing or retired procedure answers like one the caller may not run: no existence oracle.
             throw CreateGraphQlError("ACCESS_DENIED", "Access denied.");
-        }
-        catch (KeyNotFoundException)
-        {
-            throw CreateGraphQlError("NOT_FOUND", NotFoundMessage);
         }
         catch (ProcedureUnavailableException)
         {
