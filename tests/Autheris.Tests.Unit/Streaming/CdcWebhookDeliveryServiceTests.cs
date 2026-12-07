@@ -118,6 +118,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         public IAuditWriter Audit { get; } = Substitute.For<IAuditWriter>();
         public CdcWebhooksOptions Options { get; set; } = new() { Enabled = true, SubscriptionCacheSeconds = 5 };
         public GatewayOptions Gateway { get; set; } = new();
+        public FakeStepUpEnforcer? StepUp { get; set; } = new();
         public List<AuditLogEntry> AuditEntries { get; } = [];
 
         public Fixture()
@@ -136,6 +137,11 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         {
             var services = new ServiceCollection();
             services.AddScoped<IStreamRlsPolicyEnforcer>(_ => EnforcerOverride ?? Enforcer);
+            if (StepUp is not null)
+            {
+                services.AddScoped<Autheris.Application.Security.IHitLStepUpEnforcer>(_ => StepUp);
+            }
+
             if (IdentityStore is not null)
             {
                 services.AddScoped(_ => IdentityStore);

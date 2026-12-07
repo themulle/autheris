@@ -50,7 +50,8 @@ public sealed class CdcSubscriptionEndpointTests
         string tenant = "tenant-a",
         string? sid = "S-1-5-21-ADMIN",
         string[]? groups = null,
-        CdcWebhooksOptions? options = null)
+        CdcWebhooksOptions? options = null,
+        Autheris.Application.Security.IHitLStepUpEnforcer? stepUp = null)
     {
         store ??= new InMemoryCloudEventSubscriptionStore();
         protector ??= AvailableProtector();
@@ -63,6 +64,11 @@ public sealed class CdcSubscriptionEndpointTests
         services.AddSingleton(store);
         services.AddSingleton(env);
         services.AddSingleton<IRestrictedScopePolicy>(RestrictedScopePolicy.Default);
+        if (stepUp is not null)
+        {
+            services.AddSingleton(stepUp);
+        }
+
         if (protectorRegistered)
         {
             services.AddSingleton(protector);
@@ -397,5 +403,63 @@ public sealed class CdcSubscriptionEndpointTests
         var h = Create(store);
 
         Problem(await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body()), 503, "CDC_STORE_BUSY");
+    }
+
+    [Fact]
+    public async Task Post_Subscription_SingleStepUpTable_Returns403StepUpRequired()
+    {
+        var classifier = new StepUpClassifier(TableIdentifier.Parse("public.orders"));
+        var h = Create(stepUp: classifier);
+
+        var result = await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body(filter: "public.orders"));
+
+        Problem(result, StatusCodes.Status403Forbidden, "STEP_UP_REQUIRED");
+        (await h.Store.ListSubscriptionsAsync("tenant-a")).ShouldBeEmpty();
+        classifier.Calls.ShouldHaveSingleItem().Tenant.ShouldBe("tenant-a");
+    }
+
+    [Fact]
+    public async Task Post_Subscription_StepUpClassificationFails_Returns403StepUpRequired()
+    {
+        var h = Create(stepUp: new StepUpClassifier { Fail = true });
+
+        var result = await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body(filter: "sales.public.orders"));
+
+        Problem(result, StatusCodes.Status403Forbidden, "STEP_UP_REQUIRED");
+        (await h.Store.ListSubscriptionsAsync("tenant-a")).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("public.customers")]
+    [InlineData("*")]
+    [InlineData("orders")]
+    public async Task Post_Subscription_NotASingleStepUpTable_IsCreated(string filter)
+    {
+        // A wildcard or a bare name matches several tables: delivery drops the step-up ones per event instead.
+        var classifier = new StepUpClassifier(TableIdentifier.Parse("public.orders"));
+        var h = Create(stepUp: classifier);
+
+        var result = await StreamingCdcEndpoints.CreateSubscriptionAsync(h.Ctx, Body(filter: filter));
+
+        result.ShouldBeOfType<Created<CdcSubscriptionView>>();
+        (await SingleStored(h)).FilterTable.ShouldBe(filter);
+    }
+
+    /// <summary>Classifies the listed tables as step-up tables; can fail on demand.</summary>
+    private sealed class StepUpClassifier(params TableIdentifier[] stepUpTables) : Autheris.Application.Security.IHitLStepUpEnforcer
+    {
+        public bool Fail { get; init; }
+        public List<(TableIdentifier Table, string? Tenant)> Calls { get; } = [];
+
+        public ValueTask<bool> IsTableStepUpRestrictedAsync(
+            TableIdentifier table, Autheris.Domain.Interfaces.TableAccessDecision? decision, TableMetadata? metadata, string? tenantId, CancellationToken ct = default)
+        {
+            Calls.Add((table, tenantId));
+            return Fail ? throw new InvalidOperationException("classification store down") : ValueTask.FromResult(stepUpTables.Contains(table));
+        }
+
+        public ValueTask<Autheris.Application.Security.HitLStepUpOutcome> EnforceAsync(
+            Autheris.Application.Security.HitLStepUpRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException("Subscription creation never runs a challenge.");
     }
 }

@@ -101,41 +101,24 @@ internal static class SubscriptionStepUpGuard
     /// The per-event step-up filter of an all-tables stream, decided at admission: <c>null</c> while step-up is disabled, otherwise a
     /// filter that drops every event of a step-up table for every caller. Without options the secure default (enabled) applies.
     /// </summary>
-    internal static AllTablesStepUpFilter? CreateAllTablesFilter(IServiceProvider services, ILogger? logger)
-    {
-        var enabled = (services.GetService<IOptions<GatewayOptions>>()?.Value ?? new GatewayOptions()).HitLStepUp.Enabled;
-        return enabled ? new AllTablesStepUpFilter(services.GetService<IHitLStepUpEnforcer>(), logger) : null;
-    }
+    internal static AllTablesStepUpFilter? CreateAllTablesFilter(IServiceProvider services, ILogger? logger) =>
+        HitLStepUpStreamFilter.IsEnabled(services.GetService<IOptions<GatewayOptions>>()?.Value)
+            ? new AllTablesStepUpFilter(services.GetService<IHitLStepUpEnforcer>(), logger)
+            : null;
 
     /// <summary>
-    /// Drops the events of step-up tables from an all-tables stream. The table is classified per event, so a table that becomes a
-    /// step-up table mid-stream stops emitting with its next event. Fails closed: without an enforcer, or when the classification
-    /// cannot be determined, the event is dropped.
+    /// Drops the events of step-up tables from an all-tables stream (the shared <see cref="HitLStepUpStreamFilter"/> rule): classified
+    /// per event, fail closed.
     /// </summary>
     internal sealed class AllTablesStepUpFilter(IHitLStepUpEnforcer? enforcer, ILogger? logger)
     {
-        public async ValueTask<bool> IsBlockedAsync(CdcEvent cdcEvent, string? callerTenant, CancellationToken ct)
-        {
-            if (enforcer is null)
-            {
-                return true;
-            }
-
-            var tenant = string.IsNullOrWhiteSpace(cdcEvent.TenantId) ? callerTenant : cdcEvent.TenantId;
-            try
-            {
-                return await enforcer.IsTableStepUpRestrictedAsync(cdcEvent.Table, null, null, tenant, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                logger?.LogWarning(ex, "Step-up classification of a streamed table failed; the event is dropped (fail-closed).");
-                return true;
-            }
-        }
+        public ValueTask<bool> IsBlockedAsync(CdcEvent cdcEvent, string? callerTenant, CancellationToken ct) =>
+            HitLStepUpStreamFilter.IsBlockedAsync(
+                enforcer,
+                cdcEvent.Table,
+                string.IsNullOrWhiteSpace(cdcEvent.TenantId) ? callerTenant : cdcEvent.TenantId,
+                logger,
+                ct);
     }
 
     /// <summary>Reads the optional ticket id from a connection_init payload (normalized, absent when malformed).</summary>
