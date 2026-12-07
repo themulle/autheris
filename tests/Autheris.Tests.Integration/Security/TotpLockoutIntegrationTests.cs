@@ -74,7 +74,7 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
         using var client = CreateApproverClient();
 
         // 1. Begin 2FA enrollment and read the server-generated Base32 seed.
-        var enrollResp = await client.PostAsync("/api/v1/governance/2fa/enroll", content: null);
+        var enrollResp = await client.PostAsync("/api/v1/me/2fa/enroll", content: null);
         enrollResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var enrollJson = JsonDocument.Parse(await enrollResp.Content.ReadAsStringAsync());
         var secretBase32 = enrollJson.RootElement.GetProperty("secretBase32").GetString();
@@ -88,7 +88,7 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
 
         // 2. Complete enrollment by verifying and consuming consumedCode.
         var verifyResp = await client.PostAsJsonAsync(
-            "/api/v1/governance/2fa/verify-enrollment",
+            "/api/v1/me/2fa/verify-enrollment",
             new TotpVerifyRequest(consumedCode));
         verifyResp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
@@ -110,7 +110,7 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
                 "the HitL step-up ticket was never registered");
 
             var ticket = hitl.GetPendingTickets(Tenant)[0];
-            var approvePath = $"/api/governance/hitl/tickets/{ticket.ApprovalId}/decision";
+            var approvePath = $"/api/v1/governance/hitl/tickets/{ticket.ApprovalId}/decision";
 
             // 4. Replay the already-consumed code 3 times to reach MaxFailedAttempts and lock the approver out.
             for (var i = 0; i < 3; i++)

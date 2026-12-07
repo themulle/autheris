@@ -165,7 +165,7 @@
         }
       }
     },
-    "/api/v1/consent/requests": {
+    "/api/v1/consents/requests": {
       "get": {
         "operationId": "listConsentRequests",
         "parameters": [
@@ -219,7 +219,7 @@
         }
       }
     },
-    "/api/v1/consent/requests/{id}": {
+    "/api/v1/consents/requests/{id}": {
       "get": {
         "operationId": "getConsentRequestById",
         "parameters": [
@@ -236,7 +236,7 @@
         }
       }
     },
-    "/api/v1/consent/requests/{id}/decision": {
+    "/api/v1/consents/requests/{id}/decision": {
       "post": {
         "operationId": "decideConsentRequest",
         "parameters": [
@@ -264,7 +264,7 @@
         }
       }
     },
-    "/api/v1/consent/requests/{id}/withdraw": {
+    "/api/v1/consents/requests/{id}/withdraw": {
       "post": {
         "operationId": "withdrawConsentRequest",
         "parameters": [
@@ -280,7 +280,7 @@
         }
       }
     },
-    "/api/v1/consent/events": {
+    "/api/v1/consents/events": {
       "get": {
         "operationId": "getConsentEvents",
         "description": "Event feed for registered external systems only: a workflow system reads the events delivered to it, an observer (Autheris.Consent.Read and Autheris.Consent.Observe) the tenant-wide feed. Persons get 404.",
@@ -296,7 +296,7 @@
         }
       }
     },
-    "/api/v1/consent/grants": {
+    "/api/v1/consents/grants": {
       "get": {
         "operationId": "listConsentGrants",
         "parameters": [
@@ -449,7 +449,7 @@
         }
       }
     },
-    "/api/v1/consent/grants/{id}": {
+    "/api/v1/consents/grants/{id}": {
       "get": {
         "operationId": "getConsentGrantById",
         "parameters": [
@@ -465,7 +465,7 @@
         }
       }
     },
-    "/api/v1/consent/grants/{id}/revoke": {
+    "/api/v1/consents/grants/{id}/revoke": {
       "post": {
         "operationId": "revokeConsentGrant",
         "parameters": [
@@ -486,7 +486,7 @@
         }
       }
     },
-    "/api/v1/consent/catalog-grants/{id}/revoke": {
+    "/api/v1/consents/catalog-grants/{id}/revoke": {
       "post": {
         "operationId": "revokeCatalogGrant",
         "summary": "Revoke a catalog visibility grant (owner group member, Data Governance or IT)",
@@ -510,7 +510,7 @@
         }
       }
     },
-    "/api/v1/consent/self-grants": {
+    "/api/v1/consents/self-grants": {
       "post": {
         "operationId": "createSelfGrant",
         "summary": "IT administrator self-grant on a table without owner group",
@@ -546,7 +546,7 @@
         }
       }
     },
-    "/api/v1/consent/grants/{id}/renew": {
+    "/api/v1/consents/grants/{id}/renew": {
       "post": {
         "operationId": "renewConsentGrant",
         "summary": "Renew a data or unmask grant (eligible approver only)",
@@ -593,7 +593,7 @@
         }
       }
     },
-    "/api/v1/consent/profile-assignments/{id}/revoke": {
+    "/api/v1/consents/profile-assignments/{id}/revoke": {
       "post": {
         "operationId": "revokeProfileAssignment",
         "parameters": [
@@ -614,7 +614,7 @@
         }
       }
     },
-    "/api/v1/consent/grant-records/proof": {
+    "/api/v1/consents/grant-records/proof": {
       "get": {
         "operationId": "evaluateGrantRecordProof",
         "parameters": [
@@ -629,7 +629,7 @@
         }
       }
     },
-    "/api/v1/consent/grant-records/{seq}": {
+    "/api/v1/consents/grant-records/{seq}": {
       "get": {
         "operationId": "getGrantRecordBySeq",
         "parameters": [
@@ -642,7 +642,7 @@
         }
       }
     },
-    "/api/v1/consent/grant-records/verify": {
+    "/api/v1/consents/grant-records/verify": {
       "post": {
         "operationId": "verifyGrantRecordsRange",
         "description": "Verifies grant records of the caller's tenant. Callers need the grants.verify permission or an audit-read role. A tenantId other than the caller's tenant is refused unless the caller is a cluster administrator.",
@@ -659,7 +659,7 @@
         }
       }
     },
-    "/api/v1/consent/grant-records/keys": {
+    "/api/v1/consents/grant-records/keys": {
       "get": {
         "operationId": "getGrantRecordPublicKeys",
         "responses": {
@@ -1012,7 +1012,7 @@
           "grantKind": { "type": "string", "enum": ["DATA", "UNMASK", "CATALOG", "UNKNOWN"] },
           "targetColumns": { "type": "array", "items": { "type": "string" }, "nullable": true },
           "provisioning": {
-            "description": "Unity Catalog provisioning state, returned by GET /api/v1/consent/grants and /api/v1/consent/grants/{id}; absent when the grant's data source is not provisioning-managed and on other endpoints.",
+            "description": "Unity Catalog provisioning state, returned by GET /api/v1/consents/grants and /api/v1/consents/grants/{id}; absent when the grant's data source is not provisioning-managed and on other endpoints.",
             "allOf": [{ "$ref": "#/components/schemas/GrantProvisioningDto" }],
             "nullable": true
           }

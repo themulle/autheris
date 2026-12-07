@@ -25,7 +25,7 @@ public sealed class OpenMetadataModuleAbsentTests(OpenMetadataModuleAbsentTests.
     {
         using var client = fixture.CreateClient();
         var oversized = new string('a', 2 * 1024 * 1024 + 512);
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/openmetadata")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/webhooks/openmetadata")
         {
             Content = new StringContent(oversized, Encoding.UTF8, "application/json")
         };

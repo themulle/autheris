@@ -330,7 +330,7 @@ public sealed class AgentOutputGuardMiddlewareTests
     [Theory]
     [InlineData("GET", "/health/live", null, "text/plain")]
     [InlineData("GET", "/metrics", null, "text/plain")]
-    [InlineData("GET", "/api/auth/session", null, "application/json")]
+    [InlineData("GET", "/api/v1/me/session", null, "application/json")]
     [InlineData("GET", "/api/v1/openapi/external.json", null, "application/json")]
     [InlineData("GET", "/api/v1/sql/openapi.json", null, "application/json")]
     [InlineData("GET", "/api/v1/queries/openapi.json", null, "application/json")]
@@ -515,5 +515,152 @@ public sealed class AgentOutputGuardMiddlewareTests
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             Lines.Add(formatter(state, exception));
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/governance/principals")]
+    [InlineData("POST", "/api/v1/governance/classification/classify-table")]
+    [InlineData("GET", "/api/v1/governance/classification/proposals/00000000-0000-0000-0000-000000000001")]
+    [InlineData("POST", "/api/v1/governance/classification/proposals/00000000-0000-0000-0000-000000000001/decision")]
+    [InlineData("GET", "/api/v1/governance/classification/config-hash")]
+    [InlineData("POST", "/api/v1/governance/catalog/ingest-openapi")]
+    [InlineData("POST", "/api/v1/governance/plans")]
+    [InlineData("GET", "/api/v1/governance/plans/p-1")]
+    [InlineData("POST", "/api/v1/governance/plans/p-1/confirm")]
+    [InlineData("POST", "/api/v1/governance/plans/p-1/apply")]
+    [InlineData("POST", "/api/v1/governance/hitl/tickets/t-1/decision")]
+    [InlineData("GET", "/api/v1/governance/system/metrics")]
+    [InlineData("GET", "/api/v1/governance/system/health")]
+    [InlineData("GET", "/api/v1/governance/system/resource-groups")]
+    [InlineData("GET", "/api/v1/auth/login")]
+    [InlineData("POST", "/api/v1/auth/login")]
+    [InlineData("POST", "/api/v1/auth/logout")]
+    [InlineData("GET", "/api/v1/me/session")]
+    [InlineData("POST", "/api/v1/admin/tokens/revoke")]
+    [InlineData("POST", "/api/v1/admin/tenant-registry/t-1/resolve-collision")]
+    [InlineData("GET", "/api/v1/admin/trusted-documents/")]
+    [InlineData("GET", "/api/v1/admin/trusted-documents/app-1")]
+    [InlineData("PUT", "/api/v1/admin/trusted-documents/app-1/1")]
+    [InlineData("DELETE", "/api/v1/admin/trusted-documents/app-1/1")]
+    [InlineData("POST", "/api/v1/webhooks/openmetadata")]
+    [InlineData("POST", "/api/v1/webhooks/dbt-cloud")]
+    [InlineData("GET", "/api/v1/dev/info")]
+    [InlineData("GET", "/api/v1/dev/personas")]
+    [InlineData("GET", "/api/v1/dev/login/owner")]
+    public void ExemptSet_Wp1Routes_Unchanged(string method, string path)
+    {
+        // SEC-1624-07: every moved route stays on the allowlist of non-data routes.
+        var (middleware, _) = Create(_ => Task.CompletedTask);
+
+        middleware.ClassifyRoute(Context(Principal("Agent.Read"), path, method: method))
+            .ShouldBe(AgentOutputGuardMiddleware.AgentRouteDisposition.AllowListPassThrough);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/auth/session")]
+    [InlineData("POST", "/api/auth/login")]
+    [InlineData("GET", "/api/dev/info")]
+    [InlineData("GET", "/api/dev/login/owner")]
+    [InlineData("POST", "/api/admin/tokens/revoke")]
+    [InlineData("GET", "/api/admin/trusted-documents/")]
+    [InlineData("POST", "/api/webhooks/openmetadata")]
+    [InlineData("GET", "/api/v1/me")]
+    [InlineData("GET", "/api/v1/authx/login")]
+    public void OldAuthDevAdminWebhookPrefixes_NotExempt(string method, string path)
+    {
+        // SEC-1624-07: the retired prefixes (and a bare /api/v1/me) do not widen the allowlist.
+        var (middleware, _) = Create(_ => Task.CompletedTask);
+
+        middleware.ClassifyRoute(Context(Principal("Agent.Read"), path, method: method))
+            .ShouldNotBe(AgentOutputGuardMiddleware.AgentRouteDisposition.AllowListPassThrough);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("POST", "/api/v1/integrations/dbt/sync")]
+    [InlineData("GET", "/api/v1/integrations/dbt/exposures")]
+    [InlineData("POST", "/api/v1/integrations/dbt/proposals/0f8fad5b-d9cb-469f-a165-70867728950e/decision")]
+    [InlineData("POST", "/api/v1/lineage/openlineage/sync")]
+    [InlineData("POST", "/api/v1/cdc/events")]
+    [InlineData("GET", "/api/v1/cdc/streams")]
+    [InlineData("GET", "/modules/lakehouse/iceberg/v1/main/namespaces")]
+    public void ExemptSet_ModuleRoutes_Unchanged(string method, string path)
+    {
+        // SEC-1624-07: the moved module routes stay on the allowlist of non-data routes.
+        var (middleware, _) = Create(_ => Task.CompletedTask);
+
+        middleware.ClassifyRoute(Context(Principal("Agent.Read"), path, method: method))
+            .ShouldBe(AgentOutputGuardMiddleware.AgentRouteDisposition.AllowListPassThrough);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("GET", "/api/v1/integrations")]
+    [InlineData("GET", "/api/v1/integrations/other/x")]
+    [InlineData("GET", "/api/v1/integrations/dbtx/sync")]
+    [InlineData("GET", "/api/v1/lineagex")]
+    [InlineData("GET", "/api/v1/cdcx/events")]
+    public void IntegrationsExemption_NotWholeNamespace(string method, string path)
+    {
+        // SEC-1624-07: only the three module prefixes are exempt, not the whole /api/v1/integrations namespace.
+        var (middleware, _) = Create(_ => Task.CompletedTask);
+
+        middleware.ClassifyRoute(Context(Principal("Agent.Read"), path, method: method))
+            .ShouldNotBe(AgentOutputGuardMiddleware.AgentRouteDisposition.AllowListPassThrough);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("POST", "/api/v1/consents/bulk", false)]
+    [InlineData("POST", "/api/v1/consents/bulk/x", false)]
+    [InlineData("POST", "/api/v1/consents/BULK", false)]
+    [InlineData("POST", "/api/v1/consents/bundle", true)]
+    [InlineData("POST", "/api/v1/consents/requests", true)]
+    [InlineData("GET", "/api/v1/consents/grants", true)]
+    [InlineData("POST", "/api/v1/governance/consent-manifests/apply", true)]
+    public void ConsentsBulk_NotExempt_BundleExempt(string method, string path, bool exempt)
+    {
+        // SEC-1624-07: bulk was never exempt (it sat outside the singular consent root), the bundle route was exempt through the governance prefix.
+        var (middleware, _) = Create(_ => Task.CompletedTask);
+
+        var disposition = middleware.ClassifyRoute(Context(Principal("Agent.Read"), path, method: method));
+
+        if (exempt)
+        {
+            disposition.ShouldBe(AgentOutputGuardMiddleware.AgentRouteDisposition.AllowListPassThrough);
+        }
+        else
+        {
+            disposition.ShouldNotBe(AgentOutputGuardMiddleware.AgentRouteDisposition.AllowListPassThrough);
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("GET", "/api/v1/me/session", true)]
+    [InlineData("GET", "/api/v1/me/usage", true)]
+    [InlineData("POST", "/api/v1/me/2fa/enroll", true)]
+    [InlineData("POST", "/api/v1/me/2fa/verify-enrollment", true)]
+    [InlineData("GET", "/api/v1/me/limits", true)]
+    [InlineData("GET", "/api/v1/me/inbox", true)]
+    [InlineData("GET", "/api/v1/me", false)]
+    [InlineData("GET", "/api/v1/me/access", false)]
+    [InlineData("GET", "/api/v1/me/other", false)]
+    [InlineData("GET", "/api/v1/mex/usage", false)]
+    public void MeRoutes_ExactlyEnumerated(string method, string path, bool exempt)
+    {
+        // SEC-1624-07: the /api/v1/me routes are listed one by one; there is no /api/v1/me prefix exemption.
+        var (middleware, _) = Create(_ => Task.CompletedTask);
+
+        var disposition = middleware.ClassifyRoute(Context(Principal("Agent.Read"), path, method: method));
+
+        if (exempt)
+        {
+            disposition.ShouldBe(AgentOutputGuardMiddleware.AgentRouteDisposition.AllowListPassThrough);
+        }
+        else
+        {
+            disposition.ShouldNotBe(AgentOutputGuardMiddleware.AgentRouteDisposition.AllowListPassThrough);
+        }
     }
 }

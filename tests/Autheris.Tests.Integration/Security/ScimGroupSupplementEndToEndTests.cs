@@ -285,7 +285,7 @@ public sealed class ScimGroupSupplementEndToEndTests : IClassFixture<ScimGroupSu
         await SeedActiveUserWithGroupAsync(_fixture.Factory, "alice-e2e", AliceOid, UserSid);
 
         using var client = _fixture.Factory.CreateClient();
-        using var loginReq = new HttpRequestMessage(HttpMethod.Get, "/api/auth/login");
+        using var loginReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/login");
         loginReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", SignedJwt(AliceOid, UserSid));
 
         var loginResp = await client.SendAsync(loginReq);

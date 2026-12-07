@@ -423,14 +423,14 @@ public sealed class DecisionEndpointTests
             .Select(e => e.RoutePattern.RawText)
             .ToList();
 
-        patterns.ShouldContain("/api/governance/hitl/tickets/{ticketId}/decision");
-        patterns.ShouldContain("/api/governance/classification/proposals/{proposalId:guid}/decision");
-        patterns.ShouldNotContain("/api/governance/hitl/approve");
-        patterns.ShouldNotContain("/api/governance/hitl/reject");
-        patterns.ShouldNotContain("/api/governance/hitl/tickets/{ticketId}/approve");
-        patterns.ShouldNotContain("/api/governance/classification/transition");
-        patterns.ShouldNotContain("/api/governance/classification/proposals/{proposalId:guid}/approve");
-        patterns.ShouldNotContain("/api/governance/classification/proposals/{proposalId:guid}/reject");
+        patterns.ShouldContain("/api/v1/governance/hitl/tickets/{ticketId}/decision");
+        patterns.ShouldContain("/api/v1/governance/classification/proposals/{proposalId:guid}/decision");
+        patterns.ShouldNotContain("/api/v1/governance/hitl/approve");
+        patterns.ShouldNotContain("/api/v1/governance/hitl/reject");
+        patterns.ShouldNotContain("/api/v1/governance/hitl/tickets/{ticketId}/approve");
+        patterns.ShouldNotContain("/api/v1/governance/classification/transition");
+        patterns.ShouldNotContain("/api/v1/governance/classification/proposals/{proposalId:guid}/approve");
+        patterns.ShouldNotContain("/api/v1/governance/classification/proposals/{proposalId:guid}/reject");
     }
 
     private sealed class InventoryRouteBuilder(IServiceProvider inner) : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder, IServiceProvider, Microsoft.Extensions.DependencyInjection.IServiceProviderIsService

@@ -18,7 +18,7 @@ public static partial class GovernanceEndpoints
     public static IEndpointRouteBuilder MapGovernanceEndpoints(this IEndpointRouteBuilder app)
     {
         // F-Declarative Web API OpenAPI/Swagger Schema & Doc Ingestion
-        app.MapPost("/api/governance/catalog/ingest-openapi", (HttpContext context, IOpenApiIngestionUseCase ingestionUseCase) =>
+        app.MapPost("/api/v1/governance/catalog/ingest-openapi", (HttpContext context, IOpenApiIngestionUseCase ingestionUseCase) =>
             IngestOpenApiAsync(context, ingestionUseCase))
           .RequireAuthorization(GatewayPolicies.OpenApiPublish)
           .WithRequestBodyLimit(20 * 1024 * 1024) // explicit large-body exception to the global Kestrel limit
@@ -37,13 +37,13 @@ public static partial class GovernanceEndpoints
         app.MapDelete("/api/v1/governance/access-profiles/{id}", DeleteProfileAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         // Issue #40: GitOps / Declarative Consent & Row Filter Import API. Amendment 6: Data Governance applies; IT administration submits a proposal.
-        app.MapPost("/api/v1/governance/consents/apply", ApplyOrProposeConsentManifestAsync)
+        app.MapPost("/api/v1/governance/consent-manifests/apply", ApplyOrProposeConsentManifestAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
 
         // Amendment 6: manifest proposals are reviewed by IT administration or Data Governance and decided by one Data Governance member.
-        app.MapGet("/api/v1/governance/consents/proposals/{id:guid}", GetManifestProposalAsync)
+        app.MapGet("/api/v1/governance/consent-manifests/proposals/{id:guid}", GetManifestProposalAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        app.MapPost("/api/v1/governance/consents/proposals/{id:guid}/decision", DecideManifestProposalAsync)
+        app.MapPost("/api/v1/governance/consent-manifests/proposals/{id:guid}/decision", DecideManifestProposalAsync)
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ManifestProposalConfirmed);
 
         return app;

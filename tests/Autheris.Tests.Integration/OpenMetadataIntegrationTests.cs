@@ -58,7 +58,7 @@ public class OpenMetadataIntegrationTests : IClassFixture<OpenMetadataIntegratio
         var client = _factory.CreateClient();
         var content = new StringContent("{\"eventType\":\"entityCreated\",\"entityType\":\"table\"}", Encoding.UTF8, "application/json");
 
-        var response = await client.PostAsync("/api/webhooks/openmetadata", content);
+        var response = await client.PostAsync("/api/v1/webhooks/openmetadata", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
@@ -84,7 +84,7 @@ public class OpenMetadataIntegrationTests : IClassFixture<OpenMetadataIntegratio
         _mockOmClient.GetTableByFqnAsync("service.db.schema.customers", Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<OpenMetadataTable?>(table));
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/openmetadata")
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/webhooks/openmetadata")
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };

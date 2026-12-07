@@ -2,6 +2,7 @@ using System.Text;
 using Autheris.Api.Configuration;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
+using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
 
@@ -29,8 +30,8 @@ public static class DevStartupBanner
             sb.AppendLine($"  GraphQL IDE  {baseUrl}{options.GraphQL.BananaCakePopPath}");
         }
         sb.AppendLine($"  Swagger      {baseUrl}/docs");
-        sb.AppendLine($"  Identity     {baseUrl}/api/auth/session");
-        sb.AppendLine($"  Config       {baseUrl}/api/dev/info");
+        sb.AppendLine($"  Identity     {baseUrl}{ApiRoutes.MeSession}");
+        sb.AppendLine($"  Config       {baseUrl}{ApiRoutes.Dev}/info");
         sb.AppendLine($"  Health       {baseUrl}/health");
 
         var features = DevFeatures.Resolve(options, env.IsDevelopment());
@@ -78,7 +79,7 @@ public static class DevStartupBanner
                 var redirectPath = options.GraphQL.EnableBananaCakePop
                     ? options.GraphQL.BananaCakePopPath
                     : options.GraphQL.EndpointPath;
-                sb.Append($"  {baseUrl}/api/dev/login/{Uri.EscapeDataString(user.Username)}?redirect={redirectPath}");
+                sb.Append($"  {baseUrl}{ApiRoutes.Dev}/login/{Uri.EscapeDataString(user.Username)}?redirect={redirectPath}");
             }
 
             sb.AppendLine();

@@ -134,7 +134,7 @@ public sealed class ManifestProposalService(
                     plan.TenantId.Value,
                     string.Empty,
                     plan.ActorSid.Value,
-                    $"Manifest proposal {proposal.Id:D} for scope '{scope}' awaits a Data Governance decision ({plan.Diff.Count(d => d.Action is not (DeclarativeDiffAction.Unchanged or DeclarativeDiffAction.Skipped))} change(s)). Review: /api/v1/governance/consents/proposals/{proposal.Id:D}",
+                    $"Manifest proposal {proposal.Id:D} for scope '{scope}' awaits a Data Governance decision ({plan.Diff.Count(d => d.Action is not (DeclarativeDiffAction.Unchanged or DeclarativeDiffAction.Skipped))} change(s)). Review: {ApiRoutes.ConsentManifests}/proposals/{proposal.Id:D}",
                     now,
                     ObjectName: scope),
                 ct).ConfigureAwait(false);

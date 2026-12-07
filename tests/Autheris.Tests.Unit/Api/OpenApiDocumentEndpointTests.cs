@@ -35,7 +35,7 @@ public sealed class OpenApiDocumentEndpointTests : IDisposable
         var map = EndpointMapTestKit.Create();
         map.MapGet("/api/v1/governance/things", () => "x");
         map.MapPost("/api/v1/admin/consent/routes/{id}", (string id) => "x");
-        map.MapGet("/api/dev/login/{user}", (string user) => "x");
+        map.MapGet("/api/v1/dev/login/{user}", (string user) => "x");
         map.MapGet("/api/v1/catalog/objects", () => "x");
         map.MapGet("/odata/v4/$openapi", () => "x");
 
@@ -148,7 +148,7 @@ public sealed class OpenApiDocumentEndpointTests : IDisposable
         var paths = doc.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
         paths.ShouldContain("/api/v1/governance/things");
         paths.ShouldContain("/api/v1/admin/consent/routes/{id}");
-        paths.ShouldNotContain(p => p.StartsWith("/api/dev", StringComparison.Ordinal));
+        paths.ShouldNotContain(p => p.StartsWith("/api/v1/dev", StringComparison.Ordinal));
         paths.ShouldNotContain("/api/v1/catalog/objects");
         paths.ShouldNotContain("/odata/v4/$openapi");
         ctx.Response.Headers.CacheControl.ToString().ShouldBe("private, no-cache");

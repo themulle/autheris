@@ -71,7 +71,7 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
         var id = new TableIdentifier("warehouse", "public", "orders");
 
         // 1. Sync registers the missing table, inactive.
-        var sync = await client.PostAsync("/modules/dbt/sync", new StringContent(Manifest, Encoding.UTF8, "application/json"));
+        var sync = await client.PostAsync("/api/v1/integrations/dbt/sync", new StringContent(Manifest, Encoding.UTF8, "application/json"));
         sync.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await sync.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("createdTables").GetArrayLength().ShouldBe(1);
@@ -100,7 +100,7 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
           ]
         }
         """;
-        var inactiveApply = await client.PostAsync("/api/v1/governance/consents/apply", new StringContent(consents, Encoding.UTF8, "application/json"));
+        var inactiveApply = await client.PostAsync("/api/v1/governance/consent-manifests/apply", new StringContent(consents, Encoding.UTF8, "application/json"));
         inactiveApply.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await inactiveApply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("applied").GetInt32().ShouldBe(0);
 
@@ -118,11 +118,11 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
             await repo.UpsertTableMetadataAsync(new TableMetadata { Identifier = id, Table = activated, Columns = current.Columns });
         }
 
-        var apply = await client.PostAsync("/api/v1/governance/consents/apply", new StringContent(consents, Encoding.UTF8, "application/json"));
+        var apply = await client.PostAsync("/api/v1/governance/consent-manifests/apply", new StringContent(consents, Encoding.UTF8, "application/json"));
         apply.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await apply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("applied").GetInt32().ShouldBe(1);
 
-        var second = await client.PostAsync("/modules/dbt/sync", new StringContent(Manifest, Encoding.UTF8, "application/json"));
+        var second = await client.PostAsync("/api/v1/integrations/dbt/sync", new StringContent(Manifest, Encoding.UTF8, "application/json"));
         second.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("createdTables").GetArrayLength().ShouldBe(0);
 
@@ -139,7 +139,7 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
         using var host = CreateHost();
         var client = Client(host);
 
-        var sync = await client.PostAsync("/modules/dbt/sync?dryRun=true", new StringContent(Manifest, Encoding.UTF8, "application/json"));
+        var sync = await client.PostAsync("/api/v1/integrations/dbt/sync?dryRun=true", new StringContent(Manifest, Encoding.UTF8, "application/json"));
         sync.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await sync.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("createdTables").GetArrayLength().ShouldBe(1);
 

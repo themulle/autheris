@@ -175,7 +175,7 @@ public sealed class GatewayExceptionHandlerTests
     {
         var (status, contentType, body) = await HandleAsync(
             new FakePostgresException("42804", "COALESCE types timestamp with time zone and text cannot be matched"),
-            c => c.Request.Path = "/api/v1/consent/requests");
+            c => c.Request.Path = "/api/v1/consents/requests");
 
         status.ShouldBe(StatusCodes.Status500InternalServerError);
         contentType.ShouldStartWith("application/problem+json");
@@ -184,6 +184,26 @@ public sealed class GatewayExceptionHandlerTests
         using var doc = JsonDocument.Parse(body);
         doc.RootElement.GetProperty("code").GetString().ShouldBe("INTERNAL_ERROR");
         doc.RootElement.GetProperty("title").GetString().ShouldBe("The request could not be processed.");
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/consents/bulk", StatusCodes.Status502BadGateway)]
+    [InlineData("/api/v1/consents/bulk/x", StatusCodes.Status502BadGateway)]
+    [InlineData("/api/v1/consents/BULK", StatusCodes.Status502BadGateway)]
+    [InlineData("/api/v1/consents/bundle", StatusCodes.Status500InternalServerError)]
+    [InlineData("/api/v1/consents/requests", StatusCodes.Status500InternalServerError)]
+    [InlineData("/api/v1/governance/consent-manifests/apply", StatusCodes.Status500InternalServerError)]
+    [InlineData("/api/v1/me/usage", StatusCodes.Status500InternalServerError)]
+    [InlineData("/api/v1/me/2fa/enroll", StatusCodes.Status500InternalServerError)]
+    public async Task ControlPlane_ConsentsBulk_Unchanged(string path, int expectedStatus)
+    {
+        // SEC-1624-07: the bulk route keeps its pre-rename classification (data plane); the moved control-plane routes keep theirs.
+        var (status, _, _) = await HandleAsync(
+            new FakePostgresException("42804", "COALESCE types timestamp with time zone and text cannot be matched"),
+            c => c.Request.Path = path);
+
+        status.ShouldBe(expectedStatus);
     }
 
     [Fact]

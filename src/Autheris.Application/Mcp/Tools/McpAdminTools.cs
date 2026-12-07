@@ -27,7 +27,7 @@ public static class McpAdminTools
     private static readonly TableIdentifier AdminControlPlaneTable = new("governance", "admin", "control_plane");
 
     private const string ConfirmationHint =
-        "Two-phase (ADR-03): the first call only returns a planId; confirm it with TOTP (POST /api/governance/plans/{planId}/confirm), " +
+        "Two-phase (ADR-03): the first call only returns a planId; confirm it with TOTP (POST /api/v1/governance/plans/{planId}/confirm), " +
         "then repeat the call with the same arguments plus planId and confirmationToken.";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -313,7 +313,7 @@ public static class McpAdminTools
     /// Two-phase confirmation of a mutating admin tool (ADR-03, the mechanism of <c>admin_apply_access</c>). Without <c>planId</c> and
     /// <c>confirmationToken</c> the call only plans the operation: the plan binds the tool and the SHA-256 digest of the canonical
     /// arguments and is answered with its planId (nothing is changed). The administrator confirms the plan with TOTP
-    /// (<c>POST /api/governance/plans/{planId}/confirm</c>) and repeats the call with the same arguments plus <c>planId</c> and
+    /// (<c>POST /api/v1/governance/plans/{planId}/confirm</c>) and repeats the call with the same arguments plus <c>planId</c> and
     /// <c>confirmationToken</c>; the token is verified and consumed once before the operation runs (null is returned then). Any
     /// mismatch throws <see cref="SecurityException"/>.
     /// </summary>
@@ -348,7 +348,7 @@ public static class McpAdminTools
                 target,
                 planId = plan.PlanId,
                 expiresAt = plan.ExpiresAt,
-                nextStep = $"Confirm the plan with TOTP (POST /api/governance/plans/{plan.PlanId}/confirm), then call '{operation}' again with the same arguments plus 'planId' and 'confirmationToken'."
+                nextStep = $"Confirm the plan with TOTP (POST /api/v1/governance/plans/{plan.PlanId}/confirm), then call '{operation}' again with the same arguments plus 'planId' and 'confirmationToken'."
             }, JsonOptions));
         }
 

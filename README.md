@@ -96,7 +96,7 @@ Autheris authenticates every request before reaching the access decision point:
 
 - **OIDC / JWT Bearer**: Microsoft Entra ID and AD FS tokens normalized into canonical user and group SIDs.
 - **Kerberos / Negotiate (experimental, not tested end to end)**: Windows Integrated Authentication for domain-joined clients and containers.
-- **HTTP Basic & TOTP**: Salted PBKDF2 Basic credentials (`/api/auth/login`) and RFC 6238 TOTP step-up verification (`/api/v1/auth/2fa/*`).
+- **HTTP Basic & TOTP**: Salted PBKDF2 Basic credentials (`/api/v1/auth/login`) and RFC 6238 TOTP step-up verification (`/api/v1/auth/2fa/*`).
 - **Ingress `ForwardAuth`**: Trusted reverse-proxy identity headers (`X-Forwarded-User`, `X-Forwarded-Groups`) verified by CIDR allowlist and shared secret (`X-Forwarded-Secret`).
 - **SCIM 2.0 Provisioning**: On-premises Active Directory users, groups, and memberships synchronized via `/scim/v2/*` and combined with token groups.
 

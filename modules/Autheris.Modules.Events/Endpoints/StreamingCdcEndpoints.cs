@@ -32,7 +32,7 @@ public static class StreamingCdcEndpoints
     internal static void MapEndpoints(RouteGroupBuilder app)
     {
         // CDC & Realtime Streaming Ingestion Endpoint (P5)
-        app.MapPost(EventsRoutes.CdcPrefix + "/events", async (
+        app.MapPost("/events", async (
             HttpRequest request,
             [FromServices] IModuleRequestContext requestContext,
             ICdcEventIngestionService ingestionService,
@@ -106,13 +106,13 @@ public static class StreamingCdcEndpoints
 
         // F-EVT-01: CloudEvents Outbound Webhook Subscriptions (answer 501 when Gateway:Events:CdcWebhooks:Enabled is false;
         // the subscription store and the delivery service are not registered while disabled).
-        app.MapGet(EventsRoutes.CdcPrefix + "/subscriptions", (Delegate)ListSubscriptionsAsync)
+        app.MapGet("/subscriptions", (Delegate)ListSubscriptionsAsync)
             .RequireAuthorization().WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
-        app.MapPost(EventsRoutes.CdcPrefix + "/subscriptions", CreateSubscriptionAsync)
+        app.MapPost("/subscriptions", CreateSubscriptionAsync)
             .RequireAuthorization().WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
-        app.MapDelete(EventsRoutes.CdcPrefix + "/subscriptions/{id}", DeleteSubscriptionAsync)
+        app.MapDelete("/subscriptions/{id}", DeleteSubscriptionAsync)
             .RequireAuthorization().WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
     }
 
@@ -377,7 +377,7 @@ public static class StreamingCdcEndpoints
             return EventsProblems.TooManyRequests("CDC_SUBSCRIPTION_QUOTA_EXCEEDED", "The subscription limit has been reached.", context);
         }
 
-        return Results.Created($"{EventsRoutes.Prefix}{EventsRoutes.CdcPrefix}/subscriptions/{securedSub.Id}", CdcSubscriptionView.From(securedSub));
+        return Results.Created($"{EventsRoutes.Prefix}/subscriptions/{securedSub.Id}", CdcSubscriptionView.From(securedSub));
     }
 
     internal static async Task<IResult> DeleteSubscriptionAsync(string id, HttpContext context)

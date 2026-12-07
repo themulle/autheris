@@ -49,7 +49,7 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
     }
 
     [Theory]
-    [InlineData("/api/v1/usage/me")]
+    [InlineData("/api/v1/me/usage")]
     [InlineData("/api/v1/usage/users")]
     [InlineData("/api/v1/usage/groups")]
     [InlineData("/api/v1/usage/tenant")]

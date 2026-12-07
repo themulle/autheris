@@ -298,7 +298,7 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
     [MemberData(nameof(Modes))]
     public async Task Same_user_same_groups_identical_security_context_across_modes(Mode mode)
     {
-        using var request = Get("/api/auth/login", mode);
+        using var request = Get("/api/v1/auth/login", mode);
         var response = await _fixture.Factory.CreateClient().SendAsync(request);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);

@@ -120,7 +120,7 @@ internal static partial class DbtEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var validatedMaxManifestBytes = DbtModuleOptions.ValidateLimit(maxManifestBytes);
-        var app = endpoints.MapGroup("/modules/dbt");
+        var app = endpoints.MapGroup(ApiRoutes.DbtIntegration);
 
         // dbt Ingestion & Exposure Endpoints (F-DATA-11)
         app.MapPost("/sync", HandleSyncAsync)

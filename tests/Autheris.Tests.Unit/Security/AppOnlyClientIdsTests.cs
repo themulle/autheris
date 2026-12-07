@@ -54,9 +54,9 @@ public sealed class AppOnlyClientIdsTests
     }
 
     [Theory]
-    [InlineData("GET", "/api/v1/consent/events", true)]
-    [InlineData("GET", "/api/v1/consent/requests", true)]
-    [InlineData("GET", "/api/v1/consent/grants", true)]
+    [InlineData("GET", "/api/v1/consents/events", true)]
+    [InlineData("GET", "/api/v1/consents/requests", true)]
+    [InlineData("GET", "/api/v1/consents/grants", true)]
     [InlineData("POST", "/api/v1/sql", false)]
     [InlineData("POST", "/graphql", false)]
     [InlineData("POST", "/mcp", false)]
@@ -126,7 +126,7 @@ public sealed class AppOnlyClientIdsTests
         var middleware = new ReadOnlyTokenMiddleware(_ => { passed = true; return Task.CompletedTask; }, "/graphql", "/mcp");
         var ctx = new DefaultHttpContext { User = principal, Response = { Body = new MemoryStream() } };
         ctx.Request.Method = "POST";
-        ctx.Request.Path = "/api/v1/consent/requests/00000000-0000-0000-0000-000000000001/decision";
+        ctx.Request.Path = "/api/v1/consents/requests/00000000-0000-0000-0000-000000000001/decision";
 
         await middleware.InvokeAsync(ctx);
 

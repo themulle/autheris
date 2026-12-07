@@ -52,7 +52,6 @@ public static class McpEndpoints
     internal static IEndpointRouteBuilder MapWellKnownDiscoveryStubs(this IEndpointRouteBuilder app)
     {
         app.MapGet("/.well-known/{doc:regex(^(oauth-authorization-server|openid-configuration)$)}", () => Results.NotFound())
-            .WithIngressTransport(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest)
             .AllowAnonymous()
             .WithAuditExemption("Public 404 AS and OIDC discovery stub");
         return app;

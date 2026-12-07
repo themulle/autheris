@@ -47,7 +47,7 @@ public sealed class ResourceGroupMiddleware
         // Skip system, metrics, and health endpoints so observability is never starved
         if (GatewayEndpointMetadata.IsHealthProbe(context) ||
             GatewayEndpointMetadata.IsMetricsEndpoint(context) ||
-            path.StartsWithSegments("/api/governance/system", StringComparison.OrdinalIgnoreCase))
+            path.StartsWithSegments(ApiRoutes.GovernanceSystem, StringComparison.OrdinalIgnoreCase))
         {
             await _next(context);
             return;

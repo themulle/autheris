@@ -28,7 +28,7 @@ public sealed class ApiRouteContractTests
 
     private static readonly string[] AdminPrefixes =
     [
-        "/api/v1/governance/", "/api/v1/admin/", "/api/admin/", "/api/governance/", "/api/v1/tenants/",
+        "/api/v1/governance/", "/api/v1/admin/", "/api/governance/", "/api/v1/tenants/",
     ];
 
     private static readonly string[] ExcludedSegments = ["dev", "test-auth", "testauth", "diagnostics", "health"];
@@ -180,7 +180,7 @@ public sealed class ApiRouteContractTests
         foreach (var path in document.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name))
         {
             if (!registered.Contains(path)) { throw new Shouldly.ShouldAssertException("Document path without a live route: " + path); }
-            path.ShouldNotStartWith("/api/dev");
+            path.ShouldNotStartWith("/api/v1/dev");
             path.ShouldNotContain("test-auth");
             path.ShouldNotContain("diagnostics");
             path.ShouldNotContain("/odata/");
@@ -188,7 +188,7 @@ public sealed class ApiRouteContractTests
         }
 
         var json = document.RootElement.GetRawText();
-        json.ShouldNotContain("/api/dev/");
+        json.ShouldNotContain("/api/v1/dev/");
     }
 
     [Fact]

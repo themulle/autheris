@@ -225,7 +225,7 @@ public sealed class ClassificationInboxSourceTests
         var result = await new ClassificationInboxSource().ListAsync(admin, 500, CancellationToken.None);
 
         result.Items.Select(i => i.Id).ShouldBe([newer.ProposalId.ToString("D"), older.ProposalId.ToString("D")]);
-        result.Items[0].Links.Decision.ShouldBe($"/api/governance/classification/proposals/{newer.ProposalId:D}/decision");
+        result.Items[0].Links.Decision.ShouldBe($"/api/v1/governance/classification/proposals/{newer.ProposalId:D}/decision");
         result.Items[0].Target.ShouldBe("sales.dbo.invoices");
     }
 }
@@ -277,7 +277,7 @@ public sealed class ManifestInboxSourceTests
         var item = result.Items.ShouldHaveSingleItem();
         item.Id.ShouldBe(foreign.Id.ToString("D"));
         item.Target.ShouldBe("theirs");
-        item.Links.Decision.ShouldBe($"/api/v1/governance/consents/proposals/{foreign.Id:D}/decision");
+        item.Links.Decision.ShouldBe($"/api/v1/governance/consent-manifests/proposals/{foreign.Id:D}/decision");
         System.Text.Json.JsonSerializer.Serialize(item).ShouldNotContain("body");
     }
 
@@ -348,7 +348,7 @@ public sealed class DbtInboxSourceTests
         var result = await new DbtInboxSource().ListAsync(admin, 500, CancellationToken.None);
 
         result.Items.Select(i => i.Target).ShouldBe(["sales.dbo.invoices", "sales.dbo.orders"]);
-        result.Items.ShouldAllBe(i => i.Kind == "DBT_PROPOSAL" && i.Links.Decision.StartsWith("/modules/dbt/proposals/", StringComparison.Ordinal));
+        result.Items.ShouldAllBe(i => i.Kind == "DBT_PROPOSAL" && i.Links.Decision.StartsWith("/api/v1/integrations/dbt/proposals/", StringComparison.Ordinal));
         System.Text.Json.JsonSerializer.Serialize(result.Items).ShouldNotContain("email");
     }
 
@@ -423,7 +423,7 @@ public sealed class ConsentInboxSourceTests
         var stranger = await new ConsentInboxSource().ListAsync(Http(fixture.Service, "user:mallory"), 500, CancellationToken.None);
 
         owner.Items.ShouldHaveSingleItem().Id.ShouldBe(own.Id.ToString("D"));
-        owner.Items[0].Links.Decision.ShouldBe($"/api/v1/consent/requests/{own.Id:D}/decision");
+        owner.Items[0].Links.Decision.ShouldBe($"/api/v1/consents/requests/{own.Id:D}/decision");
         stranger.Items.ShouldBeEmpty();
     }
 

@@ -1,5 +1,6 @@
 namespace Autheris.Application.ConsentRequests.Events;
 
+using Autheris.Domain.Common;
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -65,7 +66,7 @@ public static class ConsentEventPayloads
             request.Version <= 0 ? 1 : request.Version,
             request.WorkflowMode.ToSqlString(),
             occurredAt,
-            new ConsentEventLinks($"/api/v1/consent/requests/{request.Id}", "/api/v1/consent/events"));
+            new ConsentEventLinks($"{ApiRoutes.Consents}/requests/{request.Id}", ApiRoutes.Consents + "/events"));
     }
 
     public static ConsentThinEventPayload ForGrant(
@@ -89,7 +90,7 @@ public static class ConsentEventPayloads
             version <= 0 ? 1 : version,
             workflowMode.ToSqlString(),
             occurredAt,
-            new ConsentEventLinks($"/api/v1/consent/grants/{consent.Id}", "/api/v1/consent/events"),
+            new ConsentEventLinks($"{ApiRoutes.Consents}/grants/{consent.Id}", ApiRoutes.Consents + "/events"),
             reminderStage);
     }
 

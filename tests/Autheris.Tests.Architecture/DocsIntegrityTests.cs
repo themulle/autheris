@@ -220,7 +220,11 @@ public sealed class DocsIntegrityTests
         "/api/webhooks/itsm",
         "/api/webhooks/servicenow",
         "/api/webhooks/jira",
-        "/api/webhooks/catalog"
+        "/api/webhooks/catalog",
+        "/api/v1/webhooks/itsm",
+        "/api/v1/webhooks/servicenow",
+        "/api/v1/webhooks/jira",
+        "/api/v1/webhooks/catalog"
     ];
 
     [Fact]

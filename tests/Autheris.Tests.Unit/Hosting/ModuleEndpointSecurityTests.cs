@@ -3,6 +3,7 @@ namespace Autheris.Tests.Unit.Hosting;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -263,6 +264,133 @@ public sealed class ModuleEndpointSecurityTests
         Should.Throw<ModuleLoadException>(() => registrar.MapGroup("/modules/samplex/x"));
         Should.Throw<ModuleLoadException>(() => registrar.MapGroup("/modules/Sample/x"));
         Should.NotThrow(() => registrar.MapGroup("/modules/sample/x"));
+    }
+
+    // SEC-1624-01: host-owned module route prefix map.
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void RoutePrefix_DbtMapsToIntegrationsDbt()
+    {
+        // SEC-1624-01
+        using var app = new FakeEndpointRouteBuilder();
+        var registrar = new ModuleEndpointRegistrar(app, "dbt");
+
+        Should.NotThrow(() => registrar.MapGroup("/api/v1/integrations/dbt"));
+        Should.NotThrow(() => registrar.MapGroup("/api/v1/integrations/dbt/x"));
+        Should.Throw<ModuleLoadException>(() => registrar.MapGroup("/modules/dbt"));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/lineage")]
+    [InlineData("/api/v1/cdc")]
+    [InlineData("/api/v1/integrations")]
+    [InlineData("/api/v1/integrations/other")]
+    [InlineData("/api/v1/governance")]
+    [InlineData("/modules/dbt")]
+    public void RoutePrefix_DbtRefusedOutsideOwnPrefix(string prefix)
+    {
+        // SEC-1624-01
+        using var app = new FakeEndpointRouteBuilder();
+        var registrar = new ModuleEndpointRegistrar(app, "dbt");
+
+        Should.Throw<ModuleLoadException>(() => registrar.MapGroup(prefix));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/lineage")]
+    [InlineData("/api/v1/integrations/dbt")]
+    [InlineData("/modules/events")]
+    public void RoutePrefix_EventsRefusedLineageAndDbtPrefix(string prefix)
+    {
+        // SEC-1624-01
+        using var app = new FakeEndpointRouteBuilder();
+        var registrar = new ModuleEndpointRegistrar(app, "events");
+
+        Should.Throw<ModuleLoadException>(() => registrar.MapGroup(prefix));
+        Should.NotThrow(() => registrar.MapGroup("/api/v1/cdc"));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/integrations/dbtx")]
+    [InlineData("/api/v1/integrations/dbtx/sync")]
+    [InlineData("/api/v1/integrations/dbt-evil")]
+    [InlineData("/api/v1/integrations/DBT")]
+    public void RoutePrefix_DbtxSegmentBoundaryRefused(string prefix)
+    {
+        // SEC-1624-01
+        using var app = new FakeEndpointRouteBuilder();
+        var registrar = new ModuleEndpointRegistrar(app, "dbt");
+
+        Should.Throw<ModuleLoadException>(() => registrar.MapGroup(prefix));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void RoutePrefix_UnknownModuleKeepsModulesNamespace()
+    {
+        // SEC-1624-01
+        ModuleRoutePrefixes.For("lakehouse").ShouldBe("/modules/lakehouse");
+        ModuleRoutePrefixes.For("OpenMetadata").ShouldBe("/modules/openmetadata");
+        ModuleRoutePrefixes.For("acme").ShouldBe("/modules/acme");
+
+        using var app = new FakeEndpointRouteBuilder();
+        var registrar = new ModuleEndpointRegistrar(app, "acme");
+        Should.NotThrow(() => registrar.MapGroup("/modules/acme/x"));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("acme", "/api/v1/integrations/dbt")]
+    [InlineData("acme", "/api/v1/cdc")]
+    [InlineData("acme", "/api/v1/lineage")]
+    [InlineData("acme", "/api/v1/governance/x")]
+    [InlineData("lakehouse", "/api/v1/cdc")]
+    public void RoutePrefix_ThirdPartyRefusedApiV1(string moduleId, string prefix)
+    {
+        // SEC-1624-01
+        using var app = new FakeEndpointRouteBuilder();
+        var registrar = new ModuleEndpointRegistrar(app, moduleId);
+
+        Should.Throw<ModuleLoadException>(() => registrar.MapGroup(prefix));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/integrations/dbt/../x")]
+    [InlineData("/api/v1/integrations/dbt/./x")]
+    [InlineData("/api/v1/integrations/dbt//x")]
+    [InlineData("/api/v1/integrations/dbt/%2e%2e/x")]
+    [InlineData("/api/v1/integrations/dbt/%2E%2E%2fx")]
+    [InlineData("/api/v1/integrations%2fdbt/x")]
+    public void RoutePrefix_DotEncodedEmptySegmentsRefused(string prefix)
+    {
+        // SEC-1624-01
+        using var app = new FakeEndpointRouteBuilder();
+        var registrar = new ModuleEndpointRegistrar(app, "dbt");
+
+        Should.Throw<ModuleLoadException>(() => registrar.MapGroup(prefix));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void RoutePrefix_MapValuesUnique()
+    {
+        // SEC-1624-01
+        var entries = ModuleRoutePrefixes.Entries;
+        entries.ShouldNotBeEmpty();
+        entries.Values.Distinct(StringComparer.Ordinal).Count().ShouldBe(entries.Count);
+        entries.Keys.ShouldAllBe(k => k.All(c => !char.IsUpper(c)));
+        entries.Values.ShouldAllBe(v => v.StartsWith("/api/v1/", StringComparison.Ordinal));
+        entries.ShouldBe(new Dictionary<string, string>
+        {
+            ["dbt"] = "/api/v1/integrations/dbt",
+            ["lineage"] = "/api/v1/lineage",
+            ["events"] = "/api/v1/cdc",
+        }, ignoreOrder: true);
     }
 
     [Theory]

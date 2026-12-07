@@ -54,7 +54,7 @@ public sealed class HostFilteringPipelineTests : IClassFixture<HostFilteringPipe
     public async Task Request_WithUnlistedHost_Returns400()
     {
         var client = _factory.CreateClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/session");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/me/session");
         request.Headers.Host = "evil.example";
 
         var response = await client.SendAsync(request);

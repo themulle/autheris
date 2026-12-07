@@ -59,15 +59,13 @@ public sealed class EventsModuleAbsentTests : IClassFixture<EventsModuleAbsentTe
         using var client = Admin(_absent);
         var routes = new (HttpMethod Method, string Path)[]
         {
-            // New and old paths: the old API routes are gone for good, the module routes exist only with the module.
-            (HttpMethod.Post, "/modules/events/v1/cdc/events"),
-            (HttpMethod.Get, "/modules/events/v1/cdc/streams"),
-            (HttpMethod.Get, "/modules/events/v1/cdc/subscriptions"),
-            (HttpMethod.Post, "/modules/events/v1/cdc/streams/0123456789abcdef0123456789abcdef/resync"),
+            // The CDC routes exist only with the module; the retired module paths are gone for good.
             (HttpMethod.Post, "/api/v1/cdc/events"),
             (HttpMethod.Get, "/api/v1/cdc/streams"),
             (HttpMethod.Get, "/api/v1/cdc/subscriptions"),
             (HttpMethod.Delete, "/api/v1/cdc/subscriptions/some-id"),
+            (HttpMethod.Post, "/api/v1/cdc/streams/0123456789abcdef0123456789abcdef/resync"),
+            (HttpMethod.Post, "/modules/events/v1/cdc/events"),
         };
 
         foreach (var (method, path) in routes)
@@ -84,7 +82,7 @@ public sealed class EventsModuleAbsentTests : IClassFixture<EventsModuleAbsentTe
 
         // Anonymous callers never see a 401 on a route that does not exist.
         using var anonymous = _absent.CreateClient();
-        using var anonymousResponse = await anonymous.PostAsync("/modules/events/v1/cdc/events", new StringContent(DebeziumBody, Encoding.UTF8, "application/json"));
+        using var anonymousResponse = await anonymous.PostAsync("/api/v1/cdc/events", new StringContent(DebeziumBody, Encoding.UTF8, "application/json"));
         anonymousResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
@@ -150,19 +148,19 @@ public sealed class EventsModuleAbsentTests : IClassFixture<EventsModuleAbsentTe
     public async Task Cdc_ingest_requires_auth_and_audits_under_module()
     {
         using var anonymous = _withModule.CreateClient();
-        using var denied = await anonymous.PostAsync("/modules/events/v1/cdc/events", new StringContent(DebeziumBody, Encoding.UTF8, "application/json"));
+        using var denied = await anonymous.PostAsync("/api/v1/cdc/events", new StringContent(DebeziumBody, Encoding.UTF8, "application/json"));
         denied.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         using var client = Admin(_withModule);
-        using var accepted = await client.PostAsync("/modules/events/v1/cdc/events", new StringContent(DebeziumBody, Encoding.UTF8, "application/json"));
+        using var accepted = await client.PostAsync("/api/v1/cdc/events", new StringContent(DebeziumBody, Encoding.UTF8, "application/json"));
         accepted.StatusCode.ShouldBe(HttpStatusCode.Accepted);
 
         using var scope = _withModule.Services.CreateScope();
         var entries = (await scope.ServiceProvider.GetRequiredService<IAuditLogRepository>().GetAuditLogEntriesAsync(1000)).ToArray();
         entries.ShouldContain(e => e.EventType == AuditEventTypes.StreamSubscribe);
 
-        // The old path stays gone with the module loaded.
-        using var legacy = await client.PostAsync("/api/v1/cdc/events", new StringContent(DebeziumBody, Encoding.UTF8, "application/json"));
+        // The retired module path stays gone with the module loaded.
+        using var legacy = await client.PostAsync("/modules/events/v1/cdc/events", new StringContent(DebeziumBody, Encoding.UTF8, "application/json"));
         legacy.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 

@@ -43,7 +43,7 @@ public sealed class BasicAuthDxTests
         return new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
     }
 
-    // ---------- /api/auth/session ----------
+    // ---------- /api/v1/me/session ----------
 
     [Fact]
     public async Task GetSession_ForSessionPrincipal_ReturnsIdentityAndSessionInfo()
@@ -74,7 +74,7 @@ public sealed class BasicAuthDxTests
         json.GetProperty("session").ValueKind.ShouldBe(JsonValueKind.Null);
     }
 
-    // ---------- /api/auth/logout ----------
+    // ---------- /api/v1/auth/logout ----------
 
     private static (DefaultHttpContext Context, IAuthenticationService Auth, ITokenRevocationService Revocation) LogoutContext(
         ClaimsPrincipal user, GatewayOptions? options = null)

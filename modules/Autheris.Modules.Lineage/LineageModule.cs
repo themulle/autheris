@@ -2,6 +2,7 @@ namespace Autheris.Modules.Lineage;
 
 using System;
 using System.Collections.Generic;
+using Autheris.Domain.Common;
 using Autheris.Modules.Abstractions;
 using Autheris.Modules.Lineage.Domain;
 using Autheris.Modules.Lineage.Endpoints;
@@ -14,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 public sealed class LineageModule : IAutherisModule
 {
     public const string ModuleId = "lineage";
-    public const string RouteGroupPrefix = "/modules/lineage";
+    public const string RouteGroupPrefix = ApiRoutes.Lineage;
 
     public string Id => ModuleId;
 

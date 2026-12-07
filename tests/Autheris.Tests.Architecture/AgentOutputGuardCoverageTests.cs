@@ -118,7 +118,7 @@ public sealed class AgentOutputGuardCoverageTests
     [InlineData("GET", "/health/live")]
     [InlineData("GET", "/health/ready")]
     [InlineData("GET", "/metrics")]
-    [InlineData("GET", "/api/auth/session")]
+    [InlineData("GET", "/api/v1/me/session")]
     [InlineData("GET", "/api/v1/openapi/external.json")]
     [InlineData("GET", "/api/v1/sql/openapi.json")]
     [InlineData("GET", "/api/v1/queries/openapi.json")]

@@ -790,7 +790,7 @@ WHERE id = @id AND tenant_id = @tenant
                 nextVersion,
                 request.WorkflowMode.ToSqlString(),
                 expiredAt,
-                new ConsentEventLinks($"/api/v1/consent/requests/{request.Id}", "/api/v1/consent/events"));
+                new ConsentEventLinks($"{ApiRoutes.Consents}/requests/{request.Id}", ApiRoutes.Consents + "/events"));
             await AppendConsentEventInTransactionAsync(
                 conn,
                 tx,

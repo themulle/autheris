@@ -41,14 +41,14 @@ public sealed class DevExperienceEndpointIntegrationTests
             .SelectMany(d => d.Endpoints)
             .OfType<RouteEndpoint>()
             .Select(e => e.RoutePattern.RawText ?? string.Empty)
-            .Where(p => p.StartsWith("/api/dev", StringComparison.Ordinal))
+            .Where(p => p.StartsWith(Autheris.Domain.Common.ApiRoutes.Dev, StringComparison.Ordinal))
             .ToList();
     }
 
     [Fact]
     public void DevRoutes_AreMappedInDevelopment()
     {
-        MappedDevRoutes("Development").ShouldBe(["/api/dev/personas", "/api/dev/info", "/api/dev/login/{persona}"], ignoreOrder: true);
+        MappedDevRoutes("Development").ShouldBe(["/api/v1/dev/personas", "/api/v1/dev/info", "/api/v1/dev/login/{persona}"], ignoreOrder: true);
     }
 
     [Theory]
@@ -56,6 +56,8 @@ public sealed class DevExperienceEndpointIntegrationTests
     [InlineData("Staging")]
     public void DevRoutes_AreNotMappedOutsideDevelopment(string environment)
     {
+        // The Development inventory proves that the prefix filter selects routes at all.
+        MappedDevRoutes("Development").ShouldNotBeEmpty();
         MappedDevRoutes(environment).ShouldBeEmpty();
     }
 }

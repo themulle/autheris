@@ -42,7 +42,7 @@ public sealed class ReadOnlyTokenGetRouteTests
 
     private static readonly string[] SideEffectingExemptions =
     [
-        "/api/dev/login/{persona}|GET"
+        "/api/v1/dev/login/{persona}|GET"
     ];
 
     private static string NormalizePattern(RouteEndpoint endpoint)

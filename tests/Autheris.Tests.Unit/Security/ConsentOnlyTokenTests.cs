@@ -132,7 +132,7 @@ public sealed class ConsentOnlyTokenTests
         foreach (var (method, path) in new[]
         {
             ("GET", "/api/v1/me/inbox"),
-            ("POST", "/api/v1/consent/requests/00000000-0000-0000-0000-000000000001/decision")
+            ("POST", "/api/v1/consents/requests/00000000-0000-0000-0000-000000000001/decision")
         })
         {
             var passed = false;
@@ -149,10 +149,10 @@ public sealed class ConsentOnlyTokenTests
 
     [Theory]
     [InlineData("GET", "/api/v1/me/inbox")]
-    [InlineData("POST", "/api/v1/consent/requests/00000000-0000-0000-0000-000000000001/decision")]
-    [InlineData("GET", "/api/v1/consent/grants")]
+    [InlineData("POST", "/api/v1/consents/requests/00000000-0000-0000-0000-000000000001/decision")]
+    [InlineData("GET", "/api/v1/consents/grants")]
     [InlineData("GET", "/api/v1/catalog/search")]
-    [InlineData("GET", "/api/auth/session")]
+    [InlineData("GET", "/api/v1/me/session")]
     [InlineData("GET", "/api/v1/governance/deputies")]
     [InlineData("HEAD", "/api/v1/governance/deputies")]
     [InlineData("GET", "/api/v1/governance/containers/domain/00000000-0000-0000-0000-000000000001/grants")]
@@ -315,5 +315,157 @@ public sealed class ConsentOnlyTokenTests
         result.Failed.ShouldBeTrue();
         result.FailureMessage.ShouldNotBeNull();
         result.FailureMessage.ShouldContain("AccessReviewScopes");
+    }
+
+    private static async Task<(bool Passed, int Status)> InvokeConsentOnlyAsync(string method, string path)
+    {
+        var passed = false;
+        var middleware = new ReadOnlyTokenMiddleware(_ => { passed = true; return Task.CompletedTask; }, "/graphql", "/mcp");
+        var identity = new ClaimsIdentity([new Claim("oid", "u1")], "Bearer");
+        TokenAccessScope.MarkConsentOnly(identity);
+        var ctx = new DefaultHttpContext { User = new ClaimsPrincipal(identity), Response = { Body = new MemoryStream() } };
+        ctx.Request.Method = method;
+        ctx.Request.Path = path;
+
+        await middleware.InvokeAsync(ctx);
+
+        return (passed, ctx.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/me/session", true)]
+    [InlineData("GET", "/api/v1/me/session/", false)]
+    [InlineData("GET", "/api/v1/me/SESSION", true)]
+    [InlineData("GET", "/api/v1/me/session/extra", false)]
+    [InlineData("GET", "/api/v1/me/sessions", false)]
+    [InlineData("GET", "/api/v1/me", false)]
+    [InlineData("GET", "/api/v1/me/limits", false)]
+    [InlineData("GET", "/api/v1/me/usage", false)]
+    [InlineData("POST", "/api/v1/me/2fa/enroll", false)]
+    [InlineData("GET", "/api/v1/auth/login", false)]
+    public async Task ConsentOnly_PermitsOnlyExactMeSession(string method, string path, bool expectedPassed)
+    {
+        // SEC-1624-02
+        var (passed, status) = await InvokeConsentOnlyAsync(method, path);
+
+        passed.ShouldBe(expectedPassed);
+        if (!expectedPassed)
+        {
+            status.ShouldBe(StatusCodes.Status403Forbidden);
+        }
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/auth/session")]
+    [InlineData("GET", "/api/auth/session/")]
+    [InlineData("GET", "/api/auth/login")]
+    public async Task ConsentOnly_DeniedOnOldAuthSession(string method, string path)
+    {
+        // SEC-1624-02: the retired prefix grants nothing to a consent-only token.
+        var (passed, status) = await InvokeConsentOnlyAsync(method, path);
+
+        passed.ShouldBeFalse();
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/consents/bulk")]
+    [InlineData("GET", "/api/v1/consents/bulk")]
+    public async Task ConsentOnly_DeniedOnConsentsBulk(string method, string path)
+    {
+        // SEC-1624-02
+        var (passed, status) = await InvokeConsentOnlyAsync(method, path);
+
+        passed.ShouldBeFalse();
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/consents/bundle")]
+    [InlineData("GET", "/api/v1/consents/bundle")]
+    public async Task ConsentOnly_DeniedOnConsentsBundle(string method, string path)
+    {
+        // SEC-1624-02: the bundle route sat outside the consent-only scope before the consent root was renamed.
+        var (passed, status) = await InvokeConsentOnlyAsync(method, path);
+
+        passed.ShouldBeFalse();
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/consents/bulk/")]
+    [InlineData("/api/v1/consents/bulk/anything")]
+    [InlineData("/api/v1/consents/BULK")]
+    [InlineData("/api/v1/CONSENTS/Bulk/x")]
+    [InlineData("/api/v1/consents/bundle/")]
+    [InlineData("/api/v1/consents/bundle/anything")]
+    [InlineData("/api/v1/consents/BUNDLE")]
+    [InlineData("/API/V1/Consents/Bundle/x/y")]
+    public async Task ConsentOnly_DeniedOnBulkBundleSubpathsAndCaseVariants(string path)
+    {
+        // SEC-1624-02: the explicit deny is segment aware, case-insensitive and covers sub-paths.
+        var (passed, status) = await InvokeConsentOnlyAsync("POST", path);
+
+        passed.ShouldBeFalse();
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/governance/consent-manifests/apply")]
+    [InlineData("GET", "/api/v1/governance/consent-manifests/proposals/00000000-0000-0000-0000-000000000001")]
+    [InlineData("POST", "/api/v1/governance/consent-manifests/proposals/00000000-0000-0000-0000-000000000001/decision")]
+    public async Task ConsentOnly_DeniedOnConsentManifests(string method, string path)
+    {
+        // SEC-1624-02
+        var (passed, status) = await InvokeConsentOnlyAsync(method, path);
+
+        passed.ShouldBeFalse();
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/me/usage")]
+    [InlineData("POST", "/api/v1/me/2fa/enroll")]
+    [InlineData("POST", "/api/v1/me/2fa/verify-enrollment")]
+    [InlineData("GET", "/api/v1/me")]
+    [InlineData("GET", "/api/v1/me/limits")]
+    public async Task ConsentOnly_DeniedOnMeUsageAnd2fa(string method, string path)
+    {
+        // SEC-1624-02: no /api/v1/me prefix permit; only the exact session route (and the inbox read) are allowed.
+        var (passed, status) = await InvokeConsentOnlyAsync(method, path);
+
+        passed.ShouldBeFalse();
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/consent/grants")]
+    [InlineData("POST", "/api/v1/consent/requests")]
+    [InlineData("POST", "/api/v1/consent/requests/00000000-0000-0000-0000-000000000001/decision")]
+    [InlineData("GET", "/api/v1/consent")]
+    public async Task ConsentOnly_DeniedOnOldConsentPrefix(string method, string path)
+    {
+        // SEC-1624-02: the retired singular prefix grants nothing to a consent-only token.
+        var (passed, status) = await InvokeConsentOnlyAsync(method, path);
+
+        passed.ShouldBeFalse();
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/consents/requests")]
+    [InlineData("POST", "/api/v1/consents/requests")]
+    [InlineData("POST", "/api/v1/consents/requests/00000000-0000-0000-0000-000000000001/decision")]
+    [InlineData("POST", "/api/v1/consents/requests/00000000-0000-0000-0000-000000000001/withdraw")]
+    [InlineData("GET", "/api/v1/consents/grants")]
+    [InlineData("GET", "/api/v1/consents/grants/00000000-0000-0000-0000-000000000001")]
+    [InlineData("POST", "/api/v1/consents/grants/00000000-0000-0000-0000-000000000001/revoke")]
+    [InlineData("GET", "/api/v1/consents/events")]
+    public async Task ConsentOnly_PermitsConsentsRequestsAndGrants(string method, string path)
+    {
+        // SEC-1624-02: the consent scope is unchanged under the plural root.
+        var (passed, _) = await InvokeConsentOnlyAsync(method, path);
+
+        passed.ShouldBeTrue();
     }
 }

@@ -79,7 +79,7 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
         client.DefaultRequestHeaders.Add("X-Forwarded-Secret", ForwardSecret);
         client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,ClusterAdmin,GovernanceAdmin,TenantAdmin");
 
-        var login = await client.GetAsync("/api/auth/login");
+        var login = await client.GetAsync("/api/v1/auth/login");
         login.StatusCode.ShouldBe(HttpStatusCode.OK);
         var loginJson = await login.Content.ReadFromJsonAsync<JsonElement>();
         var roles = loginJson.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ToList();

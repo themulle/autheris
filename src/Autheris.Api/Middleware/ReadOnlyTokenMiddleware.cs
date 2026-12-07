@@ -2,6 +2,7 @@ namespace Autheris.Api.Middleware;
 
 using Autheris.Api.Errors;
 using Autheris.Api.Security;
+using Autheris.Domain.Common;
 using System;
 using System.Linq;
 using System.Text.Json;
@@ -58,20 +59,33 @@ public sealed class ReadOnlyTokenMiddleware
             return false;
         }
 
-        if (path.StartsWithSegments("/api/v1/consent", StringComparison.OrdinalIgnoreCase)
+        if (IsDeniedConsentsSubRoute(path))
+        {
+            return false;
+        }
+
+        if (path.StartsWithSegments(ApiRoutes.Consents, StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/v1/catalog/search", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/v1/catalog/search/", StringComparison.OrdinalIgnoreCase)
-            || path.Equals("/api/auth/session", StringComparison.OrdinalIgnoreCase)
-            || path.Equals("/api/auth/session/", StringComparison.OrdinalIgnoreCase))
+            || path.Equals(ApiRoutes.MeSession, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(ApiRoutes.MeSession + "/", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
         return IsSafeReadMethod(context.Request)
             && (path.Equals("/api/v1/governance/deputies", StringComparison.OrdinalIgnoreCase)
-                || path.Equals("/api/v1/me/inbox", StringComparison.OrdinalIgnoreCase)
+                || path.Equals(ApiRoutes.MeInbox, StringComparison.OrdinalIgnoreCase)
                 || IsOwnerContainerGrantsPath(path));
     }
+
+    /// <summary>
+    /// The bulk and bundle consent routes sit under the consents root but are not part of the consent-only scope;
+    /// the deny is checked before the root permit (segment aware, case-insensitive, sub-paths included).
+    /// </summary>
+    private static bool IsDeniedConsentsSubRoute(PathString path) =>
+        path.StartsWithSegments(ApiRoutes.ConsentsBulk, StringComparison.OrdinalIgnoreCase)
+        || path.StartsWithSegments(ApiRoutes.ConsentsBundle, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSafeReadMethod(HttpRequest request)
     {

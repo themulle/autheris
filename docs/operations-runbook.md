@@ -57,7 +57,7 @@ WHERE table_id = (SELECT table_id FROM CONSENTS WHERE id = 'b8a92e10-67c3-4d7a-8
 Notes:
 - A direct database change **bypasses the audit chain**: no `CONSENT_REVOKED` event is written and nothing is published on the Redis channels. Document the intervention manually (ticket, who, when) and write the audit event as soon as the API is available again. Never edit `AUDIT_LOG_ENTRIES`; it is hash-chained and (PostgreSQL) append-only.
 - Nodes pick up the change through the epoch check. After the update, verify with a test query from an affected account that access is `FORBIDDEN`; if a node still serves the old decision, restart it.
-- Token revocations (compromised tokens) are not stored in the governance database; use `POST /api/admin/tokens/revoke`.
+- Token revocations (compromised tokens) are not stored in the governance database; use `POST /api/v1/admin/tokens/revoke`.
 - Revoking tokens across tenants requires a canonical `ClusterAdmin`; tenant administrators revoke only inside their own tenant.
 
 ---

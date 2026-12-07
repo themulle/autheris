@@ -48,7 +48,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase) { ["t"] = tenantATable },
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase));
 
-        using var request = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=t&database=tenant-b&schema=s", "tenant-a", "DbtAdmin");
+        using var request = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=t&database=tenant-b&schema=s", "tenant-a", "DbtAdmin");
         using var response = await harness.Client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
 
@@ -79,7 +79,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase) { ["t"] = tenantATable },
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase));
 
-        using var request = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset?table=t&database=tenant-b&schema=s", "tenant-a", "DbtAdmin");
+        using var request = CreateRequest(HttpMethod.Post, "/api/v1/integrations/dbt/health/reset?table=t&database=tenant-b&schema=s", "tenant-a", "DbtAdmin");
         using var response = await harness.Client.SendAsync(request);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -108,7 +108,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
             DbtModelHealthStatus.Quarantined,
             [new DbtTestFailure("not_null", "secret_orders_b", "ssn", "error", "secret_b_failure", 9)]);
 
-        using var request = CreateRequest(HttpMethod.Get, "/modules/dbt/health", "tenant-a", "DbtAdmin");
+        using var request = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health", "tenant-a", "DbtAdmin");
         using var response = await harness.Client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
 
@@ -139,7 +139,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
             DbtModelHealthStatus.Quarantined,
             [new DbtTestFailure("not_null", "orders_b", "id", "error", "b failure", 3)]);
 
-        using var request = CreateRequest(HttpMethod.Get, "/modules/dbt/health", "tenant-a", "DbtAdmin");
+        using var request = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health", "tenant-a", "DbtAdmin");
         using var response = await harness.Client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
 
@@ -169,22 +169,22 @@ public sealed class DbtHealthEndpointTenantIsolationTests
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase) { ["mapped_model"] = tenantAMapped },
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase));
 
-        using var getMatchingDb = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=t&database=tenant-a&schema=s", "tenant-a", "DbtAdmin");
+        using var getMatchingDb = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=t&database=tenant-a&schema=s", "tenant-a", "DbtAdmin");
         using var resMatchingDb = await harness.Client.SendAsync(getMatchingDb);
         resMatchingDb.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await resMatchingDb.Content.ReadAsStringAsync()).ShouldContain("\"status\":2");
 
-        using var getDefault = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=u", "tenant-a", "DbtAdmin");
+        using var getDefault = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=u", "tenant-a", "DbtAdmin");
         using var resDefault = await harness.Client.SendAsync(getDefault);
         resDefault.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await resDefault.Content.ReadAsStringAsync()).ShouldContain("\"status\":2");
 
-        using var getMapped = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=mapped_model", "tenant-a", "DbtAdmin");
+        using var getMapped = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=mapped_model", "tenant-a", "DbtAdmin");
         using var resMapped = await harness.Client.SendAsync(getMapped);
         resMapped.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await resMapped.Content.ReadAsStringAsync()).ShouldContain("\"status\":2");
 
-        using var resetMatchingDb = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset?table=t&database=tenant-a&schema=s", "tenant-a", "DbtAdmin");
+        using var resetMatchingDb = CreateRequest(HttpMethod.Post, "/api/v1/integrations/dbt/health/reset?table=t&database=tenant-a&schema=s", "tenant-a", "DbtAdmin");
         using var resReset = await harness.Client.SendAsync(resetMatchingDb);
         resReset.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
@@ -208,11 +208,11 @@ public sealed class DbtHealthEndpointTenantIsolationTests
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase) { ["foreign_model"] = foreignTable },
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase));
 
-        using var getReq = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=foreign_model", "tenant-a", "DbtAdmin");
+        using var getReq = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=foreign_model", "tenant-a", "DbtAdmin");
         using var getRes = await harness.Client.SendAsync(getReq);
         getRes.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        using var resetReq = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset?table=foreign_model", "tenant-a", "DbtAdmin");
+        using var resetReq = CreateRequest(HttpMethod.Post, "/api/v1/integrations/dbt/health/reset?table=foreign_model", "tenant-a", "DbtAdmin");
         using var resetRes = await harness.Client.SendAsync(resetReq);
         resetRes.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
@@ -229,18 +229,18 @@ public sealed class DbtHealthEndpointTenantIsolationTests
         await harness.CircuitBreaker.SetTableHealthAsync(tenantATable, DbtModelHealthStatus.Quarantined, []);
         await harness.CircuitBreaker.SetTableHealthAsync(tenantBTable, DbtModelHealthStatus.Quarantined, []);
 
-        using var resetAllAsDbtAdmin = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset", "tenant-a", "DbtAdmin");
+        using var resetAllAsDbtAdmin = CreateRequest(HttpMethod.Post, "/api/v1/integrations/dbt/health/reset", "tenant-a", "DbtAdmin");
         (await harness.Client.SendAsync(resetAllAsDbtAdmin)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        using var getAsConsumer = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=t", "tenant-a", "Consumer");
+        using var getAsConsumer = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=t", "tenant-a", "Consumer");
         (await harness.Client.SendAsync(getAsConsumer)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        using var getAsTenantGovAdmin = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=t", "tenant-a", "GovernanceAdmin");
+        using var getAsTenantGovAdmin = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=t", "tenant-a", "GovernanceAdmin");
         (await harness.Client.SendAsync(getAsTenantGovAdmin)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         using var getAsForwardAuthClusterAdmin = CreateRequest(
             HttpMethod.Get,
-            "/modules/dbt/health?table=t&database=tenant-b&schema=s",
+            "/api/v1/integrations/dbt/health?table=t&database=tenant-b&schema=s",
             "tenant-a",
             "DbtAdmin,ClusterAdmin",
             schemeOverride: ClusterAdminPolicyForTest.ForwardAuthScheme);
@@ -266,27 +266,27 @@ public sealed class DbtHealthEndpointTenantIsolationTests
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase) { ["t"] = tenantATable },
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase));
 
-        using var getForeign = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=t&database=tenant-b&schema=s", "tenant-a", "ClusterAdmin");
+        using var getForeign = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=t&database=tenant-b&schema=s", "tenant-a", "ClusterAdmin");
         using var getForeignRes = await harness.Client.SendAsync(getForeign);
         var getForeignBody = await getForeignRes.Content.ReadAsStringAsync();
         getForeignRes.StatusCode.ShouldBe(HttpStatusCode.OK);
         getForeignBody.ShouldContain("tenant-b");
         getForeignBody.ShouldContain("\"status\":2");
 
-        using var getAll = CreateRequest(HttpMethod.Get, "/modules/dbt/health", "tenant-a", "ClusterAdmin");
+        using var getAll = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health", "tenant-a", "ClusterAdmin");
         using var getAllRes = await harness.Client.SendAsync(getAll);
         var getAllBody = await getAllRes.Content.ReadAsStringAsync();
         getAllRes.StatusCode.ShouldBe(HttpStatusCode.OK);
         getAllBody.ShouldContain("tenant-a.s.t");
         getAllBody.ShouldContain("tenant-b.s.t");
 
-        using var resetForeign = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset?table=t&database=tenant-b&schema=s", "tenant-a", "ClusterAdmin");
+        using var resetForeign = CreateRequest(HttpMethod.Post, "/api/v1/integrations/dbt/health/reset?table=t&database=tenant-b&schema=s", "tenant-a", "ClusterAdmin");
         using var resetForeignRes = await harness.Client.SendAsync(resetForeign);
         resetForeignRes.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantBTable)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantATable)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
 
-        using var resetAll = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset", "tenant-a", "ClusterAdmin");
+        using var resetAll = CreateRequest(HttpMethod.Post, "/api/v1/integrations/dbt/health/reset", "tenant-a", "ClusterAdmin");
         using var resetAllRes = await harness.Client.SendAsync(resetAll);
         resetAllRes.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantATable)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
@@ -317,7 +317,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase));
 
         // Explicit schema within own tenant must not collapse to sales or cross into tenant-b.
-        using var getArchive = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=orders&schema=archive", "tenant-a", "DbtAdmin");
+        using var getArchive = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=orders&schema=archive", "tenant-a", "DbtAdmin");
         using var getArchiveRes = await harness.Client.SendAsync(getArchive);
         var getArchiveBody = await getArchiveRes.Content.ReadAsStringAsync();
         getArchiveRes.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -325,7 +325,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
         getArchiveBody.ShouldContain("\"status\":2");
 
         // List with ?database=tenant-b (without table) still returns only tenant-a rows.
-        using var getList = CreateRequest(HttpMethod.Get, "/modules/dbt/health?database=tenant-b", "tenant-a", "DbtAdmin");
+        using var getList = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?database=tenant-b", "tenant-a", "DbtAdmin");
         using var getListRes = await harness.Client.SendAsync(getList);
         var getListBody = await getListRes.Content.ReadAsStringAsync();
         getListRes.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -334,12 +334,12 @@ public sealed class DbtHealthEndpointTenantIsolationTests
         getListBody.ShouldNotContain("tenant-b");
 
         // Dotted unmapped table name returns 400 BadRequest rather than leaking or throwing 500.
-        using var getDotted = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=tenant-b.archive.missing_table", "tenant-a", "DbtAdmin");
+        using var getDotted = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=tenant-b.archive.missing_table", "tenant-a", "DbtAdmin");
         using var getDottedRes = await harness.Client.SendAsync(getDotted);
         getDottedRes.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         // Global admin targeting database=tenant-b without schema resolves tenant-b's mapped schema.
-        using var getGlobalMappedB = CreateRequest(HttpMethod.Get, "/modules/dbt/health?table=mapped_b&database=tenant-b", "tenant-a", "ClusterAdmin");
+        using var getGlobalMappedB = CreateRequest(HttpMethod.Get, "/api/v1/integrations/dbt/health?table=mapped_b&database=tenant-b", "tenant-a", "ClusterAdmin");
         using var getGlobalMappedBRes = await harness.Client.SendAsync(getGlobalMappedB);
         var getGlobalMappedBBody = await getGlobalMappedBRes.Content.ReadAsStringAsync();
         getGlobalMappedBRes.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -348,7 +348,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
         getGlobalMappedBBody.ShouldContain("\"status\":2");
 
         // Resetting tenant-a.archive.orders leaves tenant-a.sales.orders and tenant-b.archive.orders untouched.
-        using var resetArchive = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset?table=orders&database=tenant-a&schema=archive", "tenant-a", "DbtAdmin");
+        using var resetArchive = CreateRequest(HttpMethod.Post, "/api/v1/integrations/dbt/health/reset?table=orders&database=tenant-a&schema=archive", "tenant-a", "DbtAdmin");
         (await harness.Client.SendAsync(resetArchive)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantAArchive)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantASales)).Status.ShouldBe(DbtModelHealthStatus.Degraded);

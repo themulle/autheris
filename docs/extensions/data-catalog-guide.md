@@ -6,7 +6,7 @@ This guide describes how to connect OpenMetadata to **Autheris** via the `openme
 
 ## 1. Overview & Operating Mode
 
-The core `DataCatalog` orchestrator and the `openmetadata` runtime module (`Gateway:Modules:Enabled`) synchronize metadata, owners, glossary terms, and sensitivity classifications from OpenMetadata into the local governance store (`Mirror Mode` via `DataCatalogSyncBackgroundService` / `OpenMetadataSyncBackgroundService` and `OpenMetadataSyncService`). Without the `openmetadata` module, configuring `Gateway:OpenMetadata` or `Gateway:Catalog:Enabled=true` fails startup, `/api/webhooks/openmetadata` returns `404`, and `syncOpenMetadata` / `syncDataCatalog` return `UNAVAILABLE`.
+The core `DataCatalog` orchestrator and the `openmetadata` runtime module (`Gateway:Modules:Enabled`) synchronize metadata, owners, glossary terms, and sensitivity classifications from OpenMetadata into the local governance store (`Mirror Mode` via `DataCatalogSyncBackgroundService` / `OpenMetadataSyncBackgroundService` and `OpenMetadataSyncService`). Without the `openmetadata` module, configuring `Gateway:OpenMetadata` or `Gateway:Catalog:Enabled=true` fails startup, `/api/v1/webhooks/openmetadata` returns `404`, and `syncOpenMetadata` / `syncDataCatalog` return `UNAVAILABLE`.
 
 ```mermaid
 flowchart LR
@@ -55,7 +55,7 @@ Configuration is located in `appsettings.json` under `Gateway:Catalog` and `Gate
 
 ### Webhook Subscription Configuration
 
-Configure OpenMetadata webhook subscriptions to send `POST /api/webhooks/openmetadata` with `authType: bearer` and `secretKey` set to `Gateway:OpenMetadata:WebhookSecret`. OpenMetadata computes an HMAC-SHA256 signature and delivers it in `X-OpenMetadata-Signature` (or `X-OM-Signature`). Without the `openmetadata` module, the route answers `404` before reading headers or body; missing or invalid signatures (or a blank `WebhookSecret`) return `401`; malformed payloads after signature verification return `400`.
+Configure OpenMetadata webhook subscriptions to send `POST /api/v1/webhooks/openmetadata` with `authType: bearer` and `secretKey` set to `Gateway:OpenMetadata:WebhookSecret`. OpenMetadata computes an HMAC-SHA256 signature and delivers it in `X-OpenMetadata-Signature` (or `X-OM-Signature`). Without the `openmetadata` module, the route answers `404` before reading headers or body; missing or invalid signatures (or a blank `WebhookSecret`) return `401`; malformed payloads after signature verification return `400`.
 
 ---
 

@@ -183,20 +183,20 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     {
         var endpoints = MapAndGetEndpoints(b => b.MapGovernanceEndpoints());
         endpoints.Count.ShouldBe(16);
-        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consents/proposals/{id:guid}/confirm");
-        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consents/proposals/{id:guid}/reject");
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consent-manifests/proposals/{id:guid}/confirm");
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consent-manifests/proposals/{id:guid}/reject");
         AssertAllProtectedRoutesHaveNamedPolicy(endpoints);
 
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/consents/bulk", GatewayPolicies.ProfileAdmin);
         AssertProtectedRoutePolicy(endpoints, "DELETE", "/api/v1/governance/access-profiles/{id}", GatewayPolicies.ProfileAdmin);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/access-profiles", GatewayPolicies.ProfileRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/access-profiles/{id}", GatewayPolicies.ProfileRead);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/access-profiles/{id}/assignments/approve", GatewayPolicies.GovernanceAdmin);
         // Amendment 6: Data Governance applies, IT administration submits proposals (the handler decides); one Data Governance member decides.
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/apply", GatewayPolicies.AdminOnly);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/consents/proposals/{id:guid}", GatewayPolicies.AdminOnly);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/proposals/{id:guid}/decision", GatewayPolicies.GovernanceAdmin);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consent-manifests/apply", GatewayPolicies.AdminOnly);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/consent-manifests/proposals/{id:guid}", GatewayPolicies.AdminOnly);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consent-manifests/proposals/{id:guid}/decision", GatewayPolicies.GovernanceAdmin);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/audit", GatewayPolicies.AuthenticatedCaller);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/grants", GatewayPolicies.AuditRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/governance/sunsetting/rules", GatewayPolicies.SunsettingRead);

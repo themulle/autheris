@@ -244,28 +244,28 @@ public sealed class ConsentApiEndpointSecurityTests
             ep.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull();
         }
 
-        AssertPolicy("/api/v1/consent/requests", "GET", GatewayPolicies.ConsentRead);
-        AssertPolicy("/api/v1/consent/requests/{id:guid}", "GET", GatewayPolicies.ConsentRead);
-        AssertPolicy("/api/v1/consent/requests", "POST", GatewayPolicies.AuthenticatedCaller);
-        AssertPolicy("/api/v1/consent/requests/{id:guid}/decision", "POST", GatewayPolicies.ConsentDecide);
-        AssertPolicy("/api/v1/consent/requests/{id:guid}/withdraw", "POST", GatewayPolicies.AuthenticatedCaller);
-        AssertPolicy("/api/v1/consent/events", "GET", GatewayPolicies.ConsentRead);
+        AssertPolicy("/api/v1/consents/requests", "GET", GatewayPolicies.ConsentRead);
+        AssertPolicy("/api/v1/consents/requests/{id:guid}", "GET", GatewayPolicies.ConsentRead);
+        AssertPolicy("/api/v1/consents/requests", "POST", GatewayPolicies.AuthenticatedCaller);
+        AssertPolicy("/api/v1/consents/requests/{id:guid}/decision", "POST", GatewayPolicies.ConsentDecide);
+        AssertPolicy("/api/v1/consents/requests/{id:guid}/withdraw", "POST", GatewayPolicies.AuthenticatedCaller);
+        AssertPolicy("/api/v1/consents/events", "GET", GatewayPolicies.ConsentRead);
         AssertPolicy("/api/v1/governance/containers/{kind}/{id:guid}/grants", "GET", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy("/api/v1/governance/deputies", "GET", GatewayPolicies.AuthenticatedCaller);
         AssertPolicy("/api/v1/governance/deputies/sources/{source}", "PUT", GatewayPolicies.DeputySync);
         AssertPolicy("/api/v1/governance/deputies/sources/{source}/relations/{externalId}", "PUT", GatewayPolicies.DeputySync);
         AssertPolicy("/api/v1/governance/deputies/sources/{source}/relations/{externalId}", "DELETE", GatewayPolicies.DeputySync);
-        AssertPolicy("/api/v1/consent/grants", "GET", GatewayPolicies.ConsentRead);
-        AssertPolicy("/api/v1/consent/grants/{id:guid}", "GET", GatewayPolicies.ConsentRead);
-        AssertPolicy("/api/v1/consent/grants/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);
-        AssertPolicy("/api/v1/consent/catalog-grants/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);
-        AssertPolicy("/api/v1/consent/grants/{id:guid}/renew", "POST", GatewayPolicies.AuthenticatedCaller);
-        AssertPolicy("/api/v1/consent/self-grants", "POST", GatewayPolicies.ItAdmin);
-        AssertPolicy("/api/v1/consent/profile-assignments/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);
-        AssertPolicy("/api/v1/consent/grant-records/proof", "GET", GatewayPolicies.GrantVerify);
-        AssertPolicy("/api/v1/consent/grant-records/{seq:long}", "GET", GatewayPolicies.GrantVerify);
-        AssertPolicy("/api/v1/consent/grant-records/verify", "POST", GatewayPolicies.GrantRecordVerify);
-        AssertPolicy("/api/v1/consent/grant-records/keys", "GET", GatewayPolicies.GrantVerify);
+        AssertPolicy("/api/v1/consents/grants", "GET", GatewayPolicies.ConsentRead);
+        AssertPolicy("/api/v1/consents/grants/{id:guid}", "GET", GatewayPolicies.ConsentRead);
+        AssertPolicy("/api/v1/consents/grants/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);
+        AssertPolicy("/api/v1/consents/catalog-grants/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);
+        AssertPolicy("/api/v1/consents/grants/{id:guid}/renew", "POST", GatewayPolicies.AuthenticatedCaller);
+        AssertPolicy("/api/v1/consents/self-grants", "POST", GatewayPolicies.ItAdmin);
+        AssertPolicy("/api/v1/consents/profile-assignments/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);
+        AssertPolicy("/api/v1/consents/grant-records/proof", "GET", GatewayPolicies.GrantVerify);
+        AssertPolicy("/api/v1/consents/grant-records/{seq:long}", "GET", GatewayPolicies.GrantVerify);
+        AssertPolicy("/api/v1/consents/grant-records/verify", "POST", GatewayPolicies.GrantRecordVerify);
+        AssertPolicy("/api/v1/consents/grant-records/keys", "GET", GatewayPolicies.GrantVerify);
     }
 
     [Fact]

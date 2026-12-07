@@ -51,7 +51,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         await SeedAsync();
         var client = Client("S-FACET-A", TenantA, "Autheris.Catalog.Read ReadOnlyTest");
 
-        var blockedWrite = await client.PostAsync("/api/v1/governance/consents/bundle", new StringContent("{}"));
+        var blockedWrite = await client.PostAsync("/api/v1/consents/bundle", new StringContent("{}"));
         blockedWrite.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await blockedWrite.Content.ReadAsStringAsync()).ShouldContain("READ_ONLY_TOKEN");
 

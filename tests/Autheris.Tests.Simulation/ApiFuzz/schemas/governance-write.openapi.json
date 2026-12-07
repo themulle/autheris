@@ -266,7 +266,7 @@
     }
    }
   },
-  "/api/v1/governance/consents/apply": {
+  "/api/v1/governance/consent-manifests/apply": {
    "post": {
     "requestBody": {
      "required": false,

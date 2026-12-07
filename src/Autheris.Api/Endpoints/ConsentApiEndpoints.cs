@@ -38,7 +38,7 @@ public static partial class ConsentApiEndpoints
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        var group = app.MapGroup("/api/v1/consent")
+        var group = app.MapGroup("/api/v1/consents")
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         MapConsentRequestEndpoints(group);

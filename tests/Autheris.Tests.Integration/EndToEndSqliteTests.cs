@@ -160,7 +160,7 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
     [Fact]
     public async Task Auth_Session_ReturnsOkForAuthenticatedUser()
     {
-        var r = await Client().GetAsync("/api/auth/session");
+        var r = await Client().GetAsync("/api/v1/me/session");
         r.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
@@ -325,9 +325,9 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
 
     // ---------- 9. Admin-/Rollen-Endpunkte (Zugriffsschutz) ----------
     [Theory]
-    [InlineData("GET", "/modules/dbt/exposures")]
+    [InlineData("GET", "/api/v1/integrations/dbt/exposures")]
     [InlineData("GET", "/api/governance/sunsetting/rules")]
-    [InlineData("GET", "/modules/events/v1/cdc/subscriptions")]
+    [InlineData("GET", "/api/v1/cdc/subscriptions")]
     public async Task RoleProtectedEndpoints_RejectPlainReader_AcceptAdmin(string method, string path)
     {
         var plain = await Client(roles: "Reader").SendAsync(new HttpRequestMessage(new HttpMethod(method), path));

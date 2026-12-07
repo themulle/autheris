@@ -68,26 +68,28 @@ public sealed class AdminPathVariantRejectionTests : IClassFixture<AdminPathVari
         using var nonAdmin = CreateClient("User");
         using var admin = CreateClient("ClusterAdmin", "trusted-documents:write");
 
-        using var anonymousResponse = await anonymous.GetAsync("/api/admin/trusted-documents/app-1");
-        using var nonAdminResponse = await nonAdmin.GetAsync("/api/admin/trusted-documents/app-1");
+        using var anonymousResponse = await anonymous.GetAsync("/api/v1/admin/trusted-documents/app-1");
+        using var nonAdminResponse = await nonAdmin.GetAsync("/api/v1/admin/trusted-documents/app-1");
         ((int)anonymousResponse.StatusCode).ShouldBe(401);
         ((int)nonAdminResponse.StatusCode).ShouldBe(403);
 
         // Positive control: seed the app so GET cannot answer 404 for a missing app; 200/200 proves the routes are mapped.
         var body = new { hashes = new[] { new string('a', 64) }, allowedOrigins = new[] { "https://shop.example.com" } };
-        using var put = await admin.PutAsJsonAsync("/api/admin/trusted-documents/app-1/1.0", body);
+        using var put = await admin.PutAsJsonAsync("/api/v1/admin/trusted-documents/app-1/1.0", body);
         ((int)put.StatusCode).ShouldBe(200);
-        using var get = await admin.GetAsync("/api/admin/trusted-documents/app-1");
+        using var get = await admin.GetAsync("/api/v1/admin/trusted-documents/app-1");
         ((int)get.StatusCode).ShouldBe(200);
     }
 
     [Theory]
     [Trait("Category", "Security")]
+    [InlineData("/api/v1/admin/trusted-documents")]
+    [InlineData("/API/V1/ADMIN/trusted-documents")]
+    [InlineData("/api/v1/admin/trusted-documents/")]
+    [InlineData("/api/v1%2Fadmin/trusted-documents")]
+    [InlineData("/api/v1//admin/trusted-documents")]
     [InlineData("/api/admin/trusted-documents")]
     [InlineData("/API/ADMIN/trusted-documents")]
-    [InlineData("/api/admin/trusted-documents/")]
-    [InlineData("/api%2Fadmin/trusted-documents")]
-    [InlineData("/api//admin/trusted-documents")]
     public async Task Admin_PathVariants_AnonymousAndNonAdmin_NeverSucceed(string path)
     {
         using var anonymous = _factory.CreateClient();

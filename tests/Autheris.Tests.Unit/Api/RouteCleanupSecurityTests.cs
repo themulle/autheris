@@ -106,7 +106,7 @@ public sealed class RouteCleanupSecurityTests
             ("POST", "/api/v1/catalog/datasources", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
             ("PUT", "/api/v1/catalog/datasets/{id}/keys", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged),
             ("PUT", "/api/v1/catalog/datasets/{id}/required-filters", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ("POST", "/api/v1/governance/consents/apply", GatewayPolicies.AdminOnly, AuditLevel.Full, AuditEventTypes.ConsentApplied),
+            ("POST", "/api/v1/governance/consent-manifests/apply", GatewayPolicies.AdminOnly, AuditLevel.Full, AuditEventTypes.ConsentApplied),
             ("GET", "/api/v1/governance/config-sync/status", GatewayPolicies.VirtualFilterRead, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
             ("GET", "/api/v1/openapi/{document?}", null, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
         ];

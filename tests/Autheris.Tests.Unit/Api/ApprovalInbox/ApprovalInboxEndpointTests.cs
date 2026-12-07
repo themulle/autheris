@@ -285,7 +285,7 @@ public sealed class ApprovalInboxEndpointTests
             .Select(e => e.RoutePattern.RawText).ToList();
 
         routes.Count(r => r == "/api/v1/me/inbox").ShouldBe(1);
-        routes.ShouldNotContain("/api/governance/hitl/pending");
+        routes.ShouldNotContain("/api/v1/governance/hitl/pending");
         var inbox = builder.DataSources.SelectMany(ds => ds.Endpoints).OfType<RouteEndpoint>().Single(e => e.RoutePattern.RawText == "/api/v1/me/inbox");
         inbox.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>().ShouldContain(a => a.Policy == Autheris.Api.Security.GatewayPolicies.AuthenticatedCaller);
     }

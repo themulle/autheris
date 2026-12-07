@@ -68,7 +68,7 @@ public sealed class ApiDispatcherSwitchTests
             rig.Data.ReceivedCalls().ShouldNotBeEmpty();
             rig.Catalog.ReceivedCalls().ShouldNotBeEmpty();
             rig.Sql.ReceivedCalls().ShouldNotBeEmpty();
-            (await rig.Dispatcher.InvokeApiAsync("/api/v1/governance/me/access", "GET")).ShouldContain("subjectId");
+            (await rig.Dispatcher.InvokeApiAsync("/api/v1/me/access", "GET")).ShouldContain("subjectId");
         }
     }
 
@@ -95,8 +95,8 @@ public sealed class ApiDispatcherSwitchTests
                 yield return ["catalog", e, m];
             }
 
-            yield return ["access", "/api/v1/governance/me/access", m];
-            yield return ["access", " /API/v1/governance/me/ACCESS ", m];
+            yield return ["access", "/api/v1/me/access", m];
+            yield return ["access", " /API/v1/me/ACCESS ", m];
         }
 
         yield return ["query", "/api/v1/statement", "POST"];
@@ -128,6 +128,50 @@ public sealed class ApiDispatcherSwitchTests
         rig.Data.ReceivedCalls().ShouldBeEmpty();
         rig.Catalog.ReceivedCalls().ShouldBeEmpty();
         rig.Sql.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/governance/me/access")]
+    [InlineData(" /API/V1/GOVERNANCE/ME/ACCESS ")]
+    [InlineData("/api/v1/usage/me")]
+    [InlineData("/api/v1/governance/consents/bundle")]
+    public async Task InvokeApi_OldRoutes_NotDispatched(string endpoint)
+    {
+        // SEC-1624-07: the retired pseudo route is not dispatched; it answers exactly like an unknown endpoint.
+        var rig = Build(Opts());
+        var args = new Dictionary<string, object?> { ["sql"] = "select 1" };
+
+        var old = await rig.Dispatcher.InvokeApiAsync(endpoint, "GET", args);
+        var unknown = await rig.Dispatcher.InvokeApiAsync(Never, "GET", args);
+
+        old.ShouldContain("EndpointNotFound");
+        old.ShouldNotContain("subjectId");
+        Echo(old, endpoint).ShouldBe(Echo(unknown, Never));
+        rig.Data.ReceivedCalls().ShouldBeEmpty();
+        rig.Catalog.ReceivedCalls().ShouldBeEmpty();
+        rig.Sql.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task MeAccess_PolicyEqualsFormerGovernanceMeAccess()
+    {
+        // SEC-1624-07: /api/v1/me/access follows exactly the Access group switch the former governance route followed.
+        var open = Build(Opts()).Dispatcher;
+        (await open.InvokeApiAsync("/api/v1/me/access", "GET")).ShouldContain("subjectId");
+        (await open.GetEndpointsDocumentationAsync()).ShouldContain("/api/v1/me/access");
+
+        var closed = Build(Opts(access: false));
+        var refused = await closed.Dispatcher.InvokeApiAsync("/api/v1/me/access", "GET");
+        var unknown = await closed.Dispatcher.InvokeApiAsync(Never, "GET");
+        refused.ShouldContain("EndpointNotFound");
+        Echo(refused, "/api/v1/me/access").ShouldBe(Echo(unknown, Never));
+        (await closed.Dispatcher.GetEndpointsDocumentationAsync()).ShouldNotContain("/api/v1/me/access");
+
+        // Other switches never close it.
+        var restOff = Build(Opts(rest: false, query: false, catalog: false)).Dispatcher;
+        (await restOff.InvokeApiAsync("/api/v1/me/access", "GET")).ShouldContain("subjectId");
     }
 
     [Fact]
@@ -222,7 +266,7 @@ public sealed class ApiDispatcherSwitchTests
         ["rest", new[] { "/api/v1/data" }],
         ["query", new[] { "/api/v1/data", "/api/v1/statement" }],
         ["catalog", new[] { "/api/v1/catalog" }],
-        ["access", new[] { "/api/v1/governance/me/access" }]
+        ["access", new[] { "/api/v1/me/access" }]
     ];
 
     [Theory]
@@ -243,7 +287,7 @@ public sealed class ApiDispatcherSwitchTests
         JsonDocument.Parse(openApi).RootElement.GetProperty("paths").ValueKind.ShouldBe(JsonValueKind.Object);
         // Everything that was not closed is still documented.
         if (which != "catalog") endpoints.ShouldContain("/api/v1/catalog/datasets");
-        if (which != "access") endpoints.ShouldContain("/api/v1/governance/me/access");
+        if (which != "access") endpoints.ShouldContain("/api/v1/me/access");
     }
 
     [Fact]
