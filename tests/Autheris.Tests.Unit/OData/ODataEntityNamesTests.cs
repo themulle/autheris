@@ -124,4 +124,43 @@ public sealed class ODataEntityNamesTests
         var sets = ((List<object>)doc["value"]!).Cast<Dictionary<string, object?>>().Select(s => (string)s["name"]!).ToList();
         sets.ShouldBe([ODataEntityNames.SuffixedName(SalesEu), ODataEntityNames.SuffixedName(SalesEuPublic)]);
     }
+
+    [Fact]
+    public void Index_GroupsOnlyTablesThatShareACandidateName()
+    {
+        var suffixed = ODataEntityNames.SuffixedName(SalesEu);
+        var lookalike = new TableIdentifier("sales_eu", "public", suffixed["sales_eu_public_".Length..]);
+
+        var index = ODataEntityNameIndex.For([Table(SalesEu), Table(SalesEuPublic), Table(lookalike), Table(Customers)]);
+
+        index.TryGetGroup(Customers, out _).ShouldBeFalse();
+        index.TryGetGroup(SalesEu, out var group).ShouldBeTrue();
+        group.Select(t => t.Identifier).ShouldBe([SalesEu, SalesEuPublic, lookalike], ignoreOrder: true);
+        index.TryGetGroup(lookalike, out var sameGroup).ShouldBeTrue();
+        sameGroup.ShouldBeSameAs(group);
+    }
+
+    [Fact]
+    public void Index_NameOverTheVisibleGroupMembers_EqualsTheNameOverTheWholeSet()
+    {
+        var suffixed = ODataEntityNames.SuffixedName(SalesEu);
+        var lookalike = new TableIdentifier("sales_eu", "public", suffixed["sales_eu_public_".Length..]);
+        var all = new[] { Table(SalesEu), Table(SalesEuPublic), Table(lookalike), Table(Customers) };
+        var index = ODataEntityNameIndex.For(all);
+
+        // Every subset of the catalog stands for one caller's visible set.
+        for (var mask = 1; mask < 1 << all.Length; mask++)
+        {
+            var visible = all.Where((_, i) => (mask & (1 << i)) != 0).ToList();
+            var names = ODataEntityNames.For(visible);
+            foreach (var table in visible)
+            {
+                var expected = names.NameOf(table.Identifier);
+                var actual = index.TryGetGroup(table.Identifier, out var group)
+                    ? ODataEntityNames.For(group.Where(visible.Contains).ToList()).NameOf(table.Identifier)
+                    : ODataEntityNames.BaseName(table.Identifier);
+                actual.ShouldBe(expected, $"mask {mask}, table {table.Identifier}");
+            }
+        }
+    }
 }

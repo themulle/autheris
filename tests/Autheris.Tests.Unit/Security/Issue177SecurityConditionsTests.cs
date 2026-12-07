@@ -342,6 +342,7 @@ public sealed class Issue177SecurityConditionsTests : IDisposable
 
         httpContext.Response.StatusCode.ShouldBe(StatusCodes.Status401Unauthorized);
         result.ExpectOperationResult().Errors![0].Code.ShouldBe("AUTH_NOT_AUTHENTICATED");
+        result.ExpectOperationResult().Errors![0].Message.ShouldBe("An authenticated identity is required.");
         SecurityTestQuery.ResolverExecuted.ShouldBeFalse();
         await rateLimiter.DidNotReceiveWithAnyArgs().ReserveCostQuotaAsync(default!, default, default!, default);
         await rateLimiter.DidNotReceiveWithAnyArgs().SettleCostQuotaAsync(default!, default, default, default!, default);

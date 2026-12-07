@@ -237,23 +237,11 @@ public static class ArrowExportEndpoints
                 SqlCompilerErrorMapper.RecordOutcome(mapping);
                 Dictionary<string, object?>? mappedExt = new Dictionary<string, object?> { ["errorCode"] = mapping.Code };
                 SqlErrorResponse.AddMappedExtensions(ref mappedExt, mapping);
-                SqlErrorResponse.AddCostExtensions(ref mappedExt, ex);
+                SqlErrorResponse.AddFigureExtensions(ref mappedExt, httpContext, ex, mapping);
                 if (ex is Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUp)
                 {
                     mappedExt ??= new Dictionary<string, object?>();
                     mappedExt["ticketId"] = stepUp.TicketId;
-                }
-                else if (ex is TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException quotaEx)
-                {
-                    httpContext.Response.Headers.RetryAfter = quotaEx.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    mappedExt ??= new Dictionary<string, object?>();
-                    mappedExt["retryAfterSeconds"] = quotaEx.RetryAfterSeconds;
-                }
-                else if (ex is TrinoSqlEngine.Ast.Emit.SqlCostExceededException costEx)
-                {
-                    mappedExt ??= new Dictionary<string, object?>();
-                    mappedExt["estimatedCost"] = costEx.EstimatedCost;
-                    mappedExt["maxAllowedCost"] = costEx.MaxAllowedCost;
                 }
                 var ext = mappedExt;
 

@@ -58,11 +58,14 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         string? limit = null;
         string? hint = null;
         string? ticketId = exception is HitLStepUpRequiredException stepUp ? stepUp.TicketId : null;
+        SqlErrorFigures figures = default;
         (int status, string title, int? retryAfter) = (0, string.Empty, null);
         if (SqlCompilerErrorMapper.TryMap(exception, out var mapped) && (!isControlPlane || !IsDataSourceOnlySqlMapping(mapped.Code)))
         {
             SqlCompilerErrorMapper.RecordOutcome(mapped);
-            (status, title, retryAfter) = (mapped.Status, mapped.Title, mapped.Status == StatusCodes.Status503ServiceUnavailable ? UnavailableRetryAfterSeconds : null);
+            figures = SqlErrorFigures.From(exception, mapped);
+            (status, title, retryAfter) = (mapped.Status, mapped.Title,
+                figures.RetryAfterSeconds ?? (mapped.Status == StatusCodes.Status503ServiceUnavailable ? UnavailableRetryAfterSeconds : null));
             code = mapped.Code;
             limit = mapped.Limit;
             hint = mapped.Hint;
@@ -120,7 +123,8 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         }
 
         httpContext.Response.Clear();
-        await GatewayProblemWriter.WriteAsync(httpContext, status, title, code, retryAfter, limit, traceId, cancellationToken, hint, ticketId).ConfigureAwait(false);
+        await GatewayProblemWriter.WriteAsync(
+            httpContext, status, title, code, retryAfter, limit, traceId, cancellationToken, hint, ticketId, figures.EstimatedCost, figures.MaxAllowedCost).ConfigureAwait(false);
         return true;
     }
 

@@ -93,10 +93,12 @@ public sealed class DiscoveryAccessMapperTests
 
         mapped.Access.ShouldBe(DiscoveryAccessState.Granted);
         mapped.RowScope.ShouldBe(DiscoveryRowScope.RowRestricted);
-        mapped.SamplesAvailable.ShouldBeTrue();
+        // Uploaded samples and the table row count cannot be row filtered (#1675).
+        mapped.SamplesAvailable.ShouldBeFalse();
         mapped.Owners.ShouldBe([new DiscoveryOwner("Alice Owner", "alice@example.com", "S-OWNER", "group")]);
         mapped.Statistics.ShouldNotBeNull();
         mapped.Statistics!.PartitionColumns.ShouldBe(["id"]);
+        mapped.Statistics.ApproxRowCount.ShouldBeNull();
         mapped.Columns.ShouldNotContain(c => c.Name == "secret_internal");
 
         var idCol = mapped.Columns.Single(c => c.Name == "id");

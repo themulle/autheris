@@ -108,6 +108,20 @@ public sealed class McpToolErrorTests
     }
 
     [Fact]
+    public void FromSql_WrappedCostAndQuota_CarryTheSameFiguresAsTopLevel()
+    {
+        // #1650: the mapper finds a wrapped rejection in the inner chain; the envelope must carry its figures too, as the HTTP problem does.
+        var cost = McpToolError.FromSql(
+            new InvalidOperationException("wrapper", new SqlCostExceededException(50, 20)), new SqlErrorMapping(400, GovernedSqlErrorCodes.QueryCostExceeded, "fixed"));
+        cost.EstimatedCost.ShouldBe(50);
+        cost.MaxAllowedCost.ShouldBe(20);
+
+        McpToolError.FromSql(
+            new InvalidOperationException("wrapper", new SqlQuotaExhaustedException(11)), new SqlErrorMapping(429, GovernedSqlErrorCodes.RateLimitExceeded, "fixed"))
+            .RetryAfterSeconds.ShouldBe(11);
+    }
+
+    [Fact]
     public void FromSql_QuotaAndWriteBudget_CarryRetryAfterSeconds()
     {
         McpToolError.FromSql(new SqlQuotaExhaustedException(11), new SqlErrorMapping(429, GovernedSqlErrorCodes.RateLimitExceeded, "fixed")).RetryAfterSeconds.ShouldBe(11);

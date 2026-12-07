@@ -16,6 +16,7 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.GraphQL.Catalog;
+using Autheris.GraphQL.Security;
 using HotChocolate.Execution;
 using HotChocolate.Language;
 using Microsoft.AspNetCore.Http;
@@ -434,7 +435,10 @@ public sealed partial class CostAndQuotaMiddleware
         {
             HttpResponseGuard.SetStatus(httpContext, StatusCodes.Status401Unauthorized);
             context.Result = OperationResult.FromError(
-                ErrorBuilder.New().SetMessage("Unauthorized.").SetCode("AUTH_NOT_AUTHENTICATED").Build());
+                ErrorBuilder.New()
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.NotAuthenticated))
+                    .SetCode(GraphQlGateErrorCodes.NotAuthenticated)
+                    .Build());
             return;
         }
 
