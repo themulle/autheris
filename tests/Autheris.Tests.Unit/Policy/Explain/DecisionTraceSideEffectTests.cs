@@ -14,7 +14,6 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -49,17 +48,13 @@ public sealed class DecisionTraceSideEffectTests
     [Fact]
     public async Task CostQuotaInspector_ReservesNoTokens()
     {
-        var resolver = Substitute.For<IClientTierResolver>();
-        resolver.ResolveAsync(default, default, default, default).ReturnsForAnyArgs(
-            new ClientQuotaContext("sid-1", ClientTier.Standard, ClientQuotaPolicy.ForTier(ClientTier.Standard)));
-        var limiter = Substitute.For<IRateLimiterService>();
-        var quota = new QueryCostQuota(resolver, limiter, Options.Create(new GatewayOptions()));
+        var limiter = new RecordingRateLimiter();
+        var quota = new QueryCostQuota(new FixedTierResolver(), limiter, Options.Create(new GatewayOptions()));
 
         var entry = await new CostQuotaTraceContributor(quota).ContributeAsync(Context(AccessTransport.Mcp), CancellationToken.None);
 
         entry.ShouldNotBeNull();
-        limiter.ReceivedCalls().Select(c => c.GetMethodInfo().Name)
-            .ShouldNotContain(n => n.Contains("Reserve") || n.Contains("Settle") || n.Contains("CheckCostQuota"));
+        limiter.Calls.ShouldBeEmpty();
     }
 
     [Fact]
@@ -78,10 +73,7 @@ public sealed class DecisionTraceSideEffectTests
     {
         var audit = new InMemoryAuditWriter();
         var fixture = new StepUpFixture(audit: audit);
-        var resolver = Substitute.For<IClientTierResolver>();
-        resolver.ResolveAsync(default, default, default, default).ReturnsForAnyArgs(
-            new ClientQuotaContext("sid-1", ClientTier.Standard, ClientQuotaPolicy.ForTier(ClientTier.Standard)));
-        var quota = new QueryCostQuota(resolver, Substitute.For<IRateLimiterService>(), Options.Create(new GatewayOptions()));
+        var quota = new QueryCostQuota(new FixedTierResolver(), new RecordingRateLimiter(), Options.Create(new GatewayOptions()));
         var contributors = DecisionTraceContributors.Create(
             Options.Create(new GatewayOptions()), null, null, fixture.Enforcer, quota, new StatementPhaseServiceTraceContributorTests.CountingBudgetStore());
 

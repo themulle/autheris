@@ -26,7 +26,7 @@ public sealed record HitLStepUpRequest(
     IReadOnlyList<HitLStepUpTableTarget> Tables,
     string? SuppliedTicketId = null,
     string? CanonicalPayload = null,
-    bool RequireRestrictedScope = true,
+    bool RequireRestrictedScope = HitLStepUpApplicability.HttpRequiresRestrictedScope,
     bool ThrowOnDeny = true,
     bool ConsumeWhenRestrictedScopeHeld = true);
 

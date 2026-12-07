@@ -130,7 +130,8 @@ public sealed class McpSqlNameTests
             consents,
             new ConsentResolutionService(),
             ownershipRepository: null,
-            effectiveOpts);
+            effectiveOpts,
+            traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         var catalog = new McpDatasetCatalog(
             tables,

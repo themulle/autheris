@@ -95,4 +95,17 @@ public sealed class DecisionTraceEnforcementUnchangedTests
 
         applies.ShouldBe(!outcome.Allowed);
     }
+
+    [Fact]
+    public async Task RestTrace_SourceIds_StillNullForNonPrivilegedSelf()
+    {
+        var fixture = new TraceChannelFixture();
+
+        var result = await fixture.Rest(new DecisionTraceBuilder()).ExplainAsync(fixture.Caller(), TraceChannelFixture.RestRequest());
+
+        result.Outcome.ShouldBe(Autheris.Application.Policy.Pdp.ExplainOutcome.Ok);
+        result.Explanation!.Trace.ShouldNotBeEmpty();
+        result.Explanation.Trace.ShouldAllBe(r => r.SourceId == null);
+        result.Explanation.DecisionTrace.ShouldAllBe(e => e.SourceId == null);
+    }
 }

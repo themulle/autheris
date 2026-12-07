@@ -139,7 +139,7 @@ public sealed partial class AiDataGuardrailService
                 Tables: targets,
                 SuppliedTicketId: suppliedTicketId,
                 CanonicalPayload: sql,
-                RequireRestrictedScope: false,
+                RequireRestrictedScope: HitLStepUpApplicability.McpRequiresRestrictedScope,
                 ThrowOnDeny: false,
                 ConsumeWhenRestrictedScopeHeld: false);
         }
@@ -152,7 +152,7 @@ public sealed partial class AiDataGuardrailService
             Tables: targets,
             SuppliedTicketId: suppliedTicketId,
             CanonicalPayload: CanonicalizeJsonForDigest(strippedArgsJson),
-            RequireRestrictedScope: false,
+            RequireRestrictedScope: HitLStepUpApplicability.McpRequiresRestrictedScope,
             ThrowOnDeny: false);
     }
 

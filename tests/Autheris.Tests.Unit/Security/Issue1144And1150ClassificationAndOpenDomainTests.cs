@@ -308,7 +308,8 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
                 opts,
                 timeProvider: Time,
                 decisionPoint: Pdp,
-                catalogVisibility: Visibility);
+                catalogVisibility: Visibility,
+                traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
             McpCatalog = new McpDatasetCatalog(
                 _tables,

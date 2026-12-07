@@ -66,7 +66,7 @@ public sealed class ConsentDescriptionOptInLoadingTests
         var tables = Substitute.For<ITableMetadataRepository>();
         tables.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(table);
         tables.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
-        return (new EffectiveAccessExplanationService(tables, repo, new ConsentResolutionService()), tables);
+        return (new EffectiveAccessExplanationService(tables, repo, new ConsentResolutionService(), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), tables);
     }
 
     [Fact]

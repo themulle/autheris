@@ -146,4 +146,11 @@ public sealed record AccessExplanation(
     EffectiveGroupsExplanation Groups,
     IReadOnlyList<DecisionGrantRef> Grants,
     long PolicyEpoch,
-    bool SubjectResolved = true);
+    bool SubjectResolved = true)
+{
+    /// <summary>The mechanisms that shape this access, in enforcement order; empty when the access is denied. Filtered once for the audience by the trace builder.</summary>
+    public IReadOnlyList<DecisionTraceEntry> DecisionTrace { get; init; } = [];
+
+    /// <summary>The decision this explanation was derived from (not serialized); the trace is built from it, never from a second evaluation.</summary>
+    internal TableAccessDecision? SourceDecision { get; init; }
+}

@@ -230,7 +230,7 @@ public sealed class PdpPreconditionAndExplainTests
         var owners = Substitute.For<IContainerOwnership>();
         var audit = Substitute.For<IAuditWriter>();
 
-        var service = new AccessExplanationService(pdp, tableRepo, visibility, owners, consentRepo, new DegradedExplainSubjectResolver(), audit);
+        var service = new AccessExplanationService(pdp, tableRepo, visibility, owners, consentRepo, new DegradedExplainSubjectResolver(), audit, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
         var caller = Subject(tenant: Tenant, groupStatus: GroupResolutionStatus.Complete);
 
         var result = await service.ExplainAsync(caller, new ExplainRequest(new ExplainSubjectRef(UserSid.Value, null), TableId.ToString(), AccessOperation.Read));
@@ -304,7 +304,7 @@ public sealed class PdpPreconditionAndExplainTests
         var owners = Substitute.For<IContainerOwnership>();
         var audit = Substitute.For<IAuditWriter>();
 
-        var service = new AccessExplanationService(pdp, tableRepo, visibility, owners, consentRepo, new DegradedExplainSubjectResolver(), audit);
+        var service = new AccessExplanationService(pdp, tableRepo, visibility, owners, consentRepo, new DegradedExplainSubjectResolver(), audit, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
         var caller = Subject(tenant: Tenant, groupStatus: GroupResolutionStatus.Complete);
 
         var result = await service.ExplainAsync(caller, new ExplainRequest(new ExplainSubjectRef(UserSid.Value, null), TableId.ToString(), AccessOperation.Read));
