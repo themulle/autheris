@@ -691,9 +691,10 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
                 joined = joined.Where(x => x.Customer.Tier == "gold");
             }
 
-            bool hasRegion = sql.Contains("region", StringComparison.OrdinalIgnoreCase) &&
-                             !sql.Contains("\"tier\"", StringComparison.OrdinalIgnoreCase);
-            bool hasTier = sql.Contains("\"tier\"", StringComparison.OrdinalIgnoreCase);
+            // The governed derived tables project only the columns a statement reads (#1681), so the tier column no longer shows up in
+            // every statement: a GROUP BY on it (either quoting style) marks the tier grouping.
+            bool hasTier = System.Text.RegularExpressions.Regex.IsMatch(sql, @"GROUP BY [^\n]*[\[""]tier[\]""]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            bool hasRegion = sql.Contains("region", StringComparison.OrdinalIgnoreCase) && !hasTier;
             bool hasMonth = sql.Contains("DATE_TRUNC('month'", StringComparison.OrdinalIgnoreCase) ||
                             sql.Contains("DATETRUNC(month", StringComparison.OrdinalIgnoreCase) ||
                             sql.Contains("order_date__month", StringComparison.OrdinalIgnoreCase) ||

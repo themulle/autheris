@@ -12,6 +12,9 @@ namespace Autheris.Tests.Common.Fakes;
 /// </summary>
 public sealed class InMemoryConsentRepository : IConsentRepository
 {
+    /// <summary>The individual grant limits the read-time clamp of this fake applies (none by default).</summary>
+    public IIndividualGrantLimits GrantLimits { get; init; } = IndividualGrantLimits.Unbounded;
+
     private readonly object _gate = new();
     private readonly List<Consent> _consents = [];
 
@@ -32,9 +35,9 @@ public sealed class InMemoryConsentRepository : IConsentRepository
         lock (_gate) { return [.. _consents]; }
     }
 
-    private static bool IsSubjectConsent(Consent c, HashSet<Sid> sids, TenantId? tenantId, DateTimeOffset at) =>
+    private bool IsSubjectConsent(Consent c, HashSet<Sid> sids, TenantId? tenantId, DateTimeOffset at) =>
         c.GranteeSid is { } g && sids.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) &&
-        (c.IsActive(at) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
+        (c.IsActive(at, GrantLimits) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
 
     public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
     {

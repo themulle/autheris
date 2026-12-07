@@ -74,12 +74,14 @@ public sealed class CompiledSqlTemplateCacheTests
         var sourceA = new TestCompileEnv(TargetSqlDialect.PostgreSql, "main").Table("orders", "tenant_id", "id", "tenant_id", "name");
         var sourceB = new TestCompileEnv(TargetSqlDialect.PostgreSql, "main").Table("orders", "tenant_id", "id", "tenant_id", "email");
 
-        var first = CompileOn(engine, sourceA);
-        CompileOn(engine, sourceA).Sql.ShouldBe(first.Sql);
+        // SELECT * projects every catalog column, so each template shows its source's shape (a column list is pruned, #1681).
+        const string sql = "SELECT * FROM main.orders";
+        var first = CompileOn(engine, sourceA, sql);
+        CompileOn(engine, sourceA, sql).Sql.ShouldBe(first.Sql);
         engine.CompileCache.Stats.Hits.ShouldBe(1);   // control: the same catalog is a hit
         long missesBefore = engine.CompileCache.Stats.Misses;
 
-        var other = CompileOn(engine, sourceB);
+        var other = CompileOn(engine, sourceB, sql);
 
         engine.CompileCache.Stats.Misses.ShouldBe(missesBefore + 1);
         engine.CompileCache.Stats.Hits.ShouldBe(1);

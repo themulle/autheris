@@ -62,13 +62,11 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
     public ScopeQueryExecutionGuardPipelineTests()
     {
         BlockingGraphQlQuery.Reset();
-        CatalogRelationRegistry.Clear();
     }
 
     public void Dispose()
     {
         BlockingGraphQlQuery.Reset();
-        CatalogRelationRegistry.Clear();
     }
 
     [Fact]

@@ -21,8 +21,11 @@ public sealed class GovernanceGroupDenyInspector(
     IConsentRepository? consentRepository = null,
     IVirtualFilterRepository? virtualFilterRepository = null,
     ILogger<GovernanceGroupDenyInspector>? logger = null,
-    TimeProvider? timeProvider = null) : IGroupDenyInspector
+    TimeProvider? timeProvider = null,
+    IIndividualGrantLimits? individualGrantLimits = null) : IGroupDenyInspector
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async ValueTask<bool> AnyGroupCarriesDenyAsync(
@@ -56,7 +59,7 @@ public sealed class GovernanceGroupDenyInspector(
 
                 foreach (var consent in page.Items)
                 {
-                    if (!consent.IsActive(now)
+                    if (!consent.IsActive(now, _grantLimits)
                         || consent.GranteeType != GranteeType.Group
                         || consent.GranteeSid is not { } consentSid
                         || !groupSids.Contains(consentSid))

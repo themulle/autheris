@@ -103,13 +103,15 @@ public static partial class GatewayServiceCollectionExtensions
             eventBus: sp.GetService<Autheris.Application.Common.Interfaces.IEventBus>(),
             snapshotProvider: sp.GetService<IGovernanceRepository>() is null ? null : sp.GetService<Autheris.Application.Catalog.ICatalogSnapshotProvider>(),
             defaultBucketTimeZone: (sp.GetService<Microsoft.Extensions.Options.IOptions<AnalyticsOptions>>()?.Value ?? new AnalyticsOptions()).Aggregation.DefaultTimeZone,
-            procedureRegistry: sp.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>());
+            procedureRegistry: sp.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
+            relationRegistry: sp.GetService<Autheris.GraphQL.Catalog.ICatalogRelationRegistry>());
 
     internal static Autheris.GraphQL.Interceptors.QueryCostAnalyzerRule CreateQueryCostRule(
         GatewayOptions gatewayOptions,
         int maxCost,
         Autheris.Domain.Options.AnalyticsOptions? analytics,
-        Autheris.GraphQL.Catalog.ICatalogRelationRegistry? relationRegistry = null) =>
+        Autheris.GraphQL.Catalog.ICatalogRelationRegistry? relationRegistry = null,
+        Autheris.GraphQL.Catalog.ICatalogTableMetadataLookup? tableMetadataLookup = null) =>
         new(
             maxAllowedCost: maxCost,
             maxResponseRows: gatewayOptions.GraphQL.MaxResponseRows,
@@ -126,6 +128,7 @@ public static partial class GatewayServiceCollectionExtensions
             maxAggregates: analytics?.Aggregation.MaxAggregates
                 ?? Autheris.Domain.Options.AggregationOptions.DefaultMaxAggregates,
             maxAggregateFieldsPerOperation: gatewayOptions.GraphQL.Aggregation.MaxFieldsPerOperation,
+            tableMetadataLookup: tableMetadataLookup is { } lookup ? lookup.GetTableMetadataForField : null,
             relationRegistry: relationRegistry);
 
     public static IServiceCollection AddGatewayGraphQL(
@@ -138,7 +141,8 @@ public static partial class GatewayServiceCollectionExtensions
             : gatewayOptions.GraphQL.MaxAllowedExecutionDepth;
         var maxCost = Autheris.GraphQL.Interceptors.CostAndQuotaMiddleware.ResolveMaxAdmissionCeiling(gatewayOptions);
 
-        services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogRelationRegistry>(Autheris.GraphQL.Catalog.CatalogRelationRegistry.Current);
+        // Issue #1703: one relation registry per host (the catalog module registers into it, the cost analysis reads it).
+        services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogRelationRegistry, Autheris.GraphQL.Catalog.DefaultCatalogRelationRegistry>();
         // M-16: Singleton so registered API keys and the key cache persist across requests.
         services.AddSingleton<IClientTierResolver, ClientTierResolver>();
         services.AddSingleton<Autheris.Application.Common.Quota.ICallerQueryLimitsService, Autheris.Application.Common.Quota.CallerQueryLimitsService>();
@@ -153,6 +157,7 @@ public static partial class GatewayServiceCollectionExtensions
         services.AddSingleton(sp => CreateCatalogGraphQlTypeModule(sp, gatewayOptions));
         services.AddSingleton<Autheris.GraphQL.Catalog.CatalogSchemaBuildDiagnosticListener>();
         services.AddSingleton<ICatalogSchemaDiagnostics>(sp => sp.GetRequiredService<CatalogGraphQlTypeModule>());
+        services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogTableMetadataLookup>(sp => sp.GetRequiredService<CatalogGraphQlTypeModule>());
         services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogSchemaFreshness>(sp => sp.GetRequiredService<CatalogGraphQlTypeModule>());
         services.AddSingleton(sp => new Autheris.Api.Endpoints.SchemaStatusAuditSampler(sp.GetService<TimeProvider>()));
         services.AddSingleton<ISocketTokenValidator, JwtSocketTokenValidator>();
@@ -225,6 +230,8 @@ public static partial class GatewayServiceCollectionExtensions
             .AddApplicationService<ITableMetadataRepository>()
             .AddApplicationService<ITableRelationRepository>()
             .AddApplicationService<CatalogGraphQlTypeModule>()
+            .AddApplicationService<Autheris.GraphQL.Catalog.ICatalogRelationRegistry>()
+            .AddApplicationService<Autheris.GraphQL.Catalog.ICatalogTableMetadataLookup>()
             .AddApplicationService<Autheris.GraphQL.Catalog.CatalogSchemaBuildDiagnosticListener>()
             .AddDiagnosticEventListener(sp => sp.GetRequiredService<Autheris.GraphQL.Catalog.CatalogSchemaBuildDiagnosticListener>())
             .AddApplicationService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.AnalyticsOptions>>()
@@ -240,7 +247,8 @@ public static partial class GatewayServiceCollectionExtensions
                     gatewayOptions,
                     maxCost,
                     sp.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.AnalyticsOptions>>()?.Value,
-                    sp.GetService<Autheris.GraphQL.Catalog.ICatalogRelationRegistry>()))
+                    sp.GetService<Autheris.GraphQL.Catalog.ICatalogRelationRegistry>(),
+                    sp.GetService<Autheris.GraphQL.Catalog.ICatalogTableMetadataLookup>()))
             // HotChocolate 16 adds the types __SchemaDefinition/__SearchResult (semantic introspection) to the schema.
             // Their names start with "__", which GraphQL reserves for introspection; graphql-js based clients (GraphiQL,
             // Apollo, codegen) reject the whole schema because of them. Autheris does not use the semantic search.

@@ -30,7 +30,8 @@ internal static class StreamRlsPolicyEnforcerTestFactory
         IMandatoryRowFilterResolver? mandatoryFilters = null,
         ICallerAttributeResolver? callerAttributes = null,
         TimeProvider? time = null,
-        IDataSourceTransportGate? transportGate = null) =>
+        IDataSourceTransportGate? transportGate = null,
+        Autheris.Domain.Model.IIndividualGrantLimits? individualGrantLimits = null) =>
         new(
             decisionPoint,
             metadataRepository,
@@ -45,5 +46,6 @@ internal static class StreamRlsPolicyEnforcerTestFactory
             mandatoryFilters ?? NullMandatoryRowFilterResolver.Instance,
             callerAttributes ?? DisabledCallerAttributeResolver.Instance,
             time ?? TimeProvider.System,
-            transportGate ?? AllowAllTransportGate.Instance);
+            transportGate ?? AllowAllTransportGate.Instance,
+            individualGrantLimits ?? Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
 }

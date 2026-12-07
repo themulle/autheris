@@ -419,7 +419,10 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             var consentResolver = scope.ServiceProvider.GetService<IConsentResolutionService>();
             var discovery = scope.ServiceProvider.GetRequiredService<Autheris.Application.Catalog.Discovery.IDiscoveryService>();
             var decisionPoint = scope.ServiceProvider.GetRequiredService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
-            var visibility = new TrinoMetadataVisibility(discovery, decisionPoint);
+            var visibility = new TrinoMetadataVisibility(
+                discovery,
+                decisionPoint,
+                Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(scope.ServiceProvider));
             metadataResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
                 request.Sql, user, tenantId, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
                 scope.ServiceProvider.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), sessionToken).ConfigureAwait(false);

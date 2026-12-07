@@ -512,7 +512,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task GraphQl_UnauthorizedProcedure_ReturnsNotFound_AndNeverEntersWriteTransport()
+    public async Task GraphQl_UnauthorizedProcedure_ReturnsAccessDenied_AndNeverEntersWriteTransport()
     {
         var readDef = MakeReadProcedure();
         var registry = new InMemoryProcedureRegistry();
@@ -535,8 +535,8 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         using var doc = JsonDocument.Parse(json);
         var errors = doc.RootElement.GetProperty("errors");
         errors.GetArrayLength().ShouldBeGreaterThan(0);
-        errors[0].GetProperty("extensions").GetProperty("code").GetString().ShouldBe("NOT_FOUND");
-        errors[0].GetProperty("message").GetString().ShouldBe("Procedure endpoint not found.");
+        errors[0].GetProperty("extensions").GetProperty("code").GetString().ShouldBe("ACCESS_DENIED");
+        errors[0].GetProperty("message").GetString().ShouldBe("Access denied.");
     }
 
     [Fact]

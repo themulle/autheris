@@ -119,16 +119,16 @@ public sealed partial class GovernedSqlRewriter
         return await _accessDecisionPoint.DecideAsync(writeRequest, ct).ConfigureAwait(false);
     }
 
-    private static AccessTransport MapWriteTransport(string? transport)
-    {
-        if (string.Equals(transport, SqlTransports.WebSql, StringComparison.OrdinalIgnoreCase)) return AccessTransport.WebSql;
-        if (string.Equals(transport, SqlTransports.Trino, StringComparison.OrdinalIgnoreCase)) return AccessTransport.Trino;
-        if (string.Equals(transport, SqlTransports.Rest, StringComparison.OrdinalIgnoreCase)) return AccessTransport.Rest;
-        if (string.Equals(transport, SqlTransports.Mcp, StringComparison.OrdinalIgnoreCase)) return AccessTransport.Mcp;
-        if (string.Equals(transport, SqlTransports.ArrowExport, StringComparison.OrdinalIgnoreCase)) return AccessTransport.ArrowExport;
-        if (string.Equals(transport, SqlTransports.Olap, StringComparison.OrdinalIgnoreCase)) return AccessTransport.Olap;
-        return AccessTransport.Internal;
-    }
+    /// <summary>
+    /// Transport of a SQL-originated write for the access decision point. SQL DML is wired only on WebSQL; every other SQL transport
+    /// reaches the decision point as <see cref="AccessTransport.Internal"/>, which is never a write transport. In particular the REST
+    /// SQL transport must not become <see cref="AccessTransport.Rest"/> here: that transport is wired for the typed REST row routes
+    /// only, and a SQL statement over REST must stay denied by the decision point as well as by the DML transport gate.
+    /// </summary>
+    internal static AccessTransport MapWriteTransport(string? transport) =>
+        string.Equals(transport, SqlTransports.WebSql, StringComparison.OrdinalIgnoreCase)
+            ? AccessTransport.WebSql
+            : AccessTransport.Internal;
 
     private static DmlWritePermit BuildWritePermit(
         SqlStatementType statementType,

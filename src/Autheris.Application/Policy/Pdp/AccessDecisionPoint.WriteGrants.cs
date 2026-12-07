@@ -31,7 +31,7 @@ public sealed partial class AccessDecisionPoint
             return PreconditionDenied(table, "IDENTITY_INCOMPLETE", "Identity", null, "Access denied: write operations require an authenticated caller.");
         }
 
-        if (request.Transport is not (AccessTransport.WebSql or AccessTransport.Discovery or AccessTransport.GraphQl))
+        if (request.Transport is not (AccessTransport.WebSql or AccessTransport.Discovery or AccessTransport.GraphQl or AccessTransport.Rest))
         {
             return PreconditionDenied(
                 table,
@@ -165,9 +165,10 @@ public sealed partial class AccessDecisionPoint
             };
         }
 
-        if (request.Transport == AccessTransport.GraphQl && grantDecision.Policy is not { AllowsWrites: true })
+        // The typed row-write transports (GraphQL row mutations and the REST row routes) only write tables with an explicit write policy.
+        if (request.Transport is (AccessTransport.GraphQl or AccessTransport.Rest) && grantDecision.Policy is not { AllowsWrites: true })
         {
-            return TableAccessDecision.Denied(table, $"Write access to table '{table.ToQualifiedName()}' via GraphQL requires an explicit table write policy.") with
+            return TableAccessDecision.Denied(table, $"Write access to table '{table.ToQualifiedName()}' via {request.Transport} requires an explicit table write policy.") with
             {
                 DenialKind = TableAccessDenialKind.Policy,
                 Reasons = [new DecisionReason(DecisionStep.DefaultDeny, "target_not_writable", "WritePolicy", null)],
@@ -429,6 +430,7 @@ public sealed partial class AccessDecisionPoint
                 _accessProfileRepository,
                 _memoryCache,
                 _options.Value,
+                _grantLimits,
                 ct,
                 _timeProvider).ConfigureAwait(false);
         }
@@ -619,14 +621,14 @@ public sealed partial class AccessDecisionPoint
             ? prefetched
             : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, subject.TenantId, ct).ConfigureAwait(false);
         var loaded = read
-            .Where(c => c.TenantId == subject.TenantId && c.TableIdentifier == table && c.GrantKind == PermissionGrantKind.Data && c.IsActive(now))
+            .Where(c => c.TenantId == subject.TenantId && c.TableIdentifier == table && c.GrantKind == PermissionGrantKind.Data && c.IsActive(now, _grantLimits))
             .ToList();
 
         if (supplementalConsents is { Count: > 0 })
         {
             foreach (var extra in supplementalConsents)
             {
-                if (extra.TenantId == subject.TenantId && extra.TableIdentifier == table && extra.GrantKind == PermissionGrantKind.Data && extra.IsActive(now) && loaded.All(e => e.Id != extra.Id))
+                if (extra.TenantId == subject.TenantId && extra.TableIdentifier == table && extra.GrantKind == PermissionGrantKind.Data && extra.IsActive(now, _grantLimits) && loaded.All(e => e.Id != extra.Id))
                 {
                     loaded.Add(extra);
                 }
@@ -665,7 +667,7 @@ public sealed partial class AccessDecisionPoint
         return new LoadedWriteConsents(hasUnconditionalDeny, matchingAllows, denyRowFilters, allMatchingDenies);
     }
 
-    private static IReadOnlyList<DecisionGrantRef> BuildWriteGrantRefs(IReadOnlyList<string> grantIds, IReadOnlyList<Consent> matchingAllows)
+    private IReadOnlyList<DecisionGrantRef> BuildWriteGrantRefs(IReadOnlyList<string> grantIds, IReadOnlyList<Consent> matchingAllows)
     {
         if (grantIds.Count == 0)
         {
@@ -678,7 +680,7 @@ public sealed partial class AccessDecisionPoint
         {
             if (byId.TryGetValue(id, out var consent))
             {
-                refs.Add(new DecisionGrantRef(id, GrantSourceKind.ConsentRequest, consent.ValidFrom, consent.EffectiveValidTo));
+                refs.Add(new DecisionGrantRef(id, GrantSourceKind.ConsentRequest, consent.ValidFrom, consent.EffectiveValidTo(_grantLimits)));
             }
             else
             {

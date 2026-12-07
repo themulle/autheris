@@ -129,6 +129,7 @@ public sealed partial class Mutation
         [Service] IHttpContextAccessor httpContextAccessor,
         [Service] IOptions<GovernanceTextOptions>? textOptions = null,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
+        [Service] IIndividualGrantLimits? grantLimits = null,
         CancellationToken ct = default)
     {
         await EnsureDecisionPermittedAsync(httpContextAccessor, resolverContext, ct).ConfigureAwait(false);
@@ -141,7 +142,7 @@ public sealed partial class Mutation
         var consent = await consentRepository.GetConsentByIdAsync(consentId, ct).ConfigureAwait(false);
         if (consent == null
             || (consent.TenantId != tenantId && !isCrossTenantAdmin)
-            || !consent.IsActive(DateTimeOffset.UtcNow))
+            || !consent.IsActive(DateTimeOffset.UtcNow, grantLimits ?? IndividualGrantLimits.Unbounded))
         {
             throw ConsentNotFound();
         }

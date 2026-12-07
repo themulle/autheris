@@ -16,6 +16,7 @@ using Autheris.Domain.Security;
 
 public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
 {
+    private readonly IIndividualGrantLimits _grantLimits;
 
     private readonly IConsentRepository _consentRepository;
     private readonly IRowPolicyDependencyIndex? _policyDependencyIndex;
@@ -30,8 +31,10 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
         TimeProvider? timeProvider = null,
         bool allowDeleteGrants = false,
         ITableWritePolicyRepository? writePolicies = null,
-        bool requireTableWritePolicy = false)
+        bool requireTableWritePolicy = false,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
         _policyDependencyIndex = policyDependencyIndex;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -102,7 +105,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
             if (consent.TenantId == query.Tenant &&
                 consent.TableIdentifier.Equals(query.Table.Identifier) &&
                 consent.GrantKind == PermissionGrantKind.Data &&
-                consent.IsActive(now) &&
+                consent.IsActive(now, _grantLimits) &&
                 GranteeMatcher.MatchesGrant(
                     consent.GranteeType,
                     consent.GranteeSid,

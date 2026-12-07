@@ -91,7 +91,8 @@ public sealed class EventsModuleParityTests
             Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance,
             Autheris.Tests.Common.Fakes.DisabledCallerAttributeResolver.Instance,
             TimeProvider.System,
-            Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>());
+            Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>(),
+            Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
     }
 
     private static CdcEvent Event() =>

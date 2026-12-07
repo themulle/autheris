@@ -183,7 +183,8 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
             Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance,
             callerAttributes: null!,
             _time,
-            AllowAllTransportGate.Instance)).ParamName.ShouldBe("callerAttributes");
+            AllowAllTransportGate.Instance,
+            Autheris.Domain.Model.IndividualGrantLimits.Unbounded)).ParamName.ShouldBe("callerAttributes");
     }
 
     [Fact]

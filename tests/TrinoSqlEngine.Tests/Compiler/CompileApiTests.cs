@@ -332,9 +332,9 @@ public class CompileApiTests
     [Fact]
     public void Cache_MaskChange_IsAMiss()
     {
-        Compile("SELECT id FROM orders");
+        Compile("SELECT id, email FROM orders");
         _masks.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
-        var after = Compile("SELECT id FROM orders");
+        var after = Compile("SELECT id, email FROM orders");
         Assert.Equal(0, _engine.CompileCache.Stats.Hits);
         Assert.Contains("CAST(NULL AS nvarchar(200))", after.Sql);
     }

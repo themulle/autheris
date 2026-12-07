@@ -266,6 +266,8 @@ internal sealed class GovernedSqlCompiler
         var visitor = new AstSecurityVisitor(BuildOptions(request, typed, _engine.MaxQueryLength), typed)
         {
             KeysetKeyColumns = keyset.RequiredColumns,
+            // #1681: a read projects only the catalog columns it can reach; null (full projection) when that cannot be determined.
+            ProjectionDemand = ProjectionDemand.Analyze(typedLiterals, keyset.RequiredColumns),
             CancellationToken = token
         };
         SqlStatement secured;

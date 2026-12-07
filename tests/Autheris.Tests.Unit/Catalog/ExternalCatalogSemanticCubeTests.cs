@@ -652,14 +652,14 @@ public sealed class ExternalCatalogSemanticCubeTests
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
-            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => (c.TableIdentifier == table || c.IsPatternGrant) && c.GranteeSid is { } g && set.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) && (c.IsActive(atTime) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => (c.TableIdentifier == table || c.IsPatternGrant) && c.GranteeSid is { } g && set.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
         }
 
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
         {
             var at = atTime ?? FixedNow;
             var set = subjects.ToHashSet();
-            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => c.GranteeSid is { } g && set.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) && (c.IsActive(at) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at))).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => c.GranteeSid is { } g && set.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) && (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at))).ToList());
         }
 
         public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(TenantId tenantId, CancellationToken ct = default) =>

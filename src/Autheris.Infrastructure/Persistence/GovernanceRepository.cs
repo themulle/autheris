@@ -23,6 +23,7 @@ using Microsoft.Extensions.Options;
 /// </summary>
 public partial class GovernanceRepository : IGovernanceRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IAuditPurgeKeyProvider
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     internal long MetadataCacheTtlTicks { get; }
 
     // Bounded (a 10k-table catalog must not grow the cache without limit); a miss just reloads the metadata.
@@ -62,7 +63,8 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
         IEventBus? eventBus = null,
         Autheris.Application.Identity.Attributes.IConsentMaterializationGuard? materializationGuard = null,
         Autheris.Application.Governance.Grants.Records.IGrantWriter? grantWriter = null,
-        IGovernanceWriteInvalidator? writeInvalidator = null)
+        IGovernanceWriteInvalidator? writeInvalidator = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
         : this(
             ResolveDialectForLegacyCtor(options),
             epochValidationService ?? throw new ArgumentNullException(nameof(epochValidationService)),
@@ -75,7 +77,8 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
             eventBus,
             materializationGuard,
             grantWriter,
-            writeInvalidator)
+            writeInvalidator,
+            individualGrantLimits)
     {
     }
 
@@ -100,7 +103,8 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
         IEventBus? eventBus = null,
         Autheris.Application.Identity.Attributes.IConsentMaterializationGuard? materializationGuard = null,
         Autheris.Application.Governance.Grants.Records.IGrantWriter? grantWriter = null,
-        IGovernanceWriteInvalidator? writeInvalidator = null)
+        IGovernanceWriteInvalidator? writeInvalidator = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
         : this(dialect,
                epochValidationService ?? throw new ArgumentNullException(nameof(epochValidationService)),
                options ?? throw new ArgumentNullException(nameof(options)),
@@ -116,7 +120,8 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
                environment ?? throw new ArgumentNullException(nameof(environment)),
                callerContextProvider ?? throw new ArgumentNullException(nameof(callerContextProvider)),
                grantWriter,
-               writeInvalidator)
+               writeInvalidator,
+               individualGrantLimits)
     {
     }
 
@@ -136,8 +141,10 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
         Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
         ICallerContextProvider? callerContextProvider = null,
         Autheris.Application.Governance.Grants.Records.IGrantWriter? grantWriter = null,
-        IGovernanceWriteInvalidator? writeInvalidator = null)
+        IGovernanceWriteInvalidator? writeInvalidator = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
         _eventBus = eventBus;
         _epochValidationService = epochValidationService;

@@ -94,7 +94,8 @@ public sealed class EventsModuleGovernanceTests
             Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance,
             Autheris.Tests.Common.Fakes.DisabledCallerAttributeResolver.Instance,
             TimeProvider.System,
-            gate);
+            gate,
+            Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
     }
 
     private static async Task<Host> LoadModuleOverHost(bool withConsent)

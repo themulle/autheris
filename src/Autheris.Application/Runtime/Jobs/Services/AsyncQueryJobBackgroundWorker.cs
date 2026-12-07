@@ -308,7 +308,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                 ? new HashSet<Sid>(rawGroups.Select(g => new Sid(g)))
                 : new HashSet<Sid>();
             var usageAggregator = scope.ServiceProvider.GetService<IUsageAggregator>();
-            if (usageAggregator != null || UsageRequestScope.DefaultAggregator != null)
+            if (usageAggregator != null)
             {
                 var scopeTransport = item.Ingress == Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None
                     ? Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest

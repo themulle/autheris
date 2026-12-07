@@ -181,7 +181,7 @@ public partial class GovernanceRepository
 
         await ConsentPatternSql.ReadActivePatternConsentsForDomainAsync(
             conn, table.Domain, tenantId, atTime, subjectSet, seen, consents, ct).ConfigureAwait(false);
-        consents.RemoveAll(c => !c.IsActive(atTime) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime));
+        consents.RemoveAll(c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime));
         await HydrateConsentsBatchAsync(conn, consents, ct).ConfigureAwait(false);
         return consents;
     }
@@ -250,7 +250,7 @@ public partial class GovernanceRepository
             conn, domain: null, tenantId, effectiveAt, subjectSet, seen, consents, ct, includeFuture, afterId, allowOnly: maxRows > 0).ConfigureAwait(false);
         consents.RemoveAll(c => includeFuture
             ? (c.IsRevoked || effectiveAt >= c.ValidTo)
-            : (!c.IsActive(effectiveAt) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > effectiveAt)));
+            : (!c.IsActive(effectiveAt, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > effectiveAt)));
         if (maxRows > 0 && consents.Count > maxRows)
         {
             consents.Sort((a, b) => string.Compare(a.Id.ToString("D"), b.Id.ToString("D"), StringComparison.Ordinal));
@@ -580,7 +580,7 @@ public partial class GovernanceRepository
 
     private PermissionRequestStore? _permissionRequestStore;
 
-    private PermissionRequestStore PermissionRequests => _permissionRequestStore ??= new PermissionRequestStore(_dialect, TimeProvider.System);
+    private PermissionRequestStore PermissionRequests => _permissionRequestStore ??= new PermissionRequestStore(_dialect, TimeProvider.System, _grantLimits);
 
     public Task<int> CountPendingRequestsForRequesterAsync(TenantId tenantId, Sid requesterSid, CancellationToken ct = default) =>
         PermissionRequests.CountPendingRequestsForRequesterAsync(tenantId, requesterSid, ct);

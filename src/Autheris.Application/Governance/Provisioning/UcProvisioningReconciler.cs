@@ -96,8 +96,11 @@ public sealed partial class UcProvisioningReconciler(
     IUcTableContextSource context,
     ILogger<UcProvisioningReconciler> logger,
     TimeProvider? timeProvider = null,
-    UcProvisioningState? state = null) : IClusterScheduledJob
+    UcProvisioningState? state = null,
+    IIndividualGrantLimits? individualGrantLimits = null) : IClusterScheduledJob
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+
     public const int MaxGrantAttempts = 5;
     public const int OverdueRevokeAttempts = 3;
     public static readonly Sid Actor = new("system:uc-provisioning");
@@ -290,7 +293,7 @@ public sealed partial class UcProvisioningReconciler(
     private async Task<bool> ConsentSetIsStableAsync(string name, TenantId tenant, UcDesiredState desired, DateTimeOffset now, string operation, CancellationToken ct)
     {
         var again = (await store.ListTableConsentsAsync(tenant, name, now, ct).ConfigureAwait(false))
-            .Where(c => c.TenantId == tenant && c.IsActive(now))
+            .Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
             .Select(c => c.Id)
             .ToHashSet();
         var stable = again.SetEquals(desired.Consents.Select(p => p.Consent.Id));
@@ -306,7 +309,7 @@ public sealed partial class UcProvisioningReconciler(
     private async Task<UcDesiredState> PlanOffAsync(string name, TenantId tenant, DateTimeOffset now, CancellationToken ct)
     {
         var consents = await store.ListTableConsentsAsync(tenant, name, now, ct).ConfigureAwait(false);
-        var plans = consents.Where(c => c.TenantId == tenant && c.IsActive(now))
+        var plans = consents.Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
             .Select(c => new UcConsentPlan(c, [], ProvisioningOffReason, null, null))
             .ToList();
         return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), plans);
@@ -316,14 +319,14 @@ public sealed partial class UcProvisioningReconciler(
     private async Task<UcDesiredState> PlanAsync(string name, DatabricksDataSourceOptions db, TenantId tenant, DateTimeOffset now, CancellationToken ct)
     {
         var consents = (await store.ListTableConsentsAsync(tenant, name, now, ct).ConfigureAwait(false))
-            .Where(c => c.TenantId == tenant && c.IsActive(now))
+            .Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
             .ToList();
         if (consents.Count == 0)
         {
             return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), []);
         }
 
-        var patterns = (await context.GetActivePatternConsentsAsync(tenant, now, ct).ConfigureAwait(false)).Where(c => c.IsActive(now)).ToList();
+        var patterns = (await context.GetActivePatternConsentsAsync(tenant, now, ct).ConfigureAwait(false)).Where(c => c.IsActive(now, _grantLimits)).ToList();
         var nonAllowConsents = consents.Where(c => c.Effect != ConsentEffect.Allow).ToList();
         var virtualFilters = await context.HasMandatoryRowFiltersAsync(tenant, ct).ConfigureAwait(false);
         var facts = new Dictionary<TableIdentifier, UcTableFacts?>();

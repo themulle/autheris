@@ -26,67 +26,18 @@ public sealed partial class DiscoveryService
         string? mode,
         string? language,
         bool orderByRelevance,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool allowSourceOnly = true)
     {
         if (candidates.Count == 0)
         {
             return candidates;
         }
 
-        if (_searchEngine?.IsIndexReady == true && _searchEngine.IndexedTableCount > 0)
+        if (IsSearchIndexUsable)
         {
-            var candidateById = candidates.ToDictionary(static t => t.Identifier);
-            var trimmedDomain = string.IsNullOrWhiteSpace(domainFilter) ? null : domainFilter.Trim();
-            var indexDomainFilter = trimmedDomain is not null
-                && candidates.Any(t => !string.Equals(t.Identifier.Domain, trimmedDomain, StringComparison.OrdinalIgnoreCase))
-                ? null
-                : domainFilter;
-            var hits = await _searchEngine.SearchAsync(
-                new CatalogSearchQuery(
-                    QueryText: searchText,
-                    DomainFilter: indexDomainFilter,
-                    Limit: candidates.Count,
-                    Mode: ParseSearchMode(mode),
-                    Language: language),
-                id => candidateById.ContainsKey(id),
-                isColumnRestricted: null,
-                ct).ConfigureAwait(false);
-
-            var directCandidates = new List<TableMetadata>(hits.Count);
-            var sourceOnlyCandidates = new List<TableMetadata>();
-            foreach (var hit in hits)
-            {
-                if (!candidateById.TryGetValue(hit.TableIdentifier, out var meta))
-                {
-                    continue;
-                }
-
-                if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(meta, searchText))
-                {
-                    directCandidates.Add(meta);
-                }
-                else
-                {
-                    sourceOnlyCandidates.Add(meta);
-                }
-            }
-
-            foreach (var table in candidates)
-            {
-                if (_searchEngine.ContainsTable(table.Identifier))
-                {
-                    continue;
-                }
-
-                if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(table, searchText))
-                {
-                    directCandidates.Add(table);
-                }
-                else if (DiscoveryTextSanitizer.MatchesSourceText(table.Table.SourceDescription, table.Table.SourceMeta, searchText))
-                {
-                    sourceOnlyCandidates.Add(table);
-                }
-            }
+            var (directCandidates, sourceOnlyCandidates) = await SplitIndexHitsAsync(candidates, searchText, domainFilter, mode, language, ct)
+                .ConfigureAwait(false);
 
             if (directCandidates.Count > 0)
             {
@@ -110,7 +61,7 @@ public sealed partial class DiscoveryService
                 }
             }
 
-            if (sourceOnlyCandidates.Count == 0)
+            if (sourceOnlyCandidates.Count == 0 || !allowSourceOnly)
             {
                 return [];
             }
@@ -168,7 +119,7 @@ public sealed partial class DiscoveryService
             }
         }
 
-        if (sourceOnlyFallback.Count == 0)
+        if (sourceOnlyFallback.Count == 0 || !allowSourceOnly)
         {
             return [];
         }
@@ -188,6 +139,76 @@ public sealed partial class DiscoveryService
             .ConfigureAwait(false);
 
         return OrderFallbackByRelevance(verifiedSourceFallback, orderByRelevance, sourceFallbackRestricted, t => DiscoveryVisibleTextMatcher.NonHiddenTermMatchCount(t, searchText));
+    }
+
+    private bool IsSearchIndexUsable => _searchEngine?.IsIndexReady == true && _searchEngine.IndexedTableCount > 0;
+
+    /// <summary>
+    /// The index hits among <paramref name="candidates"/> in index order, split into direct matches (table or non-hidden column text) and
+    /// matches through source text only; a candidate the index does not hold yet is matched on its non-hidden text and follows the hits.
+    /// </summary>
+    private async Task<(List<TableMetadata> Direct, List<TableMetadata> SourceOnly)> SplitIndexHitsAsync(
+        List<TableMetadata> candidates,
+        string searchText,
+        string? domainFilter,
+        string? mode,
+        string? language,
+        CancellationToken ct)
+    {
+        var candidateById = candidates.ToDictionary(static t => t.Identifier);
+        var trimmedDomain = string.IsNullOrWhiteSpace(domainFilter) ? null : domainFilter.Trim();
+        var indexDomainFilter = trimmedDomain is not null
+            && candidates.Any(t => !string.Equals(t.Identifier.Domain, trimmedDomain, StringComparison.OrdinalIgnoreCase))
+            ? null
+            : domainFilter;
+        var hits = await _searchEngine!.SearchAsync(
+            new CatalogSearchQuery(
+                QueryText: searchText,
+                DomainFilter: indexDomainFilter,
+                Limit: candidates.Count,
+                Mode: ParseSearchMode(mode),
+                Language: language),
+            id => candidateById.ContainsKey(id),
+            isColumnRestricted: null,
+            ct).ConfigureAwait(false);
+
+        var directCandidates = new List<TableMetadata>(hits.Count);
+        var sourceOnlyCandidates = new List<TableMetadata>();
+        foreach (var hit in hits)
+        {
+            if (!candidateById.TryGetValue(hit.TableIdentifier, out var meta))
+            {
+                continue;
+            }
+
+            if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(meta, searchText))
+            {
+                directCandidates.Add(meta);
+            }
+            else
+            {
+                sourceOnlyCandidates.Add(meta);
+            }
+        }
+
+        foreach (var table in candidates)
+        {
+            if (_searchEngine.ContainsTable(table.Identifier))
+            {
+                continue;
+            }
+
+            if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(table, searchText))
+            {
+                directCandidates.Add(table);
+            }
+            else if (DiscoveryTextSanitizer.MatchesSourceText(table.Table.SourceDescription, table.Table.SourceMeta, searchText))
+            {
+                sourceOnlyCandidates.Add(table);
+            }
+        }
+
+        return (directCandidates, sourceOnlyCandidates);
     }
 
     private static List<TableMetadata> SortRestrictedLastIfOrdered(
