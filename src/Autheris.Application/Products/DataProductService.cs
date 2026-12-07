@@ -85,8 +85,34 @@ public sealed partial class DataProductService(
 
     public async Task<IReadOnlyList<DataProduct>> ListAsync(ProductCaller caller, string? afterKey, int limit, CancellationToken ct = default)
     {
-        var page = await _products.ListProductsAsync(caller.Tenant, afterKey, Math.Clamp(limit, 1, 200), ct).ConfigureAwait(false);
-        return page.Where(p => CanView(caller, p)).ToList();
+        var size = Math.Clamp(limit, 1, 200);
+        var visible = new List<DataProduct>(size);
+        var scanAfter = afterKey;
+
+        // Authorization runs before the page is cut, so every returned page ends on a visible row (the caller cursor).
+        for (var scans = 0; scans < 20 && visible.Count < size; scans++)
+        {
+            var page = await _products.ListProductsAsync(caller.Tenant, scanAfter, size, ct).ConfigureAwait(false);
+            foreach (var product in page)
+            {
+                scanAfter = $"{product.Schema}/{product.Name}";
+                if (CanView(caller, product))
+                {
+                    visible.Add(product);
+                    if (visible.Count == size)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (page.Count < size)
+            {
+                break;
+            }
+        }
+
+        return visible;
     }
 
     /// <summary>Creates the product or changes its definition; the caller needs creation authority over every old and new base object.</summary>

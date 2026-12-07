@@ -21,6 +21,15 @@ internal sealed class GrantedReaders(params Sid[] readers) : IProductReadAccess
             : new ProductAccessView(false, new Dictionary<string, string>()));
 }
 
+/// <summary>The product grant answer of a test: only the named products may be read.</summary>
+internal sealed class GrantedByName(params string[] names) : IProductReadAccess
+{
+    public Task<ProductAccessView> ViewAsync(SecurityPrincipalContext caller, DataProduct product, CancellationToken ct = default) =>
+        Task.FromResult(names.Contains(product.Name)
+            ? new ProductAccessView(true, product.Columns.ToDictionary(c => c.Name, _ => "clear"))
+            : new ProductAccessView(false, new Dictionary<string, string>()));
+}
+
 internal sealed class InactiveBaseObjects : IProductBaseObjectCheck
 {
     public Task<bool> AllActiveAsync(IReadOnlyList<TableIdentifier> baseObjects, CancellationToken ct = default) => Task.FromResult(false);
@@ -81,6 +90,34 @@ public sealed class ProductDiscoveryTests
         await _h.Service.RetireAsync(_h.Caller(ProductHarness.Alice), "sales", "orders_view");
         (await discovery.ListAsync(Context(ProductHarness.Bob), _h.Caller(ProductHarness.Bob), null, 50)).Items.ShouldBeEmpty();
         (await discovery.ListAsync(Context(ProductHarness.Admin), _h.Caller(ProductHarness.Admin, admin: true), null, 50)).Items.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Discovery_cursor_never_reveals_or_ends_on_a_hidden_product()
+    {
+        await CreateAsync("p1_visible");
+        await CreateAsync("p2_hidden_secret");
+        await CreateAsync("p3_visible");
+        var discovery = new ProductDiscoveryService(_h.Store, new GrantedByName("p1_visible", "p3_visible"), new FixedRefreshTimes(Loaded), _time);
+        var bob = _h.Caller(ProductHarness.Bob);
+
+        var seen = new List<string>();
+        string? after = null;
+        for (var i = 0; i < 10; i++)
+        {
+            var page = await discovery.ListAsync(Context(ProductHarness.Bob), bob, after, 1);
+            seen.AddRange(page.Items.Select(x => x.Name));
+            if (page.NextAfter is null)
+            {
+                break;
+            }
+
+            page.NextAfter.ShouldNotContain("hidden", Case.Insensitive, "the cursor must come from a visible row");
+            page.NextAfter.ShouldNotContain("p2_");
+            after = page.NextAfter;
+        }
+
+        seen.ShouldBe(["p1_visible", "p3_visible"]);
     }
 
     [Fact]
