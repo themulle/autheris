@@ -51,7 +51,7 @@ Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route an
 | :--- | :---: | :--- |
 | `/modules/dbt/sync` | `POST` | Ingests a dbt `manifest.json`; `?dryRun=true` (only `true` or `false`; anything else is a 400) plans without writing and adds `contractValidation`, which checks enforced model contracts against the active table schemas of the caller tenant (`isCompatible=false` lists the breaking changes). Size limit `Gateway:Dbt:MaxManifestBytes` (default 100 MB). |
 | `/modules/dbt/governance` | `POST` | Governance ingestion endpoint with the same size limit. |
-| `/modules/dbt/proposals` | `GET` | Lists pending proposals. |
+| `/modules/dbt/proposals` | `GET` | Lists pending proposals as one page: query `cursor` and `limit` (default 50, at most 200), response `{ "items": [...], "nextCursor": ..., "totalCount": n }` (`nextCursor` is `null` on the last page). |
 | `/modules/dbt/proposals/{id}/decision` | `POST` | Decides a proposal. Body `{ "action": "APPROVE" \| "REJECT" }`; only the canonical ClusterAdmin may decide. |
 | `/modules/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
 | `/modules/dbt/run-results` | `POST` | Receives dbt run results. |

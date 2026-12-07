@@ -14,7 +14,7 @@ using Microsoft.AspNetCore.Http;
 internal sealed class InMemoryListPaging
 {
     /// <summary>Most authorized rows one request may slice; a larger set is refused instead of being walked unbounded.</summary>
-    internal const int MaxRows = 10_000;
+    internal const int MaxRows = Autheris.Modules.Abstractions.ModuleListPage.RowCeiling;
 
     private readonly HttpContext _context;
 

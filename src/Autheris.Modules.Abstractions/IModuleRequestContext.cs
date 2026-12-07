@@ -59,4 +59,9 @@ public interface IModuleRequestContext
 /// <summary>The host's handle for one bound list request; obtained from <see cref="IModuleRequestContext.TryReadListPage"/>.</summary>
 public abstract class ModuleListPage
 {
+    /// <summary>
+    /// Most authorized rows one list request may slice. A module that loads its rows may stop at <c>RowCeiling + 1</c> rows: the host
+    /// refuses a set above the ceiling, so the extra row is enough to detect the overflow.
+    /// </summary>
+    public const int RowCeiling = 10_000;
 }

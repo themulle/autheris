@@ -95,16 +95,6 @@ public static partial class GovernanceEndpoints
         string? view = null,
         TimeProvider? timeProvider = null)
     {
-        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "since"))
-        {
-            return pageProblem!;
-        }
-
-        if (!ListFilterParsing.TryParseUpdatedAfter(context, updatedAfter, (timeProvider ?? TimeProvider.System).GetUtcNow(), out var since, out var filterProblem))
-        {
-            return filterProblem!;
-        }
-
         var effectiveTenant = ResolveRequestTenant(context);
         var tenantWide = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
         if (scope is not null)
@@ -138,6 +128,34 @@ public static partial class GovernanceEndpoints
             return ApiProblems.Forbidden(httpContext: context);
         }
 
+        // without the registered service only the tenant-wide path works; an owner scope then fails closed (403)
+        var reader = context.RequestServices.GetService<AuditReadService>() ?? new AuditReadService(auditRepository);
+
+        // Paging and filter validation run after the authorization gates: a caller who may not read the log never learns from a 400.
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem, "since"))
+        {
+            return await RefuseUnlessForbiddenAsync(pageProblem!).ConfigureAwait(false);
+        }
+
+        if (!ListFilterParsing.TryParseUpdatedAfter(context, updatedAfter, (timeProvider ?? TimeProvider.System).GetUtcNow(), out var since, out var filterProblem))
+        {
+            return await RefuseUnlessForbiddenAsync(filterProblem!).ConfigureAwait(false);
+        }
+
+        async Task<IResult> RefuseUnlessForbiddenAsync(IResult problem)
+        {
+            if (tenantWide)
+            {
+                return problem;
+            }
+
+            // An owner scope is authorized by the reader (owned objects); ask it without paging input before answering a 400.
+            var probe = await reader.ReadAsync(
+                new AuditReadRequest(caller, effectiveTenant, false, targetTable, actor, null, view, null, null),
+                context.RequestAborted).ConfigureAwait(false);
+            return probe.Outcome == AuditReadOutcome.Forbidden ? ApiProblems.Forbidden(httpContext: context) : problem;
+        }
+
         // The cursor is bound to the effective tenant (the platform bucket or a tenant override included), the caller, the route
         // and every filter, so it can neither move to another scope nor widen it. The reader still checks its own scope tag.
         if (!context.TryCreateBinding(AuditRouteId, out var binding, out var bindingProblem))
@@ -150,9 +168,6 @@ public static partial class GovernanceEndpoints
         {
             return cursorProblem!;
         }
-
-        // without the registered service only the tenant-wide path works; an owner scope then fails closed (403)
-        var reader = context.RequestServices.GetService<AuditReadService>() ?? new AuditReadService(auditRepository);
 
         var result = await reader.ReadAsync(
             new AuditReadRequest(caller, effectiveTenant, tenantWide, targetTable, actor, since, view, position, pageRequest.Limit),
@@ -206,14 +221,14 @@ public static partial class GovernanceEndpoints
         bool? clamped,
         string? kind = null)
     {
-        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem))
-        {
-            return pageProblem!;
-        }
-
         if (!await IsAuthorizedForSimulationAsync(context, table).ConfigureAwait(false))
         {
             return ApiProblems.Forbidden(httpContext: context);
+        }
+
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var pageRequest, out var pageProblem))
+        {
+            return pageProblem!;
         }
 
         if (!ConsentApiEndpoints.TryParseGrantKindFilter(kind, out var kindFilter))

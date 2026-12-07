@@ -200,6 +200,30 @@ public abstract class ConsentWorkflowEventsContract : GovernanceContractBase
         Store.ConsentEventOutbox.AppendAsync(new ConsentEventWrite(
             tenant, Guid.NewGuid(), ConsentEventTypes.RequestCreated, subject, "{}", FixedNow, routedSystem));
 
+    /// <summary>A 500-row feed read over a backlog above 200 events excludes other systems and tenants; the checkpoint is the highest seq.</summary>
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Feed_page_above_200_events_excludes_other_systems_and_tenants()
+    {
+        if (!Store.IsAvailable) return;
+
+        var x = NewSystem(Store.TenantA.Value, "workflow-bulk-x", ExternalWorkflowSystemRole.Workflow);
+        var y = NewSystem(Store.TenantA.Value, "workflow-bulk-y", ExternalWorkflowSystemRole.Workflow);
+        var b = NewSystem(Store.TenantB.Value, "workflow-bulk-b", ExternalWorkflowSystemRole.Workflow);
+        foreach (var system in new[] { x, y, b }) await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system);
+        for (var i = 0; i < 230; i++)
+        {
+            await AppendAsync(Store.TenantA.Value, "bulk-x-" + i, x.Id);
+            if (i % 8 == 0) { await AppendAsync(Store.TenantA.Value, "bulk-y-" + i, y.Id); await AppendAsync(Store.TenantB.Value, "bulk-b-" + i, b.Id); }
+        }
+
+        var feed = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 500, x.Id);
+
+        feed.Events.Should().HaveCount(230).And.OnlyContain(e => e.TenantId == Store.TenantA.Value && e.SubjectId.StartsWith("bulk-x-", StringComparison.Ordinal));
+        feed.Events.Select(e => e.Seq).Should().BeInAscendingOrder();
+        feed.NextSince.Should().Be(feed.Events.Max(e => e.Seq));
+    }
+
     /// <summary>Issue #1161: the stored role round-trips; systems saved without a role stay workflow systems.</summary>
     [RequiresContainerRuntimeFact]
     public async Task External_system_role_round_trips()

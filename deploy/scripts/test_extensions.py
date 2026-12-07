@@ -201,7 +201,7 @@ def test_dbt():
         method="GET",
         expect_status=200
     )
-    proposals = json.loads(body)
+    proposals = json.loads(body)["items"]
     log(f"Active dbt Proposals: {len(proposals)}")
 
     # 5. dbt Proposal Approval Lifecycle

@@ -125,6 +125,28 @@ public sealed class AuditPagingConventionTests
 
     [Theory]
     [Trait("Category", "Security")]
+    [InlineData("limit", "0")]
+    [InlineData("limit", "abc")]
+    [InlineData("since", "5")]
+    [InlineData("after", "x")]
+    public async Task Unauthorized_Caller_Gets_403_Before_Paging_Validation(string name, string value)
+    {
+        var repo = await RepoAsync(3);
+
+        var auditCtx = Ctx("DataConsumer", "t1", (name, value));
+        var audit = await AuditAsync(repo, auditCtx);
+        audit.Status.ShouldBe(StatusCodes.Status403Forbidden);
+
+        var grantsCtx = Ctx("DataConsumer", "t1", (name, value));
+        var grants = await GovernanceEndpoints.ListGrantsPageAsync(grantsCtx, Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>(), null, null, null, null, null, null);
+        (await RunAsync(grantsCtx, grants)).Status.ShouldBe(StatusCodes.Status403Forbidden);
+
+        // an unauthorized caller also gets the 403 for a malformed time filter
+        (await AuditAsync(repo, Ctx("DataConsumer"), updatedAfter: "yesterday")).Status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
     [InlineData("yesterday")]
     [InlineData("2026-01-31")]
     [InlineData("2026-01-31T12:00:00")]

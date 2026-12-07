@@ -3,6 +3,7 @@ namespace Autheris.Modules.Dbt;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.VirtualFilters;
@@ -31,5 +32,12 @@ public interface IDbtMetadataIngestionService
     Task<DbtMetadataProposal> ApproveProposalAsync(Guid proposalId, string reviewedBy, CancellationToken ct = default);
     Task<DbtMetadataProposal> RejectProposalAsync(Guid proposalId, string reviewedBy, CancellationToken ct = default);
     Task<IReadOnlyList<DbtMetadataProposal>> GetPendingProposalsAsync(TableIdentifier? table = null, CancellationToken ct = default);
+
+    /// <summary>The pending proposals, at most <paramref name="maxRows"/> of them.</summary>
+    async Task<IReadOnlyList<DbtMetadataProposal>> GetPendingProposalsAsync(TableIdentifier? table, int maxRows, CancellationToken ct)
+    {
+        var all = await GetPendingProposalsAsync(table, ct).ConfigureAwait(false);
+        return all.Count <= maxRows ? all : [.. all.Take(maxRows)];
+    }
 }
 

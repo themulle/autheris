@@ -65,7 +65,7 @@ public sealed class ModuleRequestContext : IModuleRequestContext
     public IResult OkListPage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> authorizedRows, Func<T, string> key)
     {
         ArgumentNullException.ThrowIfNull(authorizedRows);
-        var query = ((HostListPage)page).Query;
+        var query = page is HostListPage host ? host.Query : throw new ArgumentException("The list page was not issued by the host.", nameof(page));
         return InMemoryListPaging.CheckCeiling(context, authorizedRows.Count)
             ?? Results.Ok(query.Slice(authorizedRows, key, static row => row, withTotal: true));
     }

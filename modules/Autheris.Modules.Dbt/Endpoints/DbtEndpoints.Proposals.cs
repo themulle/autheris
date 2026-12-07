@@ -41,7 +41,7 @@ internal static partial class DbtEndpoints
             table = new TableIdentifier(db!, schema!, tableName!);
         }
 
-        var proposals = await dbtService.GetPendingProposalsAsync(table, context.RequestAborted);
+        var proposals = await dbtService.GetPendingProposalsAsync(table, ModuleListPage.RowCeiling + 1, context.RequestAborted);
         return requestContext.OkListPage(context, page!, proposals, static p => p.Id.ToString("D"));
     }
 }

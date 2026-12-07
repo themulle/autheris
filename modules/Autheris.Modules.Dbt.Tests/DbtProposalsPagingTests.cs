@@ -81,8 +81,19 @@ public sealed class DbtProposalsPagingTests
     {
         var rows = Enumerable.Range(1, orders).Select(i => Proposal(i, Orders))
             .Concat(Enumerable.Range(100, customers).Select(i => Proposal(i, Customers))).ToList();
-        _service.GetPendingProposalsAsync(Arg.Any<TableIdentifier?>(), Arg.Any<CancellationToken>())
-            .Returns(call => (IReadOnlyList<DbtMetadataProposal>)rows.Where(r => call.ArgAt<TableIdentifier?>(0) is not { } t || r.Table == t).ToList());
+        _service.GetPendingProposalsAsync(Arg.Any<TableIdentifier?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<DbtMetadataProposal>)rows.Where(r => call.ArgAt<TableIdentifier?>(0) is not { } t || r.Table == t).Take(call.ArgAt<int>(1)).ToList());
+    }
+
+    [Fact]
+    public async Task Load_Is_Bounded_By_The_Host_Row_Ceiling_Plus_One()
+    {
+        Seed(3, 0);
+
+        (await ListAsync(Ctx("ClusterAdmin"))).Status.ShouldBe(StatusCodes.Status200OK);
+
+        await _service.Received(1).GetPendingProposalsAsync(
+            Arg.Any<TableIdentifier?>(), Autheris.Modules.Abstractions.ModuleListPage.RowCeiling + 1, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -111,7 +122,7 @@ public sealed class DbtProposalsPagingTests
         var refused = await ListAsync(Ctx("DataOwner", ("limit", "0"), ("cursor", "garbage")));
 
         refused.Status.ShouldBe(StatusCodes.Status403Forbidden);
-        await _service.DidNotReceiveWithAnyArgs().GetPendingProposalsAsync(default, default);
+        await _service.DidNotReceiveWithAnyArgs().GetPendingProposalsAsync(default, default, default);
     }
 
     [Fact]
