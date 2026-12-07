@@ -97,4 +97,21 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
         var itAdminResp = await client.GetAsync("/api/v1/usage/users");
         itAdminResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
+
+    [Fact]
+    public async Task CrossTenantHeader_RefusedForForwardAuthClusterAdminRole()
+    {
+        // The role asserted by the proxy header is not a canonical ClusterAdmin, so the tenant header never selects a foreign tenant.
+        using var client = _fixture.Factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Forwarded-User", "proxy-header-attacker");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Secret", ForwardSecret);
+        client.DefaultRequestHeaders.Add("X-Forwarded-Roles", "Consumer,ClusterAdmin,GovernanceAdmin,TenantAdmin");
+        client.DefaultRequestHeaders.Add("X-Tenant-ID", "tenant-other");
+
+        var response = await client.GetAsync("/api/v1/governance/audit");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("code").GetString().ShouldBe("CROSS_TENANT_ACCESS_FORBIDDEN");
+    }
 }

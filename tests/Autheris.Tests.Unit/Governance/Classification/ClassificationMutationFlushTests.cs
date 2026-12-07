@@ -146,7 +146,7 @@ public sealed class ClassificationMutationFlushTests
 
         var govAdmin = caller with { IsGovernanceAdmin = true };
         (await service.UpsertMaskRuleAsync(
-            govAdmin, "FINANCIAL", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Tenant, null)).IsOk.ShouldBeTrue();
+            govAdmin, "FINANCIAL", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
         repo.VersionFlushes.ShouldBe(3);
 
         (await service.RemoveColumnClassificationAsync(caller, columnId.ToString(), "PII", ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();

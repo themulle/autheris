@@ -265,13 +265,13 @@ public static class DocIngestionEndpoints
                 return DocEndpointAccess.Forbidden("Purging tenant documentation requires a canonical ClusterAdmin role.");
             }
 
-            if (!DocumentRules.IsValidTenantId(tenantId))
+            if (!Autheris.Domain.Common.TenantId.TryParse(tenantId, out var purgeTenant))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The tenant identifier is invalid.", httpContext);
             }
 
-            var deletedCount = await docStore.PurgeTenantAsync(tenantId, ct).ConfigureAwait(false);
-            return Results.Ok(new { tenantId, deletedCount });
+            var deletedCount = await docStore.PurgeTenantAsync(purgeTenant.Value, ct).ConfigureAwait(false);
+            return Results.Ok(new { tenantId = purgeTenant.Value, deletedCount });
         }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocTenantPurged);
 
         // 5. List all registered applications visible to caller scope

@@ -96,18 +96,14 @@ public static class CallerAttributeAdminEndpoints
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
             var body = await ReadAsync<DefinitionBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden(context);
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }
 
-            var definition = body.ToModel(name, tenant.Value);
+            var definition = body.ToModel(name, tenant);
             await service.SaveDefinitionAsync(definition, actor, expected, context.RequestAborted).ConfigureAwait(false);
             var hash = definition.ComputeDefinitionHash();
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(hash);
@@ -117,13 +113,9 @@ public static class CallerAttributeAdminEndpoints
     internal static Task<IResult> DeleteDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
-            var tenant = ResolveTenant(security, context.Request.Query["tenant"]);
-            if (tenant == null)
-            {
-                return Forbidden(context);
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
-            await service.DeleteDefinitionAsync(tenant.Value, name, actor, context.RequestAborted).ConfigureAwait(false);
+            await service.DeleteDefinitionAsync(tenant, name, actor, context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(new { name, status = "Deleted" });
         });
 
@@ -159,19 +151,15 @@ public static class CallerAttributeAdminEndpoints
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
             var body = await ReadAsync<ServiceSetBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden(context);
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }
 
-            await service.SaveServiceSetAsync(tenant.Value, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, context.RequestAborted).ConfigureAwait(false);
-            var applied = new ServiceAttributeSet(Guid.Empty, tenant.Value, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
+            await service.SaveServiceSetAsync(tenant, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, context.RequestAborted).ConfigureAwait(false);
+            var applied = new ServiceAttributeSet(Guid.Empty, tenant, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
             var setHash = applied.ComputeValuesHash();
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(setHash);
             return Results.Ok(new { status = "Active", hash = setHash });
@@ -190,11 +178,7 @@ public static class CallerAttributeAdminEndpoints
         try
         {
             var body = await ReadAsync<SimulationBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden(context);
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             SubjectKeyKind? kind = null;
             if (!string.IsNullOrWhiteSpace(body.KeyKind))
@@ -208,7 +192,7 @@ public static class CallerAttributeAdminEndpoints
             }
 
             var items = await simulation.SimulateAsync(
-                new CallerAttributeSimulationRequest(tenant.Value, kind, body.KeyValue, body.Issuer, body.ApplicationId, body.Attributes ?? [], body.Reveal, body.Reason),
+                new CallerAttributeSimulationRequest(tenant, kind, body.KeyValue, body.Issuer, body.ApplicationId, body.Attributes ?? [], body.Reveal, body.Reason),
                 security.UserSid.Value,
                 security.TenantId,
                 security.HasRole(GatewayRole.CallerAttributeInspector),
@@ -360,16 +344,6 @@ public static class CallerAttributeAdminEndpoints
         }
     }
 
-    private static TenantId? ResolveTenant(SecurityPrincipalContext security, string? requested)
-    {
-        if (string.IsNullOrWhiteSpace(requested) || string.Equals(requested, security.TenantId.Value, StringComparison.Ordinal))
-        {
-            return security.TenantId;
-        }
-
-        return security.IsClusterAdmin ? new TenantId(requested) : (TenantId?)null;
-    }
-
     private static async Task<T> ReadAsync<T>(HttpContext context) =>
         await JsonSerializer.DeserializeAsync<T>(context.Request.Body, JsonOptions, context.RequestAborted).ConfigureAwait(false)
         ?? throw new ArgumentException("The request body is empty.");
@@ -378,7 +352,6 @@ public static class CallerAttributeAdminEndpoints
 
     private sealed class DefinitionBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
 
         [JsonPropertyName("value_type")] public string? ValueType { get; set; }
 
@@ -428,7 +401,6 @@ public static class CallerAttributeAdminEndpoints
 
     private sealed class ServiceSetBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
 
         [JsonPropertyName("application_id")] public string? ApplicationId { get; set; }
 
@@ -440,7 +412,6 @@ public static class CallerAttributeAdminEndpoints
 
     private sealed class SimulationBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
 
         [JsonPropertyName("key_kind")] public string? KeyKind { get; set; }
 

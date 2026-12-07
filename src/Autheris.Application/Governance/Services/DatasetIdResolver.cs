@@ -4,18 +4,16 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 
 /// <summary>
-/// Resolves an active dataset by table id (strict "D" GUID) or by <c>domain.schema.table</c> without loading the whole catalog.
+/// Resolves an active dataset by table id (strict "D" GUID) or by the canonical <c>domain.schema.table</c> (see <see cref="DatasetId"/>) without loading the whole catalog.
 /// Shared by <c>PUT /datasets/{id}/keys</c>(issue #94) and the row filter strategy endpoints (issue #107, 14a), so both use
 /// the same resolution. Unknown and inactive datasets are indistinguishable.
 /// </summary>
 public static class DatasetIdResolver
 {
-    public const int MaxDatasetIdLength = 512;
-
     public static async Task<TableIdentifier?> ResolveActiveAsync(string? id, ITableMetadataRepository metadataRepository, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(metadataRepository);
-        if (string.IsNullOrWhiteSpace(id) || id.Length > MaxDatasetIdLength)
+        if (string.IsNullOrWhiteSpace(id) || id.Length > DatasetId.MaxLength)
         {
             return null;
         }
@@ -31,7 +29,7 @@ public static class DatasetIdResolver
 
             identifier = found;
         }
-        else if (!TableIdentifier.TryParse(id.Replace('/', '.'), out identifier))
+        else if (!DatasetId.TryParse(id, out identifier))
         {
             return null;
         }

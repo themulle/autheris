@@ -322,7 +322,7 @@ public sealed class DefaultTenantCatalogScopeTests
         seen!.Tenant.ShouldBe(D);
 
         seen = null;
-        var foreign = await GovernanceEndpoints.ListAuditPageAsync(Context(), repo, null, null, null, null, null, A.Value);
+        var foreign = await GovernanceEndpoints.ListAuditPageAsync(Context(), repo, null, null, null, null, null, "platform");
         seen.ShouldBeNull();
         var render = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         render.Response.Body = new MemoryStream();

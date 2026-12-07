@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -106,6 +107,49 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
 
         (res as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
         await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default, default!, default, default);
+    }
+
+    [Theory]
+    [InlineData("%252E.public.customers")]
+    [InlineData("crm.%2Epublic.customers")]
+    [InlineData("crm.public.customers%2F")]
+    public async Task DoubleEncodedDatasetId_Is400(string datasetId)
+    {
+        // SEC-1625-20, SEC-1625-21
+        var (service, domains, _) = BuildService();
+        var http = HttpFor(GovSid.Value, "GovernanceAdmin");
+        var body = new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL");
+
+        var table = await GovernanceDomainEndpoints.SetTableProtectionAsync(http, datasetId, body, service, CancellationToken.None);
+        var column = await GovernanceDomainEndpoints.SetColumnProtectionAsync(http, datasetId, "email", body, service, CancellationToken.None);
+        var purge = await GovernanceDomainEndpoints.PurgeImportSamplesAsync(http, datasetId, service, null! /* never reached: the id is rejected first */, CancellationToken.None);
+
+        (table as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        (column as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        (purge as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        domains.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("a.b.c.d")]
+    [InlineData("crm/public/customers")]
+    [InlineData(" crm.public.customers")]
+    [InlineData("crm..customers")]
+    public async Task InvalidDatasetId_Is400_BeforeCatalogLookup(string datasetId)
+    {
+        // SEC-1625-21: fixed message, no echo of the input, no catalog or repository access.
+        var (service, domains, _) = BuildService();
+        var http = HttpFor(GovSid.Value, "GovernanceAdmin");
+
+        var result = await GovernanceDomainEndpoints.SetTableProtectionAsync(http, datasetId, new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL"), service, CancellationToken.None);
+
+        (result as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        domains.ReceivedCalls().ShouldBeEmpty();
+        http.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
+        http.Response.Body = new MemoryStream();
+        await result.ExecuteAsync(http);
+        http.Response.Body.Position = 0;
+        (await new StreamReader(http.Response.Body).ReadToEndAsync()).ShouldNotContain("customers");
     }
 
     [Fact]

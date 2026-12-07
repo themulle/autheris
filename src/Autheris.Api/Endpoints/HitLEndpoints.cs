@@ -27,6 +27,29 @@ public static class HitLEndpoints
 
     private const int MaxReasonLength = 512;
 
+    /// <summary>Pending ticket as listed to approvers: the ticket fields plus the canonical <c>datasetId</c> (<c>targetTable</c> is kept).</summary>
+    public sealed record HitLPendingItem(
+        string ApprovalId,
+        string ToolName,
+        string TenantId,
+        string RequesterSid,
+        string DatasetId,
+        TableIdentifier TargetTable,
+        string? Justification,
+        DateTimeOffset CreatedAt,
+        DateTimeOffset ExpiresAt,
+        HitLApprovalStatus Status,
+        string? ApproverSid,
+        string? RejectionReason,
+        string? ItsmTicketId,
+        string? ItsmTicketUrl,
+        string? Signature)
+    {
+        public static HitLPendingItem From(HitLApprovalTicket t) => new(
+            t.ApprovalId, t.ToolName, t.TenantId, t.RequesterSid, Autheris.Domain.Common.DatasetId.Format(t.TargetTable), t.TargetTable,
+            t.Justification, t.CreatedAt, t.ExpiresAt, t.Status, t.ApproverSid, t.RejectionReason, t.ItsmTicketId, t.ItsmTicketUrl, t.Signature);
+    }
+
     public static IEndpointRouteBuilder MapHitLEndpoints(this IEndpointRouteBuilder app)
     {
         // One decision sub-resource per ticket: the action is part of the body, the gate is shared by both outcomes.

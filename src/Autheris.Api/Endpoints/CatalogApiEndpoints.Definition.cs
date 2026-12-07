@@ -38,7 +38,7 @@ public static partial class CatalogApiEndpoints
     {
         httpContext.Request.ApplyMaxRequestBodySize(1024 * 1024);
 
-        if (!TableIdentifier.TryParse(id.Replace('/', '.'), out var tableId))
+        if (!DatasetId.TryParse(id, out var tableId))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
         }

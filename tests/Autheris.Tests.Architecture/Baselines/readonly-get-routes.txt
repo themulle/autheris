@@ -10,7 +10,7 @@ src/Autheris.Api/Endpoints/AsyncJobEndpoints.cs|/{jobId}/result
 src/Autheris.Api/Endpoints/AsyncJobEndpoints.cs|/{jobId}/status
 src/Autheris.Api/Endpoints/AuthEndpoints.cs|/api/auth/login
 src/Autheris.Api/Endpoints/AuthEndpoints.cs|/api/auth/session
-src/Autheris.Api/Endpoints/AuthorizationExplainEndpoints.cs|/api/v1/authz/objects/{objectName}/grants
+src/Autheris.Api/Endpoints/AuthorizationExplainEndpoints.cs|/api/v1/authz/objects/{datasetId}/grants
 src/Autheris.Api/Endpoints/AuthzMigrationReportEndpoints.cs|/api/v1/admin/authz/migration-report
 src/Autheris.Api/Endpoints/CallerAttributeAdminEndpoints.cs|
 src/Autheris.Api/Endpoints/CallerAttributeAdminEndpoints.cs|/service-sets
@@ -131,7 +131,7 @@ src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/grants/{grant
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/groups
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/me
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/sources
-src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/tables/{tableId}
+src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/tables/{datasetId}
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/tenant
 src/Autheris.Api/Endpoints/UsageEndpoints.Reports.cs|/api/v1/usage/users
 src/Autheris.Api/Endpoints/UsageEndpoints.Tariffs.cs|/api/v1/usage/tariffs

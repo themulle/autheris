@@ -484,6 +484,12 @@ public sealed class AccessAuditMiddleware
                 if (principalContext.ResolvedTenant is { } resolvedTenant && resolvedTenant.Value is not null)
                 {
                     auditContext.TenantId = resolvedTenant;
+                    if (principalContext.TenantSelectedByHeader)
+                    {
+                        // Only the fact of the override and the validated home tenant are recorded; never the raw header.
+                        auditContext.AdditionalDetails["tenantOverride"] = true;
+                        auditContext.AdditionalDetails["homeTenant"] = (principalContext.HomeTenant ?? TenantId.Platform).Value;
+                    }
                 }
                 else if (principalContext.TenantClaimInvalid)
                 {

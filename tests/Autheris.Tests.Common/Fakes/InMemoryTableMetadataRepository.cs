@@ -18,6 +18,7 @@ public sealed class InMemoryTableMetadataRepository : ITableMetadataRepository
     private readonly Dictionary<TableIdentifier, TableMetadata> _tables = [];
     private readonly List<TableMetadata> _upserted = [];
     private readonly List<TableIdentifier> _getCalls = [];
+    private readonly List<TableIdentifier> _keyReplacements = [];
     private int _upsertCalls;
 
     public int UpsertCalls => Volatile.Read(ref _upsertCalls);
@@ -30,6 +31,11 @@ public sealed class InMemoryTableMetadataRepository : ITableMetadataRepository
     public IReadOnlyList<TableIdentifier> GetCalls
     {
         get { lock (_gate) { return _getCalls.ToArray(); } }
+    }
+
+    public IReadOnlyList<TableIdentifier> KeyReplacements
+    {
+        get { lock (_gate) { return _keyReplacements.ToArray(); } }
     }
 
     public Action<TableMetadata>? OnUpsert { get; set; }
@@ -178,5 +184,9 @@ public sealed class InMemoryTableMetadataRepository : ITableMetadataRepository
         IReadOnlyList<TableIndexDefinition> indexes,
         IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null,
         CancellationToken ct = default)
-        => throw new NotSupportedException($"{nameof(InMemoryTableMetadataRepository)} does not simulate key definition changes.");
+    {
+        lock (_gate) { _keyReplacements.Add(table); }
+        var empty = new TableKeyDefinition([], []);
+        return Task.FromResult<TableKeyDefinitionChange?>(new TableKeyDefinitionChange(empty, new TableKeyDefinition(primaryKey, indexes, primaryKeyDirections)));
+    }
 }

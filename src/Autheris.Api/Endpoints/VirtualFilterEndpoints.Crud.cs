@@ -42,18 +42,14 @@ public static partial class VirtualFilterEndpoints
                 return await AuditDeniedAsync(context, security, requiredRole).ConfigureAwait(false);
             }
 
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden();
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }
 
-            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant.Value), actor, expected, context.RequestAborted).ConfigureAwait(false);
+            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant), actor, expected, context.RequestAborted).ConfigureAwait(false);
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(FilterView(saved));
         });
@@ -69,14 +65,10 @@ public static partial class VirtualFilterEndpoints
         ExecuteAsync(context, GatewayRole.GovernanceAdmin, async (security, actor) =>
         {
             var body = await ReadAsync<ProfileBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden();
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             // Declarative grant (D5): Data Governance of the target tenant only, checked here and again in the service.
-            if (!IsDataGovernance(context, security, tenant.Value))
+            if (!IsDataGovernance(context, security, tenant))
             {
                 return await AuditDeniedAsync(context, security, GatewayRole.GovernanceAdmin).ConfigureAwait(false);
             }
@@ -86,7 +78,7 @@ public static partial class VirtualFilterEndpoints
                 return preconditionError!;
             }
 
-            var model = body.ToModel(name, tenant.Value);
+            var model = body.ToModel(name, tenant);
             var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), expected, context.RequestAborted).ConfigureAwait(false);
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(ProfileView(saved));
@@ -208,7 +200,6 @@ public static partial class VirtualFilterEndpoints
 
     internal sealed class FilterBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
         [JsonPropertyName("source")] public string Source { get; set; } = string.Empty;
         [JsonPropertyName("key_columns")] public List<string>? KeyColumns { get; set; }
         [JsonPropertyName("from")] public TableRef? From { get; set; }
@@ -319,7 +310,6 @@ public static partial class VirtualFilterEndpoints
 
     internal sealed class ProfileBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
         [JsonPropertyName("grantee")] public GranteeBody? Grantee { get; set; }
         [JsonPropertyName("scope")] public string Scope { get; set; } = string.Empty;
         [JsonPropertyName("uncovered")] public string? Uncovered { get; set; }

@@ -143,4 +143,31 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
         colProts["email"].Class.ShouldBe(ProtectionClass.Secret);
         colProts["email"].MaskCategory.ShouldBe("PII_EMAIL");
     }
+
+    [RequiresContainerRuntimeFact]
+    public async Task EncodedDatasetId_RoutesOnce()
+    {
+        // SEC-1625-20: the routed segment is parsed exactly once; an encoded dot or slash is a 400, never a second decode.
+        await using var store = await GovernanceTestStore.CreatePostgreSqlAsync(fixture, "domain_endpoints_dsid_it");
+        if (!store.IsAvailable) return;
+
+        var domainService = new GovernanceDomainService(
+            store.GovernanceDomains,
+            store.TableMetadata,
+            store.Consents,
+            store.Services.GetRequiredService<IAuditWriter>(),
+            store.Services.GetRequiredService<IGovernanceCapabilities>(),
+            store.Services.GetRequiredService<IAccessPolicySettingsProvider>());
+        var govHttp = BuildHttp(store.TenantA, GovSid, "GovernanceAdmin");
+
+        foreach (var datasetId in new[] { "crm.%2Epublic.customers", "crm%2Fpublic%2Fcustomers", "%252E.public.customers" })
+        {
+            (await GovernanceDomainEndpoints.SetTableProtectionAsync(
+                govHttp,
+                datasetId,
+                new GovernanceDomainEndpoints.SetProtectionRequest("PUBLIC"),
+                domainService,
+                CancellationToken.None) as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        }
+    }
 }

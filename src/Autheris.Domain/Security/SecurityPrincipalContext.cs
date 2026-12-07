@@ -86,6 +86,12 @@ public sealed record SecurityPrincipalContext
     /// looked up in the tenant registry: a header can never register a tenant or mark a collision.
     /// </summary>
     public bool TenantSelectedByHeader { get; init; }
+
+    /// <summary>The tenant of the caller's own token claim; null when the caller has none. Differs from <see cref="ResolvedTenant"/> exactly when a tenant override applies.</summary>
+    public TenantId? HomeTenant { get; init; }
+
+    /// <summary>A valid tenant header was sent (also when it names the caller's own tenant, which is not an override). Routes that act on exactly one tenant require it from a ClusterAdmin.</summary>
+    public bool TenantHeaderSupplied { get; init; }
     public System.Net.IPAddress? ClientIp { get; init; }
     public CallerContext? Caller { get; init; }
     public IEnumerable<System.Security.Claims.Claim>? Claims { get; init; }

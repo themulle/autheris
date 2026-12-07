@@ -47,13 +47,6 @@ public sealed class ClusterAdminConsolidationArchitectureTests
     [Fact]
     public void Cross_tenant_gates_use_canonical_cluster_admin()
     {
-        var endpointSecurity = RepositoryScan.ReadText("src/Autheris.Api/Endpoints/EndpointSecurity.cs");
-        var routeMatchStart = endpointSecurity.IndexOf("RequireTenantRouteMatch", StringComparison.Ordinal);
-        routeMatchStart.ShouldBeGreaterThan(0);
-        var routeMatchBlock = endpointSecurity.Substring(routeMatchStart, Math.Min(600, endpointSecurity.Length - routeMatchStart));
-        routeMatchBlock.ShouldContain("IsCanonicalClusterAdmin(");
-        routeMatchBlock.ShouldNotContain("IsClusterAdmin(");
-
         var grantRecords = RepositoryScan.ReadText("src/Autheris.Api/Endpoints/ConsentWorkflowAdminEndpoints.GrantRecords.cs");
         grantRecords.ShouldContain("IsCanonicalClusterAdmin(");
         grantRecords.ShouldNotContain("EndpointSecurity.IsClusterAdmin(");

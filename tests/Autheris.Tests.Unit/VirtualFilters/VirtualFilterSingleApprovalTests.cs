@@ -241,6 +241,24 @@ public sealed class VirtualFilterSingleApprovalTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task LegacyTenantBodyOrQuery_IsNotHonoured()
+    {
+        // SEC-1625-01: a body tenant (even from ClusterAdmin) selects nothing; the filter lands in the request tenant.
+        var repo = new InMemoryFilterRepo();
+        var service = CreateService(repo, new InMemoryOwnershipRepo());
+
+        var body = new { tenant = "tenant_other", source = "lwetem_prod", sql = SqlPolicy().Sql };
+        var ctx = HttpCtx(GovAuthor, "GovernanceAdmin", body);
+        ctx.Request.QueryString = new QueryString("?tenant=tenant_other");
+        var res = await VirtualFilterEndpoints.PutFilterAsync("active_cranes_sql", ctx, service);
+        await res.ExecuteAsync(ctx);
+
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        (await repo.LoadSnapshotAsync()).Filters.Single().TenantId.ShouldBe(Tenant);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Referenced_table_moved_deactivates()
     {
         var owners = new InMemoryOwnershipRepo();

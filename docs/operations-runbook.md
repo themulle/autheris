@@ -518,7 +518,7 @@ Credentials of HTTP datasources (registration, OpenAPI ingestion, access plannin
 Usage accounting is configured under `Gateway:UsageAccounting` (`Enabled`, `FlushIntervalSeconds`, `MaxBuckets`, `IncludeGroupPrefixes`, `BillingGroups`, `GroupDisplayNames`, `RetentionDays`, `PurgeBatchSize`, `DefaultPageSize`, `MaxReportRangeDays`, `FailOpenOnStoreFailure`).
 
 * **Retention & automated purge:** daily aggregated rows older than `Gateway:UsageAccounting:RetentionDays` are purged in bounded batches (`Gateway:UsageAccounting:PurgeBatchSize`) by the background usage flush worker without holding long table locks.
-* **User erasure (GDPR Art. 17):** `TenantAdmin` and `ClusterAdmin` callers can erase a user's stored usage attribution records via `DELETE /api/v1/usage/users/{userSid}?tenant=<tenantId>` (cross-tenant requires canonical `ClusterAdmin`). Every erasure and every administrative report read is fail-closed audited (`USAGE_DATA_ERASED` / `USAGE_REPORT_READ`) before returning `204`/`200` (`503 USAGE_AUDIT_UNAVAILABLE` if the audit sink fails).
+* **User erasure (GDPR Art. 17):** `TenantAdmin` and `ClusterAdmin` callers can erase a user's stored usage attribution records via `DELETE /api/v1/usage/users/{userSid}` (a canonical `ClusterAdmin` selects another tenant with the `X-Tenant-ID` header). Every erasure and every administrative report read is fail-closed audited (`USAGE_DATA_ERASED` / `USAGE_REPORT_READ`) before returning `204`/`200` (`503 USAGE_AUDIT_UNAVAILABLE` if the audit sink fails).
 
 ## 12. HA Checklist (more than one replica)
 

@@ -46,6 +46,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
     private static TableMetadata Meta(TableIdentifier id, IReadOnlyDictionary<string, MaskingRule>? masking = null, bool active = true) => new()
     {
         Identifier = id,
+        OwnerTenantId = "tenant-a",
         Table = new Table { SourceType = "sql", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = id.TableName, IsActive = active },
         Columns = [new TableColumn { ColumnName = "a", DataType = "integer" }, new TableColumn { ColumnName = "b", DataType = "integer" }, new TableColumn { ColumnName = "ssn", DataType = "varchar" }],
         ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>(),

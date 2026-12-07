@@ -142,6 +142,22 @@ public class RestMcpHitlAndWebhookSecurityTests
     }
 
     [Fact]
+    public void C05_PendingListing_WithoutQueryTenant_UsesOwnTenant_AndForeignTenantRequiresClusterAdmin()
+    {
+        var steward = CreateContext("tenant-a", ["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
+        EndpointSecurity.GetRequestTenant(steward).Value.ShouldBe("tenant-a");
+
+        var foreign = CreateContext("tenant-a", ["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
+        foreign.Request.Headers["X-Tenant-ID"] = "tenant-b";
+        Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(foreign));
+
+        var clusterAdmin = CreateContext("tenant-a", ["ClusterAdmin"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ROOT"));
+        clusterAdmin.Request.Headers["X-Tenant-ID"] = "tenant-b";
+        clusterAdmin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(clusterAdmin);
+        EndpointSecurity.GetRequestTenant(clusterAdmin).Value.ShouldBe("tenant-b");
+    }
+
+    [Fact]
     public void C05_ApproverRole_IsRequired()
     {
         EndpointSecurity.IsApprover(CreateContext("tenant-a", ["Developer"]).User).ShouldBeFalse();

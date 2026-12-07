@@ -78,6 +78,20 @@ public class HitLEndpointsTests
     }
 
     [Fact]
+    public void PendingItem_CarriesCanonicalDatasetId_AndKeepsTargetTable()
+    {
+        var ticket = new HitLApprovalTicket(
+            "ap-1", "query_table", "tenant-1", "user-alice", TableIdentifier.Parse("sales.orders"), null,
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(5), HitLApprovalStatus.Pending);
+
+        var item = HitLEndpoints.HitLPendingItem.From(ticket);
+
+        item.DatasetId.ShouldBe("default.sales.orders");
+        item.TargetTable.ShouldBe(ticket.TargetTable);
+        item.ApprovalId.ShouldBe("ap-1");
+    }
+
+    [Fact]
     public async Task ApproveTicketById_WithValidTotp_Succeeds()
     {
         var hitlService = CreateHitLService();

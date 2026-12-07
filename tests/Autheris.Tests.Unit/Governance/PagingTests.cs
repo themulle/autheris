@@ -248,16 +248,21 @@ public sealed class PagingTests : IDisposable
     }
 
     [Fact]
-    public async Task SEC_SC_16_AuditPage_ForeignTenant_IsClusterAdminOnly()
+    public async Task SEC_SC_16_AuditPage_ForeignTenant_IsClusterAdminHeaderOnly()
     {
         var repo = Substitute.For<IAuditLogRepository>();
         AuditLogPageQuery? seen = null;
         repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>()).Returns(new AuditLogPage([], null));
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, null, "t2")).ShouldBe(403);
-        await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
+        // a tenant administrator can never select another tenant: the header is refused before any handler runs
+        var foreign = Ctx("GovernanceAdmin");
+        foreign.Request.Headers["X-Tenant-ID"] = "t2";
+        Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(foreign));
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "t2")).ShouldBe(200);
+        var admin = Ctx("ClusterAdmin");
+        admin.Request.Headers["X-Tenant-ID"] = "t2";
+        admin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(admin);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(admin, repo, null, null, null, null, null, null)).ShouldBe(200);
         seen!.Tenant.ShouldBe(new TenantId("t2"));
     }
 
@@ -269,17 +274,17 @@ public sealed class PagingTests : IDisposable
         AuditLogPageQuery? seen = null;
         repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>()).Returns(new AuditLogPage([], null));
 
-        // DT-A-6: a tenant administrator can never reach the platform bucket.
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, null, "_platform")).ShouldBe(403);
+        // a tenant administrator can never reach the platform bucket.
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, null, "platform")).ShouldBe(403);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "_platform")).ShouldBe(200);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "platform")).ShouldBe(200);
         seen!.Tenant.ShouldBe(TenantId.Platform);
 
-        // every other reserved value stays rejected, also for ClusterAdmin
+        // any other scope value stays rejected, also for ClusterAdmin
         repo.ClearReceivedCalls();
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "_other")).ShouldBe(403);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "_PLATFORM")).ShouldBe(403);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "_platform")).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "PLATFORM")).ShouldBe(400);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
     }
 

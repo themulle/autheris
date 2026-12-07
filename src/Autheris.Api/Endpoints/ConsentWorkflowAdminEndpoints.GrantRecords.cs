@@ -18,10 +18,9 @@ public static partial class ConsentWorkflowAdminEndpoints
         Guid grantId,
         HttpContext context,
         IGrantRecordExportService exportService,
-        [FromQuery(Name = "tenantId")] string? tenantId = null,
         CancellationToken ct = default)
     {
-        if (!TryAuthorizeGrantRecordCaller(context, tenantId, out var targetTenant, out var errorResult))
+        if (!TryAuthorizeGrantRecordCaller(context, out var targetTenant, out var errorResult))
         {
             return errorResult!;
         }
@@ -34,7 +33,6 @@ public static partial class ConsentWorkflowAdminEndpoints
 
     private static bool TryAuthorizeGrantRecordCaller(
         HttpContext context,
-        string? requestedTenantId,
         out TenantId targetTenant,
         out IResult? errorResult)
     {
@@ -56,44 +54,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return false;
         }
 
-        return TryResolveGrantRecordTenant(context, EndpointSecurity.GetRequestTenant(context), requestedTenantId, out targetTenant, out errorResult);
-    }
-
-    /// <summary>
-    /// Tenant rule shared by the grant record routes: no tenant or the caller's own tenant resolves to the caller's tenant, an invalid value is
-    /// a 400, a foreign tenant needs the canonical ClusterAdmin. The refusal text is fixed and carries no tenant value.
-    /// </summary>
-    internal static bool TryResolveGrantRecordTenant(
-        HttpContext context,
-        TenantId callerTenant,
-        string? requestedTenantId,
-        out TenantId targetTenant,
-        out IResult? errorResult)
-    {
-        targetTenant = default;
-        if (string.IsNullOrWhiteSpace(requestedTenantId))
-        {
-            targetTenant = callerTenant;
-            errorResult = null;
-            return true;
-        }
-
-        if (!TenantId.TryParse(requestedTenantId.Trim(), out var parsedTenant))
-        {
-            errorResult = ApiProblems.BadRequest(ApiErrorCodes.InvalidTenantId, "Invalid tenantId.", context);
-            return false;
-        }
-
-        if (parsedTenant != callerTenant && !EndpointSecurity.IsCanonicalClusterAdmin(context.User))
-        {
-            errorResult = ApiProblems.Forbidden(
-                ApiErrorCodes.CrossTenantAccessForbidden,
-                "Cross-tenant grant record access requires ClusterAdmin.",
-                context);
-            return false;
-        }
-
-        targetTenant = parsedTenant;
+        targetTenant = EndpointSecurity.GetRequestTenant(context);
         errorResult = null;
         return true;
     }

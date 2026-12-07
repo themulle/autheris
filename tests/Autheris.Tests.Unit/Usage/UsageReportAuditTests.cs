@@ -35,7 +35,7 @@ public sealed class UsageReportAuditTests
         var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(
-            ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None);
+            ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None);
         var (status, _) = await ExecuteAsync(res, ctx);
 
         status.ShouldBe(StatusCodes.Status200OK);
@@ -53,7 +53,7 @@ public sealed class UsageReportAuditTests
         var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(
-            ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None);
+            ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None);
         var (status, body) = await ExecuteAsync(res, ctx);
 
         status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
@@ -69,7 +69,7 @@ public sealed class UsageReportAuditTests
         var ctx = harness.CreateHttpContext("Consumer", "tenant-a", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleMeReportAsync(
-            ctx, harness.Service, null, null, null, null, null, CancellationToken.None);
+            ctx, harness.Service, null, null, null, null, null, null, CancellationToken.None);
         var (status, _) = await ExecuteAsync(res, ctx);
 
         status.ShouldBe(StatusCodes.Status200OK);
@@ -83,14 +83,14 @@ public sealed class UsageReportAuditTests
         harness.Audit.FailRequired = true;
         var failCtx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
 
-        var failRes = await UsageEndpoints.HandleEraseUserAsync(TargetSid.Value, failCtx, harness.Service, null, CancellationToken.None);
+        var failRes = await UsageEndpoints.HandleEraseUserAsync(TargetSid.Value, failCtx, harness.Service, CancellationToken.None);
         var (failStatus, _) = await ExecuteAsync(failRes, failCtx);
         failStatus.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         harness.Repo.ErasedKeys.ShouldBeEmpty();
 
         harness.Audit.FailRequired = false;
         var okCtx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
-        var okRes = await UsageEndpoints.HandleEraseUserAsync(TargetSid.Value, okCtx, harness.Service, null, CancellationToken.None);
+        var okRes = await UsageEndpoints.HandleEraseUserAsync(TargetSid.Value, okCtx, harness.Service, CancellationToken.None);
         var (okStatus, _) = await ExecuteAsync(okRes, okCtx);
         okStatus.ShouldBe(StatusCodes.Status200OK);
         harness.Audit.Entries.Count.ShouldBe(1);

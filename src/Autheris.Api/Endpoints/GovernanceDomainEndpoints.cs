@@ -310,9 +310,14 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", err ?? "Protection payload is required.", http);
         }
 
-        var decodedDataset = Uri.UnescapeDataString(datasetId);
+        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
+        }
+
+        var canonicalDataset = DatasetId.Format(parsedDataset);
         var result = await service.SetTableProtectionAsync(
-            sec, sec.TenantId, decodedDataset, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
+            sec, sec.TenantId, canonicalDataset, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
 
         return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
     }
@@ -341,10 +346,15 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", err ?? "Protection payload is required.", http);
         }
 
-        var decodedDataset = Uri.UnescapeDataString(datasetId);
+        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
+        }
+
+        var canonicalDataset = DatasetId.Format(parsedDataset);
         var decodedColumn = Uri.UnescapeDataString(column);
         var result = await service.SetColumnProtectionAsync(
-            sec, sec.TenantId, decodedDataset, decodedColumn, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
+            sec, sec.TenantId, canonicalDataset, decodedColumn, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
 
         return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
     }
@@ -362,8 +372,13 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
-        var decodedDataset = Uri.UnescapeDataString(datasetId);
-        var result = await service.PurgeImportSamplesAsync(sec, sec.TenantId, decodedDataset, artifactStore, ct).ConfigureAwait(false);
+        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
+        }
+
+        var canonicalDataset = DatasetId.Format(parsedDataset);
+        var result = await service.PurgeImportSamplesAsync(sec, sec.TenantId, canonicalDataset, artifactStore, ct).ConfigureAwait(false);
         return ToResult(result, http, _ => Results.NoContent());
     }
 
