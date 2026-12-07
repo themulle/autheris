@@ -131,8 +131,16 @@ class IntegrationShardFilterTests(unittest.TestCase):
         )
 
         ci_yml = (isf.root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        self.assertIn("if: ${{ !cancelled() && needs.changes.outputs.oracle != 'false' }}", ci_yml)
-        self.assertIn("if: ${{ !cancelled() && needs.changes.outputs.spark != 'false' }}", ci_yml)
+        self.assertIn(
+            "if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) "
+            "&& needs.changes.outputs.oracle != 'false' }}",
+            ci_yml,
+        )
+        self.assertIn(
+            "if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) "
+            "&& needs.changes.outputs.spark != 'false' }}",
+            ci_yml,
+        )
 
 
 if __name__ == "__main__":

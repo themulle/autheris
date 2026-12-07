@@ -16,15 +16,7 @@ public sealed class PostgreSqlGovernanceMigrationRunner : GovernanceMigrationRun
 
     private static readonly IReadOnlyList<MigrationStep> Catalogue =
     [
-        new MigrationStep(
-            1,
-            "baseline_governance_schema",
-            MigrationStep.ComputeChecksum("postgresql:0001:baseline_governance_schema:v1"),
-            ctx =>
-            {
-                PostgreSqlBaselineSchema.Apply((NpgsqlConnection)ctx.Connection, ctx.Logger);
-                return Task.CompletedTask;
-            }),
+        GovernanceBaseStep.Load("postgresql"),
         .. SqlMigrationStep.LoadEmbedded("postgresql").Select(step => step.ToMigrationStep())
     ];
 

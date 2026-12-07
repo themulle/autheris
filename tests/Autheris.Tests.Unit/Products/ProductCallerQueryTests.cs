@@ -57,9 +57,16 @@ public sealed class ProductCallerQueryTests : IDisposable
 
         public int Calls => _calls;
 
+        public Exception? FailWith { get; set; }
+
         public Task<ProductQueryResult> RunAsync(ProductDefiner definer, CancellationToken ct)
         {
             Interlocked.Increment(ref _calls);
+            if (FailWith is not null)
+            {
+                throw FailWith;
+            }
+
             return Task.FromResult(new ProductQueryResult(["id", "email", "segment"], Rows(ct)));
         }
 
@@ -191,6 +198,43 @@ public sealed class ProductCallerQueryTests : IDisposable
         var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
             service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), ProductHarness.Tenant, Budget));
         ex.Message.ShouldNotContain("customers");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task UngrantedCaller_StaleExistingAndNonexistentProduct_SameAnswer()
+    {
+        var (product, loader) = await LoadedProductAsync();
+        var existing = ProductCatalogProjector.Project(product, _time.GetUtcNow(), _time.GetUtcNow());
+        var nonexistent = existing with { Identifier = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "ghost_product") };
+        var (service, _) = Staging(loader);
+        var answers = new List<(string Type, string Message)>();
+
+        async Task AskAsync(TableMetadata table)
+        {
+            // a grant on a base table never opens the product: the decision is a denial before any product state is read
+            var decision = await DecideAsync(table, Grant(ProductHarness.Customers));
+            decision.IsAllowed.ShouldBeFalse();
+            var callsBefore = _runner.Calls;
+            var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
+                service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), ProductHarness.Tenant, Budget));
+            _runner.Calls.ShouldBe(callsBefore, "a denied caller never triggers a product load");
+            // the denial may name the table the caller itself asked for; nothing else may differ
+            answers.Add((ex.GetType().Name, ex.Message.Replace(table.Identifier.ToString(), "<table>", StringComparison.Ordinal)
+                .Replace(table.Identifier.TableName, "<table>", StringComparison.Ordinal)));
+        }
+
+        await AskAsync(existing);
+        _time.Advance(TimeSpan.FromHours(3));
+        await AskAsync(existing);
+        await AskAsync(nonexistent);
+
+        // a product whose load fails with a definer-side error: the denied caller still gets the same answer
+        _runner.FailWith = new ProductLoadException(ProductErrorCodes.LoadFailed, new System.Security.SecurityException("secret-definer-table"));
+        await AskAsync(existing);
+
+        answers.Distinct().Count().ShouldBe(1, "existing, stale and nonexistent products answer an ungranted caller identically");
+        answers[0].Message.ShouldNotContain("PRODUCT_");
     }
 
     [Fact]

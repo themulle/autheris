@@ -8,7 +8,7 @@ using Autheris.Infrastructure.Persistence.Migrations.Shape;
 namespace Autheris.Infrastructure.Persistence.Migrations;
 
 /// <summary>
-/// A governance migration step from version 2 on: embedded SQL (<c>Steps/&lt;engine&gt;/NNNN_name.sql</c>) plus its shape delta
+/// A governance migration step from version 2 on (version 1 is the embedded base, <see cref="GovernanceBaseStep"/>): embedded SQL (<c>Steps/&lt;engine&gt;/NNNN_name.sql</c>) plus its shape delta
 /// (<c>NNNN_name.shape.json</c>), plan D-2. The text is normalised once (BOM stripped, CRLF to LF); the checksum covers exactly that
 /// string and the batches executed are cut from the same string, so hash and execution cannot diverge (I388-SC-01).
 /// Header lines: <c>-- guard: SELECT ...</c> (1 = already applied, statements skipped) and <c>-- phase3: ID</c>.
@@ -102,6 +102,28 @@ internal sealed partial class SqlMigrationStep
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             string.Create(CultureInfo.InvariantCulture, $"{engine}:{version:D4}:{name}:") + normalizedSql)));
 
+    /// <summary>Cuts normalised SQL at <c>-- batch</c> marker lines; each part is trimmed and empty parts are dropped.</summary>
+    internal static string[] SplitBatches(string normalizedSql)
+    {
+        ArgumentNullException.ThrowIfNull(normalizedSql);
+        return normalizedSql.Split('\n').Aggregate(
+            new List<StringBuilder> { new() },
+            (list, line) =>
+            {
+                if (line.Trim().Equals(BatchMarker, StringComparison.OrdinalIgnoreCase))
+                {
+                    list.Add(new StringBuilder());
+                }
+                else
+                {
+                    // '\n', not AppendLine: Environment.NewLine is CRLF on Windows and would change the executed text.
+                    list[^1].Append(line).Append('\n');
+                }
+
+                return list;
+            }).Select(b => b.ToString().Trim()).Where(b => b.Length > 0).ToArray();
+    }
+
     public static SqlMigrationStep Parse(string engine, int version, string name, string rawSql, string shapeDeltaJson)
     {
         ArgumentException.ThrowIfNullOrEmpty(engine);
@@ -147,24 +169,7 @@ internal sealed partial class SqlMigrationStep
         }
 
         // The SQL Server batch split and trim is a deterministic function of the checksummed, normalised text, so the executed batches are covered by the checksum.
-        var batches = engine == "sqlserver"
-            ? sql.Split('\n').Aggregate(
-                new List<StringBuilder> { new() },
-                (list, line) =>
-                {
-                    if (line.Trim().Equals(BatchMarker, StringComparison.OrdinalIgnoreCase))
-                    {
-                        list.Add(new StringBuilder());
-                    }
-                    else
-                    {
-                        // '\n', not AppendLine: Environment.NewLine is CRLF on Windows and would change the executed text.
-                        list[^1].Append(line).Append('\n');
-                    }
-
-                    return list;
-                }).Select(b => b.ToString().Trim()).Where(b => b.Length > 0).ToArray()
-            : [sql];
+        var batches = engine == "sqlserver" ? SplitBatches(sql) : [sql];
 
         return new SqlMigrationStep(
             engine, version, name, sql, ComputeChecksum(engine, version, name, sql), guard, marker, batches,
@@ -273,11 +278,17 @@ internal sealed partial class SqlMigrationStep
             }
         }
 
-        for (var index = 0; index < Batches.Count; index++)
+        await ExecuteBatchesAsync(ctx, Batches).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs each batch on the step transaction; a provider failure is annotated with the 1-based batch number and the statement prefix.</summary>
+    internal static async Task ExecuteBatchesAsync(MigrationContext ctx, IReadOnlyList<string> batches)
+    {
+        for (var index = 0; index < batches.Count; index++)
         {
             await using var cmd = ctx.Connection.CreateCommand();
             cmd.Transaction = ctx.Transaction;
-            cmd.CommandText = Batches[index];
+            cmd.CommandText = batches[index];
             try
             {
                 await cmd.ExecuteNonQueryAsync(ctx.CancellationToken).ConfigureAwait(false);
@@ -286,7 +297,7 @@ internal sealed partial class SqlMigrationStep
             {
                 // The failure report names the batch and the statement prefix so an intermittent driver error is attributable.
                 ex.Data[FailedBatchDataKey] = index + 1;
-                AnnotateStatement(ex, Batches[index]);
+                AnnotateStatement(ex, batches[index]);
                 throw;
             }
         }

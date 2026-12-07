@@ -28,7 +28,10 @@ public sealed class SqlServerGovernanceUpgradeTests : GovernanceUpgradeTestsBase
     protected override string RequestTenantNullableSql => "SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.CONSENT_REQUESTS') AND name = N'tenant_id' AND is_nullable = 1";
     protected override string AuditHashesSql => "SELECT CONVERT(varchar(64), HASHBYTES('SHA2_256', CONVERT(nvarchar(max), (SELECT STRING_AGG(CONVERT(nvarchar(max), entry_hash), ',') WITHIN GROUP (ORDER BY seq) FROM dbo.AUDIT_LOG_ENTRIES))), 2)";
     protected override string HistoryTableCountSql => "SELECT COUNT(*) FROM sys.tables WHERE name = N'autheris_schema_migrations'";
-    protected override string DropSomeBaselineTableSql => "DROP TABLE dbo.CONSUMER_APP_DAILY";
+    protected override string DropSomeBaselineTableSql => "DROP TABLE dbo.CONSUMER_APP_QUERYNAME_DAILY";
+    protected override string ConflictingObjectSql => "CREATE PROCEDURE dbo.trg_audit_append_only AS SELECT 1";
+    protected override string DropConflictingObjectSql => "DROP PROCEDURE dbo.trg_audit_append_only";
+    protected override string NonHistoryTableCountSql => "SELECT COUNT(*) FROM sys.tables WHERE name <> N'autheris_schema_migrations'";
     protected override string ForeignOldShapeTableSql => "CREATE TABLE dbo.CONSENT_COLUMN_RULES (id NVARCHAR(128) NOT NULL PRIMARY KEY)";
 
     protected override string FingerprintSql =>
@@ -88,9 +91,7 @@ public sealed class SqlServerGovernanceUpgradeTests : GovernanceUpgradeTestsBase
         int lockTimeoutSeconds = 300,
         bool requireLeastPrivilege = false,
         List<string>? log = null,
-        List<string>? trace = null,
-        bool baselineOnly = false,
-        int? stepVersionCap = null)
+        List<string>? trace = null)
     {
         var options = Opts(connectionString, mode, allowNewer, lockTimeoutSeconds, requireLeastPrivilege);
         using var repository = GovernanceSchemaTestSupport.UnmigratedSqlServer(options);
@@ -98,7 +99,6 @@ public sealed class SqlServerGovernanceUpgradeTests : GovernanceUpgradeTestsBase
             repository, options, log is null ? null : new CaptureLogger<SqlServerGovernanceMigrationRunner>(log))
         {
             AdditionalSteps = extra ?? [],
-            StepVersionCapOverride = stepVersionCap ?? (baselineOnly ? 1 : null),
             Trace = trace is null ? null : s => { lock (trace) { trace.Add(s); } }
         };
         await runner.RunAsync();
@@ -109,31 +109,6 @@ public sealed class SqlServerGovernanceUpgradeTests : GovernanceUpgradeTestsBase
         await using var repository = GovernanceStoreFactory.CreateSqlServer(
             Substitute.For<IEpochValidationService>(), Opts(connectionString, GovernanceMigrationMode.Apply, false, 300, false));
         await SeedCoreAsync(repository, () => repository.FlushAuditChannelAsync());
-    }
-
-    protected override async Task SeedBaselineAsync(string connectionString)
-    {
-        var options = Opts(connectionString, GovernanceMigrationMode.Apply, false, 300, false);
-        using var repository = GovernanceSchemaTestSupport.UnmigratedSqlServer(options);
-        await new SqlServerGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = 1 }.RunAsync();
-        await repository.InitializeAsync();
-        for (var i = 0; i < 25; i++)
-        {
-            await repository.RecordAuditEventAsync(new Autheris.Domain.Model.AuditLogEntry
-            {
-                TenantId = "tenant-390",
-                EventType = "UPGRADE_390",
-                ActorSid = new Autheris.Domain.Common.Sid("S-1-390-" + i),
-                TargetTable = "dbo.t",
-                TraceId = Guid.NewGuid().ToString("N")
-            });
-        }
-
-        await repository.FlushAuditChannelAsync();
-        if (!await repository.VerifyAuditHashChainAsync())
-        {
-            throw new InvalidOperationException("The seeded v1.5.0 audit chain must verify before the upgrade.");
-        }
     }
 
     protected override async Task<bool> AuditChainVerifiesAsync(string connectionString, IReadOnlyList<MigrationStep> extra)

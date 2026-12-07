@@ -19,7 +19,7 @@ using TrinoSqlEngine.Governance;
 using Xunit;
 
 /// <summary>WP-X0a: the one mapping of compiler and DML errors to status, stable code and fixed message (plan section 28.4.3).</summary>
-public sealed class SqlCompilerErrorMapperTests
+public sealed partial class SqlCompilerErrorMapperTests
 {
     private const string HostileMarker = "A-17'--";
 

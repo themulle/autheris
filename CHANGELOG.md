@@ -70,6 +70,8 @@ Full release: ships the `autheris-full` container image, the signed module archi
 - Rejected `POST /api/v1/products/sync/{plan,apply}` commits answer `PRODUCT_SYNC_REJECTED` / `HTTP_API_SYNC_REJECTED` with a closed-set `reason` and `fileIndex` instead of `UNPROCESSABLE_ENTITY` (#1636).
 - Declarative HTTP sources validate arguments by location: query values and upstream cursors containing `/` or `..` are no longer rejected as path traversal (#1553).
 - Performance: one shared Stage-1 SQL analysis per distinct text (paged and Trino requests no longer parse twice, the deny path never parses), Trino admissions are always settled, the OData flat route and `get_golden_queries` no longer read the whole catalog, `datasetFacts` visibility is batched, catalog batch upserts invalidate per chunk (#1553).
+- WebSQL cost: `POST /api/v1/governance/queries/analyze` and execution now share one SQL cost estimator. Analyze prices each SQL statement on its own against the caller's effective ceiling and row limit, accepts optional `pageSize`/`pageOffset` per item, and returns a per-statement `statements` list; a page bound by the rewriter is priced at `page.size` on both paths, and a page is clamped to the caller's `MaxResultRows`. The MCP guide names analyze as the cost pre-check (#1611).
+- **Breaking:** the governance schema is re-baselined: the v1.5.0 base and the migration steps 0002-0060 are folded into a new base `governance_base_v2` (PostgreSQL and SQL Server). Governance databases created by an earlier build fail closed with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` (startup, `--migrate-governance`, `--verify-governance`; nothing is executed) and must be recreated; re-create the governance data through the Admin API or seeding (#1585, #1573).
 
 ### Security
 

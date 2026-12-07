@@ -18,46 +18,39 @@ public sealed class BaselineSchemaShapeParityTests
         "FUNCTIONAL_RIGHT_MAPPINGS"
     ];
 
-    private static readonly string[] ConsumerAppTables =
-        ["CONSUMER_APP_DAILY", "CONSUMER_APP_ACTOR_DAILY", "CONSUMER_APP_QUERYNAME_DAILY"];
+    private static readonly string[] DroppedConsumerAppTables = ["CONSUMER_APP_DAILY", "CONSUMER_APP_ACTOR_DAILY"];
 
     [Theory]
     [InlineData("postgresql")]
     [InlineData("sqlserver")]
-    public void BaselineSchema_ServerEngines_ContainConsumerAppTables(string engine)
+    public void BaseShape_ServerEngines_KeepOnlyTheConsumerAppQueryNameTable(string engine)
     {
-        // The server baselines are applied by the CI integration tests; here the verified shape (which the baseline must equal) lists the tables.
+        // The base is applied by the CI integration tests; the verified shape (which the base must equal) no longer lists the tables the former step 0017 replaced.
         var shape = Autheris.Infrastructure.Persistence.Migrations.Shape.GovernanceSchemaShapeLoader.LoadEmbedded(engine);
 
-        foreach (var table in ConsumerAppTables)
+        var names = shape.Tables.Select(t => t.Name.ToUpperInvariant()).ToList();
+        foreach (var table in DroppedConsumerAppTables)
         {
-            shape.Tables.Select(t => t.Name.ToUpperInvariant()).ShouldContain(table);
+            names.ShouldNotContain(table);
         }
+
+        names.ShouldContain("CONSUMER_APP_QUERYNAME_DAILY");
     }
 
-    [Fact]
-    public void BaselineSchema_PostgreSql_ContainsAll10Wave2Tables()
+    [Theory]
+    [InlineData("postgresql")]
+    [InlineData("sqlserver")]
+    public void BaseSql_ContainsEveryRequiredWave2Table(string engine)
     {
-        // Verify PostgreSqlBaselineSchema definition text contains all 10 tables
-        var type = typeof(PostgreSqlBaselineSchema);
-        type.ShouldNotBeNull();
-
-        // Check GovernanceSchemaValidator lists all 10
-        foreach (var table in RequiredWave2Tables)
-        {
-            GovernanceSchemaValidator.RequiredWave2Tables.ShouldContain(table);
-        }
-    }
-
-    [Fact]
-    public void BaselineSchema_SqlServer_ContainsAll10Wave2Tables()
-    {
-        var type = typeof(SqlServerBaselineSchema);
-        type.ShouldNotBeNull();
+        var sql = GovernanceBaseStep.ReadSql(engine);
+        var shapeTables = Autheris.Infrastructure.Persistence.Migrations.Shape.GovernanceSchemaShapeLoader.LoadEmbedded(engine)
+            .Tables.Select(t => t.Name.ToUpperInvariant()).ToHashSet();
 
         foreach (var table in RequiredWave2Tables)
         {
             GovernanceSchemaValidator.RequiredWave2Tables.ShouldContain(table);
+            sql.ShouldContain(table, Case.Insensitive);
+            shapeTables.ShouldContain(table);
         }
     }
 }

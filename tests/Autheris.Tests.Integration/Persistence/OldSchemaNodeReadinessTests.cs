@@ -25,12 +25,27 @@ public sealed class OldSchemaNodeReadinessTests
 
         var dialect = new PostgreSqlGovernanceDialect(pgDb.ConnectionString);
         var purgeStore = new MigrationPurgeStore(dialect);
+        var currentBinaryMax = GovernanceSchemaVersionReadinessCheck.ResolveHighestKnownVersion(dialect);
+        var baseMax = await purgeStore.GetAppliedSchemaMaxVersionAsync(CancellationToken.None);
+        baseMax.ShouldBe(currentBinaryMax, "a freshly migrated database sits exactly at the version this build knows");
+
+        // A newer node applied one step beyond what this build knows: the database is now ahead of this (older) binary.
+        var newerVersion = currentBinaryMax + 1;
+        await using (var conn = new Npgsql.NpgsqlConnection(pgDb.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "INSERT INTO autheris_schema_migrations (version, name, checksum, applied_at, applied_by) VALUES ("
+                + newerVersion + ", 'newer_node_step', 'x', 'x', 'x')";
+            await cmd.ExecuteNonQueryAsync();
+        }
+
         var appliedMax = await purgeStore.GetAppliedSchemaMaxVersionAsync(CancellationToken.None);
-        appliedMax.ShouldBeGreaterThanOrEqualTo(41);
+        appliedMax.ShouldBe(newerVersion);
 
         var olderBinaryCheck = new GovernanceSchemaVersionReadinessCheck(
             purgeStore.GetAppliedSchemaMaxVersionAsync,
-            highestKnownVersion: appliedMax - 1,
+            highestKnownVersion: currentBinaryMax,
             NullLogger<GovernanceSchemaVersionReadinessCheck>.Instance);
 
         var staleReport = await olderBinaryCheck.EvaluateAsync(CancellationToken.None);
@@ -38,8 +53,8 @@ public sealed class OldSchemaNodeReadinessTests
         staleReport.Name.ShouldBe(GovernanceSchemaVersionReadinessCheck.ComponentName);
 
         var currentBinaryCheck = new GovernanceSchemaVersionReadinessCheck(
-            purgeStore,
-            dialect,
+            purgeStore.GetAppliedSchemaMaxVersionAsync,
+            highestKnownVersion: appliedMax,
             NullLogger<GovernanceSchemaVersionReadinessCheck>.Instance);
         var currentReport = await currentBinaryCheck.EvaluateAsync(CancellationToken.None);
         currentReport.IsHealthy.ShouldBeTrue();

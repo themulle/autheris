@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Migrations;
+using Autheris.Infrastructure.Persistence.Migrations.Shape;
 using Shouldly;
 using Xunit;
 
@@ -46,12 +47,13 @@ public sealed class TableColumnOrdinalSqlTests
     [Theory]
     [InlineData("postgresql")]
     [InlineData("sqlserver")]
-    public void Step0010_IsEmbedded_AndAddsOrdinal(string engine)
+    public void Base_TableColumns_DeclaresTheOrdinalColumn(string engine)
     {
-        var step = SqlMigrationStep.LoadEmbedded(engine).Single(s => s.Version == 10);
+        var column = GovernanceSchemaShapeLoader.LoadEmbedded(engine).Tables
+            .Single(t => string.Equals(t.Name, "TABLE_COLUMNS", StringComparison.OrdinalIgnoreCase)).Columns
+            .Single(c => c.Name == "ordinal");
 
-        step.Name.ShouldBe("table_column_ordinal");
-        step.Sql.ShouldContain("ordinal");
-        step.Sql.ShouldContain(engine == "postgresql" ? "ORDER BY ctid" : "ORDER BY column_name");
+        column.Nullable.ShouldBeFalse();
+        GovernanceBaseStep.ReadSql(engine).ShouldContain("ordinal");
     }
 }

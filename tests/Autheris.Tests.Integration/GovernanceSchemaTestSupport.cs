@@ -86,7 +86,7 @@ internal static class GovernanceSchemaTestSupport
     /// Plan D-2: the embedded snapshot must equal the shape read from a database that holds the baseline. On a mismatch the actual
     /// snapshot is written to <c>AUTHERIS_SHAPE_SNAPSHOT_DIR</c> (default: temp) and the test fails.
     /// </summary>
-    public static void AssertSnapshotEquals(string engine, GovernanceSchemaShape actual)
+    public static void AssertSnapshotEquals(string engine, GovernanceSchemaShape actual, Action<string>? log = null)
     {
         var actualJson = GovernanceSchemaShapeLoader.Serialize(actual);
         var resource = GovernanceSchemaShapeLoader.ResourceName(engine);
@@ -97,7 +97,30 @@ internal static class GovernanceSchemaTestSupport
             var dir = Environment.GetEnvironmentVariable("AUTHERIS_SHAPE_SNAPSHOT_DIR") ?? System.IO.Path.GetTempPath();
             var path = System.IO.Path.Combine(dir, resource);
             System.IO.File.WriteAllText(path, actualJson);
-            Assert.Fail($"The embedded snapshot '{resource}' differs from the migrated schema. The actual snapshot was written to '{path}'; copy it to src/Autheris.Infrastructure/Persistence/Migrations/Shape/.");
+            log?.Invoke(actualJson);
+            Assert.Fail(FirstDifference(expectedJson, actualJson) + $" The embedded snapshot '{resource}' differs from the migrated schema. The actual snapshot was written to '{path}'; copy it to src/Autheris.Infrastructure/Persistence/Migrations/Shape/.");
         }
+    }
+
+    private static string FirstDifference(string? expected, string actual)
+    {
+        if (expected is null)
+        {
+            return "The embedded snapshot resource is missing.";
+        }
+
+        var e = expected.Split('\n');
+        var a = actual.Split('\n');
+        for (var i = 0; i < Math.Max(e.Length, a.Length); i++)
+        {
+            var el = i < e.Length ? e[i] : "<end of snapshot>";
+            var al = i < a.Length ? a[i] : "<end of snapshot>";
+            if (!string.Equals(el, al, StringComparison.Ordinal))
+            {
+                return $"First difference at line {i + 1}: expected '{el.Trim()}' but actual '{al.Trim()}'. The full actual snapshot is in the test output (StdOut).";
+            }
+        }
+
+        return "The snapshots differ only in length.";
     }
 }

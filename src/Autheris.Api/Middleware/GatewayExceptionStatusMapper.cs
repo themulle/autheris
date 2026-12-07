@@ -37,7 +37,10 @@ internal static class GatewayExceptionStatusMapper
         }
     }
 
-    internal static int MapStatus(Exception exception) => exception switch
+    internal static int MapStatus(Exception exception) =>
+        SqlCompilerErrorMapper.TryMap(exception, out var mapped) ? mapped.Status : MapUnmappedStatus(exception);
+
+    private static int MapUnmappedStatus(Exception exception) => exception switch
     {
         Autheris.Application.Catalog.Services.CatalogReservedSourceNameException => StatusCodes.Status400BadRequest,
         GatewayInvalidQueryException => StatusCodes.Status400BadRequest,

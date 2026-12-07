@@ -130,15 +130,12 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                     // same token options (and charges the failure fee), or the Trino metadata emulation answers it.
                     int cEst = meta is null
                         ? 1
-                        : Autheris.Application.Sql.Cost.SqlStatementCostEstimator.EstimateCost(
+                        : Autheris.Application.Sql.Cost.WebSqlStatementCost.Estimate(
                             meta,
                             request.RowLimit ?? SqlRowLimit.For(_gatewayOptions?.WebSql ?? new WebSqlOptions()),
-                            _gatewayOptions?.QueryCost ?? new QueryCostOptions(),
-                            new Autheris.Application.Governance.Analysis.QueryAnalysisOptions(),
-                            webSqlCost,
-                            pageOffset: request.PageOffset ?? 0,
-                            isPaged: request.IsPaged,
-                            maxAffectedRows: _gatewayOptions?.WebSql?.MaxAffectedRows ?? 1000);
+                            page: null,
+                            indexHints: null,
+                            _gatewayOptions ?? new GatewayOptions());
 
                     var admission = await costQuota.AdmitAsync(
                         new Autheris.Application.Common.Quota.QueryCostRequest(
@@ -146,7 +143,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                             ApiKey: null,
                             ClientIp: null,
                             EstimatedCost: cEst,
-                            TransportMaxCost: webSqlCost.MaxStatementCost,
+                            TransportMaxCost: Autheris.Application.Sql.Cost.WebSqlStatementCost.InstallationCeiling(webSqlCost),
                             CapByTierMaxCostPerQuery: false),
                         ct).ConfigureAwait(false);
 

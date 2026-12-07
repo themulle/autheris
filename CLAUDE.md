@@ -33,7 +33,7 @@ See [AGENTS.md](AGENTS.md) for full project governance.
    - **After Phase 5**: commit, push, clean worktree, verify full CI suites on **GitHub Actions**, merge PR, remove `in-progress`, and close the GitHub Issue. There is **no documentation phase** (owner rule 2026-10-17).
 
 7. **Build & Test Verification (Local CPU/RAM Constrained; GitHub Actions for Full/Integration):**
-   - Solution: `Autheris.sln` (.NET 10.0)
+   - Solution: `Autheris.sln` (.NET 11.0, `net11.0`)
    - Local Unit Test (filtered only): `NUGET_PACKAGES=/work/nuget dotnet test tests/Autheris.Tests.Unit/Autheris.Tests.Unit.csproj -c Release -p:AutherisIncludeTestAuth=true --filter "FullyQualifiedName~<TargetTestClass>" --logger "console;verbosity=minimal" -v q --nologo -m:2 -nodeReuse:false`
    - Local Integration Compile Check (no execution): `NUGET_PACKAGES=/work/nuget dotnet build tests/Autheris.Tests.Integration/Autheris.Tests.Integration.csproj -c Release -p:AutherisIncludeTestAuth=true --no-dependencies -v q --nologo -m:2 -nodeReuse:false`
    - Full & Integration Execution: Offloaded to **GitHub Actions** (`gh run list --branch <branch>`, `gh pr checks`, `gh run view <id> --log-failed`).

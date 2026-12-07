@@ -64,6 +64,11 @@ internal static class McpCallerLimitsGuideSection
         if (hasSql)
         {
             sb.AppendLine("- Choose a `LIMIT` or `page.size` whose estimate stays under the SQL cost per statement.");
+            var analyzeTool = !isEffectiveSet || (switches is not null && switches.IsToolEnabled(McpDatasetTools.AnalyzeQuery));
+            var analyzeVia = analyzeTool
+                ? $"`{McpDatasetTools.AnalyzeQuery}` or `POST /api/v1/governance/queries/analyze`"
+                : "`POST /api/v1/governance/queries/analyze`";
+            sb.AppendLine($"- Check the cost before you run a statement: {analyzeVia} (with `pageSize`/`pageOffset` for a page) returns each statement's estimate and admit decision for JSON WebSQL. Other channels cost the same or less.");
             sb.AppendLine("- Split key lists into batches of at most the list-parameter value.");
         }
 

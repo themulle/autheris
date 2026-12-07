@@ -11,14 +11,16 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Persistence.Migrations;
 using Autheris.Infrastructure.Persistence.Migrations.Shape;
+using Autheris.Tests.Integration.Persistence.LegacyGovernanceBase;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;
 
 /// <summary>
 /// Issue #388 (WP-388-3, plan D-10): upgrade-path, adoption, concurrency, lock-timeout, history-integrity, per-step drift and
-/// least-privilege tests against the real PostgreSQL and SQL Server engines. No real step exists after the v1.5.0 baseline yet, so a
-/// test-only step <c>0002_test_add_probe_column</c> (one additive nullable column on CONSENTS) is injected through the internal seam.
+/// least-privilege tests against the real PostgreSQL and SQL Server engines, plus the re-baseline rejection of legacy databases (issue #1585).
+/// The shipped catalogue holds only the frozen base <c>governance_base_v2</c>, so a test-only step <c>0002_test_add_probe_column</c>
+/// (one additive nullable column on CONSENTS) is injected through the internal seam to exercise the step machinery.
 /// The dialect subclasses supply the SQL; the assertions are identical so that both engines are held to the same contract.
 /// </summary>
 [Trait("Category", "Security")]
@@ -51,7 +53,7 @@ public abstract class GovernanceUpgradeTestsBase
     protected abstract Task ExecAsync(string connectionString, string sql);
     protected abstract Task<string> QueryAsync(string connectionString, string sql);
 
-    /// <summary>Runs the engine runner with the given options; the step set is the whole shipped catalogue plus <paramref name="extra"/>, or only the frozen baseline (step 1) with <paramref name="baselineOnly"/>.</summary>
+    /// <summary>Runs the engine runner with the given options; the step set is the whole shipped catalogue plus <paramref name="extra"/>.</summary>
     protected abstract Task RunAsync(
         string connectionString,
         GovernanceMigrationMode mode,
@@ -60,15 +62,18 @@ public abstract class GovernanceUpgradeTestsBase
         int lockTimeoutSeconds = 300,
         bool requireLeastPrivilege = false,
         List<string>? log = null,
-        List<string>? trace = null,
-        bool baselineOnly = false,
-        int? stepVersionCap = null);
+        List<string>? trace = null);
 
     /// <summary>Creates the current-schema database through the real catalogue and seeds consents, catalog metadata and a verified audit chain.</summary>
     protected abstract Task SeedV150Async(string connectionString);
 
-    /// <summary>Creates a database that holds exactly the v1.5.0 schema (baseline step only) with a verified audit chain; no repository call touches the key tables.</summary>
-    protected abstract Task SeedBaselineAsync(string connectionString);
+    /// <summary>A foreign (non-table) object that collides with a late statement of the base, so a base batch fails after earlier batches ran.</summary>
+    protected abstract string ConflictingObjectSql { get; }
+
+    protected abstract string DropConflictingObjectSql { get; }
+
+    /// <summary>Number of tables other than the migration history table.</summary>
+    protected abstract string NonHistoryTableCountSql { get; }
 
     /// <summary>Opens the store on the upgraded database (catalogue plus <paramref name="extra"/>) and verifies the audit chain and anchor.</summary>
     protected abstract Task<bool> AuditChainVerifiesAsync(string connectionString, IReadOnlyList<MigrationStep> extra);
@@ -79,7 +84,7 @@ public abstract class GovernanceUpgradeTestsBase
     protected abstract Task<(string ConnectionString, Func<Task> Cleanup)> CreateReadOnlyLoginAsync(TestDb db, bool writeOnHistory);
 
     /// <summary>Version of the synthetic probe step: one past the newest embedded step, so the catalogue stays gap-free as steps are added.</summary>
-    private int ProbeVersion => SqlMigrationStep.LoadEmbedded(Engine).Max(s => s.Version) + 1;
+    private int ProbeVersion => SqlMigrationStep.LoadEmbedded(Engine).Select(s => s.Version).DefaultIfEmpty(1).Max() + 1;
 
     protected MigrationStep ProbeStep(string seed = "v1", Action? onApply = null, bool wrongNullability = false)
     {
@@ -104,6 +109,21 @@ public abstract class GovernanceUpgradeTestsBase
                 new ShapeOp("addColumn", ConsentsTable, Column: new SchemaColumn(ProbeColumn, ProbeColumnType, SchemaTypeFamily.String, Nullable: !wrongNullability))
             ])
         };
+    }
+
+    /// <summary>Tampers the checksum of history row 1, runs <paramref name="run"/> expecting a fail-closed drift exception, and restores the row.</summary>
+    private async Task<GovernanceSchemaDriftException> TamperBaseChecksumAsync(string cs, Func<Task> run)
+    {
+        var original = await QueryAsync(cs, "SELECT checksum FROM autheris_schema_migrations WHERE version = 1");
+        await ExecAsync(cs, "UPDATE autheris_schema_migrations SET checksum = 'tampered' WHERE version = 1");
+        try
+        {
+            return await Should.ThrowAsync<GovernanceSchemaDriftException>(run);
+        }
+        finally
+        {
+            await ExecAsync(cs, "UPDATE autheris_schema_migrations SET checksum = '" + original + "' WHERE version = 1");
+        }
     }
 
     private async Task<long> CountAsync(string cs, string sql) => long.Parse(await QueryAsync(cs, sql), System.Globalization.CultureInfo.InvariantCulture);
@@ -165,8 +185,8 @@ public abstract class GovernanceUpgradeTestsBase
         }
     }
 
-    /// <summary>A database that holds exactly the v1.5.0 schema (step 1, applied by the real catalogue).</summary>
-    private async Task MigrateBaselineAsync(TestDb db, bool baselineOnly = false) => await RunAsync(db.ConnectionString, GovernanceMigrationMode.Apply, baselineOnly: baselineOnly);
+    /// <summary>A database that holds exactly the frozen base (step 1, applied by the real catalogue).</summary>
+    private async Task MigrateBaselineAsync(TestDb db) => await RunAsync(db.ConnectionString, GovernanceMigrationMode.Apply);
 
     [Fact]
     public Task I388_T_04_Upgrade_FromV150Baseline_AppliesAllSteps_KeepsData_AuditChainAndAnchorVerify_AndTriggerEnabled() => WithDbAsync(async db =>
@@ -198,206 +218,11 @@ public abstract class GovernanceUpgradeTestsBase
         (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(ProbeVersion);
     });
 
-    private const string SeedV1KeyRowsSql =
-        "INSERT INTO table_primary_key_columns (table_id, key_ordinal, table_column_id) VALUES ('t390', 1, 'c1'), ('t390', 2, 'c2')";
-
-    private const string SeedV1IndexRowsSql =
-        "INSERT INTO table_index_columns (index_id, column_ordinal, table_column_id) VALUES ('i390', 1, 'c1'), ('i390', 2, 'c2')";
-
-    [Fact]
-    public Task I390_T_01_Step0002_UpgradeFromV150_WithData_PreservesRowsAndAuditChain_DefaultsToAscending() => WithDbAsync(async db =>
-    {
-        var cs = db.ConnectionString;
-        await SeedBaselineAsync(cs);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(1, "the seeded database holds exactly the v1.5.0 baseline");
-        await ExecAsync(cs, SeedV1KeyRowsSql);
-        await ExecAsync(cs, SeedV1IndexRowsSql);
-        var auditCount = await CountAsync(cs, "SELECT COUNT(*) FROM audit_log_entries");
-        var auditHashes = await QueryAsync(cs, AuditHashesSql);
-        var checksum = SqlMigrationStep.LoadEmbedded(Engine).Single(s => s.Version == 2).Checksum;
-
-        await RunAsync(cs, GovernanceMigrationMode.Apply, stepVersionCap: 2);
-
-        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE version = 2 AND name = 'key_and_index_column_direction' AND checksum = '" + checksum + "'")).ShouldBe(1);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_primary_key_columns")).ShouldBe(2);
-        (await CountAsync(cs, "SELECT SUM(CAST(is_descending AS INTEGER)) FROM table_primary_key_columns")).ShouldBe(0, "existing key rows read as ascending");
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_index_columns")).ShouldBe(2);
-        (await CountAsync(cs, "SELECT SUM(CAST(is_descending AS INTEGER)) FROM table_index_columns")).ShouldBe(0);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM audit_log_entries")).ShouldBe(auditCount);
-        (await QueryAsync(cs, AuditHashesSql)).ShouldBe(auditHashes, "step 0002 does not read or rewrite audit rows");
-        (await CountAsync(cs, TriggerCountSql)).ShouldBeGreaterThan(0, "the append-only audit triggers stay enabled");
-        // Rerun after the history row is lost (capped at step 2, so the schema is not yet past step 0003): the guarded statements are idempotent and the shape still verifies.
-        await ExecAsync(cs, "DELETE FROM autheris_schema_migrations WHERE version >= 2");
-        await RunAsync(cs, GovernanceMigrationMode.Apply, stepVersionCap: 2);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE version = 2")).ShouldBe(1);
-        await RunAsync(cs, GovernanceMigrationMode.Verify, stepVersionCap: 2);
-
-        (await AuditChainVerifiesAsync(cs, [])).ShouldBeTrue("the audit hash chain and anchor verify after step 0002");
-
-        // A v1.5.0 binary (AllowNewerSchema rollback) inserts without the column and reads ascending.
-        await ExecAsync(cs, "INSERT INTO table_primary_key_columns (table_id, key_ordinal, table_column_id) VALUES ('t390b', 1, 'c9')");
-        (await CountAsync(cs, "SELECT SUM(CAST(is_descending AS INTEGER)) FROM table_primary_key_columns WHERE table_id = 't390b'")).ShouldBe(0);
-
-    });
-
-    [Fact]
-    [Trait("Category", "Security")]
-    [Trait("SecurityCondition", "I404-SC-10")]
-    public Task I404_T_04_Step0004_UpgradeFromV150_AppliesAndShapeVerifies() => WithDbAsync(async db =>
-    {
-        var cs = db.ConnectionString;
-        await SeedBaselineAsync(cs);
-        await ExecAsync(cs, SeedV1KeyRowsSql);
-        var auditCount = await CountAsync(cs, "SELECT COUNT(*) FROM audit_log_entries");
-        var auditHashes = await QueryAsync(cs, AuditHashesSql);
-        var checksum = SqlMigrationStep.LoadEmbedded(Engine).Single(s => s.Version == 4).Checksum;
-
-        await RunAsync(cs, GovernanceMigrationMode.Apply);
-
-        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE version = 4 AND name = 'physical_nonunique_indexes' AND checksum = '" + checksum + "'")).ShouldBe(1);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_physical_indexes")).ShouldBe(0);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_physical_index_columns")).ShouldBe(0);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_primary_key_columns")).ShouldBe(2, "additive: existing rows are untouched");
-        (await CountAsync(cs, "SELECT COUNT(*) FROM audit_log_entries")).ShouldBe(auditCount);
-        (await QueryAsync(cs, AuditHashesSql)).ShouldBe(auditHashes, "step 0004 does not read or rewrite audit rows");
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, "INSERT INTO table_physical_indexes (id, table_id, index_ordinal) VALUES ('p0', 'no-such-table', 1)"), "the foreign key refuses a physical index of an unknown table");
-        await ExecAsync(cs, "INSERT INTO tables (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES ('t404', 'sql', 'd', 's', 't', 't', 1)");
-        await ExecAsync(cs, "INSERT INTO table_physical_indexes (id, table_id, index_ordinal) VALUES ('p1', 't404', 1)");
-        await ExecAsync(cs, "INSERT INTO table_physical_index_columns (index_id, column_ordinal, table_column_id) VALUES ('p1', 1, 'c1')");
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, "INSERT INTO table_physical_indexes (id, table_id, index_ordinal) VALUES ('p2', 't404', 1)"), "the ordinal is unique per table");
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, "INSERT INTO table_physical_indexes (id, table_id, index_ordinal) VALUES ('p3', 't404', 0)"));
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, "INSERT INTO table_physical_index_columns (index_id, column_ordinal, table_column_id) VALUES ('no-such-index', 1, 'c1')"));
-
-        // I404 Phase 5: removing the table row cannot leave stale physical rows that a reused id would resurface.
-        await ExecAsync(cs, "DELETE FROM tables WHERE id = 't404'");
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_physical_indexes")).ShouldBe(0);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_physical_index_columns")).ShouldBe(0);
-        await RunAsync(cs, GovernanceMigrationMode.Verify);
-    });
-
-    private const string InsertTableStep0004Sql = "INSERT INTO tables (id, source_type, source_name, schema_name, table_name, display_name, sensitivity, requires_four_eyes, is_active) VALUES ('t', 'sql', 'd', 's', 't', 't', 'NORMAL', 0, 1)";
-    private const string InsertTableSql = "INSERT INTO tables (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES ('t', 'sql', 'd', 's', 't', 't', 1)";
-
-    [Fact]
-    [Trait("Category", "Security")]
-    [Trait("SecurityCondition", "I404-SC-10")]
-    public Task Step0004_Rerun_IsIdempotent_GuardSkips() => WithDbAsync(async db =>
-    {
-        // Ported from the former SQLite upgrade tests (WP-SIMPL-11): re-running step 0004 must not drop or recreate data.
-        var cs = db.ConnectionString;
-        await RunAsync(cs, GovernanceMigrationMode.Apply, stepVersionCap: 4);
-        await ExecAsync(cs, InsertTableStep0004Sql);
-        await ExecAsync(cs, "INSERT INTO table_physical_indexes (id, table_id, index_ordinal) VALUES ('i1', 't', 1)");
-        await ExecAsync(cs, "DELETE FROM autheris_schema_migrations WHERE version = 4");
-
-        await RunAsync(cs, GovernanceMigrationMode.Apply, stepVersionCap: 4);
-
-        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE version = 4")).ShouldBe(1);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_physical_indexes")).ShouldBe(1, "the guard skipped the statements, no data loss");
-    });
-
-    [Fact]
-    [Trait("Category", "Security")]
-    [Trait("SecurityCondition", "I404-SC-10")]
-    public Task Step0004_CheckConstraints_RejectInvalidOrdinal_AndCascadeRemovesPhysicalRows() => WithDbAsync(async db =>
-    {
-        // Ported from the former SQLite upgrade tests (WP-SIMPL-11).
-        var cs = db.ConnectionString;
-        await RunAsync(cs, GovernanceMigrationMode.Apply);
-        await ExecAsync(cs, InsertTableSql);
-        await ExecAsync(cs, "INSERT INTO table_physical_indexes (id, table_id, index_ordinal) VALUES ('i', 't', 1)");
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, "INSERT INTO table_physical_indexes (id, table_id, index_ordinal) VALUES ('i0', 't', 0)"));
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, "INSERT INTO table_physical_indexes (id, table_id, index_ordinal) VALUES ('ix', 'no-such-table', 2)"), "the foreign key refuses an unknown table");
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, "INSERT INTO table_physical_index_columns (index_id, column_ordinal, table_column_id) VALUES ('i', 0, 'c')"));
-        await ExecAsync(cs, "INSERT INTO table_physical_index_columns (index_id, column_ordinal, table_column_id) VALUES ('i', 1, 'c')");
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, "INSERT INTO table_physical_index_columns (index_id, column_ordinal, table_column_id) VALUES ('i', 2, 'c')"), "a column is listed once per index");
-
-        await ExecAsync(cs, "DELETE FROM tables WHERE id = 't'");
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_physical_indexes")).ShouldBe(0, "the cascade removes the physical rows with the table");
-        (await CountAsync(cs, "SELECT COUNT(*) FROM table_physical_index_columns")).ShouldBe(0);
-    });
-
-    // Step 0041 (D13 start fresh, #1009 SEC-1009-48) purges every consent and request row by design, so data-carrying upgrade
-    // checks of earlier steps apply up to the step before it before reading the rows; 0041 itself is covered by
-    // PermissionRequestsMigrationStep0041Tests.
-    private const int LastStepBeforeStartFreshPurge = 40;
-
-    private static string InsertRequestSql(string id, string tenantLiteral) =>
-        "INSERT INTO consent_requests (id, table_id, requester_sid, requested_grantee_type, requested_grantee_ref, business_justification, status, requested_at, requested_valid_to, tenant_id) " +
-        $"VALUES ('{id}', 't', 'S-1', 'Role', 'R', 'j', 'Pending', '2026-01-01', '2026-02-01', {tenantLiteral})";
-
-    [Fact]
-    public Task WPDT2b_Step0003_UpgradeFromV150_WithData_DropsDefaults_RequiresRequestTenant_KeepsAuditChain() => WithDbAsync(async db =>
-    {
-        var cs = db.ConnectionString;
-        await SeedBaselineAsync(cs);
-        await ExecAsync(cs, InsertRequestSql("r1", "'tenant-a'"));
-        (await CountAsync(cs, TenantDefaultCountSql("consents"))).ShouldBe(1, "the v1.5.0 baseline carries the dead default");
-        var consents = await CountAsync(cs, $"SELECT COUNT(*) FROM {ConsentsTable}");
-        var auditCount = await CountAsync(cs, "SELECT COUNT(*) FROM audit_log_entries");
-        var auditHashes = await QueryAsync(cs, AuditHashesSql);
-        var triggers = await CountAsync(cs, TriggerCountSql);
-
-        await RunAsync(cs, GovernanceMigrationMode.Apply, stepVersionCap: LastStepBeforeStartFreshPurge);
-
-        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE version = 3")).ShouldBe(1);
-        (await CountAsync(cs, TenantDefaultCountSql("consents"))).ShouldBe(0);
-        (await CountAsync(cs, TenantDefaultCountSql("audit_log_entries"))).ShouldBe(0);
-        (await CountAsync(cs, RequestTenantNullableSql)).ShouldBe(0);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM consent_requests WHERE tenant_id = 'tenant-a'")).ShouldBe(1);
-        (await CountAsync(cs, $"SELECT COUNT(*) FROM {ConsentsTable}")).ShouldBe(consents);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM audit_log_entries")).ShouldBe(auditCount);
-        (await QueryAsync(cs, AuditHashesSql)).ShouldBe(auditHashes, "step 0003 does not read or rewrite audit rows");
-        (await CountAsync(cs, TriggerCountSql)).ShouldBe(triggers, "the append-only audit triggers stay enabled");
-        (await AuditChainVerifiesAsync(cs, [])).ShouldBeTrue("the audit hash chain and anchor verify after step 0003");
-        await Should.ThrowAsync<Exception>(() => ExecAsync(cs, InsertRequestSql("r2", "NULL")));
-
-        // A schema past step 0003 without its history row is drift (the nullability is checked strictly), so there is no history-loss rerun here.
-        // The audit chain check above applies every step (including 0041), so Verify runs against the full catalogue.
-        await RunAsync(cs, GovernanceMigrationMode.Verify);
-    });
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public Task I388_SC_06_DT_SC_16_WPDT2b_Step0003_LostHistoryRow_IsDrift_InApplyAndVerify() => WithDbAsync(async db =>
-    {
-        var cs = db.ConnectionString;
-        await SeedBaselineAsync(cs);
-        await RunAsync(cs, GovernanceMigrationMode.Apply, stepVersionCap: 3);
-        await ExecAsync(cs, "DELETE FROM autheris_schema_migrations WHERE version = 3");
-
-        var apply = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply, stepVersionCap: 3));
-        var verify = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Verify, stepVersionCap: 3));
-
-        apply.Code.ShouldBe(GovernanceMigrationCodes.Drift);
-        verify.Code.ShouldBe(GovernanceMigrationCodes.Pending, "Verify refuses a schema whose step 0003 history row is missing");
-    });
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public Task I388_SC_06_DT_SC_16_WPDT2b_Step0003_NullTenantConsentRequest_FailsClosed_AndLeavesTheSchemaAtStep0002() => WithDbAsync(async db =>
-    {
-        var cs = db.ConnectionString;
-        await SeedBaselineAsync(cs);
-        await RunAsync(cs, GovernanceMigrationMode.Apply, stepVersionCap: 2);
-        await ExecAsync(cs, InsertRequestSql("r-null", "NULL"));
-        var before = await QueryAsync(cs, FingerprintSql);
-
-        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply));
-
-        ex.Code.ShouldBe(GovernanceMigrationCodes.StepFailed);
-        (await CountAsync(cs, "SELECT MAX(version) FROM autheris_schema_migrations")).ShouldBe(2);
-        (await CountAsync(cs, TenantDefaultCountSql("consents"))).ShouldBe(1, "the failed step was rolled back");
-        (await CountAsync(cs, RequestTenantNullableSql)).ShouldBe(1);
-        (await CountAsync(cs, "SELECT COUNT(*) FROM consent_requests WHERE tenant_id IS NULL")).ShouldBe(1, "no silent backfill");
-        (await QueryAsync(cs, FingerprintSql)).ShouldBe(before);
-    });
-
     [Fact]
     public Task I388_T_05_Adoption_PreV150Database_WithHistory_FailsUnsupportedBase_AndExecutesNoDdl() => WithDbAsync(async db =>
     {
         var cs = db.ConnectionString;
-        await MigrateBaselineAsync(db, baselineOnly: true);
+        await MigrateBaselineAsync(db);
         await ExecAsync(cs, DropSomeBaselineTableSql); // an older shape that still carries the 0001 history row
         var before = await QueryAsync(cs, FingerprintSql);
         var trace = new List<string>();
@@ -489,10 +314,9 @@ public abstract class GovernanceUpgradeTestsBase
             () => RunAsync(cs, GovernanceMigrationMode.Apply, [ProbeStep(seed: "edited")], trace: trace));
         edited.Code.ShouldBe(GovernanceMigrationCodes.ChecksumMismatch);
 
-        await ExecAsync(cs, "UPDATE autheris_schema_migrations SET checksum = 'tampered' WHERE version = 1");
-        var tampered = await Should.ThrowAsync<GovernanceSchemaDriftException>(
-            () => RunAsync(cs, GovernanceMigrationMode.Apply, [ProbeStep()], trace: trace));
-        tampered.Code.ShouldBe(GovernanceMigrationCodes.ChecksumMismatch);
+        // A tampered base row with later steps applied no longer is exactly the base: the legacy detection rejects it before any history check.
+        var tampered = await TamperBaseChecksumAsync(cs, () => RunAsync(cs, GovernanceMigrationMode.Apply, [ProbeStep()], trace: trace));
+        tampered.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
 
         trace.ShouldBeEmpty();
         (await QueryAsync(cs, FingerprintSql)).ShouldBe(before);
@@ -508,7 +332,7 @@ public abstract class GovernanceUpgradeTestsBase
         await ExecAsync(cs, "UPDATE autheris_schema_migrations SET name = 'renamed' WHERE version = 1");
         var renamed = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply, trace: trace));
         renamed.Code.ShouldBe(GovernanceMigrationCodes.HistoryRenamed);
-        await ExecAsync(cs, "UPDATE autheris_schema_migrations SET name = 'baseline_governance_schema' WHERE version = 1");
+        await ExecAsync(cs, "UPDATE autheris_schema_migrations SET name = '" + GovernanceBaseStep.Name + "' WHERE version = 1");
 
         await ExecAsync(cs, "INSERT INTO autheris_schema_migrations (version, name, checksum, applied_at, applied_by) VALUES (" + (ProbeVersion + 1) + ", 'x', 'y', 'z', 'w')");   // skips the probe version: a real gap
         var gap = await Should.ThrowAsync<GovernanceSchemaDriftException>(
@@ -537,10 +361,8 @@ public abstract class GovernanceUpgradeTestsBase
         trace.ShouldBeEmpty("AllowNewerSchema never executes DDL");
         log.ShouldContain(m => m.Contains(GovernanceMigrationCodes.NewerAllowedWarning, StringComparison.Ordinal));
 
-        await ExecAsync(cs, "UPDATE autheris_schema_migrations SET checksum = 'tampered' WHERE version = 1");
-        var tampered = await Should.ThrowAsync<GovernanceSchemaDriftException>(
-            () => RunAsync(cs, GovernanceMigrationMode.Apply, allowNewer: true, trace: trace));
-        tampered.Code.ShouldBe(GovernanceMigrationCodes.ChecksumMismatch);
+        var tampered = await TamperBaseChecksumAsync(cs, () => RunAsync(cs, GovernanceMigrationMode.Apply, allowNewer: true, trace: trace));
+        tampered.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
         trace.ShouldBeEmpty();
     });
 
@@ -606,6 +428,157 @@ public abstract class GovernanceUpgradeTestsBase
             await cleanupPrivileged();
             await cleanupClean();
         }
+    });
+
+    // ---- Governance re-baseline (issue #1585): databases created by the retired base are rejected before any DDL ----
+
+    private const string ForgedLegacyStepRowSql =
+        "INSERT INTO autheris_schema_migrations (version, name, checksum, applied_at, applied_by) VALUES (2, 'key_and_index_column_direction', 'forged', 'z', 'w')";
+
+    private static void ShouldBeUnsupportedBase(GovernanceSchemaDriftException ex)
+    {
+        ex.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
+        ex.InnerException.ShouldBeNull("the message must not leak provider details");
+    }
+
+    private Task BuildLegacyAsync(string cs, int upTo = LegacyGovernanceSchemaBuilder.LastLegacyVersion, bool writeHistory = true) =>
+        LegacyGovernanceSchemaBuilder.BuildAsync(Engine, cs, upTo, writeHistory);
+
+    [Theory]
+    [InlineData(GovernanceMigrationMode.Apply)]
+    [InlineData(GovernanceMigrationMode.Verify)]
+    public Task Rebaseline_LegacyDatabaseAt0060_FailsUnsupportedBase_ExecutesNoDdl(GovernanceMigrationMode mode) => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await BuildLegacyAsync(cs);
+        var before = await GovernanceCatalogDump.DumpAsync(Engine, cs);
+        var historyBefore = await QueryAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations");
+        var trace = new List<string>();
+
+        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, mode, [ProbeStep()], trace: trace));
+
+        ShouldBeUnsupportedBase(ex);
+        ex.Message.ShouldContain("0060");
+        trace.ShouldBeEmpty("no DDL and no step may run on a legacy database");
+        GovernanceCatalogDump.AssertEqual(before, await GovernanceCatalogDump.DumpAsync(Engine, cs), "before", "after");
+        (await QueryAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(historyBefore);
+        (await CountAsync(cs, ProbeColumnCountSql)).ShouldBe(0);
+    });
+
+    [Fact]
+    public Task Rebaseline_LegacyDatabaseAt0060_WithAllowNewerSchema_StillFailsUnsupportedBase() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await BuildLegacyAsync(cs);
+        var trace = new List<string>();
+
+        var apply = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply, allowNewer: true, trace: trace));
+        var verify = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Verify, allowNewer: true, trace: trace));
+
+        ShouldBeUnsupportedBase(apply);
+        ShouldBeUnsupportedBase(verify);
+        trace.ShouldBeEmpty("AllowNewerSchema never accepts or touches a legacy database");
+    });
+
+    [Fact]
+    public Task Rebaseline_LegacyBaseOnly_FailsUnsupportedBase() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await BuildLegacyAsync(cs, upTo: 1);
+        var before = await GovernanceCatalogDump.DumpAsync(Engine, cs);
+        var trace = new List<string>();
+
+        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply, trace: trace));
+
+        ShouldBeUnsupportedBase(ex);
+        trace.ShouldBeEmpty();
+        GovernanceCatalogDump.AssertEqual(before, await GovernanceCatalogDump.DumpAsync(Engine, cs), "before", "after");
+    });
+
+    [Fact]
+    public Task Rebaseline_LegacyTablesWithoutHistory_FailsUnsupportedBase() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await BuildLegacyAsync(cs, writeHistory: false);
+        var trace = new List<string>();
+
+        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply, trace: trace));
+
+        ShouldBeUnsupportedBase(ex);
+        trace.ShouldBeEmpty();
+        (await CountAsync(cs, HistoryTableCountSql)).ShouldBe(0, "not even the history table is created for a legacy database");
+    });
+
+    [Fact]
+    public Task Rebaseline_HybridNewRow1WithLegacyRows_FailsUnsupportedBase() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await MigrateBaselineAsync(db); // a genuine new base row 1 ...
+        await ExecAsync(cs, ForgedLegacyStepRowSql); // ... forged together with a retired step row
+        var trace = new List<string>();
+
+        var apply = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply, trace: trace));
+        var verify = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Verify, trace: trace));
+
+        ShouldBeUnsupportedBase(apply);
+        ShouldBeUnsupportedBase(verify);
+        trace.ShouldBeEmpty();
+    });
+
+    [Fact]
+    public Task Rebaseline_ConcurrentRunnersOnLegacyDb_BothFailAndNothingChanges() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await BuildLegacyAsync(cs);
+        var before = await GovernanceCatalogDump.DumpAsync(Engine, cs);
+        var trace = new List<string>();
+        var start = new TaskCompletionSource();
+
+        var runs = Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+        {
+            await start.Task;
+            return await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply, trace: trace));
+        })).ToArray();
+        start.SetResult();
+        var failures = await Task.WhenAll(runs);
+
+        failures.ShouldAllBe(f => f.Code == GovernanceMigrationCodes.UnsupportedBase);
+        trace.ShouldBeEmpty();
+        GovernanceCatalogDump.AssertEqual(before, await GovernanceCatalogDump.DumpAsync(Engine, cs), "before", "after");
+    });
+
+    [Fact]
+    public Task Rebaseline_FailedBaseBatch_LeavesNoTablesAndNoHistoryRow() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await ExecAsync(cs, ConflictingObjectSql); // not a table, so the adoption check accepts the database and the base starts
+
+        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply));
+
+        ex.Code.ShouldBe(GovernanceMigrationCodes.StepFailed);
+        (await CountAsync(cs, NonHistoryTableCountSql)).ShouldBe(0, "the base is one transaction: no partial base remains");
+        if (await CountAsync(cs, HistoryTableCountSql) > 0)
+        {
+            (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(0, "no history row for a failed base");
+        }
+
+        // Nothing was left half-applied: once the obstacle is gone the very same database takes the base.
+        await ExecAsync(cs, DropConflictingObjectSql);
+        await RunAsync(cs, GovernanceMigrationMode.Apply);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(1);
+        (await CountAsync(cs, NonHistoryTableCountSql)).ShouldBeGreaterThan(0);
+    });
+
+    [Fact]
+    public Task NewBase_TenantColumns_HaveNoDefault_AndRequestTenantIsRequired() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await MigrateBaselineAsync(db);
+
+        (await CountAsync(cs, TenantDefaultCountSql("consents"))).ShouldBe(0);
+        (await CountAsync(cs, TenantDefaultCountSql("consent_requests"))).ShouldBe(0);
+        (await CountAsync(cs, TenantDefaultCountSql("audit_log_entries"))).ShouldBe(0);
+        (await CountAsync(cs, RequestTenantNullableSql)).ShouldBe(0);
     });
 
     protected sealed class CaptureLogger<T>(List<string> sink) : ILogger<T>

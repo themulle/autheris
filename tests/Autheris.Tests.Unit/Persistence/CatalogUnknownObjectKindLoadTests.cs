@@ -39,7 +39,7 @@ public sealed class CatalogUnknownObjectKindLoadTests
         var dialect = new PostgreSqlGovernanceDialect(() => new StubConnection(() =>
         {
             queries++;
-            return TableObjectKindMigration0030Tests.RowWith("bogus").CreateDataReader();
+            return Autheris.Tests.Unit.Catalog.TableObjectKindHydrationTests.RowWith("bogus").CreateDataReader();
         }));
         var repo = new GovernanceRepository(dialect, logger: logger);
         var id = new TableIdentifier("d", "s", "t");
@@ -53,7 +53,7 @@ public sealed class CatalogUnknownObjectKindLoadTests
 
     private static DbDataReader ThreeRows()
     {
-        var table = TableObjectKindMigration0030Tests.RowWith("table");
+        var table = Autheris.Tests.Unit.Catalog.TableObjectKindHydrationTests.RowWith("table");
         foreach (var (kind, name) in new[] { ("bogus", "t2"), ("view", "t3") })
         {
             var row = table.NewRow();
