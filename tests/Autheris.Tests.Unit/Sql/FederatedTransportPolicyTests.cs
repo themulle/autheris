@@ -134,17 +134,19 @@ public sealed class FederatedTransportPolicyTests
     [InlineData(SqlTransports.Rest, true)]
     [InlineData(SqlTransports.Mcp, true)]
     [InlineData("rest", true)]
-    [InlineData(SqlTransports.ArrowExport, false)]
+    [InlineData("OLAP", true)]
+    [InlineData("arrowexport", true)]
+    [InlineData(SqlTransports.ArrowExport, true)]
     [InlineData(SqlTransports.Parquet, false)]
-    [InlineData(SqlTransports.AsyncJob, false)]
-    [InlineData(SqlTransports.SqlEndpoints, false)]
-    [InlineData(SqlTransports.Olap, false)]
+    [InlineData(SqlTransports.AsyncJob, true)]
+    [InlineData(SqlTransports.SqlEndpoints, true)]
+    [InlineData(SqlTransports.Olap, true)]
     [InlineData(SqlTransports.ProductLoad, false)]
     [InlineData("OData", false)]
     [InlineData("", false)]
     [InlineData(" ", false)]
     [InlineData(null, false)]
-    public void IsExemptTransport_OnlyRestAndMcp(string? transport, bool expected) =>
+    public void IsExemptTransport_OnlyRestMcpArrowAsyncEndpointsOlap(string? transport, bool expected) =>
         FederatedTransportPolicy.IsExemptTransport(transport).ShouldBe(expected);
 
     [Fact]
@@ -154,6 +156,36 @@ public sealed class FederatedTransportPolicyTests
         FederatedTransportPolicy.IsExemptTransport(SqlTransports.ForIngress(DataSourceTransportFlags.OData)).ShouldBeTrue();
         FederatedTransportPolicy.IsExemptTransport(SqlTransports.ForIngress(DataSourceTransportFlags.GraphQL)).ShouldBeTrue();
         FederatedTransportPolicy.IsExemptTransport(SqlTransports.ForIngress(DataSourceTransportFlags.None)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(ProductSource.Name, ProductSource.Name, ProductSource.Name, true)]
+    [InlineData("crm", ProductSource.Name, ProductSource.Name, false)]
+    [InlineData(ProductSource.Name, "crm", ProductSource.Name, false)]
+    [InlineData(ProductSource.Name, ProductSource.Name, "crm", false)]
+    [InlineData(ProductSource.Name, ProductSource.Name, null, false)]
+    [InlineData(null, null, null, false)]
+    public void IsProductTable_AnyNonProductPart_ReturnsFalse(string? domain, string? effective, string? source, bool expected) =>
+        FederatedTransportPolicy.IsProductTable(domain, effective, source).ShouldBe(expected);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void AdmitsUnlistedProductRead_CrossSourceDisabled_ReturnsFalse()
+    {
+        FederatedTransportPolicy.AdmitsUnlistedProductRead(new CrossSourceOptions { Enabled = false }, SqlTransports.Olap, productOnly: true).ShouldBeFalse();
+        FederatedTransportPolicy.AdmitsUnlistedProductRead(new CrossSourceOptions { Enabled = true }, SqlTransports.Olap, productOnly: true).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void AdmitsUnlistedProductRead_NonExemptNotProductOnlyOrNullOptions_ReturnsFalse()
+    {
+        var enabled = new CrossSourceOptions { Enabled = true };
+        FederatedTransportPolicy.AdmitsUnlistedProductRead(enabled, SqlTransports.ProductLoad, productOnly: true).ShouldBeFalse();
+        FederatedTransportPolicy.AdmitsUnlistedProductRead(enabled, null, productOnly: true).ShouldBeFalse();
+        FederatedTransportPolicy.AdmitsUnlistedProductRead(enabled, SqlTransports.Olap, productOnly: false).ShouldBeFalse();
+        FederatedTransportPolicy.AdmitsUnlistedProductRead(null, SqlTransports.Olap, productOnly: true).ShouldBeFalse();
     }
 
     [Theory]

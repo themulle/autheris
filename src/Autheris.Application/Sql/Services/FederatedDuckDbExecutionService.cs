@@ -421,6 +421,11 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             int timeoutSeconds = crossSourceOptions.TimeoutSeconds > 0
                 ? crossSourceOptions.TimeoutSeconds
                 : (_options.Value.WebSql?.ExecutionTimeoutSeconds > 0 ? _options.Value.WebSql.ExecutionTimeoutSeconds : 30);
+            if (request.TimeoutSeconds is > 0)
+            {
+                timeoutSeconds = Math.Min(timeoutSeconds, request.TimeoutSeconds.Value);
+            }
+
             if (Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var scopeLease))
             {
                 timeoutSeconds = scopeLease.ClampTimeoutSeconds(timeoutSeconds);
