@@ -4,6 +4,8 @@ tests/Autheris.Extensions.Tests/LakehouseAndCatalogExtensionsSecurityTests.cs	11
 tests/Autheris.Tests.Architecture/SimulationIsolationArchitectureTests.cs	1165
 tests/Autheris.Tests.Integration/AstCompilerDmlContract.cs	872
 tests/Autheris.Tests.Integration/Governance/GovernanceSecurityTests.cs	1012
+tests/Autheris.Tests.Integration/Persistence/LegacyGovernanceBase/LegacyPostgreSqlBaselineSchema.cs	859
+tests/Autheris.Tests.Integration/Persistence/LegacyGovernanceBase/LegacySqlServerBaselineSchema.cs	996
 tests/Autheris.Tests.Integration/Transports/TransportEnforcementTests.cs	856
 tests/Autheris.Tests.Parity/Robin/RobinScenarios.Wp2.cs	946
 tests/Autheris.Tests.Unit/AccessProfiles/AccessProfileTests.cs	1217

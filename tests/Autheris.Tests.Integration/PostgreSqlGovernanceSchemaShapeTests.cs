@@ -29,7 +29,13 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
 
     private readonly MigratedDatabase _shared;
 
-    public PostgreSqlGovernanceSchemaShapeTests(MigratedDatabase shared) => _shared = shared;
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public PostgreSqlGovernanceSchemaShapeTests(MigratedDatabase shared, Xunit.Abstractions.ITestOutputHelper output)
+    {
+        _shared = shared;
+        _output = output;
+    }
 
     private static async Task ExecAsync(string connectionString, string sql)
     {
@@ -56,13 +62,13 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
         await using (var conn = new NpgsqlConnection(db.ConnectionString))
         {
             await conn.OpenAsync();
-            // The baseline DDL is applied directly: the runner itself depends on the snapshot that this test generates.
-            PostgreSqlBaselineSchema.Apply(conn, null);
+            // The base SQL is applied directly: the runner itself depends on the snapshot that this test generates.
+            await GovernanceBaseSqlApplier.ApplyAsync(conn, "postgresql");
             var reader = new PostgreSqlSchemaCatalogReader();
             var tables = await reader.ListTablesAsync(conn, CancellationToken.None);
             var actual = await reader.ReadAsync(conn, tables, CancellationToken.None);
 
-            GovernanceSchemaTestSupport.AssertSnapshotEquals("postgresql", actual);
+            GovernanceSchemaTestSupport.AssertSnapshotEquals("postgresql", actual, _output.WriteLine);
         }
     }
 
@@ -121,7 +127,7 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
-        PostgreSqlBaselineSchema.Apply(conn, null);
+        await GovernanceBaseSqlApplier.ApplyAsync(conn, "postgresql");
         foreach (var statement in statements)
         {
             await using var cmd = conn.CreateCommand();
@@ -137,35 +143,33 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
     public async Task Verify_WhenConsumerAppTableMissing_FailsClosed()
     {
         // SEC-286-2 / AC-3: a missing CONSUMER_APP_* table is a not-ready deviation that names the table.
-        var result = await VerifyAfterBaselineAsync("DROP TABLE consumer_app_actor_daily");
+        var result = await VerifyAfterBaselineAsync("DROP TABLE consumer_app_queryname_daily");
 
         var deviation = result.Deviations.ShouldHaveSingleItem();
         deviation.Kind.ShouldBe(SchemaDeviationKind.MissingTable);
-        deviation.Table.ShouldBe("consumer_app_actor_daily");
-        GovernanceSchemaShapeComparer.FormatMessage("PostgreSQL", "db", [1], [], result.Deviations).ShouldContain("consumer_app_actor_daily");
+        deviation.Table.ShouldBe("consumer_app_queryname_daily");
+        GovernanceSchemaShapeComparer.FormatMessage("PostgreSQL", "db", [1], [], result.Deviations).ShouldContain("consumer_app_queryname_daily");
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task Verify_WhenConsumerAppColumnMissing_FailsClosed()
     {
-        var result = await VerifyAfterBaselineAsync("ALTER TABLE consumer_app_daily DROP COLUMN rej_other");
+        var result = await VerifyAfterBaselineAsync("ALTER TABLE consumer_app_queryname_daily DROP COLUMN calls");
 
         var deviation = result.Deviations.ShouldHaveSingleItem();
         deviation.Kind.ShouldBe(SchemaDeviationKind.MissingColumn);
-        deviation.Table.ShouldBe("consumer_app_daily");
-        deviation.Name.ShouldBe("rej_other");
+        deviation.Table.ShouldBe("consumer_app_queryname_daily");
+        deviation.Name.ShouldBe("calls");
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task Verify_OnExistingBaselineWithoutConsumerTables_IsNotReady()
     {
-        var result = await VerifyAfterBaselineAsync(
-            "DROP TABLE consumer_app_daily", "DROP TABLE consumer_app_actor_daily", "DROP TABLE consumer_app_queryname_daily");
+        var result = await VerifyAfterBaselineAsync("DROP TABLE consumer_app_queryname_daily");
 
-        result.Deviations.Select(d => d.Table).ShouldBe(
-            ["consumer_app_actor_daily", "consumer_app_daily", "consumer_app_queryname_daily"], ignoreOrder: true);
+        result.Deviations.Select(d => d.Table).ShouldBe(["consumer_app_queryname_daily"]);
         result.Deviations.ShouldAllBe(d => d.Kind == SchemaDeviationKind.MissingTable);
     }
 
@@ -177,7 +181,7 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
     }
 
     [Fact]
-    public async Task Adoption_PartialBaselineWithoutHistory_IsCompleted()
+    public async Task Adoption_BaseWithoutHistory_FailsUnsupportedBase_AndCreatesNoHistory()
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         var options = Microsoft.Extensions.Options.Options.Create(new GatewayOptions
@@ -186,17 +190,16 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
         });
         using (var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options))
         {
-            await new PostgreSqlGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = 1 }.RunAsync();
+            await new PostgreSqlGovernanceMigrationRunner(repository, options).RunAsync();
         }
 
         await ExecAsync(db.ConnectionString, "DROP TABLE autheris_schema_migrations");
 
-        using (var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options))
-        {
-            await new PostgreSqlGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = 1 }.RunAsync();
-        }
+        using var again = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options);
+        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => new PostgreSqlGovernanceMigrationRunner(again, options).RunAsync());
 
-        (await ScalarAsync(db.ConnectionString, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE version = 1")).ShouldBe(1);
+        ex.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
+        (await ScalarAsync(db.ConnectionString, "SELECT COUNT(*) FROM pg_class WHERE relname = 'autheris_schema_migrations'")).ShouldBe(0);
     }
 
     [Fact]
@@ -222,7 +225,7 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
     }
 
     [Fact]
-    public async Task PreCreatedTableWithoutColumn_Apply_ReportsDriftAndRecordsNoVersion()
+    public async Task PreCreatedBaseTableWithoutHistory_Apply_FailsUnsupportedBaseAndRecordsNoVersion()
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         await ExecAsync(
@@ -232,8 +235,9 @@ public sealed class PostgreSqlGovernanceSchemaShapeTests : IClassFixture<Postgre
         var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(
             () => GovernanceSchemaTestSupport.RunPostgreSqlAsync(db.ConnectionString, GovernanceMigrationMode.Apply));
 
-        ex.Deviations.ShouldContain(d => d.Kind == SchemaDeviationKind.MissingColumn && d.Table == "consent_column_rules" && d.Name == "applicable_scopes");
-        ex.Message.ShouldContain("PostgreSQL database");
+        ex.Code.ShouldBe(GovernanceMigrationCodes.UnsupportedBase);
+        ex.Message.ShouldContain("consent_column_rules");
+        ex.Message.ShouldContain("PostgreSQL");
         // I388-SC-04: no DDL before the adoption pre-check accepted the schema, so not even the history table exists.
         (await ScalarAsync(db.ConnectionString, "SELECT COUNT(*) FROM pg_class WHERE relname = 'autheris_schema_migrations'")).ShouldBe(0);
 

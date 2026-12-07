@@ -8,6 +8,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Migrations;
+using Autheris.Infrastructure.Persistence.Migrations.Shape;
 using Shouldly;
 using Xunit;
 
@@ -44,15 +45,14 @@ public sealed class TableDbtUniqueIdSqlTests
     [Theory]
     [InlineData("postgresql")]
     [InlineData("sqlserver")]
-    public void Step0012_IsEmbedded_AddsANullableColumnWithoutBackfill(string engine)
+    public void Base_DeclaresTheNullableDbtUniqueIdColumn(string engine)
     {
-        var step = SqlMigrationStep.LoadEmbedded(engine).Single(s => s.Version == 12);
+        var column = GovernanceSchemaShapeLoader.LoadEmbedded(engine).Tables
+            .Single(t => string.Equals(t.Name, "TABLES", StringComparison.OrdinalIgnoreCase)).Columns
+            .Single(c => c.Name == "dbt_unique_id");
 
-        step.Name.ShouldBe("dbt_unique_id");
-        step.Sql.ShouldContain("dbt_unique_id");
-        step.Sql.ShouldContain("NULL");
-        step.Sql.ShouldNotContain("UPDATE ");
-        step.Sql.ShouldNotContain("NOT NULL");
+        column.Nullable.ShouldBeTrue();
+        GovernanceBaseStep.ReadSql(engine).ShouldContain("dbt_unique_id");
     }
 
     [Fact]

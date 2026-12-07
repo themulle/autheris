@@ -7,31 +7,45 @@ namespace Autheris.Tests.Architecture;
 
 public sealed class GovernanceMigrationStepParityTests
 {
+    private static readonly string[] Engines = ["postgresql", "sqlserver"];
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Both_engines_ship_a_base_file()
+    {
+        var migrations = Path.Combine(RepositoryScan.RepoRoot, "src", "Autheris.Infrastructure", "Persistence", "Migrations");
+
+        foreach (var engine in Engines)
+        {
+            var baseFile = Path.Combine(migrations, "Base", $"governance-base.{engine}.sql");
+            File.Exists(baseFile).ShouldBeTrue($"The governance base SQL of {engine} must exist.");
+            new FileInfo(baseFile).Length.ShouldBeGreaterThan(0, $"The governance base SQL of {engine} must not be empty.");
+        }
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public void Every_step_exists_for_both_engines()
     {
-        var repoRoot = RepositoryScan.RepoRoot;
-        var pgStepsDir = Path.Combine(repoRoot, "src", "Autheris.Infrastructure", "Persistence", "Migrations", "Steps", "postgresql");
-        var ssStepsDir = Path.Combine(repoRoot, "src", "Autheris.Infrastructure", "Persistence", "Migrations", "Steps", "sqlserver");
+        // Zero steps is valid: the base (governance_base_v2) is step 0001 and later forward-only steps are optional.
+        var stepsRoot = Path.Combine(RepositoryScan.RepoRoot, "src", "Autheris.Infrastructure", "Persistence", "Migrations", "Steps");
+        var files = Engines.ToDictionary(e => e, e =>
+        {
+            var dir = Path.Combine(stepsRoot, e);
+            return Directory.Exists(dir)
+                ? Directory.GetFiles(dir).Select(f => Path.GetFileName(f)!).Where(f => f != ".gitkeep").OrderBy(x => x, StringComparer.Ordinal).ToList()
+                : [];
+        });
 
-        Directory.Exists(pgStepsDir).ShouldBeTrue("PostgreSQL migration steps directory must exist.");
-        Directory.Exists(ssStepsDir).ShouldBeTrue("SQL Server migration steps directory must exist.");
+        files["postgresql"].ShouldBe(files["sqlserver"], "Every migration step and shape snapshot in Steps/postgresql must match Steps/sqlserver.");
 
-        var pgFiles = Directory.GetFiles(pgStepsDir).Select(f => Path.GetFileName(f)!).OrderBy(x => x).ToList();
-        var ssFiles = Directory.GetFiles(ssStepsDir).Select(f => Path.GetFileName(f)!).OrderBy(x => x).ToList();
-
-        pgFiles.ShouldNotBeEmpty("PostgreSQL steps must not be empty.");
-        ssFiles.ShouldNotBeEmpty("SQL Server steps must not be empty.");
-
-        pgFiles.ShouldBe(ssFiles, "Every migration step and shape snapshot in Steps/postgresql must match Steps/sqlserver.");
-
-        var sqlSteps = pgFiles.Where(f => f.EndsWith(".sql", StringComparison.OrdinalIgnoreCase)).ToList();
-        foreach (var sqlStep in sqlSteps)
+        foreach (var sqlStep in files["postgresql"].Where(f => f.EndsWith(".sql", StringComparison.OrdinalIgnoreCase)))
         {
             var shapeFile = Path.ChangeExtension(sqlStep, null) + ".shape.json";
-            pgFiles.ShouldContain(shapeFile, $"Missing shape file for step {sqlStep} in postgresql.");
-            ssFiles.ShouldContain(shapeFile, $"Missing shape file for step {sqlStep} in sqlserver.");
+            foreach (var engine in Engines)
+            {
+                files[engine].ShouldContain(shapeFile, $"Missing shape file for step {sqlStep} in {engine}.");
+            }
         }
     }
 }

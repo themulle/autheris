@@ -16,16 +16,7 @@ public sealed class SqlServerGovernanceMigrationRunner : GovernanceMigrationRunn
 
     private static readonly IReadOnlyList<MigrationStep> Catalogue =
     [
-        new MigrationStep(
-            1,
-            "baseline_governance_schema",
-            MigrationStep.ComputeChecksum("sqlserver:0001:baseline_governance_schema:v1"),
-            ctx =>
-            {
-                var sqlConn = (SqlConnection)Autheris.Infrastructure.Persistence.Dialects.SqlServerGovernanceDialect.Unwrap(ctx.Connection);
-                SqlServerBaselineSchema.Apply(sqlConn);
-                return Task.CompletedTask;
-            }),
+        GovernanceBaseStep.Load("sqlserver"),
         .. SqlMigrationStep.LoadEmbedded("sqlserver").Select(step => step.ToMigrationStep())
     ];
 
