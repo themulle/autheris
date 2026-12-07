@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Catalog search with `sort=relevance` (`GET /api/v1/catalog/objects?q=...&sort=relevance`) no longer builds the caller's full view of every match before cutting the page. Membership and `totalCount` stay exact (a match in the table name, schema or description is visible to every caller who sees the table; a match through column text only is still verified per caller), but the restricted state that only orders the matches is now resolved lazily up to the requested page. In a synthetic schema of 4,040 tables where a 7-letter word matches 2,021 descriptions, the first call now decides 37 objects for the caller instead of 2,021; a 2-character `q` decides 5. Request and response shape, cursor semantics, visibility and the search modes are unchanged (#1708).
+- With `sort=relevance`, objects whose table name or display name starts with `q` rank first (an exact name first, then shorter names, then the object id), ahead of matches in descriptions or column text; the order uses only text the caller can see. Not applied in `mode=semantic` (#1708).
+
 ## [2.6.2] - 2026-12-07
 
 Patch release on top of 2.6.1. Ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart and the versioned query-language reference artifacts with this version. Governance schema: no new steps, but the schema is re-baselined to `governance_base_v2` (the v1.5.0 base and steps 0002-0060 folded in, PostgreSQL and SQL Server); a governance database created by an earlier build fails closed with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` and must be recreated (see Changed).
