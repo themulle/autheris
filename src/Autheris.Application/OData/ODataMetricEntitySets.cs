@@ -73,8 +73,11 @@ public static class ODataMetricEntitySets
     /// <summary>OData SimpleIdentifier length limit.</summary>
     public const int MaxNameLength = 128;
 
-    /// <summary>The owner models of a metric and the EDM type of its value.</summary>
-    public sealed record MetricPlan(IReadOnlyList<DbtSemanticModel> Owners, string ValueEdmType);
+    /// <summary>
+    /// The owner models of a metric, every model its evaluation reads (owners plus the models its stored filters join), and the EDM type
+    /// of its value.
+    /// </summary>
+    public sealed record MetricPlan(IReadOnlyList<DbtSemanticModel> Owners, IReadOnlyList<DbtSemanticModel> Required, string ValueEdmType);
 
     public static bool HasPrefix(string? entitySetName) =>
         entitySetName is not null &&
@@ -128,9 +131,24 @@ public static class ODataMetricEntitySets
         }
 
         SemanticMetricEvaluationPlan plan;
+        var required = new List<DbtSemanticModel>();
         try
         {
             plan = SemanticMetricUnitPlanner.Plan([metric], models, catalogMetrics);
+
+            // A stored metric filter may join further models; the caller must see their base tables too.
+            var requiredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in plan.FilterGroups)
+            {
+                var joinPlan = SemanticEntityJoinPlanner.BuildPlanForFilterGroup(group, [metric], models, plan.AllDependencyMetrics);
+                foreach (var model in joinPlan.InvolvedModels)
+                {
+                    if (requiredNames.Add(model.Name))
+                    {
+                        required.Add(model);
+                    }
+                }
+            }
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
         {
@@ -158,9 +176,20 @@ public static class ODataMetricEntitySets
             return null;
         }
 
+        foreach (var owner in owners)
+        {
+            if (!required.Any(m => string.Equals(m.Name, owner.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                required.Add(owner);
+            }
+        }
+
         var isCount = countOnly && units == 1 && string.Equals(metric.Type, "simple", StringComparison.OrdinalIgnoreCase);
-        return new MetricPlan(owners, isCount ? "Edm.Int64" : "Edm.Decimal");
+        return new MetricPlan(owners, required, isCount ? "Edm.Int64" : "Edm.Decimal");
     }
+
+    private static TableColumn? FindColumn(TableMetadata table, string name) =>
+        table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The entity set of the metric. <paramref name="visibleTables"/> holds the caller's view (visible columns only) of the base table of
@@ -188,21 +217,27 @@ public static class ODataMetricEntitySets
             }
 
             var isTime = string.Equals(dimension.Type, "time", StringComparison.OrdinalIgnoreCase);
-            string edmType;
             var columnExpr = dimension.ColumnExpr;
+            string edmType;
             if (IsSimpleIdentifier(columnExpr))
             {
-                var column = table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, columnExpr, StringComparison.OrdinalIgnoreCase));
-                if (column is null && table.Columns.Count > 0)
+                // A column the caller cannot see (or one the catalog does not list) is never exposed.
+                if (FindColumn(table, columnExpr) is not { } column)
                 {
-                    // the column is hidden for the caller (or does not exist): never exposed
                     return;
                 }
 
-                edmType = isTime ? "Edm.DateTimeOffset" : ODataCsdlGenerator.MapToEdmType(column?.DataType);
+                edmType = isTime ? "Edm.DateTimeOffset" : ODataCsdlGenerator.MapToEdmType(column.DataType);
             }
             else
             {
+                // An expression dimension is exposed only when every column it names is visible to the caller.
+                var referenced = SemanticSqlColumnQualifier.ExtractColumnIdentifiers(columnExpr);
+                if (referenced.Count == 0 || referenced.Any(c => FindColumn(table, c) is null))
+                {
+                    return;
+                }
+
                 edmType = isTime ? "Edm.DateTimeOffset" : "Edm.String";
             }
 

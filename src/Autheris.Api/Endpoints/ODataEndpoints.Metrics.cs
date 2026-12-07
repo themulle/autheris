@@ -1,6 +1,7 @@
 namespace Autheris.Api.Endpoints;
 
 using System;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Threading.Tasks;
 using Autheris.Api.Serialization;
@@ -9,6 +10,10 @@ using Microsoft.AspNetCore.Http;
 
 public static partial class ODataEndpoints
 {
+    /// <summary>The system query options a metric entity set applies; any other one is answered with 501.</summary>
+    private static readonly FrozenSet<string> MetricSystemQueryOptions =
+        new[] { "$top", "$select", "$filter", "$orderby", "$format" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Read-only entity set of a semantic metric (<c>/odata[/v4]/metric__{name}</c>). Returns <c>null</c> when the name is not one of the
     /// caller's metric sets, so the caller falls through to the unknown-table answer (no existence oracle).
@@ -36,12 +41,14 @@ public static partial class ODataEndpoints
             return optionError;
         }
 
-        // A metric set is a grouped result: no row paging and no row count (the groups are bounded by $top and the row caps).
-        foreach (var unsupported in new[] { "$skip", "$count", "$inlinecount" })
+        // A metric set is a grouped result: no row paging, no row count, no $apply/$expand (the groups are bounded by $top and the row
+        // caps). Every system query option outside the metric set's own list is rejected, also one the table sets support.
+        foreach (var key in query.Keys)
         {
-            if (query.ContainsKey(unsupported))
+            if (key.StartsWith('$', StringComparison.Ordinal) && !MetricSystemQueryOptions.Contains(key))
             {
-                return ODataError(StatusCodes.Status501NotImplemented, "NotImplemented", $"The query option '{unsupported}' is not supported for metric entity sets.");
+                var shownKey = key.Length > 64 ? key[..64] : key;
+                return ODataError(StatusCodes.Status501NotImplemented, "NotImplemented", $"The query option '{shownKey}' is not supported for metric entity sets.");
             }
         }
 

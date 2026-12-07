@@ -242,6 +242,84 @@ public sealed class ODataMetricEntitySetTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Metadata_ExpressionDimensionOverHiddenColumn_IsNotExposed()
+    {
+        var manifest = new DbtSemanticManifest(
+            [
+                new DbtSemanticModel(
+                    "orders", "Orders", "analytics.public.orders",
+                    [new DbtEntity("order_id", "primary")],
+                    [new DbtMeasure("order_total", "sum", "amount", null)],
+                    [
+                        new DbtDimension("secret_band", "categorical", null, Expr: "CASE WHEN secret = 'vip' THEN 'a' ELSE 'b' END"),
+                        new DbtDimension("status_upper", "categorical", null, Expr: "UPPER(status)"),
+                        new DbtDimension("ghost", "categorical", null)
+                    ])
+            ],
+            [new DbtMetric("revenue", "simple", null, "Revenue", null, null, [], ["order_total"], new Dictionary<string, string>())],
+            "v1");
+        var f = await CreateAsync(decide: meta => DenyColumn(meta, "secret"), manifest: manifest);
+
+        var csdl = await f.Handler.GetMetadataCsdlAsync(Caller());
+        var set = await ResolveAsync(f);
+
+        set.FindDimension("secret_band").ShouldBeNull();
+        set.FindDimension("ghost").ShouldBeNull();
+        set.FindDimension("status_upper").ShouldNotBeNull();
+        csdl.ShouldNotContain("secret_band");
+        csdl.ShouldNotContain("ghost");
+        (await QueryAsync(f, set, filter: "secret_band eq 'a'")).StatusCode.ShouldBe(400);
+        f.Metrics.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Metadata_MetricFilterJoiningHiddenTable_IsAbsent()
+    {
+        var customers = new TableIdentifier(Tenant, "public", "customers");
+        var customersTable = new TableMetadata
+        {
+            Identifier = customers,
+            Table = new Table { SchemaName = "public", TableName = "customers", IsActive = true },
+            Columns = [new TableColumn { ColumnName = "customer_id", DataType = "int" }, new TableColumn { ColumnName = "region", DataType = "varchar" }],
+            PrimaryKeyColumns = ["customer_id"]
+        };
+        var manifest = new DbtSemanticManifest(
+            [
+                new DbtSemanticModel(
+                    "orders", "Orders", "analytics.public.orders",
+                    [new DbtEntity("order_id", "primary"), new DbtEntity("customer", "foreign", Expr: "order_id")],
+                    [new DbtMeasure("order_total", "sum", "amount", null)],
+                    [new DbtDimension("status", "categorical", null)]),
+                new DbtSemanticModel(
+                    "customers", "Customers", "analytics.public.customers",
+                    [new DbtEntity("customer", "primary", Expr: "customer_id")],
+                    [],
+                    [new DbtDimension("region", "categorical", null)])
+            ],
+            [
+                new DbtMetric("eu_revenue", "simple", null, "EU revenue", "{{ Dimension('customer__region') }} = 'EU'", null, [], ["order_total"], new Dictionary<string, string>()),
+                new DbtMetric("revenue", "simple", null, "Revenue", null, null, [], ["order_total"], new Dictionary<string, string>())
+            ],
+            "v1");
+
+        var hidden = await CreateAsync(
+            decide: meta => meta.Identifier == customers
+                ? TableAccessDecision.Denied(meta.Identifier, "denied")
+                : TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
+            manifest: manifest,
+            extraTables: customersTable);
+        var visible = await CreateAsync(manifest: manifest, extraTables: customersTable);
+
+        var csdl = await hidden.Handler.GetMetadataCsdlAsync(Caller());
+        csdl.ShouldContain("metric__revenue");
+        csdl.ShouldNotContain("metric__eu_revenue");
+        (await hidden.Handler.ResolveMetricEntitySetAsync(Caller(), "metric__eu_revenue")).ShouldBeNull();
+        (await visible.Handler.ResolveMetricEntitySetAsync(Caller(), "metric__eu_revenue")).ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task Query_SelectFilterOrderBy_MapToTheGovernedMetricRequest()
     {
         var f = await CreateAsync();
@@ -385,6 +463,9 @@ public sealed class ODataMetricEntitySetTests
     [InlineData("$count=true")]
     [InlineData("$expand=x")]
     [InlineData("$format=parquet")]
+    [InlineData("$inlinecount=allpages")]
+    [InlineData("$apply=groupby((status))")]
+    [InlineData("$skiptoken=abc")]
     [Trait("Category", "Security")]
     public async Task Query_UnsupportedOrUnknownOption_IsRejectedNotIgnored(string query)
     {

@@ -16,8 +16,9 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Semantic metrics as read-only entity sets. A metric is listed when it is in the caller's semantic catalog partition and the base table
-/// of every model that owns one of its measures is in the caller's authorized table set (the same decision that lists tables). The
-/// query runs through the governed metric query service, so consent, k-anonymity, step-up, transport and cost rules stay as they are.
+/// of every model its evaluation reads (the owners of its measures and the models its stored filters join) is in the caller's authorized
+/// table set (the same decision that lists tables). The query runs through the governed metric query service, so consent, k-anonymity,
+/// step-up, transport and cost rules stay as they are.
 /// </summary>
 public sealed partial class ODataHandler : IODataMetricEntitySetHandler
 {
@@ -104,14 +105,14 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
         }
 
         var visibleTables = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
-        foreach (var owner in plan.Owners)
+        foreach (var model in plan.Required)
         {
-            if (await context.VisibleBaseTableAsync(owner, _metadataRepo, ct).ConfigureAwait(false) is not { } table)
+            if (await context.VisibleBaseTableAsync(model, _metadataRepo, ct).ConfigureAwait(false) is not { } table)
             {
                 return null;
             }
 
-            visibleTables[owner.Name] = table;
+            visibleTables[model.Name] = table;
         }
 
         return ODataMetricEntitySets.Build(metric, name, plan, visibleTables);
