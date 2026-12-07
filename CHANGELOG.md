@@ -24,12 +24,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - **Breaking for clients:** error codes that used to be replaced on the way out now reach the client as themselves with a fixed text. REST: the classification administration codes (`CLASSIFICATION_*`), the deputy relation codes (`DEPUTY_*`), `FUNCTIONAL_RIGHT_NOT_CONFERRABLE`, `FUNCTIONAL_RIGHT_SELFWIDENING` and `FUNCTIONAL_RIGHT_AUDITFAILED` instead of the status default (`ACCESS_DENIED`, `BAD_REQUEST`, `RESOURCE_NOT_FOUND`, `CONFLICT`, `UNPROCESSABLE_ENTITY`, `SERVICE_UNAVAILABLE`). GraphQL: the subscription codes `AUTH_NOT_AUTHENTICATED`, `AUTH_TENANT_MISMATCH`, `AUTH_GROUPS_DEGRADED`, `AUTH_TOKEN_EXPIRED`, `AUTH_TOKEN_REVOKED`, `CDC_RESYNC_REQUIRED` and `TOKEN_REVOCATION_UNAVAILABLE` instead of `INTERNAL_SERVER_ERROR`. `TABLE_IN_QUARANTINE`, `UPGRADE_REQUIRED`, `FIELD_PERMANENTLY_DECOMMISSIONED` and the request-level `AUTH_NOT_AUTHENTICATED` keep their code but now carry a fixed message that no longer names the table, model, field or sunset date; the structured extensions stay (`table`, `field`, and `sunsetting` with the public deprecation metadata that the `Sunset` header and the success-path notices already carry) (#1615).
 
+### Removed
+- The unused `GovernedTableCacheExecutionService` and its registration (#1599).
+
 ### Fixed
 - OData query responses emit `@odata.context` with the same (possibly collision-suffixed) entity-set name as `$metadata` for the caller, on the structured and the flat route, without a catalog read per query; a table the caller cannot see never changes the name (#1605).
 - Governed SQL errors on named SQL endpoints (`/api/v1/queries/{name}`), such as limit, paging, quota-unavailable or source-drift refusals, now answer with their stable code and fixed message like WebSQL instead of a generic 500 `INTERNAL_ERROR`; the operator statement's position and names are not echoed. Cost and quota rejections carry the same members everywhere: the global exception handler now adds `estimatedCost`/`maxAllowedCost` and `retryAfterSeconds` with `Retry-After`, and WebSQL, dataset endpoints, Arrow export, async jobs and MCP read these figures also from a wrapped cost or quota exception (#1650).
 
 ### Security
 - `file:` secret references open only non-empty regular files: a FIFO, socket, device or empty or whitespace-only file under the secrets directory (also behind a link) is refused with the generic missing-file error before it is opened, so it can no longer block or stream secret resolution (#1634).
+- Discovery statistics (REST catalog, GraphQL catalog, MCP `describe_dataset`) no longer publish `minValue`, `maxValue` or `topValues` to a row-restricted caller (row policy, mandatory or Virtual Filter, row-dependent grants) or when the row state is undetermined; such callers keep only `nullable` and `nullRatio`. Tables whose uploaded statistics report fewer than 20 rows, or no row count, publish no min, max or top values, and `nullRatio` is coarsened to 5 % steps (#1599).
 
 ## [2.6.1] - 2026-12-06
 

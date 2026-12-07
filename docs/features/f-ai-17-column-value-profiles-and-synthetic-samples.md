@@ -1,89 +1,85 @@
-# F-AI-17: Privacy-Coarsened Column Value Profiles & Synthetic Sample Rows
+# F-AI-17: Privacy-Coarsened Column Value Profiles & Uploaded Sample Rows
 
 **Feature-ID:** F-AI-17  
 **Category:** AI Agent Grounding & Privacy-Preserving Data Discovery  
 **Components:**
-- Domain: [`McpDatasetModels.cs`](../../src/Autheris.Domain/Model/McpDatasetModels.cs) (`ColumnValueProfile`, `McpDatasetSample.IsSynthetic`), [`TableModels.cs`](../../src/Autheris.Domain/Model/TableModels.cs) (`ReleaseProfileToCatalogViewers`, `DatasetProfilePublicationPolicy`)
-- Application: [`DiscoveryService.cs`](../../src/Autheris.Application/Catalog/Discovery/DiscoveryService.cs), [`DiscoveryArtifactService.cs`](../../src/Autheris.Application/Catalog/Discovery/DiscoveryArtifactService.cs), [`McpDatasetCatalog.cs`](../../src/Autheris.Application/Mcp/Services/McpDatasetCatalog.cs), [`McpDatasetTools.cs`](../../src/Autheris.Application/Mcp/Services/McpDatasetTools.cs)
-- API: [`QueryAnalysisAndProfilingEndpoints.cs`](../../src/Autheris.Api/Endpoints/QueryAnalysisAndProfilingEndpoints.cs)
+- Domain: [`DiscoveryModels.cs`](../../src/Autheris.Domain/Model/DiscoveryModels.cs) (`DiscoveryArtifacts`, `DiscoveryTableStatistics`, `DiscoveryColumnStatistics`), [`McpDatasetModels.cs`](../../src/Autheris.Domain/Model/McpDatasetModels.cs) (`ColumnValueProfile`, `McpDatasetSample`)
+- Application: [`DiscoveryAccessMapper.cs`](../../src/Autheris.Application/Catalog/Discovery/DiscoveryAccessMapper.cs), [`DiscoveryArtifactService.cs`](../../src/Autheris.Application/Catalog/Discovery/DiscoveryArtifactService.cs), [`McpDatasetCatalog.Discovery.cs`](../../src/Autheris.Application/Mcp/Services/McpDatasetCatalog.Discovery.cs), [`McpDatasetCatalog.cs`](../../src/Autheris.Application/Mcp/Services/McpDatasetCatalog.cs)
+- API: [`CatalogApiEndpoints.cs`](../../src/Autheris.Api/Endpoints/CatalogApiEndpoints.cs), [`QueryAnalysisAndProfilingEndpoints.cs`](../../src/Autheris.Api/Endpoints/QueryAnalysisAndProfilingEndpoints.cs)
 
 ---
 
-## 1. Executive Summary & Problem Statement
+## 1. Executive Summary
 
-### 1.1 The Challenge
-When AI agents or developers build queries against a governed dataset, knowing only column names and SQL types (`varchar`, `numeric`) is often insufficient: they need to know whether a date string uses `ISO-8601-Date`, whether an order number follows `AA-000000`, what the approximate value range is, or how often a column is `NULL`. However:
-1. Querying the live database during `describe_dataset` adds latency and load.
-2. Exposing exact min/max endpoints on small tables, masked columns, or RLS-filtered tables leaks sensitive records.
-3. Prospective consumers who can see a dataset in the catalog (`Summary` visibility) but do not yet hold an `ALLOW` consent cannot inspect realistic example rows to evaluate whether the dataset fits their use case.
+When AI agents or developers build queries against a governed dataset, column names and SQL types are often not enough: they need the approximate value range, typical values, typical length and how often a column is empty. Querying the source at catalog time adds latency and load, and exact values leak records: the extreme values of a small table name single rows, and the values of a row-filtered table describe rows the caller cannot read.
 
-### 1.2 The Solution
-Autheris enriches `describe_dataset` with **Zero-Query Coarsened Column Value Profiles** (`IColumnValueProfileService`) and extends `sample_rows` with **Deterministic Synthetic Sample Row Generation** (`sample_rows(synthetic: true)`):
-- **Zero Source Reads at Catalog Time:** Value profiles are assembled strictly from declared dbt/catalog metadata (`format`, `accepted_range`, `accepted_values`) and precomputed background profile snapshots—never querying the live database during `describe_dataset`.
-- **Strict Privacy & Coarsening Rules:**
-  - `EmptyShare` is always coarsened to `0.05` (5%) increments.
-  - Sensitive (`IsSensitive`, PII) or masked (`ColumnAccessLevel.Mask`) columns expose **only** their data type and coarsened `EmptyShare`—suppressing `FormatPattern`, `MinValue`, `MaxValue`, `ApproximateDistinctCount`, and `AllowedValues`.
-  - `AllowedValues` are published only when explicitly released by the Data Owner (`release_value_list = true`).
-  - Small tables ($< 20$ rows) coarsen numeric ranges to order-of-magnitude/10-step buckets, coarsen dates to whole-year boundaries, suppress free-text min/max endpoints, and round distinct counts to 10-buckets.
-  - Tables with active row filters default to `DatasetProfilePublicationPolicy.FormatAndEmptyShareOnly` unless the Data Owner opts into `FullCoarsenedProfile`.
-- **Same Column Level as the Data Path:** The access level that decides a column's profile and synthetic values is resolved by the data-path consent resolver for the calling token: token scopes are read from the claims (`scp`, the Microsoft mapped scope claim and a plain `scope` claim), only consents of the caller's tenant count, and base rules, scope-specific rules and Deny-effect consents combine exactly as for queries. A column that is `Clear` for one scope and `Mask` for another therefore shows a full profile only to tokens without the masking scope. `Deny` columns are not listed and carry no profile. Callers without a table consent (catalog viewers) receive the catalog baseline, lowered by their Deny-effect consents (a table-level Deny leaves no profile at all). Any resolution failure denies every column, and the failure log names only the dataset and the exception type. No level or profile is cached across callers.
-- **Column Meta Follows the Profile:** The raw column meta in `describe_dataset` (`semantics.rawMeta`) can carry data values such as `accepted_values`. It is returned in full only for a `Clear`, non-sensitive column of a caller who may view profiles and only when the value profile publishes values (row-filter policy and small-table coarsening apply). In every other case (`Mask`, `Deny`, unknown level, sensitive column, coarsened profile) only these descriptive keys remain: `role`, `unit`, `business_name`, `dbt_model`, `openmetadata_urn`, `long_description`, `specification`, `deprecated_since`, `sunset_date`, `replacement_field`, `deprecation_reason`, `reason`, `pii`, `is_pii`, `sensitivity`, `foreign_key_table`, `foreign_key_column`. The MCP column documentation resources publish the same descriptive keys only.
-- **Catalog-Viewer Release Gate (`ReleaseProfileToCatalogViewers`):** Data Owners can allow catalog viewers without an active table consent to inspect coarsened value profiles. `sample_rows(synthetic: true)` requires the administrator view or an active table consent: `ReleaseProfileToCatalogViewers` no longer opens it. `sample_rows(synthetic: false)` (real data) `sample_rows(synthetic: false)` (real data) remains strictly blocked without an active `ALLOW` consent.
+Autheris serves **column value profiles from owner-uploaded discovery statistics** and never queries the source to build them. The statistics are projected for each caller by one mapper, `DiscoveryAccessMapper`, so the REST catalog, the GraphQL catalog and MCP `describe_dataset` publish exactly the same values.
 
 ---
 
-## 2. Architecture & Request Lifecycle
+## 2. Source of the Statistics
 
-```mermaid
-flowchart LR
-    dbt["dbt Metadata / Background Profiler"] --> Store["ColumnValueProfileService<br/>(In-Memory / Cached Snapshots)"]
-    Agent["MCP / REST Caller"] --> Describe["McpDatasetCatalog.DescribeDatasetAsync"]
-    Agent --> Sample["McpDatasetCatalog.SampleRowsAsync(synthetic: true)"]
-    Describe --> Gate{"Consent OR<br/>admin view<br/>(profiles: or ReleaseProfileToCatalogViewers)?"}
-    Gate -- Yes --> Coarsen["Apply Sensitivity, Small-Table<br/>& Row-Filter Coarsening"]
-    Sample --> Gate
-    Gate -- Yes --> Synth["SyntheticSampleRowGenerator<br/>(isSynthetic: true, No DB Read)"]
-    Synth --> Audit["Audit: METADATA_SYNTHETIC_SAMPLE"]
-```
-
----
-
-## 3. Configuration & Column Metadata
-
-Data Owners can configure profile publication on `TableMetadata` and declare column constraints in dbt `meta`:
+Data Owners upload discovery artifacts with `PUT /api/v1/catalog/datasets/{id}/discovery-artifacts` (removed with `DELETE` on the same route). An artifact carries optional sample rows and a statistics document:
 
 ```json
 {
-  "ReleaseProfileToCatalogViewers": true,
-  "ProfilePublicationPolicy": "FormatAndEmptyShareOnly",
-  "EstimatedRowCount": 5000,
-  "Columns": [
-    {
-      "ColumnName": "order_code",
-      "DataType": "varchar",
-      "Meta": {
-        "format": "AA-000000",
-        "typical_length": "9",
-        "empty_share": "0.02"
-      }
-    },
-    {
-      "ColumnName": "status",
-      "DataType": "varchar",
-      "Meta": {
-        "accepted_values": "[\"open\",\"shipped\",\"cancelled\"]",
-        "release_value_list": "true"
-      }
+  "table": { "approxRowCount": 5000, "sizeBytes": 409600, "lastUpdatedAt": "2026-11-30T00:00:00Z", "partitionColumns": ["order_date"] },
+  "columns": {
+    "order_code": {
+      "nullable": false,
+      "nullRatio": 0.02,
+      "approxDistinctCount": 4980,
+      "minLength": 9,
+      "maxLength": 9,
+      "minValue": "AA-000001",
+      "maxValue": "ZZ-999999",
+      "topValues": ["AA-000001", "AB-000017"]
     }
-  ]
+  }
 }
 ```
 
+The upload is validated by `DiscoveryArtifactValidator` (size limits, at most 20 `topValues` per column). Statistics of imported artifacts (provenance `Import`) are never projected.
+
 ---
 
-## 4. Usage Examples & Endpoints
+## 3. Projection Rules
 
-### 4.1 MCP `describe_dataset` with Column Value Profile
+Statistics are projected only for a caller whose read decision is allowed, and only for columns the caller may see (not `NoAccess`, catalog text not hidden). For each projected column:
+
+| Member | Released when |
+|---|---|
+| `nullable`, `nullRatio` | always (for a projected column) |
+| `approxDistinctCount`, `minLength`, `maxLength` | the caller reads every row of the table (see row restriction below) |
+| `minValue`, `maxValue`, `topValues` | the caller reads every row, the column is `Clear` without an effective mask category, **and** the uploaded `approxRowCount` is known and at least 20 |
+
+- **`nullRatio` coarsening:** the share is clamped to `[0, 1]` and rounded to 5 % steps (`0.0333` → `0.05`, `0.12` → `0.1`) on every channel; a non-finite value is dropped.
+- **Row restriction (format and empty share only):** a caller reads only part of the table when the decision carries any row predicate (typed or text row policy, consent row filter, mandatory row predicate), an applied Virtual Filter or the row policies recorded around it, row filter parameters, row-dependent column grants (a `RowDependent` column level or row-dependent columns), per-cell column policies or grant signatures. Such a caller receives only `nullable` and `nullRatio`. The catalog reports the row scope `RowRestricted` for a caller with a row predicate; the other cases keep the row scope `Full` but still withhold these members.
+- **Fail closed when the row state is undetermined:** a decision that is marked as a transient failure or carries `VF_ENFORCEMENT_INCOMPLETE` is treated as row-restricted.
+- **Small tables:** an uploaded `approxRowCount` below 20, or a missing row count, withholds `minValue`, `maxValue` and `topValues` for every caller.
+- **Masked columns:** a `Masked` column or one with an effective mask category never releases `minValue`, `maxValue` or `topValues`.
+
+The table-level statistics (`approxRowCount`, `sizeBytes`, `lastUpdatedAt`, `partitionColumns`) are served under the same allowed-read condition; partition columns the caller cannot see are removed.
+
+---
+
+## 4. Channels
+
+### 4.1 REST and GraphQL catalog
+
+`GET /api/v1/catalog/datasets/{id}` and the GraphQL catalog object return the projected `statistics` per column and table.
+
+### 4.2 MCP `describe_dataset`
+
+Each column's `valueProfile` is built from the projected statistics:
+
+| `valueProfile` member | Statistics member |
+|---|---|
+| `minValue` / `maxValue` | `minValue` / `maxValue` |
+| `allowedValues` | `topValues` |
+| `emptyShare` | `nullRatio` (0 when absent) |
+| `typicalLength` | `maxLength` |
+| `approximateDistinctCount` | `approxDistinctCount` |
 
 ```json
 {
@@ -91,46 +87,30 @@ Data Owners can configure profile publication on `TableMetadata` and declare col
   "type": "varchar",
   "sensitive": false,
   "primaryKey": false,
-  "valueProfile": {
-    "formatPattern": "AA-000000",
-    "emptyShare": 0.0,
-    "typicalLength": 9
-  }
+  "access": "clear",
+  "valueProfile": { "minValue": "AA-000001", "maxValue": "ZZ-999999", "emptyShare": 0.0, "typicalLength": 9, "approximateDistinctCount": 4980 }
 }
 ```
 
-### 4.2 MCP `sample_rows` with `synthetic: true`
+The same column for a row-filtered caller:
 
 ```json
-{
-  "name": "sample_rows",
-  "arguments": {
-    "dataset": "sales.public.orders",
-    "count": 3,
-    "synthetic": true
-  }
-}
+{ "name": "order_code", "access": "clear", "valueProfile": { "emptyShare": 0.0 } }
 ```
 
-**Response:**
-
-```json
-{
-  "id": "sales.public.orders",
-  "rowCount": 3,
-  "isSynthetic": true,
-  "rows": [
-    { "__synthetic": true, "id": 1, "order_code": "AA-000001", "status": "open", "customer_email": "synthetic.redacted.1@example.invalid" },
-    { "__synthetic": true, "id": 2, "order_code": "BC-000002", "status": "shipped", "customer_email": "synthetic.redacted.2@example.invalid" },
-    { "__synthetic": true, "id": 3, "order_code": "CD-000003", "status": "cancelled", "customer_email": "synthetic.redacted.3@example.invalid" }
-  ]
-}
-```
+A column whose catalog text is hidden for the caller carries no `valueProfile`. In the fallback description (no discovery service), `valueProfile` is not set and raw column meta (`semantics.rawMeta`) is reduced to the descriptive keys `role`, `unit`, `business_name`, `dbt_model`, `openmetadata_urn`, `long_description`, `specification`, `deprecated_since`, `sunset_date`, `replacement_field`, `deprecation_reason`, `reason`, `pii`, `is_pii`, `sensitivity`, `foreign_key_table`, `foreign_key_column`.
 
 ---
 
-## 5. Security, Zero-Trust & Fail-Closed Behavior
+## 5. Sample Rows
 
-- **Sensitive Column Redaction in Synthetic Rows:** Synthetic values for sensitive or masked columns are generated purely from safe static placeholders (`SYNTHETIC_REDACTED_0001`, `synthetic.redacted.1@example.invalid`) and never draw from stored snapshots or real values.
-- **Dedicated Metadata Audit Trail:** Calling `sample_rows(synthetic: true)` records an audit event with type `METADATA_SYNTHETIC_SAMPLE`, clearly distinguishing synthetic schema exploration from real data access.
-- **Fail-Closed Sample Gate:** Enabling `ReleaseProfileToCatalogViewers` never grants access to real rows and does not open synthetic sample rows (those need the administrator view or an active consent); calling `sample_rows(synthetic: false)` without an active `ALLOW` consent throws `GatewayForbiddenException`.
+- **Uploaded sample rows:** `GET /api/v1/catalog/datasets/{id}/samples` returns the owner-uploaded sample rows for a caller with an allowed read decision. Denied columns are removed, masked columns are masked or removed, and a caller with a restricted token scope receives only `Clear` columns. A table with `SamplesDisabled` serves none. Reads are audited as `METADATA_SYNTHETIC_SAMPLE`.
+- **Live sample rows:** MCP `sample_rows` and `GET /api/v1/catalog/datasets/{dataset}/sample-rows` read live rows through the governed read path, so the caller's consents, masking and row filters apply. They require full catalog access to the dataset; a denied decision raises `GatewayForbiddenException`. The result always reports `isSynthetic: false`.
+
+---
+
+## 6. Security & Fail-Closed Behavior
+
+- **No source reads at catalog time:** profiles come only from uploaded statistics.
+- **One projection for every channel:** REST, GraphQL and MCP read the statistics from the same `DiscoveryAccessMapper` projection, so no channel publishes values another withholds.
+- **Fail closed:** an unknown row count, an undetermined row state, a denied decision and an unparseable statistics document all withhold the value-bearing members.
