@@ -84,10 +84,15 @@ public sealed partial class FederatedDuckDbExecutionService
         }
 
         // Enforce the same ingress transport gate as execution (Section 3.5); product definer runs are execution-only.
-        var allowedTransports = crossSourceOptions.GetEffectiveAllowedTransports();
         if (string.IsNullOrWhiteSpace(transport) ||
-            string.Equals(transport, SqlTransports.ProductLoad, StringComparison.Ordinal) ||
-            !allowedTransports.Any(t => string.Equals(t, transport, StringComparison.OrdinalIgnoreCase)))
+            string.Equals(transport, SqlTransports.ProductLoad, StringComparison.Ordinal))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
+        }
+
+        bool transportListed = FederatedTransportPolicy.IsTransportListed(crossSourceOptions, transport);
+        bool productExemptionPossible = !transportListed && FederatedTransportPolicy.IsExemptTransport(transport);
+        if (!transportListed && !productExemptionPossible)
         {
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
@@ -95,6 +100,12 @@ public sealed partial class FederatedDuckDbExecutionService
         GovernedSqlExecutionService.EnsureClientParameterNames(parameters);
         var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(rawSql, parameters, out _);
         var metadata = await _sqlEngine.AnalyzeAsync(sqlForAnalysis.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
+
+        if (!transportListed &&
+            !(productExemptionPossible && FederatedTransportPolicy.IsProductOnlyCandidate(metadata, dataSourceName, _options.Value.WebSql?.DefaultDataSourceName)))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
+        }
 
         if (readOnlyRequired && metadata.StatementType != SqlStatementType.Select)
         {
@@ -122,6 +133,11 @@ public sealed partial class FederatedDuckDbExecutionService
         if (routing.SourceClass != QuerySourceClass.CrossSource && routing.SourceClass != QuerySourceClass.Unsupported)
         {
             throw new WebSqlPolicyException("Query is not a cross-source query.");
+        }
+
+        if (!transportListed && !FederatedTransportPolicy.IsProductOnly(metadata, routing.Tables))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
 
         int maxTables = crossSourceOptions.MaxTableCount > 0 ? crossSourceOptions.MaxTableCount : 5;

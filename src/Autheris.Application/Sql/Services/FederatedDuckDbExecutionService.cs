@@ -284,7 +284,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         }
 
         // Transport Gate (Section 3.5)
-        var allowedTransports = crossSourceOptions.GetEffectiveAllowedTransports();
         // Fail-closed: a request without a transport is rejected, never exempted from the gate. The product load transport is only valid with a definer.
         var isProductLoad = string.Equals(request.Transport, SqlTransports.ProductLoad, StringComparison.Ordinal);
         if (isProductLoad != (definer is not null))
@@ -292,8 +291,15 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
 
-        if (definer is null && (string.IsNullOrWhiteSpace(request.Transport) ||
-            !allowedTransports.Any(t => string.Equals(t, request.Transport, StringComparison.OrdinalIgnoreCase))))
+        if (definer is null && string.IsNullOrWhiteSpace(request.Transport))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
+        }
+
+        // A transport outside the allowlist may only read data products, on the planner-backed ingress transports (confirmed on the resolved tables below).
+        bool transportListed = definer is not null || FederatedTransportPolicy.IsTransportListed(crossSourceOptions, request.Transport);
+        bool productExemptionPossible = !transportListed && FederatedTransportPolicy.IsExemptTransport(request.Transport);
+        if (!transportListed && !productExemptionPossible)
         {
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
@@ -307,6 +313,12 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, request.Parameters, out _);
         var metadata = await _sqlEngine.AnalyzeAsync(sqlForAnalysis.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
+
+        if (!transportListed &&
+            !(productExemptionPossible && FederatedTransportPolicy.IsProductOnlyCandidate(metadata, request.DataSourceName, _options.Value.WebSql?.DefaultDataSourceName)))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
+        }
 
         Autheris.Application.Common.Quota.QueryCostAdmission? admission = request.Admission;
         // the product definer is an owner-configured load bounded by the row limit, timeouts and source admission: it skips the interactive cost gate and quota bucket
@@ -375,6 +387,11 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             !(definer is not null && routing.SourceClass == QuerySourceClass.HomogeneousSql))
         {
             throw new WebSqlPolicyException("Query is not a cross-source query.");
+        }
+
+        if (!transportListed && !FederatedTransportPolicy.IsProductOnly(metadata, routing.Tables))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
 
         // Limit: MaxTableCount
