@@ -133,7 +133,13 @@ public static class DiscoveryAccessMapper
             }
         }
 
+        // The uploaded row count and size describe the whole table: a caller who reads only part of its rows does not get them.
         tableStats = FilterPartitionColumns(tableStats, mappedCols);
+        var callerRowRestricted = IsRowRestrictedOrUndetermined(decision);
+        if (tableStats is not null && callerRowRestricted)
+        {
+            tableStats = tableStats with { ApproxRowCount = null, SizeBytes = null };
+        }
 
         var tableLocalized = !string.IsNullOrWhiteSpace(language) ? table.Table.Texts.Resolve(language) : null;
         var tableDisplayName = DiscoveryTextSanitizer.SanitizeText(
@@ -155,7 +161,8 @@ public static class DiscoveryAccessMapper
                 Kind: "group"))
             .ToList();
 
-        var samplesAvailable = !table.Table.SamplesDisabled && (
+        // Uploaded and imported sample rows cannot be row filtered, so a row-restricted caller is never offered them.
+        var samplesAvailable = !table.Table.SamplesDisabled && !callerRowRestricted && (
             importSamplesAvailable ||
             (decision.IsAllowed &&
              artifacts is { Provenance: not ArtifactProvenance.Import } &&

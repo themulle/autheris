@@ -89,6 +89,13 @@ public static class GatewayCatalogServiceExtensions
                 sp.GetService<IGovernanceRepository>() is null ? null : sp.GetService<IProtectionSnapshotProvider>(),
                 sp.GetService<IGovernanceRepository>() is null ? null : sp.GetService<Autheris.Application.Catalog.Visibility.IContainerVisibilitySnapshotProvider>(),
                 sp.GetService<IGovernanceRepository>() is null ? null : sp.GetService<Autheris.Application.Policy.Protection.IUnmaskGrantResolver>()));
+        // The import-sample preview for callers without access depends on the table's row restriction configuration (fail closed).
+        services.TryAddScoped<Autheris.Application.Catalog.Discovery.ITableRowRestrictionProbe>(sp =>
+            new Autheris.Application.Catalog.Discovery.TableRowRestrictionProbe(
+                sp.GetService<Autheris.Application.VirtualFilters.IVirtualFilterSnapshotProvider>(),
+                sp.GetService<IConsentRepository>(),
+                sp.GetService<Autheris.Domain.Interfaces.IAccessProfileRepository>(),
+                sp.GetService<TimeProvider>()));
         services.TryAddScoped<Autheris.Application.Catalog.Discovery.IDiscoveryArtifactService, Autheris.Application.Catalog.Discovery.DiscoveryArtifactService>();
         services.TryAddScoped<Autheris.Application.Docs.Services.IDocLinkService, Autheris.Application.Docs.Services.DocLinkService>();
         // Optional enrichment: hosts without the document stores (no governance repository) resolve no reader and discovery returns no documents.
@@ -144,7 +151,8 @@ public static class GatewayCatalogServiceExtensions
                 sp.GetService<Autheris.Application.Catalog.Discovery.ICatalogVisibilityEvaluator>(),
                 sp.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
                 sp.GetService<Autheris.Application.Catalog.Semantic.ISemanticCatalogService>(),
-                sp.GetService<Autheris.Application.Products.IDataProductRepository>()));
+                sp.GetService<Autheris.Application.Products.IDataProductRepository>(),
+                sp.GetService<Autheris.Application.Catalog.Discovery.ITableRowRestrictionProbe>()));
 
         // Issue #1044: the caller access views of the accessStatus filter, shared across requests (bounded, invalidation-keyed). The
         // invalidation signal exists only with the governance repository; without it the cache is never used.
