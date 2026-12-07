@@ -188,3 +188,30 @@ gq_describe_failure() {
   fi
   printf 'HTTP %s: %s\n' "$status" "$(printf '%s' "$text" | head -c 2048)" | gq_redact "$secrets"
 }
+
+# gq_log_excerpt <logFile> <traceId>: bounded excerpt of a gateway log (JSON lines: timestamp, severity_text, body, trace_id, attributes;
+# plain text lines are handled too): every line that mentions the trace id, every error/critical/fatal line, and the last 200 lines.
+gq_log_excerpt() {
+  local log="$1" trace="$2"
+  if [ -n "$trace" ]; then
+    echo "--- log lines of trace id $trace (max 100) ---"
+    grep -F -- "$trace" "$log" | head -n 100 | cut -c1-4000 || true
+  fi
+  echo "--- error/critical/fatal log lines (max 50) ---"
+  {
+    while IFS= read -r line; do
+      case "$line" in
+        '{'*)
+          printf '%s\n' "$line" | jq -rc 'select((.severity_text // .level // .severity // "" | tostring | ascii_downcase) | test("^(error|err|fatal|critical|crit|fail)$")) | tostring' 2>/dev/null || true ;;
+        fail:*|crit:*) printf '%s\n' "$line" ;;
+      esac
+    done < <(tail -n 20000 "$log")
+  } | head -n 50 | cut -c1-4000
+  echo "--- last 200 log lines ---"
+  tail -n 200 "$log" | cut -c1-4000
+}
+
+# gq_max_active_tables <logFile>: the highest N of "Catalog search index updated successfully. N active tables." (0 when absent).
+gq_max_active_tables() {
+  grep -o 'updated successfully\. [0-9]* active tables' "$1" 2>/dev/null | grep -o '[0-9]*' | sort -n | tail -n 1 | awk '{ print ($1 == "" ? 0 : $1) }' || echo 0
+}

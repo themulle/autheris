@@ -161,8 +161,28 @@ fail() {
 http_fail() {
   echo "Error: $1" >&2
   gq_describe_failure "$2" "$3" "$SECRETS_FILE" >&2
-  dump_logs
+  local trace=""
+  [ -s "$3" ] && trace="$(jq -r '(.traceId // .trace_id // "") | tostring' "$3" 2>/dev/null || true)"
+  dump_logs_for_trace "$trace"
   exit 1
+}
+
+# dump_logs_for_trace <traceId>: the console logger can lag behind the request, so wait (max 60 s) until a line with the trace id shows up,
+# then print only the bounded excerpt of the redacted log (secrets are redacted before anything is filtered or printed).
+dump_logs_for_trace() {
+  local trace="$1" log="$WORK_DIR/app-log.txt" waited=0
+  while :; do
+    { $CONTAINER_ENGINE logs "$APP_NAME" 2>&1 || true; } | gq_redact "$SECRETS_FILE" > "$log"
+    if [ -z "$trace" ] || grep -qF -- "$trace" "$log" || [ "$waited" -ge 60 ]; then
+      break
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  echo "--- app container logs (excerpt) ---" >&2
+  gq_log_excerpt "$log" "$trace" >&2
+  echo "--- postgres sidecar logs ---" >&2
+  { $CONTAINER_ENGINE logs "$PG_NAME" 2>&1 || true; } | gq_redact "$SECRETS_FILE" | tail -n 50 >&2
 }
 
 # ---------------------------------------------------------------- publish and image (same build as footprint.sh)
@@ -303,8 +323,6 @@ RUN_ENV=(
   -e Gateway__DataSources__Connections__bench__ConnectionString
   -e Gateway__DataSources__Connections__bench__PasswordKeyVaultRef=GQ_BENCH_PASSWORD
   -e GQ_BENCH_PASSWORD
-  # Extra application logging so a failed run shows its cause; every registered secret is redacted before logs are printed.
-  -e Logging__LogLevel__Autheris=Debug
   -e Gateway__WebSql__Enabled=true
   -e Gateway__WebSql__AllowedDataSources__0=bench
   -e Gateway__RateLimiting__PreAuthIpRateLimit__PermitLimit=100000
@@ -385,6 +403,24 @@ if [ "$SAVED" != "$CATALOG_TABLES" ]; then
   fail "catalog push saved $SAVED of $CATALOG_TABLES tables"
 fi
 unset GQ_LIB GQ_ADMIN_RC GQ_BASE
+
+# The catalog push triggers change signals and search-index rebuilds; wait until the index reports every table (max 180 s) before measuring.
+echo "Waiting for the catalog search index to report $CATALOG_TABLES active tables..."
+SETTLE_DEADLINE=$(( $(date +%s) + 180 ))
+SETTLED=false
+while [ "$(date +%s)" -lt "$SETTLE_DEADLINE" ]; do
+  { $CONTAINER_ENGINE logs "$APP_NAME" 2>&1 || true; } | gq_redact "$SECRETS_FILE" > "$WORK_DIR/settle-log.txt"
+  if [ "$(gq_max_active_tables "$WORK_DIR/settle-log.txt")" -ge "$CATALOG_TABLES" ]; then
+    SETTLED=true
+    break
+  fi
+  sleep 3
+done
+if [ "$SETTLED" = "true" ]; then
+  sleep 3
+else
+  echo "Warning: the search index did not report $CATALOG_TABLES active tables within 180 s; continuing (validation A retries 403/404)." >&2
+fi
 
 echo "Applying the consent manifest..."
 VALID_UNTIL="$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)"
