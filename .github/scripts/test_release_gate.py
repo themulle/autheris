@@ -31,8 +31,10 @@ def sql_jobs(profile):
     return [f"SQL Compiler Gate ({profile})", f"SQL Compiler Gate G7 aggregate ({profile})"]
 
 
-def run(run_id, workflow, *, event, sha=SHA, branch="main", repo=REPO, conclusion="success", status="completed"):
+def run(run_id, workflow, *, event, sha=SHA, branch="main", repo=REPO, conclusion="success", status="completed", started=None):
     return {
+        "run_started_at": started,
+        "created_at": started,
         "id": run_id,
         "name": "CI Build & Test" if workflow == "ci.yml" else workflow,
         "head_sha": sha,
@@ -264,13 +266,75 @@ class NightlyGateTests(unittest.TestCase):
             api = green_nightly_api(runs={"parity-nightly.yml": [run(10, "parity-nightly.yml", event=event)]})
             gate.check_nightlies(SHA, api, repo=REPO)
 
-    def test_second_run_can_satisfy_when_first_has_wrong_profile(self):
+    def test_older_cutover_run_decides_when_newer_run_has_other_profile(self):
         runs = {"sql-compiler-gate-nightly.yml": [
             run(21, "sql-compiler-gate-nightly.yml", event="schedule"),
             run(20, "sql-compiler-gate-nightly.yml", event="workflow_dispatch"),
         ]}
         api = green_nightly_api(runs=runs, jobs_by_run={21: jobs(sql_jobs("nightly")), 20: jobs(sql_jobs("cutover"))})
         gate.check_nightlies(SHA, api, repo=REPO)
+
+    def test_rejects_older_success_masked_by_newer_failure_same_class(self):
+        wf = "sql-compiler-gate-nightly.yml"
+        runs = {wf: [
+            run(22, wf, event="workflow_dispatch", conclusion="failure", started="2026-12-07T10:00:00Z"),
+            run(20, wf, event="workflow_dispatch", started="2026-12-06T20:00:00Z"),
+        ]}
+        self.assertRejected(green_nightly_api(runs=runs, jobs_by_run={22: jobs(sql_jobs("cutover"), "failure"), 20: jobs(sql_jobs("cutover"))}))
+        # API order must not matter: the newest start time decides.
+        runs[wf].reverse()
+        self.assertRejected(green_nightly_api(runs=runs, jobs_by_run={22: jobs(sql_jobs("cutover"), "failure"), 20: jobs(sql_jobs("cutover"))}))
+        # Same for ci.yml: a newer failed push run on the same SHA supersedes an older green one.
+        ci_runs = {"ci.yml": [
+            run(2, "ci.yml", event="push", conclusion="failure", started="2026-12-07T10:00:00Z"),
+            run(1, "ci.yml", event="push", started="2026-12-07T09:00:00Z"),
+        ]}
+        with self.assertRaises(gate.GateError):
+            gate.check_main_ci(SHA, green_main_ci_api(runs=ci_runs, jobs_by_run={2: jobs(CI_JOBS, "failure")}), repo=REPO)
+
+    def test_ignores_newer_run_of_non_accepted_sqlgate_profile(self):
+        wf = "sql-compiler-gate-nightly.yml"
+        for other in ("nightly", "pr"):
+            for conclusion in ("failure", "success"):
+                with self.subTest(profile=other, conclusion=conclusion):
+                    runs = {wf: [
+                        run(21, wf, event="schedule", conclusion=conclusion, started="2026-12-07T10:09:00Z"),
+                        run(20, wf, event="workflow_dispatch", started="2026-12-06T20:00:00Z"),
+                    ]}
+                    api = green_nightly_api(runs=runs, jobs_by_run={21: jobs(sql_jobs(other), conclusion), 20: jobs(sql_jobs("cutover"))})
+                    gate.check_nightlies(SHA, api, repo=REPO)
+
+    def test_rejects_newer_in_progress_qualifying_run(self):
+        wf = "parity-nightly.yml"
+        runs = {wf: [
+            run(11, wf, event="schedule", status="in_progress", conclusion=None, started="2026-12-07T10:00:00Z"),
+            run(10, wf, event="schedule", started="2026-12-06T02:00:00Z"),
+        ]}
+        with self.assertRaises(gate.GateError) as ctx:
+            gate.check_nightlies(SHA, green_nightly_api(runs=runs, jobs_by_run={11: jobs(PARITY_JOBS, None)}), repo=REPO)
+        self.assertIn("not completed", str(ctx.exception))
+
+    def test_rejects_newer_failed_unfiltered_parity_after_green(self):
+        wf = "parity-nightly.yml"
+        for jobs_of_failed in ([], jobs(PARITY_JOBS, "failure")):
+            with self.subTest(jobs=len(jobs_of_failed)):
+                runs = {wf: [
+                    run(11, wf, event="schedule", conclusion="failure", started="2026-12-07T10:00:00Z"),
+                    run(10, wf, event="workflow_dispatch", started="2026-12-06T02:00:00Z"),
+                ]}
+                self.assertRejectedNightly(green_nightly_api(runs=runs, jobs_by_run={11: jobs_of_failed}))
+
+    def test_newer_failed_filtered_parity_does_not_block_older_green_unfiltered(self):
+        wf = "parity-nightly.yml"
+        runs = {wf: [
+            run(11, wf, event="workflow_dispatch", conclusion="failure", started="2026-12-07T10:00:00Z"),
+            run(10, wf, event="schedule", started="2026-12-06T02:00:00Z"),
+        ]}
+        gate.check_nightlies(SHA, green_nightly_api(runs=runs, jobs_by_run={11: jobs(["Parity (PostgreSQL container), filtered"], "failure")}), repo=REPO)
+
+    def assertRejectedNightly(self, api):
+        with self.assertRaises(gate.GateError):
+            gate.check_nightlies(SHA, api, repo=REPO)
 
     def test_accepted_profiles_tuple_is_pinned_and_nonempty(self):
         self.assertEqual(gate.ACCEPTED_SQLGATE_PROFILES, ("cutover",))

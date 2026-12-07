@@ -61,7 +61,12 @@ public sealed partial class ReleaseWorkflowTests
         script.ShouldContain("conclusion");
         script.ShouldContain("!= \"success\"");
         script.ShouldContain("truncated");
-        script.ShouldContain("status=success");
+        script.ShouldContain("_decide_latest");
+        script.ShouldContain("run_started_at");
+        script.ShouldContain("reverse=True");
+        script.ShouldContain("is not completed");
+        script.ShouldContain("did not conclude with success");
+        script.Contains("status=success", StringComparison.Ordinal).ShouldBeFalse("newer failed runs must stay visible to the gate");
         script.ShouldContain("subprocess.run(");
         script.ShouldContain("[\"gh\", \"api\", path]");
     }

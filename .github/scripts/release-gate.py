@@ -27,6 +27,7 @@ CI_EVENTS = ("push",)
 PARITY_WORKFLOW_FILE = "parity-nightly.yml"
 # A filtered dispatch renders "Parity (PostgreSQL container), filtered" and therefore never matches this exact name.
 PARITY_REQUIRED_JOBS = ("Parity (PostgreSQL container)",)
+PARITY_FILTERED_JOB = "Parity (PostgreSQL container), filtered"
 SQLGATE_WORKFLOW_FILE = "sql-compiler-gate-nightly.yml"
 # `nightly` may only be added together with the cutover precondition being enforced for it (owner decision pending).
 ACCEPTED_SQLGATE_PROFILES = ("cutover",)
@@ -99,20 +100,27 @@ def _paged(api, path, key):
         page += 1
 
 
-def run_qualifies(run, *, sha, repo, workflow_file, events):
-    """Run identity (conclusion, branch, repository, workflow path, event); never a PR, fork or other-branch run."""
+def run_identity_ok(run, *, sha, repo, workflow_file, events):
+    """Run identity (SHA, branch, repository, workflow path, event); never a PR, fork or other-branch run."""
     repository = run.get("head_repository")
     path = run.get("path")
     return (
         run.get("head_sha") == sha
-        and run.get("status") == "completed"
-        and run.get("conclusion") == "success"
         and run.get("head_branch") == BRANCH
         and isinstance(repository, dict)
         and repository.get("full_name") == repo
         and isinstance(path, str)
         and path.split("@")[0] == f".github/workflows/{workflow_file}"
         and run.get("event") in events
+    )
+
+
+def run_qualifies(run, *, sha, repo, workflow_file, events):
+    """A run that is identity-correct and finished with success."""
+    return (
+        run_identity_ok(run, sha=sha, repo=repo, workflow_file=workflow_file, events=events)
+        and run.get("status") == "completed"
+        and run.get("conclusion") == "success"
     )
 
 
@@ -135,35 +143,42 @@ def _latest_jobs(api, repo, run_id):
     return list(_paged(api, f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest", "jobs"))
 
 
-def _qualifying_runs(api, *, sha, repo, workflow_file, events):
-    path = f"repos/{repo}/actions/workflows/{workflow_file}/runs?head_sha={sha}&branch={BRANCH}&status=success"
-    for run in _paged(api, path, "workflow_runs"):
-        if run_qualifies(run, sha=sha, repo=repo, workflow_file=workflow_file, events=events):
-            yield run
+def _identity_runs_newest_first(api, *, sha, repo, workflow_file, events):
+    """All identity-correct runs of the workflow for the SHA (any status), newest start first."""
+    path = f"repos/{repo}/actions/workflows/{workflow_file}/runs?head_sha={sha}&branch={BRANCH}"
+    runs = [r for r in _paged(api, path, "workflow_runs") if run_identity_ok(r, sha=sha, repo=repo, workflow_file=workflow_file, events=events)]
+    # Stable: runs without timestamps keep the API order, which is newest first.
+    return sorted(runs, key=lambda r: str(r.get("run_started_at") or r.get("created_at") or ""), reverse=True)
 
 
-def _find_green_run(api, *, sha, repo, workflow_file, events, job_sets, run_name=None):
-    """Return the id of the first qualifying run whose latest-attempt jobs satisfy one of the alternative job sets."""
-    reasons = []
-    for run in _qualifying_runs(api, sha=sha, repo=repo, workflow_file=workflow_file, events=events):
+def _decide_latest(api, *, sha, repo, workflow_file, events, job_sets, in_class, run_name=None):
+    """The most recent run of the qualifying class decides: it must be completed, green and satisfy a job set."""
+    for run in _identity_runs_newest_first(api, sha=sha, repo=repo, workflow_file=workflow_file, events=events):
+        run_id = run.get("id")
         if run_name is not None and run.get("name") != run_name:
-            reasons.append(f"run {run.get('id')}: unexpected workflow name")
             continue
-        jobs = _latest_jobs(api, repo, run.get("id"))
+        jobs = _latest_jobs(api, repo, run_id)
+        if not in_class(jobs):
+            continue
+        if run.get("status") != "completed":
+            raise GateError(f"{workflow_file}: the latest qualifying run {run_id} for commit {sha} is not completed (status {run.get('status')})")
+        if run.get("conclusion") != "success":
+            raise GateError(f"{workflow_file}: the latest qualifying run {run_id} for commit {sha} did not conclude with success")
+        reasons = []
         for required in job_sets:
             ok, reason = jobs_satisfy(jobs, required)
             if ok:
-                return run.get("id")
-            reasons.append(f"run {run.get('id')}: {reason}")
-    detail = "; ".join(reasons) if reasons else "no qualifying run"
-    raise GateError(f"{workflow_file} has no successful {'/'.join(events)} run on {BRANCH} with all required jobs for commit {sha} ({detail})")
+                return run_id
+            reasons.append(reason)
+        raise GateError(f"{workflow_file}: the latest qualifying run {run_id} for commit {sha} is green but incomplete ({'; '.join(reasons)})")
+    raise GateError(f"{workflow_file} has no qualifying {'/'.join(events)} run on {BRANCH} for commit {sha}")
 
 
 def check_main_ci(sha, api, *, repo):
     _validate(sha, repo)
-    run_id = _find_green_run(
+    run_id = _decide_latest(
         api, sha=sha, repo=repo, workflow_file=CI_WORKFLOW_FILE, events=CI_EVENTS,
-        job_sets=(CI_REQUIRED_JOBS,), run_name=CI_WORKFLOW_NAME,
+        job_sets=(CI_REQUIRED_JOBS,), in_class=lambda jobs: True, run_name=CI_WORKFLOW_NAME,
     )
     return {"ci": run_id}
 
@@ -175,15 +190,27 @@ def _sqlgate_job_sets():
     )
 
 
+def _parity_in_class(jobs):
+    # A narrowed dispatch renders the ", filtered" name and can neither satisfy nor block; a run that failed before any
+    # job ran counts as unfiltered.
+    return not any(j.get("name") == PARITY_FILTERED_JOB for j in jobs)
+
+
+def _sqlgate_in_class(jobs):
+    # Runs of other profiles (the scheduled nightly profile, pr) can neither satisfy nor block the cutover verdict.
+    names = {n for required in _sqlgate_job_sets() for n in required}
+    return any(j.get("name") in names for j in jobs)
+
+
 def check_nightlies(sha, api, *, repo):
     _validate(sha, repo)
-    parity = _find_green_run(
+    parity = _decide_latest(
         api, sha=sha, repo=repo, workflow_file=PARITY_WORKFLOW_FILE, events=NIGHTLY_EVENTS,
-        job_sets=(PARITY_REQUIRED_JOBS,),
+        job_sets=(PARITY_REQUIRED_JOBS,), in_class=_parity_in_class,
     )
-    sqlgate = _find_green_run(
+    sqlgate = _decide_latest(
         api, sha=sha, repo=repo, workflow_file=SQLGATE_WORKFLOW_FILE, events=NIGHTLY_EVENTS,
-        job_sets=_sqlgate_job_sets(),
+        job_sets=_sqlgate_job_sets(), in_class=_sqlgate_in_class,
     )
     return {"parity": parity, "sqlgate": sqlgate}
 
