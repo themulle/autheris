@@ -875,7 +875,7 @@ public sealed partial class OlapStagingService(
                 && !FederatedTransportPolicy.AdmitsUnlistedProductRead(
                     crossOptions,
                     SqlTransports.Olap,
-                    tables.All(t => FederatedTransportPolicy.IsProductTable(t.Meta.Identifier.Domain, t.Connector.ConnectorId, t.Meta.Table.SourceName))))
+                    tables.Count > 0 && tables.All(t => FederatedTransportPolicy.IsProductTable(t.Meta.Identifier.Domain, t.Connector.ConnectorId, t.Meta.Table.SourceName))))
             {
                 federationGate.EnsureAllowed(SqlTransports.Olap);
             }

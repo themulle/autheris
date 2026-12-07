@@ -23,6 +23,8 @@ using Autheris.Domain.Options;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestSupport;
 using DuckDB.NET.Data;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -62,6 +64,14 @@ public sealed partial class OlapStagingServiceTests
 
         public CapturingEngine Engine { get; } = new();
 
+        public InMemoryTableMetadataRepository Metadata { get; }
+
+        public IOptions<GatewayOptions> GatewayOptions { get; }
+
+        public ITableCacheStore Store { get; }
+
+        public ICrossDomainAccessResolver Resolver { get; }
+
         public SpyRegistry Registry { get; } = new();
 
         public SpyRouter? Router { get; }
@@ -87,10 +97,11 @@ public sealed partial class OlapStagingServiceTests
                 cmd.ExecuteNonQuery();
             }
 
-            var meta = new InMemoryTableMetadataRepository([ProductMeta(ProductObject), ProductMeta(ProductObjectB), .. extraTables ?? []]);
+            Metadata = new InMemoryTableMetadataRepository([ProductMeta(ProductObject), ProductMeta(ProductObjectB), .. extraTables ?? []]);
+            var meta = Metadata;
             Router = withRouter ? new SpyRouter() : null;
             Cost = withCostQuota ? new SpyCost() : null;
-            var options = Options.Create(new GatewayOptions
+            var options = GatewayOptions = Options.Create(new GatewayOptions
             {
                 WebSql = new WebSqlOptions
                 {
@@ -99,11 +110,13 @@ public sealed partial class OlapStagingServiceTests
                 },
                 DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxStagedRowsPerTable = maxStagedRowsPerTable }
             });
+            Store = new CacheStore(_cache);
+            Resolver = new FuncResolver(decide ?? ((_, id) => AllClear(id)));
             Sut = new OlapStagingService(
-                Engine, meta, Registry, new FuncResolver(decide ?? ((_, id) => AllClear(id))), StubColumnMaskingProvider.Asterisks, options,
+                Engine, meta, Registry, Resolver, StubColumnMaskingProvider.Asterisks, options,
                 new InMemoryAuditWriter(), NullLogger<OlapStagingService>.Instance,
                 new Autheris.Application.Federation.FederationGate(options), TrinoSqlEngine.FastSqlEngine.Default, new OlapRequestLimiter(options),
-                costQuota: Cost, productRouter: Router, productCache: new CacheStore(_cache));
+                costQuota: Cost, productRouter: Router, productCache: Store);
         }
 
         public Task<OlapStagingOutcome> RunAsync(ClaimsPrincipal user, string sql, params TableIdentifier[] tables) =>
@@ -291,7 +304,10 @@ public sealed partial class OlapStagingServiceTests
 
         var outcome = await f.RunAsync(ProductObject);
 
+        // the no-connector denial carries no error code and the generic access-denied text
         outcome.StatusCode.ShouldBe(403);
+        outcome.ErrorCode.ShouldBeNull();
+        outcome.Error.ShouldBe($"Access denied to table '{ProductObject}'.");
         outcome.Result.ShouldBeNull();
         f.Registry.TableLookups.ShouldBe(0);
         f.Requests.ShouldBeEmpty();
@@ -313,16 +329,17 @@ public sealed partial class OlapStagingServiceTests
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("SELECT * FROM read_csv('/etc/passwd')")]
-    [InlineData("ATTACH '/tmp/x.db' AS x")]
-    [InlineData("SET threads = 1")]
-    public async Task Olap_ProductRead_TableFunctionOrAttachOrSessionProperty_Rejected(string sql)
+    [InlineData("SELECT * FROM read_csv('/etc/passwd')", OlapSqlRejectedException.ConstructNotAllowed)]
+    [InlineData("ATTACH '/tmp/x.db' AS x", OlapSqlRejectedException.Invalid)]
+    [InlineData("SET threads = 1", OlapSqlRejectedException.Invalid)]
+    public async Task Olap_ProductRead_TableFunctionOrAttachOrSessionProperty_Rejected(string sql, string expectedCode)
     {
         using var f = new ProductFixture();
 
         var outcome = await f.RunAsync(User(), sql, ProductObject);
 
-        outcome.StatusCode.ShouldBeGreaterThanOrEqualTo(400);
+        outcome.StatusCode.ShouldBe(400);
+        outcome.ErrorCode.ShouldBe(expectedCode);
         outcome.Result.ShouldBeNull();
         f.Router!.Calls.ShouldBe(0);
         f.Requests.ShouldBeEmpty();
@@ -368,7 +385,10 @@ public sealed partial class OlapStagingServiceTests
 
         var outcome = await f.RunAsync(ProductObject);
 
-        outcome.StatusCode.ShouldBeGreaterThanOrEqualTo(400);
+        // the row cap carries no error code; the fixed message pins the denial
+        outcome.StatusCode.ShouldBe(400);
+        outcome.ErrorCode.ShouldBeNull();
+        outcome.Error.ShouldBe($"Table '{ProductObject}' exceeds maximum allowed staging rows (2).");
         outcome.Result.ShouldBeNull();
         f.Requests.ShouldBeEmpty();
     }
@@ -385,6 +405,58 @@ public sealed partial class OlapStagingServiceTests
         outcome.ErrorCode.ShouldBe("OLAP_TABLE_COUNT");
         f.Router!.Calls.ShouldBe(0);
         f.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Olap_RealRegistration_WithProductServicesWired_ProductTableGetsAConnector()
+    {
+        // the real registrations: the table cache (store, product router, product read audit) and the OLAP service
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["TableCache:DefaultStorageTier"] = "Memory" })
+            .Build();
+        var real = new ServiceCollection();
+        Autheris.Api.Extensions.DependencyInjection.TableCacheServiceCollectionExtensions.AddGovernedTableCache(real, config);
+        real.ShouldContain(d => d.ServiceType == typeof(IProductResultRouter));
+        real.ShouldContain(d => d.ServiceType == typeof(ITableCacheStore));
+        real.ShouldContain(d => d.ServiceType == typeof(IProductReadAudit));
+        var sql = new ServiceCollection();
+        Autheris.Api.Extensions.DependencyInjection.GatewaySqlEngineServiceExtensions.AddAutherisSqlEngine(sql, new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true } });
+        sql.ShouldContain(d => d.ServiceType == typeof(IOlapStagingService) && d.ImplementationType == typeof(OlapStagingService));
+
+        // the service resolves from the container with the three product services wired; a product table then gets a connector
+        using var f = new ProductFixture();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IDuckDbOlapEngine>(f.Engine);
+        services.AddSingleton<ITableMetadataRepository>(f.Metadata);
+        services.AddSingleton<IAutherisConnectorRegistry>(f.Registry);
+        services.AddSingleton(f.Resolver);
+        services.AddSingleton<Autheris.Domain.Interfaces.IColumnMaskingProvider>(StubColumnMaskingProvider.Asterisks);
+        services.AddSingleton(f.GatewayOptions);
+        services.AddSingleton<Autheris.Application.Audit.IAuditWriter>(new InMemoryAuditWriter());
+        services.AddSingleton<Autheris.Application.Federation.IFederationGate>(new Autheris.Application.Federation.FederationGate(f.GatewayOptions));
+        services.AddSingleton<TrinoSqlEngine.ISqlEngine>(TrinoSqlEngine.FastSqlEngine.Default);
+        services.AddSingleton<IOlapRequestLimiter>(new OlapRequestLimiter(f.GatewayOptions));
+        services.AddSingleton<IProductResultRouter>(f.Router!);
+        services.AddSingleton(f.Store);
+        services.AddSingleton<IProductReadAudit>(new NoReadAudit());
+        services.AddScoped<IOlapStagingService, OlapStagingService>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var sut = scope.ServiceProvider.GetRequiredService<IOlapStagingService>();
+        var outcome = await sut.ExecuteAsync(
+            User(), Caller(), new OlapQueryCommand("SELECT 1", [ProductObject.ToString()], null), isDevelopment: true, "trace-di", CancellationToken.None);
+
+        outcome.StatusCode.ShouldBe(200);
+        outcome.Error.ShouldBeNull();
+        f.Router!.Calls.ShouldBe(1);
+    }
+
+    private sealed class NoReadAudit : IProductReadAudit
+    {
+        public Task RecordReadAsync(ClaimsPrincipal principal, TenantId tenant, string schema, string name, int rowCount, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private static TableAccessDecision Restricted(TableIdentifier id) => TableAccessDecision.Allowed(
