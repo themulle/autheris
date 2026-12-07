@@ -172,7 +172,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: integration-build
-          path: tests/Autheris.Tests.Integration/bin/Release/net11.0/
+          # The host loads the workspace modules from modules/<name>/bin, so their build output travels with the tests.
+          # Two roots make the artifact root the repository root; consumers download to the workspace.
+          path: |
+            tests/Autheris.Tests.Integration/bin/Release/net11.0/
+            modules/*/bin/Release/
           retention-days: 1
           if-no-files-found: error
 
@@ -223,7 +227,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: integration-build
-          path: tests/Autheris.Tests.Integration/bin/Release/net11.0/
+          path: .
 
       - name: Wait for image pre-pull
         run: |
@@ -305,7 +309,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: integration-build
-          path: tests/Autheris.Tests.Integration/bin/Release/net11.0/
+          path: .
 
       - name: Test Oracle Smoke Suite
         timeout-minutes: 40
@@ -361,7 +365,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: integration-build
-          path: tests/Autheris.Tests.Integration/bin/Release/net11.0/
+          path: .
 
       - name: Test SQL Server 2019 compiler execution
         timeout-minutes: 30
@@ -417,7 +421,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: integration-build
-          path: tests/Autheris.Tests.Integration/bin/Release/net11.0/
+          path: .
 
       - name: Test Spark Integration Suite
         timeout-minutes: 12

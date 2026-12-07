@@ -28,7 +28,8 @@ public sealed partial class CiWorkflowArchitectureTests
         job.ShouldContain("dotnet build tests/Autheris.Tests.Integration -c Release --no-restore -p:AutherisIncludeTestAuth=true");
         job.ShouldContain("uses: actions/upload-artifact@");
         job.ShouldContain("name: integration-build");
-        job.ShouldContain($"path: {IntegrationOutput}");
+        job.ShouldContain($"    {IntegrationOutput}\n");
+        job.ShouldContain("    modules/*/bin/Release/\n", customMessage: "the host loads the workspace modules from modules/<name>/bin");
         job.ShouldContain("retention-days: 1");
         job.ShouldContain("if-no-files-found: error");
     }
@@ -44,7 +45,7 @@ public sealed partial class CiWorkflowArchitectureTests
             job.ShouldNotContain("dotnet restore", customMessage: name);
             job.ShouldContain("uses: actions/download-artifact@", customMessage: name);
             job.ShouldContain("name: integration-build", customMessage: name);
-            job.ShouldContain($"path: {IntegrationOutput}", customMessage: name);
+            job.ShouldContain("path: .\n", customMessage: name);
             job.ShouldContain($"dotnet test {IntegrationOutput}Autheris.Tests.Integration.dll", customMessage: name);
             job.ShouldNotContain("dotnet test tests/Autheris.Tests.Integration ", customMessage: name);
         }
