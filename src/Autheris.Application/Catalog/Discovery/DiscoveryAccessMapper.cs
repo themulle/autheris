@@ -201,6 +201,32 @@ public static class DiscoveryAccessMapper
         };
     }
 
+    /// <summary>
+    /// The fields a catalog search verifies and ranks by (visible columns and their states, withheld column texts, the table and column
+    /// texts in <paramref name="language"/>, tags, source text), mapped exactly as <see cref="Map"/> maps them for the caller's Discover
+    /// <paramref name="decision"/>. None of them depends on owners, artifacts, write decisions, protections or classifications, so those
+    /// are left out; the object is never listed, only matched.
+    /// </summary>
+    internal static DiscoveryObject MapSearchView(
+        TableMetadata table,
+        TableAccessDecision decision,
+        string? language,
+        string tenantId,
+        bool hideMaskedTextForRestrictedScopes,
+        IReadOnlyDictionary<string, DataClassification>? classificationDefinitions = null) =>
+        Map(
+            table,
+            decision,
+            [],
+            isPendingRequest: false,
+            isRecentlyExpired: false,
+            artifacts: null,
+            language,
+            isHidden: table.Table.DiscoveryHidden,
+            classificationDefinitions: classificationDefinitions,
+            tenantId: tenantId,
+            hideMaskedTextForRestrictedScopes: hideMaskedTextForRestrictedScopes);
+
     internal static IReadOnlyList<DiscoveryOperationArgument>? BuildOperationArguments(TableMetadata table)
     {
         if (table.Table.DataSourceType != DataSourceType.HttpDeclarative || table.Table.HttpEndpoint is null)
