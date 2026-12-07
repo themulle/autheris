@@ -80,4 +80,32 @@ public sealed class ProductDefinerArchitectureTests
 
         violations.ShouldBeEmpty("Only the federation product runner may run a definition as the definer: " + string.Join("; ", violations));
     }
+
+    private const string ScopeType = "Autheris.Application.Products.ProductDefinerReadScope";
+
+    private static bool CallsScope(ModuleDefinition module, string owner, string method) =>
+        module.GetTypes().Where(t => Owner(t) == owner).SelectMany(t => t.Methods).Where(m => m.HasBody)
+            .Any(m => m.Body.Instructions.Any(x => x.Operand is MethodReference r && r.Name == method && r.DeclaringType.FullName == ScopeType));
+
+    [Fact]
+    public void Definer_read_scope_is_entered_only_by_the_federated_definer_path()
+    {
+        const string Owner = "Autheris.Application.Sql.Services.FederatedDuckDbExecutionService";
+        var violations = Callers(m => m.Name == "Enter" && m.DeclaringType.FullName == ScopeType, Owner);
+
+        violations.ShouldBeEmpty("Only the federated definer path may open a definer read scope: " + string.Join("; ", violations));
+        CallsScope(CecilModuleCache.For(typeof(Autheris.Application.Products.ProductLoadService).Assembly), Owner, "Enter")
+            .ShouldBeTrue("the guard must see the one legitimate call site");
+    }
+
+    [Fact]
+    public void Definer_read_scope_is_consulted_only_by_the_rewriter()
+    {
+        const string Owner = "Autheris.Application.Sql.Services.GovernedSqlRewriter";
+        var violations = Callers(m => m.Name == "TryGetDecision" && m.DeclaringType.FullName == ScopeType, Owner);
+
+        violations.ShouldBeEmpty("Only the SQL rewriter may consult the definer read scope: " + string.Join("; ", violations));
+        CallsScope(CecilModuleCache.For(typeof(Autheris.Application.Products.ProductLoadService).Assembly), Owner, "TryGetDecision")
+            .ShouldBeTrue("the guard must see the one legitimate call site");
+    }
 }

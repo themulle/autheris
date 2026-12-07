@@ -640,6 +640,11 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 {
                     decision = preEvaluated;
                 }
+                else if (!isDml && metadata.StatementType == SqlStatementType.Select && plannedTableRead &&
+                         Autheris.Application.Products.ProductDefinerReadScope.TryGetDecision(user, tenantId, tableMeta, out var definerDecision))
+                {
+                    decision = definerDecision;
+                }
                 else
                 {
                     decision = await DecideTableAsync(tableMeta, resolvedId, colList).ConfigureAwait(false);

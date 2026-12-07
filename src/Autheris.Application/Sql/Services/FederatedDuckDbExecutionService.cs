@@ -408,6 +408,9 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
                 : AuthorizeDefinerTables(definer, routing.Tables, metadata, tenantId);
 
+            // The per-source reads of this load reuse the definer decisions of the declared base objects; the scope ends with the load on every exit path.
+            using var definerReadScope = definer is null ? null : Autheris.Application.Products.ProductDefinerReadScope.Enter(definer, decisions);
+
             if (routing.SourceClass == QuerySourceClass.Unsupported)
             {
                 throw new WebSqlPolicyException(routing.RejectionReason ?? "Unsupported data source type.");
