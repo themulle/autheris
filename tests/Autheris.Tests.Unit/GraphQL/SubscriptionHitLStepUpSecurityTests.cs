@@ -2,6 +2,7 @@ namespace Autheris.Tests.Unit.GraphQL;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Text.Json;
@@ -14,6 +15,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Autheris.GraphQL.Subscriptions;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Security;
@@ -167,31 +169,81 @@ public sealed class SubscriptionHitLStepUpSecurityTests
         return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(identity));
     }
 
-    [Fact]
-    public async Task Subscription_CdcAll_RestrictedScope_Rejected()
+    /// <summary>A channel the test feeds event by event (the stream reads it as a live topic).</summary>
+    private sealed class ScriptedChannel : ICdcEventChannel
     {
+        private readonly System.Threading.Channels.Channel<CdcEvent> _events = System.Threading.Channels.Channel.CreateUnbounded<CdcEvent>();
+
+        public void Emit(string eventId, TableIdentifier table) =>
+            _events.Writer.TryWrite(new CdcEvent(eventId, table, CdcOperation.Insert, "default", null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow)).ShouldBeTrue();
+
+        public async IAsyncEnumerable<CdcEvent> SubscribeAsync(string topic, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            await foreach (var e in _events.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                yield return e;
+            }
+        }
+
+        public ValueTask PublishAsync(CdcEvent cdcEvent, CancellationToken ct = default) => ValueTask.CompletedTask;
+    }
+
+    private static IAsyncEnumerator<StreamCdcEvent> SubscribeAll(Harness h, ClaimsPrincipal user, ICdcEventChannel channel, CancellationToken ct) =>
+        new Subscription()
+            .SubscribeToTableEventsAsync("cdc_all", null, channel, new AllowAllRlsEnforcer(), h.Services, user, ct)
+            .GetAsyncEnumerator(ct);
+
+    private static async Task<StreamCdcEvent> NextAsync(IAsyncEnumerator<StreamCdcEvent> stream)
+    {
+        (await stream.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        return stream.Current;
+    }
+
+    public static TheoryData<string> AdminKinds => new() { "agent", "human" };
+
+    [Theory]
+    [MemberData(nameof(AdminKinds))]
+    public async Task Subscription_CdcAll_DropsStepUpTableEvents_StreamsOtherTables(string kind)
+    {
+        // Step-up applies to every caller (#1720), and an all-tables stream cannot carry a per-event approval: the events of step-up
+        // tables are dropped for every caller (no row, no table name, no metadata); other tables stream as before. No challenge is raised.
         var h = Build();
+        var admin = WithRole(kind == "agent" ? h.Fixture.AgentAlice : h.Fixture.HumanCarol, "GovernanceAdmin");
+        var channel = new ScriptedChannel();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        channel.Emit("s1", HitLHttpTestFixture.SecretTable);
+        channel.Emit("p1", HitLHttpTestFixture.PublicTable);
+        channel.Emit("c1", HitLHttpTestFixture.ClassifiedTable);
+        channel.Emit("s2", HitLHttpTestFixture.SecondSecretTable);
+        channel.Emit("p2", HitLHttpTestFixture.PublicTable);
 
-        await using var stream = SubscribeAll(h, WithRole(h.Fixture.AgentAlice, "GovernanceAdmin"));
-        var ex = await Should.ThrowAsync<GraphQLException>(async () => await stream.MoveNextAsync());
+        await using var stream = SubscribeAll(h, admin, channel, cts.Token);
+        var delivered = new[] { await NextAsync(stream), await NextAsync(stream) };
 
-        ex.Errors[0].Code.ShouldBe("FORBIDDEN");
-        (ex.Errors[0].Extensions?.ContainsKey("ticketId") ?? false).ShouldBeFalse();
+        delivered.Select(e => e.EventId).ShouldBe(["p1", "p2"]);
+        delivered.ShouldAllBe(e => e.Table.Contains("public_departments"));
         h.Fixture.PendingChallengeCount.ShouldBe(0);
     }
 
     [Fact]
-    public async Task Subscription_CdcAll_UnrestrictedAdmin_RejectedWhileStepUpEnabled()
+    public async Task Subscription_CdcAll_TableBecomesStepUpMidStream_StopsEmitting()
     {
-        // Per-event approval is impossible on the all-tables stream, and step-up applies to every caller (#1720): refused fail-closed.
         var h = Build();
+        var channel = new ScriptedChannel();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var stream = SubscribeAll(h, WithRole(h.Fixture.HumanCarol, "GovernanceAdmin"), channel, cts.Token);
 
-        await using var stream = SubscribeAll(h, WithRole(h.Fixture.HumanCarol, "GovernanceAdmin"));
-        var ex = await Should.ThrowAsync<GraphQLException>(async () => await stream.MoveNextAsync());
+        channel.Emit("p1", HitLHttpTestFixture.PublicTable);
+        (await NextAsync(stream)).EventId.ShouldBe("p1");
 
-        ex.Errors[0].Code.ShouldBe("FORBIDDEN");
-        (ex.Errors[0].Extensions?.ContainsKey("ticketId") ?? false).ShouldBeFalse();
-        h.Fixture.PendingChallengeCount.ShouldBe(0);
+        // The table turns into a step-up table (protection class SECRET) while the stream is open.
+        h.Fixture.ProtectionProvider.Classes[HitLHttpTestFixture.PublicTable] = ProtectionClass.Secret;
+        channel.Emit("p2", HitLHttpTestFixture.PublicTable);
+        channel.Emit("o1", HitLHttpTestFixture.UngrantedPlainTable);
+
+        var next = await NextAsync(stream);
+        next.EventId.ShouldBe("o1");
+        next.Table.ShouldNotContain("public_departments");
     }
 
     [Fact]

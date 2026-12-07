@@ -292,7 +292,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         {
             Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10, SubscriptionRevalidationSeconds = 60 },
-            // cdc_all is refused for every caller while step-up is on (#1720); this test covers revalidation only.
+            // Step-up off: this test covers revalidation only; cdc_all step-up filtering (#1720) needs the enforcer it does not register.
             HitLStepUp = new HitLStepUpOptions { Enabled = false }
         });
 
