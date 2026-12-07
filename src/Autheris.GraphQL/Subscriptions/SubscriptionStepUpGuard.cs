@@ -9,11 +9,13 @@ using System.Threading.Tasks;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
+using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.GraphQL.Catalog;
 using HotChocolate;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -38,17 +40,8 @@ internal static class SubscriptionStepUpGuard
     {
         if (table is null)
         {
-            // All-tables stream: per-event approval is impossible, and step-up applies to every caller, so while step-up is enabled
-            // the stream is refused fail-closed whatever the token scope.
-            if (IsStepUpEnabled(services))
-            {
-                throw new GraphQLException(
-                    ErrorBuilder.New()
-                        .SetMessage("Forbidden: subscription to this topic is not permitted.")
-                        .SetCode("FORBIDDEN")
-                        .Build());
-            }
-
+            // All-tables stream: per-event approval is impossible, so step-up tables are dropped event by event instead
+            // (see CreateAllTablesFilter); the other tables stream as before.
             return;
         }
 
@@ -104,9 +97,46 @@ internal static class SubscriptionStepUpGuard
         }
     }
 
-    /// <summary>Step-up is on unless options say otherwise; without options the secure default (enabled) applies.</summary>
-    private static bool IsStepUpEnabled(IServiceProvider services) =>
-        (services.GetService<IOptions<GatewayOptions>>()?.Value ?? new GatewayOptions()).HitLStepUp.Enabled;
+    /// <summary>
+    /// The per-event step-up filter of an all-tables stream, decided at admission: <c>null</c> while step-up is disabled, otherwise a
+    /// filter that drops every event of a step-up table for every caller. Without options the secure default (enabled) applies.
+    /// </summary>
+    internal static AllTablesStepUpFilter? CreateAllTablesFilter(IServiceProvider services, ILogger? logger)
+    {
+        var enabled = (services.GetService<IOptions<GatewayOptions>>()?.Value ?? new GatewayOptions()).HitLStepUp.Enabled;
+        return enabled ? new AllTablesStepUpFilter(services.GetService<IHitLStepUpEnforcer>(), logger) : null;
+    }
+
+    /// <summary>
+    /// Drops the events of step-up tables from an all-tables stream. The table is classified per event, so a table that becomes a
+    /// step-up table mid-stream stops emitting with its next event. Fails closed: without an enforcer, or when the classification
+    /// cannot be determined, the event is dropped.
+    /// </summary>
+    internal sealed class AllTablesStepUpFilter(IHitLStepUpEnforcer? enforcer, ILogger? logger)
+    {
+        public async ValueTask<bool> IsBlockedAsync(CdcEvent cdcEvent, string? callerTenant, CancellationToken ct)
+        {
+            if (enforcer is null)
+            {
+                return true;
+            }
+
+            var tenant = string.IsNullOrWhiteSpace(cdcEvent.TenantId) ? callerTenant : cdcEvent.TenantId;
+            try
+            {
+                return await enforcer.IsTableStepUpRestrictedAsync(cdcEvent.Table, null, null, tenant, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Step-up classification of a streamed table failed; the event is dropped (fail-closed).");
+                return true;
+            }
+        }
+    }
 
     /// <summary>Reads the optional ticket id from a connection_init payload (normalized, absent when malformed).</summary>
     public static string? ReadTicket(IReadOnlyDictionary<string, object?>? payload) =>
