@@ -209,14 +209,6 @@ public sealed partial class HitLStepUpApprovalService
         }
     }
 
-    internal async Task<(bool Claimed, bool AlreadyConsumedInCluster)> TryClaimClusterConsumedAsync(
-        string approvalId,
-        CancellationToken ct = default)
-    {
-        var (claimed, alreadyConsumedInCluster, _) = await TryClaimClusterConsumedCoreAsync(approvalId, ct).ConfigureAwait(false);
-        return (claimed, alreadyConsumedInCluster);
-    }
-
     /// <summary>
     /// Claims the cluster-wide consumed marker. <c>MarkerWritten</c> is true only when this call created the marker,
     /// so a caller that has to undo its claim never removes a marker it did not write.
