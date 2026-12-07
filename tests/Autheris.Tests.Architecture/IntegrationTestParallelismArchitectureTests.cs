@@ -125,6 +125,25 @@ public sealed class IntegrationTestParallelismArchitectureTests
         lines.ShouldAllBe(l => l.StartsWith("collection:", StringComparison.Ordinal) || l.StartsWith("class:", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("Host.CreateDefaultBuilder()")]
+    [InlineData("Host.CreateApplicationBuilder()")]
+    [InlineData("WebApplication.CreateBuilder()")]
+    [InlineData("new HostBuilder()")]
+    [InlineData("WebHost.CreateDefaultBuilder()")]
+    public void Ratchet_Fails_WhenParallelClassBuildsGenericHost(string hostStart)
+    {
+        var model = Synthetic($$"""
+            namespace N;
+            [Collection("Parallel.BadTests")]
+            public sealed class BadTests { public void Start() { var b = {{hostStart}}; } }
+            """);
+        var baseline = Listed("class:N.BadTests");
+        OptInProblems(model, baseline).ShouldBeEmpty();
+        TokenProblems(model, baseline, HostTokens).ShouldNotBeEmpty();
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public void Ratchet_Fails_WhenParallelClassUsesWebApplicationFactory()

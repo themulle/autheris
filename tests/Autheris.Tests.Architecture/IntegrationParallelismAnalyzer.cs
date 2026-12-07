@@ -21,6 +21,7 @@ internal static class IntegrationParallelismAnalyzer
     public static readonly string[] HostTokens =
     [
         "WebApplicationFactory", "WithWebHostBuilder", "CreateClient(", "IntegrationHost", "HostFixture", "TestServer",
+        "Host.CreateDefaultBuilder", "Host.CreateApplicationBuilder", "WebApplication.CreateBuilder", "new HostBuilder", "WebHost.",
     ];
 
     /// <summary>Process-global mutators and listeners (also scanned as plain tokens in parallel lanes).</summary>
