@@ -107,14 +107,14 @@ Measures uncompressed and compressed image footprint, cold-start latency, warm h
 ---
 
 ### 4.3 CI Duration (`benchmarks/scripts/ci-duration.sh`)
-Measures wall-clock CI execution duration from push to completion of the last required check (including runner queue time, per OD-6 and Issue #523).
+Measures the active run time of CI: how long the jobs of a `ci.yml` run actually executed, excluding runner queue time.
 
 #### Protocol
-* Evaluates successful workflow runs of `ci.yml` via GitHub Actions API.
-* Only counts runs created after the fix for CI hangs (#516/#517).
-* Computes:
-  $$\text{duration} = \text{last\_job.completed\_at} - \text{run.created\_at}$$
-* Reports median overall duration across 10 runs for `main` branch pushes as well as `pull_request` events.
+* Evaluates the newest successful `ci.yml` runs (`pull_request` and `push` events, `--runs` per event, optional `--since`) via the GitHub Actions API.
+* For each run the jobs API is read and the active run time is computed as the length of the union of the job execution intervals `[started_at, completed_at]`. Skipped jobs and jobs without both timestamps are ignored; overlapping jobs are counted once and idle gaps between stages are excluded (`benchmarks/scripts/ci-duration.jq`).
+* Reports the median and nearest-rank p90 of the active run times per event type. `ciPrWallClockMedianMinutes` is the pull request median.
+* The classic wall clock (`updatedAt - createdAt`, including queue time) of the same runs is kept as the informational values `pr_wall_clock_median_minutes` and `main_wall_clock_median_minutes`; it is not budgeted.
+* Fail closed: when no run could be measured (no token, API failure, empty sample) the affected values are `null`, never `0.0`, and `check-budgets.sh` reports the metric as missing.
 
 ---
 
