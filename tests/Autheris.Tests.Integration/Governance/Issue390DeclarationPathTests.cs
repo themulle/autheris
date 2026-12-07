@@ -285,7 +285,11 @@ public sealed class Issue390DeclarationPathTests : IDisposable
 
     private static HttpContext Context()
     {
-        var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
+        // The test repository persists no owner tenant, so the table is shared: since the tenant-scoped catalog writes only the
+        // deployment's default tenant (or a canonical ClusterAdmin) may change a shared table, the caller's tenant is the default.
+        var services = new ServiceCollection().AddLogging().AddOptions()
+            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }))
+            .BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.Response.Body = new MemoryStream();
         ctx.TraceIdentifier = "trace-1";

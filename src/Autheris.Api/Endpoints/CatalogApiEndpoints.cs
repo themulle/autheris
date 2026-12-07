@@ -468,7 +468,18 @@ public static partial class CatalogApiEndpoints
             return DatasetKeysNotFound();
         }
 
-        var keysTarget = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
+        TableMetadata? keysTarget;
+        try
+        {
+            keysTarget = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
+        }
+        catch (TableMetadataUnavailableException)
+        {
+            // A corrupt stored key definition must stay repairable through this route. The owner is then unknown, so the table is judged
+            // as shared: only a canonical ClusterAdmin or the deployment's default tenant may write it (never broader than a shared table).
+            keysTarget = new TableMetadata { Identifier = tableId.Value };
+        }
+
         if (keysTarget is null || !MayMutateTable(httpContext, keysTarget))
         {
             return DatasetKeysNotFound();

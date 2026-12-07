@@ -55,7 +55,11 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
     private static HttpContext Context(string? sid = "S-1-5-21-ADMIN")
     {
-        var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
+        // The test repository persists no owner tenant, so the table is shared: since the tenant-scoped catalog writes only the
+        // deployment's default tenant (or a canonical ClusterAdmin) may change a shared table, the caller's tenant is the default.
+        var services = new ServiceCollection().AddLogging().AddOptions()
+            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }))
+            .BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.Response.Body = new MemoryStream();
         ctx.TraceIdentifier = "trace-1";
@@ -107,6 +111,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         var spy = Substitute.For<ITableMetadataRepository>();
         spy.GetActiveTableIdentifierByIdAsync(id, Arg.Any<CancellationToken>()).Returns(Orders);
         spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
+        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
         spy.ReplaceTableKeyDefinitionAsync(Orders, Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<TableIndexDefinition>>(), Arg.Any<IReadOnlyList<KeyColumnDirection>?>(), Arg.Any<CancellationToken>())
             .Returns(new TableKeyDefinitionChange(new([], []), new(["a"], [])));
 
@@ -121,6 +126,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
     {
         var spy = Substitute.For<ITableMetadataRepository>();
         spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
+        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
         spy.ReplaceTableKeyDefinitionAsync(Orders, Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<TableIndexDefinition>>(), Arg.Any<IReadOnlyList<KeyColumnDirection>?>(), Arg.Any<CancellationToken>())
             .Returns(new TableKeyDefinitionChange(new([], []), new(["a"], [])));
 

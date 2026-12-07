@@ -2,6 +2,45 @@
   "engine": "postgresql",
   "tables": [
     {
+      "name": "access_policy_settings",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "settings_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id"
+      ],
+      "indexes": []
+    },
+    {
       "name": "access_profile_assignments",
       "columns": [
         {
@@ -106,6 +145,149 @@
           ]
         }
       ]
+    },
+    {
+      "name": "access_profile_classification_access",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "profile_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "access_level",
+          "type": "SMALLINT",
+          "family": "integer",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "profile_id",
+        "code"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "access_profile_items",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "profile_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "item_no",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "object_ref",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "profile_id",
+        "item_no"
+      ],
+      "indexes": [
+        {
+          "name": "ux_access_profile_items_ref",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "profile_id",
+            "object_ref"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "access_profile_write_rules",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "profile_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_identifier",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "operation",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "row_scope",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "row_filter_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "max_rows_per_statement",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": true
+        },
+        {
+          "name": "columns_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": []
     },
     {
       "name": "access_profiles",
@@ -997,6 +1179,150 @@
       "indexes": []
     },
     {
+      "name": "catalog_changes",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "seq",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "object_id",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "changed_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "seq"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "catalog_discovery_artifacts",
+      "columns": [
+        {
+          "name": "table_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "samples_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "statistics_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "content_sha256",
+          "type": "CHARACTER(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "uploaded_by",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "uploaded_at",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "schema_version",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "provenance",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "table_id",
+        "provenance"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "catalog_object_versions",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "object_id",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "content_hash",
+          "type": "CHARACTER(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "seq",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "removed",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "object_id"
+      ],
+      "indexes": []
+    },
+    {
       "name": "catalog_state",
       "columns": [
         {
@@ -1026,6 +1352,201 @@
       ],
       "primaryKey": [
         "id"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "catalog_visibility_grants",
+      "columns": [
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "container_kind",
+          "type": "CHARACTER VARYING(24)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "container_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "grantee_type",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "grantee_sid",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "grantee_sid_norm",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "valid_from",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "valid_to",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "granted_by_sid",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "approver_capacity",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "request_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "is_revoked",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "revoked_by_sid",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "revoked_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "revoke_reason",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_catalog_visibility_grants_container",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "container_kind",
+            "container_id",
+            "is_revoked"
+          ]
+        },
+        {
+          "name": "ix_catalog_visibility_grants_grantee",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "grantee_sid_norm",
+            "is_revoked"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "classification_mask_rules",
+      "columns": [
+        {
+          "name": "scope",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "mask_function",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "params_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "key_ref",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "catalog_text",
+          "type": "CHARACTER VARYING(8)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "scope",
+        "code"
       ],
       "indexes": []
     },
@@ -1120,6 +1641,223 @@
       ]
     },
     {
+      "name": "column_catalog_settings",
+      "columns": [
+        {
+          "name": "table_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "column_name",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "discovery_hidden",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "updated_by",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "table_id",
+        "column_name"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "column_classifications",
+      "columns": [
+        {
+          "name": "scope",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_column_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "source",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "assigned_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "assigned_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "scope",
+        "table_column_id",
+        "code"
+      ],
+      "indexes": [
+        {
+          "name": "ix_column_classifications_col",
+          "unique": false,
+          "columns": [
+            "table_column_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "column_mask_overrides",
+      "columns": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "scope",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_column_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "mask_function",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "params_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "key_ref",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "catalog_text",
+          "type": "CHARACTER VARYING(8)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ux_column_mask_overrides_all",
+          "unique": true,
+          "columns": [
+            "scope",
+            "table_column_id"
+          ]
+        },
+        {
+          "name": "ux_column_mask_overrides_code",
+          "unique": true,
+          "columns": [
+            "scope",
+            "table_column_id",
+            "code"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "consent_approving_owners",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "consent_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "owner_sid",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "owner_sid_norm",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "consent_id",
+        "owner_sid_norm"
+      ],
+      "indexes": []
+    },
+    {
       "name": "consent_column_rules",
       "columns": [
         {
@@ -1171,6 +1909,116 @@
           ]
         }
       ]
+    },
+    {
+      "name": "consent_event_deliveries",
+      "columns": [
+        {
+          "name": "event_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "external_system_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "attempts",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "delivered_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "dead_lettered_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "lease_owner",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "lease_until",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "event_id",
+        "external_system_id"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "consent_events",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "seq",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "type",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "subject_id",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "payload_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "seq"
+      ],
+      "indexes": []
     },
     {
       "name": "consent_requests",
@@ -1367,12 +2215,11 @@
       ],
       "indexes": [
         {
-          "name": "ix_consent_requests_tenant_updated",
+          "name": "ix_consent_requests_bundle",
           "unique": false,
           "columns": [
             "tenant_id",
-            "updated_at",
-            "id"
+            "bundle_id"
           ]
         },
         {
@@ -1385,11 +2232,12 @@
           ]
         },
         {
-          "name": "ix_consent_requests_bundle",
+          "name": "ix_consent_requests_tenant_updated",
           "unique": false,
           "columns": [
             "tenant_id",
-            "bundle_id"
+            "updated_at",
+            "id"
           ]
         }
       ]
@@ -1476,6 +2324,196 @@
           ]
         }
       ]
+    },
+    {
+      "name": "consent_row_scopes",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "consent_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "entry_no",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "policy_name",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "parameters_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "column_map_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "uncovered",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "consent_id",
+        "entry_no"
+      ],
+      "indexes": [
+        {
+          "name": "ix_consent_row_scopes_tenant_policy",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "policy_name"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "consent_workflow_routes",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "scope_kind",
+          "type": "CHARACTER VARYING(24)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "scope_ref",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "mode",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "external_system_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "max_duration_days",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "request_timeout_days",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "require_resolvable_approver",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "updated_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "scope_kind",
+        "scope_ref"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "consent_write_rules",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "consent_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "operation",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "row_scope",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "row_filter_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "max_rows_per_statement",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": true
+        },
+        {
+          "name": "columns_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": []
     },
     {
       "name": "consents",
@@ -1660,6 +2698,31 @@
       ],
       "indexes": [
         {
+          "name": "ix_consents_grant_kind",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "grant_kind",
+            "is_revoked"
+          ]
+        },
+        {
+          "name": "ix_consents_pattern",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "data_source"
+          ]
+        },
+        {
+          "name": "ix_consents_tenant_grant_source",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "grant_source"
+          ]
+        },
+        {
           "name": "ix_consents_tenant_grantee",
           "unique": false,
           "columns": [
@@ -1674,31 +2737,6 @@
           "columns": [
             "tenant_id",
             "table_id",
-            "is_revoked"
-          ]
-        },
-        {
-          "name": "ix_consents_tenant_grant_source",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "grant_source"
-          ]
-        },
-        {
-          "name": "ix_consents_pattern",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "data_source"
-          ]
-        },
-        {
-          "name": "ix_consents_grant_kind",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "grant_kind",
             "is_revoked"
           ]
         },
@@ -1771,6 +2809,775 @@
       "indexes": []
     },
     {
+      "name": "data_classifications",
+      "columns": [
+        {
+          "name": "scope",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "display_name",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "CHARACTER VARYING(1024)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "parent_code",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "restriction_rank",
+          "type": "SMALLINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "is_active",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "scope",
+        "code"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "data_product_versions",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "product_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "definition_hash",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "definition",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "author",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "authority",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "product_id",
+        "version"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "data_products",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "product_schema",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "product_name",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "definition",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "definition_hash",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "base_objects_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "columns_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "authority",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "status",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "managed_by",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "load_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "limits_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "CHARACTER VARYING(1000)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "owner_group_sid",
+          "type": "CHARACTER VARYING(184)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "default_class",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "visibility",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "source_meta_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "product_schema",
+        "product_name"
+      ],
+      "indexes": [
+        {
+          "name": "uq_data_products_tenant_id",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "datasource_secrets",
+      "columns": [
+        {
+          "name": "secret_ref",
+          "type": "CHARACTER VARYING(450)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "domain",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "kek_id",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "ciphertext",
+          "type": "BYTEA",
+          "family": "binary",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "secret_ref"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "doc_links",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "link_id",
+          "type": "UUID",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "source_kind",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "app_id",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "category",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "doc_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "doc_tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "target_kind",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "target_domain",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "target_schema",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "target_name",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "target_column",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "link_digest",
+          "type": "BYTEA",
+          "family": "binary",
+          "nullable": false
+        },
+        {
+          "name": "created_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_at_utc",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "link_id"
+      ],
+      "indexes": [
+        {
+          "name": "idx_doc_links_source",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "source_kind",
+            "app_id",
+            "category",
+            "doc_id"
+          ]
+        },
+        {
+          "name": "idx_doc_links_target",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "target_domain",
+            "target_schema"
+          ]
+        },
+        {
+          "name": "ux_doc_links_source_target",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "link_digest"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "doc_official_documents",
+      "columns": [
+        {
+          "name": "app_id",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "category",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "doc_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "title",
+          "type": "CHARACTER VARYING(200)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "content",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "content_sha256",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "byte_count",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "metadata_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "version",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "deleted_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "discovery_hidden",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "app_id",
+        "category",
+        "doc_id"
+      ],
+      "indexes": [
+        {
+          "name": "idx_doc_official_updated",
+          "unique": false,
+          "columns": [
+            "updated_at"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "doc_tenant_documents",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "app_id",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "category",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "doc_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "title",
+          "type": "CHARACTER VARYING(200)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "content",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "content_sha256",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "byte_count",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "metadata_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "version",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "deleted_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "discovery_hidden",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "app_id",
+        "category",
+        "doc_id"
+      ],
+      "indexes": [
+        {
+          "name": "idx_doc_tenant_updated",
+          "unique": false,
+          "columns": [
+            "updated_at"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "doc_tenant_usage",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "doc_count",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "total_bytes",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "external_workflow_systems",
+      "columns": [
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "client_id",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "webhook_url",
+          "type": "CHARACTER VARYING(2048)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "webhook_secret_protected",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "enabled",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "created_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "disabled_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "system_role",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_external_workflow_systems_tenant_role",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "system_role",
+            "enabled"
+          ]
+        },
+        {
+          "name": "ux_external_workflow_systems_tenant_client",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "client_id"
+          ]
+        }
+      ]
+    },
+    {
       "name": "functional_right_mappings",
       "columns": [
         {
@@ -1837,6 +3644,720 @@
       "indexes": []
     },
     {
+      "name": "golden_queries",
+      "columns": [
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "source",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "source_key",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "title",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "CHARACTER VARYING(2048)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "query_text",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "variables_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "content_hash",
+          "type": "CHARACTER(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ux_golden_queries_key",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "table_id",
+            "source",
+            "source_key"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "governance_deputy_relations",
+      "columns": [
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "source",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "external_id",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "principal_ref",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "principal_lookup",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "principal_alt_lookup",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "deputy_ref",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "deputy_lookup",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "deputy_alt_lookup",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "valid_from",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "valid_to",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "created_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "updated_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_governance_deputy_relations_deputy",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "deputy_lookup",
+            "valid_to"
+          ]
+        },
+        {
+          "name": "ix_governance_deputy_relations_deputy_alt",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "deputy_alt_lookup",
+            "valid_to"
+          ]
+        },
+        {
+          "name": "ix_governance_deputy_relations_principal",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "principal_lookup"
+          ]
+        },
+        {
+          "name": "ux_governance_deputy_relations_external",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "source",
+            "external_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "governance_domain_tables",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "domain_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "assigned_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "assigned_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "table_id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_governance_domain_tables_domain",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "domain_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "governance_domains",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "CHARACTER VARYING(1024)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "contact",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "owner_group_sid",
+          "type": "CHARACTER VARYING(184)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "default_class",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "visibility",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "is_system",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ux_governance_domains_name",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "governance_epochs",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "epoch",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "governance_manifest_proposals",
+      "columns": [
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "scope_name",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "submitted_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "submitted_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "manifest_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "diff_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "state_hash",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "status",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decided_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "decided_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "reject_reason",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "expires_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_governance_manifest_proposals_expiry",
+          "unique": false,
+          "columns": [
+            "status",
+            "expires_at"
+          ]
+        },
+        {
+          "name": "ix_governance_manifest_proposals_scope",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "scope_name",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grant_record_heads",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "last_seq",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "last_hash",
+          "type": "CHARACTER(64)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "grant_record_heads_archive",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "last_seq",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "last_hash",
+          "type": "CHARACTER(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "archived_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "step",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "step",
+        "tenant_id"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "grant_records",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "seq",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "record_type",
+          "type": "CHARACTER VARYING(24)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "consent_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "request_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "grant_source",
+          "type": "CHARACTER VARYING(24)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "profile_assignment_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "grantee_type",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "grantee_ref",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "object_id",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "scope_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "valid_from",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "valid_until",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "requested_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decision_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decided_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "recorded_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "prev_hash",
+          "type": "CHARACTER(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "record_hash",
+          "type": "CHARACTER(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "signature",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "key_id",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "seq"
+      ],
+      "indexes": []
+    },
+    {
       "name": "identity_group_members",
       "columns": [
         {
@@ -1884,6 +4405,52 @@
             "tenant_id",
             "realm_id",
             "user_key"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "identity_group_nesting",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "realm_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "parent_group_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "child_group_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "realm_id",
+        "parent_group_id",
+        "child_group_id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_identity_group_nesting_child",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "realm_id",
+            "child_group_id"
           ]
         }
       ]
@@ -1947,21 +4514,21 @@
       ],
       "indexes": [
         {
-          "name": "ux_identity_groups_ext",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "realm_id",
-            "external_id"
-          ]
-        },
-        {
           "name": "ix_identity_groups_tenant_realm_object_sid",
           "unique": true,
           "columns": [
             "tenant_id",
             "realm_id",
             "object_sid"
+          ]
+        },
+        {
+          "name": "ux_identity_groups_ext",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "realm_id",
+            "external_id"
           ]
         }
       ]
@@ -2114,21 +4681,21 @@
       ],
       "indexes": [
         {
-          "name": "ux_identity_users_ext",
+          "name": "ix_identity_users_tenant_realm_entra_oid",
+          "unique": true,
+          "columns": [
+            "tenant_id",
+            "realm_id",
+            "entra_object_id"
+          ]
+        },
+        {
+          "name": "ix_identity_users_tenant_realm_external_id",
           "unique": true,
           "columns": [
             "tenant_id",
             "realm_id",
             "external_id"
-          ]
-        },
-        {
-          "name": "ix_identity_users_tenant_realm_object_sid",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "realm_id",
-            "object_sid"
           ]
         },
         {
@@ -2141,12 +4708,12 @@
           ]
         },
         {
-          "name": "ix_identity_users_tenant_realm_entra_oid",
+          "name": "ix_identity_users_tenant_realm_object_sid",
           "unique": true,
           "columns": [
             "tenant_id",
             "realm_id",
-            "entra_object_id"
+            "object_sid"
           ]
         },
         {
@@ -2159,7 +4726,7 @@
           ]
         },
         {
-          "name": "ix_identity_users_tenant_realm_external_id",
+          "name": "ux_identity_users_ext",
           "unique": true,
           "columns": [
             "tenant_id",
@@ -2168,6 +4735,119 @@
           ]
         }
       ]
+    },
+    {
+      "name": "migration_purge_report",
+      "columns": [
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "step",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_name",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "row_count",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "ledger_head_hash",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "purged_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "audited_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_migration_purge_report_step",
+          "unique": false,
+          "columns": [
+            "step",
+            "audited_at"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "object_protection",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "column_name",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "protection_class",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "mask_category",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "updated_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "table_id",
+        "column_name"
+      ],
+      "indexes": []
     },
     {
       "name": "policy_epochs",
@@ -2220,6 +4900,13 @@
       ],
       "indexes": [
         {
+          "name": "ix_policy_epochs_change_version",
+          "unique": false,
+          "columns": [
+            "change_version"
+          ]
+        },
+        {
           "name": "ux_policy_epochs_natural",
           "unique": true,
           "columns": [
@@ -2227,15 +4914,220 @@
             "schema_name",
             "table_name"
           ]
+        }
+      ]
+    },
+    {
+      "name": "procedure_definitions",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
         },
         {
-          "name": "ix_policy_epochs_change_version",
+          "name": "name",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "yaml_content",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "yaml_hash",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "ddl_hash",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "product_schema",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "product_name",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "procedure_name",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "data_source",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "origin",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "state",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "commit_sha",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "name"
+      ],
+      "indexes": [
+        {
+          "name": "ix_procedure_definitions_product",
           "unique": false,
           "columns": [
-            "change_version"
+            "tenant_id",
+            "product_schema",
+            "product_name"
+          ]
+        },
+        {
+          "name": "ix_procedure_definitions_state",
+          "unique": false,
+          "columns": [
+            "state",
+            "updated_at"
           ]
         }
       ]
+    },
+    {
+      "name": "profile_assignment_items",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "request_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "item_no",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "object_ref",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "owner_sid",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "owner_decision",
+          "type": "CHARACTER VARYING(24)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "decided_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "decided_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "request_id",
+        "item_no",
+        "owner_sid"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "scim_realm_sync_state",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "realm_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "last_contact_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "last_write_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "deprovision_epoch",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "realm_id"
+      ],
+      "indexes": []
     },
     {
       "name": "semantic_manifests",
@@ -2545,6 +5437,85 @@
       ]
     },
     {
+      "name": "table_physical_index_columns",
+      "columns": [
+        {
+          "name": "index_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "column_ordinal",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "table_column_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "is_descending",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "index_id",
+        "column_ordinal"
+      ],
+      "indexes": [
+        {
+          "name": "ux_table_physical_index_columns_column",
+          "unique": true,
+          "columns": [
+            "index_id",
+            "table_column_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "table_physical_indexes",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "index_ordinal",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ux_table_physical_indexes_ordinal",
+          "unique": true,
+          "columns": [
+            "table_id",
+            "index_ordinal"
+          ]
+        }
+      ]
+    },
+    {
       "name": "table_primary_key_columns",
       "columns": [
         {
@@ -2797,6 +5768,91 @@
         "tag"
       ],
       "indexes": []
+    },
+    {
+      "name": "table_write_policies",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "mode",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "allowed_operations_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "writable_columns_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "require_pk_predicate",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "require_row_filter",
+          "type": "BOOLEAN",
+          "family": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "max_rows_per_statement",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": true
+        },
+        {
+          "name": "server_stamped_columns_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "updated_by",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "table_id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_table_write_policies_tenant_mode",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "mode"
+          ]
+        }
+      ]
     },
     {
       "name": "tables",
@@ -3133,6 +6189,793 @@
         "app_id",
         "version",
         "hash"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "uc_drift_revert_intents",
+      "columns": [
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "data_source",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "full_name",
+          "type": "CHARACTER VARYING(400)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "pairs_json",
+          "type": "TEXT",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "fencing_token",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_uc_drift_revert_intents_source",
+          "unique": false,
+          "columns": [
+            "data_source",
+            "created_at"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "uc_grant_provisioning",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "consent_id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "data_source",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "state",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "reason_code",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "verified_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "consent_id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_uc_grant_provisioning_source",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "data_source",
+            "state"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "uc_provisioned_privileges",
+      "columns": [
+        {
+          "name": "id",
+          "type": "CHARACTER VARYING(36)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "data_source",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "securable_type",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "full_name",
+          "type": "CHARACTER VARYING(400)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "principal",
+          "type": "CHARACTER VARYING(256)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "principal_external_id",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "privilege",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "state",
+          "type": "CHARACTER VARYING(16)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "attempts",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "last_error_code",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "applied_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "verified_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ux_uc_provisioned_privileges_key",
+          "unique": true,
+          "columns": [
+            "data_source",
+            "securable_type",
+            "full_name",
+            "principal_external_id",
+            "privilege"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "uc_provisioning_fences",
+      "columns": [
+        {
+          "name": "data_source",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "fencing_token",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "data_source"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "usage_daily",
+      "columns": [
+        {
+          "name": "day",
+          "type": "DATE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "series_hash",
+          "type": "BYTEA",
+          "family": "binary",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "user_key",
+          "type": "CHARACTER VARYING(184)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "group_set_id",
+          "type": "CHARACTER(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "billing_group",
+          "type": "CHARACTER VARYING(184)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "transport",
+          "type": "SMALLINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "application",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "client_id",
+          "type": "CHARACTER VARYING(64)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "data_source",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "requests",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "queries",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "rows_returned",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "rows_measured",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "bytes",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "duration_ms",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "analysis_cost",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "source_compute_ms",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "source_compute_measured",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "source_cost_micros",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "source_cost_measured",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "allow_count",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "deny_access",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "deny_rate_limit",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "deny_cost",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "deny_quota",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "deny_other",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "errors",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "day",
+        "series_hash"
+      ],
+      "indexes": [
+        {
+          "name": "ix_usage_daily_tenant_day",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "day"
+          ]
+        },
+        {
+          "name": "ix_usage_daily_tenant_group_set_day",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "group_set_id",
+            "day"
+          ]
+        },
+        {
+          "name": "ix_usage_daily_tenant_source_day",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "data_source",
+            "day"
+          ]
+        },
+        {
+          "name": "ix_usage_daily_tenant_table_day",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "table_id",
+            "day"
+          ]
+        },
+        {
+          "name": "ix_usage_daily_tenant_user_day",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "user_key",
+            "day"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "usage_grant_daily",
+      "columns": [
+        {
+          "name": "day",
+          "type": "DATE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "grant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "data_source",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "accesses",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "queries",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "rows_returned",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "bytes",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "analysis_cost",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "source_compute_ms",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "source_cost_micros",
+          "type": "BIGINT",
+          "family": "integer",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "day",
+        "tenant_id",
+        "grant_id",
+        "data_source",
+        "table_id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_usage_grant_daily_tenant_grant_day",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "grant_id",
+            "day"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "usage_grant_ref",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "grant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "valid_from",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "valid_until",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "first_seen",
+          "type": "DATE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "last_seen",
+          "type": "DATE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "grant_id"
+      ],
+      "indexes": []
+    },
+    {
+      "name": "usage_group_set",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "group_set_id",
+          "type": "CHARACTER(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "group_sid",
+          "type": "CHARACTER VARYING(184)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "first_seen",
+          "type": "DATE",
+          "family": "datetime",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "group_set_id",
+        "group_sid"
+      ],
+      "indexes": [
+        {
+          "name": "ix_usage_group_set_tenant_sid",
+          "unique": false,
+          "columns": [
+            "tenant_id",
+            "group_sid"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "usage_tariff",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "data_source",
+          "type": "CHARACTER VARYING(128)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "valid_from",
+          "type": "DATE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "valid_until",
+          "type": "DATE",
+          "family": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "base_per_query",
+          "type": "NUMERIC(19,9)",
+          "family": "decimal",
+          "nullable": false
+        },
+        {
+          "name": "per_row",
+          "type": "NUMERIC(19,9)",
+          "family": "decimal",
+          "nullable": false
+        },
+        {
+          "name": "per_mib",
+          "type": "NUMERIC(19,9)",
+          "family": "decimal",
+          "nullable": false
+        },
+        {
+          "name": "per_compute_second",
+          "type": "NUMERIC(19,9)",
+          "family": "decimal",
+          "nullable": false
+        },
+        {
+          "name": "per_analysis_cost",
+          "type": "NUMERIC(19,9)",
+          "family": "decimal",
+          "nullable": false
+        },
+        {
+          "name": "source_cost_factor",
+          "type": "NUMERIC(19,9)",
+          "family": "decimal",
+          "nullable": false
+        },
+        {
+          "name": "source_cost_unit",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": true
+        },
+        {
+          "name": "unit_label",
+          "type": "CHARACTER VARYING(32)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "compute_basis",
+          "type": "SMALLINT",
+          "family": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_by",
+          "type": "CHARACTER VARYING(184)",
+          "family": "string",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "family": "datetime",
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "CHARACTER VARYING(512)",
+          "family": "string",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "tenant_id",
+        "data_source",
+        "version"
       ],
       "indexes": []
     },
@@ -3493,3849 +7336,6 @@
           ]
         }
       ]
-    },
-    {
-      "name": "table_physical_indexes",
-      "columns": [
-        {
-          "name": "id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "index_ordinal",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ux_table_physical_indexes_ordinal",
-          "unique": true,
-          "columns": [
-            "table_id",
-            "index_ordinal"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "table_physical_index_columns",
-      "columns": [
-        {
-          "name": "index_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "column_ordinal",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "table_column_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "is_descending",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "index_id",
-        "column_ordinal"
-      ],
-      "indexes": [
-        {
-          "name": "ux_table_physical_index_columns_column",
-          "unique": true,
-          "columns": [
-            "index_id",
-            "table_column_id"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "consent_write_rules",
-      "columns": [
-        {
-          "name": "id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "consent_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "operation",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "row_scope",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "row_filter_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "max_rows_per_statement",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "columns_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "access_profile_write_rules",
-      "columns": [
-        {
-          "name": "id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "profile_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_identifier",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "operation",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "row_scope",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "row_filter_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "max_rows_per_statement",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "columns_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "identity_group_nesting",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "realm_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "parent_group_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "child_group_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "realm_id",
-        "parent_group_id",
-        "child_group_id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_identity_group_nesting_child",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "realm_id",
-            "child_group_id"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "scim_realm_sync_state",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "realm_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "last_contact_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "last_write_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "deprovision_epoch",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "realm_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "column_catalog_settings",
-      "columns": [
-        {
-          "name": "table_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "column_name",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "discovery_hidden",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        },
-        {
-          "name": "updated_by",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "table_id",
-        "column_name"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "catalog_discovery_artifacts",
-      "columns": [
-        {
-          "name": "table_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "samples_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "statistics_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "content_sha256",
-          "type": "CHARACTER(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "uploaded_by",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "uploaded_at",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "schema_version",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "provenance",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "table_id",
-        "provenance"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "profile_assignment_items",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "request_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "item_no",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "object_ref",
-          "type": "CHARACTER VARYING(512)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "owner_sid",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "owner_decision",
-          "type": "CHARACTER VARYING(24)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "decided_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "decided_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "request_id",
-        "item_no",
-        "owner_sid"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "consent_workflow_routes",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "scope_kind",
-          "type": "CHARACTER VARYING(24)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "scope_ref",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "mode",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "external_system_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "max_duration_days",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "request_timeout_days",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "require_resolvable_approver",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        },
-        {
-          "name": "updated_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "scope_kind",
-        "scope_ref"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "external_workflow_systems",
-      "columns": [
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "name",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "client_id",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "webhook_url",
-          "type": "CHARACTER VARYING(2048)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "webhook_secret_protected",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "enabled",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        },
-        {
-          "name": "created_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "disabled_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "system_role",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ux_external_workflow_systems_tenant_client",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "client_id"
-          ]
-        },
-        {
-          "name": "ix_external_workflow_systems_tenant_role",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "system_role",
-            "enabled"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "grant_records",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "seq",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "record_type",
-          "type": "CHARACTER VARYING(24)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "consent_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "request_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "grant_source",
-          "type": "CHARACTER VARYING(24)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "profile_assignment_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "grantee_type",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "grantee_ref",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "object_id",
-          "type": "CHARACTER VARYING(512)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "scope_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "valid_from",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "valid_until",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "requested_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "decision_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "decided_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "recorded_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "prev_hash",
-          "type": "CHARACTER(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "record_hash",
-          "type": "CHARACTER(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "signature",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "key_id",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "seq"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "grant_record_heads",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "last_seq",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "last_hash",
-          "type": "CHARACTER(64)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "consent_events",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "seq",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "type",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "subject_id",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "payload_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "seq"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "consent_event_deliveries",
-      "columns": [
-        {
-          "name": "event_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "external_system_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "attempts",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "next_attempt_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "delivered_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "dead_lettered_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "lease_owner",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "lease_until",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        }
-      ],
-      "primaryKey": [
-        "event_id",
-        "external_system_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "catalog_object_versions",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "object_id",
-          "type": "CHARACTER VARYING(512)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "content_hash",
-          "type": "CHARACTER(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "seq",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "removed",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "object_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "catalog_changes",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "seq",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "object_id",
-          "type": "CHARACTER VARYING(512)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "kind",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "changed_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "seq"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "usage_daily",
-      "columns": [
-        {
-          "name": "day",
-          "type": "DATE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "series_hash",
-          "type": "BYTEA",
-          "family": "binary",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "user_key",
-          "type": "CHARACTER VARYING(184)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "group_set_id",
-          "type": "CHARACTER(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "billing_group",
-          "type": "CHARACTER VARYING(184)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "transport",
-          "type": "SMALLINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "application",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "client_id",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "data_source",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "requests",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "queries",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "rows_returned",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "rows_measured",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "bytes",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "duration_ms",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "analysis_cost",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "source_compute_ms",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "source_compute_measured",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "source_cost_micros",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "source_cost_measured",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "allow_count",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "deny_access",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "deny_rate_limit",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "deny_cost",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "deny_quota",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "deny_other",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "errors",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "day",
-        "series_hash"
-      ],
-      "indexes": [
-        {
-          "name": "ix_usage_daily_tenant_day",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "day"
-          ]
-        },
-        {
-          "name": "ix_usage_daily_tenant_user_day",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "user_key",
-            "day"
-          ]
-        },
-        {
-          "name": "ix_usage_daily_tenant_table_day",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "table_id",
-            "day"
-          ]
-        },
-        {
-          "name": "ix_usage_daily_tenant_source_day",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "data_source",
-            "day"
-          ]
-        },
-        {
-          "name": "ix_usage_daily_tenant_group_set_day",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "group_set_id",
-            "day"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "usage_grant_daily",
-      "columns": [
-        {
-          "name": "day",
-          "type": "DATE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "grant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "data_source",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "accesses",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "queries",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "rows_returned",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "bytes",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "analysis_cost",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "source_compute_ms",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "source_cost_micros",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "day",
-        "tenant_id",
-        "grant_id",
-        "data_source",
-        "table_id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_usage_grant_daily_tenant_grant_day",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "grant_id",
-            "day"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "usage_group_set",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "group_set_id",
-          "type": "CHARACTER(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "group_sid",
-          "type": "CHARACTER VARYING(184)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "first_seen",
-          "type": "DATE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "group_set_id",
-        "group_sid"
-      ],
-      "indexes": [
-        {
-          "name": "ix_usage_group_set_tenant_sid",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "group_sid"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "usage_grant_ref",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "grant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "valid_from",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "valid_until",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "first_seen",
-          "type": "DATE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "last_seen",
-          "type": "DATE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "grant_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "usage_tariff",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "data_source",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "version",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "valid_from",
-          "type": "DATE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "valid_until",
-          "type": "DATE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "base_per_query",
-          "type": "NUMERIC(19,9)",
-          "family": "decimal",
-          "nullable": false
-        },
-        {
-          "name": "per_row",
-          "type": "NUMERIC(19,9)",
-          "family": "decimal",
-          "nullable": false
-        },
-        {
-          "name": "per_mib",
-          "type": "NUMERIC(19,9)",
-          "family": "decimal",
-          "nullable": false
-        },
-        {
-          "name": "per_compute_second",
-          "type": "NUMERIC(19,9)",
-          "family": "decimal",
-          "nullable": false
-        },
-        {
-          "name": "per_analysis_cost",
-          "type": "NUMERIC(19,9)",
-          "family": "decimal",
-          "nullable": false
-        },
-        {
-          "name": "source_cost_factor",
-          "type": "NUMERIC(19,9)",
-          "family": "decimal",
-          "nullable": false
-        },
-        {
-          "name": "source_cost_unit",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "unit_label",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "compute_basis",
-          "type": "SMALLINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "created_by",
-          "type": "CHARACTER VARYING(184)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "reason",
-          "type": "CHARACTER VARYING(512)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "data_source",
-        "version"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "consent_row_scopes",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "consent_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "entry_no",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "policy_name",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "parameters_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "column_map_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "uncovered",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "consent_id",
-        "entry_no"
-      ],
-      "indexes": [
-        {
-          "name": "ix_consent_row_scopes_tenant_policy",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "policy_name"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "consent_approving_owners",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "consent_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "owner_sid",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "owner_sid_norm",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "consent_id",
-        "owner_sid_norm"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "data_classifications",
-      "columns": [
-        {
-          "name": "scope",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "code",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "display_name",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "description",
-          "type": "CHARACTER VARYING(1024)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "parent_code",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "restriction_rank",
-          "type": "SMALLINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "is_active",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        },
-        {
-          "name": "version",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "updated_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "scope",
-        "code"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "classification_mask_rules",
-      "columns": [
-        {
-          "name": "scope",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "code",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "mask_function",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "params_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "key_ref",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "catalog_text",
-          "type": "CHARACTER VARYING(8)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "version",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "updated_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "scope",
-        "code"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "column_classifications",
-      "columns": [
-        {
-          "name": "scope",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_column_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "code",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "source",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "assigned_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "assigned_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "scope",
-        "table_column_id",
-        "code"
-      ],
-      "indexes": [
-        {
-          "name": "ix_column_classifications_col",
-          "unique": false,
-          "columns": [
-            "table_column_id"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "column_mask_overrides",
-      "columns": [
-        {
-          "name": "id",
-          "type": "UUID",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "scope",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_column_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "code",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "mask_function",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "params_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "key_ref",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "catalog_text",
-          "type": "CHARACTER VARYING(8)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ux_column_mask_overrides_code",
-          "unique": true,
-          "columns": [
-            "scope",
-            "table_column_id",
-            "code"
-          ]
-        },
-        {
-          "name": "ux_column_mask_overrides_all",
-          "unique": true,
-          "columns": [
-            "scope",
-            "table_column_id"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "doc_official_documents",
-      "columns": [
-        {
-          "name": "app_id",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "category",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "doc_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "title",
-          "type": "CHARACTER VARYING(200)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "content",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "content_sha256",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "byte_count",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "metadata_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "version",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "deleted_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "discovery_hidden",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "app_id",
-        "category",
-        "doc_id"
-      ],
-      "indexes": [
-        {
-          "name": "idx_doc_official_updated",
-          "unique": false,
-          "columns": [
-            "updated_at"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "doc_tenant_documents",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "app_id",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "category",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "doc_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "title",
-          "type": "CHARACTER VARYING(200)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "content",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "content_sha256",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "byte_count",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "metadata_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "version",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "deleted_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "discovery_hidden",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "app_id",
-        "category",
-        "doc_id"
-      ],
-      "indexes": [
-        {
-          "name": "idx_doc_tenant_updated",
-          "unique": false,
-          "columns": [
-            "updated_at"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "doc_tenant_usage",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "doc_count",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "total_bytes",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "golden_queries",
-      "columns": [
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "source",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "source_key",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "title",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "description",
-          "type": "CHARACTER VARYING(2048)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "query_text",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "variables_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "content_hash",
-          "type": "CHARACTER(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ux_golden_queries_key",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "table_id",
-            "source",
-            "source_key"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "doc_links",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "link_id",
-          "type": "UUID",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "source_kind",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "app_id",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "category",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "doc_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "doc_tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "target_kind",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "target_domain",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "target_schema",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "target_name",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "target_column",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "link_digest",
-          "type": "BYTEA",
-          "family": "binary",
-          "nullable": false
-        },
-        {
-          "name": "created_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_at_utc",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "link_id"
-      ],
-      "indexes": [
-        {
-          "name": "ux_doc_links_source_target",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "link_digest"
-          ]
-        },
-        {
-          "name": "idx_doc_links_source",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "source_kind",
-            "app_id",
-            "category",
-            "doc_id"
-          ]
-        },
-        {
-          "name": "idx_doc_links_target",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "target_domain",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "data_products",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "product_schema",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "product_name",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "kind",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "definition",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "definition_hash",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "base_objects_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "columns_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "authority",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "status",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "managed_by",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "load_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "limits_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "description",
-          "type": "CHARACTER VARYING(1000)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "version",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "owner_group_sid",
-          "type": "CHARACTER VARYING(184)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "default_class",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "visibility",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "source_meta_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "product_schema",
-        "product_name"
-      ],
-      "indexes": [
-        {
-          "name": "uq_data_products_tenant_id",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "id"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "data_product_versions",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "product_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "version",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "definition_hash",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "definition",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "author",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "authority",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "product_id",
-        "version"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "access_profile_items",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "profile_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "item_no",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "object_ref",
-          "type": "CHARACTER VARYING(512)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "profile_id",
-        "item_no"
-      ],
-      "indexes": [
-        {
-          "name": "ux_access_profile_items_ref",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "profile_id",
-            "object_ref"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "access_profile_classification_access",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "profile_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "code",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "access_level",
-          "type": "SMALLINT",
-          "family": "integer",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "profile_id",
-        "code"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "governance_domains",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "name",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "description",
-          "type": "CHARACTER VARYING(1024)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "contact",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "owner_group_sid",
-          "type": "CHARACTER VARYING(184)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "default_class",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "visibility",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "is_system",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        },
-        {
-          "name": "version",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "created_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ux_governance_domains_name",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "name"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "governance_domain_tables",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "domain_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "assigned_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "assigned_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "table_id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_governance_domain_tables_domain",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "domain_id"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "object_protection",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "column_name",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "protection_class",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "mask_category",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "updated_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "table_id",
-        "column_name"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "access_policy_settings",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "settings_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "version",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "updated_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "governance_epochs",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "epoch",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "catalog_visibility_grants",
-      "columns": [
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "container_kind",
-          "type": "CHARACTER VARYING(24)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "container_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "grantee_type",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "grantee_sid",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "grantee_sid_norm",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "valid_from",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "valid_to",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "granted_by_sid",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "approver_capacity",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "request_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "is_revoked",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        },
-        {
-          "name": "revoked_by_sid",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "revoked_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "revoke_reason",
-          "type": "CHARACTER VARYING(512)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_catalog_visibility_grants_grantee",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "grantee_sid_norm",
-            "is_revoked"
-          ]
-        },
-        {
-          "name": "ix_catalog_visibility_grants_container",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "container_kind",
-            "container_id",
-            "is_revoked"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "migration_purge_report",
-      "columns": [
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "step",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_name",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "row_count",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "ledger_head_hash",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "purged_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "audited_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_migration_purge_report_step",
-          "unique": false,
-          "columns": [
-            "step",
-            "audited_at"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "grant_record_heads_archive",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "last_seq",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "last_hash",
-          "type": "CHARACTER(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "archived_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "step",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "step",
-        "tenant_id"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "governance_manifest_proposals",
-      "columns": [
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "scope_name",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "submitted_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "submitted_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "manifest_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "diff_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "state_hash",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "status",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "decided_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "decided_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "reject_reason",
-          "type": "CHARACTER VARYING(512)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "expires_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_governance_manifest_proposals_scope",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "scope_name",
-            "status"
-          ]
-        },
-        {
-          "name": "ix_governance_manifest_proposals_expiry",
-          "unique": false,
-          "columns": [
-            "status",
-            "expires_at"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "governance_deputy_relations",
-      "columns": [
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "source",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "external_id",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "principal_ref",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "principal_lookup",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "principal_alt_lookup",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "deputy_ref",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "deputy_lookup",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "deputy_alt_lookup",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "valid_from",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "valid_to",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "created_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "updated_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ux_governance_deputy_relations_external",
-          "unique": true,
-          "columns": [
-            "tenant_id",
-            "source",
-            "external_id"
-          ]
-        },
-        {
-          "name": "ix_governance_deputy_relations_deputy",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "deputy_lookup",
-            "valid_to"
-          ]
-        },
-        {
-          "name": "ix_governance_deputy_relations_deputy_alt",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "deputy_alt_lookup",
-            "valid_to"
-          ]
-        },
-        {
-          "name": "ix_governance_deputy_relations_principal",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "principal_lookup"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "table_write_policies",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "table_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "mode",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "allowed_operations_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "writable_columns_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "require_pk_predicate",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        },
-        {
-          "name": "require_row_filter",
-          "type": "BOOLEAN",
-          "family": "boolean",
-          "nullable": false
-        },
-        {
-          "name": "max_rows_per_statement",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": true
-        },
-        {
-          "name": "server_stamped_columns_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "updated_by",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "table_id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_table_write_policies_tenant_mode",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "mode"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "uc_provisioned_privileges",
-      "columns": [
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "data_source",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "securable_type",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "full_name",
-          "type": "CHARACTER VARYING(400)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "principal",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "principal_external_id",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "privilege",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "state",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "attempts",
-          "type": "INTEGER",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "next_attempt_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "last_error_code",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "applied_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "verified_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ux_uc_provisioned_privileges_key",
-          "unique": true,
-          "columns": [
-            "data_source",
-            "securable_type",
-            "full_name",
-            "principal_external_id",
-            "privilege"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "uc_grant_provisioning",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "consent_id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "data_source",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "state",
-          "type": "CHARACTER VARYING(16)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "reason_code",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "verified_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": true
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "consent_id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_uc_grant_provisioning_source",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "data_source",
-            "state"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "uc_provisioning_fences",
-      "columns": [
-        {
-          "name": "data_source",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "fencing_token",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "data_source"
-      ],
-      "indexes": []
-    },
-    {
-      "name": "uc_drift_revert_intents",
-      "columns": [
-        {
-          "name": "id",
-          "type": "CHARACTER VARYING(36)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "data_source",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "full_name",
-          "type": "CHARACTER VARYING(400)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "pairs_json",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "fencing_token",
-          "type": "BIGINT",
-          "family": "integer",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "ix_uc_drift_revert_intents_source",
-          "unique": false,
-          "columns": [
-            "data_source",
-            "created_at"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "procedure_definitions",
-      "columns": [
-        {
-          "name": "tenant_id",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "name",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "yaml_content",
-          "type": "TEXT",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "yaml_hash",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "ddl_hash",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": true
-        },
-        {
-          "name": "product_schema",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "product_name",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "procedure_name",
-          "type": "CHARACTER VARYING(256)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "data_source",
-          "type": "CHARACTER VARYING(128)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "origin",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "state",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "commit_sha",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "tenant_id",
-        "name"
-      ],
-      "indexes": [
-        {
-          "name": "ix_procedure_definitions_state",
-          "unique": false,
-          "columns": [
-            "state",
-            "updated_at"
-          ]
-        },
-        {
-          "name": "ix_procedure_definitions_product",
-          "unique": false,
-          "columns": [
-            "tenant_id",
-            "product_schema",
-            "product_name"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "datasource_secrets",
-      "columns": [
-        {
-          "name": "secret_ref",
-          "type": "CHARACTER VARYING(450)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "domain",
-          "type": "CHARACTER VARYING(64)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "kek_id",
-          "type": "CHARACTER VARYING(32)",
-          "family": "string",
-          "nullable": false
-        },
-        {
-          "name": "ciphertext",
-          "type": "BYTEA",
-          "family": "binary",
-          "nullable": false
-        },
-        {
-          "name": "created_at",
-          "type": "TIMESTAMP WITH TIME ZONE",
-          "family": "datetime",
-          "nullable": false
-        }
-      ],
-      "primaryKey": [
-        "secret_ref"
-      ],
-      "indexes": []
     }
   ]
 }

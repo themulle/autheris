@@ -22,8 +22,18 @@ public sealed class GovernanceRebaselineEquivalenceTests
             return;
         }
 
-        GovernanceSchemaShapeLoader.Serialize(GovernanceSchemaShapeLoader.LoadEmbedded(engine)).ShouldBe(expected);
+        // Table and index order are not part of the schema: the embedded snapshot is written from the catalog reader (integration test), the fold
+        // appends tables and indexes in step order. Compare with tables and indexes ordered by name; column and key order stay significant.
+        Canonical(GovernanceSchemaShapeLoader.LoadEmbedded(engine)).ShouldBe(Canonical(LegacyGovernanceFixture.FoldAll(engine)));
     }
+
+    private static string Canonical(GovernanceSchemaShape shape) => GovernanceSchemaShapeLoader.Serialize(shape with
+    {
+        Tables = shape.Tables
+            .Select(t => t with { Indexes = t.Indexes.OrderBy(i => i.Name, StringComparer.Ordinal).ToArray() })
+            .OrderBy(t => t.Name, StringComparer.Ordinal)
+            .ToArray()
+    });
 
     [Theory]
     [InlineData("postgresql")]
