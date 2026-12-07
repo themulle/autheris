@@ -55,7 +55,7 @@ public sealed class FederatedProductTransportGateTests
         Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }]
     };
 
-    private static Harness CreateHarness(bool crossSourceEnabled = true, bool denyProducts = false)
+    private static Harness CreateHarness(bool crossSourceEnabled = true, bool denyProducts = false, int crossSourceTimeoutSeconds = 0)
     {
         var tables = new InMemoryTableMetadataRepository(
         [
@@ -76,7 +76,7 @@ public sealed class FederatedProductTransportGateTests
                 Enabled = true,
                 DefaultDataSourceName = "other_default",
                 AllowedDataSources = ["other_default", "crm", "logistics"],
-                CrossSource = new CrossSourceOptions { Enabled = crossSourceEnabled, AllowedTransports = ["WebSql", "Trino"] }
+                CrossSource = new CrossSourceOptions { Enabled = crossSourceEnabled, AllowedTransports = ["WebSql", "Trino"], TimeoutSeconds = crossSourceTimeoutSeconds > 0 ? crossSourceTimeoutSeconds : new CrossSourceOptions().TimeoutSeconds }
             },
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxMemory = "128MB", MaxTempDirectorySize = "0B" }
         };
@@ -84,7 +84,7 @@ public sealed class FederatedProductTransportGateTests
         var auditRepo = new InMemoryAuditLogRepository();
         var quota = new Counter();
         var pdp = new Pdp(denyProducts);
-        var staging = new FederatedStagingService(connectors, StubColumnMaskingProvider.Null, auditRepo, options, NullLogger<FederatedStagingService>.Instance);
+        var staging = new CapturingStaging();
         var duckDb = new DuckDbOlapEngine(gatewayOptions.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance);
         var router = new CrossSourceQueryRouter(tables, gatewayOptions.WebSql.CrossSource, gatewayOptions.WebSql);
         var federated = new FederatedDuckDbExecutionService(
@@ -107,7 +107,7 @@ public sealed class FederatedProductTransportGateTests
             federatedExecutionService: federated,
             accessDecisionPoint: pdp,
             costQuota: quota);
-        return new Harness(governed, federated, quota);
+        return new Harness(governed, federated, quota, staging, auditRepo);
     }
 
     /// <summary>The outcome of an execute call: the exception type and message, or a success marker.</summary>
@@ -141,6 +141,10 @@ public sealed class FederatedProductTransportGateTests
     {
         SqlTransports.Rest,
         SqlTransports.Mcp,
+        SqlTransports.ArrowExport,
+        SqlTransports.AsyncJob,
+        SqlTransports.SqlEndpoints,
+        SqlTransports.Olap,
         SqlTransports.ForIngress(DataSourceTransportFlags.OData),
         SqlTransports.ForIngress(DataSourceTransportFlags.GraphQL)
     };
@@ -165,6 +169,10 @@ public sealed class FederatedProductTransportGateTests
     [Theory]
     [InlineData(SqlTransports.Rest)]
     [InlineData(SqlTransports.Mcp)]
+    [InlineData(SqlTransports.ArrowExport)]
+    [InlineData(SqlTransports.AsyncJob)]
+    [InlineData(SqlTransports.SqlEndpoints)]
+    [InlineData(SqlTransports.Olap)]
     public async Task MixedProductAndSourceRead_DeniedWithPolicyViolation(string transport)
     {
         var h = CreateHarness();
@@ -176,11 +184,7 @@ public sealed class FederatedProductTransportGateTests
     }
 
     [Theory]
-    [InlineData(SqlTransports.ArrowExport)]
     [InlineData(SqlTransports.Parquet)]
-    [InlineData(SqlTransports.AsyncJob)]
-    [InlineData(SqlTransports.SqlEndpoints)]
-    [InlineData(SqlTransports.Olap)]
     [InlineData(SqlTransports.ProductLoad)]
     [InlineData("Unknown")]
     public async Task ProductOnlyRead_NonExemptNonListedTransport_Denied(string transport)
@@ -196,6 +200,10 @@ public sealed class FederatedProductTransportGateTests
     [InlineData(SqlTransports.Trino)]
     [InlineData(SqlTransports.Rest)]
     [InlineData(SqlTransports.Mcp)]
+    [InlineData(SqlTransports.ArrowExport)]
+    [InlineData(SqlTransports.AsyncJob)]
+    [InlineData(SqlTransports.SqlEndpoints)]
+    [InlineData(SqlTransports.Olap)]
     public async Task UngrantedProduct_SameDenialOnEveryTransport(string transport)
     {
         var h = CreateHarness(denyProducts: true);
@@ -225,6 +233,10 @@ public sealed class FederatedProductTransportGateTests
     [InlineData(SqlTransports.Mcp)]
     [InlineData(SqlTransports.WebSql)]
     [InlineData(SqlTransports.Trino)]
+    [InlineData(SqlTransports.ArrowExport)]
+    [InlineData(SqlTransports.AsyncJob)]
+    [InlineData(SqlTransports.SqlEndpoints)]
+    [InlineData(SqlTransports.Olap)]
     public async Task CrossSourceDisabled_ProductOnlyRead_DeniedOnEveryTransport(string transport)
     {
         var h = CreateHarness(crossSourceEnabled: false);
@@ -236,6 +248,10 @@ public sealed class FederatedProductTransportGateTests
     [Theory]
     [InlineData(SqlTransports.Rest)]
     [InlineData(SqlTransports.Mcp)]
+    [InlineData(SqlTransports.ArrowExport)]
+    [InlineData(SqlTransports.AsyncJob)]
+    [InlineData(SqlTransports.SqlEndpoints)]
+    [InlineData(SqlTransports.Olap)]
     public async Task NonListedTransport_NonProductCrossSource_DeniedBeforeCostAdmission(string transport)
     {
         var h = CreateHarness();
@@ -243,6 +259,74 @@ public sealed class FederatedProductTransportGateTests
         (await ExecuteOutcomeAsync(h, CrossSql, transport)).ShouldContain(DenialMessage);
         (await ValidateOutcomeAsync(h, CrossSql, transport)).ShouldContain(DenialMessage);
         h.Quota.AdmitCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ProductOnlyRead_RequestTimeoutTighter_BudgetUsesRequestTimeout()
+    {
+        var h = CreateHarness(crossSourceTimeoutSeconds: 60);
+
+        await h.Governed.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.SqlEndpoints, TimeoutSeconds: 7), Caller(), Tenant);
+
+        h.Staging.Budgets.ShouldHaveSingleItem().TimeoutSeconds.ShouldBe(7);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(500)]
+    [InlineData(0)]
+    [InlineData(-3)]
+    [InlineData(null)]
+    public async Task ProductOnlyRead_RequestTimeoutLooserOrZero_BudgetKeepsCrossSourceTimeout(int? requestTimeout)
+    {
+        var h = CreateHarness(crossSourceTimeoutSeconds: 60);
+
+        await h.Governed.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.SqlEndpoints, TimeoutSeconds: requestTimeout), Caller(), Tenant);
+
+        h.Staging.Budgets.ShouldHaveSingleItem().TimeoutSeconds.ShouldBe(60);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ProductOnlyRead_ArrowPlannedTableRead_Admitted()
+    {
+        var h = CreateHarness();
+
+        await h.Governed.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest(ProductSql, Transport: SqlTransports.ArrowExport, PlannedTableRead: true), Caller(), Tenant);
+
+        h.Staging.Budgets.ShouldHaveSingleItem();
+        h.Quota.AdmitCalls.ShouldBe(0);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(SqlTransports.ArrowExport)]
+    [InlineData(SqlTransports.AsyncJob)]
+    [InlineData(SqlTransports.SqlEndpoints)]
+    [InlineData(SqlTransports.Olap)]
+    public async Task ExemptRead_AuditCarriesRealTransport(string transport)
+    {
+        var h = CreateHarness();
+
+        (await ExecuteOutcomeAsync(h, ProductSql, transport)).ShouldBe("ok");
+
+        h.Audit.Entries.ShouldContain(e => e.DetailsJson != null && e.DetailsJson.Contains("\"transport\":\"" + transport + "\""));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ProductOnlyRead_SqlEndpoints_EndpointGrantAlsoRequired()
+    {
+        // the product grant alone is not enough: a denied product object denies the endpoint read, and nothing is staged
+        var h = CreateHarness(denyProducts: true);
+
+        (await ExecuteOutcomeAsync(h, ProductSql, SqlTransports.SqlEndpoints)).ShouldNotBe("ok");
+
+        h.Staging.Budgets.ShouldBeEmpty();
     }
 
     [Fact]
@@ -280,7 +364,28 @@ public sealed class FederatedProductTransportGateTests
         ex.Message.ShouldBe(DenialMessage);
     }
 
-    private sealed record Harness(GovernedSqlExecutionService Governed, FederatedDuckDbExecutionService Federated, Counter Quota);
+    private sealed record Harness(
+        GovernedSqlExecutionService Governed, FederatedDuckDbExecutionService Federated, Counter Quota, CapturingStaging Staging, InMemoryAuditLogRepository Audit);
+
+    /// <summary>Records the budget of every staging call and stages one tenant row per requested table.</summary>
+    private sealed class CapturingStaging : IFederatedStagingService
+    {
+        public List<FederationBudget> Budgets { get; } = [];
+
+        public Task<IReadOnlyList<OlapTableSource>> StageAsync(
+            IReadOnlyList<StagingTableRequest> tables, ClaimsPrincipal user, TenantId tenantId, FederationBudget budget, CancellationToken ct = default)
+        {
+            Budgets.Add(budget);
+            IReadOnlyList<OlapTableSource> staged = tables
+                .Select(t => new OlapTableSource(
+                    t.Metadata.Identifier,
+                    [new Dictionary<string, object?> { ["id"] = 1, ["tenant_id"] = Tenant.Value }],
+                    t.Metadata,
+                    t.StagingName))
+                .ToList();
+            return Task.FromResult(staged);
+        }
+    }
 
     private sealed class Counter : IQueryCostQuota
     {

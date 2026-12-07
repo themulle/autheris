@@ -33,11 +33,34 @@ public static class FederatedTransportPolicy
         return false;
     }
 
-    /// <summary>Only the planner-backed ingress transports may read products without being listed (GraphQL and OData are stamped Rest).</summary>
+    /// <summary>The server-stamped read transports (REST, MCP, Arrow export, async job, SQL endpoints, OLAP) may read products without being listed. GraphQL and OData are stamped Rest.</summary>
     public static bool IsExemptTransport(string? transport) =>
         !string.IsNullOrWhiteSpace(transport)
         && (string.Equals(transport, SqlTransports.Rest, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, SqlTransports.Mcp, StringComparison.OrdinalIgnoreCase));
+            || string.Equals(transport, SqlTransports.Mcp, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(transport, SqlTransports.ArrowExport, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(transport, SqlTransports.AsyncJob, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(transport, SqlTransports.SqlEndpoints, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(transport, SqlTransports.Olap, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>A table is a product only when its domain, effective source and metadata source are all the product source.</summary>
+    public static bool IsProductTable(string? domain, string? effectiveDataSource, string? sourceName) =>
+        ProductSource.IsProductSource(domain)
+        && ProductSource.IsProductSource(effectiveDataSource)
+        && ProductSource.IsProductSource(sourceName);
+
+    /// <summary>Admits an unlisted transport for a product-only read: federation enabled, exempt transport, product-only. Any failure denies.</summary>
+    public static bool AdmitsUnlistedProductRead(CrossSourceOptions? options, string? transport, bool productOnly)
+    {
+        try
+        {
+            return options is { Enabled: true } && IsExemptTransport(transport) && productOnly;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Stage 1, before routing: a plain SELECT whose every referenced catalog is the product source.</summary>
     public static bool IsProductOnlyCandidate(SqlQueryMetadata? metadata, string? requestedDataSource, string? defaultDataSourceName)
@@ -80,9 +103,7 @@ public static class FederatedTransportPolicy
 
             foreach (var table in tables)
             {
-                if (!ProductSource.IsProductSource(table.ResolvedIdentifier.Domain)
-                    || !ProductSource.IsProductSource(table.EffectiveDataSource)
-                    || !ProductSource.IsProductSource(table.Metadata?.Table?.SourceName))
+                if (!IsProductTable(table.ResolvedIdentifier.Domain, table.EffectiveDataSource, table.Metadata?.Table?.SourceName))
                 {
                     return false;
                 }
