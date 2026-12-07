@@ -63,30 +63,40 @@ public sealed class GovernanceWriteInvalidator(
     {
         ArgumentNullException.ThrowIfNull(tables);
 
-        foreach (var table in tables)
+        // The governance write is committed: one failing table must neither skip the remaining tables nor the catalog publish
+        // and the broadcast. Failures are collected and surfaced after every invalidation step ran.
+        List<Exception>? failures = null;
+        try
         {
-            if (string.IsNullOrWhiteSpace(table.TableName))
+            foreach (var table in tables)
             {
-                _epochs?.InvalidateAllTables();
-                continue;
-            }
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(table.TableName))
+                    {
+                        _epochs?.InvalidateAllTables();
+                        continue;
+                    }
 
-            metadataInvalidator?.Invoke(table.ToString().ToLowerInvariant());
-            if (_epochs is not null)
-            {
-                await _epochs.InvalidateEpochAsync(table, ct).ConfigureAwait(false);
+                    metadataInvalidator?.Invoke(table.ToString().ToLowerInvariant());
+                    if (_epochs is not null)
+                    {
+                        await _epochs.InvalidateEpochAsync(table, ct).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    (failures ??= []).Add(ex);
+                }
             }
         }
-
-        if (catalogVersion is { } version)
+        finally
         {
-            await PublishCatalogChangedAsync(version, ct).ConfigureAwait(false);
+            var evt = tenant is { } t
+                ? BuildChangeEvent(t, 0, null, _time.GetUtcNow().ToUniversalTime())
+                : GovernanceChangeEvent.All(_time.GetUtcNow().ToUniversalTime());
+            await RunPostCommitStepsAsync(catalogVersion, evt, failures).ConfigureAwait(false);
         }
-
-        var evt = tenant is { } t
-            ? BuildChangeEvent(t, 0, null, _time.GetUtcNow().ToUniversalTime())
-            : GovernanceChangeEvent.All(_time.GetUtcNow().ToUniversalTime());
-        await BroadcastChangeAsync(evt, ct).ConfigureAwait(false);
     }
 
     public async Task InvalidateWideAsync(
@@ -100,26 +110,70 @@ public sealed class GovernanceWriteInvalidator(
     {
         _epochs?.InvalidateAllTables();
 
-        if (catalogVersion is { } version)
-        {
-            await PublishCatalogChangedAsync(version, ct).ConfigureAwait(false);
-        }
-
         var evt = BuildChangeEvent(tenant, governanceEpoch, tableId, occurredAtUtc ?? _time.GetUtcNow().ToUniversalTime());
+        List<Exception>? failures = null;
+        try
+        {
+            if (invalidateAccessProfiles && _eventBus is not null && !evt.IsFullInvalidation)
+            {
+                try
+                {
+                    await _eventBus.PublishAsync(AccessProfileCache.InvalidationChannel, evt.TenantId, ct).ConfigureAwait(false);
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    _noticeLogger?.Invoke("Failed to publish access profile invalidation event; polling will detect changes.");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            (failures ??= []).Add(ex);
+        }
+        finally
+        {
+            await RunPostCommitStepsAsync(catalogVersion, evt, failures).ConfigureAwait(false);
+        }
+    }
 
-        if (invalidateAccessProfiles && _eventBus is not null && !evt.IsFullInvalidation)
+    /// <summary>
+    /// Runs the catalog publish and the change broadcast, each regardless of the other's outcome, then rethrows every failure
+    /// collected so far (one as is, several as <see cref="AggregateException"/>). The steps run with <see cref="CancellationToken.None"/>:
+    /// the write is committed, so a caller that went away must not leave other caches and replicas stale.
+    /// </summary>
+    private async Task RunPostCommitStepsAsync(CatalogVersion? catalogVersion, GovernanceChangeEvent evt, List<Exception>? failures)
+    {
+        if (catalogVersion is { } version)
         {
             try
             {
-                await _eventBus.PublishAsync(AccessProfileCache.InvalidationChannel, evt.TenantId, ct).ConfigureAwait(false);
+                await PublishCatalogChangedAsync(version, CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception ex)
             {
-                _noticeLogger?.Invoke("Failed to publish access profile invalidation event; polling will detect changes.");
+                (failures ??= []).Add(ex);
             }
         }
 
-        await BroadcastChangeAsync(evt, ct).ConfigureAwait(false);
+        try
+        {
+            await BroadcastChangeAsync(evt, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            (failures ??= []).Add(ex);
+        }
+
+        // A cancelled caller sees one cancellation, not one per table.
+        if (failures is { Count: 1 } || (failures is { Count: > 1 } && failures.TrueForAll(static f => f is OperationCanceledException)))
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        }
+
+        if (failures is { Count: > 1 })
+        {
+            throw new AggregateException("Post-commit governance cache invalidation failed for some steps; every step was attempted.", failures);
+        }
     }
 
     public async Task PublishCatalogChangedAsync(CatalogVersion version, CancellationToken ct = default)
@@ -141,12 +195,6 @@ public sealed class GovernanceWriteInvalidator(
         }
     }
 
-    private Task NotifyTenantOrAllAsync(TenantId tenant, long governanceEpoch, Guid? tableId, DateTimeOffset? occurredAtUtc, CancellationToken ct)
-    {
-        var evt = BuildChangeEvent(tenant, governanceEpoch, tableId, occurredAtUtc ?? _time.GetUtcNow().ToUniversalTime());
-        return BroadcastChangeAsync(evt, ct);
-    }
-
     private static GovernanceChangeEvent BuildChangeEvent(TenantId? tenant, long epoch, Guid? tableId, DateTimeOffset occurredAtUtc)
     {
         var safeEpoch = Math.Max(0, epoch);
@@ -160,11 +208,21 @@ public sealed class GovernanceWriteInvalidator(
 
     private async Task BroadcastChangeAsync(GovernanceChangeEvent evt, CancellationToken ct)
     {
-        if (_changeNotifier is not null)
+        try
         {
-            await _changeNotifier.NotifyAsync(evt, ct).ConfigureAwait(false);
+            if (_changeNotifier is not null)
+            {
+                await _changeNotifier.NotifyAsync(evt, ct).ConfigureAwait(false);
+            }
         }
+        finally
+        {
+            InvalidateDirectTargets(evt);
+        }
+    }
 
+    private void InvalidateDirectTargets(GovernanceChangeEvent evt)
+    {
         if (_cacheInvalidators is null)
         {
             return;

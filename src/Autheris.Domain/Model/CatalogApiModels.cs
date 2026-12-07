@@ -62,7 +62,30 @@ public sealed record CatalogDatasetDetail(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<string>? Warnings = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<CatalogOperationArgumentDto>? OperationArguments = null);
+    IReadOnlyList<CatalogOperationArgumentDto>? OperationArguments = null)
+{
+    /// <summary>Opt-in (<c>include=examples</c>): curated example queries the caller may see; null when not requested.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<McpDatasetExample>? Examples { get; init; }
+
+    /// <summary>Opt-in (<c>include=lineage</c>): the dataset's lineage node as the caller may see it; null when not requested.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CatalogDatasetLineage? Lineage { get; init; }
+}
+
+/// <summary>
+/// Lineage of a dataset in the REST catalog detail: the node and only the downstream datasets the caller may see.
+/// <paramref name="HasLineage"/> is false for a dataset without a node the caller may see (unknown, foreign and hidden nodes look alike).
+/// </summary>
+public sealed record CatalogDatasetLineage(
+    bool HasLineage,
+    IReadOnlyList<string> DownstreamNodes,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Name = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Type = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? OwnerTeam = null);
 
 public sealed record CatalogOperationArgumentDto(
     string Name,

@@ -59,7 +59,8 @@ public sealed class ProcedureTransportGateTests
         }
     }
 
-    private sealed class Rig
+    /// <summary>Shared with <see cref="ProcedureScopeLimitTests"/>.</summary>
+    internal sealed class Rig
     {
         public IProcedureInvoker Invoker { get; } = Substitute.For<IProcedureInvoker>();
         public IProcedureRowScopeResolver RowScope { get; } = Substitute.For<IProcedureRowScopeResolver>();
@@ -68,7 +69,9 @@ public sealed class ProcedureTransportGateTests
         public IConsentRepository Consents { get; } = Substitute.For<IConsentRepository>();
         public IAuditLogRepository Audit { get; } = Substitute.For<IAuditLogRepository>();
 
-        public GovernedProcedureExecutionService Create(IDataSourceTransportGate? gate, string? definitionSource, string tableSource, string tableDomain = "sales")
+        public GovernedProcedureExecutionService Create(
+            IDataSourceTransportGate? gate, string? definitionSource, string tableSource, string tableDomain = "sales",
+            Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
         {
             var registry = Registry;
             var def = TestProcedureYaml.Definition(Header, "x", false, 60) with { DataSource = definitionSource };
@@ -98,7 +101,8 @@ public sealed class ProcedureTransportGateTests
                 Substitute.For<IColumnMaskingProvider>(),
                 rowScope: RowScope,
                 concurrencyGate: PermissiveGate(),
-                transportGate: gate);
+                transportGate: gate,
+                scopeGuard: scopeGuard);
         }
 
         public Task<GovernedProcedureResult> Run(GovernedProcedureExecutionService svc) =>
@@ -117,7 +121,7 @@ public sealed class ProcedureTransportGateTests
         return Autheris.Tests.Unit.TestDoubles.GrantAllReadConcurrencyGate.Instance;
     }
 
-    private static ClaimsPrincipal Caller() =>
+    internal static ClaimsPrincipal Caller() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), DefaultTenantCaller.Claim], "test")));
 
     [Theory]

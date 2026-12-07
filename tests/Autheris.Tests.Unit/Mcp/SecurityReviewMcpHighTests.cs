@@ -174,6 +174,9 @@ public sealed class SecurityReviewMcpHighTests
     [InlineData("""{"endpoint":"/api/v1/statement","method":"POST","body":{"sql":"SELECT * FROM sales.public.pub a JOIN sales.public.secret b ON a.id=b.id"}}""")]
     [InlineData("""{"endpoint":"/api/v1/statement","method":"POST","parameters":{"sql":"SELECT * FROM sales.public.secret"}}""")]
     [InlineData("""{"endpoint":"/api/v1/statement","method":"POST","body":{"query":"SELECT * FROM sales.public.secret"}}""")]
+    [InlineData("""{"endpoint":"/api/v1/sql","method":"POST","body":{"sql":"SELECT * FROM sales.public.pub a JOIN sales.public.secret b ON a.id=b.id"}}""")]
+    [InlineData("""{"endpoint":"/API/V1/SQL","method":"POST","parameters":{"sql":"SELECT * FROM sales.public.secret"}}""")]
+    [InlineData("""{"endpoint":"/api/v1/data/sales.public.secret","method":"GET"}""")]
     public async Task SR_H_01_InvokeApi_AppliesFourEyes_ToTheRealTargetTable(string args)
     {
         var result = await Guardrail(Executor()).ExecuteToolWithGuardrailAsync(
@@ -188,6 +191,8 @@ public sealed class SecurityReviewMcpHighTests
     [InlineData("""{"endpoint":"/api/v1/data/onlydomain","method":"GET"}""")]
     [InlineData("""{"endpoint":"/api/v1/statement","method":"POST","body":{"sql":"SELECT ((("}}""")]
     [InlineData("""{"endpoint":"/api/v1/statement","method":"POST"}""")]
+    [InlineData("""{"endpoint":"/api/v1/sql","method":"POST","body":{"sql":"SELECT ((("}}""")]
+    [InlineData("""{"endpoint":"/api/v1/sql","method":"POST"}""")]
     public async Task SR_H_01_InvokeApi_UnresolvableDataTarget_FailsClosed(string args)
     {
         var executor = Executor();

@@ -117,9 +117,10 @@ Git synchronization for declarative HTTP APIs ([`HttpApiSyncService.cs`](../../s
 
 1. **Mixed-commit execution order & compensation:** Composite `/api/v1/products/sync/{plan,apply}` commits apply the reversible HTTP API catalog side first and data products second. A failure during HTTP API planning or application aborts before any product creation, update, or retirement is attempted. When data product application fails after HTTP API changes have committed, the gateway executes reverse compensation over the HTTP API tables and restores commit tracking state; if compensation itself partially fails, the endpoint returns HTTP `500` with code `MIXED_SYNC_PARTIAL_APPLY`, structured `httpApis` (`committed`, `rolledBack`, `compensationFailedCount`) and `products` (`applied`, `rolledBack`) diagnostics, and mandatory `HttpApiSyncRejected` / `ProductSyncRejected` audit entries.
 2. **Transactional metadata fallback & audit rollbacks:** `TableMetadataRepositoryExtensions.UpsertBatchWithFallbackAsync` runs per-item fallback upserts inside `ITableMetadataRepository.ExecuteInTransactionAsync`. `HttpApiSyncService` additionally tracks pre-apply `TableMetadata` snapshots so a mid-fallback write failure (including non-transactional metadata stores) or a failed `HttpApiSyncApplied` audit write deletes newly created tables / restores updated or deactivated tables in reverse order and records `HttpApiSyncRejected` (`ERROR`, `reason = "APPLY_FAILED"`).
-3. **Fail-closed OpenAPI schema-key validation:** Schema keys in OpenAPI `components.schemas` (or Swagger `definitions`) whose lowercased derived table name does not match `^[a-z][a-z0-9_]{0,62}$` (such as names with dots, spaces, quotes, leading non-letters, or length exceeding 63 characters) are rejected during parsing before `TableIdentifier` construction with named reason `TABLE_NAME_INVALID` (`422` `HTTP_API_SYNC_REJECTED`) and an `HttpApiSyncRejected` audit entry in both `PlanAsync` and `ApplyAsync`.
+3. **Fail-closed OpenAPI schema-key validation:** Schema keys in OpenAPI `components.schemas` (or Swagger `definitions`) whose lowercased derived table name does not match `^[a-z][a-z0-9_]{0,62}$` (such as names with dots, spaces, quotes, leading non-letters, or length exceeding 63 characters) are rejected during parsing before `TableIdentifier` construction with reason `TABLE_NAME_INVALID` (`422` `HTTP_API_SYNC_REJECTED`, `reason: "TABLE_NAME_INVALID"`) and an `HttpApiSyncRejected` audit entry in both `PlanAsync` and `ApplyAsync`.
 4. **Per-source commit ordering & compare-and-set (`expectedPreviousCommit`):** [`GitSyncCommitCoordinator.cs`](../../src/Autheris.Application/Common/GitSyncCommitCoordinator.cs) tracks the last-applied commit SHA, monotonic `git_commit_seq`, bounded `git_commit_history`, and optional `git_commit_timestamp` per source/repository, persisted in the `SourceMeta` of the tenant's synced items (the persisted state is the single source of truth; no in-memory copy). Sync requests may include optional `expectedPreviousCommit`, `commitTimestamp`, and `parentCommits`. Mismatched compare-and-set expectations (`EXPECTED_PREVIOUS_COMMIT_MISMATCH`), re-applying an already-superseded commit, timestamps older than the last applied commit, or non-descendant `parentCommits` (`STALE_COMMIT`) fail closed with a named rejection reason and mandatory audit entry; failed applies never advance commit state.
 5. **Per-tenant apply serialization:** Both endpoint apply routes (`ProductEndpoints.Sync.cs`) and the service-level `ApplyAsync` paths acquire a re-entrant per-tenant lock (`GitSyncTenantLock`, keyed by the authenticated tenant, entries released after the last holder, cancellation-aware) so concurrent applies for the same tenant in one process execute sequentially. Across gateway instances the persisted commit compare-and-set is the safeguard.
+6. **Rejection responses:** A rejected commit answers `422` `application/problem+json` with a stable `code`: `PRODUCT_SYNC_REJECTED` when the data product side rejects it and `HTTP_API_SYNC_REJECTED` when the HTTP API side rejects it (a mixed commit reports the side that rejected it). The machine-readable cause is the `reason` member, taken from the closed reason sets `ProductSyncReasons` and `HttpApiSyncReasons` (for example `EMPTY_COMMIT`, `PLAN_HASH_REQUIRED`, `PLAN_HASH_MISMATCH`, `STALE_COMMIT`, `EXPECTED_PREVIOUS_COMMIT_MISMATCH`, `YAML_INVALID`, `TABLE_NAME_INVALID`, `PROCEDURE_TABLE_NOT_REGISTERED`); a value outside these sets is never echoed. `fileIndex` is present when the rejection concerns one file: the zero-based position of that file among the submitted files of the rejecting side (data product declarations or HTTP API artifacts, in submission order; in a single-kind commit this is the index into `files`). No file path, content or declared name is part of the body; `detail` is a human-readable summary only. Example: `{"status": 422, "code": "PRODUCT_SYNC_REJECTED", "reason": "PLAN_HASH_REQUIRED", "detail": "The commit was rejected (PLAN_HASH_REQUIRED); nothing was applied.", ...}`.
 
 Behaviour notes:
 
@@ -127,6 +128,56 @@ Behaviour notes:
 - The per-tenant lock does not serialize parallel nested applies started from inside one already-locked flow; those flows inherit the held lock.
 - Unchanged items still advance the commit head: an apply whose items are all unchanged persists the new commit in their `SourceMeta` (meta-only write), so a following request with `expectedPreviousCommit` set to that commit is accepted and re-applying an older commit is rejected as stale. For products this is a meta-only write of the commit head: no product version bump and no revision row.
 - In a `MIXED_SYNC_PARTIAL_APPLY` response, the `committed` and `rolledBack` lists can include unchanged items whose commit head was advanced.
+
+### 3.5 Git Sync Plan and Apply Contract (`/api/v1/products/sync/{plan,apply}`)
+
+Both routes take the same JSON body ([`ProductEndpoints.Sync.cs`](../../src/Autheris.Api/Endpoints/ProductEndpoints.Sync.cs), at most 4 MiB) and are callable only by the `DataProductSync` identity of the authenticated tenant; `apply` additionally refuses a read-only token. `plan` validates the commit and reports what `apply` would do without writing anything. `apply` writes only the plan that `plan` returned.
+
+**Request fields**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `commit` | string, required | Commit id, 7 to 64 hexadecimal characters. |
+| `files` | array of `{ path, content, symlink }` | The complete repository state of the commit. `*.api.yaml`, `*.api.yml` and `*.openapi.{json,yaml,yml}` files go to the HTTP API side, all other files to the data product side, unless `kind` decides. |
+| `kind` | string, optional | `products` (or `data_products`), `http_apis` (or `apis`), or `mixed`. Any other value is `400 BAD_REQUEST`. |
+| `repository` | string, optional | Source repository; it scopes retirement and commit ordering. |
+| `allowEmpty`, `removeAll`, `retire` | optional | Accept a commit without declarations, retire every data product of the source (`removeAll`, data products only), or retire or deactivate the named items. Retirements and removals are part of the plan hash. |
+| `domain` | string, optional | Governance domain of the HTTP API side. |
+| `planHash` | string, required for `apply` | The `planHash` of the `plan` response for the same body. Ignored by `plan`. |
+| `expectedPlanHash` | string, optional | Alias of `planHash`. When both are sent they must be equal (case-insensitive), otherwise `400 BAD_REQUEST`. |
+| `expectedPreviousCommit` | string, optional | Compare-and-set on the last applied commit of the source. An empty string means that no commit has been applied for the source yet. |
+| `commitTimestamp` | ISO 8601 timestamp, optional | Rejects the commit when it is older than the last applied commit of the source; stored with the commit head. |
+| `parentCommits` | array of strings, optional | Parent commit ids; the last applied commit of the source must be one of them. |
+
+**Response fields (`200`, `plan` and `apply`)**
+
+`commit`, `applied` (`false` for `plan`), `planHash` (lowercase hexadecimal SHA-256), the counts `created`, `changed`, `unchanged`, `retired`, `drift`, `warnings`, and `items[]` with `schema`, `name`, `action` and `reason`. A commit with HTTP APIs only answers with the HTTP API counts (`created`, `updated`, `unchanged`, `deactivated`, `drift`) and `items[]` that also carry `domain` and `sourceName`. A mixed commit answers with the data product fields plus a nested `httpApis` object; its top-level `planHash` is the combined hash of both sides, and that combined value is the one `apply` expects.
+
+**Plan-hash binding.** Every `apply` (data products, HTTP APIs and mixed commits) requires the plan hash. On the data product side the hash covers the tenant, the commit, the repository, `allowEmpty`, `removeAll`, the retire targets and, per item, the planned action and reason, the stored state the plan was computed against (version, status, definition hash, repository, domain) and the new definition, owner, visibility, limits and column classifications. `apply` recomputes the plan and compares the hashes in constant time. A change to the body or to the stored catalog between `plan` and `apply` therefore rejects the apply; the client plans again and reviews the new plan. `expectedPreviousCommit`, `commitTimestamp` and `parentCommits` are not part of the hash.
+
+**Commit ordering.** The source of a commit is its `repository`; without `repository` the data product side uses one default source per tenant and the HTTP API side one source per `sourceName`. Per source the gateway keeps the last applied commit, a sequence number, the last 64 applied commits and the last commit timestamp (see §3.4, item 4). The check runs in `plan` and in `apply`. Re-sending the current head commit is accepted. A commit from the history that has since been superseded (A → B → A) is stale, so a client that derives commit ids from the file content needs an id that is new per change.
+
+**Rejection reasons.** A rejected commit answers `422` with problem `code` `PRODUCT_SYNC_REJECTED` or `HTTP_API_SYNC_REJECTED`, naming the side that rejected the commit (a mixed commit answers `HTTP_API_SYNC_REJECTED` for an HTTP API validation failure and `PRODUCT_SYNC_REJECTED` for the data product side and for the plan-hash checks of the combined plan); the problem extension `reason` carries the reason code (only codes from the tables below and the other closed reason sets, never input-derived text), `fileIndex` carries the index of the offending file when there is one (see §3.4 item 6), `detail` repeats both for humans, and nothing is written. The reasons of the plan-hash binding and the commit ordering:
+
+| Reason | Cause |
+|---|---|
+| `PLAN_HASH_REQUIRED` | `apply` without `planHash` / `expectedPlanHash`, or with a blank value. |
+| `PLAN_HASH_MISMATCH` | The sent hash differs from the hash of the plan `apply` computed (changed body or changed stored state). |
+| `STALE_COMMIT` | The commit was applied before and has been superseded for the source, `commitTimestamp` is older than the last applied commit, or `parentCommits` does not contain the last applied commit. |
+| `EXPECTED_PREVIOUS_COMMIT_MISMATCH` | `expectedPreviousCommit` differs from the last applied commit, is empty although a commit was applied, or is set although no commit was applied for the source. |
+| `COMMIT_INVALID` | `commit`, `expectedPreviousCommit` or an entry of `parentCommits` is not a 7 to 64 character hexadecimal id. |
+
+Other reasons (file, YAML, field and limit validation such as `PATH_INVALID`, `YAML_INVALID`, `FIELD_INVALID`, `EMPTY_COMMIT`, `REPOSITORY_MISMATCH`, `TOO_MANY_RETIREMENTS`) are reported the same way. Every rejection is audited (`ProductSyncRejected` / `HttpApiSyncRejected`; plan-hash rejections with `phase = "plan_verify"`).
+
+Example: plan, review, then apply with the returned hash.
+
+```bash
+PLAN_HASH=$(curl -sS -X POST "$GW/api/v1/products/sync/plan" -H "Authorization: Bearer $SYNC_TOKEN" \
+  -H 'Content-Type: application/json' -d @commit.json | jq -r '.planHash')
+jq --arg h "$PLAN_HASH" '. + {planHash: $h}' commit.json > apply.json
+curl -sS -X POST "$GW/api/v1/products/sync/apply" -H "Authorization: Bearer $SYNC_TOKEN" \
+  -H 'Content-Type: application/json' -d @apply.json
+```
 
 ---
 

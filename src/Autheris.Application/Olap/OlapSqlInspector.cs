@@ -74,7 +74,20 @@ public sealed record OlapSqlInspection(
     IReadOnlyList<string> TableFunctions,
     IReadOnlyList<string> BaseTables,
     IReadOnlySet<string> Constructs,
-    IReadOnlySet<string> CteNames);
+    IReadOnlySet<string> CteNames)
+{
+    /// <summary>Number of joins of any kind (each <c>JOIN</c> node of the statement, comma joins included).</summary>
+    public int JoinCount { get; init; }
+
+    /// <summary>Number of cross joins (<c>CROSS JOIN</c> and comma joins).</summary>
+    public int CrossJoinCount { get; init; }
+
+    /// <summary>Number of set operations (<c>UNION</c>, <c>INTERSECT</c>, <c>EXCEPT</c>).</summary>
+    public int SetOperationCount { get; init; }
+
+    /// <summary>The statement contains a recursive CTE.</summary>
+    public bool HasRecursiveCte { get; init; }
+}
 
 /// <summary>
 /// Validates client SQL with the DuckDB parser (<c>json_serialize_sql</c>: only a single <c>SELECT</c> can be serialized, every parse
@@ -95,6 +108,12 @@ public static class OlapSqlInspector
     public const string ConstructQualify = "QUALIFY";
     public const string ConstructCrossJoin = "CROSS_JOIN";
     public const string ConstructNonEquiJoin = "NON_EQUI_JOIN";
+
+    // Only feeds the cost estimate: a false match inside a literal over-prices, never under-prices.
+    private static readonly Regex RecursiveKeyword = new(
+        @"\bwith\s+recursive\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(250));
 
     private static readonly Regex LateralKeyword = new(
         @"\blateral\b",
@@ -259,7 +278,13 @@ public static class OlapSqlInspector
                 collector.Constructs.Add(ConstructLateral);
             }
 
-            return new OlapSqlInspection(count, collector.Functions, collector.TableFunctions, collector.BaseTables, collector.Constructs, collector.CteNameSet);
+            return new OlapSqlInspection(count, collector.Functions, collector.TableFunctions, collector.BaseTables, collector.Constructs, collector.CteNameSet)
+            {
+                JoinCount = collector.JoinCount,
+                CrossJoinCount = collector.CrossJoinCount,
+                SetOperationCount = collector.SetOperationCount,
+                HasRecursiveCte = collector.HasRecursiveCte || RecursiveKeyword.IsMatch(sql)
+            };
         }
         catch (JsonException)
         {
@@ -269,6 +294,14 @@ public static class OlapSqlInspector
 
     private sealed class Collector
     {
+        public int JoinCount { get; set; }
+
+        public int CrossJoinCount { get; set; }
+
+        public int SetOperationCount { get; set; }
+
+        public bool HasRecursiveCte { get; set; }
+
         private readonly HashSet<string> _cteNames = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _rawBaseTables = [];
 
@@ -394,7 +427,14 @@ public static class OlapSqlInspector
 
                 break;
             case "JOIN":
+                c.JoinCount++;
                 InspectJoin(obj, c);
+                break;
+            case "SET_OPERATION_NODE":
+                c.SetOperationCount++;
+                break;
+            case "RECURSIVE_CTE_NODE":
+                c.HasRecursiveCte = true;
                 break;
         }
 
@@ -433,6 +473,7 @@ public static class OlapSqlInspector
                 c.Constructs.Add(ConstructLateral);
                 break;
             case "CROSS":
+                c.CrossJoinCount++;
                 c.Constructs.Add(ConstructCrossJoin);
                 break;
             case "REGULAR":

@@ -208,7 +208,7 @@ public sealed class Issue143ScopeBlindPathTests
                     ReadHashes.Add(hash);
                     return Task.FromResult(hash != null && store.TryGetValue(hash, out var hit) ? hit : null);
                 });
-            cache.SetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            cache.SetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>())
                 .Returns(ci =>
                 {
                     var hash = ci.ArgAt<string?>(5);
@@ -395,7 +395,7 @@ public sealed class Issue143ScopeBlindPathTests
         // A miss: what is stored is the plain decision of the key (no clearance), the caller still gets the restricted copy.
         var writes = new List<TableAccessDecision>();
         var missCache = Substitute.For<IConsentCacheService>();
-        missCache.SetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+        missCache.SetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
                 writes.Add(ci.ArgAt<TableAccessDecision>(3));

@@ -75,7 +75,9 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.VirtualFilters.Federation.IVirtualFilterKeySetProvider, Autheris.Application.VirtualFilters.Federation.SqlVirtualFilterKeySetProvider>();
         // F-GOV-14 (WI-6): without this registration a WebSQL cross-source query over a protected HTTP table is denied.
         services.AddSingleton<Autheris.Application.VirtualFilters.Federation.IVirtualFilterFederationPlanner, Autheris.Application.VirtualFilters.Federation.VirtualFilterFederationPlanner>();
-        services.AddSingleton<ConsentCacheService>();
+        // The consent decision cache owns its memory cache: invalidating it never touches entries of the shared IMemoryCache.
+        services.AddSingleton<ConsentDecisionMemoryCache>();
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<ConsentCacheService>(sp, sp.GetRequiredService<ConsentDecisionMemoryCache>()));
         services.AddSingleton<IConsentCacheService>(sp => sp.GetRequiredService<ConsentCacheService>());
         services.AddSingleton<Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator>(sp => sp.GetRequiredService<ConsentCacheService>());
     }

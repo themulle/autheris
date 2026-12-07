@@ -1,0 +1,3 @@
+# Skip sites (Skip =, SkipUnless =, SkipWhen =, Assert.Skip*) per file under tests/Autheris.Tests.Integration and tests/Autheris.Tests.Parity.
+# Format: path|count. Counts may only fall; a new file with a skip is rejected. Regenerate locally with AUTHERIS_UPDATE_BASELINES=1.
+tests/Autheris.Tests.Integration/SparkTestSupport.cs|2

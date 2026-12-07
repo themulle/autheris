@@ -144,7 +144,7 @@ Response:
 ### Apply Semantics
 
 - **Atomic apply:** all revocations and creations of one manifest are written by `IConsentRepository.ReplaceConsentsAsync` in **one transaction with one epoch bump**, together with the `GITOPS_CONSENT_APPLY` audit entries. A fault leaves nothing changed and writes no audit record.
-- **All or nothing on validation:** the checks below run for all policies of tables registered in the catalog before anything is written, also in dry-run. The first refused policy rejects the whole manifest with `400`; nothing is applied.
+- **All or nothing on validation:** the checks below run for all policies of tables registered in the catalog before anything is written, also in dry-run. The first refused policy rejects the whole manifest with `400`; nothing is applied. Policies refused by the [secret data rule](#secret-data-needs-two-approvals) are all listed in one response.
 - **Authenticated caller SID required:** the apply needs a principal that carries a user SID; that SID is the actor of every audit record. A principal without one is rejected (`403`) before any read or write, and no stand-in actor exists.
 - **Ambiguous manifests are refused:** a manifest with more than one policy for the same table and grantee is rejected as a whole before anything is written.
 - **Unknown tables are skipped:** a policy for a table that is not registered in the catalog is skipped with a detail line (`Table '...' not found in catalog; skipped policy.`). No further check runs for a skipped policy: the grantee type, effect and `validUntil` rules below apply only to policies of registered tables.
@@ -173,7 +173,7 @@ What is still accepted for individual grantees:
 - An `Allow` with only `Mask` and `Deny` column rules (or no column rules) on a table that is not sensitive, for example a dataset classified `INTERNAL` without classified or masked columns.
 - A `Deny` policy on any table.
 
-The same `Allow` policies for a `Group` grantee are accepted, `Clear` rules and sensitive tables included: the four-eyes rule applies to individual grantees only.
+The same `Allow` policies for a `Group` grantee are accepted, `Clear` rules and sensitive tables included: the four-eyes rule applies to individual grantees only. Secret data is the exception for every grantee type, see [Secret Data Needs Two Approvals](#secret-data-needs-two-approvals).
 
 #### Seeding Test and Demo Environments
 
@@ -182,6 +182,42 @@ To give individual test or demo users clear-text or sensitive access declarative
 - **One group per test user (recommended for declarative seeding):** create a directory group per test user (for example `autheris-test-alice`), make the user its only member, and grant the policies to that group (`granteeType: "Group"`, `granteeRef` = group SID). The test user's token or group resolution must list the group, and the applying principal must not be a member of it (self-grant rule). The policies are applied unchanged, including `Clear` rules and sensitive tables. Use this for test and demo data only: a group grant is standing access and is not subject to the individual class limits, four-eyes approval or individual recertification, so it must not stand in for individual access to real data.
 - **Consent request and approval workflow:** the test user requests access with `POST /api/v1/consent/requests` and an approver decides with `POST /api/v1/consent/requests/{id}/decision` (a second independent approver for tables that require four-eyes approval). The workflow records the approvals that a manifest cannot carry.
 - **Individual manifest policies** remain suitable for `Mask`-only access on non-sensitive tables and for `Deny` policies.
+
+### Secret Data Needs Two Approvals
+
+A grant on `SECRET` data needs two distinct approvals, and a manifest has one decider (the Data Governance apply or the one confirmation of an IT proposal). An `Allow` policy for any grantee type (`Group` included) on a registered table whose highest effective protection class (table or any column, after legacy mapping and governance overrides) is `SECRET` is therefore refused, and the whole manifest is rejected. Request such access through the permission request workflow instead. A `Deny` policy on secret data is accepted.
+
+The refusal answers `400 SECRET_GRANT_REQUIRES_FOUR_EYES` with the fixed `detail` "The grant violates the grant rules." on every declarative path: apply, `dryRun=true`, proposal submit and preview, and proposal confirm. The problem body names the refused policies:
+
+| Extension | Type | Content |
+|---|---|---|
+| `policyIndex` | number | Zero-based position in `policies` of the first refused policy. |
+| `target` | string | Catalog identifier (`domain.schema.table`) of the table that policy resolved to. |
+| `violations` | array | Every refused policy in manifest order, each as `{ "policyIndex": n, "target": "...", "code": "SECRET_GRANT_REQUIRES_FOUR_EYES" }`; at most 1000 entries. |
+| `violationsTruncated` | boolean | `true` when more than 1000 policies were refused; the list then holds the first 1000. |
+| `maxValidTo` | null | Unchanged; carries no value for this code. |
+
+```json
+{
+  "type": "urn:autheris:error:SECRET_GRANT_REQUIRES_FOUR_EYES",
+  "status": 400,
+  "code": "SECRET_GRANT_REQUIRES_FOUR_EYES",
+  "detail": "The grant violates the grant rules.",
+  "maxValidTo": null,
+  "policyIndex": 1,
+  "target": "default.sales.payroll",
+  "violations": [
+    { "policyIndex": 1, "target": "default.sales.payroll", "code": "SECRET_GRANT_REQUIRES_FOUR_EYES" },
+    { "policyIndex": 3, "target": "default.sales.ledger", "code": "SECRET_GRANT_REQUIRES_FOUR_EYES" }
+  ],
+  "violationsTruncated": false
+}
+```
+
+- **Dry run:** a dry run with refused policies answers the same `400`, not a `200` diff, like every other validation refusal. A client removes the listed policies and runs the dry run again.
+- **Order of checks:** the manifest-wide checks (grantee types, duplicates, descriptions, `validUntil`, scope entries) and a refusal of a policy placed before the first secret policy still answer with their own code. After the first secret policy, later policies only run the secret check, so the list is complete and the response is the secret refusal.
+- **Targets:** `target` is the identifier the catalog stores for the table, not the text of the manifest. Tables that are skipped (not registered, inactive, or owned by another tenant) are never listed.
+- Apply and confirm stay all or nothing: no consent, proposal or audit entry is written, and a refused confirm leaves the proposal pending.
 
 ### MCP Tool `describe_my_access`
 

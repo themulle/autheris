@@ -87,6 +87,25 @@ public sealed partial class ODataHandler : IODataHandler
 
     internal Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? ScopeGuard { get; init; }
 
+    /// <summary>Gateway:RowLimits:OData: page size without $top and the ceiling of $top.</summary>
+    internal Autheris.Domain.Options.ChannelRowLimitOptions RowLimits { get; init; } = new();
+
+    /// <summary>Page size without $top when OData has no own value.</summary>
+    internal const int DefaultPageRows = 100;
+
+    /// <summary>Ceiling of $top when OData has no own value; a configured value of 0 or less also means this (never unbounded).</summary>
+    internal const int DefaultMaxPageRows = 1000;
+
+    /// <summary>The ceiling of $top: RowLimits:OData:MaxAllowedRows, at most <see cref="Autheris.Application.Sql.SqlRowLimit.HardMaxRows"/>.</summary>
+    internal static int ResolveMaxTop(Autheris.Domain.Options.ChannelRowLimitOptions? limits) =>
+        limits?.MaxAllowedRows is > 0 and var max
+            ? (int)Math.Min(max, Autheris.Application.Sql.SqlRowLimit.HardMaxRows)
+            : DefaultMaxPageRows;
+
+    /// <summary>The page without $top: RowLimits:OData:DefaultMaxRows, never above <see cref="ResolveMaxTop"/>.</summary>
+    internal static int ResolveDefaultTop(Autheris.Domain.Options.ChannelRowLimitOptions? limits) =>
+        (int)Math.Min(limits?.DefaultMaxRows is > 0 and var rows ? rows : DefaultPageRows, ResolveMaxTop(limits));
+
     internal Autheris.Application.Common.Interfaces.IClientIpResolver? ClientIpResolver { get; init; }
 
     internal Func<string, TableFilterClause> ParseFilter { get; init; } = static filter => ODataFilterParser.Parse(filter);
@@ -296,11 +315,11 @@ public sealed partial class ODataHandler : IODataHandler
             ? $"{key}:g{_transportResolver.Generation}:s{version.StructureVersion}:c{version.ContentVersion}:e{governanceEpoch}"
             : null;
 
-    private async Task<(IReadOnlyList<Autheris.Domain.Model.TableMetadata> Tables, bool Complete, Autheris.Application.Catalog.CatalogVersion Version)> GetAuthorizedTablesCoreAsync(ClaimsPrincipal? principal, CancellationToken ct)
+    private async Task<(AuthorizedTableSet Tables, bool Complete, Autheris.Application.Catalog.CatalogVersion Version)> GetAuthorizedTablesCoreAsync(ClaimsPrincipal? principal, CancellationToken ct)
     {
         if (principal?.Identity?.IsAuthenticated != true)
         {
-            return (Array.Empty<Autheris.Domain.Model.TableMetadata>(), true, default);
+            return (AuthorizedTableSet.None, true, default);
         }
 
         var version = await _versionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
@@ -313,9 +332,9 @@ public sealed partial class ODataHandler : IODataHandler
         }
 
         var cacheKey = AuthorizedTablesCacheKey(principal, version, governanceEpoch);
-        if (cacheKey != null && _memoryCache.TryGetValue(cacheKey, out IReadOnlyList<Autheris.Domain.Model.TableMetadata>? cachedTables) && cachedTables != null)
+        if (cacheKey != null && _memoryCache.TryGetValue(cacheKey, out AuthorizedTableSet? cached) && cached != null)
         {
-            return (cachedTables, true, version);
+            return (cached, true, version);
         }
 
         var complete = true;
@@ -368,12 +387,39 @@ public sealed partial class ODataHandler : IODataHandler
             }
         }
 
+        var authorized = new AuthorizedTableSet(authorizedTables);
         if (complete && cacheKey != null)
         {
-            SetCache(cacheKey, (IReadOnlyList<Autheris.Domain.Model.TableMetadata>)authorizedTables, EstimateTablesSize(authorizedTables));
+            SetCache(cacheKey, authorized, EstimateTablesSize(authorizedTables));
         }
 
-        return (authorizedTables, complete, version);
+        return (authorized, complete, version);
+    }
+
+    /// <summary>
+    /// Resolves a flat entity set name through the caller's authorized table set (the cached set <c>$metadata</c> is built from, so the
+    /// candidate rules, the access check and the collision suffixes are the same). No catalog read happens while the set is cached.
+    /// </summary>
+    public async Task<TableIdentifier?> ResolveEntitySetAsync(ClaimsPrincipal? principal, string entitySetName, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(entitySetName))
+        {
+            return null;
+        }
+
+        var (tables, _, _) = await GetAuthorizedTablesCoreAsync(principal, ct).ConfigureAwait(false);
+        return tables.Names.TryResolve(entitySetName, out var table) ? table : null;
+    }
+
+    /// <summary>The authorized tables of one principal with their entity names, built once per cache entry.</summary>
+    private sealed class AuthorizedTableSet(IReadOnlyList<Autheris.Domain.Model.TableMetadata> tables)
+        : System.Collections.ObjectModel.ReadOnlyCollection<Autheris.Domain.Model.TableMetadata>(tables is IList<Autheris.Domain.Model.TableMetadata> list ? list : tables.ToList())
+    {
+        public static readonly AuthorizedTableSet None = new([]);
+
+        private ODataEntityNames? _names;
+
+        public ODataEntityNames Names => _names ??= ODataEntityNames.For(this);
     }
 
     public Task<ODataQueryResult> ExecuteEntitySetQueryAsync(
@@ -462,9 +508,11 @@ public sealed partial class ODataHandler : IODataHandler
             }
         }
 
-        // Safe limit handling: default top 100, max 1000
+        // Gateway:RowLimits:OData bounds the page (default 100 without $top, $top at most 1000 unless configured).
         // EXT-19: $top=0 is the standard count probe and returns no rows.
-        var effectiveTop = top.HasValue ? Math.Clamp(top.Value, 0, 1000) : 100;
+        var effectiveTop = top.HasValue ? Math.Clamp(top.Value, 0, ResolveMaxTop(RowLimits)) : ResolveDefaultTop(RowLimits);
+        // the page the client asked for; a server cap (row limit or scope) below it is reported as truncation.
+        var requestedTop = top ?? effectiveTop;
         var effectiveSkip = skip.HasValue ? Math.Max(0, skip.Value) : 0;
 
         IReadOnlyList<string>? requestedFields = null;
@@ -558,33 +606,35 @@ public sealed partial class ODataHandler : IODataHandler
         {
             // O8: the client went away; SqlClient reports the cancelled command as SqlException, not as cancellation.
             _logger.LogInformation("OData query for {Table} cancelled by the client ({ExceptionType}).", table, ex.GetType().Name);
-            return Error(499, "ClientClosedRequest", "The client closed the request.");
+            return Error(499, ODataErrorCodes.ClientClosedRequest, ODataErrorCodes.FixedMessage(ODataErrorCodes.ClientClosedRequest)!);
         }
         catch (Autheris.Domain.Exceptions.GatewayInvalidQueryException iqEx)
         {
+            // The executor text names properties, columns and tables (an existence oracle); it stays in the log.
             _logger.LogWarning("OData query for {Table} rejected: {Message}", table, iqEx.Message);
-            return Error(400, "InvalidQueryOption", iqEx.Message);
+            return Error(400, ODataErrorCodes.InvalidQueryOption, ODataErrorCodes.InvalidQueryMessage);
         }
         catch (Autheris.Domain.Exceptions.GatewayThrottledException thEx)
         {
             _logger.LogWarning("OData query for {Table} throttled (too many concurrent reads).", table);
-            return Error(429, "TooManyRequests", thEx.Message, thEx.RetryAfterSeconds);
+            return Error(429, ODataErrorCodes.TooManyRequests, ODataErrorCodes.TooManyRequestsMessage, thEx.RetryAfterSeconds);
         }
         catch (Autheris.Domain.Exceptions.GatewayNotImplementedException niEx)
         {
             _logger.LogWarning("OData query for {Table} uses an unsupported option: {Message}", table, niEx.Message);
-            return Error(501, "NotImplemented", niEx.Message);
+            return Error(501, ODataErrorCodes.NotImplemented, ODataErrorCodes.NotImplementedMessage);
         }
         catch (Autheris.Domain.Exceptions.GatewayUnsupportedColumnTypeException utEx)
         {
+            // The exception names the column and its native type (backend fingerprint); both stay in the log.
             _logger.LogWarning(utEx, "OData query for {Table} hit an unsupported column type.", table);
-            return Error(501, "UnsupportedColumnType", utEx.Message);
+            return Error(501, ODataErrorCodes.UnsupportedColumnType, ODataErrorCodes.UnsupportedColumnTypeMessage);
         }
         catch (Autheris.Domain.Exceptions.GatewaySecurityException sizeEx) when (sizeEx.ErrorCode == "RESPONSE_TOO_LARGE")
         {
             // O11: a size limit is not an access decision; tell the client how to narrow the request.
             _logger.LogWarning("OData query for {Table} exceeded the response size limit.", table);
-            return Error(400, "ResponseTooLarge", "The response exceeds the size limit. Narrow it with $select or a smaller $top.");
+            return Error(400, ODataErrorCodes.ResponseTooLarge, ODataErrorCodes.FixedMessage(ODataErrorCodes.ResponseTooLarge)!);
         }
         catch (Autheris.Domain.Exceptions.TableNotFoundException nfEx)
         {
@@ -615,9 +665,9 @@ public sealed partial class ODataHandler : IODataHandler
             return new ODataQueryResult(
                 Success: false,
                 StatusCode: 401,
-                Payload: ODataResponseFormatter.FormatErrorResponse("UNAUTHORIZED", unEx.Message),
+                Payload: ODataResponseFormatter.FormatErrorResponse("UNAUTHORIZED", ODataErrorCodes.UnauthorizedMessage),
                 ErrorCode: "UNAUTHORIZED",
-                ErrorMessage: unEx.Message
+                ErrorMessage: ODataErrorCodes.UnauthorizedMessage
             );
         }
         catch (Autheris.Domain.Exceptions.TransportNotAllowedException)
@@ -662,13 +712,13 @@ public sealed partial class ODataHandler : IODataHandler
         catch (Exception ex) when (DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Timeout)
         {
             _logger.LogWarning(ex, "OData query for {Table} timed out.", table);
-            return Error(504, "ExecutionTimeout", "The query exceeded the execution time limit. Narrow the query or check database locks.", TimeoutRetryAfterSeconds);
+            return Error(504, ODataErrorCodes.ExecutionTimeout, ODataErrorCodes.FixedMessage(ODataErrorCodes.ExecutionTimeout)!, TimeoutRetryAfterSeconds);
         }
         catch (Exception ex) when (DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Unavailable)
         {
             // O7: deadlock, failover, exhausted pool: retryable, and the database error text stays in the log.
             _logger.LogWarning(ex, "OData query for {Table} failed with a transient data source error.", table);
-            return Error(503, "ServiceUnavailable", "The data source is temporarily unavailable. Retry later.", UnavailableRetryAfterSeconds);
+            return Error(503, ODataErrorCodes.ServiceUnavailable, ODataErrorCodes.FixedMessage(ODataErrorCodes.ServiceUnavailable)!, UnavailableRetryAfterSeconds);
         }
         catch (Exception ex) when (Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped))
         {
@@ -733,7 +783,8 @@ public sealed partial class ODataHandler : IODataHandler
         return new ODataQueryResult(
             Success: true,
             StatusCode: 200,
-            Payload: payload
+            Payload: payload,
+            Truncated: nextLink != null && effectiveTop < requestedTop
         );
     }
 

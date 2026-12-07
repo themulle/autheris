@@ -33,11 +33,8 @@ public sealed partial class TableAccessPolicy
         var useCache = _cacheService != null && query.SupplementalConsents is not { Count: > 0 } && !(query.AllowOnly && query.ConsentPrefetch is not null);
         if (useCache)
         {
+            // The cache keys every decision by the catalog version itself (current version on reads, snapshot version on writes).
             contextHash = IConsentCacheService.ComputeSubjectContextHash(query.GroupSids, query.Roles, scopes, alternateUserSids);
-            if (catalogVersionAtLoad is { } ver)
-            {
-                contextHash = $"{contextHash}:cat.{ver.StructureVersion}.{ver.ContentVersion}";
-            }
 
             var cached = await _cacheService!.GetCachedDecisionAsync(query.Tenant, query.UserSid, table, contextHash, ct).ConfigureAwait(false);
             if (cached != null && !IsUntypedConsentFilter(cached, query.Metadata))
@@ -46,8 +43,8 @@ public sealed partial class TableAccessPolicy
             }
         }
 
-        // RR-L4-06: epoch snapshot BEFORE loading consents (compare-and-set on cache write)
-        var epochAtLoad = useCache ? await _cacheService!.GetEpochSnapshotAsync(table, ct).ConfigureAwait(false) : 0;
+        // RR-L4-06: cache state snapshot BEFORE loading consents (compare-and-set on cache write)
+        var loadSnapshot = useCache ? await _cacheService!.GetLoadSnapshotAsync(query.Tenant, table, ct).ConfigureAwait(false) : null;
         var subjects = query.GetEffectiveSubjectSids();
         var now = _timeProvider.GetUtcNow();
         // Issue #1043: a batch of decisions reads the consents once (ConsentBatchPrefetch re-applies the per-table rules at `now`).
@@ -150,7 +147,7 @@ public sealed partial class TableAccessPolicy
                                  ? query.Protection.TableClass > Autheris.Domain.Security.ProtectionClass.Internal
                                  : _protectionProvider is null);
                 var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(isHigh, activeConsents, _timeProvider.GetUtcNow());
-                await _cacheService!.SetCachedDecisionAsync(query.Tenant, query.UserSid, table, decision, ttl, contextHash!, epochAtLoad, ct).ConfigureAwait(false);
+                await _cacheService!.SetCachedDecisionAsync(query.Tenant, query.UserSid, table, decision, ttl, contextHash!, loadSnapshot, ct).ConfigureAwait(false);
             }
         }
 

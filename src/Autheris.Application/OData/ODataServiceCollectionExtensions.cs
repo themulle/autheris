@@ -35,7 +35,10 @@ public static class ODataServiceCollectionExtensions
         {
             EpochProvider = sp.GetService<Autheris.Application.Governance.Caching.GovernanceEpochProvider>(),
             ScopeGuard = sp.GetService<Autheris.Application.Common.Quota.IScopeQueryExecutionGuard>(),
-            ClientIpResolver = sp.GetService<Autheris.Application.Common.Interfaces.IClientIpResolver>()
+            ClientIpResolver = sp.GetService<Autheris.Application.Common.Interfaces.IClientIpResolver>(),
+            RowLimits = sp.GetService<Microsoft.Extensions.Options.IOptionsMonitor<GatewayOptions>>()?.CurrentValue.RowLimits?.OData
+                ?? gatewayOptions.RowLimits?.OData
+                ?? new ChannelRowLimitOptions()
         });
         return services;
     }

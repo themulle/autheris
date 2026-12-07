@@ -290,9 +290,36 @@ public static partial class GovernanceEndpoints
             ex.ErrorCode,
             "The grant violates the grant rules.",
             context,
-            new Dictionary<string, object?>(StringComparer.Ordinal) { ["maxValidTo"] = ex.MaxValidTo }),
+            GrantViolationExtensions(ex)),
         _ => null
     };
+
+    /// <summary>
+    /// The extensions of a grant refusal: <c>maxValidTo</c>, and for a refusal that names manifest policies the first one (<c>policyIndex</c>,
+    /// <c>target</c>) and the bounded list of all of them. Built from the typed properties only, never from the exception message.
+    /// </summary>
+    private static Dictionary<string, object?> GrantViolationExtensions(Autheris.Application.Governance.Grants.GrantPolicyViolationException ex)
+    {
+        var extensions = new Dictionary<string, object?>(StringComparer.Ordinal) { ["maxValidTo"] = ex.MaxValidTo };
+        if (ex.Violations.Count == 0)
+        {
+            return extensions;
+        }
+
+        var listed = Math.Min(ex.Violations.Count, ApiProblems.MaxViolations);
+        var violations = new ProblemPolicyViolation[listed];
+        for (var i = 0; i < listed; i++)
+        {
+            var violation = ex.Violations[i];
+            violations[i] = new ProblemPolicyViolation(violation.PolicyIndex, violation.Target, violation.Code);
+        }
+
+        extensions["policyIndex"] = ex.PolicyIndex;
+        extensions["target"] = ex.Target;
+        extensions["violations"] = violations;
+        extensions["violationsTruncated"] = ex.ViolationsTruncated || ex.Violations.Count > listed;
+        return extensions;
+    }
 
     /// <summary>Absent: the caller's default (Data Governance applies, IT proposes); <c>apply</c> or <c>propose</c>; anything else is invalid.</summary>
     private static bool TryParseManifestMode(IQueryCollection query, out bool? propose)

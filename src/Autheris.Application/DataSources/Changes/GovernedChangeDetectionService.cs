@@ -42,6 +42,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
     private readonly byte[] _signingKeyBytes;
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
+    private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
 
     public GovernedChangeDetectionService(
         ITableMetadataRepository metadataRepository,
@@ -52,8 +53,10 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         IOptions<ChangeDetectionOptions>? options = null,
         Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
         Microsoft.Extensions.Logging.ILogger<GovernedChangeDetectionService>? logger = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
     {
+        _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _logger = logger;
         _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
@@ -136,13 +139,23 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
             QueryCost: notModified ? 0.0 : 1.0);
     }
 
-    public async Task<ChangesSinceResponse> GetChangesSinceAsync(
+    /// <summary>Runs the delta read under the caller's per-scope limits (concurrency, duration, result rows).</summary>
+    public Task<ChangesSinceResponse> GetChangesSinceAsync(
         ChangesSinceRequest request,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.User);
 
+        return _scopeGuard.RunAsync(request.User, apiKey: null, request.ClientIp, (lease, scopedCt) =>
+            GetChangesSinceScopedAsync(request, lease, scopedCt), ct);
+    }
+
+    private async Task<ChangesSinceResponse> GetChangesSinceScopedAsync(
+        ChangesSinceRequest request,
+        Autheris.Application.Common.Quota.ScopeExecutionLease lease,
+        CancellationToken ct)
+    {
         var metadata = await RequireTableMetadataAsync(request.Table, ct).ConfigureAwait(false);
         var decision = await GovernedQueryStages.AuthorizeTableAsync(
             _pdp,
@@ -218,7 +231,13 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
 
         // VF-13: at most MaxChangesPerCall changes are materialized. The provider is asked for the cap plus one; on an overflow the call is cut at the
         // last complete version (the records of one version are never split), HasMore is set and the cursor is issued at that version.
-        int cap = Math.Max(1, _options.MaxChangesPerCall);
+        // The scope's MaxResultRows narrows the per-call cap; a single version larger than the narrowed cap fails closed below.
+        // A caller-side bound (the MCP row cap) can only lower the cap, never raise it.
+        int cap = Math.Max(1, lease.ClampRows(_options.MaxChangesPerCall));
+        if (request.MaxChanges is > 0 and var callerCap && callerCap < cap)
+        {
+            cap = callerCap;
+        }
         var fetched = await _versionProvider.GetChangesBetweenAsync(
             request.Table,
             cursorPayload.SyncVersion,

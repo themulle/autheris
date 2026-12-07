@@ -95,7 +95,8 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             analyticsOptions: rewrite.AnalyticsOptions,
             protectionProvider: rewrite.ProtectionProvider,
             servicePresence: rewrite.ServicePresence,
-            hitlStepUpEnforcer: rewrite.HitLStepUpEnforcer);
+            hitlStepUpEnforcer: rewrite.HitLStepUpEnforcer,
+            analysisCache: rewrite.AnalysisCache);
 
         _executor = new GovernedSqlExecutor(
             _rewriter,

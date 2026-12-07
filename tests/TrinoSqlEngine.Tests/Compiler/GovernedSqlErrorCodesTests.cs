@@ -16,7 +16,7 @@ public class GovernedSqlErrorCodesTests
         [GovernedSqlErrorCodes.MethodNotAllowed, "This SQL endpoint cannot be executed via HTTP GET."],
         [GovernedSqlErrorCodes.WriteBudgetExhausted, "Write budget exhausted for this tenant and identity. Retry after the budget window resets."],
         [GovernedSqlErrorCodes.DmlWriteConnectionMissing, "DML execution is not enabled for this data source because no dedicated write connection string is configured."],
-        [GovernedSqlErrorCodes.QueryCostExceeded, "The statement cost exceeds the allowed limit. Add a LIMIT, a filter or fewer joins."],
+        [GovernedSqlErrorCodes.QueryCostExceeded, "The statement cost exceeds the allowed limit. Lower the LIMIT or page with page.size, add a filter or use fewer joins."],
         [GovernedSqlErrorCodes.RateLimitExceeded, "Query cost quota exhausted."],
         [GovernedSqlErrorCodes.ServiceUnavailable, "The service is temporarily unavailable."],
         [GovernedSqlErrorCodes.PagingUnsupported, "Statement paging is not supported for this request."],
@@ -203,7 +203,7 @@ public class GovernedSqlErrorCodesTests
         var cost = new SqlCostExceededException(120, 100);
         Assert.Equal(120, cost.EstimatedCost);
         Assert.Equal(100, cost.MaxAllowedCost);
-        Assert.Equal("The statement cost exceeds the allowed limit. Add a LIMIT, a filter or fewer joins.", cost.Message);
+        Assert.Equal("The statement cost exceeds the allowed limit. Lower the LIMIT or page with page.size, add a filter or use fewer joins.", cost.Message);
 
         var quota = new SqlQuotaExhaustedException(42);
         Assert.Equal(42, quota.RetryAfterSeconds);

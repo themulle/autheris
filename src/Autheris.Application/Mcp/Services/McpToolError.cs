@@ -309,7 +309,9 @@ public static partial class McpToolError
             MaxAllowedCost = maxAllowed,
             RetryAfterSeconds = retry,
             Function = mapped.Subject is { Kind: SqlErrorSubject.Function } subject ? subject.Name : null,
-            Reason = mapped.Reason
+            Reason = mapped.Reason,
+            // The challenge of a step-up goes back to the caller that raised it (Serialize keeps it only for STEP_UP_REQUIRED).
+            TicketId = SqlFailureClassifier.FindStepUp(exception)?.TicketId
         };
     }
 

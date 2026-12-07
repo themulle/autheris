@@ -95,7 +95,7 @@ internal static class AggregateFailureMapper
         HitLStepUpRequiredException stepUp => AggregateErrors.StepUpRequired(stepUp.TicketId),
         GatewayForbiddenException or TableNotFoundException => AggregateErrors.Create("ACCESS_DENIED", AggregateErrors.AccessDeniedMessage),
         CostLimitExceededException => AggregateErrors.Create("QUERY_TOO_COMPLEX", AggregateErrors.TooComplexMessage),
-        TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException or Autheris.Domain.Model.RequiredFilterColumnMissingException => AggregateErrors.Create("REQUIRED_FILTER_COLUMN_MISSING", "A required filter column is missing."),
+        TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException => AggregateErrors.Create("REQUIRED_FILTER_COLUMN_MISSING", "A required filter column is missing."),
         GatewayThrottledException => AggregateErrors.Create("TOO_MANY_REQUESTS", AggregateErrors.ThrottledMessage),
         // #389 (I389-SC-03): by type only, never by message; the derived type must precede the GatewayInvalidQueryException arm.
         AggregationPrivacyRestrictedException => AggregateErrors.Create(AggregationErrorCodes.PrivacyRestricted, AggregationPrivacyRestrictedException.FixedMessage),

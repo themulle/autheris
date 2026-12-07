@@ -18,6 +18,20 @@ public static class CrossSourceRelationErrorCodes
     public const string RelationKeyMasked = "RELATION_KEY_MASKED";
     public const string CrossSourceKeyMasked = "CROSS_SOURCE_KEY_MASKED";
     public const string CrossSourceSortNotSupported = "CROSS_SOURCE_SORT_NOT_SUPPORTED";
+
+    /// <summary>
+    /// The client text of a cross-source relation code. The exception message names relations, join keys and the tables of both
+    /// sides (some of which the caller may not see), so it stays in the server log; every channel answers this text instead.
+    /// </summary>
+    public static string FixedMessage(string? code) => code switch
+    {
+        CrossSourceRelationNotEnabled => "Relations across data sources are not enabled for this request.",
+        CrossSourceRelationKeyNotClear => "The relation cannot be resolved: its join key is not readable in clear text for the current caller.",
+        RelationKeyMasked => "The relation cannot be resolved: its join key is masked for the current caller.",
+        CrossSourceKeyMasked => "The relation across data sources cannot be resolved: its join key is masked for the current caller.",
+        CrossSourceSortNotSupported => "Sorting by a relation across data sources is not supported.",
+        _ => "The relation cannot be resolved."
+    };
 }
 
 /// <summary>

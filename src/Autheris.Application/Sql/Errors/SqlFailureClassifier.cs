@@ -20,13 +20,18 @@ public enum SqlFailureKind
     Internal
 }
 
+/// <summary>A classified SQL failure: the kind, the fixed message and stable code of the failure, never exception text.</summary>
+/// <param name="Hint">The fixed server hint of the mapped code (same text as the WebSQL problem <c>hint</c>), when it has one.</param>
+/// <param name="TicketId">The Human-in-the-Loop challenge of a <c>STEP_UP_REQUIRED</c> failure; returned only to the caller who raised it.</param>
 public sealed record SqlFailure(
     SqlFailureKind Kind,
     string FixedMessage,
     string? Code = null,
     int? Line = null,
     int? Column = null,
-    Exception? Exception = null);
+    Exception? Exception = null,
+    string? Hint = null,
+    string? TicketId = null);
 
 public static class SqlFailureClassifier
 {
@@ -66,8 +71,23 @@ public static class SqlFailureClassifier
         {
             Line = line,
             Column = col,
-            Exception = ex
+            Exception = ex,
+            TicketId = string.Equals(failure.Code, HitLStepUpRequiredException.Code, StringComparison.Ordinal) ? FindStepUp(ex)?.TicketId : null
         };
+    }
+
+    /// <summary>The step-up challenge in the exception or its inner chain (the governed rewriter wraps engine exceptions).</summary>
+    public static HitLStepUpRequiredException? FindStepUp(Exception? ex)
+    {
+        for (var (current, depth) = (ex, 0); current is not null && depth < 8; current = current.InnerException, depth++)
+        {
+            if (current is HitLStepUpRequiredException stepUp)
+            {
+                return stepUp;
+            }
+        }
+
+        return null;
     }
 
     private static SqlFailure ClassifyCore(Exception ex)
@@ -75,47 +95,58 @@ public static class SqlFailureClassifier
         // 1. Check compiler/governed error mapper
         if (SqlCompilerErrorMapper.TryMap(ex, out var mapped))
         {
-            if (string.Equals(mapped.Code, TransportNotAllowedException.Code, StringComparison.Ordinal))
-            {
-                return new SqlFailure(SqlFailureKind.TransportDenied, mapped.Title, mapped.Code);
-            }
+            var classified = ClassifyMapped(mapped);
+            return classified.Kind == SqlFailureKind.Internal ? classified : classified with { Hint = mapped.Hint };
+        }
 
-            if (mapped.Status == 504 || string.Equals(mapped.Code, GovernedSqlErrorCodes.Timeout, StringComparison.Ordinal))
-            {
-                return new SqlFailure(SqlFailureKind.Timeout, mapped.Title, mapped.Code);
-            }
+        return ClassifyUnmapped(ex);
+    }
 
-            if (mapped.Status == 429 || string.Equals(mapped.Code, GovernedSqlErrorCodes.RateLimitExceeded, StringComparison.Ordinal))
-            {
-                return new SqlFailure(SqlFailureKind.Throttled, mapped.Title, mapped.Code);
-            }
+    private static SqlFailure ClassifyMapped(in SqlErrorMapping mapped)
+    {
+        if (string.Equals(mapped.Code, TransportNotAllowedException.Code, StringComparison.Ordinal))
+        {
+            return new SqlFailure(SqlFailureKind.TransportDenied, mapped.Title, mapped.Code);
+        }
 
-            if (mapped.Status == 501 ||
-                string.Equals(mapped.Code, GovernedSqlErrorCodes.PagingUnsupported, StringComparison.Ordinal) ||
-                string.Equals(mapped.Code, GovernedSqlErrorCodes.ConstructNotSupported, StringComparison.Ordinal) ||
-                string.Equals(mapped.Code, GovernedSqlErrorCodes.DialectNotSupported, StringComparison.Ordinal))
-            {
-                return new SqlFailure(SqlFailureKind.NotSupported, mapped.Title, mapped.Code);
-            }
+        if (mapped.Status == 504 || string.Equals(mapped.Code, GovernedSqlErrorCodes.Timeout, StringComparison.Ordinal))
+        {
+            return new SqlFailure(SqlFailureKind.Timeout, mapped.Title, mapped.Code);
+        }
 
-            if (mapped.Status == 403)
-            {
-                return new SqlFailure(SqlFailureKind.PolicyDenied, mapped.Title, mapped.Code);
-            }
+        if (mapped.Status == 429 || string.Equals(mapped.Code, GovernedSqlErrorCodes.RateLimitExceeded, StringComparison.Ordinal))
+        {
+            return new SqlFailure(SqlFailureKind.Throttled, mapped.Title, mapped.Code);
+        }
 
-            if (mapped.Status == 400 || mapped.Status == 422 || mapped.Status == 409)
-            {
-                return new SqlFailure(SqlFailureKind.InvalidQuery, mapped.Title, mapped.Code, mapped.Line, mapped.Column);
-            }
+        if (mapped.Status == 501 ||
+            string.Equals(mapped.Code, GovernedSqlErrorCodes.PagingUnsupported, StringComparison.Ordinal) ||
+            string.Equals(mapped.Code, GovernedSqlErrorCodes.ConstructNotSupported, StringComparison.Ordinal) ||
+            string.Equals(mapped.Code, GovernedSqlErrorCodes.DialectNotSupported, StringComparison.Ordinal))
+        {
+            return new SqlFailure(SqlFailureKind.NotSupported, mapped.Title, mapped.Code);
+        }
 
-            if (mapped.Status >= 500)
-            {
-                return new SqlFailure(SqlFailureKind.Internal, GenericServerErrorMessage, mapped.Code);
-            }
+        if (mapped.Status == 403)
+        {
+            return new SqlFailure(SqlFailureKind.PolicyDenied, mapped.Title, mapped.Code);
+        }
 
+        if (mapped.Status == 400 || mapped.Status == 422 || mapped.Status == 409)
+        {
             return new SqlFailure(SqlFailureKind.InvalidQuery, mapped.Title, mapped.Code, mapped.Line, mapped.Column);
         }
 
+        if (mapped.Status >= 500)
+        {
+            return new SqlFailure(SqlFailureKind.Internal, GenericServerErrorMessage, mapped.Code);
+        }
+
+        return new SqlFailure(SqlFailureKind.InvalidQuery, mapped.Title, mapped.Code, mapped.Line, mapped.Column);
+    }
+
+    private static SqlFailure ClassifyUnmapped(Exception ex)
+    {
         // 2. Exception type branches
         if (ex is TransportNotAllowedException)
         {

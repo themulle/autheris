@@ -51,10 +51,16 @@ public sealed class LogRedactionProcessor : BaseProcessor<LogRecord>
                 {
                     val = "[redacted]";
                 }
-                int maxLen = IsStatementKey(key) ? MaxStatementLength : MaxDefaultStringLength;
-                if (val is string s && s.Length > maxLen)
+                if (val is string s)
                 {
-                    val = s.Substring(0, maxLen);
+                    if (IsStatementKey(key))
+                    {
+                        val = TruncateStatement(s);
+                    }
+                    else if (s.Length > MaxDefaultStringLength)
+                    {
+                        val = s.Substring(0, MaxDefaultStringLength);
+                    }
                 }
 
                 modified.Add(new KeyValuePair<string, object?>(key, val));
@@ -75,6 +81,34 @@ public sealed class LogRedactionProcessor : BaseProcessor<LogRecord>
 
     private const int MaxDefaultStringLength = 1024;
     private const int MaxStatementLength = 4096;
+    private const int StatementHeadLength = 3072;
+    private const int StatementTailLength = 1024;
+
+    // A statement over the bound keeps its head and tail around an explicit marker, so a cut is never mistaken for the statement's real end.
+    private static string TruncateStatement(string value)
+    {
+        if (value.Length <= MaxStatementLength)
+        {
+            return value;
+        }
+
+        var head = StatementHeadLength;
+        if (char.IsHighSurrogate(value[head - 1]))
+        {
+            head--;
+        }
+
+        var tailStart = value.Length - StatementTailLength;
+        if (char.IsLowSurrogate(value[tailStart]))
+        {
+            tailStart++;
+        }
+
+        return string.Concat(
+            value.AsSpan(0, head),
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"...[truncated at {MaxStatementLength} of {value.Length} chars]..."),
+            value.AsSpan(tailStart));
+    }
 
     private static bool IsStatementKey(string key) =>
         key.Equals("StatementText", StringComparison.OrdinalIgnoreCase) ||

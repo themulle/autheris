@@ -36,11 +36,18 @@ public sealed class CatalogDatasetDefinitionEndpointTests
     private static IOptions<GatewayOptions> CreateOptions(
         string dataSource = "sales",
         string provider = "PostgreSql",
-        IReadOnlyDictionary<string, string>? mappings = null)
+        IReadOnlyDictionary<string, string>? mappings = null,
+        Dictionary<string, List<string>>? tenantAllowlist = null)
     {
-        var webSql = mappings == null
-            ? new WebSqlOptions()
-            : new WebSqlOptions { DataSourceMappings = new Dictionary<string, string>(mappings, StringComparer.OrdinalIgnoreCase) };
+        var webSql = new WebSqlOptions
+        {
+            DataSourceMappings = mappings == null
+                ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(mappings, StringComparer.OrdinalIgnoreCase),
+            TenantDataSourceAllowlist = tenantAllowlist == null
+                ? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, List<string>>(tenantAllowlist, StringComparer.OrdinalIgnoreCase)
+        };
         return Options.Create(new GatewayOptions
         {
             DataSources = new SqlDataSourceOptions
@@ -415,6 +422,63 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         repo.Stored.Table.SourceType.ShouldBe("Databricks");
         repo.Stored.Table.Dialect.ShouldBe(DatabaseDialect.Databricks);
         repo.Stored.ColumnMaskingRules.ShouldContainKey("date_key");
+    }
+
+    private static Dictionary<string, List<string>> Allowlist(string tenant, string source) =>
+        new(StringComparer.OrdinalIgnoreCase) { [tenant] = [source] };
+
+    private static CatalogDatasetDefinitionRequest SalesRequest() =>
+        new(1, "sales", "table", [new CatalogDatasetDefinitionColumn("id", "int")]);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PutDatasetDefinition_RejectsSourceNotAllowedForTenant()
+    {
+        var repo = new FakeTableMetadataRepository();
+        var audit = new NullAuditWriter();
+
+        var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            "sales.public.orders", SalesRequest(), repo, audit,
+            CreateOptions(tenantAllowlist: Allowlist("tenant-b", "sales")), CreateContext(), CancellationToken.None);
+
+        var problem = result.ShouldBeOfType<ProblemHttpResult>();
+        problem.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        repo.UpsertCalls.ShouldBe(0);
+        audit.WriteCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PutDatasetDefinition_NotAllowedAndNotConfigured_AreIndistinguishable()
+    {
+        var notAllowed = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            "sales.public.orders", SalesRequest(), new FakeTableMetadataRepository(), new NullAuditWriter(),
+            CreateOptions(tenantAllowlist: Allowlist("tenant-b", "sales")), CreateContext(), CancellationToken.None);
+        var notConfigured = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            "ghost.public.orders",
+            new CatalogDatasetDefinitionRequest(1, "ghost", "table", [new CatalogDatasetDefinitionColumn("id", "int")]),
+            new FakeTableMetadataRepository(), new NullAuditWriter(),
+            CreateOptions(), CreateContext(), CancellationToken.None);
+
+        var a = notAllowed.ShouldBeOfType<ProblemHttpResult>();
+        var b = notConfigured.ShouldBeOfType<ProblemHttpResult>();
+        a.StatusCode.ShouldBe(b.StatusCode);
+        a.ProblemDetails.Extensions["code"]?.ToString().ShouldBe(b.ProblemDetails.Extensions["code"]?.ToString());
+        a.ProblemDetails.Detail.ShouldBe(b.ProblemDetails.Detail);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PutDatasetDefinition_AllowedSource_StillSaves()
+    {
+        var repo = new FakeTableMetadataRepository();
+
+        var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            "sales.public.orders", SalesRequest(), repo, new NullAuditWriter(),
+            CreateOptions(tenantAllowlist: Allowlist("tenant-a", "sales")), CreateContext(), CancellationToken.None);
+
+        ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status200OK);
+        repo.UpsertCalls.ShouldBe(1);
     }
 
     [Fact]

@@ -154,8 +154,10 @@ public sealed class ScimDeprovisioningTests
             memoryCache,
             new Autheris.Tests.Common.FakeEpochValidationService(),
             Autheris.Tests.Unit.TestDoubles.StubEventBus.Instance,
-            timeProvider: time,
-            changeNotifier: notifier);
+            timeProvider: time);
+        // Production wiring: governance change events reach the consent cache through the invalidation hosted service.
+        using var invalidationService = new Autheris.Application.Governance.Caching.GovernanceCacheInvalidationHostedService(notifier, [consentCache]);
+        await invalidationService.StartAsync(CancellationToken.None);
         using var visibilityCache = new Autheris.Application.Catalog.Search.CatalogVisibilityLruCache(
             ttl: TimeSpan.FromMinutes(5),
             timeProvider: time,

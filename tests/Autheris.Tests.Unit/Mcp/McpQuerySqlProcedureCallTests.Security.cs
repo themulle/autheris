@@ -363,4 +363,52 @@ public sealed partial class McpQuerySqlProcedureCallTests
         cols[1].GetProperty("masked").GetBoolean().ShouldBeTrue();
         doc.RootElement.GetProperty("rows")[0].GetProperty("kunde_email").GetString().ShouldBe("***");
     }
+
+    private static StubProcedureExecutionService StepUpRaisingProcedure() =>
+        new((_, _, _, _) => throw new Autheris.Domain.Exceptions.HitLStepUpRequiredException(
+            "tkt-0003abcd", new Autheris.Domain.Common.TableIdentifier("salesdb", "sales", "auftraege")));
+
+    private static void ShouldBeStepUpWithTicketAndNoRows(McpToolCallResult result)
+    {
+        result.IsSuccess.ShouldBeFalse();
+        McpErrorEnvelopeAssert.Code(result).ShouldBe(McpErrorCodes.StepUpRequired);
+        var error = McpErrorEnvelopeAssert.Error(result.ContentJson);
+        error.GetProperty("ticketId").GetString().ShouldBe("tkt-0003abcd");
+        error.GetProperty("challengeId").GetString().ShouldBe("tkt-0003abcd");
+        error.GetProperty("message").GetString().ShouldBe(McpErrorCodes.FixedMessage(McpErrorCodes.StepUpRequired));
+        result.ContentJson.ShouldNotContain("\"rows\"");
+        result.ContentJson.ShouldNotContain("auftraege");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task QuerySql_Call_ExecutionTimeStepUp_ReturnsTicketWithoutRows()
+    {
+        var proc = StepUpRaisingProcedure();
+        var (guardrail, _, _, _, _) = CreatePipeline(ActiveRegistry(MakeRegionProcedure()), proc);
+        var args = JsonSerializer.Serialize(new
+        {
+            sql = "CALL auftraege_im_gebiet(gebiet => @gebiet)",
+            parameters = new Dictionary<string, object?> { ["gebiet"] = "Nord" }
+        });
+
+        var result = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.QuerySql, args), Session());
+
+        proc.CallCount.ShouldBe(1);
+        ShouldBeStepUpWithTicketAndNoRows(result);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CallProcedure_ExecutionTimeStepUp_ReturnsTicketWithoutRows()
+    {
+        var proc = StepUpRaisingProcedure();
+        var (guardrail, _, _, _, _) = CreatePipeline(ActiveRegistry(MakeRegionProcedure()), proc);
+        var args = JsonSerializer.Serialize(new { procedure_name = "auftraege_im_gebiet", arguments = new { gebiet = "Nord" } });
+
+        var result = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.CallProcedure, args), Session());
+
+        proc.CallCount.ShouldBe(1);
+        ShouldBeStepUpWithTicketAndNoRows(result);
+    }
 }

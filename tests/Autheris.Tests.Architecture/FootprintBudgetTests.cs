@@ -44,7 +44,7 @@ public sealed class FootprintBudgetTests
         metrics.GetProperty("warmP99Milliseconds").GetProperty("budget").GetDouble().ShouldBe(3.47);
 
         var ciMetric = metrics.GetProperty("ciPrWallClockMedianMinutes");
-        ciMetric.GetProperty("budget").GetDouble().ShouldBe(120.0); // interim; target 30 (#523)
+        ciMetric.GetProperty("budget").GetDouble().ShouldBe(240.0); // interim for v2.6.1 (owner decision 2026-12-06, #1686); revert to 120, target 30 (#523)
         ciMetric.GetProperty("tolerancePercent").GetDouble().ShouldBe(0.0);
         ciMetric.GetProperty("comparison").GetString().ShouldBe("lessThan");
     }

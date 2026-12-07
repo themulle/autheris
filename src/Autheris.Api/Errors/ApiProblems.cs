@@ -39,8 +39,8 @@ public static class ApiProblems
     public static IResult UnsupportedMediaType(string detail, HttpContext? httpContext = null, string code = ApiErrorCodes.UnsupportedMediaType) =>
         Problem(StatusCodes.Status415UnsupportedMediaType, code, detail, httpContext, title: "Unsupported Media Type");
 
-    public static IResult Unprocessable(string code, string detail, HttpContext? httpContext = null) =>
-        Problem(StatusCodes.Status422UnprocessableEntity, code, detail, httpContext, title: "Unprocessable Entity");
+    public static IResult Unprocessable(string code, string detail, HttpContext? httpContext = null, IDictionary<string, object?>? extraExtensions = null) =>
+        Problem(StatusCodes.Status422UnprocessableEntity, code, detail, httpContext, title: "Unprocessable Entity", extraExtensions: extraExtensions);
 
     public static IResult TooManyRequests(string code, string detail, HttpContext? httpContext = null, int? retryAfterSeconds = null, IDictionary<string, object?>? extraExtensions = null)
     {
@@ -200,15 +200,32 @@ public static class ApiProblems
         "hint",
         // Sanitized name of a rejected function, construct or unknown column (PublicSqlName / closed construct catalog only)
         "function", "construct", "columnName",
-        // Fixed enum reason of a function refusal ("federated" only; the mapper copies no other value)
+        // Fixed enum reason of a function refusal ("federated" only; the mapper copies no other value) or of a rejected Git sync commit
+        // (closed reason sets only, see SyncRejectionProblem)
         "reason",
+        // Index of the offending file in the caller's own Git sync submission
+        "fileIndex",
         // Existing active grant covering a duplicate unmask request
         "grantId",
         // Caller's own open request that an identical submission duplicates
         "requestId",
         // Step-up approval challenge ticket identifier
-        "ticketId"
+        "ticketId",
+        // Statement cost estimate and ceiling of a cost rejection (the caller's own figures; numbers only)
+        "estimatedCost", "maxAllowedCost",
+        // Refused policy of the caller's own declarative manifest: its index and the catalog identifier of the table it resolved to, the
+        // bounded list of all refused policies (typed records only, see ViolationsKey) and whether that list was cut
+        "policyIndex", "target", ViolationsKey, "violationsTruncated"
     };
+
+    /// <summary>The one structured extension: admitted only as a <see cref="ProblemPolicyViolation"/> array of at most <see cref="MaxViolations"/> entries.</summary>
+    internal const string ViolationsKey = "violations";
+
+    /// <summary>Upper bound of the <c>violations</c> entries a problem body carries.</summary>
+    public const int MaxViolations = 1000;
+
+    // Keys that admit a number only: any other scalar (a string, a date, a bool) or null under them is dropped.
+    private static readonly HashSet<string> NumericOnlyExtensionKeys = new(StringComparer.Ordinal) { "estimatedCost", "maxAllowedCost", "policyIndex" };
 
     private static void AddAllowedExtensions(IDictionary<string, object?> target, IEnumerable<KeyValuePair<string, object?>>? source)
     {
@@ -219,12 +236,24 @@ public static class ApiProblems
 
         foreach (var (key, value) in source)
         {
-            if (AllowedExtensionKeys.Contains(key) && IsScalar(value))
+            if (string.Equals(key, ViolationsKey, StringComparison.Ordinal))
+            {
+                if (value is ProblemPolicyViolation[] { Length: <= MaxViolations } violations)
+                {
+                    target[key] = violations;
+                }
+
+                continue;
+            }
+
+            if (AllowedExtensionKeys.Contains(key) && (NumericOnlyExtensionKeys.Contains(key) ? IsNumber(value) : IsScalar(value)))
             {
                 target[key] = value;
             }
         }
     }
+
+    private static bool IsNumber(object? value) => value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
     private static bool IsScalar(object? value) => value is null or string or bool or sbyte or byte or short or ushort or int or uint
         or long or ulong or float or double or decimal or DateTime or DateTimeOffset or DateOnly or TimeSpan;

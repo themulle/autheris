@@ -158,11 +158,18 @@ public static class ApiErrorCodes
     public const string TargetNotWritable = "TARGET_NOT_WRITABLE";
     public const string StepUpRequired = "STEP_UP_REQUIRED";
 
+    // Git sync commit rejections (#1636): fixed codes; the specific cause travels in the closed-set "reason" extension.
+    public const string ProductSyncRejected = Autheris.Application.Products.Sync.ProductSyncRejectedException.StableCode;
+    public const string HttpApiSyncRejected = Autheris.Application.Catalog.Sync.HttpApiSyncRejectedException.StableCode;
+
     private static readonly Regex CodeFormat = new("^[A-Z][A-Z0-9_]{2,63}$", RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(50));
 
     // Registered codes: this class plus the stable code sets of the domain/application layers that surface through dynamic sources
     // (mapped.Code, ex.Code, decision.ErrorCode). Anything else is never echoed (NL-SC-27).
     private static readonly HashSet<string> Registered = BuildRegistry();
+
+    /// <summary>The REST echo allowlist: every code a REST problem body may carry (part of <see cref="ErrorCodeRegistry"/>).</summary>
+    internal static IReadOnlyCollection<string> RegisteredCodes => Registered;
 
     /// <summary>True when the code matches the governed format and is a registered code.</summary>
     public static bool IsGoverned(string? code) =>

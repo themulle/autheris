@@ -259,18 +259,35 @@ public sealed class FilterOnMaskedColumnException : GatewaySecurityException
     }
 }
 
+/// <summary>
+/// The query exceeds the allowed execution cost. The message is for the server log only; clients receive <see cref="FixedMessage"/>.
+/// </summary>
 public sealed class CostLimitExceededException : GatewaySecurityException
 {
-    public CostLimitExceededException(string message = "Query exceeded maximum allowed execution cost.")
-        : base(message, "COST_LIMIT")
+    public const string Code = "COST_LIMIT";
+
+    /// <summary>The client text of <see cref="Code"/>: no cost value, limit, table or column name.</summary>
+    public const string FixedMessage = "The query exceeds the maximum allowed execution cost.";
+
+    public CostLimitExceededException(string message = FixedMessage)
+        : base(message, Code)
     {
     }
 }
 
+/// <summary>
+/// The query reaches more rows than permitted. The message is for the server log only (it may carry counts and limits);
+/// clients receive <see cref="FixedMessage"/>.
+/// </summary>
 public sealed class RowLimitExceededException : GatewaySecurityException
 {
-    public RowLimitExceededException(string message = "Query requested more rows than permitted by security policy.")
-        : base(message, "ROW_LIMIT")
+    public const string Code = "ROW_LIMIT";
+
+    /// <summary>The client text of <see cref="Code"/>: no row count, limit, table or relation name.</summary>
+    public const string FixedMessage = "The query reaches more rows than permitted. Narrow the filter or request fewer rows.";
+
+    public RowLimitExceededException(string message = FixedMessage)
+        : base(message, Code)
     {
     }
 }

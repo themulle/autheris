@@ -47,6 +47,11 @@ internal static class CatalogDiscoveryApiHelpers
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
         }
 
+        if (!CatalogDatasetDetailIncludes.TryParse(httpContext.Request.Query, out var includes))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, CatalogDatasetDetailIncludes.InvalidMessage, httpContext);
+        }
+
         try
         {
             var targetLang = applyLanguage(httpContext);
@@ -59,6 +64,11 @@ internal static class CatalogDiscoveryApiHelpers
 
             var isBrief = httpContext.Request.Query.TryGetValue("brief", out var briefVal) &&
                           bool.TryParse(briefVal.ToString(), out var b) && b;
+            if (isBrief && includes != CatalogDatasetDetailIncludes.Sections.None)
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, CatalogDatasetDetailIncludes.InvalidMessage, httpContext);
+            }
+
             if (isBrief)
             {
                 var briefDetail = new
@@ -85,6 +95,11 @@ internal static class CatalogDiscoveryApiHelpers
                     })
                 };
                 return Results.Ok(briefDetail);
+            }
+
+            if (includes != CatalogDatasetDetailIncludes.Sections.None)
+            {
+                detail = await CatalogDatasetDetailIncludes.ApplyAsync(detail, tableId, includes, discoveryService, context, httpContext, ct).ConfigureAwait(false);
             }
 
             return Results.Ok(detail);

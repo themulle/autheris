@@ -168,7 +168,7 @@ public sealed class Issues236And237GovernanceHotfixTests
 
         // Unsatisfied with empty filter
         var unsatisfiedRequest = new BulkTableStreamRequest(Filter: null, Limit: 100);
-        Should.Throw<Autheris.Domain.Model.RequiredFilterColumnMissingException>(() => planner.PlanKeysetStream(unsatisfiedRequest, metadata, decision));
+        Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() => planner.PlanKeysetStream(unsatisfiedRequest, metadata, decision));
     }
 
     // =========================================================================

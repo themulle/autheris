@@ -373,7 +373,10 @@ public sealed partial class GovernedSqlExecutor
 
             if (request.NextToken != null || request.Page != null)
             {
-                var meta = await FastSqlEngine.Default.AnalyzeAsync(sqlForRewrite.AsMemory(), null, ct).ConfigureAwait(false);
+                // the analysis of Stage 1 below, from the shared analysis cache: same token options and engine, so the rewrite
+                // reuses it and cannot accept what this check rejects (or the reverse).
+                var meta = await _rewriter.AnalyzeStage1Async(sqlForRewrite, ct).ConfigureAwait(false);
+                dmlContext.Analysis = meta;
                 if (meta.StatementType != SqlStatementType.Select)
                 {
                     throw new SqlPagingUnsupportedException();
@@ -424,6 +427,10 @@ public sealed partial class GovernedSqlExecutor
                 plannedTableDecisions: request.PlannedTableDecisions,
                 plannedMinGroupSize: request.PlannedMinGroupSize,
                 plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent).ConfigureAwait(false);
+            if (request.Page != null && rewrite.Compiled.StatementClass != SqlStatementClass.Select)
+            {
+                throw new SqlPagingUnsupportedException();   // the compiled statement confirms the Stage-1 decision
+            }
         }
         catch (Exception policyEx) when (IsAuditedRejection(policyEx, ct))
         {
@@ -456,12 +463,11 @@ public sealed partial class GovernedSqlExecutor
                         _ => reason
                     })
                     .WithField("error", reason);
-                try
+                // never parsed again on the deny path: the estimate exists only when Stage 1 of this request produced an analysis
+                if (dmlContext.Analysis is { } stage1)
                 {
-                    var meta = await FastSqlEngine.Default.AnalyzeAsync(request.Sql.AsMemory(), null, CancellationToken.None).ConfigureAwait(false);
-                    deniedDetails.WithField("estimatedCost", CalculateEstimatedCost(request, meta));
+                    deniedDetails.WithField("estimatedCost", CalculateEstimatedCost(request, stage1));
                 }
-                catch { }
                 if (dmlContext.HasRecursiveCte)
                 {
                     deniedDetails.WithField("recursiveCte", true);   // 09

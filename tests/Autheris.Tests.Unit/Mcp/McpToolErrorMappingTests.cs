@@ -50,7 +50,7 @@ public sealed class McpToolErrorMappingTests
     [Fact]
     public void QueryDataset_RequiredFilterColumnMissing_HttpCode()
     {
-        var json = Mapped(new RequiredFilterColumnMissingException("column region is required"));
+        var json = Mapped(new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException("column region is required"));
 
         McpErrorEnvelopeAssert.Code(json).ShouldBe("REQUIRED_FILTER_COLUMN_MISSING");
         json.ShouldNotContain("region");

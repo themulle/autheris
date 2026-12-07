@@ -238,7 +238,7 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
         var request = new BulkTableStreamRequest(
             Filter: new TypedFilterNode(Field: "status", Op: "notin", Value: empty.RootElement));
 
-        Should.Throw<RequiredFilterColumnMissingException>(() => planner.PlanKeysetStream(request, metadata, decision));
+        Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() => planner.PlanKeysetStream(request, metadata, decision));
     }
 
     [Fact]
@@ -302,8 +302,8 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
         var request = new BulkTableStreamRequest(
             Filter: new TypedFilterNode(Field: "status", Op: "eq", Value: statusVal.RootElement));
 
-        var ex = Should.Throw<RequiredFilterColumnMissingException>(() => planner.PlanKeysetStream(request, metadata, decision));
-        ex.Message.ShouldContain("REQUIRED_FILTER_COLUMN_MISSING");
+        var ex = Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() => planner.PlanKeysetStream(request, metadata, decision));
+        ex.Code.ShouldBe("REQUIRED_FILTER_COLUMN_MISSING");
         ex.Message.ShouldNotContain("tenant_id");
     }
 }

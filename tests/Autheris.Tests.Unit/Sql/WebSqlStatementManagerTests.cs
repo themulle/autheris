@@ -20,7 +20,7 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-public sealed class WebSqlStatementManagerTests : IDisposable
+public sealed partial class WebSqlStatementManagerTests : IDisposable
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IServiceScope _scope;
@@ -740,9 +740,10 @@ public sealed class WebSqlStatementManagerTests : IDisposable
     private sealed class StubScopeFactory(
         Autheris.Application.Common.Quota.IQueryCostQuota quota,
         TrinoSqlEngine.ISqlEngine engine,
-        IGovernedSqlExecutionService executor) : IServiceScopeFactory
+        IGovernedSqlExecutionService executor,
+        SqlStage1AnalysisCache? analysisCache = null) : IServiceScopeFactory
     {
-        public IServiceScope CreateScope() => new Scope(new Provider(quota, engine, executor));
+        public IServiceScope CreateScope() => new Scope(new Provider(quota, engine, executor, analysisCache));
 
         private sealed class Scope(IServiceProvider provider) : IServiceScope
         {
@@ -753,9 +754,11 @@ public sealed class WebSqlStatementManagerTests : IDisposable
         private sealed class Provider(
             Autheris.Application.Common.Quota.IQueryCostQuota quota,
             TrinoSqlEngine.ISqlEngine engine,
-            IGovernedSqlExecutionService executor) : IServiceProvider
+            IGovernedSqlExecutionService executor,
+            SqlStage1AnalysisCache? analysisCache) : IServiceProvider
         {
             public object? GetService(Type serviceType) =>
+                serviceType == typeof(SqlStage1AnalysisCache) ? analysisCache :
                 serviceType == typeof(Autheris.Application.Common.Quota.IQueryCostQuota) ? quota :
                 serviceType == typeof(TrinoSqlEngine.ISqlEngine) ? engine :
                 serviceType == typeof(IGovernedSqlExecutionService) ? executor : null;
