@@ -278,20 +278,9 @@ public static partial class McpToolError
     /// <summary>The envelope body of a governed SQL error: the stable code and the position/limit/retry fields of the WebSQL problem.</summary>
     public static McpToolErrorBody FromSql(Exception? exception, in SqlErrorMapping mapped)
     {
-        int? estimated = null, maxAllowed = null, retry = null;
-        switch (exception)
-        {
-            case SqlCostExceededException cost:
-                estimated = cost.EstimatedCost;
-                maxAllowed = cost.MaxAllowedCost;
-                break;
-            case SqlQuotaExhaustedException quota:
-                retry = quota.RetryAfterSeconds;
-                break;
-            case Autheris.Application.Policy.WriteGrants.WriteBudgetExhaustedException budget:
-                retry = budget.RetryAfterSeconds;
-                break;
-        }
+        // The same figures as the HTTP problem, also for a wrapped rejection (SqlErrorFigures searches the inner chain).
+        var figures = SqlErrorFigures.From(exception, mapped);
+        int? estimated = figures.EstimatedCost, maxAllowed = figures.MaxAllowedCost, retry = figures.RetryAfterSeconds;
 
         if (mapped.Status == 503)
         {

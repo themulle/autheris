@@ -77,13 +77,17 @@ public static class SqlFailureClassifier
     }
 
     /// <summary>The step-up challenge in the exception or its inner chain (the governed rewriter wraps engine exceptions).</summary>
-    public static HitLStepUpRequiredException? FindStepUp(Exception? ex)
+    public static HitLStepUpRequiredException? FindStepUp(Exception? ex) => FindInChain<HitLStepUpRequiredException>(ex);
+
+    /// <summary>The first exception of type <typeparamref name="T"/> in the exception or its inner chain, bounded like <see cref="SqlCompilerErrorMapper"/>.</summary>
+    public static T? FindInChain<T>(Exception? ex)
+        where T : Exception
     {
         for (var (current, depth) = (ex, 0); current is not null && depth < 8; current = current.InnerException, depth++)
         {
-            if (current is HitLStepUpRequiredException stepUp)
+            if (current is T match)
             {
-                return stepUp;
+                return match;
             }
         }
 

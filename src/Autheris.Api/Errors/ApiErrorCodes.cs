@@ -162,6 +162,15 @@ public static class ApiErrorCodes
     public const string ProductSyncRejected = Autheris.Application.Products.Sync.ProductSyncRejectedException.StableCode;
     public const string HttpApiSyncRejected = Autheris.Application.Catalog.Sync.HttpApiSyncRejectedException.StableCode;
 
+    /// <summary>#1615: a functional-right change refused because the right cannot be conferred by the caller.</summary>
+    public const string FunctionalRightNotConferrable = "FUNCTIONAL_RIGHT_NOT_CONFERRABLE";
+
+    /// <summary>A functional-right change refused because it would grant or widen access for the writer.</summary>
+    public const string FunctionalRightSelfWidening = "FUNCTIONAL_RIGHT_SELFWIDENING";
+
+    /// <summary>A functional-right change refused because its audit entry could not be written.</summary>
+    public const string FunctionalRightAuditFailed = "FUNCTIONAL_RIGHT_AUDITFAILED";
+
     private static readonly Regex CodeFormat = new("^[A-Z][A-Z0-9_]{2,63}$", RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(50));
 
     // Registered codes: this class plus the stable code sets of the domain/application layers that surface through dynamic sources
@@ -216,7 +225,9 @@ public static class ApiErrorCodes
             typeof(Autheris.Domain.Model.AccessProfileAssignmentRules),
             typeof(Autheris.Application.ConsentRequests.ConsentDecisionErrorCodes),
             typeof(Autheris.Application.Products.ProductErrorCodes),
-            typeof(Autheris.Application.Sql.View.WebSqlViewException)
+            typeof(Autheris.Application.Sql.View.WebSqlViewException),
+            typeof(Autheris.Application.Policy.Classification.ClassificationAdminErrorCodes),
+            typeof(Autheris.Application.Governance.Ownership.DeputyRelationErrorCodes)
         })
         {
             foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))

@@ -4,7 +4,6 @@ using System;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.State.Caching.TableCache;
 using Autheris.Application.State.Caching.TableCache.Engines;
-using Autheris.Application.State.Caching.TableCache.Governance;
 using Autheris.Domain.Caching.TableCache;
 using Autheris.Domain.Options.TableCache;
 using Autheris.Infrastructure.Caching.TableCache;
@@ -54,7 +53,6 @@ public static class TableCacheServiceCollectionExtensions
         services.TryAddSingleton<PeriodicTableCacheRefresher>();
         services.TryAddSingleton<TtlTableCacheInvalidator>();
         services.TryAddSingleton<CdcTableCacheConsumer>();
-        services.TryAddSingleton<GovernedTableCacheExecutionService>();
         services.AddProductLoading();
 
         services.AddHostedService<TableCacheBackgroundWorker>();

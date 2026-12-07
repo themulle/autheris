@@ -121,7 +121,8 @@ internal static class DiscoveryTestBuilder
         FakeAuditWriter? audit = null,
         GatewayOptions? gatewayOptions = null,
         CatalogDiscoveryOptions? discoveryOptions = null,
-        IRateLimiterService? rateLimiter = null)
+        IRateLimiterService? rateLimiter = null,
+        ITableRowRestrictionProbe? rowRestrictionProbe = null)
     {
         return new DiscoveryService(
             tables ?? new FakeDiscoveryTableRepository(),
@@ -134,8 +135,19 @@ internal static class DiscoveryTestBuilder
             Options.Create(gatewayOptions ?? new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
             Options.Create(discoveryOptions ?? new CatalogDiscoveryOptions()),
             rateLimiter,
-            logger: NullLogger<DiscoveryService>.Instance);
+            logger: NullLogger<DiscoveryService>.Instance,
+            rowRestrictionProbe: rowRestrictionProbe);
     }
+}
+
+/// <summary>A fixed answer of the table row restriction probe.</summary>
+internal sealed class StaticRowRestrictionProbe(bool restricted) : ITableRowRestrictionProbe
+{
+    public static readonly StaticRowRestrictionProbe Unrestricted = new(false);
+    public static readonly StaticRowRestrictionProbe Restricted = new(true);
+
+    public ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        ValueTask.FromResult(restricted);
 }
 
 internal sealed class FakeDiscoveryTableRepository : ITableMetadataRepository
@@ -270,7 +282,25 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
     public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
     public Task<IReadOnlyList<Consent>> GetActiveConsentsByConsentRequestIdAsync(Guid consentRequestId, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
     public Task<bool> RevokeSystemConsentAsync(Guid consentId, Guid consentRequestId, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
-    public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery query, CancellationToken ct = default) => Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage([], null));
+    /// <summary>Grants returned by <see cref="GetConsentPageAsync"/> (one page each, in order; the last page has no cursor).</summary>
+    public List<IReadOnlyList<Consent>> TablePages { get; } = [];
+    public List<Consent> PatternConsents { get; } = [];
+
+    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Consent>>(PatternConsents.Where(c => c.TenantId == tenantId).ToList());
+
+    public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery query, CancellationToken ct = default)
+    {
+        int index = query.AfterId is { } after ? int.Parse(after.ToString("N")[^8..], System.Globalization.NumberStyles.HexNumber) : 0;
+        if (index >= TablePages.Count)
+        {
+            return Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage([], null));
+        }
+
+        Guid? next = index + 1 < TablePages.Count ? Guid.Parse($"00000000-0000-0000-0000-{index + 1:x12}") : null;
+        return Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage(TablePages[index], next));
+    }
+
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => throw new NotSupportedException();
 }
 

@@ -24,10 +24,7 @@ public sealed class ErrorCodeRegistryCoverageTests
         ["Autheris.Domain.Model.WebhookDeliveryErrorCodes"] = "delivery state of an outbound webhook (outbox row, operator view), not a response code",
         ["Autheris.Domain.Interfaces.CatalogSearchErrorCodes"] = "catalog search warm-up diagnostics (logs, health), not a response code",
         ["Autheris.Application.Governance.Provisioning.UcErrorCodes"] = "Unity Catalog provisioning outcome stored on the grant state and in audit, not a response code",
-        ["Autheris.Infrastructure.Databricks.DatabricksErrorCodes"] = "provider failure reasons for logs; clients receive the governed SQL or generic code",
-        // Known gap (ratchet): passed to ApiProblems but not on the REST echo allowlist, so ApiErrorCodes.Resolve answers the status default.
-        ["Autheris.Application.Policy.Classification.ClassificationAdminErrorCodes"] = "collapsed to the REST status default by ApiErrorCodes.Resolve",
-        ["Autheris.Application.Governance.Ownership.DeputyRelationErrorCodes"] = "collapsed to the REST status default by ApiErrorCodes.Resolve"
+        ["Autheris.Infrastructure.Databricks.DatabricksErrorCodes"] = "provider failure reasons for logs; clients receive the governed SQL or generic code"
     };
 
     /// <summary>Exception code constants that never reach a client (internal faults answered as a generic internal error).</summary>
@@ -35,21 +32,14 @@ public sealed class ErrorCodeRegistryCoverageTests
     {
         ["Autheris.Domain.Exceptions.AccessProfileTenantIntegrityException"] = "stored-data integrity fault, answered as an internal error",
         ["Autheris.Domain.Exceptions.StoredTenantIntegrityException"] = "stored-data integrity fault, answered as an internal error",
-        ["Autheris.Application.Identity.Attributes.CallerAttributeSourceException"] = "attribute source outage; the caller fails closed without this code",
-        // Known gap (ratchet): raised as a GraphQL subscription error, masked to INTERNAL_SERVER_ERROR (not on the filter whitelist).
-        ["Autheris.Application.Streaming.Services.CdcResyncRequiredException"] = "masked by the GraphQL ErrorSanitizingFilter"
+        ["Autheris.Application.Identity.Attributes.CallerAttributeSourceException"] = "attribute source outage; the caller fails closed without this code"
     };
 
     /// <summary>
     /// Literal codes at an emitter call that the channel itself masks today (ratchet: the list may only shrink). GraphQL codes outside
     /// the ErrorSanitizingFilter whitelist become INTERNAL_SERVER_ERROR; REST codes outside the echo allowlist become the status default.
     /// </summary>
-    private static readonly HashSet<string> MaskedLiteralCodes = new(StringComparer.Ordinal)
-    {
-        "AUTH_NOT_AUTHENTICATED", "AUTH_TENANT_MISMATCH", "AUTH_GROUPS_DEGRADED", "AUTH_TOKEN_EXPIRED", "AUTH_TOKEN_REVOKED",
-        "TABLE_IN_QUARANTINE", "FIELD_PERMANENTLY_DECOMMISSIONED", "UPGRADE_REQUIRED", "CDC_RESYNC_REQUIRED",
-        "FUNCTIONAL_RIGHT_NOT_CONFERRABLE"
-    };
+    private static readonly HashSet<string> MaskedLiteralCodes = new(StringComparer.Ordinal);
 
     private static readonly string[] ScannedAssemblies =
     [
