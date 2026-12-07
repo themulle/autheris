@@ -34,7 +34,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
     private const string DefinitionPayload = """{"schemaVersion":1,"dataSource":"shop","kind":"table","columns":[{"name":"id","nativeType":"integer"},{"name":"customer","nativeType":"text"},{"name":"amount","nativeType":"numeric(10,2)"}],"primaryKey":["id"]}""";
     private const string DomainPayload = """{"name":"shop","visibility":"Open"}""";
     private const string AssignPayload = """{"datasets":["shop.main.orders"]}""";
-    private const string ConsentPayload = """{"kind":"data","table":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}""";
+    private const string ConsentPayload = """{"kind":"data","objectId":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}""";
     private const string DecisionIdempotencyKey = "onb-decision-1";
 
     private const string AdminSid = "S-1-5-21-ONB-GOVADMIN";

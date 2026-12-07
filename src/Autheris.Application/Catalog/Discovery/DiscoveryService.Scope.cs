@@ -244,7 +244,9 @@ public sealed partial class DiscoveryService
             }
         }
 
-        var virtualFiltered = DiscoveryTenantScope.DropForeignVirtualTables(allTables, caller.Tenant);
+        // a table of a source that is not enabled is never listed (discovery hides; the transport gate is the enforcement point)
+        var virtualFiltered = Autheris.Application.DataSources.TransportDiscoveryFilter.ApplyEnablement(
+            _sourceResolver, DiscoveryTenantScope.DropForeignVirtualTables(allTables, caller.Tenant));
 
         ScopedCatalog result;
         if (_containerVisibility is null)

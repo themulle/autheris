@@ -548,7 +548,8 @@ internal static class DatasetCatalogStore
                 return;
             }
 
-            var npValue = (object?)(nonPersonal.HasValue ? (nonPersonal.Value ? 1 : 0) : null) ?? DBNull.Value;
+            // a bool binds to BOOLEAN (PostgreSQL rejects an integer for that column) and to BIT (SQL Server)
+            var npValue = (object?)nonPersonal ?? DBNull.Value;
             var mgsValue = (object?)minGroupSize ?? DBNull.Value;
 
             var parameters = new (string, object)[]

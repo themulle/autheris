@@ -89,7 +89,7 @@ The consumer asks for access with a justification of at least ten characters:
 ```bash
 curl -X POST "$AUTHERIS/api/v1/consent/requests" \
   -H "Authorization: Bearer $CONSUMER_TOKEN" -H "Content-Type: application/json" \
-  -d '{"kind":"data","table":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}'
+  -d '{"kind":"data","objectId":"shop.main.orders","justification":"Onboarding: first governed query","durationDays":7}'
 ```
 
 Expected: HTTP 201 with `"status":"PENDING"`. Note the `id` as `$REQUEST_ID` and the `version` as `$VERSION`.
