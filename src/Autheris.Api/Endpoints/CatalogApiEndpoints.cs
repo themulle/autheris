@@ -386,7 +386,18 @@ public static partial class CatalogApiEndpoints
             return DatasetKeysNotFound();
         }
 
-        var keysTarget = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
+        TableMetadata? keysTarget;
+        try
+        {
+            keysTarget = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
+        }
+        catch (TableMetadataUnavailableException)
+        {
+            // The stored key definition is invalid: it must stay replaceable (repair). The catalog row exists (resolved above) and the stored catalog
+            // keeps no owner per table, so the ownership rule is applied to the bare identifier, never skipped.
+            keysTarget = new TableMetadata { Identifier = tableId.Value };
+        }
+
         if (keysTarget is null || !MayMutateTable(httpContext, keysTarget))
         {
             return DatasetKeysNotFound();

@@ -118,7 +118,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
         s1.Status.ShouldBe(HttpStatusCode.OK, s1.Body);
         using (var doc = JsonDocument.Parse(s1.Body))
         {
-            doc.RootElement.GetProperty("status").GetString().ShouldBe("saved");
+            doc.RootElement.GetProperty("status").GetString().ShouldBe("SAVED");
             doc.RootElement.GetProperty("datasetId").GetString().ShouldBe("shop.main.orders");
         }
 

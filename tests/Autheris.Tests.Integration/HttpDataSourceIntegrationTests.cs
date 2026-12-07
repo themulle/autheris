@@ -81,6 +81,11 @@ public sealed class HttpDataSourceIntegrationTests : IClassFixture<HttpDataSourc
         {
             builder.UseSetting("Gateway:Tenancy:DefaultTenantId", Autheris.Tests.Common.TestTenants.Default.Value);
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+            // the seeded table domains and their logical sources must all be enabled (issue #1640)
+            builder.UseSetting("Gateway:DataSources:Allowlist:0", "crm");
+            builder.UseSetting("Gateway:DataSources:Allowlist:1", "crm_service");
+            builder.UseSetting("Gateway:DataSources:Allowlist:2", "billing");
+            builder.UseSetting("Gateway:DataSources:Allowlist:3", "billing_service");
             builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
             builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("IntegrationTestBillingPlugin"));
             builder.ConfigureServices(services =>

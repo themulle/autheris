@@ -225,6 +225,8 @@ public sealed class Issue341GraphQlInternalErrorTests : IClassFixture<Issue341Gr
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.CreateStable(dbFile),
                 ["Gateway:Insecure:danger_bypass_consent_checks"] = bypassConsent ? "true" : "false",
+                // the seeded finance source is enabled but has no connection: the unbacked-source denial is the subject (issue #1640)
+                ["Gateway:DataSources:Allowlist:0"] = "finance",
                 ["Gateway:DataSources:Connections:default:Provider"] = "PostgreSql",
                 ["Gateway:DataSources:Connections:default:DefaultSchema"] = "main",
                 ["Gateway:DataSources:Connections:default:ConnectionString"] = PostgresDataSource.Create("i341"),

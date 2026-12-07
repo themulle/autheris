@@ -50,6 +50,9 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("JoinRelationsSecurity"));
+                // the fixture domain doubles as its logical source and must be enabled (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_a");
+                b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b");
                 b.UseSetting("Gateway:Mcp:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");
                 b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));

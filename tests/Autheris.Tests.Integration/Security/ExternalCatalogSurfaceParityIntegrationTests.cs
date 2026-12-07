@@ -115,6 +115,8 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("SurfaceParity"));
+                // the fixture domain doubles as its logical source and must be enabled (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_parity");
                 b.UseSetting("Gateway:Mcp:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");
             });

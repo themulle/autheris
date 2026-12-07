@@ -44,6 +44,9 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("WalkingSkeletonIntegrationTests"),
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "500",
+                // the seeded domains double as their logical sources; a source that is not enabled is denied (issue #1640)
+                ["Gateway:DataSources:Allowlist:0"] = "finance",
+                ["Gateway:DataSources:Allowlist:1"] = "sales",
             });
         }
     }

@@ -17,6 +17,9 @@ using Autheris.Tests.Integration.Governance;
 
 public sealed class GovernanceAdvancedMoatsIntegrationTests : IClassFixture<GovernanceAdvancedMoatsIntegrationTests.HostFixture>
 {
+    // HTTP responses carry the UPPER_SNAKE enum wire format (issue #1627), so the reader uses the gateway converter
+    private static readonly JsonSerializerOptions WireJson = Autheris.Api.Serialization.ApiJson.Apply(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
     private readonly WebApplicationFactory<Program> _factory;
 
     public GovernanceAdvancedMoatsIntegrationTests(HostFixture factory)
@@ -70,7 +73,7 @@ public sealed class GovernanceAdvancedMoatsIntegrationTests : IClassFixture<Gove
         // 2. Query rules
         var getRulesResponse = await client.GetAsync("/api/governance/sunsetting/rules");
         getRulesResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var rules = await getRulesResponse.Content.ReadFromJsonAsync<FieldSunsettingRule[]>();
+        var rules = await getRulesResponse.Content.ReadFromJsonAsync<FieldSunsettingRule[]>(WireJson);
         rules.ShouldNotBeNull();
         rules.ShouldContain(r => r.TargetTable == "Customers" && r.FieldName == "old_identifier");
 
@@ -82,7 +85,7 @@ public sealed class GovernanceAdvancedMoatsIntegrationTests : IClassFixture<Gove
         ));
         evalWarningResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         evalWarningResponse.Headers.Contains("Sunset").ShouldBeTrue();
-        var evalResult = await evalWarningResponse.Content.ReadFromJsonAsync<SunsettingEvaluationResult>();
+        var evalResult = await evalWarningResponse.Content.ReadFromJsonAsync<SunsettingEvaluationResult>(WireJson);
         evalResult.ShouldNotBeNull();
         evalResult.Phase.ShouldBe(SunsettingPhase.Warning);
         evalResult.DeprecationNotice.ShouldContain("new_uuid");

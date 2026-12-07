@@ -525,8 +525,8 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             {
                 Enabled = true,
                 DefaultDataSourceName = "default",
-                CrossSource = new CrossSourceOptions { Enabled = true }
-            }
+                CrossSource = new CrossSourceOptions { Enabled = true } },
+            DataSources = new SqlDataSourceOptions { Allowlist = ["default_ref"] } // the second source is enabled like any other (#1640)
         });
         using var fedProtectionScope = CreateProtectionScope(s.Protection, federatedMeta, s.EffectiveTenant, s.Table, secondTable);
         var federatedPdp = new AccessDecisionPoint(

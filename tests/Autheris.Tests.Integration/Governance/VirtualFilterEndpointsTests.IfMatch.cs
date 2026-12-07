@@ -35,7 +35,7 @@ public sealed partial class VirtualFilterEndpointsTests
         etag.ShouldNotBeEmpty();
         var before = (await _repository.LoadSnapshotAsync()).Filters.Single();
 
-        var stale = Context(Tenant, DavidFilterBody(evaluationMode: "KeySet", keySetMaxKeys: 250), "FilterAdmin");
+        var stale = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
         stale.Request.Headers.IfMatch = StaleTag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, stale, _service), stale)).ShouldBe(StatusCodes.Status412PreconditionFailed);
@@ -50,7 +50,7 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         var etag = await SeedFilterAsync();
 
-        var put = Context(Tenant, DavidFilterBody(evaluationMode: "KeySet", keySetMaxKeys: 250), "FilterAdmin");
+        var put = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
         put.Request.Headers.IfMatch = etag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, put, _service), put)).ShouldBe(StatusCodes.Status200OK);
@@ -62,10 +62,10 @@ public sealed partial class VirtualFilterEndpointsTests
     public async Task Concurrent_writer_between_get_and_put_returns_412()
     {
         var etagOfFirstRead = await SeedFilterAsync();
-        var concurrent = Context(Tenant, DavidFilterBody(evaluationMode: "KeySet", keySetMaxKeys: 100), "FilterAdmin");
+        var concurrent = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 100), "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, concurrent, _service), concurrent)).ShouldBe(StatusCodes.Status200OK);
 
-        var late = Context(Tenant, DavidFilterBody(evaluationMode: "KeySet", keySetMaxKeys: 250), "FilterAdmin");
+        var late = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
         late.Request.Headers.IfMatch = etagOfFirstRead;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, late, _service), late)).ShouldBe(StatusCodes.Status412PreconditionFailed);

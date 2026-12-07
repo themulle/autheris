@@ -173,6 +173,15 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
     [Fact]
     public async Task ScopePlatform_WithTenantHeader_Is400()
     {
+        // a tenant selected by header must be registered (looked up only), so the other tenant registers itself through its own request first
+        using (var other = _factory.CreateClient())
+        {
+            other.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-9003-2004");
+            other.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-other");
+            other.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
+            (await other.GetAsync("/api/v1/governance/audit")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
         using var client = Client("S-1-5-21-9003-2003", roles: "ClusterAdmin");
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/governance/audit?scope=platform");
         request.Headers.Add("X-Tenant-ID", "tenant-other");

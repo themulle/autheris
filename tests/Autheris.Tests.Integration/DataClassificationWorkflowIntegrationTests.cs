@@ -24,6 +24,9 @@ using Autheris.Tests.Integration.Governance;
 
 public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClassificationWorkflowIntegrationTests.HostFixture>
 {
+    // HTTP responses carry the UPPER_SNAKE enum wire format (issue #1627), so the reader uses the gateway converter
+    private static readonly JsonSerializerOptions WireJson = Autheris.Api.Serialization.ApiJson.Apply(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
     private readonly WebApplicationFactory<Program> _factory;
 
     public DataClassificationWorkflowIntegrationTests(HostFixture factory)
@@ -81,7 +84,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var response = await client.PostAsJsonAsync("/api/governance/classification/classify-table", context);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>();
+        var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>(WireJson);
         proposal.ShouldNotBeNull();
         proposal.TableIdentifier.TableName.ShouldBe("customer_accounts");
         proposal.DataOwnerSid.ShouldBe("S-1-5-21-DATA-OWNER-ALICE");
@@ -151,7 +154,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var response = await client.PostAsJsonAsync("/api/governance/classification/classify-table", context);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>();
+        var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>(WireJson);
         proposal.ShouldNotBeNull();
         // Zero-touch in LEAN_DATA_MESH profile should automatically transition low-risk public/internal data
         proposal.Status.ShouldBe("CLASSIFIED");
