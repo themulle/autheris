@@ -38,11 +38,6 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
             ? (registry.TryGet(tenantId, nameFilter, out var single) && single is not null ? [single] : [])
             : registry.GetForTenant(tenantId);
 
-        if (source.Count == 0)
-        {
-            return [];
-        }
-
         var candidates = new List<RegisteredProcedure>(source.Count);
         foreach (var registered in source)
         {
@@ -54,6 +49,12 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
 
         if (candidates.Count == 0)
         {
+            if (nameFilter is not null)
+            {
+                // A name lookup that finds nothing costs what an invisible procedure costs (no existence timing oracle).
+                await EvaluateUnknownAsync(user, tenantId, knownTables, ct).ConfigureAwait(false);
+            }
+
             return [];
         }
 
@@ -108,18 +109,20 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
             return null;
         }
 
+        var knownTables = query?.KnownTables;
         if (!registry.TryGet(tenantId, trimmedName, out var registered) || registered is null)
         {
+            await EvaluateUnknownAsync(user, tenantId, knownTables, ct).ConfigureAwait(false);
             return null;
         }
 
         var domainFilter = NormalizeFilter(query?.Domain);
-        var knownTables = query?.KnownTables;
         var restrictToKnownTables = query?.RestrictToKnownTables ?? false;
         var excludeProjectedProductProcedures = query?.ExcludeProjectedProductProcedures ?? false;
 
         if (!MatchesPreFilter(registered, tenantId, domainFilter, nameFilter: null, query?.Mode, knownTables, restrictToKnownTables, excludeProjectedProductProcedures))
         {
+            await EvaluateUnknownAsync(user, tenantId, knownTables, ct).ConfigureAwait(false);
             return null;
         }
 
@@ -251,6 +254,28 @@ public sealed class ProcedureCatalog(IProcedureRegistry registry, IProcedureExec
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The visibility stage against a never-visible placeholder, for a name the caller may not learn about: the miss does the same
+    /// work as an invisible procedure (no existence timing oracle). A failure except cancellation is swallowed.
+    /// </summary>
+    private async Task EvaluateUnknownAsync(
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
+        CancellationToken ct)
+    {
+        try
+        {
+            await (knownTables is { Count: > 0 } && execution is ISnapshotAwareProcedureExecutionService snapshotAware
+                ? snapshotAware.EvaluateUnknownAsync(user, tenantId, knownTables, ct)
+                : execution.EvaluateUnknownAsync(user, tenantId, ct)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Treated like a hidden result: nothing reaches the caller.
+        }
     }
 
     private async Task<bool> EvaluateVisibilityAsync(
