@@ -99,7 +99,7 @@ ok "catalog definitions"
 gq_manifest S-1-5-21-1-2-3-4 2030-01-01T00:00:00Z | jq -e '
   .policies[0] | .granteeType == "Group" and .granteeRef == "S-1-5-21-1-2-3-4" and .effect == "Allow" and .validUntil == "2030-01-01T00:00:00Z"
   and (.columnRules | map(select(.columnName == "email" and .accessLevel == "Mask")) | length) == 1
-  and (.rowFilters[0] | .columnName == "region" and .operator == "EQ" and .valueSource == "LITERAL" and .valueJson == "[\"EU\"]")' >/dev/null || fail "manifest"
+  and (.rowFilters[0] | .columnName == "region" and .operator == "EQ" and .valueSource == "LITERAL" and .valueJson == "\"EU\"")' >/dev/null || fail "manifest"
 ok "manifest"
 
 # result writing

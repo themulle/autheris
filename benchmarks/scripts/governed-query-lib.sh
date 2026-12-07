@@ -110,7 +110,7 @@ gq_manifest() {
         {columnName: "amount", accessLevel: "Clear"},
         {columnName: "email", accessLevel: "Mask"}
       ],
-      rowFilters: [{columnName: "region", operator: "EQ", valueType: "string", valueJson: ("[\"" + $region + "\"]"), valueSource: "LITERAL"}]
+      rowFilters: [{columnName: "region", operator: "EQ", valueType: "string", valueJson: ($region | tojson), valueSource: "LITERAL"}]
     }]}'
 }
 
