@@ -141,7 +141,7 @@ public sealed class TableAccessPolicyArch1Tests
             .Returns(new OlapQueryResult([], [], 0, TimeSpan.Zero));
 
         await Autheris.Tests.Unit.TestDoubles.OlapEndpointTestHost.HandleAsync(
-            httpContext, engine, metadataRepo, registry, resolver, Substitute.For<IColumnMaskingProvider>(), Options.Create(new GatewayOptions { DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxStagedRowsPerTable = 100 } }),
+            httpContext, engine, metadataRepo, registry, resolver, Substitute.For<IColumnMaskingProvider>(), Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] }, DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxStagedRowsPerTable = 100 } }),
             NullLoggerFactory.Instance);
 
         httpContext.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);

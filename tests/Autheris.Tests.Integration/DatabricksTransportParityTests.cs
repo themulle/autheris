@@ -91,8 +91,8 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
 
             builder.UseSetting("Gateway:WebSql:Enabled", "true");
             builder.UseSetting("Gateway:WebSql:DefaultDataSourceName", "dbx");
-            builder.UseSetting("Gateway:WebSql:AllowedDataSources:0", "dbx");
-            builder.UseSetting("Gateway:WebSql:AllowedDataSources:1", "dbx_notrino");
+            builder.UseSetting("Gateway:DataSources:Allowlist:0", "dbx");
+            builder.UseSetting("Gateway:DataSources:Allowlist:1", "dbx_notrino");
             builder.UseSetting("Gateway:WebSql:AllowDml", "false");
             builder.UseSetting("Gateway:WebSql:DefaultMaxRows", "200");
             builder.UseSetting("Gateway:WebSql:MaxAllowedRows", "500");

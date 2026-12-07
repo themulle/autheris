@@ -410,9 +410,9 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
                     {
                         activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
                         McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
-                        await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", "The requested data source is not enabled for WebSQL.", false, false, 0, cancellationToken).ConfigureAwait(false);
+                        await RecordAuditEventAsync(tool.Name, sessionContext, "DENY", Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage, false, false, 0, cancellationToken).ConfigureAwait(false);
                         // The same answer POST /api/v1/sql gives for an unknown, disallowed or tenant-disallowed source; the name is never echoed.
-                        return McpToolError.FailSql(new Autheris.Application.Sql.WebSqlPolicyException("The requested data source is not enabled for WebSQL."));
+                        return McpToolError.FailSql(new Autheris.Application.Sql.WebSqlPolicyException(Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage));
                     }
 
                     tableSource = canonicalSource;

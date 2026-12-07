@@ -160,11 +160,11 @@ public sealed class ProductDefinerTests
 
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = [Customers.Identifier.Domain, Orders.Identifier.Domain] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = Customers.Identifier.Domain,
-                AllowedDataSources = [Customers.Identifier.Domain, Orders.Identifier.Domain],
                 CrossSource = new CrossSourceOptions { Enabled = true, AllowedTransports = ["WebSql"] }
             },
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxMemory = "256MB", MaxTempDirectorySize = "0B" }
@@ -175,7 +175,7 @@ public sealed class ProductDefinerTests
         var service = new FederatedDuckDbExecutionService(
             Options.Create(options),
             audit,
-            new CrossSourceQueryRouter(repository, options.WebSql.CrossSource, options.WebSql),
+            new CrossSourceQueryRouter(repository, options.WebSql.CrossSource, options),
             capturingPlanner,
             Staging(StubRegistry.For(tables), options, audit),
             new DuckDbOlapEngine(options.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance),

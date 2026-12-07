@@ -132,7 +132,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         IProtectionSnapshotProvider? protectionProvider = null,
         Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
         IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
-        SqlStage1AnalysisCache? analysisCache = null)
+        SqlStage1AnalysisCache? analysisCache = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         // The host injects the process-wide singleton; a rewriter built without it (tests) keeps a small cache of its own.
@@ -166,7 +167,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         _consentCache = consentCache;
         _mandatoryFilters = mandatoryFilters; _contractManager = contractManager;
         _accessProfileRepository = accessProfileRepository; _memoryCache = memoryCache;
-        _dataSourceResolver = dataSourceResolver ?? new SqlDataSourceResolver(_options, logger);
+        _dataSourceResolver = dataSourceResolver ?? new SqlDataSourceResolver(_options, logger, liveEnablement);
     }
 
     internal Autheris.Application.Policy.Pdp.IAccessDecisionPoint AccessDecisionPoint => _accessDecisionPoint;
@@ -485,7 +486,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         if (connectionKey.Length == 0)
         {
             _logger?.LogWarning("WebSQL rejected data source {DataSource}: its mapping does not resolve to a configured connection.", effectiveDataSourceName);
-            throw new WebSqlPolicyException("The requested data source is not enabled for WebSQL.");
+            throw new WebSqlPolicyException(Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage);
         }
 
         // -------------------------------------------------------------

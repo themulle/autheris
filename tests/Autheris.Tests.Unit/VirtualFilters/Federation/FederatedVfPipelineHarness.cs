@@ -109,7 +109,7 @@ internal static class FederatedVfPipelineHarness
         new(registry,
             Substitute.For<IColumnMaskingProvider>(),
             audit ?? Substitute.For<IAuditLogRepository>(),
-            Options.Create(options ?? new GatewayOptions()),
+            Options.Create(options ?? new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm_api", "erp", "crm", "logistics", "second"] } }),
             logger ?? NullLogger<FederatedStagingService>.Instance);
 
     internal static IReadOnlyDictionary<string, object?> Row(params (string Column, object? Value)[] values) =>

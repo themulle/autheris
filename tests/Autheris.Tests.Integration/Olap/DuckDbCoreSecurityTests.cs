@@ -89,10 +89,10 @@ public sealed class DuckDbCoreSecurityTests
 
             var gatewayOptions = Options.Create(new GatewayOptions
             {
+                DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] },
                 WebSql = new WebSqlOptions
                 {
                     Enabled = true,
-                    AllowedDataSources = ["sales"],
                     TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
                     {
                         ["tenant-a"] = ["sales"],

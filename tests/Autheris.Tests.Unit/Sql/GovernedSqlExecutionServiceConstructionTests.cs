@@ -86,12 +86,12 @@ public sealed class GovernedSqlExecutionServiceConstructionTests
         repo.GetTableMetadataAsync(shipments.Identifier, Arg.Any<CancellationToken>()).Returns(shipments);
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "logistics"] },
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = "crm",
-                AllowedDataSources = ["crm", "logistics"],
                 CrossSource = new CrossSourceOptions { Enabled = true, AllowedTransports = ["WebSql", "Trino"] }
             }
         };

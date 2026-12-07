@@ -36,8 +36,7 @@ public static class TransportDiscoveryFilter
 
         try
         {
-            var canonical = resolver.CanonicalName(logicalSource);
-            return DataSourceTransportGate.Decide(resolver, canonical, transport, catalogKnown: true).IsAllowed;
+            return DataSourceTransportGate.Decide(resolver, logicalSource, transport, catalogKnown: true).IsAllowed;
         }
         catch (Exception)
         {

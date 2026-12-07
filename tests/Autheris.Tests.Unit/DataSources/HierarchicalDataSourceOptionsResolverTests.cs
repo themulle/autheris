@@ -299,11 +299,10 @@ public sealed class HierarchicalDataSourceOptionsResolverTests
         var webSql = new WebSqlOptions
         {
             DefaultDataSourceName = "main_db",
-            AllowedDataSources = ["allowed_db", "explicit_src"],
             DataSourceMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["alias"] = "mapped_db" },
             TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { ["t1"] = ["tenant_db"] }
         };
-        var gatewayMonitor = new TestMonitor<GatewayOptions>(new GatewayOptions { WebSql = webSql });
+        var gatewayMonitor = new TestMonitor<GatewayOptions>(new GatewayOptions { WebSql = webSql, DataSources = new SqlDataSourceOptions { Allowlist = ["allowed_db", "explicit_src"] } });
 
         using var resolver = new HierarchicalDataSourceOptionsResolver(configMonitor, gatewayMonitor);
 
@@ -317,6 +316,55 @@ public sealed class HierarchicalDataSourceOptionsResolverTests
         resolver.TryResolve("explicit_src", out var explicitProfile).ShouldBeTrue();
         explicitProfile.AllowedTransports.ShouldBe(DataSourceTransportFlags.Rest);
         resolver.TryResolve("alias", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void IsEnabled_NoGatewayOptions_False()
+    {
+        using var resolver = new HierarchicalDataSourceOptionsResolver(new TestMonitor<DataSourceConfigurationOptions>(new DataSourceConfigurationOptions()));
+
+        resolver.IsEnabled("main_db").ShouldBeFalse();
+        resolver.IsEnabled(null).ShouldBeFalse();
+        resolver.IsEnabled(string.Empty).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void IsEnabled_DefaultAndListed_CaseInsensitive_OthersDenied()
+    {
+        var gateway = new TestMonitor<GatewayOptions>(new GatewayOptions
+        {
+            WebSql = new WebSqlOptions
+            {
+                DefaultDataSourceName = "main_db",
+                DataSourceMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["alias"] = "mapped_db" }
+            },
+            DataSources = new SqlDataSourceOptions { Allowlist = ["Listed_Db", " ", ""] }
+        });
+        using var resolver = new HierarchicalDataSourceOptionsResolver(new TestMonitor<DataSourceConfigurationOptions>(new DataSourceConfigurationOptions()), gateway);
+
+        resolver.IsEnabled("MAIN_DB").ShouldBeTrue();
+        resolver.IsEnabled("listed_db").ShouldBeTrue();
+        resolver.IsEnabled("alias").ShouldBeFalse("a mapping key never enables a source");
+        resolver.IsEnabled("mapped_db").ShouldBeFalse();
+        resolver.IsEnabled(" ").ShouldBeFalse("a blank list entry is not a wildcard");
+        resolver.IsEnabled("*").ShouldBeFalse();
+        resolver.IsEnabled(new string('a', DataSourceEnablement.MaxNameLength + 1)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void IsEnabled_SnapshotRebuild_RemovalDeniesImmediately()
+    {
+        var gateway = new TestMonitor<GatewayOptions>(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["a_db", "b_db"] } });
+        using var resolver = new HierarchicalDataSourceOptionsResolver(new TestMonitor<DataSourceConfigurationOptions>(new DataSourceConfigurationOptions()), gateway);
+        resolver.IsEnabled("a_db").ShouldBeTrue();
+
+        gateway.Update(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["b_db"] } });
+
+        resolver.IsEnabled("a_db").ShouldBeFalse();
+        resolver.IsEnabled("b_db").ShouldBeTrue();
     }
 
     [Fact]

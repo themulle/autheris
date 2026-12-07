@@ -143,7 +143,6 @@ public sealed class McpQuerySqlCostQuotaTests
             {
                 Enabled = true,
                 DefaultDataSourceName = "sales",
-                AllowedDataSources = enableCrossSource ? ["sales", "warehouse"] : ["sales"],
                 Cost = new WebSqlCostOptions
                 {
                     MaxStatementCost = maxStatementCost,
@@ -172,6 +171,7 @@ public sealed class McpQuerySqlCostQuotaTests
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = enableCrossSource ? ["sales", "warehouse"] : ["sales"],
                 Connections =
                 {
                     ["sales"] = new DataSourceConnectionOptions
@@ -211,7 +211,7 @@ public sealed class McpQuerySqlCostQuotaTests
             ? new FederatedDuckDbExecutionService(
                 optsWrapper,
                 NullAuditLogRepository.Instance,
-                new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options.WebSql),
+                new CrossSourceQueryRouter(tableRepo, options.WebSql.CrossSource, options),
                 new CrossSourcePlanner(FastSqlEngine.Default),
                 staging,
                 olapEngine,
@@ -433,7 +433,7 @@ public sealed class McpQuerySqlCostQuotaTests
     {
         var options = new GatewayOptions
         {
-            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sales", AllowedDataSources = ["sales"] },
+            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sales" },
             DataSources = new SqlDataSourceOptions
             {
                 Connections =

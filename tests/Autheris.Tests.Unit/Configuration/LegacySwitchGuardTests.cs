@@ -153,6 +153,39 @@ public sealed class LegacySwitchGuardTests
         }
     }
 
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData("[\"a\"]")]
+    [InlineData("")]
+    [InlineData("SECRET-VALUE-MUST-NOT-LEAK")]
+    public void WebSqlAllowedDataSources_AnyValue_FailsStartup(string value)
+    {
+        var ex = Should.Throw<InvalidOperationException>(
+            () => LegacySwitchGuard.ThrowIfLegacyKeysSet(Config(("Gateway:WebSql:AllowedDataSources", value))));
+
+        ex.Message.ShouldContain("Gateway:WebSql:AllowedDataSources");
+        ex.Message.ShouldContain("Gateway:DataSources:Allowlist");
+        ex.Message.ShouldNotContain("SECRET-VALUE-MUST-NOT-LEAK");
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void WebSqlAllowedDataSources_IndexedForm_FailsStartup()
+    {
+        var ex = Should.Throw<InvalidOperationException>(
+            () => LegacySwitchGuard.ThrowIfLegacyKeysSet(Config(("Gateway:WebSql:AllowedDataSources:0", "sales"), ("Gateway:WebSql:AllowedDataSources:1", "crm"))));
+
+        ex.Message.ShouldContain("Gateway:WebSql:AllowedDataSources");
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void NewKeyOnly_Starts()
+    {
+        LegacySwitchGuard.FindViolations(Config(("Gateway:DataSources:Allowlist:0", "sales"))).ShouldBeEmpty();
+        Should.NotThrow(() => LegacySwitchGuard.ThrowIfLegacyKeysSet(Config(("Gateway:DataSources:Allowlist:0", "sales"))));
+    }
+
     [Fact]
     public void NewInsecureKey_IsNotFlagged() =>
         LegacySwitchGuard.FindViolations(Config(("Gateway:Insecure:danger_bypass_mcp_auth", "true"))).ShouldBeEmpty();

@@ -459,7 +459,7 @@ public sealed class DuckDbOlapSecurityTests
             .Returns(TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var options = Options.Create(new GatewayOptions
         {
-            WebSql = new WebSqlOptions { AllowedDataSources = ["sales"] },
+            DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] },
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxStagedRowsPerTable = 10 }
         });
         var engine = Substitute.For<IDuckDbOlapEngine>();

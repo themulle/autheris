@@ -779,7 +779,7 @@ public sealed partial class OlapStagingService(
         try
         {
             DataSourceAllowlistGuard.EnsureAllowed(
-                gatewayOptions.Value.WebSql ?? new WebSqlOptions(), tenantId,
+                gatewayOptions.Value, tenantId,
                 meta.Identifier.Domain);
         }
         catch (WebSqlPolicyException)

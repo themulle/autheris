@@ -21,6 +21,13 @@ public interface IDataSourceOptionsResolver
     bool TryResolve(string? dataSourceName, out EffectiveDataSourceProfile profile);
 
     /// <summary>
+    /// True when the logical (uncanonicalised) data source name is enabled: it is the default data source or listed in <c>DataSources:Allowlist</c>.
+    /// Fail-closed: no gateway options, a blank or oversize name and an unreadable configuration all answer false. Implementations decide through
+    /// <see cref="DataSourceEnablement"/> only.
+    /// </summary>
+    bool IsEnabled(string? logicalName);
+
+    /// <summary>
     /// Maps a caller-supplied (logical) data source name through <c>WebSql.DataSourceMappings</c> to the name a profile is keyed by.
     /// An unmapped name is returned unchanged; a blank name yields an empty string (Issue #447).
     /// </summary>

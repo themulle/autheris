@@ -16,6 +16,13 @@ public sealed class ReloadableConfig : ConfigurationProvider
         OnReload();
     }
 
+    /// <summary>Removes the key altogether (the configuration source no longer contains it) and raises the change token.</summary>
+    public void Remove(string key)
+    {
+        Data.Remove(key);
+        OnReload();
+    }
+
     public void PutMany(IEnumerable<KeyValuePair<string, string?>> entries)
     {
         foreach (var (key, value) in entries)

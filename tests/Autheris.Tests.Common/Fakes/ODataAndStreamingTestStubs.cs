@@ -60,6 +60,8 @@ public sealed class StaticCatalogVersionProvider : ICatalogVersionProvider
 
 public sealed class PermissiveDataSourceOptionsResolver : IDataSourceOptionsResolver
 {
+    public bool IsEnabled(string? logicalName) => true;
+
     public static PermissiveDataSourceOptionsResolver Instance { get; } = new();
 
     private static readonly EffectiveDataSourceProfile DefaultProfile = new(

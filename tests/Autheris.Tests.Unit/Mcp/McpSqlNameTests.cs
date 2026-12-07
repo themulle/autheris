@@ -54,8 +54,7 @@ public sealed class McpSqlNameTests
         WebSql = new WebSqlOptions
         {
             Enabled = true,
-            DefaultDataSourceName = "SalesDb",
-            AllowedDataSources = ["SalesDb"]
+            DefaultDataSourceName = "SalesDb"
         }
     };
 

@@ -36,14 +36,17 @@ public sealed class SqlaDataSourceAllowlistTests
         Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
     };
 
-    private static WebSqlOptions Web(params string[] tenantAllowed) => new()
+    private static GatewayOptions Web(params string[] tenantAllowed) => new()
     {
-        DefaultDataSourceName = "default",
-        AllowedDataSources = ["ds1", "ds2", "default"],
-        TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [TenantA] = [.. tenantAllowed] }
+        DataSources = new SqlDataSourceOptions { Allowlist = ["ds1", "ds2", "default"] },
+        WebSql = new WebSqlOptions
+        {
+            DefaultDataSourceName = "default",
+            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [TenantA] = [.. tenantAllowed] }
+        }
     };
 
-    private static CrossSourceQueryRouter Router(WebSqlOptions web, params TableMetadata[] metas)
+    private static CrossSourceQueryRouter Router(GatewayOptions web, params TableMetadata[] metas)
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         foreach (var m in metas)
@@ -81,7 +84,7 @@ public sealed class SqlaDataSourceAllowlistTests
     public async Task Router_MappedSourceAllowed_Passes()
     {
         var web = Web("ds1");
-        web.DataSourceMappings["ds1"] = "ds1";
+        web.WebSql.DataSourceMappings["ds1"] = "ds1";
         var router = Router(web, Table("ds1", "ds1"));
 
         var decision = await router.RouteAsync(Query("ds1"), null, new TenantId(TenantA), isDml: false);
@@ -93,10 +96,10 @@ public sealed class SqlaDataSourceAllowlistTests
     public void EffectiveDataSource_PrefersSourceName_ThenDomain_AndMaps()
     {
         var web = Web("ds1");
-        web.DataSourceMappings["alias"] = "ds2";
+        web.WebSql.DataSourceMappings["alias"] = "ds2";
 
-        DataSourceAllowlistGuard.EffectiveDataSource(web, Table("ds1", "alias")).ShouldBe("ds2");
-        DataSourceAllowlistGuard.EffectiveDataSource(web, Table("ds1", "")).ShouldBe("ds1");
+        DataSourceAllowlistGuard.EffectiveDataSource(web.WebSql, Table("ds1", "alias")).ShouldBe("ds2");
+        DataSourceAllowlistGuard.EffectiveDataSource(web.WebSql, Table("ds1", "")).ShouldBe("ds1");
     }
 
     [Fact]
@@ -105,7 +108,7 @@ public sealed class SqlaDataSourceAllowlistTests
         // A TableIdentifier cannot be constructed with an empty domain; a default value is the only way to reach "empty everywhere".
         var meta = Table("ds1", "") with { Identifier = default };
 
-        var effective = DataSourceAllowlistGuard.EffectiveDataSource(Web("ds1"), meta);
+        var effective = DataSourceAllowlistGuard.EffectiveDataSource(Web("ds1").WebSql, meta);
 
         Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(Web("ds1"), new TenantId(TenantA), effective));
     }

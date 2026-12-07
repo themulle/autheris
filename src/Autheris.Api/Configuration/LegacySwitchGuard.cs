@@ -36,7 +36,9 @@ public static class LegacySwitchGuard
             ["Profile"] = "Dev:Preset",
             // DT-SC-13: the tenancy mode switch and the forward-auth default tenant are replaced by the one default tenant.
             ["Tenancy:Mode"] = "Tenancy:DefaultTenantId",
-            ["Authentication:ForwardAuth:DefaultTenantId"] = "Tenancy:DefaultTenantId"
+            ["Authentication:ForwardAuth:DefaultTenantId"] = "Tenancy:DefaultTenantId",
+            // The WebSQL-only allowlist became the channel-neutral one that every channel enforces identically.
+            ["WebSql:AllowedDataSources"] = "DataSources:Allowlist"
         };
 
     /// <summary>Removed keys (relative to <c>Gateway:</c>) without a replacement: the behaviour they enabled no longer exists.</summary>

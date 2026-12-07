@@ -1,5 +1,7 @@
 namespace Autheris.Application.Catalog.Services;
 
+using Autheris.Application.DataSources;
+
 using Autheris.Application.Audit;
 using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
@@ -621,6 +623,12 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
 
         foreach (var table in tables)
         {
+            // a source that is not enabled is not listed, not even to an administrator
+            if (!IsSourceEnabled(table))
+            {
+                continue;
+            }
+
             var domain = table.Identifier.Domain;
             var endpoint = table.Table.HttpEndpoint;
             var key = endpoint != null && !string.IsNullOrWhiteSpace(endpoint.BaseUrl)
@@ -646,6 +654,38 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         }
 
         return sources.Values.ToList();
+    }
+
+    /// <summary>
+    /// Both the domain and the logical source of the table must be enabled (the live resolver when wired, else the configured options).
+    /// The reserved product source is exempt; every failure hides the table.
+    /// </summary>
+    private bool IsSourceEnabled(TableMetadata table)
+    {
+        try
+        {
+            foreach (var name in new[] { table.Identifier.Domain, Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table) })
+            {
+                if (Autheris.Application.Products.ProductSource.IsProductSource(name))
+                {
+                    continue;
+                }
+
+                var enabled = _transportResolver is not null
+                    ? _transportResolver.IsEnabled(name)
+                    : DataSourceEnablement.IsEnabled(_gatewayOptions, name);
+                if (!enabled)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>

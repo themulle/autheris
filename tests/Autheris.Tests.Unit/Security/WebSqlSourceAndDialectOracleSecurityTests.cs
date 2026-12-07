@@ -74,11 +74,11 @@ public sealed class WebSqlSourceAndDialectOracleSecurityTests
 
         var gatewayOptions = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["sales"] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = "sales",
-                AllowedDataSources = ["sales"],
                 CrossSource = new CrossSourceOptions
                 {
                     Enabled = crossSourceEnabled,
@@ -103,7 +103,7 @@ public sealed class WebSqlSourceAndDialectOracleSecurityTests
             options,
             NullLogger<FederatedStagingService>.Instance);
         var duckDb = new DuckDbOlapEngine(gatewayOptions.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance);
-        var router = new CrossSourceQueryRouter(tables, gatewayOptions.WebSql.CrossSource, gatewayOptions.WebSql);
+        var router = new CrossSourceQueryRouter(tables, gatewayOptions.WebSql.CrossSource, gatewayOptions);
         var planner = new CrossSourcePlanner(FastSqlEngine.Default);
 
         var federated = new FederatedDuckDbExecutionService(

@@ -104,7 +104,7 @@ public sealed class SyntheticDataAndExceptionHandlingTests
         // WebSQL without connection options must throw GatewayNotImplementedException, NOT generate synthetic rows.
         var options = Options.Create(new GatewayOptions
         {
-            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "crm_db", AllowedDataSources = ["crm_db"] }
+            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "crm_db" }
         });
         var service = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
             options, global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, executionGuard: GovernedTestSupport.Guard,

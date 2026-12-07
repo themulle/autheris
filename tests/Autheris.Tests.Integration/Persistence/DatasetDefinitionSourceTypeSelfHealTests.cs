@@ -44,6 +44,7 @@ public sealed class DatasetDefinitionSourceTypeSelfHealTests : IClassFixture<Dat
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceConnectionString,
                 ["Gateway:Tenancy:DefaultTenantId"] = "default",
                 ["Gateway:DataSources:Connections:kostentransparenz_dbx:Provider"] = "Databricks",
+                ["Gateway:DataSources:Allowlist:0"] = "kostentransparenz_dbx",
                 ["Gateway:DataSources:Connections:kostentransparenz_dbx:Databricks:Host"] = "adb-123.azuredatabricks.net",
                 ["Gateway:DataSources:Connections:kostentransparenz_dbx:Databricks:WarehouseId"] = "wh-selfheal",
                 ["Gateway:DataSources:Connections:kostentransparenz_dbx:Databricks:Auth:Mode"] = "Pat",

@@ -71,6 +71,7 @@ public sealed class FederatedHttpAuthModeAllowlistTests
         var registry = Substitute.For<IAutherisConnectorRegistry>();
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["logistics"] },
             WebSql = new WebSqlOptions { CrossSource = new CrossSourceOptions { Enabled = true, AllowedHttpAuthModes = allowedModes } }
         };
         var service = new FederatedStagingService(

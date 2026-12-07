@@ -183,8 +183,7 @@ public sealed class McpQueryGuideSqlTests
         var guide = Build(new WebSqlOptions
         {
             Enabled = true,
-            DefaultDataSourceName = "sentinel-default-source",
-            AllowedDataSources = ["sentinel-allowed-source"]
+            DefaultDataSourceName = "sentinel-default-source"
         });
 
         guide.ShouldNotContain("sentinel-default-source");

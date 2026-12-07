@@ -41,11 +41,11 @@ public sealed class TypeSafeMaskingExpressionTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                DefaultDataSourceName = "testds",
-                AllowedDataSources = ["testds"]
+                DefaultDataSourceName = "testds"
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = ["testds"],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>
                 {
                     ["testds"] = new()
