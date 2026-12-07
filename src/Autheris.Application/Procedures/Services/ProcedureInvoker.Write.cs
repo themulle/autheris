@@ -63,6 +63,14 @@ public sealed partial class ProcedureInvoker
                 {
                     transaction = await _sessionInitializer.InitializeSessionAsync(
                         connection, dialect, tenant, userSid: security.UserSid, purpose: security.Purpose, requireTransaction: true, ct: ct).ConfigureAwait(false);
+
+                    await using var lockTimeout = connection.CreateCommand();
+                    lockTimeout.Transaction = transaction;
+                    lockTimeout.CommandType = CommandType.Text;
+                    lockTimeout.CommandTimeout = 30;
+                    lockTimeout.CommandText = PgLockTimeoutSql;
+                    AddParameter(lockTimeout, "@v", DbType.String, PgLockTimeoutValue(settings.LockTimeoutMs));
+                    await lockTimeout.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
 
                 await using var cmd = connection.CreateCommand();
@@ -84,6 +92,11 @@ public sealed partial class ProcedureInvoker
 
                     return new ProcedureWriteOutcome(affected >= 0 ? affected : null);
                 }
+                catch (DbException ex) when (IsTransactionControlViolation(ex))
+                {
+                    // COMMIT/ROLLBACK inside the procedure: the statement fails, the transaction aborts and is rolled back on dispose.
+                    throw new ProcedureBusinessException(null, TransactionControlSqlState);
+                }
                 catch (DbException ex) when (TryGetBusinessError(ex, definition, out int? errorNumber, out string? sqlState))
                 {
                     throw new ProcedureBusinessException(errorNumber, sqlState);
@@ -98,4 +111,19 @@ public sealed partial class ProcedureInvoker
             }
         }
     }
+
+    private const string TransactionControlSqlState = "2D000";
+
+    /// <summary>Transaction-local lock timeout; the value is bound and <c>is_local</c> is the literal true.</summary>
+    internal const string PgLockTimeoutSql = "SELECT set_config('lock_timeout', @v, true)";
+
+    /// <summary>PostgreSQL duration text of the configured lock timeout (<c>0ms</c> waits forever, like on SQL Server).</summary>
+    internal static string PgLockTimeoutValue(int lockTimeoutMs) =>
+        lockTimeoutMs.ToString(CultureInfo.InvariantCulture) + "ms";
+
+    /// <summary>SQLSTATE 2D000 (invalid transaction termination) from a driver without a SQL Server error number.</summary>
+    internal static bool IsTransactionControlViolation(DbException ex) =>
+        ex.SqlState == TransactionControlSqlState && NumberProperties.GetOrAdd(ex.GetType(), static t => t.GetProperty("Number"))?.GetValue(ex) is null;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, System.Reflection.PropertyInfo?> NumberProperties = new();
 }

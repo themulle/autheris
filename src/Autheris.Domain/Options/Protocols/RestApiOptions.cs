@@ -389,6 +389,7 @@ public sealed class ProcedureEndpointsOptions
     public List<string> AllowedSchemas { get; init; } = [];
 
     [Range(1, 1440)] public int RevalidationIntervalMinutes { get; init; } = 15;
+    /// <summary>Lock wait of a write procedure call in milliseconds, SQL Server (SET LOCK_TIMEOUT) and PostgreSQL (transaction-local lock_timeout); 0 waits forever.</summary>
     [Range(0, 60000)] public int LockTimeoutMs { get; init; } = 5000;
     [Range(1, 100000)] public int MaxRows { get; init; } = 5000;
 

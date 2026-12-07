@@ -837,7 +837,7 @@ public class ProcedureRowBudgetAndScanCapTests
             "  - sqlstate: ZZ00\n    code: ABC\n    message: m\n",
             string.Concat(Enumerable.Range(0, 65).Select(i => $"  - number: {50000 + i}\n    code: CODE_{i}\n    message: m\n"))
         };
-        foreach (var cls in new[] { "00", "01", "02", "08", "28", "40", "53", "54", "55", "57", "58", "F0", "XX", "HV" })
+        foreach (var cls in new[] { "00", "01", "02", "08", "28", "2D", "40", "53", "54", "55", "57", "58", "F0", "XX", "HV" })
         {
             data.Add($"  - sqlstate: {cls}123\n    code: ABC\n    message: m\n");
         }
