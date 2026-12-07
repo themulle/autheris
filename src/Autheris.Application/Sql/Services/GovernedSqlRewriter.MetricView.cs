@@ -60,15 +60,8 @@ public sealed partial class GovernedSqlRewriter
     }
 
     /// <summary>Resolves the minimum group size of a metric view exactly like the governed aggregation path (no request override).</summary>
-    internal async Task<int> ResolveMetricViewMinGroupSizeAsync(TableMetadata metricView, TenantId tenantId, CancellationToken ct)
-    {
-        var floor = GovernedAggregationService.BuildOperatorFloor(_analyticsOptions, hasExplicitOptions: true, metricView.Identifier);
-        // Without a provider catalog lowering is deliberately refused (stricter than the aggregation path).
-        var protection = _protectionProvider is null
-            ? GovernedAggregationService.ProtectionUnavailable()
-            : await GovernedAggregationService.LoadProtectionFailClosedAsync(_protectionProvider, tenantId, metricView.Identifier, ct).ConfigureAwait(false);
-        return GovernedAggregationService.Resolve(metricView, null, floor, _analyticsOptions.Privacy, _logger, protection).Value;
-    }
+    internal Task<int> ResolveMetricViewMinGroupSizeAsync(TableMetadata metricView, TenantId tenantId, CancellationToken ct) =>
+        MetricViewMinGroupSize.ResolveAsync(metricView, tenantId, _analyticsOptions, _protectionProvider, _logger, ct);
 
     private static IReadOnlySet<string> ApplyMetricViewAllowedFunctions(
         IReadOnlySet<string> allowedFunctions,

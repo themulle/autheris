@@ -335,6 +335,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         return (hardDeniedColumns, maskedOnlyColumns);
     }
 
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.RowFilter)]
     private static (IReadOnlyList<DecisionGrantRef> Grants, IReadOnlyList<DecisionReason> Reasons) BuildGrantTrace(
         IReadOnlyList<Consent> aConsents,
         IReadOnlyList<Consent> dConsents,

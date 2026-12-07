@@ -452,6 +452,7 @@ public sealed partial class TableAccessPolicy
         return null;
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.VirtualFilter)]
     internal static async Task<TableAccessDecision> ApplyMandatoryVirtualFiltersAsync(
         TableAccessDecision decision,
         TableAccessQuery query,
@@ -502,6 +503,7 @@ public sealed partial class TableAccessPolicy
         return decision;
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.AuthorizationHook)]
     internal static async Task<TableAccessDecision> ApplyAuthorizationHooksAsync(
         TableAccessDecision decision,
         TableAccessQuery query,
@@ -557,6 +559,14 @@ public sealed partial class TableAccessPolicy
                 }
 
                 decision = decision.WithAdditionalRowFilter($"({hookResult.AdditionalRowFilterSql.Trim()})");
+            }
+
+            if (hookResult.DeniedColumns is { Count: > 0 } || !string.IsNullOrWhiteSpace(hookResult.AdditionalRowFilterSql))
+            {
+                decision = decision with
+                {
+                    Reasons = [.. decision.Reasons, new DecisionReason(DecisionStep.Narrowing, Explain.TraceReasonCodes.AuthorizationHook, "Plugin", null)]
+                };
             }
         }
 

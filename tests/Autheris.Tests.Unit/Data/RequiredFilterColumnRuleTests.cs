@@ -372,6 +372,19 @@ public sealed class RequiredFilterColumnRuleTests
         ex.Message.ShouldNotContain("secret_partition_col");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public void AppliesTo_MatchesTheLegacyEmptinessTest()
+    {
+        foreach (var (required, groups) in new (string[], string[][]?)[] { ([], null), (["region"], null), ([], [["a", "b"]]), (["region"], [["a"]]) })
+        {
+            var meta = Meta(required, groups);
+            var legacy = !(meta.RequiredFilterColumns.Length == 0 && meta.RequiredFilterColumnGroups.Length == 0);
+
+            RequiredFilterColumnRule.AppliesTo(meta).ShouldBe(legacy);
+        }
+    }
+
     private sealed class NoPolicyProvider : IPolicyPredicateProvider
     {
         public bool ShouldApplyPolicy(TableIdentity table) => false;
