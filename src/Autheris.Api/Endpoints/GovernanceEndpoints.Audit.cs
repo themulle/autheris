@@ -97,14 +97,9 @@ public static partial class GovernanceEndpoints
         if (scope is not null)
         {
             // The platform bucket is a bucket selector, not a tenant selector: canonical ClusterAdmin only, evaluated before any read.
-            if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
+            if (EndpointSecurity.ValidateBucketScope(context, scope, PlatformScope, "The caller may not read the audit log of another tenant.") is { } scopeProblem)
             {
-                return ApiProblems.Forbidden(ApiErrorCodes.CrossTenantAccessForbidden, "The caller may not read the audit log of another tenant.", context);
-            }
-
-            if (!string.Equals(scope, PlatformScope, StringComparison.Ordinal) || EndpointSecurity.IsTenantOverride(context))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Supported scope: platform (not combinable with a tenant override).", context);
+                return scopeProblem;
             }
 
             effectiveTenant = TenantId.Platform;

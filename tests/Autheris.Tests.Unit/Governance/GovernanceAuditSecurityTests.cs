@@ -99,6 +99,32 @@ public sealed class GovernanceAuditSecurityTests
         Queried(proxy).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Audit_platform_scope_messages_unchanged()
+    {
+        var repo = Repo(_ => { }, out _);
+
+        var forbidden = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, null, "platform");
+        var forbiddenCtx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        forbiddenCtx.Response.Body = new System.IO.MemoryStream();
+        await forbidden.ExecuteAsync(forbiddenCtx);
+        forbiddenCtx.Response.Body.Position = 0;
+        var forbiddenBody = await new System.IO.StreamReader(forbiddenCtx.Response.Body).ReadToEndAsync();
+        forbiddenCtx.Response.StatusCode.ShouldBe(403);
+        forbiddenBody.ShouldContain("CROSS_TENANT_ACCESS_FORBIDDEN");
+        forbiddenBody.ShouldContain("The caller may not read the audit log of another tenant.");
+
+        var bad = await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "tenant");
+        var badCtx = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        badCtx.Response.Body = new System.IO.MemoryStream();
+        await bad.ExecuteAsync(badCtx);
+        badCtx.Response.Body.Position = 0;
+        var badBody = await new System.IO.StreamReader(badCtx.Response.Body).ReadToEndAsync();
+        badCtx.Response.StatusCode.ShouldBe(400);
+        badBody.ShouldContain("BAD_REQUEST");
+        badBody.ShouldContain("Supported scope: platform (not combinable with a tenant override).");
+    }
+
     private sealed class CapturingExporter : Autheris.Application.Governance.Interfaces.IEuAiActAuditExporter
     {
         public string? Tenant { get; private set; }
