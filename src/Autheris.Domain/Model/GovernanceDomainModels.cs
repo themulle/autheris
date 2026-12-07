@@ -108,7 +108,7 @@ public sealed record GovernanceDomain(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-public sealed record ObjectProtection(ProtectionClass? Class, string? MaskCategory = null);
+public sealed record ObjectProtection(ProtectionClass? Class, string? MaskCategory = null, string? Source = null);
 
 public sealed record ColumnProtection(ProtectionClass EffectiveClass, string? EffectiveMaskCategory);
 

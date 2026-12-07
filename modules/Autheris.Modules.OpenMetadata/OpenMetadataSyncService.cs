@@ -25,6 +25,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
     private readonly IDistributedClusterStateProvider? _clusterState;
     private readonly Autheris.Application.Catalog.ICatalogWriteScopeFactory? _catalogWriteScopes;
     private readonly IClassificationRepository? _classificationRepo;
+    private readonly Autheris.Application.Governance.Classification.IColumnClassificationService? _columnClassification;
     private readonly TimeProvider _timeProvider;
     private readonly IMemoryCache? _memoryCache;
 
@@ -69,8 +70,10 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
         Autheris.Application.Catalog.ICatalogWriteScopeFactory? catalogWriteScopeFactory = null,
         IClassificationRepository? classificationRepo = null,
         TimeProvider? timeProvider = null,
-        IMemoryCache? memoryCache = null)
+        IMemoryCache? memoryCache = null,
+        Autheris.Application.Governance.Classification.IColumnClassificationService? columnClassification = null)
     {
+        _columnClassification = columnClassification;
         _catalogWriteScopes = catalogWriteScopeFactory;
         _client = client;
         _metadataRepo = metadataRepo;
@@ -222,7 +225,7 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
             }
 
             await FlushBatchUpsertsAsync(pendingUpserts, warnings, ct).ConfigureAwait(false);
-            await SyncColumnClassificationsForTablesAsync(classificationTargets, warnings, ct).ConfigureAwait(false);
+            var skippedByPrecedence = await SyncColumnClassificationsForTablesAsync(classificationTargets, warnings, ct).ConfigureAwait(false);
             // 2. Consents (SEC E-05 / EX-02: fail-safe – a failure while reading OM principals or the persisted sync
             // consents neither creates nor revokes anything in this run and is reported as Success=false).
             bool success = true;
@@ -267,7 +270,10 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
                 syncedMaskingRulesCount,
                 affectedTables.ToList(),
                 warnings,
-                success);
+                success)
+            {
+                SkippedByPrecedence = skippedByPrecedence
+            };
         }
         finally
         {

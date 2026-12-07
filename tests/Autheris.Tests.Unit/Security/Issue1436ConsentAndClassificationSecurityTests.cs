@@ -419,7 +419,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
 
         var govAdmin1 = AdminContext("user:gov1", TenantA, "GovernanceAdmin");
         await domainSvc.SetTableProtectionAsync(govAdmin1, TenantA, OrdersId.ToString(), ProtectionClass.Confidential, null);
-        await domainSvc.SetColumnProtectionAsync(govAdmin1, TenantA, OrdersId.ToString(), "ssn", ProtectionClass.Secret, "PII_SSN");
+        await domainRepo.SetProtectionAsync(TenantA, table.Table.Id, "ssn", new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), new Sid("user:gov1"));
 
         var proposalStore = new InMemoryClassificationProposalStore();
         var totp = new TotpVerificationService();

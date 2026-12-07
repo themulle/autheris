@@ -66,73 +66,70 @@ public sealed partial class GovernanceDomainService
         return Ok(new ProtectionWriteOutcome(meta.Identifier.ToString(), meta.Table.Id, null, afterEffective, LooserThanContainer: tableChange.IsLooserThanContainer));
     }
 
-    public async Task<DomainServiceResult<ProtectionWriteOutcome>> SetColumnProtectionAsync(
-        SecurityPrincipalContext caller,
+    /// <summary>Validated, not yet written column protection change: the normalized value plus the effective protection before and after.</summary>
+    internal sealed record ColumnProtectionPlan(
+        ProtectionWriteResult Validation,
+        EffectiveProtection Before,
+        EffectiveProtection After,
+        int CoveringGrants);
+
+    /// <summary>
+    /// Validates one column protection change without authorizing or writing it: never looser than the table, delegated-mode rules,
+    /// and the number of covering table grants a table roll-up would affect. <paramref name="clear"/> removes the column override.
+    /// </summary>
+    internal async Task<DomainServiceResult<ColumnProtectionPlan>> PlanColumnProtectionAsync(
         TenantId tenant,
-        string datasetId,
-        string columnName,
+        TableMetadata meta,
+        ContainerDefaults container,
+        string canonicalColumn,
         ProtectionClass? requestedClass,
         string? requestedMaskCategory,
-        CancellationToken ct = default)
+        bool clear,
+        bool forbidSecretLowering,
+        CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(columnName) || columnName.Length > 256 || columnName.Any(char.IsControl))
-        {
-            return Invalid<ProtectionWriteOutcome>("INVALID_COLUMNS", "Column name is invalid.");
-        }
-
-        var meta = await ResolveTenantTableAsync(tenant, datasetId, ct).ConfigureAwait(false);
-        if (meta is null)
-        {
-            return NotFound<ProtectionWriteOutcome>("RESOURCE_NOT_FOUND", "Dataset was not found.");
-        }
-
-        var normalizedColumnInput = columnName.Trim();
-        var catalogCol = meta.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, normalizedColumnInput, StringComparison.OrdinalIgnoreCase));
-        if (catalogCol is null)
-        {
-            return NotFound<ProtectionWriteOutcome>("COLUMN_NOT_FOUND", "Column was not found on dataset.");
-        }
-
-        var canonicalColumn = catalogCol.ColumnName;
-        var container = await ResolveContainerForTableAsync(tenant, meta, ct).ConfigureAwait(false);
-        var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;
-        if (!await _capabilities.CanClassifyAsync(caller, containerRef, tenant, ct).ConfigureAwait(false))
-        {
-            return Forbidden<ProtectionWriteOutcome>("Only Data Governance or owner members can update column protection.");
-        }
-
         var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
         var colNames = meta.Columns.Select(c => c.ColumnName).ToList();
         var beforeEffective = EffectiveProtectionResolver.Resolve(container, beforeTable, beforeCols, colNames);
 
-        var validation = ProtectionWriteValidator.ValidateColumn(beforeEffective.DeclaredTableClass, requestedClass, requestedMaskCategory);
-        if (!validation.IsValid || validation.NormalizedProtection is null)
+        var afterCols = new Dictionary<string, ObjectProtection>(beforeCols, StringComparer.OrdinalIgnoreCase);
+        ProtectionWriteResult validation;
+        if (clear)
         {
-            return Invalid<ProtectionWriteOutcome>(validation.ErrorCode ?? ProtectionWriteValidator.ColumnLooserErrorCode, validation.ErrorMessage ?? "Invalid column protection.");
+            validation = new ProtectionWriteResult(true, NormalizedProtection: new ObjectProtection(null, null));
+            afterCols.Remove(canonicalColumn);
+        }
+        else
+        {
+            validation = ProtectionWriteValidator.ValidateColumn(beforeEffective.DeclaredTableClass, requestedClass, requestedMaskCategory);
+            if (!validation.IsValid || validation.NormalizedProtection is null)
+            {
+                return Invalid<ColumnProtectionPlan>(validation.ErrorCode ?? ProtectionWriteValidator.ColumnLooserErrorCode, validation.ErrorMessage ?? "Invalid column protection.");
+            }
+
+            afterCols[canonicalColumn] = validation.NormalizedProtection;
         }
 
-        var afterCols = new Dictionary<string, ObjectProtection>(beforeCols, StringComparer.OrdinalIgnoreCase)
-        {
-            [canonicalColumn] = validation.NormalizedProtection
-        };
         var afterEffective = EffectiveProtectionResolver.Resolve(container, beforeTable, afterCols, colNames);
-        if (ValidateDelegatedProtection(meta, afterEffective) is { } delegatedError)
+        if (DelegatedProtectionError(meta, afterEffective) is { } delegatedError)
         {
-            return delegatedError;
+            return Invalid<ColumnProtectionPlan>(DelegatedProtectionValidator.ErrorCode, delegatedError);
+        }
+
+        if (forbidSecretLowering)
+        {
+            var beforeColClass = beforeEffective.Columns.TryGetValue(canonicalColumn, out var b) ? b.EffectiveClass : beforeEffective.DeclaredTableClass;
+            var afterColClass = afterEffective.Columns.TryGetValue(canonicalColumn, out var a) ? a.EffectiveClass : afterEffective.DeclaredTableClass;
+            if (beforeColClass >= ProtectionClass.Secret && afterColClass < ProtectionClass.Secret)
+            {
+                return Invalid<ColumnProtectionPlan>("PROTECTION_SECRET_LOWERING_FORBIDDEN", "An automated sync cannot lower a Secret column.");
+            }
         }
 
         var coveringGrants = afterEffective.TableClass > beforeEffective.TableClass
             ? await CountCoveringTableGrantsAsync(tenant, meta.Identifier, canonicalColumn, ct).ConfigureAwait(false)
             : 0;
-
-        await RunAuditedProtectionAsync(
-            () => _domains.SetProtectionAsync(tenant, meta.Table.Id, canonicalColumn, validation.NormalizedProtection, caller.UserSid, ct),
-            c => _domains.SetProtectionAsync(tenant, meta.Table.Id, canonicalColumn, validation.NormalizedProtection, caller.UserSid, c),
-            c => AuditColumnProtectionChangeAsync(tenant, caller.UserSid, meta, container, canonicalColumn, beforeEffective, afterEffective, coveringGrants, c),
-            ct).ConfigureAwait(false);
-
-        await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
-        return Ok(new ProtectionWriteOutcome(meta.Identifier.ToString(), meta.Table.Id, canonicalColumn, afterEffective, coveringGrants));
+        return Ok(new ColumnProtectionPlan(validation, beforeEffective, afterEffective, coveringGrants));
     }
 
     private async Task RunAuditedProtectionAsync(
@@ -155,7 +152,7 @@ public sealed partial class GovernanceDomainService
         await writeDirect().ConfigureAwait(false);
     }
 
-    private async Task<ContainerDefaults> ResolveContainerForTableAsync(TenantId tenant, TableMetadata meta, CancellationToken ct)
+    internal async Task<ContainerDefaults> ResolveContainerForTableAsync(TenantId tenant, TableMetadata meta, CancellationToken ct)
     {
         if (_products is not null &&
             SemanticModelProductLookup.IsProductBackedTable(meta))
@@ -175,7 +172,7 @@ public sealed partial class GovernanceDomainService
         return await _domains.GetContainerForTableAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
     }
 
-    private async Task<TableMetadata?> ResolveTenantTableAsync(TenantId tenant, string datasetId, CancellationToken ct)
+    internal async Task<TableMetadata?> ResolveTenantTableAsync(TenantId tenant, string datasetId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(datasetId))
         {
@@ -299,81 +296,6 @@ public sealed partial class GovernanceDomainService
         }
     }
 
-    private async Task AuditColumnProtectionChangeAsync(
-        TenantId tenant,
-        Sid actor,
-        TableMetadata meta,
-        ContainerDefaults container,
-        string column,
-        EffectiveProtection before,
-        EffectiveProtection after,
-        int coveringGrantsCount,
-        CancellationToken ct)
-    {
-        before.Columns.TryGetValue(column, out var beforeCol);
-        after.Columns.TryGetValue(column, out var afterCol);
-        var beforeColClass = beforeCol?.EffectiveClass ?? before.DeclaredTableClass;
-        var afterColClass = afterCol?.EffectiveClass ?? after.DeclaredTableClass;
-        var beforeColMask = beforeCol?.EffectiveMaskCategory;
-        var afterColMask = afterCol?.EffectiveMaskCategory;
-
-        var wroteAny = false;
-        if (beforeColClass != afterColClass)
-        {
-            wroteAny = true;
-            await RecordAuditAsync(tenant, actor, AuditEventTypes.ProtectionClassChanged, meta.Identifier.ToString(), column, new
-            {
-                datasetId = meta.Identifier.ToString(),
-                tableId = meta.Table.Id,
-                column,
-                beforeClass = beforeColClass.ToCanonicalName(),
-                afterClass = afterColClass.ToCanonicalName()
-            }, ct).ConfigureAwait(false);
-        }
-
-        if (after.TableClass > before.TableClass)
-        {
-            wroteAny = true;
-            await RecordAuditAsync(tenant, actor, AuditEventTypes.ProtectionClassChanged, meta.Identifier.ToString(), null, new
-            {
-                datasetId = meta.Identifier.ToString(),
-                tableId = meta.Table.Id,
-                reason = "column_rollup",
-                triggerColumn = column,
-                beforeClass = before.TableClass.ToCanonicalName(),
-                afterClass = after.TableClass.ToCanonicalName(),
-                coveringGrantsCount,
-                ownerGroupSid = container.OwnerGroupSid?.Value,
-                ownerGroupNotified = container.OwnerGroupSid is not null
-            }, ct).ConfigureAwait(false);
-        }
-
-        if (!string.Equals(beforeColMask, afterColMask, StringComparison.Ordinal))
-        {
-            wroteAny = true;
-            await RecordAuditAsync(tenant, actor, AuditEventTypes.MaskCategoryChanged, meta.Identifier.ToString(), column, new
-            {
-                datasetId = meta.Identifier.ToString(),
-                tableId = meta.Table.Id,
-                column,
-                beforeMaskCategory = beforeColMask,
-                afterMaskCategory = afterColMask
-            }, ct).ConfigureAwait(false);
-        }
-
-        if (!wroteAny)
-        {
-            await RecordAuditAsync(tenant, actor, AuditEventTypes.ProtectionClassChanged, meta.Identifier.ToString(), column, new
-            {
-                datasetId = meta.Identifier.ToString(),
-                tableId = meta.Table.Id,
-                column,
-                beforeClass = beforeColClass.ToCanonicalName(),
-                afterClass = afterColClass.ToCanonicalName()
-            }, ct).ConfigureAwait(false);
-        }
-    }
-
     private static IReadOnlyDictionary<string, ObjectProtection> ApplyClearedColumns(
         IReadOnlyDictionary<string, ObjectProtection> existing,
         IReadOnlyList<string> cleared)
@@ -474,7 +396,12 @@ public sealed partial class GovernanceDomainService
             ?? meta.Table.EnforcementMode;
     }
 
-    private DomainServiceResult<ProtectionWriteOutcome>? ValidateDelegatedProtection(TableMetadata meta, EffectiveProtection protection)
+    private DomainServiceResult<ProtectionWriteOutcome>? ValidateDelegatedProtection(TableMetadata meta, EffectiveProtection protection) =>
+        DelegatedProtectionError(meta, protection) is { } message
+            ? Invalid<ProtectionWriteOutcome>(DelegatedProtectionValidator.ErrorCode, message)
+            : null;
+
+    private string? DelegatedProtectionError(TableMetadata meta, EffectiveProtection protection)
     {
         var mode = ResolveEffectiveEnforcementMode(meta);
         try
@@ -484,7 +411,7 @@ public sealed partial class GovernanceDomainService
         }
         catch (System.ComponentModel.DataAnnotations.ValidationException ex)
         {
-            return Invalid<ProtectionWriteOutcome>(DelegatedProtectionValidator.ErrorCode, ex.Message);
+            return ex.Message;
         }
     }
 

@@ -120,7 +120,10 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             capabilities: cap,
             domainRepository: domainRepo,
             tableMetadataRepository: tables,
-            protectionProvider: protectionProvider);
+            protectionProvider: protectionProvider,
+            columnClassification: new Autheris.Application.Governance.Classification.ColumnClassificationService(
+                domainSvc, tables, new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(TenantA.Value),
+                new Autheris.Tests.Unit.Governance.Classification.RecordingColumnStore(), cap, new FakeTimeProvider(Now)));
 
         return new FourEyesFixture(sm, store, domainRepo, table, [protectionProvider, epochProvider]);
     }

@@ -72,12 +72,20 @@ public sealed class GovernanceCapabilityArchitectureTests
         var columnRouteMethods = nestedAndSelfMethods
             .Where(m => m.Body.Instructions.Any(i =>
                 i.Operand is MethodReference mr &&
-                (mr.Name == "AssignColumnClassificationAsync" ||
-                 mr.Name == "RemoveColumnClassificationAsync" ||
-                 mr.Name == "UpsertMaskOverrideAsync" ||
+                (mr.Name == "UpsertMaskOverrideAsync" ||
                  mr.Name == "DeleteMaskOverrideAsync")))
             .ToList();
-        columnRouteMethods.Count.ShouldBe(4, "Expected all 4 column classification/mask-override endpoints in ClassificationAdminEndpoints.Columns.cs.");
+        columnRouteMethods.Count.ShouldBe(2, "Expected both column mask-override endpoints in ClassificationAdminEndpoints.Columns.cs.");
+
+        // The column classification PATCH route authorizes inside the one service (CanClassifyAsync), not in the endpoint.
+        nestedAndSelfMethods
+            .Where(m => m.Name == "PatchColumnClassificationAsync" || m.DeclaringType.Name.Contains("PatchColumnClassificationAsync", StringComparison.Ordinal))
+            .Any(m => m.Body.Instructions.Any(i =>
+                i.Operand is MethodReference mr &&
+                mr.DeclaringType.FullName == "Autheris.Application.Governance.Classification.IColumnClassificationService" &&
+                mr.Name == "ApplyAsync")).ShouldBeTrue("The column classification route must call IColumnClassificationService.ApplyAsync.");
+        RepositoryScan.ReadText("src/Autheris.Application/Governance/Classification/ColumnClassificationService.cs")
+            .ShouldContain("CanClassifyAsync");
         foreach (var routeMethod in columnRouteMethods)
         {
             var callsCapabilityOrHelper = routeMethod.Body.Instructions.Any(i =>

@@ -1,2 +1,3 @@
 # version name checksum - append only (issue #388); released lines are immutable
 0001 governance_base_v2 c8e12a1ea28728092e93581e5a973b1e1017980a5d960b6722c40ba23834c758
+0002 classification_source_provenance 9723919f4884c78b7e6cdddea1963f416b86b092633acff8e0d40195650ea38d

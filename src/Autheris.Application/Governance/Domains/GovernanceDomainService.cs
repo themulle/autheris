@@ -95,9 +95,11 @@ public sealed partial class GovernanceDomainService(
     private readonly IDataProductRepository? _products = products;
     private readonly GatewayOptions? _gatewayOptions = gatewayOptions?.Value;
 
+    internal Task InvalidateWideAsync(TenantId tenant, CancellationToken ct) => _writeInvalidator.InvalidateWideAsync(tenant, ct: ct);
+
     internal IAtomicGovernanceDomainRepository? AtomicRepository => _domains as IAtomicGovernanceDomainRepository;
 
-    private Task RunAtomicAsync(Func<CancellationToken, Task> action, CancellationToken ct) =>
+    internal Task RunAtomicAsync(Func<CancellationToken, Task> action, CancellationToken ct) =>
         _domains is IAtomicGovernanceDomainRepository atomic ? atomic.ExecuteInTransactionAsync(action, ct) : action(ct);
 
     private async Task<DomainServiceResult<T>> RunAtomicWriteAsync<T>(
@@ -640,7 +642,7 @@ public sealed partial class GovernanceDomainService(
             tableIds
         }, ct);
 
-    private Task RecordAuditAsync(
+    internal Task RecordAuditAsync(
         TenantId tenant,
         Sid actor,
         string eventType,

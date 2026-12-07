@@ -121,11 +121,9 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var body = new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL");
 
         var table = await GovernanceDomainEndpoints.SetTableProtectionAsync(http, datasetId, body, service, CancellationToken.None);
-        var column = await GovernanceDomainEndpoints.SetColumnProtectionAsync(http, datasetId, "email", body, service, CancellationToken.None);
         var purge = await GovernanceDomainEndpoints.PurgeImportSamplesAsync(http, datasetId, service, null! /* never reached: the id is rejected first */, CancellationToken.None);
 
         (table as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        (column as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         (purge as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         domains.ReceivedCalls().ShouldBeEmpty();
     }
@@ -182,8 +180,6 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         (await GovernanceDomainEndpoints.SetTableProtectionAsync(itHttp, tableRef.ToString(), new GovernanceDomainEndpoints.SetProtectionRequest("INTERNAL"), service, CancellationToken.None) as IStatusCodeHttpResult)
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        (await GovernanceDomainEndpoints.SetColumnProtectionAsync(itHttp, tableRef.ToString(), "email", new GovernanceDomainEndpoints.SetProtectionRequest("SECRET", "PII"), service, CancellationToken.None) as IStatusCodeHttpResult)
-            ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         var govHttp = HttpFor(GovSid.Value, "GovernanceAdmin", ifMatch: "\"1\"");
         (await GovernanceDomainEndpoints.DeleteDomainAsync(govHttp, Guid.Empty, service, CancellationToken.None) as IStatusCodeHttpResult)
@@ -194,8 +190,6 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var ownerHttp = HttpFor(OwnerSid.Value, "Consumer", new HashSet<Sid> { OwnerGroupSid });
         (await GovernanceDomainEndpoints.CreateDomainAsync(ownerHttp, new GovernanceDomainEndpoints.CreateDomainRequest("New"), service, CancellationToken.None) as IStatusCodeHttpResult)
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        (await GovernanceDomainEndpoints.SetColumnProtectionAsync(ownerHttp, tableRef.ToString(), "email", new GovernanceDomainEndpoints.SetProtectionRequest("SECRET", "PII_EMAIL"), service, CancellationToken.None) as IStatusCodeHttpResult)
-            ?.StatusCode.ShouldBe(StatusCodes.Status200OK);
     }
 
     [Fact]
@@ -209,7 +203,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             .OfType<RouteEndpoint>()
             .ToList();
 
-        endpoints.Count.ShouldBe(10);
+        endpoints.Count.ShouldBe(9);
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<IAuthorizeData>() != null);
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<AuditPolicy>() != null);
     }

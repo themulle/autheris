@@ -64,12 +64,11 @@ public sealed class GovernanceWriteAuthorizationTests
         yield return ["PUT domains/{id}/owner-group"];
         yield return ["PUT domains/{id}/tables"];
         yield return ["PUT objects/{id}/protection"];
-        yield return ["PUT objects/{id}/columns/{c}/protection"];
         yield return ["DELETE objects/{id}/import-samples"];
         yield return ["PUT access-policy"];
         yield return ["PUT products/{schema}/{name}/owner-group"];
         yield return ["POST products/{schema}/{name}/columns/{c}/classification"];
-        yield return ["PUT columns/{id}/classifications/{code}"];
+        yield return ["PATCH columns/{id}/classification"];
         yield return ["PUT columns/{id}/mask-overrides/{code}"];
     }
 

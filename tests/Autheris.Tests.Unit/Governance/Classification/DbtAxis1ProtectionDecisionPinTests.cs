@@ -51,7 +51,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D2_DbtAdmin_sync_lowers_column_class_from_confidential_to_internal()
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "confidential" });
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Confidential, null), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", """{ "classification": "internal" }""", clusterAdmin: false);
 
@@ -67,12 +67,12 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = storedClass });
         var stored = storedClass == "internal" ? ProtectionClass.Internal : ProtectionClass.Confidential;
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(stored, null), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(stored, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", "{}", clusterAdmin: false);
 
         result.Success.ShouldBeTrue();
-        h.Domains.ColumnProtections["email"].Class.ShouldBeNull();
+        (h.Domains.ColumnProtections.TryGetValue("email", out var cleared) ? cleared.Class : null).ShouldBeNull();
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "secret" });
         await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Secret, null), null, new Sid("seed"));
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), new Sid("seed"));
 
         var meta = incoming is null ? "{}" : $$"""{ "classification": "{{incoming}}" }""";
         var result = await SyncAsync(h, meta, meta, clusterAdmin);
@@ -141,7 +141,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D4_Stored_legacy_secret_is_kept_for_every_caller_when_incoming_is_lower_or_omitted(string? incoming)
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "4_secret" });
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", incoming is null ? "{}" : $$"""{ "classification": "{{incoming}}" }""", clusterAdmin: false);
 
@@ -214,6 +214,21 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         });
 
         var domains = new Domains();
+        var columns = new InMemoryColumnClassificationService(
+            [],
+            InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()),
+            target => domains.ColumnProtections.GetValueOrDefault(target.Column),
+            (target, protection) =>
+            {
+                if (protection is null)
+                {
+                    domains.ColumnProtections.Remove(target.Column);
+                }
+                else
+                {
+                    domains.ColumnProtections[target.Column] = protection;
+                }
+            });
         var svc = new DbtMetadataIngestionService(
             new InMemoryDbtProposalRepository(),
             metaRepo,
@@ -231,7 +246,8 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
             classificationRepository: new TestInMemoryClassificationStore(Tenant.Value),
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: domains,
-            governanceCacheInvalidator: new NoopInvalidator());
+            governanceCacheInvalidator: new NoopInvalidator(),
+            columnClassification: columns);
         return new Harness(svc, domains, tableId);
     }
 

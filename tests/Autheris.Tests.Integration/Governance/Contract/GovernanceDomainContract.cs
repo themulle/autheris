@@ -52,7 +52,7 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         var bDomain = await CreateDomainAsync(Store.TenantB, "finance-b");
         var tableId = Guid.NewGuid();
         await Repo.AssignTablesAsync(Store.TenantA, aDomain.Id, [tableId], Alice);
-        await Repo.SetProtectionAsync(Store.TenantA, tableId, "", new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), Alice);
+        await Repo.SetTableProtectionAsync(Store.TenantA, tableId, new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), null, Alice);
 
         (await Repo.GetAsync(Store.TenantA, aDomain.Id)).ShouldNotBeNull();
         (await Repo.GetAsync(Store.TenantA, bDomain.Id)).ShouldBeNull();
@@ -100,7 +100,6 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         await Should.ThrowAsync<ArgumentException>(() => Repo.EnsureUnassignedAsync(default));
         await Should.ThrowAsync<ArgumentException>(() => Repo.AssignTablesAsync(default, Guid.NewGuid(), [Guid.NewGuid()], Alice));
         await Should.ThrowAsync<ArgumentException>(() => Repo.GetProtectionAsync(default, Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.SetProtectionAsync(default, Guid.NewGuid(), "", new ObjectProtection(ProtectionClass.Confidential), Alice));
         await Should.ThrowAsync<ArgumentException>(() => Repo.SetTableProtectionAsync(default, Guid.NewGuid(), new ObjectProtection(ProtectionClass.Confidential), null, Alice));
         await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteAsync(default, Guid.NewGuid(), 1));
         await Should.ThrowAsync<ArgumentException>(() => Repo.GetContainerForTableAsync(default, Guid.NewGuid()));
@@ -126,8 +125,8 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         (await Repo.GetContainerForTableAsync(Store.TenantA, tableId)).Container.Id.ShouldBe(domain.Id);
 
         var prot = new ObjectProtection(ProtectionClass.Confidential, "PII_HR");
-        await Repo.SetProtectionAsync(Store.TenantA, tableId, "", prot, Alice);
-        await Repo.SetProtectionAsync(Store.TenantA, tableId, "", prot, Bob);
+        await Repo.SetTableProtectionAsync(Store.TenantA, tableId, prot, null, Alice);
+        await Repo.SetTableProtectionAsync(Store.TenantA, tableId, prot, null, Bob);
         var (loadedTable, _) = await Repo.GetProtectionAsync(Store.TenantA, tableId);
         loadedTable.ShouldBe(prot);
 
@@ -208,19 +207,38 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
     public async Task Protection_overrides_roundtrip_and_reject_public_mask_category()
     {
         if (!Store.IsAvailable) return;
-        var tableId = Guid.NewGuid();
-        await Repo.SetProtectionAsync(Store.TenantA, tableId, "", new ObjectProtection(ProtectionClass.Internal, "PII_GENERAL"), Alice);
-        await Repo.SetProtectionAsync(Store.TenantA, tableId, "ssn", new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), Alice);
-        await Repo.SetProtectionAsync(Store.TenantA, tableId, "email", new ObjectProtection(ProtectionClass.Internal), Alice);
+        var table = new TableIdentifier("crm", "public", "prot_" + Guid.NewGuid().ToString("N")[..10]);
+        await Store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
+        {
+            Identifier = table,
+            Table = new Table { Id = Guid.NewGuid(), SourceType = "sql", SourceName = table.Domain, SchemaName = table.Schema, TableName = table.TableName, DisplayName = table.TableName, IsActive = true },
+            Columns =
+            [
+                new TableColumn { Id = Guid.NewGuid(), ColumnName = "ssn", DataType = "TEXT" },
+                new TableColumn { Id = Guid.NewGuid(), ColumnName = "email", DataType = "TEXT" },
+                new TableColumn { Id = Guid.NewGuid(), ColumnName = "bad", DataType = "TEXT" }
+            ]
+        });
+        var meta = (await Store.TableMetadata.GetTableMetadataAsync(table))!;
+        var tableId = meta.Table.Id;
+        string ColumnId(string name) => meta.Columns.Single(c => c.ColumnName == name).Id.ToString();
+        var columns = Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>();
+        Task Protect(string column, ObjectProtection protection) => columns.ApplyAsync(new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
+            Store.TenantA, Store.TenantA.Value!, ColumnId(column), ClassificationSource.Admin, Alice.Value, null, [], [],
+            new Autheris.Application.Governance.Classification.ProtectionEdit(protection.Class, protection.MaskCategory),
+            OwnSourceRemovalsOnly: false, DryRun: false, T0));
 
-        await Should.ThrowAsync<ArgumentException>(() =>
-            Repo.SetProtectionAsync(Store.TenantA, tableId, "bad", new ObjectProtection(ProtectionClass.Confidential, "PUBLIC"), Alice));
+        await Repo.SetTableProtectionAsync(Store.TenantA, tableId, new ObjectProtection(ProtectionClass.Internal, "PII_GENERAL"), null, Alice);
+        await Protect("ssn", new ObjectProtection(ProtectionClass.Secret, "PII_SSN"));
+        await Protect("email", new ObjectProtection(ProtectionClass.Internal));
+
+        await Should.ThrowAsync<ArgumentException>(() => Protect("bad", new ObjectProtection(ProtectionClass.Confidential, "PUBLIC")));
 
         await Repo.SetTableProtectionAsync(Store.TenantA, tableId, new ObjectProtection(ProtectionClass.Confidential, "PII_GENERAL"), ["ssn", "email"], Bob);
 
         var (tbl, cols) = await Repo.GetProtectionAsync(Store.TenantA, tableId);
-        tbl.ShouldBe(new ObjectProtection(ProtectionClass.Confidential, "PII_GENERAL"));
-        cols["ssn"].ShouldBe(new ObjectProtection(null, "PII_SSN"));
+        (tbl!.Class, tbl.MaskCategory).ShouldBe((ProtectionClass.Confidential, "PII_GENERAL"));
+        (cols["ssn"].Class, cols["ssn"].MaskCategory).ShouldBe(((ProtectionClass?)null, "PII_SSN"));
         cols.ContainsKey("email").ShouldBeFalse();
     }
 

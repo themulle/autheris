@@ -153,7 +153,21 @@ public sealed record TableClassificationApprovalResult(
     string NewStatus,
     string Message,
     bool RequiresStepUpAuth = false,
-    string? ErrorCode = null);
+    string? ErrorCode = null)
+{
+    /// <summary>
+    /// Columns of the approved table whose protection was not written because a manual classification already exists for them.
+    /// Always empty unless the decision activated the classification.
+    /// </summary>
+    public IReadOnlyList<SkippedClassificationColumn> SkippedColumns { get; init; } = [];
+}
+
+/// <summary>A column of an approved proposal that was left unchanged, with the reason (<see cref="PrecedenceReason"/>).</summary>
+public sealed record SkippedClassificationColumn(string Column, string Reason)
+{
+    /// <summary>A manual (administrator or owner) classification of the column outranks the proposal.</summary>
+    public const string PrecedenceReason = "PRECEDENCE";
+}
 
 /// <summary>
 /// WORM-sealed audit record minted when governance configuration changes at startup or reload.

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Classification;
 using Autheris.Application.Policy.Classification;
 using Autheris.Application.Tenancy;
 using Autheris.Domain.Common;
@@ -17,9 +18,32 @@ public sealed partial class DbtMetadataIngestionService
 {
     private const int MaxDeprecationWarningsReported = 100;
 
+    private const string IngestionActor = "system:dbt-sync";
+
     private readonly IClassificationRepository? _classificationRepository;
+    private readonly IColumnClassificationService? _columnClassification;
     private readonly IGovernanceDomainRepository? _governanceDomainRepository;
     private readonly Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator? _governanceCacheInvalidator;
+
+    /// <summary>A column protection change planned by the protection pass; it is applied together with the column's codes in one service call.</summary>
+    private sealed record PendingColumnProtection(TableMetadata Metadata, TableColumn Column, TenantId Tenant, ProtectionEdit Edit);
+
+    /// <summary>State of the column classification part of one sync run.</summary>
+    private sealed class ColumnSyncRun
+    {
+        public List<PendingColumnProtection> Protections { get; } = [];
+
+        public int SkippedByPrecedence { get; set; }
+
+        public bool ServiceMissingReported { get; set; }
+    }
+
+    private TenantId ResolveIngestionTenant(TableMetadata metadata, TenantId fallbackTenant) =>
+        !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) && TenantId.TryParse(metadata.OwnerTenantId, out var parsedOwner)
+            ? parsedOwner
+            : (!string.IsNullOrWhiteSpace(fallbackTenant.Value)
+                ? fallbackTenant
+                : TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value.Tenancy) ?? fallbackTenant);
 
     private sealed class LegacyProtectionDeprecationCollector
     {
@@ -83,6 +107,7 @@ public sealed partial class DbtMetadataIngestionService
         List<string> warnings,
         bool dryRun,
         LegacyProtectionDeprecationCollector deprecationCollector,
+        ColumnSyncRun run,
         CancellationToken ct)
     {
         if (items.Count == 0) return;
@@ -122,19 +147,14 @@ public sealed partial class DbtMetadataIngestionService
             return;
         }
 
-        var actor = new Sid("system:dbt-sync");
+        var actor = new Sid(IngestionActor);
         HashSet<string>? mutatedTenants = null;
 
         foreach (var (metadata, model) in items)
         {
             if (metadata.Table.Id == Guid.Empty) continue;
 
-            var tenant = !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) &&
-                         TenantId.TryParse(metadata.OwnerTenantId, out var parsedOwner)
-                ? parsedOwner
-                : (!string.IsNullOrWhiteSpace(fallbackTenant.Value)
-                    ? fallbackTenant
-                    : TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value.Tenancy) ?? fallbackTenant);
+            var tenant = ResolveIngestionTenant(metadata, fallbackTenant);
 
             if (string.IsNullOrWhiteSpace(tenant.Value)) continue;
 
@@ -219,29 +239,15 @@ public sealed partial class DbtMetadataIngestionService
                         _logger.LogWarning("{Warning}", warning);
                         warnings.Add(warning);
                     }
-                    else if (storedCol?.Class != targetColClass && !dryRun)
+                    else if (storedCol?.Class != targetColClass)
                     {
-                        await _governanceDomainRepository.SetProtectionAsync(
-                            tenant,
-                            metadata.Table.Id,
-                            col.ColumnName,
-                            new ObjectProtection(targetColClass, storedCol?.MaskCategory),
-                            actor,
-                            ct).ConfigureAwait(false);
-                        tableMutated = true;
+                        run.Protections.Add(new PendingColumnProtection(metadata, col, tenant, new ProtectionEdit(targetColClass, storedCol?.MaskCategory)));
                     }
                 }
-                else if (storedCol?.Class is { } existingColClass && existingColClass < ProtectionClass.Secret && !dryRun)
+                else if (storedCol?.Class is { } existingColClass && existingColClass < ProtectionClass.Secret)
                 {
                     // Intended: a column override the manifest no longer declares is cleared for any caller, so the table default applies again.
-                    await _governanceDomainRepository.SetProtectionAsync(
-                        tenant,
-                        metadata.Table.Id,
-                        col.ColumnName,
-                        new ObjectProtection(null, storedCol.MaskCategory),
-                        actor,
-                        ct).ConfigureAwait(false);
-                    tableMutated = true;
+                    run.Protections.Add(new PendingColumnProtection(metadata, col, tenant, new ProtectionEdit(null, storedCol.MaskCategory)));
                 }
             }
 
@@ -261,53 +267,53 @@ public sealed partial class DbtMetadataIngestionService
         }
     }
 
+    /// <summary>
+    /// One column classification service call per column: the INGESTION code changes and the planned column protection of the column
+    /// travel in the same edit. The service skips a column that has a manual or proposal row (codes or protection) as a whole.
+    /// </summary>
     private async Task SyncColumnClassificationsAsync(
         IReadOnlyList<TableMetadata> tables,
+        TenantId fallbackTenant,
         List<string> warnings,
         List<DbtRemovedColumnClassification> removedClassifications,
         List<DbtSuppressedRelaxation> suppressedRelaxations,
         bool allowRelaxation,
         IReadOnlyDictionary<string, int> codeRanks,
+        ColumnSyncRun run,
         bool dryRun,
         CancellationToken ct)
     {
-        if (_classificationRepository is null || tables.Count == 0) return;
+        var protections = run.Protections.GroupBy(static p => p.Column.Id).ToDictionary(static g => g.Key, static g => g.Last());
+        run.Protections.Clear();
+        if (tables.Count == 0 && protections.Count == 0) return;
         var activeCodes = new HashSet<string>(codeRanks.Keys, StringComparer.OrdinalIgnoreCase);
-        var now = _timeProvider.GetUtcNow();
         var removedForCol = new List<string>();
         var suppressedForCol = new List<string>();
         foreach (var metadata in tables)
         {
+            var tenant = ResolveIngestionTenant(metadata, fallbackTenant);
             foreach (var col in metadata.Columns)
             {
                 removedForCol.Clear();
                 suppressedForCol.Clear();
-                var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(col.Meta, activeCodes);
-                await IngestionClassificationMapper.SyncColumnAsync(
-                    _classificationRepository,
-                    "dbt table",
-                    $"{metadata.Identifier}.{col.ColumnName}",
-                    col.Id,
-                    codes,
-                    unknown,
-                    "system:dbt-sync",
-                    now,
-                    warnings,
-                    _logger,
-                    ct,
-                    dryRun: dryRun,
-                    removedCodes: removedForCol,
-                    allowRelaxation: allowRelaxation,
-                    codeRanks: codeRanks,
-                    suppressedCodes: suppressedForCol).ConfigureAwait(false);
-
-                foreach (var code in removedForCol)
+                ColumnClassificationEdit? codeEdit = null;
+                if (_classificationRepository is not null)
                 {
-                    removedClassifications.Add(new DbtRemovedColumnClassification(
-                        metadata.Identifier,
-                        col.ColumnName,
-                        code,
-                        IngestionClassificationMapper.IngestionSource));
+                    var (codes, unknown) = IngestionClassificationMapper.MapDbtMeta(col.Meta, activeCodes);
+                    codeEdit = await IngestionClassificationMapper.BuildColumnEditAsync(
+                        _classificationRepository,
+                        "dbt table",
+                        $"{metadata.Identifier}.{col.ColumnName}",
+                        col.Id,
+                        codes,
+                        unknown,
+                        warnings,
+                        _logger,
+                        ct,
+                        plannedRemovals: removedForCol,
+                        allowRelaxation: allowRelaxation,
+                        codeRanks: codeRanks,
+                        suppressedCodes: suppressedForCol).ConfigureAwait(false);
                 }
 
                 foreach (var code in suppressedForCol)
@@ -317,7 +323,91 @@ public sealed partial class DbtMetadataIngestionService
                         $"{col.ColumnName}.classification",
                         $"Stored classification '{code}' cannot be removed or lowered via manifest sync."));
                 }
+
+                protections.Remove(col.Id, out var protection);
+                var edit = MergeColumnEdit(codeEdit, protection?.Edit);
+                if (edit is null || ColumnServiceMissing(run, warnings))
+                {
+                    continue;
+                }
+
+                var result = await IngestionClassificationWrite(edit, col.Id, tenant, metadata, col.ColumnName, warnings, dryRun, ct).ConfigureAwait(false);
+                if (result.SkippedByPrecedence)
+                {
+                    run.SkippedByPrecedence++;
+                }
+                else if (result.Applied)
+                {
+                    foreach (var code in removedForCol)
+                    {
+                        removedClassifications.Add(new DbtRemovedColumnClassification(
+                            metadata.Identifier,
+                            col.ColumnName,
+                            code,
+                            IngestionClassificationMapper.IngestionSource));
+                    }
+                }
             }
         }
+
+        // Protection changes of columns whose tables carry no code sync in this run.
+        foreach (var protection in protections.Values)
+        {
+            if (ColumnServiceMissing(run, warnings))
+            {
+                break;
+            }
+
+            var result = await IngestionClassificationWrite(
+                MergeColumnEdit(null, protection.Edit)!, protection.Column.Id, protection.Tenant, protection.Metadata, protection.Column.ColumnName, warnings, dryRun, ct).ConfigureAwait(false);
+            if (result.SkippedByPrecedence)
+            {
+                run.SkippedByPrecedence++;
+            }
+        }
+    }
+
+    /// <summary>True (and reported once per run) when a column change is planned but no column classification service is registered.</summary>
+    private bool ColumnServiceMissing(ColumnSyncRun run, List<string> warnings)
+    {
+        if (_columnClassification is not null)
+        {
+            return false;
+        }
+
+        if (!run.ServiceMissingReported)
+        {
+            run.ServiceMissingReported = true;
+            warnings.Add("dbt column classifications and column protection were not synced: the column classification service is not available.");
+        }
+
+        return true;
+    }
+
+    private Task<IngestionColumnWriter.Result> IngestionClassificationWrite(
+        ColumnClassificationEdit edit, Guid columnId, TenantId tenant, TableMetadata metadata, string column, List<string> warnings, bool dryRun, CancellationToken ct) =>
+        IngestionColumnWriter.ApplyAsync(
+            _columnClassification!,
+            IngestionActor,
+            string.IsNullOrWhiteSpace(tenant.Value) ? (TenantId?)null : tenant,
+            columnId,
+            edit,
+            dryRun,
+            "dbt table",
+            $"{metadata.Identifier}.{column}",
+            warnings,
+            _logger,
+            ct);
+
+    private static ColumnClassificationEdit? MergeColumnEdit(ColumnClassificationEdit? codes, ProtectionEdit? protection)
+    {
+        if (protection is null)
+        {
+            return codes;
+        }
+
+        return codes is null
+            ? new ColumnClassificationEdit(null, null, null, protection)
+            : codes with { Protection = protection };
     }
 }

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Domains;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Governance.Paging;
@@ -13,6 +14,7 @@ using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.Governance.Classification;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -167,6 +169,9 @@ public sealed class ClassificationLevelMappingTests
         var caps = new GovernanceCapabilities(domainRepository: domains);
         var domainService = new GovernanceDomainService(domains, tables, consents, audit, caps, timeProvider: new FakeTimeProvider(T0));
 
+        var columnStore = new RecordingColumnStore();
+        var columnService = new ColumnClassificationService(
+            domainService, tables, new TestInMemoryClassificationStore(TenantA.Value), columnStore, caps, new FakeTimeProvider(T0));
         var options = new GatewayOptions { Classification = new ClassificationOptions() };
         var sm = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(options),
@@ -174,7 +179,8 @@ public sealed class ClassificationLevelMappingTests
             governanceDomainService: domainService,
             capabilities: caps,
             domainRepository: domains,
-            tableMetadataRepository: tables);
+            tableMetadataRepository: tables,
+            columnClassification: columnService);
 
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -225,12 +231,9 @@ public sealed class ClassificationLevelMappingTests
             Arg.Any<IReadOnlyList<string>>(),
             ReviewerSid,
             Arg.Any<CancellationToken>());
-        await domains.Received(1).SetProtectionAsync(
-            TenantA,
-            tableId,
-            "email",
-            Arg.Is<ObjectProtection>(p => p.Class == ProtectionClass.Confidential && p.MaskCategory == ClassificationScopes.PiiCode),
-            ReviewerSid,
-            Arg.Any<CancellationToken>());
+        var columnWrite = columnStore.Writes.ShouldHaveSingleItem();
+        columnWrite.Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, ClassificationScopes.PiiCode));
+        columnWrite.Source.ShouldBe(ClassificationSource.Proposal);
+        columnWrite.Actor.ShouldBe(ReviewerSid.Value);
     }
 }

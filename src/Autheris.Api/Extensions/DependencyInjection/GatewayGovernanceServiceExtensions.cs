@@ -265,6 +265,7 @@ public static partial class GatewayGovernanceServiceExtensions
             Autheris.Application.Usage.IUsageRepository,
             Autheris.Application.Catalog.External.ICatalogChangeStore,
             IClassificationRepository,
+            Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter,
             Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore,
             Autheris.Application.Docs.Interfaces.IDocumentRepository,
             Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository,
@@ -314,7 +315,9 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Products.IDataProductRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocLinkRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<GovernanceDomainStore>();
+        services.AddSingleton<Autheris.Application.Governance.Classification.IColumnClassificationStore>(sp => sp.GetRequiredService<GovernanceDomainStore>());
         services.AddSingleton<IGovernanceDomainRepository>(sp => sp.GetRequiredService<GovernanceDomainStore>());
         services.AddSingleton<Autheris.Application.Governance.Caching.IGovernanceEpochStore>(sp => sp.GetRequiredService<GovernanceDomainStore>());
         services.AddSingleton<CatalogVisibilityGrantStore>(sp =>

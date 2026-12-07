@@ -181,8 +181,6 @@ internal sealed partial class CrossTransportParityHarness
                 : new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
             return Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, cols));
         }
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
-            Task.CompletedTask;
         public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
             Task.CompletedTask;
         public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)

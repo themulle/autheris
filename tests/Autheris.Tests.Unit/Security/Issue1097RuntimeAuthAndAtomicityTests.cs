@@ -433,8 +433,14 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
         // Multi-step classification workflow: failing the second column mutation rolls back the entire protection batch.
         conn.ResetCounters();
-        conn.ThrowOnNonQueryMatch = "OBJECT_PROTECTION";
-        conn.ThrowAfterMatchingNonQueries = 2; // table + 1st column write succeed; 2nd column write throws
+        // The table write runs on the tracked connection and the 1st column write succeeds; the 2nd column write throws.
+        var columnCalls = 0;
+        var columnService = new Autheris.Tests.Unit.Governance.Classification.RecordingColumnClassificationService
+        {
+            Respond = (_, column, _) => ++columnCalls == 2
+                ? throw new InvalidOperationException("second column write failed")
+                : Autheris.Tests.Unit.Governance.Classification.RecordingColumnClassificationService.Applied(column)
+        };
 
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -475,7 +481,8 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             governanceDomainService: domainSvcOk,
             capabilities: new GovernanceCapabilities(domainRepository: store),
             domainRepository: store,
-            tableMetadataRepository: tables);
+            tableMetadataRepository: tables,
+            columnClassification: columnService);
 
         var approvalCmd = new TableClassificationApprovalRequest(
             proposal.ProposalId,

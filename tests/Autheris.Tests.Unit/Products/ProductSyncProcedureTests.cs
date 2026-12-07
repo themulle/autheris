@@ -317,7 +317,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
     public async Task First_apply_projects_procedure_kind_and_declared_outputs_into_catalog_object()
     {
         var writer = new RecordingCatalogObjectWriter();
-        var catalogStore = new ProductCatalogStore(writer, new NoopClassificationRepository(), TimeProvider.System, _registry);
+        var catalogStore = new ProductCatalogStore(writer, new Autheris.Tests.Unit.Governance.Classification.RecordingColumnClassificationService(), TimeProvider.System, _registry);
         var service = new DataProductService(
             _h.Store,
             _h.Authority,
@@ -647,31 +647,4 @@ public sealed class ProductSyncProcedureTests : IDisposable
             Task.FromResult(false);
     }
 
-    private sealed class NoopClassificationRepository : IClassificationRepository
-    {
-        public Task<IReadOnlyList<DataClassification>> GetClassificationsAsync(string? tenantScope, bool includeInactive = false, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DataClassification>>([]);
-        public Task<DataClassification?> GetClassificationAsync(string scope, string code, CancellationToken ct = default) =>
-            Task.FromResult<DataClassification?>(null);
-        public Task<DataClassification> UpsertClassificationAsync(DataClassification classification, CancellationToken ct = default) =>
-            Task.FromResult(classification);
-        public Task<IReadOnlyList<ClassificationMaskRule>> GetClassificationMaskRulesAsync(string? tenantScope, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ClassificationMaskRule>>([]);
-        public Task<ClassificationMaskRule?> GetClassificationMaskRuleAsync(string scope, string code, CancellationToken ct = default) =>
-            Task.FromResult<ClassificationMaskRule?>(null);
-        public Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, CancellationToken ct = default) =>
-            Task.FromResult(rule);
-        public Task<IReadOnlyList<ColumnClassification>> GetColumnClassificationsAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ColumnClassification>>([]);
-        public Task AssignColumnClassificationAsync(ColumnClassification assignment, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<bool> RemoveColumnClassificationAsync(string scope, string tableColumnId, string code, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<IReadOnlyList<ColumnMaskOverride>> GetColumnMaskOverridesAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ColumnMaskOverride>>([]);
-        public Task<ColumnMaskOverride> UpsertColumnMaskOverrideAsync(ColumnMaskOverride maskOverride, CancellationToken ct = default) =>
-            Task.FromResult(maskOverride);
-        public Task<bool> DeleteColumnMaskOverrideAsync(string scope, string tableColumnId, string? code, CancellationToken ct = default) =>
-            Task.FromResult(false);
-        public Task<bool> IsClassificationReferencedAsync(string scope, string code, CancellationToken ct = default) =>
-            Task.FromResult(false);
-    }
 }

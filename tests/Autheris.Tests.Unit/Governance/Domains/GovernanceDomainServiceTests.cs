@@ -156,9 +156,6 @@ public sealed class GovernanceDomainServiceTests
         var ownerResult = await service.SetTableProtectionAsync(ownerCaller, TenantA, tableIdRef.ToString(), ProtectionClass.Internal, null);
         ownerResult.Status.ShouldBe(DomainServiceStatus.Ok);
         ownerResult.Value!.Effective.TableClass.ShouldBe(ProtectionClass.Internal);
-
-        var unknownCol = await service.SetColumnProtectionAsync(ownerCaller, TenantA, tableIdRef.ToString(), "non_existent", ProtectionClass.Secret, null);
-        unknownCol.Status.ShouldBe(DomainServiceStatus.NotFound);
     }
 
     [Fact]

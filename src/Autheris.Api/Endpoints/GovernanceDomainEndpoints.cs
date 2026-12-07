@@ -23,7 +23,6 @@ public static class GovernanceDomainEndpoints
     public const string DomainOwnerGroupRoute = "/api/v1/governance/domains/{id:guid}/owner-group";
     public const string DomainTablesRoute = "/api/v1/governance/domains/{id:guid}/tables";
     public const string ObjectProtectionRoute = "/api/v1/governance/objects/{datasetId}/protection";
-    public const string ColumnProtectionRoute = "/api/v1/governance/objects/{datasetId}/columns/{column}/protection";
     public const string ImportSamplesRoute = "/api/v1/governance/objects/{datasetId}/import-samples";
 
     public static IEndpointRouteBuilder MapGovernanceDomainEndpoints(this IEndpointRouteBuilder app)
@@ -72,12 +71,6 @@ public static class GovernanceDomainEndpoints
             .WithTags("Governance");
 
         app.MapPut(ObjectProtectionRoute, SetTableProtectionAsync)
-            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithAudit(AuditLevel.Full, AuditEventTypes.ProtectionClassChanged)
-            .WithIngressTransport(DataSourceTransportFlags.Rest)
-            .WithTags("Governance");
-
-        app.MapPut(ColumnProtectionRoute, SetColumnProtectionAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProtectionClassChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -318,43 +311,6 @@ public static class GovernanceDomainEndpoints
         var canonicalDataset = DatasetId.Format(parsedDataset);
         var result = await service.SetTableProtectionAsync(
             sec, sec.TenantId, canonicalDataset, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
-
-        return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
-    }
-
-    internal static async Task<IResult> SetColumnProtectionAsync(
-        HttpContext http,
-        string datasetId,
-        string column,
-        [FromBody] SetProtectionRequest? request,
-        [FromServices] GovernanceDomainService service,
-        CancellationToken ct)
-    {
-        var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
-        {
-            return ApiProblems.Unauthorized(httpContext: http);
-        }
-
-        if (request is null)
-        {
-            return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", "Protection payload is required.", http);
-        }
-
-        if (!TryParseOptionalClass(request.ProtectionClass, out var parsedClass, out var err))
-        {
-            return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", err ?? "Protection payload is required.", http);
-        }
-
-        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
-        }
-
-        var canonicalDataset = DatasetId.Format(parsedDataset);
-        var decodedColumn = Uri.UnescapeDataString(column);
-        var result = await service.SetColumnProtectionAsync(
-            sec, sec.TenantId, canonicalDataset, decodedColumn, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
 
         return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
     }

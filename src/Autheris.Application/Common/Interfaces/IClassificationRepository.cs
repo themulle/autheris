@@ -48,16 +48,6 @@ public interface IClassificationRepository
         string? tenantScope = null,
         CancellationToken ct = default);
 
-    Task AssignColumnClassificationAsync(
-        ColumnClassification assignment,
-        CancellationToken ct = default);
-
-    Task<bool> RemoveColumnClassificationAsync(
-        string scope,
-        string tableColumnId,
-        string code,
-        CancellationToken ct = default);
-
     Task<IReadOnlyList<ColumnMaskOverride>> GetColumnMaskOverridesAsync(
         string tableColumnId,
         string? tenantScope = null,

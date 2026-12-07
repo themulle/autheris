@@ -86,6 +86,19 @@ The `422` response body is a `DbtContractValidationResult` with `isCompatible: f
 
 ---
 
+## 4a. Precedence of column classifications
+
+Every column classification row (codes and column protection) carries a source: `ADMIN` or `OWNER` (a manual decision), `PROPOSAL` (an approved classification proposal) or `INGESTION` (dbt and OpenMetadata). A manual decision outranks a proposal, and a proposal outranks ingestion. dbt only fills columns that have no manual or proposal row:
+
+- A column with any `ADMIN`, `OWNER` or `PROPOSAL` row (a classification code or a column protection override) is skipped as a whole: dbt neither adds, changes nor removes anything on it, not even its own earlier `INGESTION` rows.
+- dbt removes only rows it wrote itself (`INGESTION`). A column override the manifest no longer declares is cleared only when dbt wrote it.
+- Rows that existed before the provenance column was introduced are treated as `ADMIN`. Pre-existing column protection rows are therefore skipped by dbt until a steward removes them.
+- dbt cannot lower a column that is stored as Secret; a column override can never be looser than the table class.
+- Every skipped column adds a warning that names the table and the column (never a classification value), increments `skippedByPrecedenceCount` in the sync result, and is written to the sync audit entry as `skipped_by_precedence_count`. A dry run reports the same count.
+- Table-level protection (`classification` on the model) is not part of this precedence: dbt can still overwrite a steward's table class, except that it never leaves Secret.
+
+---
+
 ## 5. Streaming ingestion
 
 The manifest is read as a stream (`DbtManifestStreamReader`, `JsonDocumentOptions.MaxDepth = 64`). The parser processes `model.*` and `seed.*` nodes from `nodes` and all tables declared under the top-level `sources`; other node kinds are skipped. Repeated ingestion runs do not create duplicate proposals for the same column.

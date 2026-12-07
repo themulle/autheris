@@ -306,7 +306,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         var (svc, domainRepo, _, tableId, _, _) = await CreateHarnessAsync(["salary"]);
         var actor = new Sid("seed-admin");
         await domainRepo.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(ProtectionClass.Secret, null), null, actor);
-        await domainRepo.SetProtectionAsync(TenantA, tableId, "salary", new ObjectProtection(ProtectionClass.Secret, null), actor);
+        await domainRepo.SetProtectionAsync(TenantA, tableId, "salary", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), actor);
 
         const string manifest = """
         {
@@ -598,6 +598,21 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         var logger = new CapturingLogger();
         var options = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
 
+        var columnService = new InMemoryColumnClassificationService(
+            classRepo.ColumnClassifications,
+            InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()),
+            target => domainRepo.ColumnProtections.GetValueOrDefault(target.Column),
+            (target, protection) =>
+            {
+                if (protection is null)
+                {
+                    domainRepo.ColumnProtections.Remove(target.Column);
+                }
+                else
+                {
+                    domainRepo.ColumnProtections[target.Column] = protection;
+                }
+            });
         var svc = new DbtMetadataIngestionService(
             new InMemoryDbtProposalRepository(),
             metaRepo,
@@ -615,7 +630,8 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
             classificationRepository: classRepo,
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: withGovernanceRepository ? domainRepo : null,
-            governanceCacheInvalidator: cacheInvalidator);
+            governanceCacheInvalidator: cacheInvalidator,
+            columnClassification: columnService);
 
         return (svc, domainRepo, classRepo, tableId, cacheInvalidator, logger, metaRepo);
     }
