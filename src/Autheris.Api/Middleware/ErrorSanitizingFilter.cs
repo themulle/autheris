@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using Autheris.Application.Products;
+using Autheris.Application.Sql.Errors;
 using HotChocolate;
 using HotChocolate.Execution;
 using Microsoft.Extensions.Hosting;
@@ -24,8 +26,18 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
     private static IError MapGatewayOutcome(IError error, string message, string code) =>
         error.WithExtensions(ImmutableDictionary<string, object?>.Empty).WithMessage(message).WithCode(code);
 
+    private const int ProductRetryAfterSeconds = 5;
+
     private static readonly HashSet<string> WhitelistedSafeCodes = new(StringComparer.OrdinalIgnoreCase)
     {
+        // Product load failures: fixed code and fixed text only.
+        ProductErrorCodes.Unavailable,
+        ProductErrorCodes.LoadFailed,
+        ProductErrorCodes.Stale,
+        ProductErrorCodes.LoadInProgress,
+        ProductErrorCodes.LimitExceeded,
+        ProductErrorCodes.DefinitionChanged,
+        ProductErrorCodes.BaseObjectInactive,
         "FORBIDDEN",
         "ACCESS_DENIED",
         "UNAUTHORIZED",
@@ -300,6 +312,20 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
                 .SetCode(Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code)
                 .SetExtension("ticketId", stepUpEx.TicketId)
                 .Build();
+        }
+        else if (SqlCompilerErrorMapper.FindProductLoad(error.Exception) is { } productLoad
+            && SqlCompilerErrorMapper.TryMap(productLoad, out var productMapping))
+        {
+            // Fixed code and text of the product failure; the inner exception and Exception.Message never reach the client.
+            var productBuilder = ErrorBuilder.FromError(error)
+                .SetMessage(productMapping.Title)
+                .SetCode(productMapping.Code);
+            if (productMapping.Status == 503)
+            {
+                productBuilder.SetExtension("retryAfterSeconds", ProductRetryAfterSeconds);
+            }
+
+            error = productBuilder.Build();
         }
         else if (error.Exception is Autheris.Domain.Exceptions.GatewaySecurityException secEx)
         {

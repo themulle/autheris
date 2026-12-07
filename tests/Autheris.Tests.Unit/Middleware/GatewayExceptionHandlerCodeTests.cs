@@ -90,4 +90,45 @@ public sealed class GatewayExceptionHandlerCodeTests
         body.GetProperty("code").GetString().ShouldBe(code);
         raw.ShouldNotContain("secret-header-name");
     }
+
+    [Fact]
+    public async Task ProductStale_Answers503WithRetryAfter5()
+    {
+        var (status, body, raw) = await HandleAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Stale, new InvalidOperationException("secret-definer-table")));
+
+        status.ShouldBe(503);
+        body.GetProperty("code").GetString().ShouldBe("PRODUCT_STALE");
+        raw.ShouldNotContain("secret-definer-table");
+    }
+
+    [Fact]
+    public async Task ProductDefinitionChanged_Answers409WithoutRetryAfter()
+    {
+        var (status, body, _) = await HandleAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.DefinitionChanged));
+
+        status.ShouldBe(409);
+        body.GetProperty("code").GetString().ShouldBe("PRODUCT_DEFINITION_CHANGED");
+        body.TryGetProperty("retryAfterSeconds", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ProductLimitExceeded_Answers422WithLimit()
+    {
+        var (status, body, raw) = await HandleAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.LimitExceeded));
+
+        status.ShouldBe(422);
+        body.GetProperty("code").GetString().ShouldBe("PRODUCT_LIMIT_EXCEEDED");
+        raw.ShouldContain("ProductLoad");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ProductLoad_WithSecurityInner_Answers503NotPolicyViolation()
+    {
+        var (status, body, raw) = await HandleAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.LoadFailed, new System.Security.SecurityException("secret-definer-table")));
+
+        status.ShouldBe(503);
+        body.GetProperty("code").GetString().ShouldBe("PRODUCT_LOAD_FAILED");
+        raw.ShouldNotContain("secret-definer-table");
+    }
 }
