@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using Autheris.Application.Plugins;
 using Autheris.Infrastructure.Plugins;
 using Autheris.Infrastructure.Plugins.Auth;
+using Autheris.Tests.Common;
+using Autheris.Tests.Unit.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -19,7 +21,7 @@ public sealed class GuardedPluginInvokerSecurityTests
     [Fact]
     public async Task InvokeAsync_SynchronouslyBlockingPlugin_ReturnsTimeoutWithinBudget()
     {
-        var fakeTime = new FakeTimeProvider();
+        var fakeTime = new TrackingTimeProvider();
         using var invoker = new GuardedPluginInvoker(fakeTime, NullLogger<GuardedPluginInvoker>.Instance);
         var timeout = TimeSpan.FromMilliseconds(150);
         using var gate = new ManualResetEventSlim(false);
@@ -41,6 +43,9 @@ public sealed class GuardedPluginInvokerSecurityTests
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            // The WaitAsync timer is armed after the plugin task starts; advance only once both the timeout CTS and the WaitAsync timer exist.
+            await WaitHelper.WaitUntil(() => fakeTime.PendingTimers >= 2, WaitHelper.HangGuard, "timeout CTS and WaitAsync timers must both be armed");
 
             fakeTime.Advance(timeout - TimeSpan.FromTicks(1));
             invokeTask.IsCompleted.ShouldBeFalse();
