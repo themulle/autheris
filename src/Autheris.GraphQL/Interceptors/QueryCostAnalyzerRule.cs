@@ -161,6 +161,19 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
 
     public void Validate(DocumentValidatorContext context, DocumentNode document)
     {
+        var visitsAtStart = t_selectionVisits;
+        try
+        {
+            ValidateCore(context, document);
+        }
+        finally
+        {
+            Interlocked.Add(ref _validationSelectionVisits, t_selectionVisits - visitsAtStart);
+        }
+    }
+
+    private void ValidateCore(DocumentValidatorContext context, DocumentNode document)
+    {
         // M-13: Hard cap on root fields/aliases per operation (alias amplification defense).
         int maxRootFieldCount = CountMaxRootFields(document, _maxRootFields, out bool rootSpreadLimitExceeded);
         if (rootSpreadLimitExceeded || maxRootFieldCount > _maxRootFields)
@@ -269,6 +282,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
 
                 foreach (var selection in operation.SelectionSet.Selections)
                 {
+                    t_selectionVisits++;
                     string key;
                     if (selection is FieldNode field)
                     {
@@ -350,6 +364,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         int scalarCount = 0;
         foreach (var selection in selectionSet.Selections)
         {
+            t_selectionVisits++;
             if (selection is FieldNode field)
             {
                 if (field.Name.Value.StartsWith("__", StringComparison.Ordinal))
@@ -760,6 +775,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         {
             foreach (var selection in set.Selections)
             {
+                t_selectionVisits++;
                 switch (selection)
                 {
                     case FieldNode f when f.Name.Value == "totalCount":
@@ -887,6 +903,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         int maskingCost = 0;
         foreach (var childSel in selectionSet.Selections)
         {
+            t_selectionVisits++;
             if (childSel is FieldNode childField)
             {
                 if (IsMaskedCandidate(childField.Name.Value))

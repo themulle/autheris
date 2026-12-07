@@ -109,6 +109,7 @@ public sealed partial class QueryCostAnalyzerRule
 
         foreach (var selection in selectionSet.Selections)
         {
+            t_selectionVisits++;
             switch (selection)
             {
                 case FieldNode row:

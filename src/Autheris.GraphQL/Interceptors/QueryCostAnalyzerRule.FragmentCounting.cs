@@ -11,6 +11,17 @@ public sealed partial class QueryCostAnalyzerRule
 {
     internal const int MaxSpreadExpansions = 250;
 
+    /// <summary>Selections visited on this thread by the cost walkers. Test-only work meter; never read by production decisions.</summary>
+    [ThreadStatic]
+    private static long t_selectionVisits;
+
+    private long _validationSelectionVisits;
+
+    internal static long CurrentThreadSelectionVisits => t_selectionVisits;
+
+    /// <summary>Cumulative selections visited by <see cref="Validate"/> on this instance. Test-only work meter.</summary>
+    internal long ValidationSelectionVisits => Interlocked.Read(ref _validationSelectionVisits);
+
     private readonly record struct FragmentWalkSummary(int FieldCount, int ExpandedSpreads);
 
     private readonly record struct FragmentWalkResult(
@@ -132,6 +143,7 @@ public sealed partial class QueryCostAnalyzerRule
 
         foreach (var selection in selectionSet.Selections)
         {
+            t_selectionVisits++;
             if (fieldCount > stopAfter)
             {
                 return new FragmentWalkResult(fieldCount, expandedSpreads, hitActiveCycle, LimitExceeded: false);
