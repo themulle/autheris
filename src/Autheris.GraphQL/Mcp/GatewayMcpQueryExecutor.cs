@@ -311,6 +311,11 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "GraphQL execution failed for MCP tool '{ToolName}'.", tool.Name);
+                if (SqlCompilerErrorMapper.TryMap(ex, out _))
+                {
+                    return CreateMappedErrorResult(sessionContext.TenantId, tool.Name, ex);
+                }
+
                 return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
             }
         }
@@ -779,6 +784,12 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Fast-path execution failed for MCP tool '{ToolName}'.", toolName);
+            if (SqlCompilerErrorMapper.TryMap(ex, out _))
+            {
+                // A product load failure (stale, unavailable, definition changed) answers with its own code, never EXECUTION_FAILED.
+                return CreateMappedErrorResult(sessionContext.TenantId, toolName, ex);
+            }
+
             return CreateErrorResult(sessionContext.TenantId, toolName, McpErrorCodes.ExecutionFailed, "Tool execution failed.");
         }
     }

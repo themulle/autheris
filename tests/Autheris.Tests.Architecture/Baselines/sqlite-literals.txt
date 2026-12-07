@@ -2,5 +2,4 @@
 src/Autheris.Api/Configuration/GovernanceProviderGuard.cs
 src/Autheris.Application/Olap/DuckDbOlapEngine.cs
 src/Autheris.Application/Olap/OlapSqlPolicy.cs
-src/Autheris.Infrastructure/Persistence/Migrations/SqlServerBaselineSchema.cs
 src/TrinoSqlEngine/SqlFunctionPolicy.cs

@@ -68,6 +68,11 @@ public sealed partial class GovernedTreeQueryService
 
         var countRoot = root with { Relations = [], OrderBy = [], Offset = 0, Limit = 0, ExecutionLimit = null };
 
+        if (Autheris.Application.Products.ProductSource.IsProductSource(access.Metadata.Table.SourceName))
+        {
+            return await CountProductAsync(principal, countRoot, access, memo, ct).ConfigureAwait(false);
+        }
+
         if (access.Metadata.DataSourceType != DataSourceType.Sql)
         {
             throw new GatewayInvalidQueryException($"The table '{access.Metadata.Identifier}' is not a SQL table and cannot be counted.");

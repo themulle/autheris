@@ -396,8 +396,9 @@ internal static class ConnectionGraphQlTypes
                 .SetExtension("ticketId", ex.TicketId)
                 .Build());
         }
-        catch (GatewayForbiddenException)
+        catch (Exception ex) when (ex is GatewayForbiddenException or TableNotFoundException)
         {
+            // A retired, stale or deleted object answers like a denied one: no existence oracle.
             throw new GraphQLException(ErrorBuilder.New().SetMessage("Access denied.").SetCode("ACCESS_DENIED").Build());
         }
         catch (Autheris.Application.DataSources.Relations.CrossSourceRelationException ex)
@@ -450,6 +451,12 @@ internal static class ConnectionGraphQlTypes
         }
         catch (Exception ex)
         {
+            if (Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is not null)
+            {
+                // The error filter maps a product load failure to its stable code and fixed text.
+                throw;
+            }
+
             var classified = Autheris.Application.Common.DataAccessErrorClassifier.Classify(ex);
             if (classified == Autheris.Application.Common.DataAccessErrorKind.Timeout)
             {

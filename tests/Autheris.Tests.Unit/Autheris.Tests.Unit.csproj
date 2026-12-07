@@ -50,4 +50,8 @@
     <ProjectReference Include="..\..\src\TrinoSqlEngine\TrinoSqlEngine.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Persistence\Migrations\LegacyBase\**\*.sql;Persistence\Migrations\LegacyBase\**\*.json" LogicalName="legacy-governance.%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

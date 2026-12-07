@@ -151,4 +151,25 @@ public sealed class McpToolErrorMappingTests
         var other = new McpToolErrorBody("SQL_POLICY_DENIED", "x") { Function = "count_if", Reason = "federated" };
         McpToolError.Serialize(other).ShouldNotContain("\"function\":");
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ProductUnavailable_EnvelopeHasCodeAndRetryAfterSeconds5()
+    {
+        var json = Mapped(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Unavailable, new InvalidOperationException("secret-definer-table")));
+
+        McpErrorEnvelopeAssert.Code(json).ShouldBe("PRODUCT_UNAVAILABLE");
+        McpErrorEnvelopeAssert.Error(json).GetProperty("retryAfterSeconds").GetInt32().ShouldBe(5);
+        json.ShouldNotContain("secret-definer-table");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ProductDefinitionChanged_EnvelopeHasNoRetryAfter()
+    {
+        var json = Mapped(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.DefinitionChanged));
+
+        McpErrorEnvelopeAssert.Code(json).ShouldBe("PRODUCT_DEFINITION_CHANGED");
+        McpErrorEnvelopeAssert.Error(json).TryGetProperty("retryAfterSeconds", out _).ShouldBeFalse();
+    }
 }

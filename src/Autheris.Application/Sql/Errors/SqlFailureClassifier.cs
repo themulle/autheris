@@ -17,7 +17,9 @@ public enum SqlFailureKind
     Throttled,
     NotSupported,
     Canceled,
-    Internal
+    Internal,
+    /// <summary>A mapped 503: a transient server-side condition with a stable code (appended last so the ordinals stay stable).</summary>
+    Unavailable
 }
 
 /// <summary>A classified SQL failure: the kind, the fixed message and stable code of the failure, never exception text.</summary>
@@ -139,6 +141,11 @@ public static class SqlFailureClassifier
         if (mapped.Status == 400 || mapped.Status == 422 || mapped.Status == 409)
         {
             return new SqlFailure(SqlFailureKind.InvalidQuery, mapped.Title, mapped.Code, mapped.Line, mapped.Column);
+        }
+
+        if (mapped.Status == 503)
+        {
+            return new SqlFailure(SqlFailureKind.Unavailable, mapped.Title, mapped.Code);
         }
 
         if (mapped.Status >= 500)

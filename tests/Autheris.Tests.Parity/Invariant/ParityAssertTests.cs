@@ -19,10 +19,24 @@ public sealed class ParityAssertTests : ParityTestBase
 
     [ParityTheory]
     [InlineData(502)]
-    [InlineData(503)]
     [InlineData(504)]
     public void NoServerError_FailsOnEvery5xxExceptNotImplemented(int status) =>
         Should.Throw<ParityHardFailureException>(() => ParityAssert.NoServerError(Result(status, "BadGateway", "{}")));
+
+    [ParityTheory]
+    [InlineData("PRODUCT_STALE")]
+    [InlineData("PRODUCT_UNAVAILABLE")]
+    [InlineData("PRODUCT_LOAD_FAILED")]
+    public void NoServerError_Tolerates503WithAProductUnavailableCode(string code) =>
+        Should.NotThrow(() => ParityAssert.NoServerError(Result(503, code, "{}")));
+
+    [ParityTheory]
+    [InlineData("PRODUCT_LIMIT_EXCEEDED")]
+    [InlineData("ServiceUnavailable")]
+    [InlineData("SERVICE_UNAVAILABLE")]
+    [InlineData(null)]
+    public void NoServerError_StillFails503WithAnyOtherCode(string? code) =>
+        Should.Throw<ParityHardFailureException>(() => ParityAssert.NoServerError(Result(503, code, "{}")));
 
     [ParityFact]
     public void NoServerError_Tolerates501WithCatalogueCode()

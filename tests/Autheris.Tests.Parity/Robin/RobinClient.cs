@@ -66,6 +66,87 @@ public sealed class RobinClient(IParityHost host)
         return Checked(WebSqlChannel.Parse((int)response.StatusCode, body), null);
     }
 
+    /// <summary>
+    /// Posts a statement to the Trino protocol endpoint (<c>POST /v1/statement</c>, header <c>X-Trino-User</c>) and follows <c>nextUri</c> until the
+    /// statement ends. The protocol answers HTTP 200 even for a failed statement; a failure is reported here as status 400 with the Trino error name as
+    /// code (status 503 for an EXTERNAL error, 500 for an internal error), so the shared no-5xx invariant applies to it like to every other channel.
+    /// </summary>
+    public async Task<ChannelResult> TrinoAsync(string sql)
+    {
+        using var client = host.CreateClient();
+        using var submit = new HttpRequestMessage(HttpMethod.Post, "/v1/statement") { Content = new StringContent(sql, Encoding.UTF8, "text/plain") };
+        submit.Headers.Add("X-Trino-User", "parity");
+        using var first = await client.SendAsync(submit);
+        var firstBody = await first.Content.ReadAsStringAsync();
+        if (!first.IsSuccessStatusCode)
+        {
+            return Checked(WebSqlChannel.Parse((int)first.StatusCode, firstBody), sql);
+        }
+
+        var names = new List<string>();
+        var data = new List<JsonElement>();
+        var documents = new List<JsonDocument>();
+        try
+        {
+            var body = firstBody;
+            for (var page = 0; page < 1000; page++)
+            {
+                var doc = JsonDocument.Parse(body);
+                documents.Add(doc);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("error", out var error))
+                {
+                    return Checked(ParseTrinoError(error, body), sql);
+                }
+
+                if (names.Count == 0 && root.TryGetProperty("columns", out var columns) && columns.ValueKind == JsonValueKind.Array)
+                {
+                    names.AddRange(columns.EnumerateArray().Select(c => c.GetProperty("name").GetString() ?? string.Empty));
+                }
+
+                if (root.TryGetProperty("data", out var rows) && rows.ValueKind == JsonValueKind.Array)
+                {
+                    data.AddRange(rows.EnumerateArray());
+                }
+
+                if (!root.TryGetProperty("nextUri", out var next) || next.ValueKind != JsonValueKind.String)
+                {
+                    break;
+                }
+
+                using var response = await client.GetAsync(next.GetString());
+                body = await response.Content.ReadAsStringAsync();
+                if (!response.IsSuccessStatusCode)
+                {
+                    return Checked(WebSqlChannel.Parse((int)response.StatusCode, body), sql);
+                }
+            }
+
+            var mapped = data.Select(row => (IReadOnlyDictionary<string, object?>)names
+                .Select((name, i) => (name, value: i < row.GetArrayLength() ? ChannelResult.ToValue(row[i]) : null))
+                .ToDictionary(p => p.name, p => p.value, StringComparer.OrdinalIgnoreCase)).ToList();
+            return Checked(new ChannelResult(200, null, mapped, TrinoBody(names, mapped.Count)), sql);
+        }
+        finally
+        {
+            documents.ForEach(d => d.Dispose());
+        }
+    }
+
+    private static ChannelResult ParseTrinoError(JsonElement error, string body)
+    {
+        var name = error.TryGetProperty("errorName", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+        var type = error.TryGetProperty("errorType", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+        // Trino error types: USER_ERROR is a rejection (400); EXTERNAL is a transient server-side condition with a stable name (a data product that
+        // cannot be served carries its product code as the error name): 503; anything else is an internal fault (500).
+        var status = string.Equals(type, "USER_ERROR", StringComparison.Ordinal) ? 400 : string.Equals(type, "EXTERNAL", StringComparison.Ordinal) ? 503 : 500;
+        return new ChannelResult(status, name, ChannelResult.NoRows, body);
+    }
+
+    /// <summary>Synthetic body of a finished Trino statement (the pages are merged); it carries the column names for the callers that read column metadata.</summary>
+    private static string TrinoBody(IReadOnlyList<string> names, int rowCount) =>
+        JsonSerializer.Serialize(new { columns = names.Select(n => new { name = n }), rowCount });
+
     // --- WP-R2 ---
     /// <summary>Raw JSON POST through the same authenticated host client as every other helper (SEC-R100-07); response headers are kept for cursor reads.</summary>
     public async Task<RobinHttpResponse> PostJsonAsync(string path, object body)
@@ -91,7 +172,7 @@ public sealed class RobinClient(IParityHost host)
     }
 
     /// <summary>Connects via Streamable HTTP MCP and calls a tool with arguments; rows are parsed from the response.</summary>
-    public async Task<ChannelResult> McpAsync(string tool, object? arguments = null, string? field = null)
+    public async Task<ChannelResult> McpAsync(string tool, object? arguments = null, string? field = null, bool tolerateRowless = false)
     {
         using var client = host.CreateClient();
         await using var mcp = await McpClient.CreateAsync(new McpHttpTransport(
@@ -111,7 +192,7 @@ public sealed class RobinClient(IParityHost host)
             var result = await mcp.CallToolAsync(tool, argsDict);
             var text = string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text));
             var statusCode = result.IsError == true ? 400 : 200;
-            return Checked(ParseMcp(statusCode, text, field), null);
+            return Checked(ParseMcp(statusCode, text, field, tolerateRowless), null);
         }
         catch (McpProtocolException ex)
         {
@@ -119,7 +200,7 @@ public sealed class RobinClient(IParityHost host)
         }
     }
 
-    public static ChannelResult ParseMcp(int status, string body, string? field)
+    public static ChannelResult ParseMcp(int status, string body, string? field, bool tolerateRowless = false)
     {
         if (string.IsNullOrWhiteSpace(body))
         {
@@ -187,6 +268,11 @@ public sealed class RobinClient(IParityHost host)
         }
         catch (JsonException)
         {
+            return new ChannelResult(status, null, ChannelResult.NoRows, body);
+        }
+        catch (KeyNotFoundException) when (tolerateRowless)
+        {
+            // a procedure product answers a body without a rows array (a write procedure returns no result set)
             return new ChannelResult(status, null, ChannelResult.NoRows, body);
         }
     }

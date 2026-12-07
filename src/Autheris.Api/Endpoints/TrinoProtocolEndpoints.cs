@@ -94,6 +94,7 @@ public static partial class TrinoProtocolEndpoints
         if (statementClass == WebSqlEndpoints.RequestStatementClass.Write ||
             (statementClass == WebSqlEndpoints.RequestStatementClass.Unparsable && DmlKeywordsRegex().IsMatch(sql)))
         {
+            await DmlRequestGuard.AuditRejectionAsync(httpContext, tenantId, dataSource, Autheris.Application.Sql.DmlDenyCodes.TransportNotWired, logger);
             var failure = new SqlFailure(SqlFailureKind.PolicyDenied, SqlFailureClassifier.GenericAccessDeniedMessage, "ACCESS_DENIED");
             await TrinoQueryResultsWriter.WriteAsync(httpContext, new StatementExecutionStatus(GenerateStatementId(), "FAILED", null, null, 0, Failure: failure), 0, ct);
             return;

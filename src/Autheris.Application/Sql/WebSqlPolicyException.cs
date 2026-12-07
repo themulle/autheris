@@ -15,6 +15,15 @@ public class WebSqlPolicyException : SecurityException
 
     public string? Code { get; init; }
 
+    /// <summary>
+    /// Closed reason of a refused DML statement for the <c>WEBSQL_DML_REJECTED</c> audit record (a <see cref="DmlDenyCodes"/> constant).
+    /// Audit only: the client response never carries it.
+    /// </summary>
+    public string? AuditDenyCode { get; init; }
+
+    /// <summary>The policy decision's reason code behind <see cref="AuditDenyCode"/> (for example <c>no_write_grant</c>); audit only.</summary>
+    public string? AuditPolicyReason { get; init; }
+
     public WebSqlPolicyException()
         : base("The SQL statement was rejected by the WebSQL security policy.")
     {

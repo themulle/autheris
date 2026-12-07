@@ -80,46 +80,10 @@ public sealed class AuthzMigrationTests
         grant.ColumnRules.Select(r => (r.ColumnName, r.AccessLevel)).ShouldBe([("id", ColumnAccessLevel.Clear)]);
     }
 
-    private static string Step0011(string engine) => SqlMigrationStep.LoadEmbedded(engine).Single(x => x.Version == 11).Sql;
-
-    [Theory]
-    [InlineData("postgresql")]
-    [InlineData("sqlserver")]
+    [Fact]
     [Trait("Category", "Security")]
-    public void RoleGranteeConsents_RevokedWithReason(string engine)
+    public async Task PreOd32ProfileAssignments_DeactivatedAndReported()
     {
-        var sql = Step0011(engine);
-
-        sql.ShouldContain("ADR020_ROLE_GRANTEE_UNSUPPORTED");
-        sql.ShouldContain("CONSENTS SET is_revoked = 1");
-        sql.ShouldContain("grantee_type = ");
-        sql.ShouldContain("effect <> ", Case.Insensitive);
-        sql.ShouldContain("'Role'", Case.Insensitive);
-        sql.ShouldContain("Data.UnmaskSensitive");
-        sql.ShouldContain("FUNCTIONAL_RIGHT_MAPPINGS");
-    }
-
-    [Theory]
-    [InlineData("postgresql")]
-    [InlineData("sqlserver")]
-    [Trait("Category", "Security")]
-    public void RoleGranteeAssignments_Deactivated(string engine)
-    {
-        var sql = Step0011(engine);
-
-        sql.ShouldContain("deactivated_reason", Case.Sensitive);
-        sql.ShouldContain("subject_type = ");
-        sql.ShouldContain("ADR020_ROLE_GRANTEE_UNSUPPORTED");
-    }
-
-    [Theory]
-    [InlineData("postgresql")]
-    [InlineData("sqlserver")]
-    [Trait("Category", "Security")]
-    public async Task PreOd32ProfileAssignments_DeactivatedAndReported(string engine)
-    {
-        Step0011(engine).ShouldContain("OD32_PROFILE_ASSIGNMENT_REQUIRES_APPROVAL");
-
         var repo = Substitute.For<IAccessProfileRepository>();
         repo.GetDeactivatedAssignmentsAsync(Arg.Any<CancellationToken>())
             .Returns([new DeactivatedProfileAssignment(Tenant, "p1", Grantee, "User", "OD32_PROFILE_ASSIGNMENT_REQUIRES_APPROVAL")]);

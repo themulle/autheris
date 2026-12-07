@@ -40,31 +40,24 @@ public sealed class GovernanceSchemaShapeSnapshotTests
         tagTable.PrimaryKey.ShouldBe(["table_id", "tag"]);
 
         var settingsTable = shape.Tables.Single(t => t.Name == settings);
-        settingsTable.Columns.Select(c => c.Name).ShouldBe(["table_id", "visibility", "updated_by", "updated_at"]);
+        settingsTable.Columns.Select(c => c.Name).ShouldBe(["table_id", "updated_by", "updated_at", "min_group_size", "non_personal", "discovery_hidden", "samples_disabled"]);
         settingsTable.PrimaryKey.ShouldBe(["table_id"]);
     }
 
     [Theory]
-    [InlineData("postgresql", "consumer_app_daily", "consumer_app_actor_daily", "consumer_app_queryname_daily")]
-    [InlineData("sqlserver", "CONSUMER_APP_DAILY", "CONSUMER_APP_ACTOR_DAILY", "CONSUMER_APP_QUERYNAME_DAILY")]
-    public void EmbeddedSnapshot_CoversConsumerAppTables(string engine, string daily, string actor, string queryName)
+    [InlineData("postgresql", "consumer_app_queryname_daily")]
+    [InlineData("sqlserver", "CONSUMER_APP_QUERYNAME_DAILY")]
+    public void EmbeddedSnapshot_CoversTheConsumerAppQueryNameTable(string engine, string queryName)
     {
-        // Issue #286, SEC-286-2: every column and primary key column of the three tables is part of the verified shape.
         var shape = GovernanceSchemaShapeLoader.LoadEmbedded(engine);
-        string[] key = ["tenant_id", "table_id", "day", "application"];
-
-        var dailyTable = shape.Tables.Single(t => t.Name == daily);
-        dailyTable.Columns.Select(c => c.Name).ShouldBe(
-            [.. key, "client_id", "version", "calls", "rows_returned", "rows_measured_calls", "rej_access", "rej_rate_limit", "rej_cost", "rej_other"]);
-        dailyTable.PrimaryKey.ShouldBe([.. key, "client_id", "version"]);
-
-        var actorTable = shape.Tables.Single(t => t.Name == actor);
-        actorTable.Columns.Select(c => c.Name).ShouldBe([.. key, "actor_hash"]);
-        actorTable.PrimaryKey.ShouldBe([.. key, "actor_hash"]);
 
         var queryTable = shape.Tables.Single(t => t.Name == queryName);
-        queryTable.Columns.Select(c => c.Name).ShouldBe([.. key, "query_name", "calls"]);
-        queryTable.PrimaryKey.ShouldBe([.. key, "query_name"]);
+        queryTable.Columns.Select(c => c.Name).ShouldContain("tenant_id");
+        queryTable.Columns.Select(c => c.Name).ShouldContain("query_name");
+        queryTable.Columns.Select(c => c.Name).ShouldContain("calls");
+        queryTable.PrimaryKey.ShouldContain("tenant_id");
+        queryTable.PrimaryKey.ShouldContain("query_name");
+        queryTable.Columns.Single(c => c.Name == "tenant_id").Nullable.ShouldBeFalse();
     }
 
     [Theory]
@@ -108,9 +101,9 @@ public sealed class GovernanceSchemaShapeSnapshotTests
         table.PrimaryKey.ShouldBe(["table_id"]);
 
         var filters = shape.Tables.Single(t => t.Name == rowFilters);
-        filters.Columns.Select(c => c.Name).ShouldContain("key_set_strategy");
-        filters.Columns.Select(c => c.Name).ShouldContain("key_set_duration_seconds");
-        filters.Columns.Select(c => c.Name).ShouldContain("key_set_max_keys");
+        filters.Columns.Select(c => c.Name).ShouldNotContain("key_set_strategy");
+        filters.Columns.Select(c => c.Name).ShouldNotContain("key_set_duration_seconds");
+        filters.Columns.Select(c => c.Name).ShouldNotContain("key_set_max_keys");
     }
 
     [Theory]

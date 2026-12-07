@@ -483,4 +483,35 @@ public sealed class TrinoQueryResultsWriterTests
         root.GetProperty("error").GetProperty("errorName").GetString().ShouldBe(expectedName);
         root.GetProperty("error").GetProperty("message").GetString().ShouldBe("Fixed test message");
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Category_Unavailable_IsExternalWithStableErrorName()
+    {
+        TrinoQueryResultsWriter.Category(SqlFailureKind.Unavailable).ShouldBe(("EXTERNAL", 16777216, "SERVICE_UNAVAILABLE"));
+
+        var failure = new SqlFailure(SqlFailureKind.Unavailable, "fixed", "PRODUCT_STALE", Exception: null);
+        TrinoQueryResultsWriter.GovernedErrorName(failure, failure.Kind).ShouldBe("PRODUCT_STALE");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ProductLoadFailure_BodyHasNoInnerText()
+    {
+        var failure = SqlFailureClassifier.Classify(new Autheris.Application.Products.ProductLoadException(
+            Autheris.Application.Products.ProductErrorCodes.Stale, new InvalidOperationException("secret-definer-table")));
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var status = new StatementExecutionStatus("stmt-p", "FAILED", ["id"], [[1]], 5, Failure: failure);
+
+        await TrinoQueryResultsWriter.WriteAsync(context, status, token: 0);
+
+        context.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var doc = await JsonDocument.ParseAsync(context.Response.Body);
+        var error = doc.RootElement.GetProperty("error");
+        error.GetProperty("errorName").GetString().ShouldBe("PRODUCT_STALE");
+        error.GetProperty("errorType").GetString().ShouldBe("EXTERNAL");
+        error.GetRawText().ShouldNotContain("secret-definer-table");
+        error.GetProperty("errorName").GetString().ShouldNotBe("GENERIC_INTERNAL_ERROR");
+    }
 }

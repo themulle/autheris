@@ -116,7 +116,7 @@ internal sealed class SqlCompileParityHarness
         ]
     };
 
-    private static TableMetadata DemoTable() => new()
+    internal static TableMetadata DemoTable() => new()
     {
         Identifier = new TableIdentifier("demo", "main", "t"),
         Table = new Table

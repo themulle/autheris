@@ -14,13 +14,22 @@ using Xunit;
 /// <summary>#668: <c>WebSql:DataSourceMappings</c> is one hop to an existing connection; a dbt mapping WebSQL cannot reach is reported.</summary>
 public sealed class DataSourceMappingStartupTests
 {
-    private sealed class CapturingLogger : ILogger
+    private sealed class CapturingLogger : ILogger, ILoggerProvider
     {
         public List<LogLevel> Levels { get; } = [];
+        public List<string> Messages { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
             Levels.Add(logLevel);
+            Messages.Add(formatter(state, exception));
+        }
+
+        public ILogger CreateLogger(string categoryName) => this;
+        public void Dispose()
+        {
+        }
     }
     private static GatewayOptions Gateway(Dictionary<string, string> mappings, params string[] connections)
     {
@@ -107,6 +116,119 @@ public sealed class DataSourceMappingStartupTests
         GatewayStartupValidator.ValidateDataSourceMappings(notAllowed, logger);
 
         logger.Levels.ShouldBeEmpty();
+    }
+
+    // #1710: the dbt sync registers tables under the dbt database name; WebSQL derives the same name-to-connection hop.
+    private static GatewayOptions DbtGateway(string database = "lwe_dap_dev", string target = "kostentransparenz_dbx", bool allowed = true)
+    {
+        var gateway = Gateway(new(), "kostentransparenz_dbx");
+        gateway.DataSources.Connections["kostentransparenz_dbx"] = new DataSourceConnectionOptions { Provider = "Databricks", ConnectionString = "Token=super-secret-pat" };
+        gateway.Dbt.DatabaseMappings[database] = target;
+        if (allowed)
+        {
+            gateway.WebSql.AllowedDataSources.Add(database);
+        }
+
+        return gateway;
+    }
+
+    [Fact]
+    public void Issue1710_DbtMapping_IsDerivedIntoWebSqlMappings_AndResolves()
+    {
+        var gateway = DbtGateway();
+
+        SqlDataSourceResolver.ApplyDbtDataSourceMappings(gateway).ShouldBe([("lwe_dap_dev", "kostentransparenz_dbx")]);
+
+        SqlDataSourceResolver.ResolveConnectionKey(gateway, "lwe_dap_dev").ShouldBe("kostentransparenz_dbx");
+        SqlDataSourceResolver.ApplyDbtDataSourceMappings(gateway).ShouldBeEmpty();   // idempotent
+        var logger = new CapturingLogger();
+        GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger);
+        logger.Levels.ShouldNotContain(LogLevel.Warning);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Issue1710_ExplicitWebSqlMapping_Wins()
+    {
+        var gateway = DbtGateway();
+        gateway.DataSources.Connections["other"] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = "x" };
+        gateway.WebSql.DataSourceMappings["lwe_dap_dev"] = "other";
+
+        SqlDataSourceResolver.ApplyDbtDataSourceMappings(gateway).ShouldBeEmpty();
+
+        SqlDataSourceResolver.ResolveConnectionKey(gateway, "lwe_dap_dev").ShouldBe("other");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Issue1710_DatabaseNotAllowedForWebSql_IsNotDerived_SoNoAllowlistIsWidened()
+    {
+        var gateway = DbtGateway(allowed: false);
+
+        SqlDataSourceResolver.ApplyDbtDataSourceMappings(gateway).ShouldBeEmpty();
+
+        gateway.WebSql.DataSourceMappings.ShouldBeEmpty();
+        SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(gateway.WebSql, "lwe_dap_dev", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Issue1710_DefaultDataSourceName_IsDerived()
+    {
+        var gateway = DbtGateway(allowed: false);
+        gateway = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "lwe_dap_dev" }, DataSources = gateway.DataSources, Dbt = gateway.Dbt };
+
+        SqlDataSourceResolver.ApplyDbtDataSourceMappings(gateway).ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("chained")]
+    [Trait("Category", "Security")]
+    public void Issue1710_UnknownOrChainedDbtTarget_IsNotDerived_AndStillWarns(string target)
+    {
+        var gateway = DbtGateway(target: target);
+        gateway.DataSources.Connections["chained"] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = "x" };
+        gateway.WebSql.DataSourceMappings["chained"] = "kostentransparenz_dbx";
+        if (target == "missing")
+        {
+            gateway.WebSql.DataSourceMappings.Remove("chained");
+        }
+
+        SqlDataSourceResolver.ApplyDbtDataSourceMappings(gateway).ShouldBeEmpty();
+
+        var logger = new CapturingLogger();
+        GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger);
+        logger.Levels.ShouldContain(LogLevel.Warning);
+    }
+
+    [Fact]
+    public void Issue1710_DatabaseThatIsItselfAConnection_IsNotRemapped()
+    {
+        var gateway = DbtGateway();
+        gateway.DataSources.Connections["lwe_dap_dev"] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = "x" };
+
+        SqlDataSourceResolver.ApplyDbtDataSourceMappings(gateway).ShouldBeEmpty();
+        SqlDataSourceResolver.ResolveConnectionKey(gateway, "lwe_dap_dev").ShouldBe("lwe_dap_dev");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Issue1710_DerivedMapping_IsLoggedAtInformation_WithNamesOnly()
+    {
+        var gateway = DbtGateway();
+        var logger = new CapturingLogger();
+        using var factory = LoggerFactory.Create(b => b.AddProvider(logger));
+        using var services = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<ILoggerFactory>(
+                new Microsoft.Extensions.DependencyInjection.ServiceCollection(), factory));
+
+        Autheris.Api.Extensions.GatewayServiceCollectionExtensions.LogDerivedDbtDataSourceMappings(gateway, services);
+
+        logger.Levels.ShouldBe([LogLevel.Information]);
+        var message = logger.Messages.ShouldHaveSingleItem();
+        message.ShouldContain("lwe_dap_dev");
+        message.ShouldContain("kostentransparenz_dbx");
+        message.ShouldNotContain("super-secret-pat");
     }
 
     [Fact]

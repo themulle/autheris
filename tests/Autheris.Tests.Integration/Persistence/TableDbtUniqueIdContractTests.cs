@@ -27,7 +27,7 @@ public abstract class TableDbtUniqueIdContractBase
     protected abstract Task DisposeDatabaseAsync();
     protected abstract IGovernanceRepository CreateRepository(string connectionString);
     protected abstract DbConnection OpenRaw(string connectionString);
-    protected abstract Task MigrateAsync(string connectionString, int? stepVersionCap);
+    protected abstract Task MigrateAsync(string connectionString);
 
     private static TableMetadata Metadata(Guid id, string? uniqueId) => new()
     {
@@ -47,36 +47,6 @@ public abstract class TableDbtUniqueIdContractBase
     }
 
     [Fact]
-    public async Task Migration_AddsNullableColumn_WithoutBackfill()
-    {
-        var cs = await CreateDatabaseAsync();
-        if (cs is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await MigrateAsync(cs, 11);
-            await using (var raw = OpenRaw(cs))
-            {
-                await ExecAsync(raw, "INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, sensitivity, requires_four_eyes, is_active) VALUES ('t666', 'Test', 'uid_666', 'sales', 't_old', 't_old', 'Public', 0, 1)");
-            }
-
-            await MigrateAsync(cs, null);
-
-            await using var after = OpenRaw(cs);
-            await using var cmd = after.CreateCommand();
-            cmd.CommandText = "SELECT COUNT(*) FROM TABLES WHERE id = 't666' AND dbt_unique_id IS NULL";
-            Convert.ToInt32(await cmd.ExecuteScalarAsync()).ShouldBe(1, "existing entries carry no unique id after the step");
-        }
-        finally
-        {
-            await DisposeDatabaseAsync();
-        }
-    }
-
-    [Fact]
     public async Task Upsert_RecordsUniqueId_AndReadsItBack()
     {
         var cs = await CreateDatabaseAsync();
@@ -87,7 +57,7 @@ public abstract class TableDbtUniqueIdContractBase
 
         try
         {
-            await MigrateAsync(cs, null);
+            await MigrateAsync(cs);
             await using var repo = (IAsyncDisposable)CreateRepository(cs);
             await ((IGovernanceRepository)repo).UpsertTableMetadataAsync(Metadata(Guid.NewGuid(), "model.proj.orders"));
 
@@ -112,7 +82,7 @@ public abstract class TableDbtUniqueIdContractBase
 
         try
         {
-            await MigrateAsync(cs, null);
+            await MigrateAsync(cs);
             var id = Guid.NewGuid();
             await using var repo = (IAsyncDisposable)CreateRepository(cs);
             var governance = (IGovernanceRepository)repo;
@@ -165,11 +135,11 @@ public sealed class PostgreSqlTableDbtUniqueIdContractTests : TableDbtUniqueIdCo
         return conn;
     }
 
-    protected override async Task MigrateAsync(string connectionString, int? stepVersionCap)
+    protected override async Task MigrateAsync(string connectionString)
     {
         var options = GovernanceSchemaTestSupport.PostgreSqlOptions(connectionString, GovernanceMigrationMode.Apply);
         using var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options);
-        await new PostgreSqlGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = stepVersionCap }.RunAsync();
+        await new PostgreSqlGovernanceMigrationRunner(repository, options).RunAsync();
     }
 }
 
@@ -207,11 +177,11 @@ public sealed class SqlServerTableDbtUniqueIdContractTests : TableDbtUniqueIdCon
         return conn;
     }
 
-    protected override async Task MigrateAsync(string connectionString, int? stepVersionCap)
+    protected override async Task MigrateAsync(string connectionString)
     {
         var options = GovernanceSchemaTestSupport.SqlServerOptions(connectionString, GovernanceMigrationMode.Apply);
         using var repository = GovernanceSchemaTestSupport.UnmigratedSqlServer(options);
-        await new SqlServerGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = stepVersionCap }.RunAsync();
+        await new SqlServerGovernanceMigrationRunner(repository, options).RunAsync();
     }
 }
 

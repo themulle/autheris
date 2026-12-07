@@ -76,4 +76,8 @@
     </None>
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="..\Autheris.Tests.Unit\Persistence\Migrations\LegacyBase\**\*.sql;..\Autheris.Tests.Unit\Persistence\Migrations\LegacyBase\**\*.json" LogicalName="legacy-governance.%(RecursiveDir)%(Filename)%(Extension)" Link="LegacyBase\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

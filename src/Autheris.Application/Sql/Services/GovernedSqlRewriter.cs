@@ -16,6 +16,7 @@ using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
 using Autheris.Application.Sql.Masking;
+using Autheris.Application.Sql.Paging;
 using Autheris.Application.Sql.Pipeline;
 using Autheris.Application.Sql.Policy;
 using Autheris.Application.VirtualFilters;
@@ -357,13 +358,16 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         {
             throw new WebSqlPolicyException(
                 $"WebSQL only permits read-only SELECT statements by default. Received '{metadata.StatementType}' operation. DML must be explicitly enabled via configuration.",
-                GovernedSqlErrorCodes.StatementNotPermitted);
+                GovernedSqlErrorCodes.StatementNotPermitted)
+            {
+                AuditDenyCode = isDml ? DmlDenyCodes.DmlDisabled : null
+            };
         }
 
         if (isDml)
         {
             // The read-only marking wins over the scope; without the explicit scope every token is read-only.
-            if (user.IsReadOnly() || !user.HasScope(TokenAccessScope.WriteScope))
+            if (user.IsReadOnly() || !user.HasWriteScope())
             {
                 throw new WebSqlPolicyException(
                     "This token only permits read access; DML statements are rejected.",
@@ -449,7 +453,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             !string.Equals(distinctCatalogs[0], dataSourceName, StringComparison.OrdinalIgnoreCase))
         {
             _logger?.LogWarning("WebSQL rejected statement: query catalog '{Catalog}' does not match data source '{DataSource}'.", distinctCatalogs[0], dataSourceName);
-            throw new WebSqlPolicyException($"Query catalog '{distinctCatalogs[0]}' does not match requested data source '{dataSourceName}'.");
+            throw new WebSqlPolicyException($"Query catalog '{distinctCatalogs[0]}' does not match requested data source '{dataSourceName}'.") { AuditDenyCode = DmlDenyCodes.CatalogMismatch };
         }
 
         if ((distinctCatalogs.Count == 1 && Autheris.Application.Products.ProductSource.IsProductSource(distinctCatalogs[0])) ||
@@ -469,7 +473,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             if (!_dataSourceResolver.TryResolveAllowedDataSource(distinctCatalogs[0], tenantId, out effectiveDataSourceName!))
             {
                 var catalogTarget = metadata.ReferencedTables.First(t => string.Equals(t.Catalog, distinctCatalogs[0], StringComparison.OrdinalIgnoreCase));
-                throw SqlDataSourceResolver.TableDenied(catalogTarget);
+                throw SqlDataSourceResolver.TableDenied(catalogTarget, DmlDenyCodes.DataSourceNotAllowed);
             }
         }
         else
@@ -485,7 +489,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         if (connectionKey.Length == 0)
         {
             _logger?.LogWarning("WebSQL rejected data source {DataSource}: its mapping does not resolve to a configured connection.", effectiveDataSourceName);
-            throw new WebSqlPolicyException("The requested data source is not enabled for WebSQL.");
+            throw new WebSqlPolicyException("The requested data source is not enabled for WebSQL.") { AuditDenyCode = DmlDenyCodes.DataSourceNotMapped };
         }
 
         // -------------------------------------------------------------
@@ -513,7 +517,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 !string.Equals(firstSpelling, target.FullName, StringComparison.Ordinal))
             {
                 _logger?.LogWarning("WebSQL rejected table {Table}: referenced with differing letter case ('{First}').", target.FullName, firstSpelling);
-                throw SqlDataSourceResolver.TableDenied(target);
+                throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.TableNameConflict);
             }
 
             referenceSpellings[target.FullName] = target.FullName;
@@ -546,7 +550,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                     if (backendMeta != null && tableMeta != null)
                     {
                         _logger?.LogWarning("WebSQL rejected table {Table}: catalogued under both '{PublicId}' and '{BackendId}'.", target.FullName, tableId, backendId);
-                        throw SqlDataSourceResolver.TableDenied(target);
+                        throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.TableNameConflict);
                     }
 
                     if (backendMeta != null)
@@ -568,19 +572,19 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             if (tableMeta == null)
             {
                 _logger?.LogWarning("WebSQL rejected table {Table}: no catalog metadata is registered.", target.FullName);
-                throw SqlDataSourceResolver.TableDenied(target);
+                throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.TableNotRegistered);
             }
 
             if (!tableMeta.Table.IsActive)
             {
                 _logger?.LogWarning("WebSQL rejected table {Table}: the catalog entry is inactive.", target.FullName);
-                throw SqlDataSourceResolver.TableDenied(target);
+                throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.TableInactive);
             }
 
             if (tableMeta.Columns.Count == 0)
             {
                 _logger?.LogWarning("WebSQL rejected table {Table}: the catalog entry declares no columns.", target.FullName);
-                throw SqlDataSourceResolver.TableDenied(target);
+                throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.TableNoColumns);
             }
 
             if (string.Equals(resolvedId.Domain, "default", StringComparison.OrdinalIgnoreCase) &&
@@ -591,7 +595,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 {
                     _logger?.LogWarning("WebSQL rejected table {Table}: uncatalogued under data source '{DataSource}' and fallback 'default' does not match source.",
                         target.FullName, effectiveDataSourceName);
-                    throw SqlDataSourceResolver.TableDenied(target);
+                    throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.TableSourceMismatch);
                 }
             }
 
@@ -604,7 +608,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 }
 
                 _logger?.LogWarning("WebSQL rejected table {Table}: catalog source does not match the requested data source.", target.FullName);
-                throw SqlDataSourceResolver.TableDenied(target);
+                throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.TableSourceMismatch);
             }
 
             if (!string.IsNullOrWhiteSpace(target.Catalog))
@@ -618,7 +622,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
                     _logger?.LogWarning("WebSQL rejected table {Table}: catalog '{Catalog}' does not match active data source '{DataSource}'.",
                         target.FullName, target.Catalog, effectiveDataSourceName);
-                    throw SqlDataSourceResolver.TableDenied(target);
+                    throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.CatalogMismatch);
                 }
             }
 
@@ -639,6 +643,11 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 {
                     decision = preEvaluated;
                 }
+                else if (!isDml && metadata.StatementType == SqlStatementType.Select && plannedTableRead &&
+                         Autheris.Application.Products.ProductDefinerReadScope.TryGetDecision(user, tenantId, tableMeta, out var definerDecision))
+                {
+                    decision = definerDecision;
+                }
                 else
                 {
                     decision = await DecideTableAsync(tableMeta, resolvedId, colList).ConfigureAwait(false);
@@ -647,7 +656,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 if (!decision.IsAllowed)
                 {
                     _logger?.LogWarning("WebSQL access to table {Table} denied: {Reasons}", target.FullName, string.Join("; ", decision.DeniedReasons));
-                    throw SqlDataSourceResolver.TableDenied(target);
+                    throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.ReadDenied, FirstReasonCode(decision));
                 }
             }
 
@@ -656,7 +665,10 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             if (dmlWithoutTenantColumn && !IsDmlTenantExempt(resolvedId, _options.Value.DataSources?.TenantColumnExemptTables))
             {
                 _logger?.LogWarning("WebSQL DML on table {Table} without a tenant column is refused.", target.FullName);
-                throw new WebSqlPolicyException("WebSQL DML on a table without a tenant column is not permitted.", GovernedSqlErrorCodes.PolicyViolation);
+                throw new WebSqlPolicyException("WebSQL DML on a table without a tenant column is not permitted.", GovernedSqlErrorCodes.PolicyViolation)
+                {
+                    AuditDenyCode = DmlDenyCodes.TenantColumnMissing
+                };
             }
 
             string? tenantColumn = !executableSqlTable || dmlWithoutTenantColumn
@@ -686,13 +698,16 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                     catch (Exception ex) when (ex is not WebSqlPolicyException && !ct.IsCancellationRequested)
                     {
                         _logger?.LogError("WebSQL DML dependency scan failed for table {Table} ({FailureType}); failing closed.", target.FullName, ex.GetType().Name);
-                        throw SqlDataSourceResolver.TableDenied(target);
+                        throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.DependencyScanFailed);
                     }
 
                     if (isReadByPolicy)
                     {
                         _logger?.LogWarning("WebSQL DML target {Table} is read by a row policy and is refused.", target.FullName);
-                        throw new WebSqlPolicyException("WebSQL DML on a table that a row policy reads is not permitted.", GovernedSqlErrorCodes.PolicyViolation);
+                        throw new WebSqlPolicyException("WebSQL DML on a table that a row policy reads is not permitted.", GovernedSqlErrorCodes.PolicyViolation)
+                        {
+                            AuditDenyCode = DmlDenyCodes.TargetReadByRowPolicy
+                        };
                     }
                 }
 
@@ -708,13 +723,13 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 }
 
                 _logger?.LogWarning("WebSQL pushdown rejected table {Table}: data source type {Type} is not supported in pushdown.", target.FullName, tableMeta.Table.DataSourceType);
-                throw new WebSqlPolicyException($"WebSQL pushdown does not support table '{target.FullName}' with data source type '{tableMeta.Table.DataSourceType}'.");
+                throw new WebSqlPolicyException($"WebSQL pushdown does not support table '{target.FullName}' with data source type '{tableMeta.Table.DataSourceType}'.") { AuditDenyCode = DmlDenyCodes.UnsupportedSource };
             }
 
             if (!hasTableDialect || !SqlDialectMapper.IsExecutable(tableDialect))
             {
                 _logger?.LogWarning("WebSQL rejected table {Table}: SQL dialect {Dialect} is not supported by WebSQL.", target.FullName, tableMeta.Table.SourceType);
-                throw new WebSqlPolicyException(SqlDialectMapper.UnsupportedDialectMessage);
+                throw new WebSqlPolicyException(SqlDialectMapper.UnsupportedDialectMessage) { AuditDenyCode = DmlDenyCodes.UnsupportedSource };
             }
 
             if (targetDatabaseDialect == null)
@@ -728,14 +743,14 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                     target.FullName,
                     tableDialect,
                     targetDatabaseDialect.Value);
-                throw SqlDataSourceResolver.TableDenied(target);
+                throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.DialectMismatch);
             }
 
             if (targetDatabaseDialect.Value == DatabaseDialect.PostgreSql &&
                 !SqlDataSourceResolver.MatchesPostgreSqlCatalogName(target, tableMeta.Identifier))
             {
                 _logger?.LogWarning("WebSQL rejected table {Table}: PostgreSQL identifier case does not match the catalog entry.", target.FullName);
-                throw SqlDataSourceResolver.TableDenied(target);
+                throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.TableNameConflict);
             }
 
             if (accessedTableSet.Add(resolvedId.ToQualifiedName()))
@@ -835,18 +850,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 throw new SqlPagingUnsupportedException();
             }
 
-            if (distinctCatalogs.Count > 1)
-            {
-                pagingUnavailable = "federated";
-            }
-            else if (metadata.HasRootOffset || metadata.HasExplicitLimit)
-            {
-                pagingUnavailable = "statement_has_limit";
-            }
-            else if (!metadata.HasRootOrderBy)
-            {
-                pagingUnavailable = "order_by_required";
-            }
+            pagingUnavailable = WebSqlPageability.UnavailableReason(metadata);
 
             if (pagingUnavailable != null)
             {

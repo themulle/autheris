@@ -80,17 +80,17 @@ public sealed partial class ODataHandler
             case Autheris.Domain.Exceptions.GatewaySecurityException secEx:
                 _logger.LogWarning("OData query for {Table} forbidden: {Message}", table, secEx.Message);
                 return Error(403, "ACCESS_DENIED", _verboseErrors ? secEx.Message : GenericDenied);
-            case var ex when DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Timeout:
+            case var ex when Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is null && DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Timeout:
                 _logger.LogWarning(ex, "OData query for {Table} timed out.", table);
                 return Error(504, ODataErrorCodes.ExecutionTimeout, ODataErrorCodes.FixedMessage(ODataErrorCodes.ExecutionTimeout)!, TimeoutRetryAfterSeconds);
-            case var ex when DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Unavailable:
+            case var ex when Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is null && DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Unavailable:
                 // O7: deadlock, failover, exhausted pool: retryable, and the database error text stays in the log.
                 _logger.LogWarning(ex, "OData query for {Table} failed with a transient data source error.", table);
                 return Error(503, ODataErrorCodes.ServiceUnavailable, ODataErrorCodes.FixedMessage(ODataErrorCodes.ServiceUnavailable)!, UnavailableRetryAfterSeconds);
             case var ex when Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped):
                 _logger.LogWarning("OData query for {Table} rejected by SQL compiler or policy: {Code}", table, mapped.Code);
                 Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.RecordOutcome(mapped);
-                return Error(mapped.Status, mapped.Code, mapped.Title);
+                return Error(mapped.Status, mapped.Code, mapped.Title, mapped.Status == 503 ? UnavailableRetryAfterSeconds : null);
             default:
                 _logger.LogError(exception, "OData query for {Table} failed unexpectedly.", table);
                 return Error(500, "INTERNAL_ERROR", _verboseErrors ? exception.Message : "The data access request could not be processed. Contact support.");

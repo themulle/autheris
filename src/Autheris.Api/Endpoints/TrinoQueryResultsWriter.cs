@@ -241,6 +241,7 @@ public static class TrinoQueryResultsWriter
         SqlFailureKind.Canceled => ("USER_ERROR", 3, "USER_CANCELED"),
         SqlFailureKind.Timeout => ("INSUFFICIENT_RESOURCES", 131074, "EXCEEDED_TIME_LIMIT"),
         SqlFailureKind.Throttled => ("INSUFFICIENT_RESOURCES", 131073, "QUERY_QUEUE_FULL"),
+        SqlFailureKind.Unavailable => ("EXTERNAL", 16777216, "SERVICE_UNAVAILABLE"),
         _ => ("INTERNAL_ERROR", 65536, "GENERIC_INTERNAL_ERROR")
     };
 

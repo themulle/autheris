@@ -27,7 +27,7 @@ public abstract class TableObjectKindContractBase
     protected abstract Task DisposeDatabaseAsync();
     protected abstract IGovernanceRepository CreateRepository(string connectionString);
     protected abstract DbConnection OpenRaw(string connectionString);
-    protected abstract Task MigrateAsync(string connectionString, int? stepVersionCap);
+    protected abstract Task MigrateAsync(string connectionString);
     protected abstract void AssertObjectKindCheckConstraint(DbException ex);
     protected abstract void AssertColumnRoleCheckConstraint(DbException ex);
 
@@ -49,34 +49,6 @@ public abstract class TableObjectKindContractBase
     }
 
     [Fact]
-    public async Task Migration_ExistingRowsReadAsTable()
-    {
-        var cs = await CreateDatabaseAsync();
-        if (cs is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await MigrateAsync(cs, 29);
-            await using (var raw = OpenRaw(cs))
-            {
-                await ExecAsync(raw, "INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, sensitivity, requires_four_eyes, is_active) VALUES ('3f2a1c0e-5b7d-4e21-9a64-0d8c1b2e7f90', 'Test', 'kind_896', 'sales', 'ord_896', 'orders', 'NORMAL', 0, 1)");
-            }
-
-            await MigrateAsync(cs, null);
-
-            await using var repo = (IAsyncDisposable)CreateRepository(cs);
-            (await StoredAsync((IGovernanceRepository)repo)).ShouldBe(DiscoveryObjectKind.Table);
-        }
-        finally
-        {
-            await DisposeDatabaseAsync();
-        }
-    }
-
-    [Fact]
     public async Task Upsert_RoundTripsViewAndBackToTable()
     {
         var cs = await CreateDatabaseAsync();
@@ -87,7 +59,7 @@ public abstract class TableObjectKindContractBase
 
         try
         {
-            await MigrateAsync(cs, null);
+            await MigrateAsync(cs);
             var id = Guid.NewGuid();
             await using var repo = (IAsyncDisposable)CreateRepository(cs);
             var governance = (IGovernanceRepository)repo;
@@ -135,7 +107,7 @@ public abstract class TableObjectKindContractBase
 
         try
         {
-            await MigrateAsync(cs, null);
+            await MigrateAsync(cs);
             await using var raw = OpenRaw(cs);
             var badId = Guid.NewGuid().ToString("D");
             var act = () => ExecAsync(raw, $"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active, object_kind) VALUES ('{badId}', 'Test', 'kind_896', 'sales', 'bad', 'bad', 1, 'invalid_kind')");
@@ -188,11 +160,11 @@ public sealed class PostgreSqlTableObjectKindContractTests : TableObjectKindCont
         return conn;
     }
 
-    protected override async Task MigrateAsync(string connectionString, int? stepVersionCap)
+    protected override async Task MigrateAsync(string connectionString)
     {
         var options = GovernanceSchemaTestSupport.PostgreSqlOptions(connectionString, GovernanceMigrationMode.Apply);
         using var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options);
-        await new PostgreSqlGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = stepVersionCap }.RunAsync();
+        await new PostgreSqlGovernanceMigrationRunner(repository, options).RunAsync();
     }
 
     protected override void AssertObjectKindCheckConstraint(DbException ex)
@@ -242,11 +214,11 @@ public sealed class SqlServerTableObjectKindContractTests : TableObjectKindContr
         return conn;
     }
 
-    protected override async Task MigrateAsync(string connectionString, int? stepVersionCap)
+    protected override async Task MigrateAsync(string connectionString)
     {
         var options = GovernanceSchemaTestSupport.SqlServerOptions(connectionString, GovernanceMigrationMode.Apply);
         using var repository = GovernanceSchemaTestSupport.UnmigratedSqlServer(options);
-        await new SqlServerGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = stepVersionCap }.RunAsync();
+        await new SqlServerGovernanceMigrationRunner(repository, options).RunAsync();
     }
 
     protected override void AssertObjectKindCheckConstraint(DbException ex)

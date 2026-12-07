@@ -210,7 +210,7 @@ Storage for metadata, grants, delegations, four-eyes approvals and audit logs.
 | `Migrations:StepStatementTimeoutSeconds` | `int` | `10 .. 86400` | `900` | PostgreSQL `statement_timeout` inside one migration step. |
 | `Migrations:RequireLeastPrivilege` | `bool` | `true \| false` | `false` | PostgreSQL / SQL Server: in `Mode=Verify` the runtime login is checked for write access to the migration history and DDL rights. `false` logs `GOVERNANCE_RUNTIME_LOGIN_PRIVILEGED`; `true` fails startup. |
 
-**Schema migrations.** The governance schema is created and evolved by ordered migrations recorded in the table `autheris_schema_migrations` (`version`, `name`, `checksum`, `applied_at`, `applied_by`). Repository constructors run no DDL. A hosted service that is registered before every other hosted service runs the migrations once at startup, holding the existing cross-replica lock (PostgreSQL `pg_advisory_lock`, SQL Server `sp_getapplock`, SQLite `BEGIN IMMEDIATE`), and then initializes the store (audit chain tail and anchor verification, optional demo seed, audit processor start). Migration `0001` (`baseline_governance_schema`) is the frozen v1.5.0 baseline of the complete governance schema (including `WEBHOOK_OUTBOX`, `autheris_cdc_watermarks`, and `CLOUDEVENT_SUBSCRIPTIONS`); every later schema change is a new ordered, forward-only step (`0002`, `0003`, ...) with a checksum over its SQL. v1.5.0 is the oldest supported base: databases created by a release older than v1.5.0 are not upgraded (they fail with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` before any statement runs). Startup fails closed, with a governed error code, when a migration cannot be applied, when the history or a stored checksum differs from the build, when the database is newer than the build (unless `AllowNewerSchema`), when the schema shape drifts, or when the append-only audit trigger or truncate guard is missing or disabled after a step or the run (PostgreSQL, SQL Server).
+**Schema migrations.** The governance schema is created and evolved by ordered migrations recorded in the table `autheris_schema_migrations` (`version`, `name`, `checksum`, `applied_at`, `applied_by`). Repository constructors run no DDL. A hosted service that is registered before every other hosted service runs the migrations once at startup, holding the existing cross-replica lock (PostgreSQL `pg_advisory_lock`, SQL Server `sp_getapplock`, SQLite `BEGIN IMMEDIATE`), and then initializes the store (audit chain tail and anchor verification, optional demo seed, audit processor start). Migration `0001` (`governance_base_v2`) is the frozen base of the complete governance schema (including `WEBHOOK_OUTBOX`, `autheris_cdc_watermarks`, and `CLOUDEVENT_SUBSCRIPTIONS`); every later schema change is a new ordered, forward-only step (`0002`, `0003`, ...) with a checksum over its SQL. `governance_base_v2` is the only supported base: databases created by an earlier build are not upgraded (they fail with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` before any statement runs, also with `AllowNewerSchema`) and must be recreated. Startup fails closed, with a governed error code, when a migration cannot be applied, when the history or a stored checksum differs from the build, when the database is newer than the build (unless `AllowNewerSchema`), when the schema shape drifts, or when the append-only audit trigger or truncate guard is missing or disabled after a step or the run (PostgreSQL, SQL Server).
 
 - `Apply` (default): applies pending migrations automatically at startup. Without `MigrationConnectionString` the runtime login runs the DDL; in `Production` on PostgreSQL / SQL Server this logs `GOVERNANCE_MIGRATION_RUNTIME_DDL` once per start (and records a best-effort audit event after a successful apply). A login without DDL rights fails with `GOVERNANCE_MIGRATION_STEP_FAILED`: set `MigrationConnectionString` or use `--migrate-governance` plus `Mode=Verify`.
 - `Verify`: changes nothing (no DDL, no write, no lock) and fails startup with `GOVERNANCE_SCHEMA_PENDING` while migrations are pending, or when the history, the schema shape or the audit trigger post-conditions do not match the build. Use it for replicas whose schema is migrated by a separate pipeline or init job, and for least-privilege runtime logins.
@@ -220,12 +220,10 @@ The command-line jobs ignore `Migrations:Mode`: `Autheris.Api --migrate-governan
 
 Per-step checks: before the first pending step the actual schema must equal the expected shape of the highest applied version; inside each step the shape of that version (including column nullability) is verified before its history row is written, so a step whose result differs from its declared shape rolls back. Exactly one process migrates at a time (PostgreSQL advisory lock, SQL Server application lock); the others wait up to `LockTimeoutSeconds`, then re-read the history and only verify. Error codes:
 
-PostgreSQL 16 or later is required for the governance store: step `0031_access_profile_items` validates stored JSON with `IS JSON`, which older versions reject. The step also needs every node to run the new build first (see the migration guide).
-
 | Code | Meaning |
 | :--- | :--- |
 | `GOVERNANCE_SCHEMA_PENDING` | `Verify`: steps are pending. Run the migration job or start in `Apply`. |
-| `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` | The database is older than the v1.5.0 baseline (or foreign). Nothing was executed. |
+| `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` | The database was created by an earlier build (former base or former steps) or is foreign. Nothing was executed; recreate the database. |
 | `GOVERNANCE_SCHEMA_DRIFT` | The schema differs from the expected shape of the applied (or just executed) version. |
 | `GOVERNANCE_SCHEMA_CHECKSUM_MISMATCH` | A recorded checksum differs from the build (edited step or edited history row). |
 | `GOVERNANCE_SCHEMA_HISTORY_GAP` / `_HISTORY_DUPLICATE` / `_HISTORY_RENAMED` | The history is not exactly `1..k`, has duplicate versions, or a name differs from the build. |
@@ -955,6 +953,7 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
 | `WebSql:AllowDml` | `bool` | `false` | Allows write operations (`INSERT`, `UPDATE`, `DELETE`) based on explicitly approved write rules (`WriteRules`) in consents/access profiles. Startup fails unless `DataSources:RequireTenantColumn=true`, `WebSql:MaxAffectedRows` is greater than 0, and a cluster-wide idempotency store (`Caching:Redis:Enabled = true`) is configured. DML on `/api/v1/sql` requires the `Idempotency-Key` header. |
 | `WebSql:MaxAffectedRows` | `long` | `1000` | Maximum permitted row count for DML; exceeding it triggers an automatic rollback. |
 | `WebSql:RejectUnfilteredDml` | `bool` | `true` | Prevents unfiltered `UPDATE`/`DELETE` statements (`WHERE 1=1`, `WHERE true`). |
+| `WebSql:DataSourceMappings` | `Dictionary<string, string>` | `{}` | Logical data source name (catalog `source_name`) to `DataSources:Connections` key, one hop. A dbt database listed in `DefaultDataSourceName`/`AllowedDataSources` without an entry here takes the connection of its `Dbt:DatabaseMappings` entry (see below). |
 
 ```json
 "WebSql": {
@@ -968,6 +967,36 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
   "MaxAffectedRows": 1000,
   "RejectUnfilteredDml": true
 }
+```
+
+#### Data-changing statements (DML) checklist
+
+A WebSQL `INSERT`, `UPDATE` or `DELETE` passes these checks in order; each refusal writes a `WEBSQL_DML_REJECTED` audit record whose `denyCode` names the check (the HTTP response keeps its fixed message):
+
+| Requirement | Refusal (`denyCode`) |
+| :--- | :--- |
+| `WebSql:AllowDml = true` | `DML_DISABLED` |
+| The token is not marked read-only and carries the capability scope **`Sql.Write`** in `scp` (Entra) or in the RFC 9068 `scope` claim (realm, ADFS). The scope is a capability, not a data scope. | `READ_ONLY_TOKEN` (403 `SQL_POLICY_VIOLATION`) |
+| A canonical user identity and an `Idempotency-Key` header (1 to 128 ASCII characters); the idempotency store is reachable | `IDENTITY_REQUIRED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_UNAVAILABLE` |
+| The request's data source is allowed and resolves to a connection (`WebSql:DataSourceMappings`) | `DATA_SOURCE_NOT_ALLOWED`, `DATA_SOURCE_NOT_MAPPED` |
+| The table is catalogued under the request's data source: its `source_name` equals the effective data source. dbt-synced tables carry the dbt database as `source_name`, so request that name (with its mapping), not the connection key. | `TABLE_SOURCE_MISMATCH`, `TABLE_NOT_REGISTERED`, `TABLE_INACTIVE` |
+| The target has a tenant column, or is listed in `DataSources:TenantColumnExemptTables` exactly as `schema.table` (no data source prefix) | `TENANT_COLUMN_MISSING` |
+| No row policy reads the target table | `TARGET_READ_BY_ROW_POLICY` |
+| An approved write rule (`WriteRule`) covers the operation and every written column | `WRITE_DENIED` with `policyReason` (for example `no_write_grant`) |
+| The compiler's write rules (listed columns, no masked or write-protected column, tenant value) | `COMPILE_REJECTED` with `policyReason` (for example `column_not_writable`) |
+| The connection has a `WriteConnectionString` | `WRITE_CONNECTION_MISSING` |
+
+`policyReason` is a closed rule code; no record carries a value, a column value or the statement text. DML is accepted on `POST /api/v1/sql` only; the Trino protocol and MCP `query_sql` refuse it (`DML_TRANSPORT_NOT_WIRED`).
+
+A consent with write rules follows the request and approval workflow. Separation of duties refuses self-approval without exception, so a complete request-to-approval run needs a second user as approver; there is no configuration bypass.
+
+#### dbt databases and `WebSql:DataSourceMappings`
+
+The dbt sync registers tables under the dbt `database` as `source_name` and resolves the connection through `Dbt:DatabaseMappings`. WebSQL resolves the same name through `WebSql:DataSourceMappings`. When a dbt database is a WebSQL data source the operator already allows (`DefaultDataSourceName` or `AllowedDataSources`) and has no explicit WebSQL entry, the gateway derives `WebSql:DataSourceMappings:<database>` from the dbt mapping at startup and logs one Information line per derived entry (names only). An explicit WebSQL entry always wins. The derivation never adds a data source to an allowlist, never applies to a database that is itself a connection key, and skips a dbt target that is not an existing connection or is itself a mapping key (the startup warning then remains).
+
+```json
+"Dbt": { "DatabaseMappings": { "lwe_dap_dev": "kostentransparenz_dbx" } },
+"WebSql": { "AllowedDataSources": ["lwe_dap_dev"] }
 ```
 
 #### Row Limits per Transport (`RowLimits`)

@@ -20,6 +20,7 @@ public static class ParityErrorCodes
         typeof(GovernedSqlErrorCodes),
         typeof(McpErrorCodes),
         typeof(VirtualFilterErrorCodes),
+        typeof(Autheris.Application.Products.ProductErrorCodes), // data products: the stable product codes of every channel (#1651)
         typeof(Autheris.Domain.Model.InvalidCursorException), // WP-R2: bulk keyset cursor (INVALID_CURSOR)
     ];
 

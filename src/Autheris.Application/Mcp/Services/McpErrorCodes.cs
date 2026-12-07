@@ -135,6 +135,17 @@ public static class McpErrorCodes
     // The GraphQL query simulator reads the same datasets as query_graphql and is answered alike.
     private const string SimulateQueryTool = "simulate_query";
 
+    private static readonly FrozenSet<string> ProductLoadCodes = new[]
+    {
+        Autheris.Application.Products.ProductErrorCodes.Unavailable,
+        Autheris.Application.Products.ProductErrorCodes.Stale,
+        Autheris.Application.Products.ProductErrorCodes.LoadInProgress,
+        Autheris.Application.Products.ProductErrorCodes.BaseObjectInactive,
+        Autheris.Application.Products.ProductErrorCodes.LimitExceeded,
+        Autheris.Application.Products.ProductErrorCodes.DefinitionChanged,
+        Autheris.Application.Products.ProductErrorCodes.LoadFailed
+    }.ToFrozenSet(StringComparer.Ordinal);
+
     private static readonly FrozenSet<string> Catalogue = BuildCatalogue();
 
     /// <summary>Every catalogue code (MCP codes, governed SQL codes and aggregation codes).</summary>
@@ -187,6 +198,7 @@ public static class McpErrorCodes
         PrimaryKeyNotClear => "A primary key column of the dataset is not visible in clear text to the caller.",
         not null when IsAggregationCode(code) => "The aggregation request was rejected.",
         not null when IsGovernedSqlCode(code) => GovernedSqlErrorCodes.FixedMessage(code),
+        not null when ProductLoadCodes.Contains(code) => Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.ProductLoadTitle(code),
         _ => DefaultMessage
     };
 
@@ -265,6 +277,12 @@ public static class McpErrorCodes
                     set.Add(value);
                 }
             }
+        }
+
+        // The load failures of a data product answer on MCP with their own code (the envelope must keep it, not fall back to EXECUTION_FAILED).
+        foreach (var code in ProductLoadCodes)
+        {
+            set.Add(code);
         }
 
         return set.ToFrozenSet(StringComparer.Ordinal);

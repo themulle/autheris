@@ -4,7 +4,8 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'integration/**' ]
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: '30 5 * * 1'
 
@@ -44,7 +45,7 @@ jobs:
   analyze:
     name: CodeQL Security Analysis (C#)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft == true) && needs.changes.outputs.dotnet != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

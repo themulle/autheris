@@ -198,7 +198,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     }
 
     /// <summary>
-    /// Stage 1 of a data product: the definition runs as the product. Only the consent decision of the base objects is skipped; admission,
+    /// Stage 1 of a data product: the definition runs as the product. Only the consent decision of the base objects, the interactive statement-cost gate and the per-principal cost quota are skipped; admission,
     /// reserved names, the security visitor, read-only enforcement, timeouts, limits and auditing apply as for any federated query.
     /// </summary>
     public async Task<GovernedSqlResult> ExecuteAsync(Autheris.Application.Products.ProductDefiner definer, GovernedSqlQueryRequest request, CancellationToken ct)
@@ -284,7 +284,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         }
 
         // Transport Gate (Section 3.5)
-        var allowedTransports = crossSourceOptions.GetEffectiveAllowedTransports();
         // Fail-closed: a request without a transport is rejected, never exempted from the gate. The product load transport is only valid with a definer.
         var isProductLoad = string.Equals(request.Transport, SqlTransports.ProductLoad, StringComparison.Ordinal);
         if (isProductLoad != (definer is not null))
@@ -292,8 +291,15 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
 
-        if (definer is null && (string.IsNullOrWhiteSpace(request.Transport) ||
-            !allowedTransports.Any(t => string.Equals(t, request.Transport, StringComparison.OrdinalIgnoreCase))))
+        if (definer is null && string.IsNullOrWhiteSpace(request.Transport))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
+        }
+
+        // A transport outside the allowlist may only read data products, on the planner-backed ingress transports (confirmed on the resolved tables below).
+        bool transportListed = definer is not null || FederatedTransportPolicy.IsTransportListed(crossSourceOptions, request.Transport);
+        bool productExemptionPossible = !transportListed && FederatedTransportPolicy.IsExemptTransport(request.Transport);
+        if (!transportListed && !productExemptionPossible)
         {
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
@@ -308,23 +314,21 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, request.Parameters, out _);
         var metadata = await _sqlEngine.AnalyzeAsync(sqlForAnalysis.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
 
+        if (!transportListed &&
+            !(productExemptionPossible && FederatedTransportPolicy.IsProductOnlyCandidate(metadata, request.DataSourceName, _options.Value.WebSql?.DefaultDataSourceName)))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
+        }
+
         Autheris.Application.Common.Quota.QueryCostAdmission? admission = request.Admission;
-        bool isMeteredTransport = SqlTransports.IsCostMetered(request.Transport);
+        // the product definer is an owner-configured load bounded by the row limit, timeouts and source admission: it skips the interactive cost gate and quota bucket
+        bool isMeteredTransport = definer is null && SqlTransports.IsCostMetered(request.Transport);
         if (admission == null && _costQuota != null && !request.PlannedTableRead && isMeteredTransport)
         {
             var rowLimit = request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql ?? new WebSqlOptions());
-            var costOpts = _options.Value.QueryCost ?? new QueryCostOptions();
-            var analysisOpts = new Autheris.Application.Governance.Analysis.QueryAnalysisOptions();
             var webSqlCost = _options.Value.WebSql?.Cost ?? new WebSqlCostOptions();
 
-            int cEst = Autheris.Application.Sql.Cost.SqlStatementCostEstimator.EstimateCost(
-                metadata,
-                rowLimit,
-                costOpts,
-                analysisOpts,
-                webSqlCost,
-                pageOffset: request.PageOffset ?? 0,
-                isPaged: request.IsPaged);
+            int cEst = Autheris.Application.Sql.Cost.WebSqlStatementCost.Estimate(metadata, rowLimit, page: null, indexHints: null, _options.Value);
 
             try
             {
@@ -334,7 +338,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                         ApiKey: null,
                         ClientIp: null,
                         EstimatedCost: cEst,
-                        TransportMaxCost: webSqlCost.MaxStatementCost,
+                        TransportMaxCost: Autheris.Application.Sql.Cost.WebSqlStatementCost.InstallationCeiling(webSqlCost),
                         CapByTierMaxCostPerQuery: false),
                     ct).ConfigureAwait(false);
             }
@@ -385,6 +389,11 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             throw new WebSqlPolicyException("Query is not a cross-source query.");
         }
 
+        if (!transportListed && !FederatedTransportPolicy.IsProductOnly(metadata, routing.Tables))
+        {
+            throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
+        }
+
         // Limit: MaxTableCount
         int maxTables = crossSourceOptions.MaxTableCount > 0 ? crossSourceOptions.MaxTableCount : 5;
         if (routing.Tables.Count > maxTables)
@@ -404,6 +413,11 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             int timeoutSeconds = crossSourceOptions.TimeoutSeconds > 0
                 ? crossSourceOptions.TimeoutSeconds
                 : (_options.Value.WebSql?.ExecutionTimeoutSeconds > 0 ? _options.Value.WebSql.ExecutionTimeoutSeconds : 30);
+            if (request.TimeoutSeconds is > 0)
+            {
+                timeoutSeconds = Math.Min(timeoutSeconds, request.TimeoutSeconds.Value);
+            }
+
             if (Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var scopeLease))
             {
                 timeoutSeconds = scopeLease.ClampTimeoutSeconds(timeoutSeconds);
@@ -416,6 +430,9 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             var (decisions, userSid) = definer is null
                 ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
                 : AuthorizeDefinerTables(definer, routing.Tables, metadata, tenantId);
+
+            // The per-source reads of this load reuse the definer decisions of the declared base objects; the scope ends with the load on every exit path.
+            using var definerReadScope = definer is null ? null : Autheris.Application.Products.ProductDefinerReadScope.Enter(definer, decisions);
 
             if (routing.SourceClass == QuerySourceClass.Unsupported)
             {

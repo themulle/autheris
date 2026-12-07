@@ -36,6 +36,7 @@ public sealed partial class QueryAnalysisService
         IReadOnlyList<FieldSunsettingRule> sunsetRules,
         Dictionary<string, TableMetadata> tableLookup,
         bool adHocStatement,
+        StatementCost sqlCost,
         CancellationToken ct)
     {
         var outcome = new SingleQueryAnalysisOutcome();
@@ -412,13 +413,7 @@ public sealed partial class QueryAnalysisService
             }
         }
 
-        var rowLimit = SqlRowLimit.For(_gatewayOptions.WebSql ?? new WebSqlOptions());
-        outcome.EstimatedCost = SqlStatementCostEstimator.EstimateCost(
-            metadata,
-            rowLimit,
-            _gatewayOptions.QueryCost ?? new QueryCostOptions(),
-            _analysisOptions,
-            _gatewayOptions.WebSql?.Cost ?? new WebSqlCostOptions());
+        PriceStatement(outcome, metadata, sqlCost);
         outcome.EstimatedRows = metadata.HasExplicitLimit && metadata.ExplicitLimitValue.HasValue
             ? (int)Math.Min((long)int.MaxValue, metadata.ExplicitLimitValue.Value)
             : 1000;

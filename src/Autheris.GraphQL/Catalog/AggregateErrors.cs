@@ -125,7 +125,7 @@ internal static class AggregateFailureMapper
         _ => ForAggregate(ex)
     };
 
-    private static GraphQLException? ForDataAccess(Exception ex) => DataAccessErrorClassifier.Classify(ex) switch
+    private static GraphQLException? ForDataAccess(Exception ex) => Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is not null ? null : DataAccessErrorClassifier.Classify(ex) switch
     {
         DataAccessErrorKind.Timeout => AggregateErrors.Create("TIMEOUT", "The database query timed out."),
         DataAccessErrorKind.Unavailable => AggregateErrors.Create("UNAVAILABLE", "The database is currently unavailable."),

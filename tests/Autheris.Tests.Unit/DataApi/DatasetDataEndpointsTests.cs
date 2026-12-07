@@ -304,4 +304,28 @@ public sealed class DatasetDataEndpointsTests
         var hostedServices = sp.GetServices<IHostedService>();
         hostedServices.Any(h => h is VirtualSystemTablesHostedService).ShouldBeTrue();
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ProductLoadFailed_Answers503CodeNoInnerText()
+    {
+        var (status, body, context) = await FailWithAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.LoadFailed, new System.Security.SecurityException("secret-definer-table")));
+
+        status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        body.RootElement.GetProperty("code").GetString().ShouldBe("PRODUCT_LOAD_FAILED");
+        body.RootElement.GetRawText().ShouldNotContain("secret-definer-table");
+        context.Response.Headers.RetryAfter.ToString().ShouldBe("5");
+    }
+
+    [Theory]
+    [InlineData("PRODUCT_LIMIT_EXCEEDED", StatusCodes.Status422UnprocessableEntity)]
+    [InlineData("PRODUCT_DEFINITION_CHANGED", StatusCodes.Status409Conflict)]
+    public async Task ProductLoad422And409_HaveNoRetryAfter(string code, int expectedStatus)
+    {
+        var (status, body, context) = await FailWithAsync(new Autheris.Application.Products.ProductLoadException(code));
+
+        status.ShouldBe(expectedStatus);
+        body.RootElement.GetProperty("code").GetString().ShouldBe(code);
+        context.Response.Headers.ContainsKey("Retry-After").ShouldBeFalse();
+    }
 }

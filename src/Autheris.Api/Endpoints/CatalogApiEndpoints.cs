@@ -13,6 +13,7 @@ using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Localization;
+using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Catalog.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -380,6 +381,33 @@ public static partial class CatalogApiEndpoints
         }
     }
 
+    /// <summary>
+    /// A key or required-filter change reaches only a table of the request tenant. A table without an owner tenant (shared catalog) is changed by a
+    /// canonical ClusterAdmin or by the catalog owner tenant. This is broader than discovery artifact mutations, which allow only the catalog owner
+    /// tenant: a ClusterAdmin is global, and an owned table of another tenant still needs that tenant selected. Foreign and unknown tables answer alike.
+    /// </summary>
+    private static bool MayMutateTable(HttpContext httpContext, TableMetadata table)
+    {
+        var requestTenant = EndpointSecurity.GetRequestTenant(httpContext);
+        if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
+        {
+            return SemanticVirtualTables.BelongsToTenant(table, requestTenant);
+        }
+
+        if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
+        {
+            return string.Equals(table.OwnerTenantId, requestTenant.Value, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
+        {
+            return true;
+        }
+
+        var gatewayOptions = (httpContext.RequestServices?.GetService(typeof(IOptions<GatewayOptions>)) as IOptions<GatewayOptions>)?.Value ?? new GatewayOptions();
+        return CallerScopeResolver.IsOwner(requestTenant, TenantResolver.EffectiveDefaultOf(gatewayOptions.Tenancy));
+    }
+
     private static IResult DatasetKeysNotFound() => ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The dataset was not found.");
 
     /// <summary>Resolves an active dataset by table id or domain.schema.table (shared with the row filter strategy endpoints).</summary>
@@ -436,6 +464,23 @@ public static partial class CatalogApiEndpoints
 
         var tableId = await ResolveActiveDatasetAsync(id, metadataRepository, ct).ConfigureAwait(false);
         if (tableId is null)
+        {
+            return DatasetKeysNotFound();
+        }
+
+        TableMetadata? keysTarget;
+        try
+        {
+            keysTarget = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
+        }
+        catch (TableMetadataUnavailableException)
+        {
+            // A corrupt stored key definition must stay repairable through this route. The owner is then unknown, so the table is judged
+            // as shared: only a canonical ClusterAdmin or the deployment's default tenant may write it (never broader than a shared table).
+            keysTarget = new TableMetadata { Identifier = tableId.Value };
+        }
+
+        if (keysTarget is null || !MayMutateTable(httpContext, keysTarget))
         {
             return DatasetKeysNotFound();
         }
@@ -580,7 +625,7 @@ public static partial class CatalogApiEndpoints
         }
 
         var meta = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
-        if (meta is null)
+        if (meta is null || !MayMutateTable(httpContext, meta))
         {
             return DatasetKeysNotFound();
         }

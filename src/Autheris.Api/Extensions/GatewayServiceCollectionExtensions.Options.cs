@@ -107,6 +107,30 @@ public static partial class GatewayServiceCollectionExtensions
             .ValidateOnStart();
     }
 
+    /// <summary>
+    /// A dbt database without an explicit <c>Gateway:WebSql:DataSourceMappings</c> entry takes the connection of its
+    /// <c>Gateway:Dbt:DatabaseMappings</c> entry (an explicit entry always wins); each derived entry is logged once at Information
+    /// (names only, never a connection string).
+    /// </summary>
+    internal static void LogDerivedDbtDataSourceMappings(GatewayOptions options, IServiceProvider services)
+    {
+        var derived = Autheris.Application.Sql.Services.SqlDataSourceResolver.ApplyDbtDataSourceMappings(options);
+        if (derived.Count == 0)
+        {
+            return;
+        }
+
+        ILogger logger = services.GetService<ILoggerFactory>()?.CreateLogger("Autheris.Startup.DataSourceMappings")
+            ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        foreach (var (database, connection) in derived)
+        {
+            logger.LogInformation(
+                "Gateway:WebSql:DataSourceMappings:{Database} is derived from Gateway:Dbt:DatabaseMappings and resolves to connection '{Connection}'. Set the WebSQL entry explicitly to override it.",
+                database,
+                connection);
+        }
+    }
+
     internal static GatewayOptions BindGatewayOptions(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -127,9 +151,11 @@ public static partial class GatewayServiceCollectionExtensions
         services.TryAddSingleton<IFileSystemProbe>(PhysicalFileSystemProbe.Instance);
 
         var gatewayOptions = BindGatewayOptions(configuration);
+        Autheris.Application.Sql.Services.SqlDataSourceResolver.ApplyDbtDataSourceMappings(gatewayOptions);
 
         services.AddOptions<GatewayOptions>()
             .Configure(opts => configuration.GetSection(GatewaySections.Root).Bind(opts))
+            .PostConfigure<IServiceProvider>(LogDerivedDbtDataSourceMappings)
             .ValidateDataAnnotations()
             .ValidateOnStart();
 

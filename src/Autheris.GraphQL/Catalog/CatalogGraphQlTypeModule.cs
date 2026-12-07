@@ -945,8 +945,9 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
                 .SetExtension("ticketId", ex.TicketId)
                 .Build());
         }
-        catch (GatewayForbiddenException)
+        catch (Exception ex) when (ex is GatewayForbiddenException or TableNotFoundException)
         {
+            // A retired, stale or deleted object answers like a denied one: no existence oracle.
             throw new GraphQLException(ErrorBuilder.New().SetMessage("Access denied.").SetCode("ACCESS_DENIED").Build());
         }
         catch (GatewayThrottledException ex)
@@ -968,6 +969,12 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         }
         catch (Exception ex)
         {
+            if (Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FindProductLoad(ex) is not null)
+            {
+                // The error filter maps a product load failure to its stable code and fixed text.
+                throw;
+            }
+
             var classified = DataAccessErrorClassifier.Classify(ex);
             if (classified == DataAccessErrorKind.Timeout)
             {
