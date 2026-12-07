@@ -67,8 +67,8 @@ public sealed class ODataMetricEntitySetTests
         ],
         "v1");
 
-    private static ClaimsPrincipal Caller(string tenant = Tenant) => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-4242"), new Claim("tenant_id", tenant)], "TestAuth"));
+    private static ClaimsPrincipal Caller(string tenant = Tenant, string sid = "S-1-5-21-4242") => new(new ClaimsIdentity(
+        [new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant)], "TestAuth"));
 
     private sealed class FakeMetricQueryService : ISemanticMetricQueryService
     {
@@ -110,6 +110,7 @@ public sealed class ODataMetricEntitySetTests
         string manifestTenant = Tenant,
         ChannelRowLimitOptions? limits = null,
         string tenant = Tenant,
+        Func<ClaimsPrincipal, TableMetadata, TableAccessDecision>? decideFor = null,
         params TableMetadata[] extraTables)
     {
         var repo = new InMemoryTableMetadataRepository(OrdersTable(new TableIdentifier(tenant, "public", "orders")));
@@ -120,8 +121,8 @@ public sealed class ODataMetricEntitySetTests
 
         var catalog = new InMemorySemanticCatalog(Options.Create(new GatewayOptions()));
         await catalog.RegisterManifestAsync(manifest ?? Manifest(), new TenantId(tenant == Tenant ? manifestTenant : tenant));
-        var enforcer = new DelegatingODataQueryPolicyEnforcer((_, meta, _, _) => ValueTask.FromResult(
-            decide?.Invoke(meta) ?? TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)));
+        var enforcer = new DelegatingODataQueryPolicyEnforcer((principal, meta, _, _) => ValueTask.FromResult(
+            decideFor?.Invoke(principal, meta) ?? decide?.Invoke(meta) ?? TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)));
         var execution = new StubGatewayExecutionService
         {
             OnExecutePage = (_, _, _, _) => throw new InvalidOperationException("Metric sets never read table rows directly.")
@@ -519,6 +520,237 @@ public sealed class ODataMetricEntitySetTests
     public void EntitySetName_RequiresSimpleIdentifier(string metric, string? expected)
     {
         ODataMetricEntitySets.EntitySetNameOf(metric).ShouldBe(expected);
+    }
+
+    private static readonly TableIdentifier Customers = new(Tenant, "public", "customers");
+
+    private static TableMetadata CustomersTable() => new()
+    {
+        Identifier = Customers,
+        Table = new Table { SchemaName = "public", TableName = "customers", IsActive = true },
+        Columns =
+        [
+            new TableColumn { ColumnName = "customer_id", DataType = "int" },
+            new TableColumn { ColumnName = "region", DataType = "varchar" },
+            new TableColumn { ColumnName = "tier", DataType = "varchar" }
+        ],
+        PrimaryKeyColumns = ["customer_id"]
+    };
+
+    /// <summary>Orders joined to customers through the customer entity; <c>revenue</c> declares <paramref name="dimensions"/>.</summary>
+    private static DbtSemanticManifest JoinedManifest(IReadOnlyList<string> dimensions, IReadOnlyList<string>? allowedGrains = null) => new(
+        [
+            new DbtSemanticModel(
+                "orders", "Orders", "analytics.public.orders",
+                [new DbtEntity("order_id", "primary"), new DbtEntity("customer", "foreign", Expr: "order_id")],
+                [new DbtMeasure("order_total", "sum", "amount", null)],
+                [
+                    new DbtDimension("status", "categorical", "Order status"),
+                    new DbtDimension("secret", "categorical", null),
+                    new DbtDimension("ordered_at", "time", "Order time", TimeGranularity: "day")
+                ]),
+            new DbtSemanticModel(
+                "customers", "Customers", "analytics.public.customers",
+                [new DbtEntity("customer", "primary", Expr: "customer_id")],
+                [],
+                [new DbtDimension("region", "categorical", "Customer region"), new DbtDimension("tier", "categorical", null)])
+        ],
+        [new DbtMetric("revenue", "simple", null, "Revenue", null, null, dimensions, ["order_total"], new Dictionary<string, string>(), AllowedTimeGranularities: allowedGrains)],
+        "v1");
+
+    private static TableAccessDecision Allow(TableMetadata meta) =>
+        TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
+
+    private static TableAccessDecision DenyCustomers(TableMetadata meta) =>
+        meta.Identifier == Customers ? TableAccessDecision.Denied(meta.Identifier, "denied") : Allow(meta);
+
+    [Fact]
+    public async Task Metadata_GrainSuffixedAndMetricTimeDimensions_AreExposedVerbatim()
+    {
+        // ordered_at has day granularity: hour is finer and "fortnight" is no grain, so both stay out; week is disallowed by the metric.
+        var manifest = JoinedManifest(
+            ["status", "ordered_at__month", "metric_time", "metric_time__quarter", "ordered_at__hour", "ordered_at__fortnight", "metric_time__week"],
+            allowedGrains: ["day", "month", "quarter", "year"]);
+        var f = await CreateAsync(manifest: manifest, extraTables: CustomersTable());
+
+        var csdl = await f.Handler.GetMetadataCsdlAsync(Caller());
+        var set = await ResolveAsync(f);
+
+        set.Dimensions.Select(d => d.Name).ShouldBe(["status", "ordered_at__month", "metric_time", "metric_time__quarter"]);
+        set.FindDimension("ordered_at__month")!.EdmType.ShouldBe("Edm.DateTimeOffset");
+        set.FindDimension("metric_time")!.IsTime.ShouldBeTrue();
+        csdl.ShouldContain("<PropertyRef Name=\"ordered_at__month\" />");
+        csdl.ShouldContain("<Property Name=\"metric_time__quarter\" Type=\"Edm.DateTimeOffset\" Nullable=\"false\">");
+        csdl.ShouldNotContain("ordered_at__hour");
+        csdl.ShouldNotContain("fortnight");
+        csdl.ShouldNotContain("metric_time__week");
+        System.Xml.Linq.XDocument.Parse(csdl).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Query_GrainSuffixedDimension_GroupsAndFiltersByTheDeclaredName()
+    {
+        var f = await CreateAsync(manifest: JoinedManifest(["ordered_at__month", "metric_time__quarter"]), extraTables: CustomersTable());
+        f.Metrics.Respond = r => Result("revenue",
+        [
+            new AggregationGroupRow(
+                new Dictionary<string, object?> { ["ordered_at__month"] = new DateTime(2026, 3, 1), ["metric_time__quarter"] = "2026-01-01" },
+                10,
+                new Dictionary<string, object?> { ["revenue"] = 5m })
+        ]);
+        var set = await ResolveAsync(f);
+
+        var result = await QueryAsync(f, set, filter: "ordered_at__month ge 2026-01-01T00:00:00Z", orderBy: "ordered_at__month desc");
+
+        result.StatusCode.ShouldBe(200);
+        var request = f.Metrics.Requests.ShouldHaveSingleItem();
+        request.GroupBy.ShouldBe(["ordered_at__month", "metric_time__quarter"]);
+        request.Where!.ReferencedColumns.ShouldBe(["ordered_at__month"]);
+        request.OrderBy.ShouldHaveSingleItem().ShouldBe(new TableOrderBy("ordered_at__month", true));
+        var row = ((List<IReadOnlyDictionary<string, object?>>)((Dictionary<string, object?>)result.Payload)["value"]!).ShouldHaveSingleItem();
+        row["ordered_at__month"].ShouldBe(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero));
+        row["metric_time__quarter"].ShouldBe(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Metadata_DimensionOnVisibleJoinedModel_IsExposed()
+    {
+        var f = await CreateAsync(manifest: JoinedManifest(["status", "customer__region"]), extraTables: CustomersTable());
+        f.Metrics.Respond = r => Result("revenue",
+            [new AggregationGroupRow(new Dictionary<string, object?> { ["customer__region"] = "EU" }, 10, new Dictionary<string, object?> { ["revenue"] = 7m })]);
+
+        var csdl = await f.Handler.GetMetadataCsdlAsync(Caller());
+        var set = await ResolveAsync(f);
+        var result = await QueryAsync(f, set, select: "customer__region,revenue", filter: "customer__region eq 'EU'");
+
+        csdl.ShouldContain("<Property Name=\"customer__region\" Type=\"Edm.String\" Nullable=\"false\">");
+        csdl.ShouldContain("Customer region");
+        result.StatusCode.ShouldBe(200);
+        f.Metrics.Requests.ShouldHaveSingleItem().GroupBy.ShouldBe(["customer__region"]);
+        ((List<IReadOnlyDictionary<string, object?>>)((Dictionary<string, object?>)result.Payload)["value"]!)
+            .ShouldHaveSingleItem()["customer__region"].ShouldBe("EU");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Metadata_DimensionOnHiddenJoinedModel_IsOmittedWithoutLeak()
+    {
+        // The caller cannot see the customers table: the metric stays (its own tables are visible), the joined dimension is dropped, and
+        // neither $metadata nor the query errors name the hidden model, entity or column.
+        var f = await CreateAsync(decide: DenyCustomers, manifest: JoinedManifest(["status", "customer__region"]), extraTables: CustomersTable());
+
+        var csdl = await f.Handler.GetMetadataCsdlAsync(Caller());
+        var set = await ResolveAsync(f);
+        var filtered = await QueryAsync(f, set, filter: "customer__region eq 'EU'");
+        var selected = await QueryAsync(f, set, select: "customer__region");
+        var ordered = await QueryAsync(f, set, orderBy: "customer__region");
+        var flat = await FlatAsync(f.Handler, "metric__revenue", "?$select=customer__region");
+
+        csdl.ShouldContain("metric__revenue");
+        set.Dimensions.Select(d => d.Name).ShouldBe(["status"]);
+        foreach (var leak in new[] { "customer", "region", "Customer region" })
+        {
+            csdl.ShouldNotContain(leak);
+            filtered.ErrorMessage!.ShouldNotContain(leak);
+            selected.ErrorMessage!.ShouldNotContain(leak);
+            ordered.ErrorMessage!.ShouldNotContain(leak);
+            flat.Body.ShouldNotContain(leak);
+        }
+
+        filtered.StatusCode.ShouldBe(400);
+        selected.StatusCode.ShouldBe(400);
+        ordered.StatusCode.ShouldBe(400);
+        flat.Status.ShouldBe(400);
+        f.Metrics.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Metadata_DimensionOverHiddenColumn_OnJoinedModelOrTimeAxis_IsOmitted()
+    {
+        // region is hidden on customers and ordered_at is hidden on orders: the joined dimension, the grain-suffixed dimension and
+        // metric_time (which reads ordered_at) are dropped; a joined dimension on a visible column stays.
+        var manifest = JoinedManifest(["customer__region", "customer__tier", "ordered_at__month", "metric_time", "metric_time__year", "status"]);
+        var f = await CreateAsync(
+            decide: meta => meta.Identifier == Customers ? DenyColumn(meta, "region") : DenyColumn(meta, "ordered_at"),
+            manifest: manifest,
+            extraTables: CustomersTable());
+
+        var csdl = await f.Handler.GetMetadataCsdlAsync(Caller());
+        var set = await ResolveAsync(f);
+
+        set.Dimensions.Select(d => d.Name).ShouldBe(["customer__tier", "status"]);
+        csdl.ShouldNotContain("region");
+        csdl.ShouldNotContain("ordered_at");
+        csdl.ShouldNotContain("metric_time");
+        (await QueryAsync(f, set, filter: "metric_time ge 2026-01-01T00:00:00Z")).StatusCode.ShouldBe(400);
+        f.Metrics.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Metadata_DimensionProperties_FollowEachCallersOwnVisibility()
+    {
+        // One handler (shared caches), two callers: the joined dimension appears only for the caller who can see customers, in either order.
+        const string seesAll = "S-1-5-21-1001";
+        const string seesOrders = "S-1-5-21-1002";
+        var f = await CreateAsync(
+            manifest: JoinedManifest(["status", "customer__region"]),
+            decideFor: (principal, meta) => principal.FindFirst(ClaimTypes.PrimarySid)?.Value == seesAll ? Allow(meta) : DenyCustomers(meta),
+            extraTables: CustomersTable());
+
+        for (var round = 0; round < 2; round++)
+        {
+            var full = await f.Handler.GetMetadataCsdlAsync(Caller(sid: seesAll));
+            var narrow = await f.Handler.GetMetadataCsdlAsync(Caller(sid: seesOrders));
+            var narrowSet = (await f.Handler.ResolveMetricEntitySetAsync(Caller(sid: seesOrders), "metric__revenue")).ShouldNotBeNull();
+            var fullSet = (await f.Handler.ResolveMetricEntitySetAsync(Caller(sid: seesAll), "metric__revenue")).ShouldNotBeNull();
+
+            full.ShouldContain("customer__region");
+            narrow.ShouldNotContain("customer__region");
+            narrowSet.FindDimension("customer__region").ShouldBeNull();
+            fullSet.FindDimension("customer__region").ShouldNotBeNull();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Metadata_DimensionNameCollisions_AreResolvedDeterministically_IndependentOfVisibility()
+    {
+        // Names that differ only in case address one dimension: the first declaration keeps the name, a later one never takes it over
+        // (not even when the first is hidden), and a dimension named like the metric is never a property.
+        var manifest = JoinedManifest(["secret", "SECRET", "Status", "status", "revenue", "Revenue", "customer__region", "CUSTOMER__REGION"]);
+        var open = await CreateAsync(manifest: manifest, extraTables: CustomersTable());
+        var restricted = await CreateAsync(decide: meta => DenyColumn(meta, "secret"), manifest: manifest, extraTables: CustomersTable());
+
+        var openSet = await ResolveAsync(open);
+        var restrictedSet = await ResolveAsync(restricted);
+        var openCsdl = await open.Handler.GetMetadataCsdlAsync(Caller());
+        var reopened = await CreateAsync(manifest: manifest, extraTables: CustomersTable());
+
+        openSet.Dimensions.Select(d => d.Name).ShouldBe(["secret", "Status", "customer__region"]);
+        restrictedSet.Dimensions.Select(d => d.Name).ShouldBe(["Status", "customer__region"]);
+        (await reopened.Handler.GetMetadataCsdlAsync(Caller())).ShouldBe(openCsdl);
+        System.Text.RegularExpressions.Regex.Count(openCsdl, "<Property Name=\"revenue\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase).ShouldBe(1);
+        (await restricted.Handler.GetMetadataCsdlAsync(Caller())).ShouldNotContain("SECRET", Case.Insensitive);
+    }
+
+    [Theory]
+    [InlineData("nobody__region")]
+    [InlineData("customer__unknown")]
+    [InlineData("status__month")]
+    [InlineData("ordered_at__month__x")]
+    [Trait("Category", "Security")]
+    public async Task Metadata_UnplannableDeclaredDimension_IsOmitted(string declared)
+    {
+        // A declared name the query planner cannot resolve to a declared model dimension (unknown entity, unknown dimension, grain on a
+        // categorical dimension, malformed reference) is never a property; the rest of the metric stays.
+        var f = await CreateAsync(manifest: JoinedManifest(["status", declared]), extraTables: CustomersTable());
+
+        var set = await ResolveAsync(f);
+
+        set.Dimensions.Select(d => d.Name).ShouldBe(["status"]);
+        (await f.Handler.GetMetadataCsdlAsync(Caller())).ShouldNotContain(declared);
     }
 
     private sealed record FlatResponse(int Status, string Body, string? Truncated);
