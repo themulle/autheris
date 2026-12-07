@@ -31,7 +31,7 @@ public sealed partial class AccessDecisionPoint
             return PreconditionDenied(table, "IDENTITY_INCOMPLETE", "Identity", null, "Access denied: write operations require an authenticated caller.");
         }
 
-        if (request.Transport is not (AccessTransport.WebSql or AccessTransport.Discovery or AccessTransport.GraphQl))
+        if (request.Transport is not (AccessTransport.WebSql or AccessTransport.Discovery or AccessTransport.GraphQl or AccessTransport.Rest))
         {
             return PreconditionDenied(
                 table,
@@ -165,9 +165,10 @@ public sealed partial class AccessDecisionPoint
             };
         }
 
-        if (request.Transport == AccessTransport.GraphQl && grantDecision.Policy is not { AllowsWrites: true })
+        // The typed row-write transports (GraphQL row mutations and the REST row routes) only write tables with an explicit write policy.
+        if (request.Transport is (AccessTransport.GraphQl or AccessTransport.Rest) && grantDecision.Policy is not { AllowsWrites: true })
         {
-            return TableAccessDecision.Denied(table, $"Write access to table '{table.ToQualifiedName()}' via GraphQL requires an explicit table write policy.") with
+            return TableAccessDecision.Denied(table, $"Write access to table '{table.ToQualifiedName()}' via {request.Transport} requires an explicit table write policy.") with
             {
                 DenialKind = TableAccessDenialKind.Policy,
                 Reasons = [new DecisionReason(DecisionStep.DefaultDeny, "target_not_writable", "WritePolicy", null)],

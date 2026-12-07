@@ -159,7 +159,7 @@ public sealed class PdpPreconditionAndExplainTests
             Subject(isAuthenticated: true, tenant: Tenant, groupStatus: GroupResolutionStatus.Complete),
             ActiveTable(isActive: true),
             AccessOperation.Insert,
-            AccessTransport.Rest));
+            AccessTransport.OData));
         writeUnwired.IsAllowed.ShouldBeFalse();
         writeUnwired.Reasons.Select(r => r.Code).ShouldBe(["WRITE_TRANSPORT_NOT_WIRED"]);
     }

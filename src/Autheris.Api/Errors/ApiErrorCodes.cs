@@ -227,7 +227,8 @@ public static class ApiErrorCodes
             typeof(Autheris.Application.Products.ProductErrorCodes),
             typeof(Autheris.Application.Sql.View.WebSqlViewException),
             typeof(Autheris.Application.Policy.Classification.ClassificationAdminErrorCodes),
-            typeof(Autheris.Application.Governance.Ownership.DeputyRelationErrorCodes)
+            typeof(Autheris.Application.Governance.Ownership.DeputyRelationErrorCodes),
+            typeof(Autheris.Application.Governance.Writes.BoundedRowWriteErrorCodes)
         })
         {
             foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))

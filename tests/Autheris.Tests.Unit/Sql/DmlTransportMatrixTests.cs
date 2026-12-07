@@ -129,7 +129,6 @@ public sealed class DmlTransportMatrixTests
 
     [Theory]
     [InlineData(AccessTransport.Trino)]
-    [InlineData(AccessTransport.Rest)]
     [InlineData(AccessTransport.Mcp)]
     [InlineData(AccessTransport.ArrowExport)]
     [InlineData(AccessTransport.Olap)]
@@ -151,6 +150,28 @@ public sealed class DmlTransportMatrixTests
 
         decision.IsAllowed.ShouldBeFalse();
         decision.Reasons.ShouldContain(r => r.Code == "WRITE_TRANSPORT_NOT_WIRED");
+    }
+
+    [Theory]
+    [InlineData(AccessTransport.GraphQl)]
+    [InlineData(AccessTransport.Rest)]
+    public async Task AccessDecisionPoint_RowWriteTransport_WithoutTableWritePolicy_IsDenied(AccessTransport transport)
+    {
+        // The typed row-write transports (GraphQL mutations, REST row routes) need an explicit table write policy on top of the grant.
+        var harness = CreateHarness(allowDml: true, WithInsertGrant());
+        var secContext = SecurityPrincipalContext.FromPrincipal(CreateUser(), Tenant, clientIp: IPAddress.Loopback);
+        var decision = await harness.Pdp.DecideAsync(
+            new AccessRequest(
+                secContext,
+                harness.OrdersMetadata,
+                AccessOperation.Insert,
+                transport,
+                Columns: ["id", "tenant_id", "amount"]),
+            CancellationToken.None);
+
+        decision.IsAllowed.ShouldBeFalse();
+        decision.Reasons.ShouldContain(r => r.Code == "target_not_writable");
+        decision.Reasons.ShouldNotContain(r => r.Code == "WRITE_TRANSPORT_NOT_WIRED");
     }
 
     private static Consent WithInsertGrant() => new()

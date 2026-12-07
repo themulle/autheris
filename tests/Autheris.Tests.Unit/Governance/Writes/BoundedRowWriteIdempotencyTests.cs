@@ -281,7 +281,7 @@ public sealed class BoundedRowWriteIdempotencyTests
         var row = ValidRow("0.19");
 
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-cancel", cts.Token));
+            service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-cancel", ct: cts.Token));
         conn.CommitCount.ShouldBe(0);
 
         var retry = await service.InsertRowAsync(alice, TenantA, ParamsTable, row, "idem-tx-cancel");
