@@ -161,21 +161,21 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
 
     public void Validate(DocumentValidatorContext context, DocumentNode document)
     {
-        var visitsAtStart = t_selectionVisits;
+        var meter = new SelectionMeter();
         try
         {
-            ValidateCore(context, document);
+            ValidateCore(context, document, meter);
         }
         finally
         {
-            Interlocked.Add(ref _validationSelectionVisits, t_selectionVisits - visitsAtStart);
+            Interlocked.Add(ref _validationSelectionVisits, meter.Visits);
         }
     }
 
-    private void ValidateCore(DocumentValidatorContext context, DocumentNode document)
+    private void ValidateCore(DocumentValidatorContext context, DocumentNode document, SelectionMeter meter)
     {
         // M-13: Hard cap on root fields/aliases per operation (alias amplification defense).
-        int maxRootFieldCount = CountMaxRootFields(document, _maxRootFields, out bool rootSpreadLimitExceeded);
+        int maxRootFieldCount = CountMaxRootFields(document, _maxRootFields, out bool rootSpreadLimitExceeded, meter);
         if (rootSpreadLimitExceeded || maxRootFieldCount > _maxRootFields)
         {
             _onQueryTooComplex?.Invoke();
@@ -189,7 +189,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         }
 
         // #112 every aliased aggregate or metric field counts; decided before any resolver runs, text without schema details.
-        int maxAggregateFieldCount = CountAggregateRootFields(document, context.Schema, _maxAggregateFieldsPerOperation, out bool aggregateSpreadLimitExceeded);
+        int maxAggregateFieldCount = CountAggregateRootFields(document, context.Schema, _maxAggregateFieldsPerOperation, out bool aggregateSpreadLimitExceeded, meter);
         if (aggregateSpreadLimitExceeded || maxAggregateFieldCount > _maxAggregateFieldsPerOperation)
         {
             _onQueryTooComplex?.Invoke();
@@ -202,7 +202,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
             return;
         }
 
-        int totalCost = ComputeCost(document, context.Schema);
+        int totalCost = ComputeCostDetails(document, context.Schema, null, meter).TotalCost;
         if (totalCost > _maxAllowedCost)
         {
             _onQueryTooComplex?.Invoke();
@@ -248,7 +248,14 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
     public (int TotalCost, IReadOnlyDictionary<string, int> RootFieldCosts) ComputeCostDetails(
         DocumentNode document,
         ISchemaDefinition schema,
-        IReadOnlyDictionary<string, object?>? variableValues = null)
+        IReadOnlyDictionary<string, object?>? variableValues = null) =>
+        ComputeCostDetails(document, schema, variableValues, meter: null);
+
+    internal (int TotalCost, IReadOnlyDictionary<string, int> RootFieldCosts) ComputeCostDetails(
+        DocumentNode document,
+        ISchemaDefinition schema,
+        IReadOnlyDictionary<string, object?>? variableValues,
+        SelectionMeter? meter)
     {
         var fragments = document.Definitions
             .OfType<FragmentDefinitionNode>()
@@ -282,7 +289,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
 
                 foreach (var selection in operation.SelectionSet.Selections)
                 {
-                    t_selectionVisits++;
+                    meter?.Visit();
                     string key;
                     if (selection is FieldNode field)
                     {
@@ -311,6 +318,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                         maskingCostCache,
                         schema,
                         ref spreadCounter,
+                        meter,
                         maxSpreadExpansions,
                         operation.VariableDefinitions,
                         variableValues,
@@ -345,6 +353,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         Dictionary<FragmentCostKey, int> maskingCostCache,
         ISchemaDefinition schema,
         ref int spreadCounter,
+        SelectionMeter? meter,
         int maxSpreadExpansions,
         IReadOnlyList<VariableDefinitionNode>? variableDefinitions = null,
         IReadOnlyDictionary<string, object?>? variableValues = null,
@@ -364,7 +373,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         int scalarCount = 0;
         foreach (var selection in selectionSet.Selections)
         {
-            t_selectionVisits++;
+            meter?.Visit();
             if (selection is FieldNode field)
             {
                 if (field.Name.Value.StartsWith("__", StringComparison.Ordinal))
@@ -380,7 +389,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                 // (groups, key, aggregates) is not multiplied again because the field cost already models the whole result.
                 if (fieldDef != null && IsTypedAggregateField(field.Name.Value, fieldDef))
                 {
-                    cost = SafeAdd(cost, AggregateFieldCost(field, variableDefinitions, variableValues, currentDepth, currentType, schema, fragments, fieldDef));
+                    cost = SafeAdd(cost, AggregateFieldCost(field, variableDefinitions, variableValues, currentDepth, currentType, schema, fragments, fieldDef, meter));
                     continue;
                 }
 
@@ -622,7 +631,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
 
                     // A selected totalCount runs an extra count statement (a scan when the filter cannot use an index), priced once per
                     // connection field regardless of the page size.
-                    if (isConnection && field.SelectionSet != null && SelectsTotalCount(field.SelectionSet, fragments, maxSpreadExpansions))
+                    if (isConnection && field.SelectionSet != null && SelectsTotalCount(field.SelectionSet, fragments, maxSpreadExpansions, meter))
                     {
                         cost = SafeAdd(cost, (int)Math.Min((long)int.MaxValue, (long)multiplier * TotalCountSurchargeRows));
                     }
@@ -630,8 +639,8 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                     if (field.SelectionSet != null)
                     {
                         // SEC M-9 / CRIT-02: Multiply nested list selection costs by effectiveRows using saturating arithmetic
-                        var maskingCost = CalculateMaskingCost(field.SelectionSet, fragments, activeFragments, maskingCostCache, currentDepth + 1);
-                        var childCost = CalculateSelectionSetCost(field.SelectionSet, nextType, fragments, activeFragments, fragmentCostCache, maskingCostCache, schema, ref spreadCounter, maxSpreadExpansions, variableDefinitions, variableValues, currentDepth + 1);
+                        var maskingCost = CalculateMaskingCost(field.SelectionSet, fragments, activeFragments, maskingCostCache, meter, currentDepth + 1);
+                        var childCost = CalculateSelectionSetCost(field.SelectionSet, nextType, fragments, activeFragments, fragmentCostCache, maskingCostCache, schema, ref spreadCounter, meter, maxSpreadExpansions, variableDefinitions, variableValues, currentDepth + 1);
                         var totalChild = SafeAdd(maskingCost, childCost);
                         if (isPagedList)
                         {
@@ -658,6 +667,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                             maskingCostCache,
                             schema,
                             ref spreadCounter,
+                            meter,
                             maxSpreadExpansions,
                             variableDefinitions,
                             variableValues,
@@ -711,7 +721,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                     inlineType = foundType;
                 }
 
-                cost = SafeAdd(cost, CalculateSelectionSetCost(inlineFrag.SelectionSet, inlineType, fragments, activeFragments, fragmentCostCache, maskingCostCache, schema, ref spreadCounter, maxSpreadExpansions, variableDefinitions, variableValues, currentDepth));
+                cost = SafeAdd(cost, CalculateSelectionSetCost(inlineFrag.SelectionSet, inlineType, fragments, activeFragments, fragmentCostCache, maskingCostCache, schema, ref spreadCounter, meter, maxSpreadExpansions, variableDefinitions, variableValues, currentDepth));
             }
             else if (selection is FragmentSpreadNode fragmentSpread)
             {
@@ -735,7 +745,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                 }
                 else if (fragments.TryGetValue(fragmentSpread.Name.Value, out fragDef) && activeFragments.Add(fragDef.Name.Value))
                 {
-                    int fragCost = CalculateSelectionSetCost(fragDef.SelectionSet, fragType, fragments, activeFragments, fragmentCostCache, maskingCostCache, schema, ref spreadCounter, maxSpreadExpansions, variableDefinitions, variableValues, currentDepth);
+                    int fragCost = CalculateSelectionSetCost(fragDef.SelectionSet, fragType, fragments, activeFragments, fragmentCostCache, maskingCostCache, schema, ref spreadCounter, meter, maxSpreadExpansions, variableDefinitions, variableValues, currentDepth);
                     activeFragments.Remove(fragDef.Name.Value);
                     fragmentCostCache[cacheKey] = fragCost;
                     cost = SafeAdd(cost, fragCost);
@@ -765,7 +775,8 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
     private static bool SelectsTotalCount(
         SelectionSetNode selectionSet,
         IReadOnlyDictionary<string, FragmentDefinitionNode> fragments,
-        int maxSpreadExpansions)
+        int maxSpreadExpansions,
+        SelectionMeter? meter)
     {
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var budget = maxSpreadExpansions;
@@ -775,7 +786,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         {
             foreach (var selection in set.Selections)
             {
-                t_selectionVisits++;
+                meter?.Visit();
                 switch (selection)
                 {
                     case FieldNode f when f.Name.Value == "totalCount":
@@ -888,6 +899,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         IReadOnlyDictionary<string, FragmentDefinitionNode> fragments,
         HashSet<string> activeFragments,
         Dictionary<FragmentCostKey, int> maskingCostCache,
+        SelectionMeter? meter,
         int currentDepth = 1)
     {
         if (selectionSet == null || selectionSet.Selections.Count == 0)
@@ -903,7 +915,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         int maskingCost = 0;
         foreach (var childSel in selectionSet.Selections)
         {
-            t_selectionVisits++;
+            meter?.Visit();
             if (childSel is FieldNode childField)
             {
                 if (IsMaskedCandidate(childField.Name.Value))
@@ -913,7 +925,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
             }
             else if (childSel is InlineFragmentNode inlineFrag)
             {
-                maskingCost = SafeAdd(maskingCost, CalculateMaskingCost(inlineFrag.SelectionSet, fragments, activeFragments, maskingCostCache, currentDepth));
+                maskingCost = SafeAdd(maskingCost, CalculateMaskingCost(inlineFrag.SelectionSet, fragments, activeFragments, maskingCostCache, meter, currentDepth));
             }
             else if (childSel is FragmentSpreadNode spread)
             {
@@ -931,7 +943,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                 }
                 else if (fragments.TryGetValue(spread.Name.Value, out fragDef) && activeFragments.Add(fragDef.Name.Value))
                 {
-                    int fragMaskCost = CalculateMaskingCost(fragDef.SelectionSet, fragments, activeFragments, maskingCostCache, currentDepth);
+                    int fragMaskCost = CalculateMaskingCost(fragDef.SelectionSet, fragments, activeFragments, maskingCostCache, meter, currentDepth);
                     activeFragments.Remove(fragDef.Name.Value);
                     maskingCostCache[cacheKey] = fragMaskCost;
                     maskingCost = SafeAdd(maskingCost, fragMaskCost);

@@ -51,7 +51,8 @@ public sealed partial class QueryCostAnalyzerRule
         IObjectTypeDefinition? currentType = null,
         ISchemaDefinition? schema = null,
         IReadOnlyDictionary<string, FragmentDefinitionNode>? fragments = null,
-        IOutputFieldDefinition? fieldDefinition = null)
+        IOutputFieldDefinition? fieldDefinition = null,
+        SelectionMeter? meter = null)
     {
         // queryMetrics has no typed groupBy/aggregates list: it keeps the generic cost of a payload field via the base weight only.
         double cost = _aggregateFieldCostWeight;
@@ -60,7 +61,7 @@ public sealed partial class QueryCostAnalyzerRule
         if (fieldDefinition is not null && IsFlatGroupsField(field.Name.Value, fieldDefinition))
         {
             var flatTable = fieldDefinition.Features.Get<CatalogRootFieldFeature>()?.Table;
-            if (!TryFlatAggregateCost(field, fragments, flatTable, out var flatCost, out groupByValue))
+            if (!TryFlatAggregateCost(field, fragments, flatTable, meter, out var flatCost, out groupByValue))
             {
                 return SafeAdd(_maxAllowedCost, 1000);
             }

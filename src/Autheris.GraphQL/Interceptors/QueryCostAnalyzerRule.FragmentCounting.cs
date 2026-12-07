@@ -11,16 +11,23 @@ public sealed partial class QueryCostAnalyzerRule
 {
     internal const int MaxSpreadExpansions = 250;
 
-    /// <summary>Selections visited on this thread by the cost walkers. Test-only work meter; never read by production decisions.</summary>
-    [ThreadStatic]
-    private static long t_selectionVisits;
-
     private long _validationSelectionVisits;
-
-    internal static long CurrentThreadSelectionVisits => t_selectionVisits;
 
     /// <summary>Cumulative selections visited by <see cref="Validate"/> on this instance. Test-only work meter.</summary>
     internal long ValidationSelectionVisits => Interlocked.Read(ref _validationSelectionVisits);
+
+    /// <summary>
+    /// Per-call count of selections visited by the cost walkers. Test-only work meter, passed explicitly (null in production
+    /// calls) so no process-global state exists; never read by production decisions.
+    /// </summary>
+    internal sealed class SelectionMeter
+    {
+        private long _visits;
+
+        internal long Visits => _visits;
+
+        internal void Visit() => _visits++;
+    }
 
     private readonly record struct FragmentWalkSummary(int FieldCount, int ExpandedSpreads);
 
@@ -40,7 +47,7 @@ public sealed partial class QueryCostAnalyzerRule
             ? OverflowCount(stopAfter)
             : count;
 
-    internal static int CountMaxRootFields(DocumentNode document, int stopAfter, out bool spreadLimitExceeded)
+    internal static int CountMaxRootFields(DocumentNode document, int stopAfter, out bool spreadLimitExceeded, SelectionMeter? meter = null)
     {
         var fragments = BuildFragmentLookup(document);
         return CountRootSelectionFields(
@@ -48,7 +55,8 @@ public sealed partial class QueryCostAnalyzerRule
             fragments,
             static field => !field.Name.Value.StartsWith("__", StringComparison.Ordinal),
             stopAfter,
-            out spreadLimitExceeded);
+            out spreadLimitExceeded,
+            meter);
     }
 
     /// <summary>
@@ -65,7 +73,8 @@ public sealed partial class QueryCostAnalyzerRule
         DocumentNode document,
         ISchemaDefinition schema,
         int stopAfter,
-        out bool spreadLimitExceeded)
+        out bool spreadLimitExceeded,
+        SelectionMeter? meter = null)
     {
         var fragments = BuildFragmentLookup(document);
         var rootType = schema.QueryType;
@@ -74,7 +83,8 @@ public sealed partial class QueryCostAnalyzerRule
             fragments,
             field => rootType.Fields.TryGetField(field.Name.Value, out var def) && IsTypedAggregateField(field.Name.Value, def),
             stopAfter,
-            out spreadLimitExceeded);
+            out spreadLimitExceeded,
+            meter);
     }
 
     private static Dictionary<string, FragmentDefinitionNode> BuildFragmentLookup(DocumentNode document)
@@ -93,7 +103,8 @@ public sealed partial class QueryCostAnalyzerRule
         IReadOnlyDictionary<string, FragmentDefinitionNode> fragments,
         Func<FieldNode, bool> isCountedField,
         int stopAfter,
-        out bool spreadLimitExceeded)
+        out bool spreadLimitExceeded,
+        SelectionMeter? meter)
     {
         var memo = new Dictionary<string, FragmentWalkSummary>(StringComparer.Ordinal);
         var activeFragments = new HashSet<string>(StringComparer.Ordinal);
@@ -110,6 +121,7 @@ public sealed partial class QueryCostAnalyzerRule
                 activeFragments,
                 memo,
                 ref astSpreadVisits,
+                meter,
                 stopAfter);
 
             if (result.LimitExceeded)
@@ -135,6 +147,7 @@ public sealed partial class QueryCostAnalyzerRule
         HashSet<string> activeFragments,
         Dictionary<string, FragmentWalkSummary> memo,
         ref int astSpreadVisits,
+        SelectionMeter? meter,
         int stopAfter)
     {
         int fieldCount = 0;
@@ -143,7 +156,7 @@ public sealed partial class QueryCostAnalyzerRule
 
         foreach (var selection in selectionSet.Selections)
         {
-            t_selectionVisits++;
+            meter?.Visit();
             if (fieldCount > stopAfter)
             {
                 return new FragmentWalkResult(fieldCount, expandedSpreads, hitActiveCycle, LimitExceeded: false);
@@ -167,6 +180,7 @@ public sealed partial class QueryCostAnalyzerRule
                         activeFragments,
                         memo,
                         ref astSpreadVisits,
+                        meter,
                         stopAfter);
                     fieldCount = SafeAdd(fieldCount, inlineResult.FieldCount);
                     expandedSpreads = AddSaturatedSpreads(expandedSpreads, inlineResult.ExpandedSpreads);
@@ -228,6 +242,7 @@ public sealed partial class QueryCostAnalyzerRule
                             activeFragments,
                             memo,
                             ref astSpreadVisits,
+                            meter,
                             stopAfter);
 
                         if (fragResult.LimitExceeded)

@@ -79,9 +79,9 @@ public sealed class GraphQlDiamondFragmentSecurityTests
     {
         var doc = Utf8GraphQLParser.Parse(BuildDiamondDocument(DiamondLevels, "Query", "__typename"));
 
-        var before = QueryCostAnalyzerRule.CurrentThreadSelectionVisits;
-        int counted = QueryCostAnalyzerRule.CountMaxRootFields(doc, stopAfter: 10);
-        var visits = QueryCostAnalyzerRule.CurrentThreadSelectionVisits - before;
+        var meter = new QueryCostAnalyzerRule.SelectionMeter();
+        int counted = QueryCostAnalyzerRule.CountMaxRootFields(doc, stopAfter: 10, out _, meter);
+        var visits = meter.Visits;
 
         counted.ShouldBeGreaterThan(10);
         visits.ShouldBeGreaterThan(0);
@@ -94,9 +94,9 @@ public sealed class GraphQlDiamondFragmentSecurityTests
         var executor = await CreateExecutorAsync(new QueryCostAnalyzerRule());
         var doc = Utf8GraphQLParser.Parse(BuildDiamondDocument(DiamondLevels, "Query", "__typename"));
 
-        var before = QueryCostAnalyzerRule.CurrentThreadSelectionVisits;
-        int counted = QueryCostAnalyzerRule.CountAggregateRootFields(doc, executor.Schema, stopAfter: 5);
-        var visits = QueryCostAnalyzerRule.CurrentThreadSelectionVisits - before;
+        var meter = new QueryCostAnalyzerRule.SelectionMeter();
+        int counted = QueryCostAnalyzerRule.CountAggregateRootFields(doc, executor.Schema, stopAfter: 5, out _, meter);
+        var visits = meter.Visits;
 
         counted.ShouldBeGreaterThan(5);
         visits.ShouldBeGreaterThan(0);
@@ -114,9 +114,9 @@ public sealed class GraphQlDiamondFragmentSecurityTests
             "region",
             rootBody: "sales_groups { ...F0 }"));
 
-        var before = QueryCostAnalyzerRule.CurrentThreadSelectionVisits;
-        var (totalCost, _) = rule.ComputeCostDetails(doc, executor.Schema);
-        var visits = QueryCostAnalyzerRule.CurrentThreadSelectionVisits - before;
+        var meter = new QueryCostAnalyzerRule.SelectionMeter();
+        var (totalCost, _) = rule.ComputeCostDetails(doc, executor.Schema, variableValues: null, meter);
+        var visits = meter.Visits;
 
         totalCost.ShouldBeGreaterThan(500);
         visits.ShouldBeGreaterThan(0);

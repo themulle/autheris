@@ -27,6 +27,7 @@ public sealed partial class QueryCostAnalyzerRule
         FieldNode field,
         IReadOnlyDictionary<string, FragmentDefinitionNode>? fragments,
         CatalogTableType? table,
+        SelectionMeter? meter,
         out double cost,
         out IValueNode? groupByValue)
     {
@@ -50,6 +51,7 @@ public sealed partial class QueryCostAnalyzerRule
                 visitedFragments,
                 spreadMemo,
                 ref astSpreadVisits,
+                meter,
                 maxResponseKeys,
                 responseKeys,
                 table,
@@ -96,6 +98,7 @@ public sealed partial class QueryCostAnalyzerRule
         HashSet<string> visitedFragments,
         Dictionary<string, int> spreadMemo,
         ref int astSpreadVisits,
+        SelectionMeter? meter,
         int maxResponseKeys,
         HashSet<string> responseKeys,
         CatalogTableType? table,
@@ -109,7 +112,7 @@ public sealed partial class QueryCostAnalyzerRule
 
         foreach (var selection in selectionSet.Selections)
         {
-            t_selectionVisits++;
+            meter?.Visit();
             switch (selection)
             {
                 case FieldNode row:
@@ -142,6 +145,7 @@ public sealed partial class QueryCostAnalyzerRule
                         visitedFragments,
                         spreadMemo,
                         ref astSpreadVisits,
+                        meter,
                         maxResponseKeys,
                         responseKeys,
                         table,
@@ -212,6 +216,7 @@ public sealed partial class QueryCostAnalyzerRule
                             visitedFragments,
                             spreadMemo,
                             ref astSpreadVisits,
+                            meter,
                             maxResponseKeys,
                             responseKeys,
                             table,
