@@ -66,7 +66,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
                 ["Gateway:DataSources:Connections:shop:Provider"] = "PostgreSql",
                 ["Gateway:DataSources:Connections:shop:ConnectionString"] = _sourceConnection,
                 ["Gateway:DataSources:Connections:shop:DefaultSchema"] = PostgresDataSource.Schema,
-                ["Gateway:WebSql:AllowedDataSources:0"] = "shop",
+                ["Gateway:DataSources:Allowlist:0"] = "shop",
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "500",
             });
         }

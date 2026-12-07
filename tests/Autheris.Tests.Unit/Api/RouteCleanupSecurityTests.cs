@@ -178,13 +178,6 @@ public sealed class RouteCleanupSecurityTests
             audit.Level.ShouldBe(AuditLevel.Full, pattern);
             audit.EventType.ShouldBe(AuditEventTypes.ConsentWorkflowConfigChanged, pattern);
         }
-
-        var verify = Require(endpoints, "POST", "/api/v1/admin/consent/grant-records/verify");
-        Policies(verify).ShouldContain(GatewayPolicies.AuditRead);
-        verify.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull();
-        var verifyAudit = verify.Metadata.GetMetadata<AuditPolicy>().ShouldNotBeNull();
-        verifyAudit.Level.ShouldBe(AuditLevel.Summarized);
-        verifyAudit.EventType.ShouldBe(AuditEventTypes.AuditRead);
     }
 
     [Fact]

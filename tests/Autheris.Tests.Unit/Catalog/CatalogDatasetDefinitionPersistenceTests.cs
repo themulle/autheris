@@ -60,7 +60,8 @@ public sealed class CatalogDatasetDefinitionPersistenceTests
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["kostentransparenz_dbx"] = new DataSourceConnectionOptions { Provider = "Databricks" }
-                }
+                },
+                Allowlist = ["kostentransparenz_dbx"]
             }
         });
 

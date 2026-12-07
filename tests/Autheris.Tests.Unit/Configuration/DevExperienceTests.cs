@@ -119,7 +119,7 @@ public sealed class DevExperienceTests
     }
 
     [Fact]
-    public async Task Login_UnknownPersona_Returns404WithAvailableNames()
+    public async Task Login_UnknownPersona_Returns404WithConstantText()
     {
         var context = ContextWithAuth(out var auth);
 
@@ -127,7 +127,7 @@ public sealed class DevExperienceTests
         await result.ExecuteAsync(context);
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-        (await BodyAsync(context)).ShouldContain("owner");
+        (await BodyAsync(context)).ShouldNotContain("owner", Case.Insensitive);
         await auth.DidNotReceiveWithAnyArgs().SignInAsync(default!, default, default!, default);
     }
 

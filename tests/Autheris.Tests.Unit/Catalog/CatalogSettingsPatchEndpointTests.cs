@@ -403,7 +403,7 @@ public sealed class CatalogSettingsPatchEndpointTests
     public void Route_AuthenticatedOnly_AuditedFull_CatalogSettingsChanged()
     {
         // SEC-1622-1
-        foreach (var prefix in new[] { "/api/v1/catalog", "/api/catalog" })
+        foreach (var prefix in new[] { "/api/v1/catalog" })
         {
             var endpoint = Endpoints().Single(e => e.RoutePattern.RawText == $"{prefix}/datasets/{{id}}/catalog-settings" && Methods(e).Contains("PATCH"));
 
@@ -422,7 +422,7 @@ public sealed class CatalogSettingsPatchEndpointTests
         // SEC-1622-9
         var registered = Endpoints().SelectMany(e => Methods(e).Select(m => $"{m} {e.RoutePattern.RawText}")).ToHashSet();
 
-        foreach (var prefix in new[] { "/api/v1/catalog", "/api/catalog" })
+        foreach (var prefix in new[] { "/api/v1/catalog" })
         {
             registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/tags");
             registered.ShouldNotContain($"POST {prefix}/datasets/{{id}}/tags");

@@ -130,7 +130,9 @@ public static class HitLEndpoints
         }
 
         var result = await hitlService.ApproveStepUpRequestAsync(ticketId, approver, body.TotpCode, context.RequestAborted).ConfigureAwait(false);
-        return result.IsApproved ? Results.Ok(result) : Results.BadRequest(result);
+        return result.IsApproved
+            ? Results.Ok(result)
+            : ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The approval could not be completed.", context);
     }
 
     /// <summary>

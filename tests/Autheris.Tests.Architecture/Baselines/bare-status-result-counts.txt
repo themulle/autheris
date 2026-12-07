@@ -10,7 +10,6 @@ src/Autheris.Api/Endpoints/AuthzMigrationReportEndpoints.cs|1
 src/Autheris.Api/Endpoints/CatalogApiEndpoints.Containers.cs|2
 src/Autheris.Api/Endpoints/CatalogApiEndpoints.GraphQlSchemaStatus.cs|1
 src/Autheris.Api/Endpoints/DataContractEndpoints.cs|1
-src/Autheris.Api/Endpoints/EndpointSecurity.cs|1
 src/Autheris.Api/Endpoints/GovernanceApiEndpoints.cs|2
 src/Autheris.Api/Endpoints/GovernanceEndpoints.SimulationSunsetting.cs|2
 src/Autheris.Api/Endpoints/McpEndpoints.cs|2

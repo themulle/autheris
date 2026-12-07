@@ -27,10 +27,10 @@ internal static class ListCursorEndpointExtensions
         ArgumentException.ThrowIfNullOrEmpty(routeId);
 
         binding = null!;
-        string? tenant;
+        string? boundTenant;
         try
         {
-            tenant = EndpointSecurity.GetSecurityContext(context).ResolvedTenant?.Value;
+            boundTenant = EndpointSecurity.GetSecurityContext(context).ResolvedTenant?.Value;
         }
         catch (UnauthorizedAccessException)
         {
@@ -45,13 +45,13 @@ internal static class ListCursorEndpointExtensions
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(tenant))
+        if (string.IsNullOrWhiteSpace(boundTenant))
         {
-            problem = ApiProblems.Forbidden(ApiErrorCodes.TenantUnresolved, "A valid tenant context is required.", context);
+            problem = ApiProblems.Forbidden(ApiErrorCodes.TenantUnresolved, "A valid boundTenant context is required.", context);
             return false;
         }
 
-        binding = new ListCursorBinding(tenant, caller, routeId, ComputeFilterHash(context));
+        binding = new ListCursorBinding(boundTenant, caller, routeId, ComputeFilterHash(context));
         problem = null;
         return true;
     }

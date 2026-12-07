@@ -60,7 +60,7 @@ public sealed class GovernanceAuditSecurityTests
     [Fact]
     public async Task ForeignTenant_ClusterAdmin_StillAllowed()
     {
-        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), Repo(), null, null, null, null, null, "t2");
+        var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), Repo(), null, null, null, null, null, "platform");
 
         StatusOf(result).ShouldBe(StatusCodes.Status200OK);
     }

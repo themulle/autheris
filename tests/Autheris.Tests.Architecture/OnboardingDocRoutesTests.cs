@@ -37,8 +37,8 @@ public sealed class OnboardingDocRoutesTests
         }
 
         // The source must be enabled for governed SQL in both the doc and the test host.
-        doc.ShouldContain("AllowedDataSources");
-        test.ShouldContain("Gateway:WebSql:AllowedDataSources");
+        doc.ShouldContain("DataSources__Allowlist");
+        test.ShouldContain("Gateway:DataSources:Allowlist");
 
         // The payloads of the doc are the payloads of the test.
         foreach (var payload in Regex.Matches(test, "\"\"\"(?<json>\\{.*?\\})\"\"\"").Select(m => m.Groups["json"].Value).Where(p => !p.Contains("{{", StringComparison.Ordinal)))

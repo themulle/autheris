@@ -55,7 +55,8 @@ public sealed class CatalogDatasetDefinitionEndpointTests
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     [dataSource] = new DataSourceConnectionOptions { Provider = provider }
-                }
+                },
+                Allowlist = [dataSource, .. mappings?.Keys ?? []]
             },
             WebSql = webSql
         });
