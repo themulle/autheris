@@ -527,7 +527,21 @@ public sealed partial class ODataHandler : IODataHandler
         IReadOnlyDictionary<string, string[]>? headers,
         string? orderBy = null,
         CancellationToken ct = default) =>
-        ExecuteEntitySetQueryAsync(principal, serviceRootUrl, table, top, skip, select, includeCount, headers, orderBy, filter: null, ct);
+        ExecuteEntitySetQueryAsync(principal, serviceRootUrl, table, top, skip, select, includeCount, headers, orderBy, filter: null, ODataQueryExtensions.None, ct);
+
+    public Task<ODataQueryResult> ExecuteEntitySetQueryAsync(
+        ClaimsPrincipal? principal,
+        string serviceRootUrl,
+        TableIdentifier table,
+        int? top,
+        int? skip,
+        string? select,
+        bool includeCount,
+        IReadOnlyDictionary<string, string[]>? headers,
+        string? orderBy,
+        string? filter,
+        CancellationToken ct = default) =>
+        ExecuteEntitySetQueryAsync(principal, serviceRootUrl, table, top, skip, select, includeCount, headers, orderBy, filter, ODataQueryExtensions.None, ct);
 
     public async Task<ODataQueryResult> ExecuteEntitySetQueryAsync(
         ClaimsPrincipal? principal,
@@ -540,30 +554,20 @@ public sealed partial class ODataHandler : IODataHandler
         IReadOnlyDictionary<string, string[]>? headers,
         string? orderBy,
         string? filter,
+        ODataQueryExtensions extensions,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(serviceRootUrl);
+        ArgumentNullException.ThrowIfNull(extensions);
 
         if (top.HasValue && top.Value < 0)
         {
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 400,
-                Payload: ODataResponseFormatter.FormatErrorResponse("InvalidQueryOption", "The query parameter '$top' must be a non-negative integer."),
-                ErrorCode: "InvalidQueryOption",
-                ErrorMessage: "The query parameter '$top' must be a non-negative integer."
-            );
+            return Error(400, "InvalidQueryOption", "The query parameter '$top' must be a non-negative integer.");
         }
 
         if (skip.HasValue && skip.Value < 0)
         {
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 400,
-                Payload: ODataResponseFormatter.FormatErrorResponse("InvalidQueryOption", "The query parameter '$skip' must be a non-negative integer."),
-                ErrorCode: "InvalidQueryOption",
-                ErrorMessage: "The query parameter '$skip' must be a non-negative integer."
-            );
+            return Error(400, "InvalidQueryOption", "The query parameter '$skip' must be a non-negative integer.");
         }
 
         if (skip.HasValue && skip.Value > MaxSkip)
@@ -581,6 +585,28 @@ public sealed partial class ODataHandler : IODataHandler
             }
 
             orderByColumns = parsedOrder;
+        }
+
+        if (extensions.Apply is not null)
+        {
+            return await ExecuteApplyAsync(principal, serviceRootUrl, table, top, skip, select, includeCount, orderByColumns, filter, extensions, ct).ConfigureAwait(false);
+        }
+
+        // A skip token continues the declared key order of the page that issued it: an offset or another order would continue a different sequence.
+        var skipToken = extensions.SkipToken;
+        if (skipToken is not null && (skip.HasValue || orderByColumns is not null))
+        {
+            return Error(400, "InvalidQueryOption", "The query option '$skiptoken' cannot be combined with '$skip' or '$orderby'.");
+        }
+
+        IReadOnlyList<string>? expandNames = null;
+        if (extensions.Expand is not null)
+        {
+            var expandError = TryParseExpand(extensions.Expand, out expandNames);
+            if (expandError is not null)
+            {
+                return expandError;
+            }
         }
 
         // Befund 2.1: $filter pushdown parser with Zero-Trust tracking
@@ -612,28 +638,11 @@ public sealed partial class ODataHandler : IODataHandler
         IReadOnlyList<string>? requestedFields = null;
         if (select != null)
         {
-            if (string.IsNullOrWhiteSpace(select))
+            if (TryParseSelect(select, out var fields) is { } selectError)
             {
-                return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
+                return selectError;
             }
-            var fields = select.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (fields.Length == 0)
-            {
-                return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
-            }
-            foreach (var field in fields)
-            {
-                if (!SqlIdentifierGuard.IsValidIdentifier(field, maxLength: null))
-                {
-                    return new ODataQueryResult(
-                        Success: false,
-                        StatusCode: 400,
-                        Payload: ODataResponseFormatter.FormatErrorResponse("InvalidQueryOption", $"The column '{field}' in '$select' contains invalid characters."),
-                        ErrorCode: "InvalidQueryOption",
-                        ErrorMessage: $"The column '{field}' in '$select' contains invalid characters."
-                    );
-                }
-            }
+
             requestedFields = fields;
         }
 
@@ -641,6 +650,8 @@ public sealed partial class ODataHandler : IODataHandler
         TableAccessDecision decision = null!;
         long? totalCount = null;
         var unordered = false;
+        var hasMore = false;
+        string? nextSkipToken = null;
 
         try
         {
@@ -652,38 +663,103 @@ public sealed partial class ODataHandler : IODataHandler
                 if (tableMeta != null && !IsExposableObjectKind(tableMeta.Table.ObjectKind))
                 {
                     _logger.LogWarning("OData query for {Table} refused: object kind {ObjectKind} is not queryable over OData.", table, tableMeta.Table.ObjectKind);
-                    var message = _verboseErrors ? $"Dataset '{table}' is not queryable over OData." : GenericDenied;
-                    return new ODataQueryResult(
-                        Success: false,
-                        StatusCode: 403,
-                        Payload: ODataResponseFormatter.FormatErrorResponse("ACCESS_DENIED", message),
-                        ErrorCode: "ACCESS_DENIED",
-                        ErrorMessage: message);
+                    return Error(403, "ACCESS_DENIED", _verboseErrors ? $"Dataset '{table}' is not queryable over OData." : GenericDenied);
                 }
 
+                // $expand: the navigation properties resolve before any row is read (unknown and invisible ones answer alike).
+                IReadOnlyList<ODataExpansion>? expansions = null;
+                if (expandNames is not null)
+                {
+                    var resolved = await ResolveExpansionsAsync(principal, tableMeta, expandNames, scopedCt).ConfigureAwait(false);
+                    if (resolved.Error is not null)
+                    {
+                        return resolved.Error;
+                    }
+
+                    expansions = resolved.Expansions;
+                }
+
+                // $skiptoken: the signature binds caller, tenant, entity set, key, directions and request shape; checked before any row is read.
+                SkipTokenPlan? tokenPlan = null;
+                var pageFilter = filterClause;
+                if (skipToken is not null)
+                {
+                    tokenPlan = DecodeSkipToken(principal, tableMeta, skipToken, filter, requestedFields);
+                    if (tokenPlan is null)
+                    {
+                        return InvalidSkipToken();
+                    }
+
+                    pageFilter = Autheris.Application.DataSources.Services.GovernedDataQueryService.CombineWithSeek(filterClause, tokenPlan.Seek);
+                }
+
+                // Join properties of an expansion are read even when $select leaves them out, and removed again before the response.
+                var (pageFields, addedFields) = WithJoinColumns(requestedFields, expansions);
+
                 // O5 / 4a.3 / 2.1: $count is the total under the same row filter and $filter, counted by the data source in the same statement
-                // context; a source that cannot count answers 501, never the number of rows on the page.
+                // context; a source that cannot count answers 501, never the number of rows on the page. A skip token page counts without the seek.
                 var page = await _executionService.ExecuteTablePageAsync(
                     principal,
                     table,
                     new TablePageRequest(
                         First: scopedTop + 1,
                         After: effectiveSkip,
-                        RequestedFields: requestedFields,
+                        RequestedFields: pageFields,
                         OrderBy: orderByColumns,
-                        Filter: filterClause,
-                        IncludeTotalCount: includeCount,
+                        Filter: pageFilter,
+                        IncludeTotalCount: includeCount && tokenPlan is null,
                         RequestHeaders: headers,
                         IncludeProbeRow: true),
                     scopedCt).ConfigureAwait(false);
                 (rows, decision, totalCount) = (page.Rows, page.Decision, page.TotalCount);
                 unordered = page.Unordered;
                 effectiveTop = scopedTop;
-                if (includeCount && totalCount == null && decision.IsAllowed)
+                if (!decision.IsAllowed)
+                {
+                    return null;
+                }
+
+                if (includeCount && tokenPlan is not null)
+                {
+                    totalCount = await CountWithoutSeekAsync(principal, table, requestedFields, filterClause, headers, scopedCt).ConfigureAwait(false);
+                }
+
+                if (includeCount && totalCount == null)
                 {
                     return Error(501, "NotImplemented", "The total row count cannot be determined for this data source.");
                 }
 
+                // A token is honoured only while the key is still readable in clear text and still the caller's read order.
+                if (tokenPlan is not null && (tableMeta is null || !tokenPlan.Matches(tableMeta, decision)))
+                {
+                    rows = [];
+                    return InvalidSkipToken();
+                }
+
+                hasMore = effectiveTop > 0 && rows.Count > effectiveTop;
+                if (hasMore && !unordered)
+                {
+                    rows = rows.Take(effectiveTop).ToList();
+                    if (orderByColumns is null && tableMeta is not null)
+                    {
+                        nextSkipToken = IssueSkipToken(principal, tableMeta, decision, filter, requestedFields, rows[^1]);
+                    }
+                }
+
+                if (expansions is { Count: > 0 } && effectiveTop > 0 && tableMeta is not null && !(unordered && hasMore))
+                {
+                    var pageRows = rows.Count > effectiveTop ? rows.Take(effectiveTop).ToList() : rows;
+                    var expanded = await ExpandAsync(principal, tableMeta, decision, pageRows, expansions, headers, scopedCt).ConfigureAwait(false);
+                    if (expanded.Error is not null)
+                    {
+                        rows = [];
+                        return expanded.Error;
+                    }
+
+                    rows = expanded.Rows!;
+                }
+
+                rows = WithoutColumns(rows, addedFields);
                 return (ODataQueryResult?)null;
             }, ct).ConfigureAwait(false);
             if (earlyResult is not null)
@@ -691,152 +767,9 @@ public sealed partial class ODataHandler : IODataHandler
                 return earlyResult;
             }
         }
-        catch (Autheris.Domain.Exceptions.ScopeConcurrencyExceededException scEx)
-        {
-            _logger.LogWarning("OData query for {Table} throttled by scope concurrency limit.", table);
-            return Error(429, "SCOPE_CONCURRENCY_EXCEEDED", "Too many concurrent queries are active for this client scope. Retry later.", scEx.RetryAfterSeconds);
-        }
-        catch (Exception ex) when (ct.IsCancellationRequested)
-        {
-            // O8: the client went away; SqlClient reports the cancelled command as SqlException, not as cancellation.
-            _logger.LogInformation("OData query for {Table} cancelled by the client ({ExceptionType}).", table, ex.GetType().Name);
-            return Error(499, ODataErrorCodes.ClientClosedRequest, ODataErrorCodes.FixedMessage(ODataErrorCodes.ClientClosedRequest)!);
-        }
-        catch (Autheris.Domain.Exceptions.GatewayInvalidQueryException iqEx)
-        {
-            // The executor text names properties, columns and tables (an existence oracle); it stays in the log.
-            _logger.LogWarning("OData query for {Table} rejected: {Message}", table, iqEx.Message);
-            return Error(400, ODataErrorCodes.InvalidQueryOption, ODataErrorCodes.InvalidQueryMessage);
-        }
-        catch (Autheris.Domain.Exceptions.GatewayThrottledException thEx)
-        {
-            _logger.LogWarning("OData query for {Table} throttled (too many concurrent reads).", table);
-            return Error(429, ODataErrorCodes.TooManyRequests, ODataErrorCodes.TooManyRequestsMessage, thEx.RetryAfterSeconds);
-        }
-        catch (Autheris.Domain.Exceptions.GatewayNotImplementedException niEx)
-        {
-            _logger.LogWarning("OData query for {Table} uses an unsupported option: {Message}", table, niEx.Message);
-            return Error(501, ODataErrorCodes.NotImplemented, ODataErrorCodes.NotImplementedMessage);
-        }
-        catch (Autheris.Domain.Exceptions.GatewayUnsupportedColumnTypeException utEx)
-        {
-            // The exception names the column and its native type (backend fingerprint); both stay in the log.
-            _logger.LogWarning(utEx, "OData query for {Table} hit an unsupported column type.", table);
-            return Error(501, ODataErrorCodes.UnsupportedColumnType, ODataErrorCodes.UnsupportedColumnTypeMessage);
-        }
-        catch (Autheris.Domain.Exceptions.GatewaySecurityException sizeEx) when (sizeEx.ErrorCode == "RESPONSE_TOO_LARGE")
-        {
-            // O11: a size limit is not an access decision; tell the client how to narrow the request.
-            _logger.LogWarning("OData query for {Table} exceeded the response size limit.", table);
-            return Error(400, ODataErrorCodes.ResponseTooLarge, ODataErrorCodes.FixedMessage(ODataErrorCodes.ResponseTooLarge)!);
-        }
-        catch (Autheris.Domain.Exceptions.TableNotFoundException nfEx)
-        {
-            _logger.LogWarning("OData query for {Table} not found: {Message}", table, nfEx.Message);
-            if (!_verboseErrors)
-            {
-                // Same answer as for a denied table: no existence oracle.
-                return new ODataQueryResult(
-                    Success: false,
-                    StatusCode: 403,
-                    Payload: ODataResponseFormatter.FormatErrorResponse("ACCESS_DENIED", GenericDenied),
-                    ErrorCode: "ACCESS_DENIED",
-                    ErrorMessage: GenericDenied
-                );
-            }
-
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 404,
-                Payload: ODataResponseFormatter.FormatErrorResponse("NOT_FOUND", nfEx.Message),
-                ErrorCode: "NOT_FOUND",
-                ErrorMessage: nfEx.Message
-            );
-        }
-        catch (Autheris.Domain.Exceptions.GatewayUnauthorizedException unEx)
-        {
-            _logger.LogWarning("OData query for {Table} unauthorized: {Message}", table, unEx.Message);
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 401,
-                Payload: ODataResponseFormatter.FormatErrorResponse("UNAUTHORIZED", ODataErrorCodes.UnauthorizedMessage),
-                ErrorCode: "UNAUTHORIZED",
-                ErrorMessage: ODataErrorCodes.UnauthorizedMessage
-            );
-        }
-        catch (Autheris.Domain.Exceptions.TransportNotAllowedException)
-        {
-            // Issue #447: stable code and fixed text, also in verbose mode (no source name, no sub-reason).
-            _logger.LogWarning("OData query for {Table} refused: the data source does not allow this transport.", table);
-            const string transportDenied = "Access to the data source is not allowed over this transport.";
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 403,
-                Payload: ODataResponseFormatter.FormatErrorResponse(Autheris.Domain.Exceptions.TransportNotAllowedException.Code, transportDenied),
-                ErrorCode: Autheris.Domain.Exceptions.TransportNotAllowedException.Code,
-                ErrorMessage: transportDenied
-            );
-        }
-        catch (Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUp)
-        {
-            _logger.LogInformation("OData query for {Table} requires HitL step-up approval (TicketId={TicketId}).", table, stepUp.TicketId);
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 403,
-                Payload: ODataResponseFormatter.FormatErrorResponse(
-                    Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code,
-                    Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage,
-                    stepUp.TicketId),
-                ErrorCode: Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code,
-                ErrorMessage: Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage
-            );
-        }
-        catch (Autheris.Domain.Exceptions.GatewaySecurityException secEx)
-        {
-            _logger.LogWarning("OData query for {Table} forbidden: {Message}", table, secEx.Message);
-            var secMessage = _verboseErrors ? secEx.Message : GenericDenied;
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 403,
-                Payload: ODataResponseFormatter.FormatErrorResponse("ACCESS_DENIED", secMessage),
-                ErrorCode: "ACCESS_DENIED",
-                ErrorMessage: secMessage
-            );
-        }
-        catch (Exception ex) when (DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Timeout)
-        {
-            _logger.LogWarning(ex, "OData query for {Table} timed out.", table);
-            return Error(504, ODataErrorCodes.ExecutionTimeout, ODataErrorCodes.FixedMessage(ODataErrorCodes.ExecutionTimeout)!, TimeoutRetryAfterSeconds);
-        }
-        catch (Exception ex) when (DataAccessErrorClassifier.Classify(ex) == DataAccessErrorKind.Unavailable)
-        {
-            // O7: deadlock, failover, exhausted pool: retryable, and the database error text stays in the log.
-            _logger.LogWarning(ex, "OData query for {Table} failed with a transient data source error.", table);
-            return Error(503, ODataErrorCodes.ServiceUnavailable, ODataErrorCodes.FixedMessage(ODataErrorCodes.ServiceUnavailable)!, UnavailableRetryAfterSeconds);
-        }
-        catch (Exception ex) when (Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped))
-        {
-            _logger.LogWarning("OData query for {Table} rejected by SQL compiler or policy: {Code}", table, mapped.Code);
-            Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.RecordOutcome(mapped);
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: mapped.Status,
-                Payload: ODataResponseFormatter.FormatErrorResponse(mapped.Code, mapped.Title),
-                ErrorCode: mapped.Code,
-                ErrorMessage: mapped.Title
-            );
-        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "OData query for {Table} failed unexpectedly.", table);
-            var msg = _verboseErrors ? ex.Message : "The data access request could not be processed. Contact support.";
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 500,
-                Payload: ODataResponseFormatter.FormatErrorResponse("INTERNAL_ERROR", msg),
-                ErrorCode: "INTERNAL_ERROR",
-                ErrorMessage: msg
-            );
+            return MapFailure(ex, table, ct);
         }
 
         if (!decision.IsAllowed)
@@ -845,17 +778,11 @@ public sealed partial class ODataHandler : IODataHandler
             _logger.LogWarning("OData query for {Table} denied: {Reasons}", table, reasons);
 
             var clientReasons = _verboseErrors ? reasons : GenericDenied;
-            return new ODataQueryResult(
-                Success: false,
-                StatusCode: 403,
-                Payload: ODataResponseFormatter.FormatErrorResponse("ACCESS_DENIED", clientReasons),
-                ErrorCode: "ACCESS_DENIED",
-                ErrorMessage: clientReasons
-            );
+            return Error(403, "ACCESS_DENIED", clientReasons);
         }
 
         string? nextLink = null;
-        if (unordered && effectiveTop > 0 && rows.Count > effectiveTop)
+        if (unordered && hasMore)
         {
             // Issue #94 (D-10): without an orderable clear column the pages cannot be positioned deterministically. Refuse
             // instead of returning a page that the next one may duplicate or skip. The text names no column.
@@ -866,10 +793,18 @@ public sealed partial class ODataHandler : IODataHandler
         {
             rows = [];
         }
-        else if (rows.Count > effectiveTop)
+        else if (hasMore)
         {
-            nextLink = BuildNextLink(serviceRootUrl, table, effectiveSkip + effectiveTop, top, select, orderBy, filter, includeCount);
-            rows = rows.Take(effectiveTop).ToList();
+            nextLink = nextSkipToken is not null
+                ? BuildNextLink(serviceRootUrl, table, new NextPage(null, nextSkipToken), top, select, orderBy, filter, includeCount, extensions.Expand)
+                : skipToken is null
+                    ? BuildNextLink(serviceRootUrl, table, new NextPage(effectiveSkip + effectiveTop, null), top, select, orderBy, filter, includeCount, extensions.Expand)
+                    : null;
+            if (nextLink is null)
+            {
+                // A token page whose last row cannot carry a new token cannot be continued by offset either (the offset would be relative to the seek).
+                return InvalidSkipToken();
+            }
         }
 
         // @odata.context names the entity set exactly as $metadata does for this caller (collision suffixes included).
@@ -884,7 +819,38 @@ public sealed partial class ODataHandler : IODataHandler
         );
     }
 
-    private static string BuildNextLink(string serviceRootUrl, TableIdentifier table, int nextSkip, int? top, string? select, string? orderBy, string? filter, bool includeCount)
+    /// <summary>Validates a <c>$select</c> list; null when valid.</summary>
+    private static ODataQueryResult? TryParseSelect(string select, out IReadOnlyList<string> fields)
+    {
+        fields = [];
+        if (string.IsNullOrWhiteSpace(select))
+        {
+            return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
+        }
+
+        var parts = select.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+        {
+            return Error(400, "InvalidQueryOption", "The query parameter '$select' must specify at least one property.");
+        }
+
+        foreach (var field in parts)
+        {
+            if (!SqlIdentifierGuard.IsValidIdentifier(field, maxLength: null))
+            {
+                return Error(400, "InvalidQueryOption", $"The column '{field}' in '$select' contains invalid characters.");
+            }
+        }
+
+        fields = parts;
+        return null;
+    }
+
+    /// <summary>The continuation of a page: an offset or a signed skip token (exactly one is set).</summary>
+    private readonly record struct NextPage(int? Skip, string? SkipToken);
+
+    private static string BuildNextLink(
+        string serviceRootUrl, TableIdentifier table, NextPage next, int? top, string? select, string? orderBy, string? filter, bool includeCount, string? expand)
     {
         var cleanRoot = serviceRootUrl.TrimEnd('/');
         var sb = new System.Text.StringBuilder();
@@ -893,7 +859,15 @@ public sealed partial class ODataHandler : IODataHandler
           .Append(Uri.EscapeDataString(table.Domain)).Append('/')
           .Append(Uri.EscapeDataString(table.Schema)).Append('/')
           .Append(Uri.EscapeDataString(table.TableName));
-        sb.Append("?$skip=").Append(nextSkip);
+        if (next.SkipToken is not null)
+        {
+            sb.Append("?$skiptoken=").Append(Uri.EscapeDataString(next.SkipToken));
+        }
+        else
+        {
+            sb.Append("?$skip=").Append(next.Skip.GetValueOrDefault());
+        }
+
         if (top.HasValue)
         {
             sb.Append("&$top=").Append(top.Value);
@@ -909,6 +883,10 @@ public sealed partial class ODataHandler : IODataHandler
         if (!string.IsNullOrWhiteSpace(orderBy))
         {
             sb.Append("&$orderby=").Append(Uri.EscapeDataString(orderBy));
+        }
+        if (!string.IsNullOrWhiteSpace(expand))
+        {
+            sb.Append("&$expand=").Append(Uri.EscapeDataString(expand));
         }
         if (includeCount)
         {
