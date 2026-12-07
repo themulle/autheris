@@ -7,9 +7,8 @@ namespace Autheris.Tests.Parity.Products;
 /// <summary>
 /// Cross-channel parity rows P1..P13 of data products against a PostgreSQL container host (see <see cref="ParityProductHostFixture"/>). Each row reads
 /// one seeded product through WebSQL, REST, Trino, MCP, GraphQL and OData (procedures through REST and MCP) and compares the decision, the columns, the
-/// masking state and the rows with the same oracle. GraphQL has no product routing: its allowed cells are registered known gaps and its
-/// security cells are pinned to today's rejection (never a gap). OData routes products like REST; the product reads of REST, MCP and OData are gapped on
-/// #1669 (the cross-source transport allowlist rejects them).
+/// masking state and the rows with the same oracle. Every read channel routes products, so the Security cells P4, P5 and P7 are full checks on all of
+/// them. The only remaining product cell gap is P3u (the Development existence oracle of GraphQL and OData).
 /// </summary>
 [Trait("Category", "Parity")]
 [Trait("Dialect", "Container")]
@@ -21,37 +20,16 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
 
     private readonly DataProductChannels _channels = new(host);
 
-    private static bool RoutesProducts(string channel) => channel != "GraphQl";
-
     private Task Cell(string row, string channel, string capability, ParityAspect aspect, Func<Task> body) => ParityCell.RunAsync(
         new ParityCellInfo("products", channel, capability, row, "postgres", GapId: aspect == ParityAspect.Security ? null : DataProductKnownGaps.For(row, channel), Aspect: aspect),
         body);
 
-    /// <summary>
-    /// A channel with product routing must return what the oracle allows. A channel without it (GraphQL) is pinned to today's behaviour: the product
-    /// read is rejected without a row exactly like a read of a product that never existed, and a control read of a granted base table proves the
-    /// rejection is no transport or authentication artefact. The cell turns red once product routing ships and has to be converted.
-    /// </summary>
-    private async Task AssertAllowedAsync(string channel, string key, ProductExpectation expected, bool pinNonRouting)
-    {
-        if (pinNonRouting && !RoutesProducts(channel))
-        {
-            // P4, P5 and P7: the caller holds a grant on the product, so uniformity with a product that never existed is not the oracle
-            await AssertRejectedLikeMissingAsync(channel, key, uniformWithMissing: false);
-            return;
-        }
-
+    /// <summary>Every read channel routes products: the read must return what the oracle allows (columns, masking state and rows).</summary>
+    private async Task AssertAllowedAsync(string channel, string key, ProductExpectation expected) =>
         DataProductAssert.Allowed(await _channels.ReadAsync(channel, host[key], expected.Columns), expected);
-    }
 
     private async Task AssertDeniedAsync(string channel, string key)
     {
-        if (!RoutesProducts(channel))
-        {
-            await AssertRejectedLikeMissingAsync(channel, key);
-            return;
-        }
-
         var read = await _channels.ReadAsync(channel, host[key], SalesColumns);
         var neverExisted = await _channels.ReadAsync(channel, host.Missing, SalesColumns);
         DataProductAssert.Denied(read, neverExisted);
@@ -65,24 +43,17 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     {
         host.RequireSeeded("control");
         DataProductAssert.ControlReadable(await _channels.ControlReadAsync(channel));
-        // a channel without product routing rejects whether or not the seeding of the product succeeded: the identity alone is enough
+        // a read of an ungranted or retired product is rejected whether or not the seeding of the product succeeded: the identity alone is enough
         var read = await _channels.ReadAsync(channel, host.Identity(key), SalesColumns);
         var neverExisted = uniformWithMissing ? await _channels.ReadAsync(channel, host.Missing, SalesColumns) : null;
         DataProductAssert.Denied(read, neverExisted);
     }
 
     /// <summary>
-    /// P8: a stale product answers 503 with <c>PRODUCT_STALE</c> and no row on every routing channel (WebSQL also with <c>Retry-After: 5</c>, the only
-    /// channel whose headers the harness helper exposes). Where there is no product routing the pin applies instead.
-    /// </summary>
+    /// P8: a stale product answers 503 with <c>PRODUCT_STALE</c> and no row on every channel (WebSQL also with <c>Retry-After: 5</c>, the only
+    /// channel whose headers the harness helper exposes).     /// </summary>
     private async Task AssertStaleAsync(string channel)
     {
-        if (!RoutesProducts(channel))
-        {
-            await AssertRejectedLikeMissingAsync(channel, "p8", uniformWithMissing: false);
-            return;
-        }
-
         var product = host["p8"];
         DataProductAssert.Unavailable(channel, await _channels.ReadAsync(channel, product, SalesColumns), ProductErrorCodes.Stale);
         if (channel == "WebSql")
@@ -96,18 +67,11 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     }
 
     /// <summary>
-    /// A product whose load failed (P9) is rejected without a row: a 503 with the product code on the routing channels (tolerated by <c>NoServerError</c>
-    /// for the exact product codes only; any other 5xx stays a hard failure). Where there is no product routing the answer must equal the one for a product
-    /// that never existed.
+    /// A product whose load failed (P9) is rejected without a row: a 503 with the product code on every channel (tolerated by <c>NoServerError</c>
+    /// for the exact product codes only; any other 5xx stays a hard failure).
     /// </summary>
     private async Task AssertUnservableAsync(string channel, string key)
     {
-        if (!RoutesProducts(channel))
-        {
-            await AssertRejectedLikeMissingAsync(channel, key);
-            return;
-        }
-
         DataProductAssert.Denied(await _channels.ReadAsync(channel, host[key], SalesColumns));
     }
 
@@ -119,7 +83,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     [InlineData("GraphQl")]
     [InlineData("OData")]
     public Task P1_view_schedule_single_source(string channel) => Cell("P1", channel, "view_schedule_single_source", ParityAspect.None,
-        () => AssertAllowedAsync(channel, "p1", new ProductExpectation(SalesColumns, [], ProductExpectation.SalesIds()), pinNonRouting: false));
+        () => AssertAllowedAsync(channel, "p1", new ProductExpectation(SalesColumns, [], ProductExpectation.SalesIds())));
 
     [ParityTheory]
     [InlineData("WebSql")]
@@ -130,7 +94,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     [InlineData("OData")]
     public Task P2_view_over_two_sources(string channel) => Cell("P2", channel, "view_over_two_sources", ParityAspect.None,
         // the join keeps the ids both seeds hold: the rows of the second source
-        () => AssertAllowedAsync(channel, "p2", new ProductExpectation(SalesColumns, [], Seed.ParitySeed.SecondSales.Select(s => s.Id).Order().ToList()), pinNonRouting: false));
+        () => AssertAllowedAsync(channel, "p2", new ProductExpectation(SalesColumns, [], Seed.ParitySeed.SecondSales.Select(s => s.Id).Order().ToList())));
 
     [ParityTheory]
     [InlineData("WebSql")]
@@ -164,7 +128,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     [InlineData("GraphQl")]
     [InlineData("OData")]
     public Task P4_caller_denied_on_a_base_object_but_granted_on_the_product(string channel) => Cell("P4", channel, "base_denied_product_granted", ParityAspect.Security,
-        () => AssertAllowedAsync(channel, "p4", new ProductExpectation(SalesColumns, [], ProductExpectation.SalesIds()), pinNonRouting: true));
+        () => AssertAllowedAsync(channel, "p4", new ProductExpectation(SalesColumns, [], ProductExpectation.SalesIds())));
 
     [ParityTheory]
     [InlineData("WebSql")]
@@ -174,7 +138,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     [InlineData("GraphQl")]
     [InlineData("OData")]
     public Task P5_PII_class_masked_column(string channel) => Cell("P5", channel, "pii_masked_column", ParityAspect.Security,
-        () => AssertAllowedAsync(channel, "p5", new ProductExpectation(SalesColumns, ["amount"], ProductExpectation.SalesIds()), pinNonRouting: true));
+        () => AssertAllowedAsync(channel, "p5", new ProductExpectation(SalesColumns, ["amount"], ProductExpectation.SalesIds())));
 
     [ParityTheory]
     [InlineData("WebSql")]
@@ -184,7 +148,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     [InlineData("GraphQl")]
     [InlineData("OData")]
     public Task P6_clear_eligible_column_with_a_Clear_rule_on_the_grant(string channel) => Cell("P6", channel, "clear_eligible_clear_rule", ParityAspect.None,
-        () => AssertAllowedAsync(channel, "p6", new ProductExpectation(SalesColumns, [], ProductExpectation.SalesIds()), pinNonRouting: false));
+        () => AssertAllowedAsync(channel, "p6", new ProductExpectation(SalesColumns, [], ProductExpectation.SalesIds())));
 
     [ParityTheory]
     [InlineData("WebSql")]
@@ -194,7 +158,7 @@ public sealed class DataProductParityTests(ParityProductHostFixture host) : Pari
     [InlineData("GraphQl")]
     [InlineData("OData")]
     public Task P7_row_policy_on_the_product(string channel) => Cell("P7", channel, "row_policy_on_product", ParityAspect.Security,
-        () => AssertAllowedAsync(channel, "p7", new ProductExpectation(SalesColumns, [], ProductExpectation.SalesIds(s => s.Region == "North")), pinNonRouting: true));
+        () => AssertAllowedAsync(channel, "p7", new ProductExpectation(SalesColumns, [], ProductExpectation.SalesIds(s => s.Region == "North"))));
 
     [ParityTheory]
     [InlineData("WebSql")]
