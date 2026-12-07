@@ -101,7 +101,8 @@ public static class GatewayExecutionServiceExtensions
                 sp.GetRequiredService<IConsentRepository>(),
                 sp.GetService<Autheris.Application.Policy.WriteGrants.IRowPolicyDependencyIndex>(),
                 sp.GetService<TimeProvider>(),
-                writePolicies: sp.GetService<ITableWritePolicyRepository>()));
+                writePolicies: sp.GetService<ITableWritePolicyRepository>(),
+                individualGrantLimits: sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
         services.AddScoped<Autheris.Application.Policy.Pdp.IAccessDecisionPoint, Autheris.Application.Policy.Pdp.AccessDecisionPoint>();
         services.AddScoped<Autheris.Application.Governance.Writes.IBoundedRowWriteService, Autheris.Application.Governance.Writes.BoundedRowWriteService>();
 

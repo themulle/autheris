@@ -466,7 +466,7 @@ public sealed partial class UcProvisioningReconciler
             foreach (var other in tenants)
             {
                 patterns.AddRange((await context.GetActivePatternConsentsAsync(other, now, ct).ConfigureAwait(false))
-                    .Where(c => c.TenantId == other && c.Effect == ConsentEffect.Allow && c.IsActive(now)));
+                    .Where(c => c.TenantId == other && c.Effect == ConsentEffect.Allow && c.IsActive(now, _grantLimits)));
                 if (other == tenant)
                 {
                     continue;
@@ -474,7 +474,7 @@ public sealed partial class UcProvisioningReconciler
 
                 foreach (var consent in await store.ListTableConsentsAsync(other, dataSource, now, ct).ConfigureAwait(false))
                 {
-                    if (consent.TenantId == other && consent.Effect == ConsentEffect.Allow && consent.IsActive(now))
+                    if (consent.TenantId == other && consent.Effect == ConsentEffect.Allow && consent.IsActive(now, _grantLimits))
                     {
                         Block(consent.TableIdentifier);
                     }

@@ -22,10 +22,12 @@ public static class ConsentPageReader
         ConsentPageQuery query,
         bool clampedOnly,
         DateTimeOffset now,
+        IIndividualGrantLimits limits,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(limits);
 
         var size = query.EffectivePageSize;
         var result = new List<Consent>(size);
@@ -38,12 +40,12 @@ public static class ConsentPageReader
             foreach (var consent in page.Items)
             {
                 lastScanned = consent.Id;
-                if (!query.IncludeInactive && !consent.IsActive(now))
+                if (!query.IncludeInactive && !consent.IsActive(now, limits))
                 {
                     continue;
                 }
 
-                if (clampedOnly && !IsClamped(consent))
+                if (clampedOnly && !IsClamped(consent, limits))
                 {
                     continue;
                 }
@@ -69,5 +71,5 @@ public static class ConsentPageReader
     }
 
     /// <summary>An individual grant whose effective expiry is earlier than the stored one (legacy permanent or over-limit grant).</summary>
-    public static bool IsClamped(Consent consent) => consent.EffectiveValidTo < consent.ValidTo;
+    public static bool IsClamped(Consent consent, IIndividualGrantLimits limits) => consent.EffectiveValidTo(limits) < consent.ValidTo;
 }

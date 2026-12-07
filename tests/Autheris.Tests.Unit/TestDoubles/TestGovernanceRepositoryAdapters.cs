@@ -28,7 +28,8 @@ public class PostgreSqlGovernanceRepository : GovernanceRepository
         ILogger<GovernanceRepository>? logger = null,
         IEventBus? eventBus = null,
         IConsentMaterializationGuard? materializationGuard = null,
-        IGrantWriter? grantWriter = null)
+        IGrantWriter? grantWriter = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
         : base(
             epochValidationService,
             options,
@@ -39,7 +40,8 @@ public class PostgreSqlGovernanceRepository : GovernanceRepository
             logger,
             eventBus,
             materializationGuard,
-            grantWriter)
+            grantWriter,
+            individualGrantLimits: individualGrantLimits)
     {
     }
 
@@ -80,7 +82,8 @@ public class SqlServerGovernanceRepository : GovernanceRepository
         ILogger<GovernanceRepository>? logger = null,
         IEventBus? eventBus = null,
         IConsentMaterializationGuard? materializationGuard = null,
-        IGrantWriter? grantWriter = null)
+        IGrantWriter? grantWriter = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
         : base(
             epochValidationService,
             options,
@@ -91,7 +94,8 @@ public class SqlServerGovernanceRepository : GovernanceRepository
             logger,
             eventBus,
             materializationGuard,
-            grantWriter)
+            grantWriter,
+            individualGrantLimits: individualGrantLimits)
     {
     }
 

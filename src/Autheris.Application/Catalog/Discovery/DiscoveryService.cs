@@ -38,6 +38,7 @@ using Microsoft.Extensions.Options;
 /// </summary>
 public sealed partial class DiscoveryService : IDiscoveryService
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     public const int MaxPageSize = 200;
     private const int MaxSearchWindows = 5;
     private const int MaxSearchWindowSize = 1000;
@@ -119,8 +120,10 @@ public sealed partial class DiscoveryService : IDiscoveryService
         Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
         Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
         Autheris.Application.Products.IDataProductRepository? productRepository = null,
-        ITableRowRestrictionProbe? rowRestrictionProbe = null)
+        ITableRowRestrictionProbe? rowRestrictionProbe = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _rowRestrictionProbe = rowRestrictionProbe;
         _procedureRegistry = procedureRegistry;
         _semanticCatalog = semanticCatalog;

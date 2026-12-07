@@ -52,8 +52,10 @@ public sealed partial class ExternalCatalogReader(
     Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
     Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
     Autheris.Application.Products.IDataProductRepository? productRepository = null,
-    ILogger<ExternalCatalogReader>? logger = null)
+    ILogger<ExternalCatalogReader>? logger = null,
+    IIndividualGrantLimits? individualGrantLimits = null)
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
     public const int MaxChangesLimit = 500;
@@ -517,7 +519,7 @@ public sealed partial class ExternalCatalogReader(
                 }
 
                 var forTable = byTable.TryGetValue(id, out var rows) ? rows.Where(c => c.TenantId == tenantId).ToList() : [];
-                var applicable = EffectiveAccessExplanationService.MatchingAllowConsents(forTable, id, now, userSid.Value, groupSids, roles, allUserSids);
+                var applicable = EffectiveAccessExplanationService.MatchingAllowConsents(forTable, id, now, userSid.Value, groupSids, roles, allUserSids, _grantLimits);
                 applicableByObject[item.ObjectId] = applicable;
                 foreach (var c in applicable)
                 {
@@ -528,7 +530,7 @@ public sealed partial class ExternalCatalogReader(
             await ConsentDescriptionLoader.LoadAsync(_consentRepository, distinct.Values.ToList(), ct).ConfigureAwait(false);
             byObject = applicableByObject.ToDictionary(
                 static kv => kv.Key,
-                kv => ConsentDescriptionSelector.SelectOne(kv.Value, _descriptionMaxLength),
+                kv => ConsentDescriptionSelector.SelectOne(kv.Value, _descriptionMaxLength, _grantLimits),
                 StringComparer.OrdinalIgnoreCase);
         }
         catch (OperationCanceledException)

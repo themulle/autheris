@@ -57,11 +57,13 @@ public sealed class ReadGrantCandidates
         IEnumerable<Sid> subjects,
         DateTimeOffset now,
         TenantId? tenant,
+        IIndividualGrantLimits limits,
         CancellationToken ct,
         bool includeWriteOnly = false,
         bool trackScheduledAllows = true)
     {
         ArgumentNullException.ThrowIfNull(consentRepository);
+        ArgumentNullException.ThrowIfNull(limits);
         var subjectList = subjects as IReadOnlyCollection<Sid> ?? subjects.ToList();
         var consents = includeWriteOnly && tenant is { Value.Length: > 0 } headerTenant
             ? await consentRepository.GetAllActiveConsentHeadersForSubjectsAsync(subjectList, now, headerTenant, ct).ConfigureAwait(false)
@@ -72,13 +74,13 @@ public sealed class ReadGrantCandidates
         var nextChange = DateTimeOffset.MaxValue;
         foreach (var consent in consents)
         {
-            var boundary = consent.ValidFrom > now ? consent.ValidFrom : consent.EffectiveValidTo;
+            var boundary = consent.ValidFrom > now ? consent.ValidFrom : consent.EffectiveValidTo(limits);
             if (boundary > now && boundary < nextChange) nextChange = boundary;
 
             if (consent.Effect != ConsentEffect.Allow ||
                 consent.GrantKind != PermissionGrantKind.Data ||
                 (tenant is { } expectedTenant && consent.TenantId != expectedTenant) ||
-                !consent.IsActive(now) ||
+                !consent.IsActive(now, limits) ||
                 (!includeWriteOnly && consent.WriteRules.Count > 0 && consent.ColumnRules.Count == 0))
             {
                 continue;

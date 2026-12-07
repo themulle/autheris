@@ -35,7 +35,7 @@ public sealed class SqlServerConsentQueryContractTests : ConsentQueryContractTes
                 Provider = "SqlServer", ConnectionString = _db.ConnectionString, SeedDemoData = false
             }
         });
-        _repo = GovernanceStoreFactory.CreateSqlServer(Substitute.For<IEpochValidationService>(), options, env);
+        _repo = GovernanceStoreFactory.CreateSqlServer(Substitute.For<IEpochValidationService>(), options, env, individualGrantLimits: GrantLimits);
         return _repo;
     }
 

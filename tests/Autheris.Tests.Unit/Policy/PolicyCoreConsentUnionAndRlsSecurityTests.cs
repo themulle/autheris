@@ -354,10 +354,10 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
             ValidTo = now.AddSeconds(15)
         };
 
-        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(false, [consent, soonExpiring], now);
+        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(false, [consent, soonExpiring], now, IndividualGrantLimits.Unbounded);
 
         ttl.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(15));
         ttl.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1));
-        ConsentResolutionService.ComputeDecisionCacheTtl(false, [consent], now).ShouldBe(TimeSpan.FromMinutes(10));
+        ConsentResolutionService.ComputeDecisionCacheTtl(false, [consent], now, IndividualGrantLimits.Unbounded).ShouldBe(TimeSpan.FromMinutes(10));
     }
 }

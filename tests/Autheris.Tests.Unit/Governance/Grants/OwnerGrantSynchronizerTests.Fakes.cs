@@ -44,7 +44,7 @@ public sealed partial class OwnerGrantSynchronizerTests
                             && c.GrantKind == PermissionGrantKind.Data
                             && c.TableIdentifier == table
                             && c.GranteeSid is { } g && set.Contains(g)
-                            && (c.IsActive(atTime) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime)))
+                            && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime)))
                 .ToList();
             return Task.FromResult<IReadOnlyList<Consent>>(list);
         }
@@ -55,7 +55,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             var set = subjects.ToHashSet();
             var at = atTime ?? time.GetUtcNow();
             var list = _consents
-                .Where(c => c.TenantId == tenantId && c.GranteeSid is { } g && set.Contains(g) && c.IsActive(at))
+                .Where(c => c.TenantId == tenantId && c.GranteeSid is { } g && set.Contains(g) && c.IsActive(at, IndividualGrantLimits.Unbounded))
                 .ToList();
             return Task.FromResult<IReadOnlyList<Consent>>(list);
         }

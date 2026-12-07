@@ -33,17 +33,6 @@ public sealed partial class QueryCostAnalyzerRule
             meta = _tableMetadataLookup?.Invoke(fallbackName);
         }
 
-        if (meta is not null)
-        {
-            return meta;
-        }
-
-        meta = CatalogGraphQlTypeModule.CurrentLookup?.Invoke(primaryName);
-        if (meta is null && !string.IsNullOrEmpty(fallbackName) && !string.Equals(fallbackName, primaryName, StringComparison.Ordinal))
-        {
-            meta = CatalogGraphQlTypeModule.CurrentLookup?.Invoke(fallbackName);
-        }
-
         return meta;
     }
 

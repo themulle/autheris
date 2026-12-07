@@ -28,6 +28,7 @@ public interface IContainerVisibilitySnapshotProvider
 /// </summary>
 public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySnapshotProvider, IGovernanceCacheInvalidator, IDisposable
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     private const int DefaultCapacity = 2048;
 
     private readonly record struct CacheKey(string TenantId, string SubjectKey, bool IsGovernance, bool IsItAdmin, bool GroupsComplete, long GovernanceEpoch);
@@ -63,8 +64,10 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
         TimeProvider? timeProvider = null,
         IDataProductRepository? products = null,
         IOptions<AccessPolicyOptions>? accessPolicy = null,
-        ILogger<ContainerVisibilitySnapshotProvider>? logger = null)
+        ILogger<ContainerVisibilitySnapshotProvider>? logger = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _domains = domains ?? throw new ArgumentNullException(nameof(domains));
         _catalogGrants = catalogGrants ?? throw new ArgumentNullException(nameof(catalogGrants));
         _consents = consents ?? throw new ArgumentNullException(nameof(consents));
@@ -312,7 +315,7 @@ public sealed class ContainerVisibilitySnapshotProvider : IContainerVisibilitySn
                     && consent.Effect == ConsentEffect.Allow
                     && consent.TenantId == tenant
                     && !consent.IsPatternGrant
-                    && consent.IsActive(now))
+                    && consent.IsActive(now, _grantLimits))
                 {
                     if (!dataTables.Contains(consent.TableIdentifier))
                     {

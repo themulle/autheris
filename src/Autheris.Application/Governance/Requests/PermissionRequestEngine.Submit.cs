@@ -664,8 +664,8 @@ public sealed partial class PermissionRequestEngine
         if (_consentRepository is not null)
         {
             var consents = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, tenant, ct).ConfigureAwait(false);
-            return !consents.Any(c => c.Effect == ConsentEffect.Deny && c.GrantKind == PermissionGrantKind.Data && !c.IsRevoked && c.IsActive(now)) &&
-                   consents.Any(c => c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data && !c.IsRevoked && c.IsActive(now));
+            return !consents.Any(c => c.Effect == ConsentEffect.Deny && c.GrantKind == PermissionGrantKind.Data && !c.IsRevoked && c.IsActive(now, _grantLimits)) &&
+                   consents.Any(c => c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data && !c.IsRevoked && c.IsActive(now, _grantLimits));
         }
 
         return false;

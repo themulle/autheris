@@ -30,6 +30,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
     private static readonly MaskingRule DefaultRedactRule = new() { RuleType = "REDACT", Replacement = "[REDACTED]" };
 
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _decisionPoint;
+    private readonly IIndividualGrantLimits _grantLimits;
     private readonly ITableMetadataRepository _metadataRepository;
     private readonly IColumnMaskingProvider _maskingProvider;
     private readonly IEpochValidationService _epochValidationService;
@@ -60,8 +61,11 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         Autheris.Application.VirtualFilters.IMandatoryRowFilterResolver mandatoryFilters,
         Autheris.Application.Identity.Attributes.ICallerAttributeResolver callerAttributes,
         TimeProvider time,
-        Autheris.Application.DataSources.IDataSourceTransportGate transportGate)
+        Autheris.Application.DataSources.IDataSourceTransportGate transportGate,
+        IIndividualGrantLimits individualGrantLimits)
     {
+        ArgumentNullException.ThrowIfNull(individualGrantLimits);
+        _grantLimits = individualGrantLimits;
         ArgumentNullException.ThrowIfNull(decisionPoint);
         ArgumentNullException.ThrowIfNull(metadataRepository);
         ArgumentNullException.ThrowIfNull(maskingProvider);
@@ -451,7 +455,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
 
         var decision = _resolutionService.ResolveAccess(userSid, groupSids, roles, table, tenantConsents, metadata.Dialect, allUserSids: null, callerScopes: resolverScopes);
 
-        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(ClassificationMetadata.IsTableSensitive(metadata), tenantConsents, now);
+        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(ClassificationMetadata.IsTableSensitive(metadata), tenantConsents, now, _grantLimits);
         await _cacheService.SetCachedDecisionAsync(tenantId, userSid, table, decision, ttl, contextHash, loadSnapshot, ct).ConfigureAwait(false);
 
         return decision;

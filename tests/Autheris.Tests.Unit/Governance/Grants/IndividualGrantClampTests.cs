@@ -5,15 +5,14 @@ using Xunit;
 
 namespace Autheris.Tests.Unit.Governance.Grants;
 
-/// <summary>WP-SC-16 rule 5 / SEC-SC-20: legacy permanent or over-limit individual grants are clamped at read time, never rewritten.</summary>
-[Collection("IndividualGrantLimits")]
-public sealed class IndividualGrantClampTests : IDisposable
+/// <summary>
+/// WP-SC-16 rule 5 / SEC-SC-20: legacy permanent or over-limit individual grants are clamped at read time, never rewritten.
+/// The limits are passed explicitly (host-owned <see cref="IIndividualGrantLimits"/>, #1703), so these tests share no global state.
+/// </summary>
+public sealed class IndividualGrantClampTests
 {
     private static readonly DateTimeOffset From = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
-    public IndividualGrantClampTests() => IndividualGrantLimits.Reset();
-
-    public void Dispose() => IndividualGrantLimits.Reset();
+    private static readonly IIndividualGrantLimits None = IndividualGrantLimits.Unbounded;
 
     private static Consent C(GranteeType type, DateTimeOffset validTo) => new()
     {
@@ -27,13 +26,13 @@ public sealed class IndividualGrantClampTests : IDisposable
     [Fact]
     public void SEC_SC_20_IndividualConsent_FarFuture_IsInactiveAfterTheClamp()
     {
-        IndividualGrantLimits.Configure(TimeSpan.FromDays(180), null, null);
+        var limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), null);
         var c = C(GranteeType.User, DateTimeOffset.MaxValue);
 
-        c.EffectiveValidTo.ShouldBe(From.AddDays(180));
-        c.IsActive(From.AddDays(179)).ShouldBeTrue();
-        c.IsActive(From.AddDays(180)).ShouldBeFalse();
-        c.IsActive(From.AddDays(400)).ShouldBeFalse();
+        c.EffectiveValidTo(limits).ShouldBe(From.AddDays(180));
+        c.IsActive(From.AddDays(179), limits).ShouldBeTrue();
+        c.IsActive(From.AddDays(180), limits).ShouldBeFalse();
+        c.IsActive(From.AddDays(400), limits).ShouldBeFalse();
         c.ValidTo.ShouldBe(DateTimeOffset.MaxValue, "nothing is rewritten");
     }
 
@@ -49,8 +48,9 @@ public sealed class IndividualGrantClampTests : IDisposable
             ValidFrom = From, ValidTo = DateTimeOffset.MaxValue
         };
 
-        deny.EffectiveValidTo.ShouldBe(DateTimeOffset.MaxValue);
-        deny.IsActive(From.AddDays(400)).ShouldBeTrue("an expired deny would fail open");
+        var limits = IndividualGrantLimits.Create(TimeSpan.FromDays(30), null);
+        deny.EffectiveValidTo(limits).ShouldBe(DateTimeOffset.MaxValue);
+        deny.IsActive(From.AddDays(400), limits).ShouldBeTrue("an expired deny would fail open");
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class IndividualGrantClampTests : IDisposable
     [Fact]
     public void SEC_SC_20_DecisionCacheTtl_IsBoundedByTheClampedExpiry_NotByTheRawValidTo()
     {
-        IndividualGrantLimits.Configure(TimeSpan.FromDays(180), null, null);
+        var limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), null);
         var now = DateTimeOffset.UtcNow;
         var clamped = new Consent
         {
@@ -97,7 +97,7 @@ public sealed class IndividualGrantClampTests : IDisposable
             GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-X"), ValidFrom = now.AddDays(-180).AddMinutes(2), ValidTo = now.AddYears(5)
         };
 
-        var ttl = Autheris.Application.Services.ConsentResolutionService.ComputeDecisionCacheTtl(false, [clamped], now);
+        var ttl = Autheris.Application.Services.ConsentResolutionService.ComputeDecisionCacheTtl(false, [clamped], now, limits);
 
         ttl.ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes(2));
     }
@@ -105,83 +105,84 @@ public sealed class IndividualGrantClampTests : IDisposable
     [Fact]
     public void SEC_SC_20_IndividualConsent_WithinLimit_KeepsItsOwnExpiry()
     {
+        var limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), null);
         var c = C(GranteeType.User, From.AddDays(10));
-        c.EffectiveValidTo.ShouldBe(From.AddDays(10));
-        c.IsActive(From.AddDays(11)).ShouldBeFalse();
+        c.EffectiveValidTo(limits).ShouldBe(From.AddDays(10));
+        c.IsActive(From.AddDays(11), limits).ShouldBeFalse();
     }
 
     [Fact]
     public void SEC_SC_20_ServicePrincipal_ClampFollowsTheUserLimit()
     {
-        IndividualGrantLimits.Configure(TimeSpan.FromDays(365), null);
+        var limits = IndividualGrantLimits.Create(TimeSpan.FromDays(365), null);
         var c = C(GranteeType.ServicePrincipal, DateTimeOffset.MaxValue);
-        c.EffectiveValidTo.ShouldBe(From.AddDays(365));
+        c.EffectiveValidTo(limits).ShouldBe(From.AddDays(365));
     }
 
     [Theory]
     [InlineData(GranteeType.Group)]
     public void SEC_SC_20_StandingGrants_AreNeverClamped(GranteeType type)
     {
+        var limits = IndividualGrantLimits.Create(TimeSpan.FromDays(30), TimeSpan.FromDays(7));
         var to = From.AddDays(1000);
-        C(type, to).EffectiveValidTo.ShouldBe(to);
-        C(type, to).IsActive(From.AddDays(999)).ShouldBeTrue();
+        C(type, to).EffectiveValidTo(limits).ShouldBe(to);
+        C(type, to).IsActive(From.AddDays(999), limits).ShouldBeTrue();
     }
 
     [Fact]
     public void SEC_SC_20_NoConfiguredLimit_MeansNoClamp_NoCompiledInCeiling()
     {
-        IndividualGrantLimits.RegularMax.ShouldBeNull();
-        IndividualGrantLimits.UnmaskedMax.ShouldBeNull();
+        None.RegularMax.ShouldBeNull();
+        None.UnmaskedMax.ShouldBeNull();
+        var unconfigured = new Autheris.Application.Governance.Grants.IndividualGrantLimitsService(new Autheris.Domain.Options.IndividualGrantOptions());
+        unconfigured.RegularMax.ShouldBeNull();
+        unconfigured.UnmaskedMax.ShouldBeNull();
 
         var to = From.AddYears(3);
-        C(GranteeType.User, to).EffectiveValidTo.ShouldBe(to);
-        C(GranteeType.ServicePrincipal, to).EffectiveValidTo.ShouldBe(to);
-        C(GranteeType.User, to).IsActive(From.AddYears(2)).ShouldBeTrue();
+        C(GranteeType.User, to).EffectiveValidTo(unconfigured).ShouldBe(to);
+        C(GranteeType.ServicePrincipal, to).EffectiveValidTo(unconfigured).ShouldBe(to);
+        C(GranteeType.User, to).IsActive(From.AddYears(2), unconfigured).ShouldBeTrue();
     }
 
     [Fact]
     public void SEC_SC_20_ClampMaximum_FollowsTheConfiguredLimits_AndFailsClosedOnNonPositive()
     {
-        IndividualGrantLimits.Configure(TimeSpan.FromDays(30), TimeSpan.FromDays(7), TimeSpan.FromDays(60));
-        C(GranteeType.User, DateTimeOffset.MaxValue).EffectiveValidTo.ShouldBe(From.AddDays(30));
-
-        IndividualGrantLimits.Configure(TimeSpan.FromDays(9999), null, null);
-        C(GranteeType.User, DateTimeOffset.MaxValue).EffectiveValidTo.ShouldBe(From.AddDays(9999));
-
-        IndividualGrantLimits.Configure(TimeSpan.Zero, null, null);
-        C(GranteeType.User, DateTimeOffset.MaxValue).EffectiveValidTo.ShouldBe(From.AddDays(1));
+        C(GranteeType.User, DateTimeOffset.MaxValue).EffectiveValidTo(IndividualGrantLimits.Create(TimeSpan.FromDays(30), TimeSpan.FromDays(7))).ShouldBe(From.AddDays(30));
+        C(GranteeType.User, DateTimeOffset.MaxValue).EffectiveValidTo(IndividualGrantLimits.Create(TimeSpan.FromDays(9999), null)).ShouldBe(From.AddDays(9999));
+        C(GranteeType.User, DateTimeOffset.MaxValue).EffectiveValidTo(IndividualGrantLimits.Create(TimeSpan.Zero, null)).ShouldBe(From.AddDays(1));
     }
 
     [Fact]
     public void SEC_SC_20_HugeConfiguredLimit_SaturatesInsteadOfOverflowing()
     {
-        IndividualGrantLimits.Configure(TimeSpan.MaxValue, null, null);
+        var limits = IndividualGrantLimits.Create(TimeSpan.MaxValue, null);
 
-        C(GranteeType.User, DateTimeOffset.MaxValue).EffectiveValidTo.ShouldBe(DateTimeOffset.MaxValue);
+        C(GranteeType.User, DateTimeOffset.MaxValue).EffectiveValidTo(limits).ShouldBe(DateTimeOffset.MaxValue);
     }
 
     [Fact]
     public void SEC_SC_20_PermanentUnmaskedProfile_IsClampedToTheConfiguredLimitFromCreation()
     {
-        IndividualGrantLimits.Configure(null, TimeSpan.FromDays(30), null);
+        var limits = IndividualGrantLimits.Create(null, TimeSpan.FromDays(30));
         var p = new AccessProfile { ProfileId = "p", Name = "n", TenantId = Autheris.Tests.Common.TestTenants.Default, MaskingMode = MaskingPolicyMode.Unmasked, CreatedAt = From, ValidTo = null };
 
-        p.EffectiveValidTo.ShouldBe(From.AddDays(30));
-        p.IsActive(From.AddDays(29)).ShouldBeTrue();
-        p.IsActive(From.AddDays(30)).ShouldBeFalse();
+        p.EffectiveValidTo(limits).ShouldBe(From.AddDays(30));
+        p.IsActive(From.AddDays(29), limits).ShouldBeTrue();
+        p.IsActive(From.AddDays(30), limits).ShouldBeFalse();
     }
 
     [Fact]
     public void SEC_SC_20_UnmaskedProfile_WithShorterExpiry_KeepsIt_AndRestrictiveProfilesAreUnaffected()
     {
         var unmasked = new AccessProfile { ProfileId = "p", Name = "n", TenantId = Autheris.Tests.Common.TestTenants.Default, MaskingMode = MaskingPolicyMode.Unmasked, CreatedAt = From, ValidTo = From.AddDays(3) };
-        unmasked.EffectiveValidTo.ShouldBe(From.AddDays(3));
+        var limits = IndividualGrantLimits.Create(null, TimeSpan.FromDays(30));
+        unmasked.EffectiveValidTo(limits).ShouldBe(From.AddDays(3));
 
         foreach (var mode in new[] { MaskingPolicyMode.Default, MaskingPolicyMode.Strict })
         {
             var p = new AccessProfile { ProfileId = "p", Name = "n", TenantId = Autheris.Tests.Common.TestTenants.Default, MaskingMode = mode, CreatedAt = From, ValidTo = null };
-            p.EffectiveValidTo.ShouldBeNull();
-            p.IsActive(From.AddDays(5000)).ShouldBeTrue();
+            p.EffectiveValidTo(limits).ShouldBeNull();
+            p.IsActive(From.AddDays(5000), limits).ShouldBeTrue();
         }
     }
 
@@ -209,6 +210,3 @@ public sealed class IndividualGrantClampTests : IDisposable
         profileValidTo.ShouldBe(From.AddDays(15));
     }
 }
-
-[CollectionDefinition("IndividualGrantLimits", DisableParallelization = true)]
-public sealed class IndividualGrantLimitsCollection;

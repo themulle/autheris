@@ -221,7 +221,7 @@ public sealed partial class GovernanceDomainService
 
             foreach (var c in page.Items)
             {
-                if (c.Effect != ConsentEffect.Allow || !c.IsActive(now))
+                if (c.Effect != ConsentEffect.Allow || !c.IsActive(now, _grantLimits))
                 {
                     continue;
                 }

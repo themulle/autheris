@@ -198,6 +198,7 @@ public static partial class GovernanceEndpoints
         }
 
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        var grantLimits = Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices);
         var page = await ConsentPageReader.ReadAsync(
             consentRepository,
             new ConsentPageQuery(
@@ -211,6 +212,7 @@ public static partial class GovernanceEndpoints
                 GrantKind: kindFilter),
             clamped == true,
             now,
+            grantLimits,
             context.RequestAborted).ConfigureAwait(false);
 
         await Autheris.Application.Governance.ConsentDescriptionLoader.LoadAsync(consentRepository, page.Items, context.RequestAborted).ConfigureAwait(false);
@@ -230,12 +232,12 @@ public static partial class GovernanceEndpoints
                 targetColumns = c.TargetColumns,
                 validFrom = c.ValidFrom,
                 validTo = c.ValidTo,
-                effectiveValidTo = c.EffectiveValidTo,
-                clamped = ConsentPageReader.IsClamped(c),
-                isActive = c.IsActive(now),
+                effectiveValidTo = c.EffectiveValidTo(grantLimits),
+                clamped = ConsentPageReader.IsClamped(c, grantLimits),
+                isActive = c.IsActive(now, grantLimits),
                 renewalCount = c.RenewalCount,
-                message = ConsentPageReader.IsClamped(c)
-                    ? $"individual grant without expiry/over limit, treated as expiring at {c.EffectiveValidTo:O}"
+                message = ConsentPageReader.IsClamped(c, grantLimits)
+                    ? $"individual grant without expiry/over limit, treated as expiring at {c.EffectiveValidTo(grantLimits):O}"
                     : null
             }),
             nextCursor = page.NextAfterId is { } next ? PageCursor.Encode(next.ToString("D")) : null,

@@ -96,14 +96,14 @@ public sealed class Consent
     public bool IsPatternGrant => !string.IsNullOrWhiteSpace(ObjectPattern);
 
     /// <summary>expiry after the read-time clamp of legacy individual grants (never later than<see cref="ValidTo"/>).</summary>
-    public DateTimeOffset EffectiveValidTo =>
-        IndividualGrantLimits.EffectiveConsentValidTo(GranteeType, ValidFrom, ValidTo, Effect);
+    public DateTimeOffset EffectiveValidTo(IIndividualGrantLimits limits) =>
+        limits.EffectiveConsentValidTo(GranteeType, ValidFrom, ValidTo, Effect);
 
-    public bool IsActive(DateTimeOffset atTime)
+    public bool IsActive(DateTimeOffset atTime, IIndividualGrantLimits limits)
     {
         if (IsRevoked) return false;
         if (ValidFrom > atTime) return false;
-        if (atTime >= EffectiveValidTo) return false;
+        if (atTime >= EffectiveValidTo(limits)) return false;
         return true;
     }
 

@@ -10,7 +10,7 @@ namespace Autheris.Infrastructure.Persistence;
 public partial class GovernanceRepository
 {
     public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        ReadAndHydratePatternConsentsAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), subjectSet: null, atTime, c => !c.IsActive(atTime), ct);
+        ReadAndHydratePatternConsentsAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits), ct);
 
     public Task<IReadOnlyList<Consent>> GetActivePatternConsentsForSubjectsAsync(
         IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
@@ -20,11 +20,11 @@ public partial class GovernanceRepository
         var scopedTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
         return subjectSet.Count == 0
             ? Task.FromResult<IReadOnlyList<Consent>>([])
-            : ReadAndHydratePatternConsentsAsync(scopedTenant, subjectSet, atTime, c => !c.IsActive(atTime), ct);
+            : ReadAndHydratePatternConsentsAsync(scopedTenant, subjectSet, atTime, c => !c.IsActive(atTime, _grantLimits), ct);
     }
 
     public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        ReadAndHydratePatternConsentsAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), subjectSet: null, atTime, c => !c.IsActive(atTime) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime), ct);
+        ReadAndHydratePatternConsentsAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime), ct);
 
     public Task<IReadOnlyList<Consent>> GetPatternConsentsForSubjectsWithPendingDeniesAsync(
         IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
@@ -34,11 +34,11 @@ public partial class GovernanceRepository
         var scopedTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
         return subjectSet.Count == 0
             ? Task.FromResult<IReadOnlyList<Consent>>([])
-            : ReadAndHydratePatternConsentsAsync(scopedTenant, subjectSet, atTime, c => !c.IsActive(atTime) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime), ct);
+            : ReadAndHydratePatternConsentsAsync(scopedTenant, subjectSet, atTime, c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime), ct);
     }
 
     public Task<IReadOnlyList<Consent>> GetActiveInternalPatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
-        ReadAndHydratePatternConsentsAsync(null, subjectSet: null, atTime, c => !c.IsActive(atTime) || c.Effect != ConsentEffect.Allow || c.WorkflowMode != ConsentWorkflowMode.Internal, ct);
+        ReadAndHydratePatternConsentsAsync(null, subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits) || c.Effect != ConsentEffect.Allow || c.WorkflowMode != ConsentWorkflowMode.Internal, ct);
 
     private async Task<IReadOnlyList<Consent>> ReadAndHydratePatternConsentsAsync(
         TenantId? tenantId, HashSet<Sid>? subjectSet, DateTimeOffset atTime, Predicate<Consent> exclude, CancellationToken ct)

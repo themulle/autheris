@@ -13,6 +13,12 @@ using Autheris.Domain.Model;
 public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
 {
     private readonly ConcurrentDictionary<(TenantId Tenant, string ProfileId), AccessProfile> _profiles = new();
+    private readonly IIndividualGrantLimits _grantLimits;
+
+    public InMemoryAccessProfileRepository(IIndividualGrantLimits? individualGrantLimits = null)
+    {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+    }
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
     {
@@ -21,10 +27,10 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         var now = DateTimeOffset.UtcNow;
         var list = _profiles.Values
             .Where(p => p.TenantId == tenantId &&
-                        p.IsActive(now) &&
+                        p.IsActive(now, _grantLimits) &&
                         p.Assignments.Any(a => a.SubjectType == AccessProfileSubjectType.User &&
                                                string.Equals(a.Subject, subject, StringComparison.OrdinalIgnoreCase) &&
-                                               AccessProfileAssignmentRules.IsEffective(p, a, now)))
+                                               AccessProfileAssignmentRules.IsEffective(p, a, now, _grantLimits)))
             .ToList();
 
         return Task.FromResult<IReadOnlyList<AccessProfile>>(list);
@@ -79,7 +85,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
 
         var matches = _profiles.Values
             .Where(p => p.TenantId == tenantId &&
-                        p.Assignments.Any(a => wanted.Contains((a.SubjectType, a.Subject.Trim().ToUpperInvariant())) && AccessProfileAssignmentRules.IsEffective(p, a, now)))
+                        p.Assignments.Any(a => wanted.Contains((a.SubjectType, a.Subject.Trim().ToUpperInvariant())) && AccessProfileAssignmentRules.IsEffective(p, a, now, _grantLimits)))
             .ToList();
         return Task.FromResult(AccessProfileAssignmentRules.Order(matches));
     }
@@ -89,7 +95,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         var profile = RequireProfile(tenantId, profileId);
         var now = DateTimeOffset.UtcNow;
         var stored = assignment with { AssignedAt = now, Subject = assignment.Subject.Trim(), ApprovedAt = assignment.ApprovedBy is null ? null : assignment.ApprovedAt ?? now };
-        AccessProfileAssignmentRules.ValidateForAssignment(profile, stored, now);
+        AccessProfileAssignmentRules.ValidateForAssignment(profile, stored, now, _grantLimits);
         Replace(profile, stored);
         return Task.FromResult(stored);
     }
@@ -111,7 +117,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         AccessProfileAssignmentRules.ValidateApprover(profile, existing, approvedBy);
         var now = DateTimeOffset.UtcNow;
         var renewed = existing with { AssignedAt = now, ExpiresAt = newExpiresAt, ApprovedBy = approvedBy.Trim(), ApprovedAt = now, RenewalCount = existing.RenewalCount + 1 };
-        AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now);
+        AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now, _grantLimits);
         Replace(profile, renewed);
         return Task.FromResult(renewed);
     }
