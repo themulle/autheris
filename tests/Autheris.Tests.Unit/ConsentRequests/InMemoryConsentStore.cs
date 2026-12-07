@@ -133,8 +133,17 @@ internal sealed class InMemoryConsentStore(
         return req;
     }
 
-    public void AddEvent(string tenantId, long seq, string type, string subjectId, string payloadJson, DateTimeOffset createdAt, Guid? externalSystemId = null) =>
-        Events.Add(new ConsentEventRecord(tenantId, seq, Guid.NewGuid(), type, subjectId, payloadJson, createdAt));
+    private readonly Dictionary<Guid, Guid> _eventSystems = [];
+
+    public void AddEvent(string tenantId, long seq, string type, string subjectId, string payloadJson, DateTimeOffset createdAt, Guid? externalSystemId = null)
+    {
+        var record = new ConsentEventRecord(tenantId, seq, Guid.NewGuid(), type, subjectId, payloadJson, createdAt);
+        Events.Add(record);
+        if (externalSystemId is { } system)
+        {
+            _eventSystems[record.Id] = system;
+        }
+    }
 
     public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default)
     {
@@ -296,14 +305,17 @@ internal sealed class InMemoryConsentStore(
                 .ToHashSet(StringComparer.OrdinalIgnoreCase)
             : null;
 
-        return Task.FromResult(new ConsentPage(
-            Consents.Where(c => c.TenantId == query.Tenant
+        var matching = Consents.Where(c => c.TenantId == query.Tenant
                 && (query.IncludeInactive || !c.IsRevoked)
                 && (query.GrantKind is null || c.GrantKind == query.GrantKind)
                 && (query.Table is null || c.TableIdentifier.Equals(query.Table.Value))
                 && (string.IsNullOrWhiteSpace(query.Grantee) || string.Equals(c.GranteeSid?.Value, query.Grantee, StringComparison.OrdinalIgnoreCase))
-                && (granteeSet is null || (c.GranteeSid is { } sid && granteeSet.Contains(sid.Value.Trim())))).ToList(),
-            null));
+                && (granteeSet is null || (c.GranteeSid is { } sid && granteeSet.Contains(sid.Value.Trim()))))
+            .Where(c => query.AfterId is not { } after || c.Id.CompareTo(after) > 0)
+            .OrderBy(static c => c.Id)
+            .Take(query.EffectivePageSize)
+            .ToList();
+        return Task.FromResult(new ConsentPage(matching, matching.Count == query.EffectivePageSize ? matching[^1].Id : null));
     }
 
     public Task<IReadOnlyList<Consent>> GetActiveUnmaskGrantsForSubjectsAsync(
@@ -335,7 +347,11 @@ internal sealed class InMemoryConsentStore(
             return Task.FromResult(new ConsentEventFeedPage(Array.Empty<ConsentEventRecord>(), sinceSeq, CursorExpired: true));
         }
 
-        var page = tenantEvents.Where(e => e.Seq > sinceSeq).Take(pageSize).ToList();
+        var page = tenantEvents
+            .Where(e => e.Seq > sinceSeq)
+            .Where(e => externalSystemId is not { } wanted || !_eventSystems.TryGetValue(e.Id, out var owner) || owner == wanted)
+            .Take(pageSize)
+            .ToList();
         return Task.FromResult(new ConsentEventFeedPage(page, page.Count > 0 ? page[^1].Seq : sinceSeq, CursorExpired: false));
     }
 

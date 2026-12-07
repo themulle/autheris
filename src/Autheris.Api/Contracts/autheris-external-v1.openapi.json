@@ -171,9 +171,9 @@
         "parameters": [
           { "name": "status", "in": "query", "schema": { "type": "string" } },
           { "name": "externalSystemId", "in": "query", "schema": { "type": "string", "format": "uuid" } },
-          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } },
-          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
-          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 50 } },
+          { "name": "updatedAfter", "in": "query", "description": "Only requests updated after this RFC 3339 timestamp (with an offset, not before 2000-01-01 and not more than a day ahead); anything else returns 400 INVALID_QUERY.", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated cursor returned as nextCursor on the previous page (at most 1024 characters). Bound to the tenant, the caller, this route and every other query parameter; an expired, tampered or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 1024 } },
+          { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
           { "name": "domain", "in": "query", "schema": { "type": "string" } },
           { "name": "schema", "in": "query", "schema": { "type": "string" } },
           { "name": "table", "in": "query", "schema": { "type": "string" } },
@@ -188,7 +188,7 @@
                   "type": "object",
                   "properties": {
                     "items": { "type": "array", "items": { "$ref": "#/components/schemas/ConsentRequestDto" } },
-                    "nextCursor": { "type": "string", "nullable": true }
+                    "nextCursor": { "type": "string", "nullable": true, "description": "Null on the last page." }
                   }
                 }
               }
@@ -285,11 +285,25 @@
         "operationId": "getConsentEvents",
         "description": "Event feed for registered external systems only: a workflow system reads the events delivered to it, an observer (Autheris.Consent.Read and Autheris.Consent.Observe) the tenant-wide feed. Persons get 404.",
         "parameters": [
-          { "name": "since", "in": "query", "schema": { "type": "integer", "format": "int64", "default": 0 } },
-          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 100 } }
+          { "name": "sinceSeq", "in": "query", "description": "Only events whose sequence is greater than this checkpoint, among the events the caller may read. Must not be negative.", "schema": { "type": "integer", "format": "int64", "minimum": 0, "default": 0 } },
+          { "name": "limit", "in": "query", "description": "Page size. A value outside 1..500 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } }
         ],
         "responses": {
-          "200": { "description": "Consent events feed" },
+          "200": {
+            "description": "Consent events feed. Resume from nextSinceSeq, the highest sequence among the returned events (the request value on an empty page).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items", "nextSinceSeq"],
+                  "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/ConsentEventDto" } },
+                    "nextSinceSeq": { "type": "integer", "format": "int64" }
+                  }
+                }
+              }
+            }
+          },
           "404": { "description": "No registered external system for the caller (always for persons)" },
           "410": { "description": "Cursor expired" },
           "429": { "description": "Rate limited" }
@@ -302,8 +316,8 @@
         "parameters": [
           { "name": "table", "in": "query", "schema": { "type": "string" } },
           { "name": "grantee", "in": "query", "schema": { "type": "string" } },
-          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
-          { "name": "pageSize", "in": "query", "schema": { "type": "integer" } },
+          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated cursor returned as nextCursor on the previous page (at most 1024 characters). Bound to the tenant, the caller, this route and every other query parameter; an expired, tampered or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 1024 } },
+          { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
           { "name": "includeInactive", "in": "query", "schema": { "type": "boolean" } },
           { "name": "clamped", "in": "query", "schema": { "type": "boolean" } },
           { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["DATA", "UNMASK"] } }
@@ -317,8 +331,8 @@
                   "type": "object",
                   "properties": {
                     "items": { "type": "array", "items": { "$ref": "#/components/schemas/ConsentGrantDto" } },
-                    "nextCursor": { "type": "string", "nullable": true },
-                    "totalCount": { "type": "integer" }
+                    "nextCursor": { "type": "string", "nullable": true, "description": "Null on the last page." },
+                    "groupsTruncated": { "type": "boolean" }
                   }
                 }
               }
@@ -334,8 +348,8 @@
         "parameters": [
           { "name": "kind", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
-          { "name": "pageSize", "in": "query", "schema": { "type": "integer" } },
+          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated cursor returned as nextCursor on the previous page (at most 1024 characters). Bound to the tenant, the caller, this route and every other query parameter; an expired, tampered or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 1024 } },
+          { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
           { "name": "includeInactive", "in": "query", "schema": { "type": "boolean" } }
         ],
         "responses": {
@@ -937,6 +951,18 @@
           "kind": { "type": "string", "enum": ["upsert", "removed"] },
           "seq": { "type": "integer", "format": "int64" },
           "changedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ConsentEventDto": {
+        "type": "object",
+        "required": ["seq", "id", "type", "subjectId", "payloadJson", "createdAt"],
+        "properties": {
+          "seq": { "type": "integer", "format": "int64" },
+          "id": { "type": "string", "format": "uuid" },
+          "type": { "type": "string" },
+          "subjectId": { "type": "string" },
+          "payloadJson": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }
         }
       },
       "ExternalCatalogChangesResponseDto": {

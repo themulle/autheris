@@ -322,7 +322,7 @@ WHERE event_id = @eventId AND external_system_id = @externalSystemId AND lease_o
         CancellationToken ct = default)
     {
         TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentEvents));
-        var limit = Math.Clamp(pageSize, 1, 200);
+        var limit = Math.Clamp(pageSize, 1, 500);
         var isPg = _dialect is PostgreSqlGovernanceDialect;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);

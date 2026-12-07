@@ -170,7 +170,7 @@ public abstract class ConsentWorkflowEventsContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var page = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 50_000);
-        page.Events.Count.Should().BeLessOrEqualTo(200);
+        page.Events.Count.Should().BeLessOrEqualTo(500);
     }
 
     [RequiresContainerRuntimeFact]
