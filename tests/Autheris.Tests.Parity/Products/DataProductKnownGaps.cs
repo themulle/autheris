@@ -10,7 +10,13 @@ public static class DataProductKnownGaps
 
     private static Dictionary<string, string> Build()
     {
-        var gaps = new Dictionary<string, string>(StringComparer.Ordinal);
+        var gaps = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            // A write procedure product cannot be declared on PostgreSQL: the procedure endpoints admit table-valued functions only there
+            // (CheckAdmission), while a write procedure must be a stored procedure (ProcedureInvoker.ExecuteWriteAsync) (#1654).
+            ["P11|Rest"] = "PARITY-GAP-075",
+            ["P11|Mcp"] = "PARITY-GAP-075",
+        };
 
         // The ungranted-versus-missing uniformity of GraphQL and OData is a Development-environment existence oracle (#1670); the Security cell P3 asserts
         // the security property only.
