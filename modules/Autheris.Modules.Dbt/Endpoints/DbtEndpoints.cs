@@ -148,29 +148,8 @@ internal static partial class DbtEndpoints
             return Results.Content(yaml, "text/yaml; charset=utf-8");
         }).WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        app.MapGet("/proposals", async (
-            [FromServices] IModuleRequestContext requestContext,
-            [FromServices] IDbtMetadataIngestionService dbtService,
-            HttpContext context) =>
-        {
-            // Review E-7: dbt state is global and carries no table ownership; a plain DataOwner role may not read it.
-            var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User);
-            if (!isPrivileged)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            TableIdentifier? table = null;
-            if (context.Request.Query.TryGetValue("database", out var db) &&
-                context.Request.Query.TryGetValue("schema", out var schema) &&
-                context.Request.Query.TryGetValue("table", out var tableName))
-            {
-                table = new TableIdentifier(db!, schema!, tableName!);
-            }
-
-            var proposals = await dbtService.GetPendingProposalsAsync(table, context.RequestAborted);
-            return Results.Ok(proposals);
-        }).WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+        app.MapGet("/proposals", ListProposalsAsync)
+          .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/proposals/{id:guid}/decision", HandleProposalDecisionAsync)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);

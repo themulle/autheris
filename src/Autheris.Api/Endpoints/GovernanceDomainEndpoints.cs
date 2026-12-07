@@ -1,7 +1,9 @@
 using System.Globalization;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Governance.Domains;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -92,10 +94,13 @@ public static class GovernanceDomainEndpoints
         return app;
     }
 
+    /// <summary>Largest offset position a domain list cursor may carry; a cursor above it is refused.</summary>
+    internal const int MaxOffset = 10_000;
+
+    internal const string DomainsListRouteId = "governance.domains.list";
+
     internal static async Task<IResult> ListDomainsAsync(
         HttpContext http,
-        int? limit,
-        int? offset,
         [FromServices] GovernanceDomainService service,
         CancellationToken ct)
     {
@@ -105,8 +110,63 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
-        var result = await service.ListDomainsAsync(sec, sec.TenantId, limit, offset, ct).ConfigureAwait(false);
-        return ToResult(result, http, list => Results.Ok(new { items = list.Select(ToDomainDto).ToList() }));
+        if (!PageRequestBinder.TryBind(http.Request, PagingLimits.Standard, out var page, out var pageProblem))
+        {
+            return pageProblem!;
+        }
+
+        if (!http.TryCreateBinding(DomainsListRouteId, out var binding, out var bindingProblem))
+        {
+            return bindingProblem!;
+        }
+
+        if (!http.TryUnwrapCursor(page.Cursor, binding, out var position, out var cursorProblem))
+        {
+            return cursorProblem!;
+        }
+
+        var offset = 0;
+        if (position is not null
+            && (!int.TryParse(position, NumberStyles.None, CultureInfo.InvariantCulture, out offset) || offset > MaxOffset))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is invalid.", http);
+        }
+
+        // The service authorizes first (governance administrators only) and caps one call at its own page size, so the
+        // window is filled with as many calls as it takes; one extra row tells whether another page follows.
+        var wanted = page.Limit + 1;
+        var rows = new List<GovernanceDomain>(wanted);
+        while (rows.Count < wanted)
+        {
+            var result = await service.ListDomainsAsync(sec, sec.TenantId, wanted - rows.Count, offset + rows.Count, ct).ConfigureAwait(false);
+            if (result.Status != DomainServiceStatus.Ok || result.Value is null)
+            {
+                return ToResult(result, http, _ => Results.Ok());
+            }
+
+            if (result.Value.Count == 0)
+            {
+                break;
+            }
+
+            rows.AddRange(result.Value);
+        }
+
+        var hasMore = rows.Count > page.Limit;
+        var window = hasMore ? rows.Take(page.Limit).ToList() : rows;
+        string? next = null;
+        if (hasMore)
+        {
+            var nextOffset = offset + window.Count;
+            if (nextOffset > MaxOffset)
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "The list is too large to page.", http);
+            }
+
+            next = http.WrapNextCursor(nextOffset.ToString(CultureInfo.InvariantCulture), binding);
+        }
+
+        return Results.Ok(new Page<object>([.. window.Select(ToDomainDto)], next));
     }
 
     internal static async Task<IResult> GetDomainAsync(

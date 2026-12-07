@@ -59,8 +59,13 @@ internal sealed class FakeContainerDomainRepository : IGovernanceDomainRepositor
     public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+    public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return Task.FromResult(_domains.FirstOrDefault(d => d.Tenant == tenant && d.IsSystemUnassigned)
+            ?? new GovernanceDomain(
+                Guid.NewGuid(), tenant, "Unassigned", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, true, 1, now, now));
+    }
 
     public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
         throw new NotSupportedException();

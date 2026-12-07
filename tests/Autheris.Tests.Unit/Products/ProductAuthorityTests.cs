@@ -191,7 +191,7 @@ public sealed class ProductAuthorityTests
         var ex = await Should.ThrowAsync<ProductException>(() => _h.Service.GetAsync(otherTenant, "sales", "orders_view"));
 
         ex.Failure.ShouldBe(ProductFailure.NotFound);
-        (await _h.Service.ListAsync(otherTenant, null, 50)).ShouldBeEmpty();
+        (await _h.Service.ListAsync(otherTenant, null, 50)).Items.ShouldBeEmpty();
     }
 
     [Fact]

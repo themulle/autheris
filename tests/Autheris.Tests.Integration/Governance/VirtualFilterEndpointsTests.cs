@@ -218,7 +218,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         context.Response.Body.Position = 0;
         using var doc = await JsonDocument.ParseAsync(context.Response.Body);
-        doc.RootElement.GetProperty("filters").GetArrayLength().ShouldBe(1);
+        doc.RootElement.GetProperty("items").GetArrayLength().ShouldBe(1);
     }
 
     private static object SyncBody(string commit) => new

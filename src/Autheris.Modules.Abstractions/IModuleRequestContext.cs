@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Security.Claims;
 using Autheris.Domain.Common;
@@ -40,4 +41,22 @@ public interface IModuleRequestContext
     IResult ServiceUnavailable(string detail, HttpContext? ctx = null);
 
     IResult Problem(int status, string code, string detail, HttpContext? ctx = null, IDictionary<string, object?>? extraExtensions = null);
+
+    /// <summary>
+    /// Binds <c>cursor</c> and <c>limit</c> of a list route (default 50, at most 200), refuses the retired paging names and a repeated or
+    /// malformed value, and verifies the cursor against the tenant, caller, route and query. Call it after the route's own gate.
+    /// </summary>
+    bool TryReadListPage(HttpContext context, string routeId, out ModuleListPage? page, out IResult? problem);
+
+    /// <summary>
+    /// Answers one page of the <paramref name="authorizedRows"/> as the common list envelope: ordered by the ordinal <paramref name="key"/>
+    /// (unique per row), strictly after the cursor position, with a signed <c>nextCursor</c>. The rows must already be authorized and
+    /// filtered; <c>totalCount</c> is their count. A set above the host's row ceiling is refused with 400.
+    /// </summary>
+    IResult OkListPage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> authorizedRows, Func<T, string> key);
+}
+
+/// <summary>The host's handle for one bound list request; obtained from <see cref="IModuleRequestContext.TryReadListPage"/>.</summary>
+public abstract class ModuleListPage
+{
 }

@@ -18,3 +18,21 @@ public sealed record ContainerGrantsResponse(
     IReadOnlyList<object>? CatalogGrants,
     bool CatalogGrantsTruncated,
     IReadOnlyList<object>? Deputies) : Page<ConsentGrantDto>(Items, NextCursor);
+
+/// <summary>
+/// A page of virtual filters. The profiles of the caller's tenants come on the first page only (they are few and bounded by the same
+/// row ceiling); later pages omit them.
+/// </summary>
+public sealed record VirtualFilterListPage(
+    IReadOnlyList<object> Items,
+    string? NextCursor,
+    int? TotalCount,
+    long Generation,
+    IReadOnlyList<object>? Profiles) : Page<object>(Items, NextCursor, TotalCount);
+
+/// <summary>A page of caller attribute definitions with the snapshot generation they were read from.</summary>
+public sealed record CallerAttributeListPage(
+    IReadOnlyList<object> Items,
+    string? NextCursor,
+    int? TotalCount,
+    long Generation) : Page<object>(Items, NextCursor, TotalCount);
