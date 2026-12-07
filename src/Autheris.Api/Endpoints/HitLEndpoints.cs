@@ -10,6 +10,7 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
+using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -23,11 +24,33 @@ public static class HitLEndpoints
     public sealed record ApproveTicketByIdRequest(string? TotpCode = null);
     public sealed record RejectTicketRequest(string ApprovalId, string? Reason);
 
+    /// <summary>Pending ticket as listed to approvers: the ticket fields plus the canonical <c>datasetId</c> (<c>targetTable</c> is kept).</summary>
+    public sealed record HitLPendingItem(
+        string ApprovalId,
+        string ToolName,
+        string TenantId,
+        string RequesterSid,
+        string DatasetId,
+        TableIdentifier TargetTable,
+        string? Justification,
+        DateTimeOffset CreatedAt,
+        DateTimeOffset ExpiresAt,
+        HitLApprovalStatus Status,
+        string? ApproverSid,
+        string? RejectionReason,
+        string? ItsmTicketId,
+        string? ItsmTicketUrl,
+        string? Signature)
+    {
+        public static HitLPendingItem From(HitLApprovalTicket t) => new(
+            t.ApprovalId, t.ToolName, t.TenantId, t.RequesterSid, Autheris.Domain.Common.DatasetId.Format(t.TargetTable), t.TargetTable,
+            t.Justification, t.CreatedAt, t.ExpiresAt, t.Status, t.ApproverSid, t.RejectionReason, t.ItsmTicketId, t.ItsmTicketUrl, t.Signature);
+    }
+
     public static IEndpointRouteBuilder MapHitLEndpoints(this IEndpointRouteBuilder app)
     {
         // F-AI-05: HitL Step-Up Approval Endpoints
         app.MapGet("/api/governance/hitl/pending", (
-            string? tenantId,
             HttpContext context,
             IHitLStepUpApprovalService hitlService,
             IOptions<GatewayOptions> options) =>
@@ -37,20 +60,14 @@ public static class HitLEndpoints
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
             }
 
-            // SEC C-05: Only approvers may list tickets, and only those of their own tenant.
+            // Only approvers may list tickets, and only those of the request tenant (own tenant, or the header tenant of a ClusterAdmin).
             if (!EndpointSecurity.IsRequestApprover(context))
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }
 
-            var effectiveTenant = ResolveListingTenant(context, tenantId);
-            if (effectiveTenant == null)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var tickets = hitlService.GetPendingTickets(effectiveTenant);
-            return Results.Ok(tickets);
+            var tickets = hitlService.GetPendingTickets(EndpointSecurity.GetRequestTenant(context).Value);
+            return Results.Ok(tickets.Select(HitLPendingItem.From).ToList());
         }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested);
 
         app.MapPost("/api/governance/hitl/approve", async (
@@ -151,24 +168,6 @@ public static class HitLEndpoints
         }).RequireAuthorization().WithAudit(AuditLevel.Full, AuditEventTypes.ConsentDenied);
 
         return app;
-    }
-
-    /// <summary>
-    /// SEC C-05: Tenant used for listing pending tickets. Without a query tenant the caller's own tenant is used
-    /// (never "all tenants"). A foreign tenant is only allowed for ClusterAdmin. Returns null when forbidden.
-    /// </summary>
-    internal static string? ResolveListingTenant(HttpContext context, string? requestedTenant)
-    {
-        var securityContext = EndpointSecurity.GetSecurityContext(context);
-        var ownTenant = (securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(context)).Value;
-        if (string.IsNullOrWhiteSpace(requestedTenant) ||
-            string.Equals(requestedTenant.Trim(), ownTenant, StringComparison.OrdinalIgnoreCase))
-        {
-            return ownTenant;
-        }
-
-        var isClusterAdmin = securityContext?.IsClusterAdmin ?? EndpointSecurity.IsClusterAdmin(context.User);
-        return isClusterAdmin ? requestedTenant.Trim() : null;
     }
 
     /// <summary>

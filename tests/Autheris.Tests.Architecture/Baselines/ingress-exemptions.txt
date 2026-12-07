@@ -88,7 +88,7 @@ route /api/v1/envoy/check/{**originalPath} | governance, consent, ReBAC, FinOps 
 route /api/v1/envoy/export/envoyfilter.yaml | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/envoy/export/wasmplugin.yaml | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/authz/explain | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/authz/objects/{objectName}/grants | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/authz/objects/{datasetId}/grants | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/2fa/enroll | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/2fa/verify-enrollment | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/access-profiles/{name} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
@@ -118,9 +118,9 @@ route /api/v1/products/sync/webhook/{tenant} | governance, signed Git push webho
 route /api/v1/profiles | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/profiles/{id} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/profiles/{id}/assignments/approve | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/tenants/{tenantId}/governance/rights/{realmId}/ | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/tenants/{tenantId}/lifecycle/deprovision | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/tenants/{tenantId}/lifecycle/locks/{realmId}/{userKey} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/governance/rights/{realmId}/ | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/lifecycle/deprovision | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/lifecycle/locks/{realmId}/{userKey} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/webhooks/config-sync | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
 route /api/webhooks/dbt-cloud | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
 route /api/webhooks/openmetadata | catalog integration, lineage, schema-registry, webhook or docs route; metadata only

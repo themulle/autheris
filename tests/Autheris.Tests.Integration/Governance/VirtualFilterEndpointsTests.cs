@@ -84,9 +84,8 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         return context.Response.StatusCode;
     }
 
-    private static object DavidFilterBody(string? tenant = null, string? evaluationMode = null, int? keySetMaxKeys = null) => new
+    private static object DavidFilterBody(string? evaluationMode = null, int? keySetMaxKeys = null) => new
     {
-        tenant,
         evaluation_mode = evaluationMode,
         key_set_max_keys = keySetMaxKeys,
         source = "lwetem_prod",
@@ -164,15 +163,10 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task PutFilter_ForAnotherTenant_Returns403_UnlessClusterAdmin()
+    public async Task PutFilter_OfAClusterAdminWithOverrideTenant_IsStoredInThatTenant()
     {
-        var foreign = Context(Tenant, DavidFilterBody(tenant: "other"), "FilterAdmin");
-        (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", foreign, _service), foreign)).ShouldBe(StatusCodes.Status403Forbidden);
-
-        var bareCluster = Context(Tenant, DavidFilterBody(tenant: "other"), "ClusterAdmin");
-        (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", bareCluster, _service), bareCluster)).ShouldBe(StatusCodes.Status403Forbidden);
-
-        var cluster = Context(Tenant, DavidFilterBody(tenant: "other"), "ClusterAdmin", "FilterAdmin");
+        // The request tenant is resolved before the handler (X-Tenant-ID of a canonical ClusterAdmin); the body carries no tenant.
+        var cluster = Context("other", DavidFilterBody(), "ClusterAdmin", "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", cluster, _service), cluster)).ShouldBe(StatusCodes.Status200OK);
         (await _repository.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem().TenantId.ShouldBe(new TenantId("other"));
     }

@@ -25,23 +25,21 @@ public static class FunctionalRightEndpoints
 
     public static IEndpointRouteBuilder MapFunctionalRightEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/tenants/{tenantId}/governance/rights/{realmId}")
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-            .RequireTenantRouteMatch();
+        var group = app.MapGroup("/api/v1/governance/rights/{realmId}")
+            .RequireAuthorization(GatewayPolicies.GovernanceAdmin);
 
         group.MapGet("", async (
-            string tenantId,
             string realmId,
+            HttpContext httpContext,
             IFunctionalRightRepository repository,
             CancellationToken ct) =>
         {
-            var mappings = await repository.GetMappingsAsync(new TenantId(tenantId), realmId, ct).ConfigureAwait(false);
+            var mappings = await repository.GetMappingsAsync(EndpointSecurity.GetRequestTenant(httpContext), realmId, ct).ConfigureAwait(false);
             return Results.Ok(mappings);
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         // Single approval: the save of a governance admin is the approval; the mapping is effective immediately.
         group.MapPost("", async (
-            string tenantId,
             string realmId,
             SaveMappingRequest request,
             HttpContext httpContext,
@@ -56,7 +54,7 @@ public static class FunctionalRightEndpoints
             return await RefusedAsProblemAsync(httpContext, async () =>
             {
                 var mapping = await mapper.SaveMappingAsync(
-                    new TenantId(tenantId),
+                    EndpointSecurity.GetRequestTenant(httpContext),
                     realmId,
                     request.GroupOrRole,
                     new FunctionalRight(request.FunctionalRight),
@@ -64,12 +62,11 @@ public static class FunctionalRightEndpoints
                     writer,
                     ct).ConfigureAwait(false);
 
-                return Results.Created($"/api/v1/tenants/{tenantId}/governance/rights/{realmId}", mapping);
+                return Results.Created($"/api/v1/governance/rights/{Uri.EscapeDataString(realmId)}", mapping);
             }).ConfigureAwait(false);
         }).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         group.MapDelete("", async (
-            string tenantId,
             string realmId,
             string groupOrRole,
             string functionalRight,
@@ -85,7 +82,7 @@ public static class FunctionalRightEndpoints
             return await RefusedAsProblemAsync(httpContext, async () =>
             {
                 await mapper.DeleteMappingAsync(
-                    new TenantId(tenantId),
+                    EndpointSecurity.GetRequestTenant(httpContext),
                     realmId,
                     groupOrRole,
                     new FunctionalRight(functionalRight),

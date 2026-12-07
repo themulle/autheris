@@ -90,9 +90,59 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         repo.ServiceSetSaves.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task LegacyTenantBodyOrQuery_IsNotHonoured()
+    {
+        // SEC-1625-01: a body or query tenant selects nothing; the request tenant is the only source.
+        var repo = new InMemoryCallerAttributeRepository();
+        var options = Options.Create(new GatewayOptions { CallerAttributes = CallerAttributeTestSupport.Options() });
+        var service = new CallerAttributeAdministrationService(repo, new InMemoryCallerAttributeRegistry(), new InMemoryAuditLogRepository(), options, TimeProvider.System, []);
+
+        DefaultHttpContext Ctx(object? body, string? query)
+        {
+            var ctx = new DefaultHttpContext
+            {
+                RequestServices = new ServiceCollection().AddLogging().AddAuditWriterOver(new InMemoryAuditLogRepository()).BuildServiceProvider()
+            };
+            ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
+            {
+                UserSid = new Sid("S-1-5-21-1-1"),
+                TenantId = Tenant,
+                GroupSids = new HashSet<Sid>(),
+                TenantRoles = new HashSet<string>([nameof(GatewayRole.CallerAttributeApprover)]),
+                ClusterRoles = new HashSet<string>([nameof(GatewayRole.GovernanceAdmin), nameof(GatewayRole.ClusterAdmin)]),
+                AuthenticationScheme = "Bearer",
+                GroupResolutionStatus = GroupResolutionStatus.Complete
+            };
+            if (query is not null)
+            {
+                ctx.Request.QueryString = new QueryString(query);
+            }
+
+            if (body is not null)
+            {
+                ctx.Request.ContentType = "application/json";
+                ctx.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body));
+            }
+
+            ctx.Response.Body = new MemoryStream();
+            return ctx;
+        }
+
+        var put = Ctx(new { tenant = "tenant-other", application_id = "app-1", attribute = "cost_center", values = new[] { "cc-1" } }, null);
+        await (await CallerAttributeAdminEndpoints.PutServiceSetAsync(put, service)).ExecuteAsync(put);
+        var delete = Ctx(null, "?tenant=tenant-other");
+        await (await CallerAttributeAdminEndpoints.DeleteDefinitionAsync("cost_center", delete, service)).ExecuteAsync(delete);
+
+        repo.TenantsUsed.ShouldNotBeEmpty();
+        repo.TenantsUsed.ShouldAllBe(t => t == Tenant);
+    }
+
     private sealed class InMemoryCallerAttributeRepository : ICallerAttributeRepository
     {
         public int ServiceSetSaves { get; private set; }
+
+        public List<TenantId> TenantsUsed { get; } = [];
 
         public Task<CallerAttributeStoreSnapshot> LoadCallerAttributeSnapshotAsync(CancellationToken ct = default) =>
             Task.FromResult(CallerAttributeStoreSnapshot.Empty);
@@ -100,17 +150,24 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         public Task<long> GetCallerAttributeGenerationAsync(CancellationToken ct = default) => Task.FromResult(0L);
 
         public Task<CallerAttributeChangeResult> SaveDefinitionAsync(
-            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default) =>
-            Task.FromResult(CallerAttributeChangeResult.Applied);
+            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default)
+        {
+            TenantsUsed.Add(definition.Tenant);
+            return Task.FromResult(CallerAttributeChangeResult.Applied);
+        }
 
         public Task<CallerAttributeChangeResult> DeleteDefinitionAsync(
-            TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default) =>
-            Task.FromResult(CallerAttributeChangeResult.Applied);
+            TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default)
+        {
+            TenantsUsed.Add(tenant);
+            return Task.FromResult(CallerAttributeChangeResult.Applied);
+        }
 
         public Task<CallerAttributeChangeResult> SaveServiceSetAsync(
             TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default)
         {
             ServiceSetSaves++;
+            TenantsUsed.Add(tenant);
             return Task.FromResult(CallerAttributeChangeResult.Applied);
         }
     }

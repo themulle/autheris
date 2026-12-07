@@ -281,16 +281,10 @@ public sealed class GrantRecordExportAndVerifyTests
             new GrantRecordVerifyRequest(GrantId: tenantAGrantId), lowPrivVerifyCtx, service)).ExecuteAsync(lowPrivVerifyCtx);
         lowPrivVerifyCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
-        // Non-ClusterAdmin requesting explicit cross-tenant tenantId -> 403 CROSS_TENANT_ACCESS_FORBIDDEN
+        // Non-ClusterAdmin sending a foreign tenant header never reaches the handler (the factory refuses it; the middleware answers 403)
         var crossTenantCtx = CreateHttpContext(TenantA, "TenantAdmin");
-        await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(
-            tenantBGrantId, crossTenantCtx, service, tenantId: TenantB.Value)).ExecuteAsync(crossTenantCtx);
-        crossTenantCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        crossTenantCtx.Response.Body.Position = 0;
-        using (var errDoc = await JsonDocument.ParseAsync(crossTenantCtx.Response.Body))
-        {
-            errDoc.RootElement.GetProperty("code").GetString().ShouldBe(ApiErrorCodes.CrossTenantAccessForbidden);
-        }
+        crossTenantCtx.Request.Headers["X-Tenant-ID"] = TenantB.Value;
+        Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(crossTenantCtx));
 
         // Non-ClusterAdmin requesting cross-tenant grantId on own tenant -> 404 GRANT_NOT_FOUND (no existence oracle)
         var oracleCtx = CreateHttpContext(TenantA, "SecurityAuditor");
@@ -302,10 +296,12 @@ public sealed class GrantRecordExportAndVerifyTests
             notFoundDoc.RootElement.GetProperty("code").GetString().ShouldBe(ConsentDecisionErrorCodes.GrantNotFound);
         }
 
-        // ClusterAdmin requesting explicit cross-tenant tenantId -> 200 OK
+        // ClusterAdmin selecting the tenant through the header -> 200 OK
         var clusterCtx = CreateHttpContext(TenantA, "ClusterAdmin");
+        clusterCtx.Request.Headers["X-Tenant-ID"] = TenantB.Value;
+        clusterCtx.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(clusterCtx);
         await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(
-            tenantBGrantId, clusterCtx, service, tenantId: TenantB.Value)).ExecuteAsync(clusterCtx);
+            tenantBGrantId, clusterCtx, service)).ExecuteAsync(clusterCtx);
         clusterCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
     }
 
@@ -322,6 +318,17 @@ public sealed class GrantRecordExportAndVerifyTests
         await writer.GrantAsync(tx, BuildConsent(TenantB, grantB, BaseTime, BaseTime.AddDays(30)), BuildInput(TenantB, "S-1-5-21-2", "approved", BaseTime));
         var service = new GrantRecordExportService(store, signer, new GrantChainVerifier(store, signer), new InMemoryAuditLogRepository());
         return (service, grantA, grantB);
+    }
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void BodyTenantId_IsRejectedOrIgnored()
+    {
+        // SEC-1625-12: the verify body carries no tenant; a sent tenantId is rejected, never used as a selector.
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize<GrantRecordVerifyRequest>(
+            """{"grantId":null,"tenantId":"tenant-b"}""", WebJson));
     }
 
     private static DefaultHttpContext CreateHttpContext(TenantId tenant, string role)

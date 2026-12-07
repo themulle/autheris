@@ -61,6 +61,26 @@ public static partial class GovernanceEndpoints
     /// owner-group member reads only the entries of objects in the containers whose owner group they belong to. <c>view</c> narrows the listing
     /// (<c>decisions</c>, <c>self-grants</c>, <c>decisions-by-service-principals</c>). A malformed or foreign cursor is a 400, never a silent restart.
     /// </summary>
+    private const string PlatformScope = "platform";
+
+    internal static async Task<IResult> GetArticle10CertificateAsync(IEuAiActAuditExporter exporter, HttpContext context)
+    {
+        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
+        if (!isPrivileged)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        // The request tenant only: the claim tenant, or the X-Tenant-ID tenant of a canonical ClusterAdmin.
+        var reqTenant = EndpointSecurity.GetRequestTenant(context);
+        var tenantId = !string.IsNullOrWhiteSpace(reqTenant.Value) ? reqTenant.Value : throw new Autheris.Domain.Exceptions.TenantUnresolvedException();
+
+        var cert = await exporter.GenerateCertificateAsync(tenantId, context.RequestAborted).ConfigureAwait(false);
+        context.Response.Headers["X-Certificate-Id"] = cert.CertificateId;
+        context.Response.Headers["X-Integrity-Seal"] = cert.IntegritySealSha256;
+        return Results.Ok(cert);
+    }
+
     internal static async Task<IResult> ListAuditPageAsync(
         HttpContext context,
         IAuditLogRepository auditRepository,
@@ -69,20 +89,29 @@ public static partial class GovernanceEndpoints
         string? targetTable,
         string? actor,
         DateTimeOffset? since,
-        string? tenant,
+        string? scope,
         string? view = null)
     {
         var effectiveTenant = ResolveRequestTenant(context);
         var tenantWide = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
-        if (!string.IsNullOrWhiteSpace(tenant) && !string.Equals(tenant, effectiveTenant.Value, StringComparison.Ordinal))
+        if (scope is not null)
         {
-            // DT-A-6: the platform bucket (_platform) is readable by canonical ClusterAdmin only; every other reserved value stays rejected.
-            if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User) || !StoredTenant.IsValidAudit(tenant))
+            // The platform bucket is a bucket selector, not a tenant selector: canonical ClusterAdmin only, evaluated before any read.
+            if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return ApiProblems.Forbidden(ApiErrorCodes.CrossTenantAccessForbidden, "Cross-tenant access forbidden.", context);
             }
 
-            effectiveTenant = StoredTenant.ParseAudit(tenant);
+            if (!string.Equals(scope, PlatformScope, StringComparison.Ordinal) || EndpointSecurity.IsTenantOverride(context))
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Supported scope: platform (not combinable with a tenant override).", context);
+            }
+
+            effectiveTenant = TenantId.Platform;
+            tenantWide = true;
+        }
+        else if (EndpointSecurity.IsTenantOverride(context))
+        {
             tenantWide = true;
         }
 
@@ -277,30 +306,9 @@ public static partial class GovernanceEndpoints
             HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         // F-AI-12-B: EU AI Act Article 10 Compliance Certificate Endpoint
-        app.MapGet("/api/governance/eu-ai-act/article-10-certificate", async (
+        app.MapGet("/api/governance/eu-ai-act/article-10-certificate", (
             IEuAiActAuditExporter exporter,
-            HttpContext context) =>
-        {
-            var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
-
-            if (!isPrivileged)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var isCanonicalClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
-            var tenantId = context.Request.Query["tenantId"].ToString();
-            if (!isCanonicalClusterAdmin || string.IsNullOrWhiteSpace(tenantId))
-            {
-                var reqTenant = EndpointSecurity.GetRequestTenant(context);
-                tenantId = !string.IsNullOrWhiteSpace(reqTenant.Value) ? reqTenant.Value : throw new Autheris.Domain.Exceptions.TenantUnresolvedException();
-            }
-
-            var cert = await exporter.GenerateCertificateAsync(tenantId, context.RequestAborted);
-            context.Response.Headers["X-Certificate-Id"] = cert.CertificateId;
-            context.Response.Headers["X-Integrity-Seal"] = cert.IntegritySealSha256;
-            return Results.Ok(cert);
-        }).RequireAuthorization(GatewayPolicies.ComplianceCertificateRead)
+            HttpContext context) => GetArticle10CertificateAsync(exporter, context)).RequireAuthorization(GatewayPolicies.ComplianceCertificateRead)
           .WithAudit(AuditLevel.Full, AuditEventTypes.MetadataExport);
 
         // GDPR Article 15 PDF Export for Data Protection Officers (DSB)

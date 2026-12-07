@@ -527,8 +527,7 @@ public sealed partial class AdvisoryRegressionTests
         var result = await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(
             Guid.NewGuid(),
             ctx,
-            Substitute.For<Autheris.Application.Governance.Grants.Records.IGrantRecordExportService>(),
-            tenantId: "tenant-b");
+            Substitute.For<Autheris.Application.Governance.Grants.Records.IGrantRecordExportService>());
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
     }
 

@@ -227,22 +227,18 @@ public static partial class VirtualFilterEndpoints
     private static async Task<VirtualFilterSyncRequest?> ReadSyncRequestAsync(HttpContext context, SecurityPrincipalContext security)
     {
         var body = await ReadAsync<SyncBody>(context).ConfigureAwait(false);
-        var tenant = ResolveTenant(security, body.Tenant);
-        if (tenant == null)
-        {
-            return null;
-        }
+        var tenant = EndpointSecurity.GetRequestTenant(context);
 
         if (string.IsNullOrWhiteSpace(body.Path) || string.IsNullOrWhiteSpace(body.Commit))
         {
             throw new ArgumentException("A sync needs the path and commit of the file repository.");
         }
 
-        var profiles = (body.Profiles ?? []).Select(p => p.Value.ToModel(p.Key, tenant.Value)).ToList();
+        var profiles = (body.Profiles ?? []).Select(p => p.Value.ToModel(p.Key, tenant)).ToList();
         return new VirtualFilterSyncRequest(
-            tenant.Value,
+            tenant,
             new ManagedBy(body.Path, body.Commit),
-            (body.Filters ?? []).Select(p => p.Value.ToModel(p.Key, tenant.Value)).ToList(),
+            (body.Filters ?? []).Select(p => p.Value.ToModel(p.Key, tenant)).ToList(),
             profiles)
         {
             ExplicitKeyBudgets = ExplicitKeyBudgets((body.Profiles ?? []).Select(p => p.Value), profiles)
@@ -262,7 +258,6 @@ public static partial class VirtualFilterEndpoints
 
     internal sealed class SyncBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
         [JsonPropertyName("path")] public string Path { get; set; } = string.Empty;
         [JsonPropertyName("commit")] public string Commit { get; set; } = string.Empty;
         [JsonPropertyName("filters")] public Dictionary<string, FilterBody>? Filters { get; set; }

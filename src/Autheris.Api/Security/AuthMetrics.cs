@@ -12,4 +12,7 @@ internal static class AuthMetrics
 
     public static readonly Counter<long> ForwardAuthRoleDiscarded = Meter.CreateCounter<long>(
         "autheris_forwardauth_role_discarded_total", description: "ForwardAuth header roles discarded, by fixed reason.");
+
+    public static readonly Counter<long> CrossTenantDenialSuppressed = Meter.CreateCounter<long>(
+        "autheris.audit.cross_tenant_denial_suppressed", description: "Cross-tenant denial audit entries suppressed by the per-principal, global or table-full bound, by fixed reason.");
 }

@@ -470,7 +470,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
 
     private async Task<TableIdentifier?> ParseAsync(string? id, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(id) || id.Length > DatasetIdResolver.MaxDatasetIdLength)
+        if (string.IsNullOrWhiteSpace(id) || id.Length > DatasetId.MaxLength)
         {
             return null;
         }
@@ -480,7 +480,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             return await _tables.GetActiveTableIdentifierByIdAsync(guid, ct).ConfigureAwait(false);
         }
 
-        return TableIdentifier.TryParse(id.Replace('/', '.'), out var identifier) ? identifier : null;
+        return DatasetId.TryParse(id, out var identifier) ? identifier : null;
     }
 
     // The scope is not None here, so the resolution usually carries the tenant; a ClusterAdmin without a resolved tenant is audited under its claim,

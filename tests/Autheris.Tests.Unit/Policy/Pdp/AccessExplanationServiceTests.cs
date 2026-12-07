@@ -134,6 +134,38 @@ public sealed class AccessExplanationServiceTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task HiddenUnknownAndOtherTenantDataset_IdenticalNotFound()
+    {
+        // SEC-1625-22: hidden by policy, unknown and other-tenant datasets give the same outcome and no payload on explain and grants.
+        var caller = Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin");
+
+        var hidden = Create(Meta("tenant-a"), visible: false);
+        var hiddenExplain = await hidden.ExplainAsync(caller, Req("S-1-ADMIN"));
+        var hiddenGrants = await hidden.ListGrantsAsync(caller, "default.dbo.orders");
+
+        var unknown = Create(null);
+        var unknownExplain = await unknown.ExplainAsync(caller, Req("S-1-ADMIN"));
+        var unknownGrants = await unknown.ListGrantsAsync(caller, "default.dbo.orders");
+
+        var foreign = Create(Meta("tenant-b"));
+        var foreignExplain = await foreign.ExplainAsync(caller, Req("S-1-ADMIN"));
+        var foreignGrants = await foreign.ListGrantsAsync(caller, "default.dbo.orders");
+
+        foreach (var explain in new[] { hiddenExplain, unknownExplain, foreignExplain })
+        {
+            explain.Outcome.ShouldBe(ExplainOutcome.NotFound);
+            explain.Explanation.ShouldBeNull();
+        }
+
+        foreach (var grants in new[] { hiddenGrants, unknownGrants, foreignGrants })
+        {
+            grants.Outcome.ShouldBe(ExplainOutcome.NotFound);
+            grants.Grants.ShouldBeNull();
+        }
+    }
+
+    [Fact]
     public async Task Explain_CrossTenant_Uniform404()
     {
         // A caller of another tenant, even with a cluster role, cannot see tenant-a's object through its own tenant.

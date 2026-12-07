@@ -38,12 +38,11 @@ public static partial class UsageEndpoints
                 string? from = null,
                 string? to = null,
                 string? by = null,
-                string? tenant = null,
                 int? limit = null,
                 string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleMeReportAsync(httpContext, reportService, from, to, by, tenant, limit, cursor, format, ct)),
+                HandleMeReportAsync(httpContext, reportService, from, to, by, limit, cursor, format, ct)),
             GatewayPolicies.AuthenticatedCaller,
             AuditLevel.Summarized,
             AuditEventTypes.CatalogRead);
@@ -54,12 +53,11 @@ public static partial class UsageEndpoints
                 [FromServices] IUsageReportService reportService,
                 string? from = null,
                 string? to = null,
-                string? tenant = null,
                 int? limit = null,
                 string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleSimpleAdminReportAsync(httpContext, reportService, "users", UsageGroupBy.User, false, from, to, tenant, limit, cursor, format, ct)),
+                HandleSimpleAdminReportAsync(httpContext, reportService, "users", UsageGroupBy.User, false, from, to, limit, cursor, format, ct)),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -71,7 +69,6 @@ public static partial class UsageEndpoints
                 string? from = null,
                 string? to = null,
                 string? by = null,
-                string? tenant = null,
                 int? limit = null,
                 string? cursor = null,
                 string? format = null,
@@ -82,7 +79,7 @@ public static partial class UsageEndpoints
                     return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Parameter 'by' must be 'group' or 'billing_group'.", httpContext));
                 }
 
-                return HandleSimpleAdminReportAsync(httpContext, reportService, "groups", groupBy, true, from, to, tenant, limit, cursor, format, ct);
+                return HandleSimpleAdminReportAsync(httpContext, reportService, "groups", groupBy, true, from, to, limit, cursor, format, ct);
             }),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
@@ -95,7 +92,6 @@ public static partial class UsageEndpoints
                 string? from = null,
                 string? to = null,
                 string? by = null,
-                string? tenant = null,
                 int? limit = null,
                 string? cursor = null,
                 string? format = null,
@@ -106,27 +102,26 @@ public static partial class UsageEndpoints
                     return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Invalid 'by' grouping for tenant usage report.", httpContext));
                 }
 
-                return HandleSimpleAdminReportAsync(httpContext, reportService, "tenant", groupBy, true, from, to, tenant, limit, cursor, format, ct);
+                return HandleSimpleAdminReportAsync(httpContext, reportService, "tenant", groupBy, true, from, to, limit, cursor, format, ct);
             }),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
 
         ConfigureReportEndpoint(
-            app.MapGet("/api/v1/usage/tables/{tableId}", (
-                string tableId,
+            app.MapGet("/api/v1/usage/tables/{datasetId}", (
+                string datasetId,
                 HttpContext httpContext,
                 [FromServices] IUsageReportService reportService,
                 [FromServices] IOptions<UsageAccountingOptions> options,
                 string? from = null,
                 string? to = null,
                 string? by = null,
-                string? tenant = null,
                 int? limit = null,
                 string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleTableReportAsync(tableId, httpContext, reportService, options, from, to, by, tenant, limit, cursor, format, ct)),
+                HandleTableReportAsync(datasetId, httpContext, reportService, options, from, to, by, limit, cursor, format, ct)),
             GatewayPolicies.AuthenticatedCaller,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -137,12 +132,11 @@ public static partial class UsageEndpoints
                 [FromServices] IUsageReportService reportService,
                 string? from = null,
                 string? to = null,
-                string? tenant = null,
                 int? limit = null,
                 string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleSimpleAdminReportAsync(httpContext, reportService, "sources", UsageGroupBy.DataSource, false, from, to, tenant, limit, cursor, format, ct)),
+                HandleSimpleAdminReportAsync(httpContext, reportService, "sources", UsageGroupBy.DataSource, false, from, to, limit, cursor, format, ct)),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -154,7 +148,6 @@ public static partial class UsageEndpoints
                 string? from = null,
                 string? to = null,
                 string? by = null,
-                string? tenant = null,
                 int? limit = null,
                 string? cursor = null,
                 string? format = null,
@@ -165,7 +158,7 @@ public static partial class UsageEndpoints
                     return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Parameter 'by' must be 'application' or 'client'.", httpContext));
                 }
 
-                return HandleSimpleAdminReportAsync(httpContext, reportService, "applications", groupBy, false, from, to, tenant, limit, cursor, format, ct);
+                return HandleSimpleAdminReportAsync(httpContext, reportService, "applications", groupBy, false, from, to, limit, cursor, format, ct);
             }),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
@@ -178,12 +171,11 @@ public static partial class UsageEndpoints
                 [FromServices] IUsageReportService reportService,
                 string? from = null,
                 string? to = null,
-                string? tenant = null,
                 int? limit = null,
                 string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleGrantReportAsync(grantId, httpContext, reportService, from, to, tenant, limit, cursor, format, ct)),
+                HandleGrantReportAsync(grantId, httpContext, reportService, from, to, limit, cursor, format, ct)),
             GatewayPolicies.AuthenticatedCaller,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -193,9 +185,8 @@ public static partial class UsageEndpoints
                 string userSid,
                 HttpContext httpContext,
                 [FromServices] IUsageReportService reportService,
-                string? tenant = null,
                 CancellationToken ct = default) =>
-                HandleEraseUserAsync(userSid, httpContext, reportService, tenant, ct)),
+                HandleEraseUserAsync(userSid, httpContext, reportService, ct)),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
             AuditEventTypes.UsageDataErased);
@@ -218,7 +209,6 @@ public static partial class UsageEndpoints
         string? from,
         string? to,
         string? by,
-        string? tenant,
         int? limit,
         string? cursor,
         string? format,
@@ -227,12 +217,6 @@ public static partial class UsageEndpoints
         if (!TryGetAuthenticatedCaller(httpContext, out var secContext, out var authErr))
         {
             return authErr!;
-        }
-
-        if (!string.IsNullOrWhiteSpace(tenant)
-            && !string.Equals(tenant.Trim(), secContext.TenantId.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            return ApiProblems.Forbidden(ApiErrorCodes.CrossTenantAccessForbidden, "Cross-tenant queries are not permitted on /usage/me.", httpContext);
         }
 
         if (!TryParseGroupBy(by, UsageGroupBy.Day, ["day", "source", "table", "application", "client"], out var groupBy))
@@ -278,13 +262,12 @@ public static partial class UsageEndpoints
         bool includeTenantTotal,
         string? from,
         string? to,
-        string? tenant,
         int? limit,
         string? cursor,
         string? format,
         CancellationToken ct)
     {
-        if (!TryResolveTargetTenant(httpContext, tenant, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
+        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
         {
             return tenantErr!;
         }
@@ -333,30 +316,30 @@ public static partial class UsageEndpoints
     }
 
     internal static async Task<IResult> HandleTableReportAsync(
-        string tableId,
+        string datasetId,
         HttpContext httpContext,
         IUsageReportService reportService,
         IOptions<UsageAccountingOptions> options,
         string? from,
         string? to,
         string? by,
-        string? tenant,
         int? limit,
         string? cursor,
         string? format,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(tableId))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "tableId is required.", httpContext);
-        }
-
         if (!TryGetAuthenticatedCaller(httpContext, out var secContext, out var authErr))
         {
             return authErr!;
         }
 
-        if (!TryResolveTargetTenant(httpContext, tenant, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
+        // Parse failure is a fixed 400 for every caller (admin path included) and never echoes the input.
+        if (!DatasetId.TryParse(datasetId, out var parsedTable))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
+        }
+
+        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
         {
             return tenantErr!;
         }
@@ -364,11 +347,6 @@ public static partial class UsageEndpoints
         bool isUsageAdmin = IsUsageAdmin(httpContext);
         if (!isUsageAdmin)
         {
-            if (!TableIdentifier.TryParse(tableId.Trim(), out var parsedTable))
-            {
-                return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Usage report for this table requires UsageAdmin or table ownership.", httpContext);
-            }
-
             var ownershipRepo = httpContext.RequestServices?.GetService<IContainerOwnership>();
             if (ownershipRepo is null
                 || !await ownershipRepo.IsAuthorizedApproverForTableAsync(parsedTable, secContext.UserSid, ct).ConfigureAwait(false))
@@ -387,7 +365,7 @@ public static partial class UsageEndpoints
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Per-user attribution on table usage reports is disabled for non-administrators.", httpContext);
         }
 
-        string trimmedTable = tableId.Trim();
+        string trimmedTable = DatasetId.Format(parsedTable);
         return await ExecuteReportAsync(
             httpContext,
             reportService,
@@ -423,7 +401,6 @@ public static partial class UsageEndpoints
         IUsageReportService reportService,
         string? from,
         string? to,
-        string? tenant,
         int? limit,
         string? cursor,
         string? format,
@@ -439,7 +416,7 @@ public static partial class UsageEndpoints
             return authErr!;
         }
 
-        if (!TryResolveTargetTenant(httpContext, tenant, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
+        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
         {
             return tenantErr!;
         }
@@ -485,10 +462,9 @@ public static partial class UsageEndpoints
         string userSid,
         HttpContext httpContext,
         IUsageReportService reportService,
-        string? tenant,
         CancellationToken ct)
     {
-        if (!TryResolveTargetTenant(httpContext, tenant, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
+        if (!TryResolveTargetTenant(httpContext, clusterAdminRequiresTenant: true, out var targetTenant, out var tenantErr))
         {
             return tenantErr!;
         }
@@ -646,42 +622,18 @@ public static partial class UsageEndpoints
 
     private static bool TryResolveTargetTenant(
         HttpContext httpContext,
-        string? tenant,
         bool clusterAdminRequiresTenant,
         out TenantId targetTenant,
         out IResult? error)
     {
-        var callerTenant = EndpointSecurity.GetRequestTenant(httpContext);
-        bool isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User);
-
-        if (clusterAdminRequiresTenant && isClusterAdmin && string.IsNullOrWhiteSpace(tenant))
+        targetTenant = default;
+        if (clusterAdminRequiresTenant && EndpointSecurity.RequireTenantSelectionForClusterAdmin(httpContext) is { } selectionError)
         {
-            targetTenant = default;
-            error = ApiProblems.BadRequest(ApiErrorCodes.InvalidTenantId, "ClusterAdmin callers must specify the target tenant via the 'tenant' query parameter.", httpContext);
+            error = selectionError;
             return false;
         }
 
-        if (!string.IsNullOrWhiteSpace(tenant))
-        {
-            string trimmed = tenant.Trim();
-            if (!string.Equals(trimmed, callerTenant.Value, StringComparison.OrdinalIgnoreCase) && !isClusterAdmin)
-            {
-                targetTenant = default;
-                error = ApiProblems.Forbidden(ApiErrorCodes.CrossTenantAccessForbidden, "Only a canonical ClusterAdmin may access another tenant's usage.", httpContext);
-                return false;
-            }
-
-            if (!TenantId.TryParse(trimmed, out targetTenant))
-            {
-                error = ApiProblems.BadRequest(ApiErrorCodes.InvalidTenantId, "Invalid tenant identifier.", httpContext);
-                return false;
-            }
-
-            error = null;
-            return true;
-        }
-
-        targetTenant = callerTenant;
+        targetTenant = EndpointSecurity.GetRequestTenant(httpContext);
         error = null;
         return true;
     }

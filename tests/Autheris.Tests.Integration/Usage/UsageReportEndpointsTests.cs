@@ -89,4 +89,30 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
         res.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync()).ShouldContain(ApiErrorCodes.UsageReportInvalidRange);
     }
+
+    [Fact]
+    public async Task ClusterAdminHeader_IsRequiredOnAdminReports()
+    {
+        var clusterAdmin = CreateClient("ClusterAdmin");
+
+        // without the tenant header a ClusterAdmin must name the tenant on a report that acts on exactly one tenant
+        (await clusterAdmin.GetAsync("/api/v1/usage/users")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // the legacy query parameter is not a selector
+        (await clusterAdmin.GetAsync("/api/v1/usage/users?tenant=tenant-default")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/usage/users");
+        request.Headers.Add("X-Tenant-ID", "tenant-default");
+        (await clusterAdmin.SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task ClusterAdminHeader_ForeignHeaderOfTenantAdmin_Is403()
+    {
+        var admin = CreateClient("TenantAdmin");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/usage/users");
+        request.Headers.Add("X-Tenant-ID", "tenant-other");
+
+        (await admin.SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
 }

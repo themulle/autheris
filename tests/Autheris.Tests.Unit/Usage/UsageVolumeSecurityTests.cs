@@ -37,14 +37,14 @@ public sealed class UsageVolumeSecurityTests
 
         var invCtx = harness.CreateHttpContext();
         var (invStatus, invBody) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(invCtx, harness.Service, "users", UsageGroupBy.User, false, "2026-11-10", "2026-11-01", null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(invCtx, harness.Service, "users", UsageGroupBy.User, false, "2026-11-10", "2026-11-01", null, null, null, CancellationToken.None),
             invCtx);
         invStatus.ShouldBe(StatusCodes.Status400BadRequest);
         invBody.ShouldContain(ApiErrorCodes.UsageReportInvalidRange);
 
         var overCtx = harness.CreateHttpContext();
         var (overStatus, overBody) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(overCtx, harness.Service, "users", UsageGroupBy.User, false, "2026-10-01", "2026-11-15", null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(overCtx, harness.Service, "users", UsageGroupBy.User, false, "2026-10-01", "2026-11-15", null, null, null, CancellationToken.None),
             overCtx);
         overStatus.ShouldBe(StatusCodes.Status400BadRequest);
         overBody.ShouldContain(ApiErrorCodes.UsageReportInvalidRange);
@@ -60,7 +60,7 @@ public sealed class UsageVolumeSecurityTests
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, 100, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, 100, null, null, CancellationToken.None),
             ctx);
         status.ShouldBe(StatusCodes.Status200OK);
 
@@ -84,7 +84,7 @@ public sealed class UsageVolumeSecurityTests
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "groups", UsageGroupBy.Group, true, null, null, null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "groups", UsageGroupBy.Group, true, null, null, null, null, null, CancellationToken.None),
             ctx);
         status.ShouldBe(StatusCodes.Status200OK);
 
@@ -107,7 +107,7 @@ public sealed class UsageVolumeSecurityTests
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None),
             ctx);
         status.ShouldBe(StatusCodes.Status200OK);
 
@@ -128,7 +128,7 @@ public sealed class UsageVolumeSecurityTests
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None),
             ctx);
         status.ShouldBe(StatusCodes.Status200OK);
 

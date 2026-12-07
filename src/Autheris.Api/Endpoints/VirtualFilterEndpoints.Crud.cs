@@ -42,13 +42,9 @@ public static partial class VirtualFilterEndpoints
                 return await AuditDeniedAsync(context, security, requiredRole).ConfigureAwait(false);
             }
 
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden();
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
-            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant.Value), actor, context.RequestAborted).ConfigureAwait(false);
+            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant), actor, context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(FilterView(saved));
         });
 
@@ -63,19 +59,15 @@ public static partial class VirtualFilterEndpoints
         ExecuteAsync(context, GatewayRole.GovernanceAdmin, async (security, actor) =>
         {
             var body = await ReadAsync<ProfileBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden();
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             // Declarative grant (D5): Data Governance of the target tenant only, checked here and again in the service.
-            if (!IsDataGovernance(context, security, tenant.Value))
+            if (!IsDataGovernance(context, security, tenant))
             {
                 return await AuditDeniedAsync(context, security, GatewayRole.GovernanceAdmin).ConfigureAwait(false);
             }
 
-            var model = body.ToModel(name, tenant.Value);
+            var model = body.ToModel(name, tenant);
             var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(ProfileView(saved));
         });
@@ -196,7 +188,6 @@ public static partial class VirtualFilterEndpoints
 
     internal sealed class FilterBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
         [JsonPropertyName("source")] public string Source { get; set; } = string.Empty;
         [JsonPropertyName("key_columns")] public List<string>? KeyColumns { get; set; }
         [JsonPropertyName("from")] public TableRef? From { get; set; }
@@ -307,7 +298,6 @@ public static partial class VirtualFilterEndpoints
 
     internal sealed class ProfileBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
         [JsonPropertyName("grantee")] public GranteeBody? Grantee { get; set; }
         [JsonPropertyName("scope")] public string Scope { get; set; } = string.Empty;
         [JsonPropertyName("uncovered")] public string? Uncovered { get; set; }

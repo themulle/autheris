@@ -325,6 +325,22 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             allowPlaintextSecret: true);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task TenantFromHeader_Only()
+    {
+        // The export takes its tenant from the request tenant (the ClusterAdmin header), never from a query or body value.
+        var service = new TenantRecordingExportService();
+        var ctx = BuildHttpContext(new TenantId("tenant-a"), "ClusterAdmin");
+        ctx.Request.Headers["X-Tenant-ID"] = "tenant-b";
+        ctx.Request.QueryString = new QueryString("?tenantId=tenant-c");
+        ctx.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(ctx);
+
+        await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(Guid.NewGuid(), ctx, service);
+
+        service.ExportTenants.Should().Equal(new TenantId("tenant-b"));
+    }
+
     private static ClaimsPrincipal BuildPrincipal(string sid, TenantId tenant, string role) =>
         new(new ClaimsIdentity(
         [
@@ -342,6 +358,24 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         };
         ctx.Response.Body = new MemoryStream();
         return ctx;
+    }
+
+    private sealed class TenantRecordingExportService : Autheris.Application.Governance.Grants.Records.IGrantRecordExportService
+    {
+        public List<TenantId> ExportTenants { get; } = [];
+
+        public Task<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?> ExportForGrantAsync(TenantId tenantId, Guid grantId, System.Threading.CancellationToken ct = default)
+        {
+            ExportTenants.Add(tenantId);
+            return Task.FromResult<Autheris.Application.Governance.Grants.Records.GrantRecordExportBundle?>(null);
+        }
+
+        public Task<Autheris.Application.Governance.Grants.Records.GrantChainVerificationResult?> VerifyAsync(TenantId tenantId, Autheris.Application.Governance.Grants.Records.GrantRecordVerifyRequest request, System.Threading.CancellationToken ct = default) =>
+            Task.FromResult<Autheris.Application.Governance.Grants.Records.GrantChainVerificationResult?>(null);
+
+        public Task<Autheris.Application.Governance.Grants.Records.GrantProofEvaluationResult> EvaluateProofAsync(
+            TenantId tenantId, string? granteeRef = null, string? tableRef = null, string? scopeHash = null, DateTimeOffset? atTime = null, System.Threading.CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class RecordingWebhookHandler : HttpMessageHandler

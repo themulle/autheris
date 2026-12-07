@@ -19,6 +19,7 @@ public static class AuditEventTypes
     public const string TokenRevoked = "TOKEN_REVOKED";
     public const string TokenRevokedHit = "TOKEN_REVOKED_HIT";
     public const string TenantCollisionDenied = "TENANT_COLLISION_DENIED";
+    public const string CrossTenantAccessDenied = "CROSS_TENANT_ACCESS_DENIED";
     public const string TenantCollisionResolved = "TENANT_COLLISION_RESOLVED";
     public const string TenancyDefaultTenantConfigured = "TENANCY_DEFAULT_TENANT_CONFIGURED";
 

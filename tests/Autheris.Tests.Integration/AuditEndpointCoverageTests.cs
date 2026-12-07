@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Domain.Audit;
@@ -57,7 +58,7 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         ["POST /api/v1/authz/explain"] =
             "AccessExplanationService writes the AUTHZ_EXPLAIN record fail-closed for every outcome; " +
             "HTTP denials, failures and exceptions are finalized by AccessAuditMiddleware.",
-        ["GET /api/v1/authz/objects/{objectName}/grants"] =
+        ["GET /api/v1/authz/objects/{datasetId}/grants"] =
             "AccessExplanationService writes the AUTHZ_GRANTS_LIST record fail-closed for every outcome; " +
             "HTTP denials, failures and exceptions are finalized by AccessAuditMiddleware.",
         ["POST /api/v1/jobs/query"] =
@@ -87,7 +88,7 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         ["GET /api/v1/usage/users"] = UsageReadJustification,
         ["GET /api/v1/usage/groups"] = UsageReadJustification,
         ["GET /api/v1/usage/tenant"] = UsageReadJustification,
-        ["GET /api/v1/usage/tables/{tableId}"] = UsageReadJustification,
+        ["GET /api/v1/usage/tables/{datasetId}"] = UsageReadJustification,
         ["GET /api/v1/usage/sources"] = UsageReadJustification,
         ["GET /api/v1/usage/applications"] = UsageReadJustification,
         ["GET /api/v1/usage/grants/{grantId}"] = UsageReadJustification,
@@ -242,7 +243,10 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         items.ShouldNotBeEmpty();
         items.ShouldAllBe(i => i.GetProperty("tenantId").GetString() == "tenant-default");
 
-        // a foreign tenant bucket is not readable for a non-ClusterAdmin caller
-        (await client.GetAsync("/api/v1/governance/audit?tenant=other-tenant")).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        // a foreign tenant is not selectable by a non-ClusterAdmin caller: the header is refused, the legacy query is not a selector
+        using var foreignHeader = new HttpRequestMessage(HttpMethod.Get, "/api/v1/governance/audit");
+        foreignHeader.Headers.Add("X-Tenant-ID", "other-tenant");
+        (await client.SendAsync(foreignHeader)).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        (await client.GetAsync("/api/v1/governance/audit?scope=platform")).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
     }
 }

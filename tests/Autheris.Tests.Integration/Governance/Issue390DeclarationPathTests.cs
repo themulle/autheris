@@ -277,6 +277,7 @@ public sealed class Issue390DeclarationPathTests : IDisposable
     private static TableMetadata Meta(TableIdentifier id) => new()
     {
         Identifier = id,
+        OwnerTenantId = "tenant-a",
         Table = new Table { SourceType = "sql", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = id.TableName, IsActive = true },
         Columns = [new TableColumn { ColumnName = "a", DataType = "integer" }, new TableColumn { ColumnName = "b", DataType = "integer" }, new TableColumn { ColumnName = "ssn", DataType = "varchar" }],
         ReplaceKeyDefinition = true

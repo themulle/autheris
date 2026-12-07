@@ -268,17 +268,6 @@ public static partial class VirtualFilterEndpoints
         return ApiProblems.Problem(status, code, detail, context);
     }
 
-    /// <summary>The caller's tenant, or the requested one for ClusterAdmin (decision 3); null when forbidden.</summary>
-    private static TenantId? ResolveTenant(SecurityPrincipalContext security, string? requested)
-    {
-        if (string.IsNullOrWhiteSpace(requested) || string.Equals(requested, security.TenantId.Value, StringComparison.Ordinal))
-        {
-            return security.TenantId;
-        }
-
-        return security.IsClusterAdmin ? new TenantId(requested) : (TenantId?)null;
-    }
-
     private static async Task<T> ReadAsync<T>(HttpContext context)
     {
         return await JsonSerializer.DeserializeAsync<T>(context.Request.Body, JsonOptions, context.RequestAborted).ConfigureAwait(false)

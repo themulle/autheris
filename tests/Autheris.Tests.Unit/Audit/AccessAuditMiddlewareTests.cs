@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
@@ -580,5 +581,52 @@ public sealed class AccessAuditMiddlewareTests
 
         recorded.ShouldNotBeNull();
         recorded.Decision.ShouldBe("ERROR");
+    }
+
+    private static (HttpContext Context, AuditContext Audit) ContextWithPrincipal(bool overridden)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/v1/governance/audit";
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "S-1-5-21-ROOT")], "Bearer"));
+        var auditContext = new AuditContext();
+        context.Features.Set(auditContext);
+        context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
+        {
+            UserSid = new Sid("S-1-5-21-ROOT"),
+            ResolvedTenant = new TenantId(overridden ? "tenant-b" : "tenant-a"),
+            HomeTenant = new TenantId("tenant-a"),
+            TenantSelectedByHeader = overridden,
+            GroupSids = new HashSet<Sid>(),
+            TenantRoles = new HashSet<string>(),
+            ClusterRoles = new HashSet<string> { "ClusterAdmin" },
+            AuthenticationScheme = "Bearer"
+        };
+        return (context, auditContext);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void TenantOverride_AddsOverrideDetailsWithoutSecrets()
+    {
+        // SEC-1625-09
+        var (context, auditContext) = ContextWithPrincipal(overridden: true);
+        AccessAuditMiddleware.ResolveSecurityContext(context, auditContext);
+
+        auditContext.TenantId.Value.ShouldBe("tenant-b");
+        auditContext.AdditionalDetails["tenantOverride"].ShouldBe(true);
+        auditContext.AdditionalDetails["homeTenant"].ShouldBe("tenant-a");
+        auditContext.AdditionalDetails.Keys.Where(k => k.Contains("header", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void NoOverride_NoOverrideDetails()
+    {
+        // SEC-1625-06
+        var (context, auditContext) = ContextWithPrincipal(overridden: false);
+        AccessAuditMiddleware.ResolveSecurityContext(context, auditContext);
+
+        auditContext.AdditionalDetails.ContainsKey("tenantOverride").ShouldBeFalse();
+        auditContext.AdditionalDetails.ContainsKey("homeTenant").ShouldBeFalse();
     }
 }
