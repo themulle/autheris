@@ -380,7 +380,7 @@ public static partial class ConsentApiEndpoints
             }
         }
 
-        var responsePayload = new { grantId = id, status = "REVOKED", revokedAt = now };
+        var responsePayload = new { grantId = id, status = ApiStatusValues.Revoked, revokedAt = now };
         await IdempotentResponses.StoreAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
         return Results.Ok(responsePayload);
     }
@@ -497,7 +497,7 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.Conflict(ApiErrorCodes.GrantAlreadyEnded, $"Profile assignment '{id}' has no active grants left to revoke.", context);
         }
 
-        var responsePayload = new { profileAssignmentId = id, revokedGrantCount = revokedCount, status = "REVOKED", revokedAt = now };
+        var responsePayload = new { profileAssignmentId = id, revokedGrantCount = revokedCount, status = ApiStatusValues.Revoked, revokedAt = now };
         await IdempotentResponses.StoreAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
         return Results.Ok(responsePayload);
     }

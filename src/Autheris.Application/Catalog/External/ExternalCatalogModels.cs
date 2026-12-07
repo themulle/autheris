@@ -175,7 +175,7 @@ public sealed record ExternalCatalogObjectDto(
     ExternalCatalogCallerStateDto? CallerState,
     IReadOnlyList<ExternalCatalogColumnDto> Columns,
     long? ChangeSeq,
-    Guid? TableId = null,
+    Guid? DatasetId = null,
     ExternalCatalogContainerDto? Container = null,
     IReadOnlyList<ExternalCatalogProcedureParameterDto>? Parameters = null,
     IReadOnlyList<ExternalCatalogProcedureOutputDto>? Outputs = null,

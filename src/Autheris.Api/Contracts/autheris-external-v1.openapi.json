@@ -304,7 +304,7 @@
           { "name": "pageSize", "in": "query", "schema": { "type": "integer" } },
           { "name": "includeInactive", "in": "query", "schema": { "type": "boolean" } },
           { "name": "clamped", "in": "query", "schema": { "type": "boolean" } },
-          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["data", "unmask"] } }
+          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["DATA", "UNMASK"] } }
         ],
         "responses": {
           "200": {
@@ -785,7 +785,7 @@
           "callerState": { "$ref": "#/components/schemas/ExternalCatalogCallerStateDto", "nullable": true },
           "columns": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogColumnDto" } },
           "changeSeq": { "type": "integer", "format": "int64", "nullable": true },
-          "tableId": { "type": "string", "format": "uuid", "nullable": true },
+          "datasetId": { "type": "string", "format": "uuid", "nullable": true },
           "container": {
             "type": "object",
             "nullable": true,
@@ -989,52 +989,57 @@
           "flags": { "type": "array", "items": { "type": "string" } }
         }
       },
+      "GranteeRefDto": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "maxLength": 64, "enum": ["USER", "GROUP", "SERVICE_PRINCIPAL"], "description": "In request bodies an omitted or blank type means self (USER); a present but unsupported type is rejected." },
+          "id": { "type": "string", "nullable": true }
+        }
+      },
       "ConsentRequestDto": {
         "type": "object",
-        "required": ["id", "tenantId", "table", "requesterSid", "granteeType", "granteeRef", "justification", "status", "version", "workflowMode", "requestedAt", "requestedValidTo", "requestKind"],
+        "required": ["id", "tenantId", "objectId", "requesterSid", "granteeRef", "justification", "status", "version", "workflowMode", "requestedAt", "requestedValidTo", "requestKind"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "tenantId": { "type": "string" },
-          "table": { "type": "string" },
+          "objectId": { "type": "string", "description": "Qualified domain.schema.name of the table." },
           "requesterSid": { "type": "string" },
-          "granteeType": { "type": "string" },
-          "granteeRef": { "type": "string" },
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto" },
           "justification": { "type": "string" },
-          "status": { "type": "string" },
+          "status": { "type": "string", "enum": ["PENDING", "PENDING_SECOND_APPROVAL", "PENDING_EXTERNAL_APPROVAL", "APPROVED", "REJECTED", "WITHDRAWN", "EXPIRED"] },
           "version": { "type": "integer" },
-          "workflowMode": { "type": "string" },
+          "workflowMode": { "type": "string", "enum": ["INTERNAL", "EXTERNAL"] },
           "externalSystemId": { "type": "string", "format": "uuid", "nullable": true },
           "externalReference": { "type": "string", "nullable": true },
           "requestedAt": { "type": "string", "format": "date-time" },
           "requestedValidFrom": { "type": "string", "format": "date-time", "nullable": true },
           "requestedValidTo": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time", "nullable": true },
-          "requestKind": { "type": "string" },
+          "requestKind": { "type": "string", "enum": ["DATA", "PROFILE_ASSIGNMENT", "UNMASK", "CATALOG"] },
           "profileId": { "type": "string", "format": "uuid", "nullable": true },
           "effectPreview": { "$ref": "#/components/schemas/ApprovalEffectPreviewDto", "nullable": true }
         }
       },
       "ConsentGrantDto": {
         "type": "object",
-        "required": ["id", "tenantId", "table", "effect", "granteeType", "validFrom", "validTo", "isRevoked", "grantSource", "grantRecordSeq", "grantKind"],
+        "required": ["id", "tenantId", "objectId", "effect", "granteeRef", "validFrom", "validTo", "isRevoked", "grantSource", "grantRecordSeq", "grantKind"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "tenantId": { "type": "string" },
-          "table": { "type": "string" },
+          "objectId": { "type": "string", "description": "Qualified domain.schema.name of the table." },
           "consentRequestId": { "type": "string", "format": "uuid", "nullable": true },
-          "effect": { "type": "string" },
-          "granteeType": { "type": "string" },
-          "granteeSid": { "type": "string", "nullable": true },
+          "effect": { "type": "string", "enum": ["ALLOW", "DENY"] },
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto" },
           "validFrom": { "type": "string", "format": "date-time" },
           "validTo": { "type": "string", "format": "date-time" },
           "isRevoked": { "type": "boolean" },
           "revokedAt": { "type": "string", "format": "date-time", "nullable": true },
           "revokeReason": { "type": "string", "nullable": true },
-          "grantSource": { "type": "string" },
+          "grantSource": { "type": "string", "enum": ["CONSENT_REQUEST", "ACCESS_PROFILE", "OWNER", "BULK", "DECLARATIVE", "ACCESS_PLAN", "SELF_GRANT"] },
           "grantRecordSeq": { "type": "integer", "format": "int64" },
           "profileAssignmentId": { "type": "string", "format": "uuid", "nullable": true },
           "description": { "type": "string", "nullable": true },
-          "grantKind": { "type": "string" },
+          "grantKind": { "type": "string", "enum": ["DATA", "UNMASK", "CATALOG", "UNKNOWN"] },
           "targetColumns": { "type": "array", "items": { "type": "string" }, "nullable": true },
           "provisioning": {
             "description": "Unity Catalog provisioning state, returned by GET /api/v1/consent/grants and /api/v1/consent/grants/{id}; absent when the grant's data source is not provisioning-managed and on other endpoints.",
@@ -1059,7 +1064,7 @@
           "domain": { "type": "string", "nullable": true },
           "schema": { "type": "string", "nullable": true },
           "tableName": { "type": "string", "nullable": true },
-          "table": { "type": "string", "nullable": true },
+          "objectId": { "type": "string", "nullable": true, "description": "Qualified domain.schema.name of the table." },
           "justification": { "type": "string", "nullable": true },
           "durationDays": { "type": "integer", "nullable": true },
           "requestedWriteRules": { "type": "array", "items": { "type": "object" }, "nullable": true },
@@ -1067,24 +1072,23 @@
           "requestedDuration": { "type": "string", "nullable": true },
           "requestedValidFrom": { "type": "string", "format": "date-time", "nullable": true },
           "requestedValidTo": { "type": "string", "format": "date-time", "nullable": true },
-          "kind": { "type": "string", "nullable": true },
+          "kind": { "type": "string", "nullable": true, "maxLength": 64, "enum": ["DATA", "PROFILE_ASSIGNMENT", "UNMASK", "CATALOG"] },
           "profileId": { "type": "string", "format": "uuid", "nullable": true },
-          "grantee": { "type": "string", "nullable": true },
-          "granteeType": { "type": "string", "nullable": true },
-          "target": {
-            "type": "object",
-            "nullable": true,
-            "properties": {
-              "domain": { "type": "string", "nullable": true },
-              "schema": { "type": "string", "nullable": true },
-              "tableName": { "type": "string", "nullable": true },
-              "table": { "type": "string", "nullable": true },
-              "columns": { "type": "array", "items": { "type": "string" }, "nullable": true },
-              "containerKind": { "type": "string", "nullable": true },
-              "containerId": { "type": "string", "format": "uuid", "nullable": true },
-              "profileId": { "type": "string", "format": "uuid", "nullable": true }
-            }
-          }
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto", "nullable": true },
+          "target": { "$ref": "#/components/schemas/CreateConsentRequestTarget", "nullable": true }
+        }
+      },
+      "CreateConsentRequestTarget": {
+        "type": "object",
+        "properties": {
+          "domain": { "type": "string", "nullable": true },
+          "schema": { "type": "string", "nullable": true },
+          "tableName": { "type": "string", "nullable": true },
+          "objectId": { "type": "string", "nullable": true },
+          "columns": { "type": "array", "items": { "type": "string" }, "nullable": true },
+          "containerKind": { "type": "string", "nullable": true },
+          "containerId": { "type": "string", "format": "uuid", "nullable": true },
+          "profileId": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
       "ConsentDecisionBody": {
@@ -1146,14 +1150,13 @@
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "containerKind": { "type": "string" },
+          "containerKind": { "type": "string", "enum": ["DOMAIN", "DATA_PRODUCT"] },
           "containerId": { "type": "string", "format": "uuid" },
-          "granteeType": { "type": "string" },
-          "grantee": { "type": "string" },
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto" },
           "validFrom": { "type": "string", "format": "date-time" },
           "validTo": { "type": "string", "format": "date-time", "nullable": true },
           "grantedBy": { "type": "string" },
-          "capacity": { "type": "string" },
+          "capacity": { "type": "string", "enum": ["DATA_OWNER", "GOVERNANCE", "IT_ADMIN", "SELF_GRANT"] },
           "isRevoked": { "type": "boolean" },
           "revokedAt": { "type": "string", "format": "date-time", "nullable": true }
         }
@@ -1179,7 +1182,7 @@
             "type": "string",
             "nullable": true
           },
-          "table": {
+          "objectId": {
             "type": "string",
             "nullable": true
           },
@@ -1192,18 +1195,15 @@
           },
           "kind": {
             "type": "string",
+            "maxLength": 64,
             "enum": [
-              "data",
-              "unmask"
+              "DATA",
+              "UNMASK"
             ],
             "nullable": true
           },
-          "grantee": {
-            "type": "string",
-            "nullable": true
-          },
-          "granteeType": {
-            "type": "string",
+          "granteeRef": {
+            "$ref": "#/components/schemas/GranteeRefDto",
             "nullable": true
           },
           "validTo": {

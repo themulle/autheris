@@ -437,7 +437,7 @@ public sealed class ManifestProposalService(
         return check.Value;
     }
 
-    private static string SerializeDiff(IReadOnlyList<DeclarativeDiffEntry> diff) => JsonSerializer.Serialize(diff, JsonOptions);
+    internal static string SerializeDiff(IReadOnlyList<DeclarativeDiffEntry> diff) => JsonSerializer.Serialize(diff, JsonOptions);
 
     private static IReadOnlyList<DeclarativeDiffEntry> ReadDiff(ManifestProposal proposal) =>
         JsonSerializer.Deserialize<List<DeclarativeDiffEntry>>(proposal.DiffJson, JsonOptions) ?? [];

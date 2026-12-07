@@ -115,6 +115,32 @@ public abstract class ConsentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
+    public async Task CrossTenant_GranteeRef_StillIsolated()
+    {
+        // SEC-1627-9: reshaping the grantee into granteeRef {type, id} must not widen tenant or principal scoping.
+        if (!Store.IsAvailable) return;
+
+        var tableA = await SeedTableAsync("grantee_ref_a");
+        var tableB = await SeedTableAsync("grantee_ref_b");
+        var groupSid = new Sid("S-1-5-21-900-777");
+        var consentA = await Store.Consents.CreateConsentAsync(NewConsent(tableA.Identifier, Store.TenantA, groupSid, GranteeType.Group));
+        var consentB = await Store.Consents.CreateConsentAsync(NewConsent(tableB.Identifier, Store.TenantB, groupSid, GranteeType.Group));
+
+        var pageA = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Store.TenantA));
+        var dtosA = pageA.Items.Select(Autheris.Api.Endpoints.ConsentApiEndpoints.ToGrantDto).ToList();
+
+        dtosA.Select(d => d.Id).Should().Contain(consentA.Id).And.NotContain(consentB.Id);
+        var dto = dtosA.Single(d => d.Id == consentA.Id);
+        dto.GranteeRef.Type.Should().Be("GROUP");
+        dto.GranteeRef.Id.Should().Be(groupSid.Value);
+        dto.ObjectId.Should().Be(tableA.Identifier.ToString());
+
+        var otherPrincipal = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], tableA.Identifier, DateTimeOffset.UtcNow, Store.TenantA);
+        otherPrincipal.Select(c => c.Id).Should().NotContain(consentA.Id);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
     public override async Task Reads_never_return_other_tenant_rows()
     {
         if (!Store.IsAvailable) return;

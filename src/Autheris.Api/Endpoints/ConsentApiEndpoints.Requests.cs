@@ -226,19 +226,12 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported request kind.", context);
         }
 
-        if (string.Equals(body.GranteeType?.Trim(), "Role", StringComparison.OrdinalIgnoreCase))
+        if (!TryResolveGrantee(body.GranteeRef, userSid.Value.Value, out var granteeType, out var granteeRef, out var granteeFailure))
         {
-            return ApiProblems.BadRequest(AccessProfileAssignmentRules.RoleSubjectUnsupported, "Access profiles cannot be assigned directly to Role subjects.", context);
+            return granteeFailure == GranteeRefFailure.RoleSubject
+                ? ApiProblems.BadRequest(AccessProfileAssignmentRules.RoleSubjectUnsupported, "Access profiles cannot be assigned directly to Role subjects.", context)
+                : ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported grantee type.", context);
         }
-
-        var granteeType = GranteeType.User;
-        if (!string.IsNullOrWhiteSpace(body.GranteeType) &&
-            !Enum.TryParse(body.GranteeType.Trim(), ignoreCase: true, out granteeType))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Unsupported grantee type.", context);
-        }
-
-        var granteeRef = string.IsNullOrWhiteSpace(body.Grantee) ? userSid.Value.Value : body.Grantee.Trim();
 
         try
         {
@@ -505,7 +498,7 @@ public static partial class ConsentApiEndpoints
                     context);
             }
 
-            return Results.Ok(new { requestId = id, status = "WITHDRAWN" });
+            return Results.Ok(new { requestId = id, status = ApiStatusValues.Withdrawn });
         }
         catch (ConsentRequestException ex) when (ex.Code == "INVALID_STATE")
         {
@@ -612,6 +605,45 @@ public static partial class ConsentApiEndpoints
         }
     }
 
+    /// <summary>Why a grantee reference of a request body was refused.</summary>
+    private enum GranteeRefFailure
+    {
+        None,
+        Unsupported,
+        RoleSubject
+    }
+
+    /// <summary>
+    /// Resolves the grantee of a request body. An omitted reference (or an omitted type) is the documented self case (a user);
+    /// a present but unparsable type is rejected and never defaulted. Role subjects are rejected explicitly.
+    /// </summary>
+    private static bool TryResolveGrantee(GranteeRefDto? reference, string selfId, out GranteeType granteeType, out string granteeId, out GranteeRefFailure failure)
+    {
+        granteeType = GranteeType.User;
+        granteeId = string.IsNullOrWhiteSpace(reference?.Id) ? selfId : reference.Id.Trim();
+        failure = GranteeRefFailure.None;
+        var rawType = reference?.Type;
+        if (string.IsNullOrWhiteSpace(rawType))
+        {
+            return true;
+        }
+
+        if (string.Equals(rawType.Trim(), "ROLE", StringComparison.OrdinalIgnoreCase))
+        {
+            failure = GranteeRefFailure.RoleSubject;
+            return false;
+        }
+
+        if (!EnumWireFormat.TryParse(rawType, out granteeType))
+        {
+            granteeType = GranteeType.User;
+            failure = GranteeRefFailure.Unsupported;
+            return false;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Builds the permission target from <c>target</c> (or the flat legacy fields). An unparsable table yields a target without a table,
     /// which the engine answers exactly like an unknown or invisible one.
@@ -622,7 +654,7 @@ public static partial class ConsentApiEndpoints
         var domain = t?.Domain ?? body.Domain;
         var schema = t?.Schema ?? body.Schema;
         var tableName = t?.TableName ?? body.TableName;
-        var qualified = t?.Table ?? body.Table;
+        var qualified = t?.ObjectId ?? body.ObjectId;
         if (string.IsNullOrWhiteSpace(domain) && string.IsNullOrWhiteSpace(schema) && string.IsNullOrWhiteSpace(tableName) && !string.IsNullOrWhiteSpace(qualified))
         {
             var parts = qualified.Trim().Split('.', 3, StringSplitOptions.TrimEntries);
@@ -643,7 +675,7 @@ public static partial class ConsentApiEndpoints
     }
 
     private static ConsentDecisionGrantDto ToDecisionGrantDto(GrantRef grant) =>
-        new(grant.GrantId, grant.GrantKind.ToString(), grant.ValidFrom == default ? null : grant.ValidFrom, grant.ValidTo, grant.GrantRecordSeq);
+        new(grant.GrantId, grant.GrantKind.ToWire(), grant.ValidFrom == default ? null : grant.ValidFrom, grant.ValidTo, grant.GrantRecordSeq);
 
     private static bool TryParseDecisionKind(string? raw, out ConsentDecisionKind kind)
     {
@@ -730,7 +762,7 @@ public sealed record CreateConsentRequestTarget(
     string? Domain = null,
     string? Schema = null,
     string? TableName = null,
-    string? Table = null,
+    string? ObjectId = null,
     IReadOnlyList<string>? Columns = null,
     string? ContainerKind = null,
     Guid? ContainerId = null,
@@ -741,7 +773,7 @@ public sealed record CreateConsentRequestBody(
     string? Domain = null,
     string? Schema = null,
     string? TableName = null,
-    string? Table = null,
+    string? ObjectId = null,
     string? Justification = null,
     int? DurationDays = null,
     IReadOnlyList<WriteRule>? RequestedWriteRules = null,
@@ -751,8 +783,7 @@ public sealed record CreateConsentRequestBody(
     DateTimeOffset? RequestedValidTo = null,
     string? Kind = null,
     Guid? ProfileId = null,
-    string? Grantee = null,
-    string? GranteeType = null,
+    GranteeRefDto? GranteeRef = null,
     CreateConsentRequestTarget? Target = null);
 
 /// <summary>Decision body. <c>expectedVersion</c> is the request version the decider saw; it has no self-grant field.</summary>

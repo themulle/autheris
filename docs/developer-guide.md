@@ -275,7 +275,11 @@ dotnet test tests/Autheris.Tests.Unit/Autheris.Tests.Unit.csproj                
 dotnet test tests/Autheris.Tests.Integration/Autheris.Tests.Integration.csproj    # walking skeleton
 ```
 
-### 6.2 GraphQL Spec Compliance & Tooling Compatibility
+### 6.2 API Guidelines
+
+The vocabulary of the external contract, enum casing, action routes and the meaning of `{domain}` are described in [API Guidelines](reference/api-guidelines.md).
+
+### 6.3 GraphQL Spec Compliance & Tooling Compatibility
 
 Hot Chocolate 16 introduces an experimental semantic introspection feature that automatically injects non-standard system types (`__SchemaDefinition`, `__SearchResult`, `__SearchDirective`) into the schema. Because the official GraphQL specification strictly reserves the `__` prefix for standard system introspection types (`__Schema`, `__Type`, `__Field`), strict `graphql-js`-based clients (Apollo Client, GraphiQL, GraphQL Code Generator) fail schema validation.
 

@@ -248,12 +248,12 @@ public sealed partial class TransportEnforcementTests : IClassFixture<TransportE
             {
                 using var status = JsonDocument.Parse(await BodyAsync(await client.GetAsync($"/api/v1/jobs/{jobId}/status")));
                 state = status.RootElement.GetProperty("state").ToString();
-                return state is "Failed" or "failed" or "3";
+                return state is "FAILED";
             },
             TimeSpan.FromSeconds(15),
             pollInterval: TimeSpan.FromMilliseconds(250));
 
-        state.ShouldBeOneOf("Failed", "failed", "3");
+        state.ShouldBe("FAILED");
         await AssertDeniedOnceAsync(before);
     }
 

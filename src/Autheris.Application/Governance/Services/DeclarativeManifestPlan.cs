@@ -2,7 +2,6 @@ namespace Autheris.Application.Governance.Services;
 
 using System;
 using System.Collections.Generic;
-using System.Text.Json.Serialization;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
@@ -35,7 +34,6 @@ public sealed record DeclarativeManifestPlan(
 }
 
 /// <summary>What applying a manifest entry does to the grant set.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<DeclarativeDiffAction>))]
 public enum DeclarativeDiffAction
 {
     /// <summary>A new grant is created.</summary>

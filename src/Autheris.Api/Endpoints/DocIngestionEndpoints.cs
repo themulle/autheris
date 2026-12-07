@@ -15,6 +15,7 @@ using Autheris.Application.Docs.Interfaces;
 using Autheris.Application.Docs.Services;
 using Autheris.Application.Events;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Events;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -135,7 +136,7 @@ public static class DocIngestionEndpoints
             IGatewayEventBus? eventBus,
             CancellationToken ct) =>
         {
-            if (!Enum.TryParse<DocCategory>(category, true, out var parsedCategory))
+            if (!EnumWireFormat.TryParse<DocCategory>(category, out var parsedCategory))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The document category is invalid.", httpContext);
             }
@@ -230,7 +231,7 @@ public static class DocIngestionEndpoints
             IUniversalDocStore docStore,
             CancellationToken ct) =>
         {
-            if (!Enum.TryParse<DocCategory>(category, true, out var parsedCategory))
+            if (!EnumWireFormat.TryParse<DocCategory>(category, out var parsedCategory))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The document category is invalid.", httpContext);
             }
@@ -318,8 +319,13 @@ public static class DocIngestionEndpoints
             }
 
             DocCategory? parsedCategory = null;
-            if (!string.IsNullOrWhiteSpace(category) && Enum.TryParse<DocCategory>(category, true, out var c))
+            if (!string.IsNullOrWhiteSpace(category))
             {
+                if (!EnumWireFormat.TryParse<DocCategory>(category, out var c))
+                {
+                    return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The document category is invalid.", httpContext);
+                }
+
                 parsedCategory = c;
             }
 

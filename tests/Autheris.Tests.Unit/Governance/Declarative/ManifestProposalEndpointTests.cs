@@ -1,3 +1,4 @@
+using Autheris.Api.Serialization;
 using System.Security.Claims;
 using System.Text;
 using Autheris.Api.Endpoints;
@@ -46,7 +47,7 @@ public sealed class ManifestProposalEndpointTests
         var context = new DefaultHttpContext
         {
             User = principal,
-            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider()
+            RequestServices = new ServiceCollection().AddLogging().AddGatewayHttpJson().BuildServiceProvider()
         };
         context.Request.QueryString = new QueryString(query);
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body ?? Body));
@@ -162,7 +163,7 @@ public sealed class ManifestProposalEndpointTests
         staleBody.ShouldContain("MANIFEST_PROPOSAL_STALE");
         var review = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"));
         var (_, reviewBody) = await ExecuteAsync(await GovernanceEndpoints.GetManifestProposalAsync(review, proposal.Id, proposals, CancellationToken.None), review);
-        reviewBody.ShouldContain("Unchanged");
+        reviewBody.ShouldContain("UNCHANGED");
 
         var reject = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"), body: "{ \"reason\": \"duplicate\" }");
         reject.Request.ContentLength = reject.Request.Body.Length;

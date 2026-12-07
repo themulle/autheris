@@ -25,8 +25,8 @@ public sealed record ExplainSubjectRef(string? Sid, string? Upn);
 public sealed record ExplainRequest(
     ExplainSubjectRef? Subject,
     [property: JsonPropertyName("object")] string? ObjectName,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<AccessOperation>))] AccessOperation? Operation,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<AccessTransport>))] AccessTransport? Transport = null,
+    AccessOperation? Operation,
+    AccessTransport? Transport = null,
     IReadOnlyList<string>? Columns = null);
 
 public enum ExplainOutcome

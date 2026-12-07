@@ -50,6 +50,8 @@ public static class GatewayCoreServiceExtensions
     {
         var isDev = environment?.IsDevelopment() ?? false;
 
+        Autheris.Api.Serialization.ApiJson.AddGatewayHttpJson(services);
+
         // OpenAPI
         services.AddSingleton<IOpenApiCacheManager, OpenApiCacheManager>();
         services.AddSingleton(new OpenApiDocumentOptions

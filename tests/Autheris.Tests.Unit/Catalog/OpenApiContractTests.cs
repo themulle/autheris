@@ -83,6 +83,9 @@ public sealed class OpenApiContractTests
             typeof(ConsentGrantDto),
             typeof(GrantProvisioningDto),
             typeof(CreateConsentRequestBody),
+            typeof(CreateConsentRequestTarget),
+            typeof(GranteeRefDto),
+            typeof(SelfGrantRequestBody),
             typeof(ConsentDecisionBody),
             typeof(RevokeConsentGrantBody),
             typeof(GrantRecordVerifyRequest)

@@ -695,7 +695,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     public async Task PutProfile_FormatIsCheckedAgainstTheCapabilityOfAnExactTarget(string format, HttpBatchType batch, int expected)
     {
         // The filter reads 'lwetem_prod' while the target is the 'web_crm' endpoint: a cross-source binding is only allowed for key-set evaluation.
-        await PutFilterAsync("KeySet");
+        await PutFilterAsync("KEY_SET");
 
         var (status, body) = await PutBindingAsync(
             new { filter = "nicht_ausgelieferte_krane", target = "web_crm.public.customers", pushdown_format = format },

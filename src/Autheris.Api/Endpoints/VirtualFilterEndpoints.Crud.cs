@@ -119,8 +119,8 @@ public static partial class VirtualFilterEndpoints
         valid_from = f.ValidFromColumn,
         valid_to = f.ValidToColumn,
         supersedes = f.Supersedes,
-        parameters = f.Parameters.Select(p => new { name = p.Name, type = p.Type.ToString(), is_list = p.IsList, max_values = p.MaxValues }),
-        evaluation_mode = f.EvaluationMode.ToString(),
+        parameters = f.Parameters.Select(p => new { name = p.Name, type = p.Type.ToWire(), is_list = p.IsList, max_values = p.MaxValues }),
+        evaluation_mode = f.EvaluationMode.ToWire(),
         key_set_max_age_seconds = f.KeySetMaxAge?.TotalSeconds,
         key_set_max_keys = f.KeySetMaxKeys,
         managed_by = f.ManagedBy,
@@ -201,9 +201,9 @@ public static partial class VirtualFilterEndpoints
         [JsonPropertyName("max_values")] public int MaxValues { get; set; } = 100;
 
         public RowPolicyParameter ToModel() =>
-            Enum.TryParse<RowPolicyParameterType>(Type, ignoreCase: true, out var parsed)
+            EnumWireFormat.TryParse<RowPolicyParameterType>(Type, out var parsed)
                 ? new RowPolicyParameter(Name, parsed, IsList, MaxValues)
-                : throw new ArgumentException($"Unknown parameter type '{Type}'.");
+                : throw new ArgumentException("Unknown parameter type.");
     }
 
     internal sealed class FilterBody
@@ -227,7 +227,7 @@ public static partial class VirtualFilterEndpoints
         {
             var parameters = (Parameters ?? []).Select(p => p.ToModel()).ToList();
             var mode = string.IsNullOrWhiteSpace(EvaluationMode) ? RowPolicyEvaluationMode.Live
-                : Enum.TryParse<RowPolicyEvaluationMode>(EvaluationMode, true, out var pm) ? pm : throw new ArgumentException($"Unknown evaluation_mode '{EvaluationMode}'.");
+                : EnumWireFormat.TryParse<RowPolicyEvaluationMode>(EvaluationMode, out var pm) ? pm : throw new ArgumentException("Unknown evaluation_mode.");
             if (Sql == null && From == null) throw new ArgumentException("A virtual filter needs 'from' or 'sql'.");
             return new VirtualFilter
             {

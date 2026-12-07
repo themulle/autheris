@@ -183,7 +183,7 @@ public static class WebhookEndpoints
         var outcome = await handler.HandleVerifiedAsync(payload, ct);
         return outcome switch
         {
-            OpenMetadataWebhookOutcome.Processed => Results.Ok(new { status = "Processed" }),
+            OpenMetadataWebhookOutcome.Processed => Results.Ok(new { status = ApiStatusValues.Processed }),
             OpenMetadataWebhookOutcome.Unavailable => ApiProblems.ServiceUnavailable(detail: "The webhook replay store is unavailable.", httpContext: context),
             _ => ApiProblems.BadRequest(ApiErrorCodes.WebhookSignatureOrFormatInvalid, "Failed to process webhook.", context)
         };

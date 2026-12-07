@@ -74,7 +74,7 @@ public static partial class ConsentApiEndpoints
         var page = await inbox.GetInboxAsync(caller, tenantId, cursor, limit, ct).ConfigureAwait(false);
         return Results.Ok(new
         {
-            items = page.Items.Select(static i => new { request = ToRequestDto(i.Request), capacity = i.Capacity.ToString() }).ToArray(),
+            items = page.Items.Select(static i => new { request = ToRequestDto(i.Request), capacity = i.Capacity.ToSqlString() }).ToArray(),
             nextCursor = page.NextCursor
         });
     }
@@ -245,7 +245,7 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.Conflict(ApiErrorCodes.GrantAlreadyEnded, $"Catalog grant '{id}' has already expired or been revoked.", context);
         }
 
-        var responsePayload = new { grantId = id, status = "REVOKED", revokedAt = now };
+        var responsePayload = new { grantId = id, status = ApiStatusValues.Revoked, revokedAt = now };
         await IdempotentResponses.StoreAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
         return Results.Ok(responsePayload);
     }
@@ -255,12 +255,11 @@ public static partial class ConsentApiEndpoints
         id = grant.Id,
         containerKind = grant.ContainerKind.ToSqlString(),
         containerId = grant.ContainerId,
-        granteeType = grant.GranteeType.ToString(),
-        grantee = grant.GranteeSid.Value,
+        granteeRef = new GranteeRefDto(grant.GranteeType.ToWire(), grant.GranteeSid.Value),
         validFrom = grant.ValidFrom,
         validTo = grant.ValidTo,
         grantedBy = grant.GrantedBySid.Value,
-        capacity = grant.ApproverCapacity.ToString(),
+        capacity = grant.ApproverCapacity.ToSqlString(),
         isRevoked = grant.IsRevoked,
         revokedAt = grant.RevokedAt
     };

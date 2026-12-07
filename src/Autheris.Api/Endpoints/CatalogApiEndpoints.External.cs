@@ -25,7 +25,7 @@ using Microsoft.Extensions.Options;
 public static class ExternalCatalogApiEndpoints
 {
     private const string OpenApiResourceName = "Autheris.Api.Contracts.autheris-external-v1.openapi.json";
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new(JsonSerializerDefaults.Web));
     private static readonly Lazy<string> CachedOpenApiJson = new(LoadEmbeddedOpenApiJson);
 
     public static IEndpointRouteBuilder MapExternalCatalogApiEndpoints(this IEndpointRouteBuilder app)

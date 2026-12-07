@@ -292,8 +292,7 @@ public static partial class ConsentApiEndpoints
             r.TenantId.Value,
             r.TableIdentifier.ToString(),
             r.RequesterSid.Value,
-            r.RequestedGranteeType.ToString(),
-            r.RequestedGranteeRef,
+            new GranteeRefDto(r.RequestedGranteeType.ToWire(), r.RequestedGranteeRef),
             r.BusinessJustification,
             r.Status,
             r.Version <= 0 ? 1 : r.Version,
@@ -314,9 +313,8 @@ public static partial class ConsentApiEndpoints
             c.TenantId.Value,
             c.TableIdentifier.ToString(),
             c.ConsentRequestId,
-            c.Effect.ToString(),
-            c.GranteeType.ToString(),
-            c.GranteeSid?.Value,
+            c.Effect.ToWire(),
+            new GranteeRefDto(c.GranteeType.ToWire(), c.GranteeSid?.Value),
             c.ValidFrom,
             c.ValidTo,
             c.IsRevoked,
@@ -326,7 +324,7 @@ public static partial class ConsentApiEndpoints
             c.GrantRecordSeq,
             c.ProfileAssignmentId,
             c.Description,
-            c.GrantKind.ToString(),
+            c.GrantKind.ToWire(),
             c.TargetColumns);
 
     /// <summary>
@@ -351,13 +349,15 @@ internal enum ConsentApiRateLimitBucket
     Proof
 }
 
+/// <summary>The grantee of a consent: its UPPER_SNAKE type and its identifier (a SID or a principal id).</summary>
+public sealed record GranteeRefDto(string Type, string? Id);
+
 public sealed record ConsentRequestDto(
     Guid Id,
     string TenantId,
-    string Table,
+    string ObjectId,
     string RequesterSid,
-    string GranteeType,
-    string GranteeRef,
+    GranteeRefDto GranteeRef,
     string Justification,
     string Status,
     int Version,
@@ -375,11 +375,10 @@ public sealed record ConsentRequestDto(
 public sealed record ConsentGrantDto(
     Guid Id,
     string TenantId,
-    string Table,
+    string ObjectId,
     Guid? ConsentRequestId,
     string Effect,
-    string GranteeType,
-    string? GranteeSid,
+    GranteeRefDto GranteeRef,
     DateTimeOffset ValidFrom,
     DateTimeOffset ValidTo,
     bool IsRevoked,
@@ -389,7 +388,7 @@ public sealed record ConsentGrantDto(
     long GrantRecordSeq,
     Guid? ProfileAssignmentId,
     string? Description,
-    string GrantKind = "Data",
+    string GrantKind = "DATA",
     IReadOnlyList<string>? TargetColumns = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     GrantProvisioningDto? Provisioning = null);

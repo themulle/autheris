@@ -31,7 +31,7 @@ internal static class IdempotentResponses
     /// </summary>
     internal static readonly TimeSpan ReservationTtl = TimeSpan.FromMinutes(15);
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new(JsonSerializerDefaults.Web));
 
     /// <summary>Consent flow: the key is required.</summary>
     internal static bool TryExtractKey(HttpContext context, out string key, out IResult? error)
