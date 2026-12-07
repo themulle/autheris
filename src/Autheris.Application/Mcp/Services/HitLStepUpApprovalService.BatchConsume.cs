@@ -62,15 +62,16 @@ public sealed partial class HitLStepUpApprovalService
 
         if (_clusterState == null)
         {
-            return ValidateBatchLocked(items, commit: true);
+            return ValidateBatchLocked(items, commit: true, heldMarkers: null);
         }
 
-        if (!ValidateBatchLocked(items, commit: false))
+        if (!ValidateBatchLocked(items, commit: false, heldMarkers: null))
         {
             return false;
         }
 
         var written = new List<string>(items.Length);
+        var heldMarkers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var flagged = new List<string>(items.Length);
         var token = new object();
         var success = false;
@@ -91,6 +92,7 @@ public sealed partial class HitLStepUpApprovalService
                 if (markerWritten)
                 {
                     written.Add(canonicalId);
+                    heldMarkers.Add(canonicalId);
                 }
                 else if (flagged.Remove(canonicalId))
                 {
@@ -105,7 +107,7 @@ public sealed partial class HitLStepUpApprovalService
                         var now = _timeProvider.GetUtcNow();
                         lock (item.Entry.Lock)
                         {
-                            item.Entry.Consumed = true;
+                            item.Entry.ConsumedElsewhere = true;
                             item.Entry.CompletedAt ??= now;
                         }
                     }
@@ -114,7 +116,7 @@ public sealed partial class HitLStepUpApprovalService
                 }
             }
 
-            success = ValidateBatchLocked(items, commit: true);
+            success = ValidateBatchLocked(items, commit: true, heldMarkers);
             return success;
         }
         finally
@@ -141,7 +143,7 @@ public sealed partial class HitLStepUpApprovalService
         ((ICollection<KeyValuePair<string, object>>)_batchClaimsInFlight).Remove(new KeyValuePair<string, object>(id, token));
 
     // Takes all entry locks in the (already sorted) item order. No await happens while the locks are held.
-    private bool ValidateBatchLocked(BatchItem[] items, bool commit)
+    private bool ValidateBatchLocked(BatchItem[] items, bool commit, HashSet<string>? heldMarkers)
     {
         var now = _timeProvider.GetUtcNow();
         var taken = 0;
@@ -155,7 +157,8 @@ public sealed partial class HitLStepUpApprovalService
             foreach (var item in items)
             {
                 var r = item.Request;
-                if (!CanConsumeLocked(item.Entry, now, r.ToolName, r.TenantId, r.RequesterSid, r.TargetTable, r.Justification))
+                if (!CanConsumeLocked(item.Entry, now, r.ToolName, r.TenantId, r.RequesterSid, r.TargetTable, r.Justification,
+                        holdsClusterMarker: heldMarkers != null && heldMarkers.Contains(item.Entry.Ticket.ApprovalId)))
                 {
                     return false;
                 }
