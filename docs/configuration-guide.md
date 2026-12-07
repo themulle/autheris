@@ -762,7 +762,7 @@ Enables the central connection to **OpenMetadata** for automated mirroring of me
 
 #### Removed: OpenSchema
 
-The `Gateway:OpenSchema` and `Gateway:Catalog:OpenSchema` keys were removed (OD-19). Setting either key triggers application startup failure via `LegacySwitchGuard`. Anonymous catalog access is not supported; authenticated users discover the catalog by default ("visible unless hidden"). Objects and columns can be explicitly hidden using `PUT /api/v1/catalog/datasets/{id}/discovery`, and the legacy `visibility` tier is ignored.
+The `Gateway:OpenSchema` and `Gateway:Catalog:OpenSchema` keys were removed (OD-19). Setting either key triggers application startup failure via `LegacySwitchGuard`. Anonymous catalog access is not supported; authenticated users discover the catalog by default ("visible unless hidden"). Objects and columns can be explicitly hidden using `PATCH /api/v1/catalog/datasets/{id}/catalog-settings` with `{"hidden":true}`, and the legacy `visibility` tier is ignored.
 
 > [!NOTE]
 > **Sensitivity Classification Ranking (D-4 & ADR-010)**:

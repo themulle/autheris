@@ -223,8 +223,46 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         DatasetCatalogChange? privacyChange = null;
         DatasetCatalogChange? discoveryChange = null;
         var actorSid = actor.Sid;
+        var auditing = false;
         try
         {
+            // Protective categories first (hide, privacy) and tags last: a failure after a partial commit never leaves a weaker state than before.
+            // Each committed category is audited before the next write.
+            if (discoverySpecified)
+            {
+                discoveryChange = await _tables.SetDatasetDiscoveryAsync(table, requestedDiscoveryHidden, requestedSamplesDisabled, requestedHiddenColumns, actorSid, ct).ConfigureAwait(false);
+                if (discoveryChange is null)
+                {
+                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
+                }
+
+                if (discoveryChange.Changed)
+                {
+                    auditing = true;
+                    await AuditChangeAsync(AuditEventTypes.CatalogVisibilityChanged, actor, table, source, discoveryChange.Before, discoveryChange.After).ConfigureAwait(false);
+                    auditing = false;
+                    await PublishVisibilityChangedAsync(table, ct).ConfigureAwait(false);
+                }
+            }
+
+            if (minGroupSizeSpecified || nonPersonalSpecified)
+            {
+                var newMinGroup = minGroupSizeSpecified ? requestedMinGroupSize : before.MinGroupSize;
+                var newNonPersonal = nonPersonalSpecified ? requestedNonPersonal : before.NonPersonal;
+                privacyChange = await _tables.SetDatasetPrivacyAsync(table, newMinGroup, newNonPersonal, actorSid, ct).ConfigureAwait(false);
+                if (privacyChange is null)
+                {
+                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
+                }
+
+                if (privacyChange.Changed)
+                {
+                    auditing = true;
+                    await AuditChangeAsync(AuditEventTypes.CatalogMinGroupSizeChanged, actor, table, source, privacyChange.Before, privacyChange.After).ConfigureAwait(false);
+                    auditing = false;
+                }
+            }
+
             if (replace is not null)
             {
                 tagChange = await _tables.ReplaceDatasetTagsAsync(table, replace, DatasetTagSource.Admin, actorSid, ct).ConfigureAwait(false);
@@ -245,36 +283,22 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
                 tagChange = tagChange is null ? change : new DatasetCatalogChange(table, tagChange.Before, change.After);
             }
 
-            // The tag change is committed: audit it before the later writes, so a failing write cannot lose the record.
             if (tagChange?.Changed == true)
             {
+                auditing = true;
                 await AuditChangeAsync(AuditEventTypes.CatalogTagsChanged, actor, table, source, tagChange.Before, tagChange.After).ConfigureAwait(false);
-            }
-
-            if (minGroupSizeSpecified || nonPersonalSpecified)
-            {
-                var newMinGroup = minGroupSizeSpecified ? requestedMinGroupSize : before.MinGroupSize;
-                var newNonPersonal = nonPersonalSpecified ? requestedNonPersonal : before.NonPersonal;
-                privacyChange = await _tables.SetDatasetPrivacyAsync(table, newMinGroup, newNonPersonal, actorSid, ct).ConfigureAwait(false);
-                if (privacyChange is null)
-                {
-                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-                }
-            }
-
-            if (discoverySpecified)
-            {
-                discoveryChange = await _tables.SetDatasetDiscoveryAsync(table, requestedDiscoveryHidden, requestedSamplesDisabled, requestedHiddenColumns, actorSid, ct).ConfigureAwait(false);
-                if (discoveryChange is null)
-                {
-                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-                }
+                auditing = false;
             }
         }
         catch (ArgumentException)
         {
             // The repository re-validates the tag form; a rejection there is the same class as the service validation.
             return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidTag);
+        }
+        catch (Exception ex) when (!auditing && ex is not OperationCanceledException)
+        {
+            // A write failed after earlier categories may have committed: never report Applied.
+            return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
         }
 
         var after = new DatasetCatalogSettings(
@@ -289,24 +313,6 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         var privacyChanged = privacyChange?.Changed == true;
         var discoveryChanged = discoveryChange?.Changed == true;
 
-        if (discoveryChanged)
-        {
-            await AuditChangeAsync(AuditEventTypes.CatalogVisibilityChanged, actor, table, source, discoveryChange!.Before, discoveryChange.After).ConfigureAwait(false);
-        }
-
-        if (discoveryChanged && _eventBus != null)
-        {
-            await _eventBus.PublishAsync(
-                Autheris.Application.Catalog.Search.CatalogSearchWarmupService.CatalogVisibilityChangedEventChannel,
-                table.ToString(),
-                ct).ConfigureAwait(false);
-        }
-
-        if (privacyChanged)
-        {
-            await AuditChangeAsync(AuditEventTypes.CatalogMinGroupSizeChanged, actor, table, source, privacyChange!.Before, privacyChange.After).ConfigureAwait(false);
-        }
-
         string? warning = null;
         if (after.NonPersonal == true)
         {
@@ -320,6 +326,27 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         return new DatasetCatalogResult(
             tagsChanged || privacyChanged || discoveryChanged ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged,
             table, after, warning);
+    }
+
+    /// <summary>The visibility change is already committed and audited; a failing event bus must not skip the remaining writes.</summary>
+    private async Task PublishVisibilityChangedAsync(TableIdentifier table, CancellationToken ct)
+    {
+        if (_eventBus is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _eventBus.PublishAsync(
+                Autheris.Application.Catalog.Search.CatalogSearchWarmupService.CatalogVisibilityChangedEventChannel,
+                table.ToString(),
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Search warm-up falls back to its periodic refresh.
+        }
     }
 
     /// <summary>Dry run: the state the edit would produce, computed from the strict before-state like the repositories do.</summary>

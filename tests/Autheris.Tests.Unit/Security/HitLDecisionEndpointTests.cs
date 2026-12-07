@@ -135,6 +135,54 @@ public sealed class HitLDecisionEndpointTests
         foreign.Status.ShouldBe(StatusCodes.Status404NotFound);
     }
 
+    [Theory]
+    [InlineData(HitLApprovalStatus.Approved)]
+    [InlineData(HitLApprovalStatus.Rejected)]
+    [InlineData(HitLApprovalStatus.Expired)]
+    public async Task Reject_AlreadyDecidedTicket_IsNot200_AndNotAuditedAsDenied(HitLApprovalStatus status)
+    {
+        // SEC-1621-6: a rejection that was not carried out is never recorded as a denial and never answered 200.
+        OwnTicket("T-1");
+        _hitl.Tickets["T-1"] = Ticket("T-1", Tenant) with { Status = status, ApproverSid = "S-1-5-21-OTHER", RejectionReason = "earlier" };
+        var context = Context("GovernanceAdmin", """{"action":"REJECT","reason":"again"}""");
+
+        var (code, body) = await ExecuteAsync(await HitLEndpoints.DecideTicketAsync("T-1", context, _hitl, _options), context);
+
+        code.ShouldBe(StatusCodes.Status409Conflict);
+        context.Features.Get<AuditContext>()!.EventType.ShouldBeNull();
+        body.ShouldNotContain("S-1-5-21-OTHER");
+        body.ShouldNotContain("earlier");
+    }
+
+    [Fact]
+    public async Task Reject_Contended_Returns409WithRetryAfter_AndNotAuditedAsDenied()
+    {
+        // SEC-1621-6
+        OwnTicket("T-1");
+        _hitl.ForcedOutcome = HitLDecisionOutcome.Contended;
+        var context = Context("GovernanceAdmin", """{"action":"REJECT"}""");
+
+        var (code, _) = await ExecuteAsync(await HitLEndpoints.DecideTicketAsync("T-1", context, _hitl, _options), context);
+
+        code.ShouldBe(StatusCodes.Status409Conflict);
+        context.Response.Headers.RetryAfter.ToString().ShouldBe("1");
+        context.Features.Get<AuditContext>()!.EventType.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Reject_VanishedTicket_Returns404_AndNotAuditedAsDenied()
+    {
+        // SEC-1621-6
+        OwnTicket("T-1");
+        _hitl.ForcedOutcome = HitLDecisionOutcome.NotFound;
+        var context = Context("GovernanceAdmin", """{"action":"REJECT"}""");
+
+        var (code, _) = await ExecuteAsync(await HitLEndpoints.DecideTicketAsync("T-1", context, _hitl, _options), context);
+
+        code.ShouldBe(StatusCodes.Status404NotFound);
+        context.Features.Get<AuditContext>()!.EventType.ShouldBeNull();
+    }
+
     [Fact]
     public async Task Reject_AuditTypeConsentDenied_OnlyAfterGate()
     {
@@ -235,6 +283,8 @@ public sealed class HitLDecisionEndpointTests
 
         public bool FailApprovals { get; set; }
 
+        public HitLDecisionOutcome? ForcedOutcome { get; set; }
+
         public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
@@ -250,7 +300,21 @@ public sealed class HitLDecisionEndpointTests
         public Task<HitLApprovalResult> RejectStepUpRequestAsync(string approvalId, HitLApproverContext approver, string? reason = null, CancellationToken ct = default)
         {
             Rejections.Add((approvalId, reason));
-            return Task.FromResult(new HitLApprovalResult(false, Tickets[approvalId]!));
+            var ticket = Tickets[approvalId]!;
+            if (ForcedOutcome is { } forced)
+            {
+                return Task.FromResult(new HitLApprovalResult(false, ticket, null, forced));
+            }
+
+            if (ticket.Status != HitLApprovalStatus.Pending)
+            {
+                return Task.FromResult(new HitLApprovalResult(false, ticket, $"Ticket is already in status '{ticket.Status}'. Cannot reject.", HitLDecisionOutcome.AlreadyDecided));
+            }
+
+            // Like the service: a rejection answers with the Rejected ticket and the rejection reason as message.
+            var rejected = ticket with { Status = HitLApprovalStatus.Rejected, ApproverSid = approver.ApproverSid, RejectionReason = reason ?? "Rejected by data steward." };
+            Tickets[approvalId] = rejected;
+            return Task.FromResult(new HitLApprovalResult(false, rejected, rejected.RejectionReason, HitLDecisionOutcome.Applied));
         }
 
         public Task<HitLApprovalTicket?> GetTicketAsync(string approvalId, CancellationToken ct = default)

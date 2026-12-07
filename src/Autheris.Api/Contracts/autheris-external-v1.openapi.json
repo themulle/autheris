@@ -645,12 +645,15 @@
     "/api/v1/consent/grant-records/verify": {
       "post": {
         "operationId": "verifyGrantRecordsRange",
+        "description": "Verifies grant records of the caller's tenant. Callers need the grants.verify permission or an audit-read role. A tenantId other than the caller's tenant is refused unless the caller is a cluster administrator.",
         "requestBody": {
           "required": false,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantRecordVerifyRequest" } } }
         },
         "responses": {
           "200": { "description": "Verification result" },
+          "400": { "description": "Invalid tenantId" },
+          "403": { "description": "Forbidden" },
           "404": { "description": "Not Found" },
           "429": { "description": "Rate limited" }
         }

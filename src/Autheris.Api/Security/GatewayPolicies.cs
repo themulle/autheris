@@ -45,6 +45,7 @@ public static class GatewayPolicies
     public const string ConsentDecide = "ConsentDecide";
     public const string GrantRevoke = "GrantRevoke";
     public const string GrantVerify = "GrantVerify";
+    public const string GrantRecordVerify = "GrantRecordVerify";
     public const string CatalogArtifactUploader = "CatalogArtifactUploader";
     public const string CallerAttributeRead = "CallerAttributeRead";
     public const string CallerAttributeApprove = "CallerAttributeApprove";
@@ -352,6 +353,9 @@ public static class GatewayPolicies
         options.AddPolicy(GrantVerify, policy => policy
             .RequireAuthenticatedUser()
             .RequireAssertion(ctx => ExternalApiPermissions.AllowsGrantVerify(ctx.User)));
+        options.AddPolicy(GrantRecordVerify, policy => policy
+            .RequireAuthenticatedUser()
+            .RequireAssertion(ctx => ExternalApiPermissions.AllowsGrantVerify(ctx.User) || AllowsAuditRead(ctx)));
 
         options.AddPolicy(CatalogArtifactUploader, policy => policy
             .RequireAuthenticatedUser()

@@ -264,7 +264,7 @@ public sealed class ConsentApiEndpointSecurityTests
         AssertPolicy("/api/v1/consent/profile-assignments/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);
         AssertPolicy("/api/v1/consent/grant-records/proof", "GET", GatewayPolicies.GrantVerify);
         AssertPolicy("/api/v1/consent/grant-records/{seq:long}", "GET", GatewayPolicies.GrantVerify);
-        AssertPolicy("/api/v1/consent/grant-records/verify", "POST", GatewayPolicies.GrantVerify);
+        AssertPolicy("/api/v1/consent/grant-records/verify", "POST", GatewayPolicies.GrantRecordVerify);
         AssertPolicy("/api/v1/consent/grant-records/keys", "GET", GatewayPolicies.GrantVerify);
     }
 

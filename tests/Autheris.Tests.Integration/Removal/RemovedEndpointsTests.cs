@@ -141,6 +141,29 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
         }
     }
 
+    [Fact]
+    public void CatalogSettingsAndAdminVerify_OldRoutes_Gone()
+    {
+        // Issue #1622: PATCH catalog-settings replaces the tag, discovery and privacy writes; the admin verify route is merged into the consent one.
+        using var client = _factory.CreateClient();
+        var endpoints = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
+        var registered = endpoints
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Select(m => $"{m} {e.RoutePattern.RawText}"))
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var prefix in new[] { "/api/v1/catalog", "/api/catalog" })
+        {
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/tags");
+            registered.ShouldNotContain($"POST {prefix}/datasets/{{id}}/tags");
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/discovery");
+            registered.ShouldNotContain($"PUT {prefix}/datasets/{{id}}/privacy");
+        }
+
+        registered.ShouldNotContain("POST /api/v1/admin/consent/grant-records:verify");
+        registered.ShouldContain("PATCH /api/v1/catalog/datasets/{id}/catalog-settings");
+        registered.ShouldContain("POST /api/v1/consent/grant-records/verify");
+    }
+
     public sealed class Fixture : IDisposable
     {
         private readonly WebApplicationFactory<Program> _root = new();

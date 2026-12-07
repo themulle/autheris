@@ -188,7 +188,7 @@ public static class GovernanceClassificationEndpoints
         }
 
         // The former rejection body required a reason; a REJECT keeps that contract through reason or overallComment.
-        if (action == ApprovalAction.Reject && string.IsNullOrWhiteSpace(reason ?? comment))
+        if (action == ApprovalAction.Reject && string.IsNullOrWhiteSpace(string.IsNullOrWhiteSpace(reason) ? comment : reason))
         {
             return ApprovalDecisionRequest.BadRequest(httpContext);
         }
@@ -201,7 +201,7 @@ public static class GovernanceClassificationEndpoints
                 identity.Role!,
                 ApprovalActions.RejectWire,
                 Array.Empty<ColumnClassificationDecision>(),
-                OverallComment: reason ?? comment,
+                OverallComment: string.IsNullOrWhiteSpace(reason) ? comment : reason,
                 TenantId: transitionTenant,
                 Caller: httpContext.User)
             : new TableClassificationApprovalRequest(

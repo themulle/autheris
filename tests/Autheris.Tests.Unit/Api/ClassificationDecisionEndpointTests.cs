@@ -142,6 +142,17 @@ public sealed class ClassificationDecisionEndpointTests
     }
 
     [Fact]
+    public async Task Reject_WhitespaceReason_WithOverallComment_UsesTheComment()
+    {
+        var proposal = await SeedAsync(TenantA);
+
+        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", TenantA, "GovernanceAdmin", """{"action":"REJECT","reason":"  ","overallComment":"fine"}"""));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        _stateMachine.Requests.ShouldHaveSingleItem().OverallComment.ShouldBe("fine");
+    }
+
+    [Fact]
     public async Task Reject_ByGovernanceMember_SendsRejectWithReasonAsComment()
     {
         var proposal = await SeedAsync(TenantA);

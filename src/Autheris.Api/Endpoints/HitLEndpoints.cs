@@ -87,9 +87,23 @@ public static class HitLEndpoints
 
         if (action == ApprovalAction.Reject)
         {
-            ApprovalDecisionRequest.SetAuditType(context, AuditEventTypes.ConsentDenied);
             var rejected = await hitlService.RejectStepUpRequestAsync(ticketId, approver, reason, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(rejected);
+            switch (rejected.Outcome)
+            {
+                case HitLDecisionOutcome.Applied:
+                    ApprovalDecisionRequest.SetAuditType(context, AuditEventTypes.ConsentDenied);
+                    return Results.Ok(rejected);
+                case HitLDecisionOutcome.NotFound:
+                    return ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The requested resource was not found.");
+                default:
+                    // Nothing was rejected (decided earlier, locked by another node, or an unclassified answer): a conflict, never audited as a denial.
+                    if (rejected.Outcome == HitLDecisionOutcome.Contended)
+                    {
+                        context.Response.Headers.RetryAfter = "1";
+                    }
+
+                    return ApiProblems.Conflict(ApiErrorCodes.Conflict, "The ticket cannot be rejected in its current state.", context);
+            }
         }
 
         var result = await hitlService.ApproveStepUpRequestAsync(ticketId, approver, body.TotpCode, context.RequestAborted).ConfigureAwait(false);

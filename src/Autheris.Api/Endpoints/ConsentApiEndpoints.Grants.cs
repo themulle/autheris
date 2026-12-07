@@ -59,7 +59,7 @@ public static partial class ConsentApiEndpoints
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
 
         group.MapPost("/grant-records/verify", VerifyGrantRecordsRangeAsync)
-            .RequireAuthorization(GatewayPolicies.GrantVerify)
+            .RequireAuthorization(GatewayPolicies.GrantRecordVerify)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
 
         group.MapGet("/grant-records/keys", GetGrantRecordKeysAsync)
@@ -577,7 +577,12 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (tenantId, _, _, _, _, _) = ResolveCaller(context);
+        var (callerTenant, _, _, _, _, _) = ResolveCaller(context);
+        if (!ConsentWorkflowAdminEndpoints.TryResolveGrantRecordTenant(context, callerTenant, body?.TenantId, out var tenantId, out var tenantError))
+        {
+            return tenantError!;
+        }
+
         var result = await exportService.VerifyAsync(tenantId, body ?? new GrantRecordVerifyRequest(), ct).ConfigureAwait(false);
         return result is null
             ? ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, "No matching grant records found to verify.", context)

@@ -89,11 +89,6 @@ internal static partial class DbtEndpoints
             return requestContext.BadRequest("BAD_REQUEST", invalidDecision, context);
         }
 
-        if (isReject)
-        {
-            context.Features.Get<AuditContext>()?.Allow(AuditEventTypes.ConsentDenied);
-        }
-
         try
         {
             if (isApprove)
@@ -101,7 +96,9 @@ internal static partial class DbtEndpoints
                 return Results.Ok(await dbtService.ApproveProposalAsync(id, user, context.RequestAborted));
             }
 
-            return Results.Ok(await dbtService.RejectProposalAsync(id, user, context.RequestAborted));
+            var rejected = await dbtService.RejectProposalAsync(id, user, context.RequestAborted);
+            context.Features.Get<AuditContext>()?.Allow(AuditEventTypes.ConsentDenied);
+            return Results.Ok(rejected);
         }
         catch (KeyNotFoundException)
         {

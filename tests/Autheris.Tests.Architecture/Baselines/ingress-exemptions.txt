@@ -42,7 +42,6 @@ route /api/v1/admin/consent/external-systems/{id:guid} | governance admin route;
 route /api/v1/admin/consent/external-systems/{id:guid}:disable | governance admin route; no C1..C5 choke point
 route /api/v1/admin/consent/requests:reroute | governance admin route; no C1..C5 choke point
 route /api/v1/admin/consent/grant-records/{grantId:guid}/export | governance admin route; no C1..C5 choke point
-route /api/v1/admin/consent/grant-records:verify | governance admin route; no C1..C5 choke point
 route /api/v1/consent/events | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grant-records/keys | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grant-records/proof | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
