@@ -379,6 +379,24 @@ public sealed class ProjectionPruningTests
         Assert.True(demand.Needs("caf\u00e9"));   // a non-ASCII catalog name is never pruned (accent-insensitive collations)
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public void IdentifierWithTrailingBlanks_KeepsTheColumnItNamesOnSqlServer()
+    {
+        // SQL Server resolves [o_qty ] to the column o_qty (blank-padded comparison); pruning must not drop it.
+        var sql = Compile(TargetSqlDialect.SqlServer, "SELECT \"o_qty \" FROM dbo.orders").Sql;
+        Assert.True(ProjectsUnmasked(TargetSqlDialect.SqlServer, sql, "o_qty"), sql);
+
+        var demand = ProjectionDemand.Analyze(Build("SELECT \"o_qty  \" FROM dbo.orders o"), default);
+        Assert.NotNull(demand);
+        Assert.True(demand.Needs("o_qty"));
+        Assert.True(demand.Needs("o_qty "));   // a catalog name with a trailing blank is the same name
+        Assert.False(demand.Needs("o_amount"));
+
+        // A trailing-blank spelling of a table source name is still a possible whole-row reference.
+        Assert.Null(ProjectionDemand.Analyze(Build("SELECT \"o \" FROM dbo.orders o"), default));
+    }
+
     private static SqlStatement Build(string sql)
     {
         var (tree, _) = new FastSqlEngine().Parse(sql.AsMemory(), SqlTokenSecurityOptions.None);

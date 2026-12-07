@@ -39,11 +39,15 @@ internal sealed class ProjectionDemand
     public bool Covers(NamedTableSource table) => _tables.Contains(table);
 
     /// <summary>
-    /// True when the statement may reach the catalog column <paramref name="column"/> (case-insensitive). A name with a non-ASCII
-    /// character is always needed: a dialect may fold or compare it in ways an ordinal comparison does not reproduce (accent-insensitive
-    /// collations), so it is not pruned.
+    /// True when the statement may reach the catalog column <paramref name="column"/> (case-insensitive, trailing blanks ignored). A name
+    /// with a non-ASCII character is always needed: a dialect may fold or compare it in ways an ordinal comparison does not reproduce
+    /// (accent-insensitive collations), so it is not pruned.
     /// </summary>
-    public bool Needs(string column) => _names.Contains(column) || !System.Text.Ascii.IsValid(column);
+    public bool Needs(string column) => _names.Contains(Key(column)) || !System.Text.Ascii.IsValid(column);
+
+    // SQL Server compares identifiers with blank padding ([c ] names the column c), so names that differ only in trailing blanks are
+    // one name here. TrimEnd returns the same instance when there is nothing to trim.
+    private static string Key(string name) => name.TrimEnd(' ');
 
     /// <summary>
     /// Analyzes <paramref name="statement"/>; <see langword="null"/> when its column use cannot be determined from identifiers alone (the
@@ -74,18 +78,18 @@ internal sealed class ProjectionDemand
                 case JoinedTableSource { Type: JoinType.Natural }:
                     return null;
                 case SqlIdentifier identifier:
-                    names.Add(identifier.Value);
+                    names.Add(Key(identifier.Value));
                     continue;
                 case NamedTableSource table:
                     tables.Add(table);
-                    sourceNames.Add(table.Name.SimpleName);
-                    if (table.Alias is { } alias) sourceNames.Add(alias.Value);
+                    sourceNames.Add(Key(table.Name.SimpleName));
+                    if (table.Alias is { } alias) sourceNames.Add(Key(alias.Value));
                     break;
                 case SubqueryTableSource subquery:
-                    sourceNames.Add(subquery.Alias.Value);
+                    sourceNames.Add(Key(subquery.Alias.Value));
                     break;
                 case LateralTableSource lateral:
-                    sourceNames.Add(lateral.Alias.Value);
+                    sourceNames.Add(Key(lateral.Alias.Value));
                     break;
                 case ColumnReference reference:
                     referenceNames.Add(reference.Name);
@@ -103,7 +107,7 @@ internal sealed class ProjectionDemand
         // A column reference that names a table source may be a whole-row reference: its width is the whole projection.
         foreach (var name in referenceNames)
         {
-            if (sourceNames.Contains(name.SimpleName))
+            if (sourceNames.Contains(Key(name.SimpleName)))
             {
                 return null;
             }
@@ -113,7 +117,7 @@ internal sealed class ProjectionDemand
         {
             foreach (var column in additionalColumns)
             {
-                names.Add(column);
+                names.Add(Key(column));
             }
         }
 
