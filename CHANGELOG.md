@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- OData: `$apply` with `groupby`/`aggregate` (optional leading `filter`) runs through the governed aggregation, so minimum group size, masking, privacy and cost rules are those of the REST analytics API; single-level `$expand` follows declared catalog relations to tables the caller can see and applies the target's row and column policies; `$skiptoken` continues the declared key order with a signed cursor bound to caller, tenant, entity set and request shape, and `@odata.nextLink` uses it for keyed tables read in default order (#1596).
+
 ### Changed
 - **Breaking for clients:** error codes that used to be replaced on the way out now reach the client as themselves with a fixed text. REST: the classification administration codes (`CLASSIFICATION_*`), the deputy relation codes (`DEPUTY_*`), `FUNCTIONAL_RIGHT_NOT_CONFERRABLE`, `FUNCTIONAL_RIGHT_SELFWIDENING` and `FUNCTIONAL_RIGHT_AUDITFAILED` instead of the status default (`ACCESS_DENIED`, `BAD_REQUEST`, `RESOURCE_NOT_FOUND`, `CONFLICT`, `UNPROCESSABLE_ENTITY`, `SERVICE_UNAVAILABLE`). GraphQL: the subscription codes `AUTH_NOT_AUTHENTICATED`, `AUTH_TENANT_MISMATCH`, `AUTH_GROUPS_DEGRADED`, `AUTH_TOKEN_EXPIRED`, `AUTH_TOKEN_REVOKED`, `CDC_RESYNC_REQUIRED` and `TOKEN_REVOCATION_UNAVAILABLE` instead of `INTERNAL_SERVER_ERROR`. `TABLE_IN_QUARANTINE`, `UPGRADE_REQUIRED`, `FIELD_PERMANENTLY_DECOMMISSIONED` and the request-level `AUTH_NOT_AUTHENTICATED` keep their code but now carry a fixed message that no longer names the table, model, field or sunset date; the structured extensions stay (`table`, `field`, and `sunsetting` with the public deprecation metadata that the `Sunset` header and the success-path notices already carry) (#1615).
 

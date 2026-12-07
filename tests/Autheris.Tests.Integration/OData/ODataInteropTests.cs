@@ -199,6 +199,29 @@ public sealed class ODataInteropTests : IClassFixture<ODataInteropTests.Fixture>
     }
 
     [Fact]
+    public async Task Default_order_paging_continues_with_a_signed_skiptoken()
+    {
+        await EnsureSeededAsync();
+        using var client = CreateAuthenticatedClient();
+
+        var response = await client.GetAsync("/odata/v4/erp/main/orders?$top=2");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("value").EnumerateArray().Select(r => r.GetProperty("id").GetInt64()).ShouldBe([1L, 2L]);
+        var nextUri = new Uri(doc.RootElement.GetProperty("@odata.nextLink").GetString()!, UriKind.Absolute);
+        nextUri.Query.ShouldContain("$skiptoken=");
+        nextUri.Query.ShouldNotContain("$skip=");
+
+        var page2 = await client.GetAsync(nextUri.PathAndQuery);
+        page2.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var page2Doc = JsonDocument.Parse(await page2.Content.ReadAsStringAsync());
+        page2Doc.RootElement.GetProperty("value").EnumerateArray().Select(r => r.GetProperty("id").GetInt64()).ShouldBe([3L, 4L]);
+
+        var tampered = await client.GetAsync(nextUri.PathAndQuery.Replace("$skiptoken=", "$skiptoken=x", StringComparison.Ordinal));
+        tampered.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Server_driven_paging_emits_absolute_next_link()
     {
         await EnsureSeededAsync();

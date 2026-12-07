@@ -36,6 +36,9 @@ public static class ODataServiceCollectionExtensions
             EpochProvider = sp.GetService<Autheris.Application.Governance.Caching.GovernanceEpochProvider>(),
             ScopeGuard = sp.GetService<Autheris.Application.Common.Quota.IScopeQueryExecutionGuard>(),
             ClientIpResolver = sp.GetService<Autheris.Application.Common.Interfaces.IClientIpResolver>(),
+            CursorEncoder = sp.GetService<Autheris.Application.DataSources.Interfaces.IKeysetCursorEncoder>(),
+            AggregationService = sp.GetService<Autheris.Application.Analytics.IGovernedAggregationService>(),
+            RelationRepository = sp.GetService<Autheris.Application.Common.Interfaces.ITableRelationRepository>(),
             RowLimits = sp.GetService<Microsoft.Extensions.Options.IOptionsMonitor<GatewayOptions>>()?.CurrentValue.RowLimits?.OData
                 ?? gatewayOptions.RowLimits?.OData
                 ?? new ChannelRowLimitOptions()
