@@ -75,6 +75,44 @@ public sealed class McpToolErrorMappingTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void QueryDataset_LimitRefusal_SqlLimitExceededWithKindOnly()
+    {
+        var json = Mapped(new TrinoSqlEngine.Ast.Capabilities.SqlLimitExceededException(
+            TrinoSqlEngine.Ast.Capabilities.SqlLimitKind.InListItems, TargetSqlDialect.Ansi, 98765, 4321));
+
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var error = doc.RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().ShouldBe("SQL_LIMIT_EXCEEDED");
+        error.GetProperty("limit").GetString().ShouldBe("InListItems");
+        json.ShouldNotContain("98765");
+        json.ShouldNotContain("4321");
+        json.ShouldNotContain("Ansi");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void QueryDataset_AccessDenials_StillDatasetNotFound()
+    {
+        var expected = Mapped(new TableNotFoundException(new Autheris.Domain.Common.TableIdentifier("sales", "public", "ghost")));
+        var denials = new Exception[]
+        {
+            new SecurityException("denied by rule 7"),
+            new Autheris.Application.Sql.WebSqlTableDeniedException("table sales.public.secret denied"),
+            new Autheris.Application.Sql.WebSqlSecurityException("cross-source disabled"),
+            new InvalidOperationException("wrapped", new SecurityException("inner denial"))
+        };
+
+        foreach (var denial in denials)
+        {
+            var json = Mapped(denial);
+            json.ShouldBe(expected, denial.GetType().Name);
+            json.ShouldNotContain("secret");
+            json.ShouldNotContain("rule 7");
+        }
+    }
+
+    [Fact]
     public void QueryDataset_TimeoutAndConcurrency_NotMappedHere()
     {
         foreach (var ex in new Exception[] { new OperationCanceledException(), new TimeoutException(), new ScopeConcurrencyExceededException(2), new TransportNotAllowedException("t", default) })

@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- MCP `query_dataset`: a governed SQL refusal that is not an access denial now answers with its own code, as the REST dataset endpoint does, instead of `DATASET_NOT_FOUND`. A limit refusal answers `SQL_LIMIT_EXCEEDED` with the limit kind in `limit` (no counts); likewise a refused function, construct or masked-column use keeps its code. Access denials, hidden and unknown datasets still answer one `DATASET_NOT_FOUND` (#1683).
+
 ## [2.6.1] - 2026-12-06
 
 Patch release on top of 2.6.0. Ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart and the versioned query-language reference artifacts with this version. No new governance schema steps.
