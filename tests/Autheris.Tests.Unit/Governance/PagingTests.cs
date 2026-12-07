@@ -153,6 +153,21 @@ public sealed class PagingTests : IDisposable
     }
 
     [Fact]
+    public async Task Inactive_only_skips_active_rows()
+    {
+        var active = C(1);
+        var expired = C(2, validFrom: Now.AddDays(-40), validTo: Now.AddDays(-30));
+        var repo = new ConsentPages([active, expired]);
+        var q = new ConsentPageQuery(new TenantId("t1"), IncludeInactive: true);
+
+        var inactive = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, inactiveOnly: true);
+        var all = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now);
+
+        inactive.Items.Select(c => c.Id).ShouldBe([expired.Id]);
+        all.Items.Select(c => c.Id).OrderBy(i => i).ShouldBe([active.Id, expired.Id]);
+    }
+
+    [Fact]
     public async Task SEC_SC_16_FilteredScan_IsBounded()
     {
         var all = Enumerable.Range(1, 400).Select(i => C(i)).ToList(); // nothing is clamped
@@ -286,33 +301,6 @@ public sealed class PagingTests : IDisposable
         StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "_platform")).ShouldBe(400);
         StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, null, null, "PLATFORM")).ShouldBe(400);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task SEC_SC_16_GrantsPage_IsTenantBound_AndMarksClampedGrants()
-    {
-        var legacy = C(1, validFrom: Now.AddDays(-10), validTo: DateTimeOffset.MaxValue);
-        var repo = new ConsentPages([legacy, C(2, tenant: "t2")]);
-        var clock = Substitute.For<TimeProvider>();
-        clock.GetUtcNow().Returns(Now);
-
-        var result = await GovernanceEndpoints.ListGrantsPageAsync(Ctx("GovernanceAdmin"), repo, clock, null, null, null, null, null, null, true);
-
-        var body = await Body(result);
-        body.ShouldContain("\"clamped\":true");
-        body.ShouldContain("treated as expiring at");
-        body.ShouldNotContain("S-1-5-21-2");
-    }
-
-    [Fact]
-    public async Task SEC_SC_16_GrantsPage_RejectsBadFilters_AndUnauthorizedCallers()
-    {
-        var repo = new ConsentPages([]);
-        StatusOf(await GovernanceEndpoints.ListGrantsPageAsync(Ctx("Consumer"), repo, null, null, null, null, null, null, null, null)).ShouldBe(403);
-        StatusOf(await GovernanceEndpoints.ListGrantsPageAsync(Ctx("GovernanceAdmin"), repo, null, "bad", null, null, null, null, null, null)).ShouldBe(400);
-        StatusOf(await GovernanceEndpoints.ListGrantsPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, null, "Wizard", null, null, null)).ShouldBe(400);
-        StatusOf(await GovernanceEndpoints.ListGrantsPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, "nope", null, null, null, null)).ShouldBe(400);
-        repo.PageCalls.ShouldBe(0);
     }
 
     private static int StatusOf(IResult result) => result switch

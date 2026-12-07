@@ -163,6 +163,10 @@ type ConsentDto {
   validTo: DateTime!
   columns: [String!]!
   description: String
+  grantKind: String!
+  effectiveValidTo: DateTime!
+  isActive: Boolean!
+  targetColumns: [String!]
 }
 
 type ConsentRequestDto {

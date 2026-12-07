@@ -4,13 +4,13 @@ src/Autheris.Api/Endpoints/AccessPolicyEndpoints.cs|PolicyRoute
 src/Autheris.Api/Endpoints/AdminWritePrivilegesEndpoints.cs|/api/v1/admin/datasources/{name}/required-write-privileges
 src/Autheris.Api/Endpoints/ApprovalInboxEndpoints.cs|/api/v1/me/inbox
 src/Autheris.Api/Endpoints/CallerLimitsEndpoints.cs|/api/v1/me/limits
+src/Autheris.Api/Endpoints/GrantListEndpoints.cs|/api/v1/grants
 src/Autheris.Api/Endpoints/ProvisioningEndpoints.cs|/api/v1/admin/provisioning/databricks/{dataSource}
 src/Autheris.Api/Endpoints/AnalyticsEndpoints.cs|/api/v1/analytics/metrics
 src/Autheris.Api/Endpoints/AsyncJobEndpoints.cs|/{jobId}/result
 src/Autheris.Api/Endpoints/AsyncJobEndpoints.cs|/{jobId}/status
 src/Autheris.Api/Endpoints/AuthEndpoints.cs|/api/auth/login
 src/Autheris.Api/Endpoints/AuthEndpoints.cs|/api/auth/session
-src/Autheris.Api/Endpoints/AuthorizationExplainEndpoints.cs|/api/v1/authz/objects/{datasetId}/grants
 src/Autheris.Api/Endpoints/AuthzMigrationReportEndpoints.cs|/api/v1/admin/authz/migration-report
 src/Autheris.Api/Endpoints/CallerAttributeAdminEndpoints.cs|
 src/Autheris.Api/Endpoints/CallerAttributeAdminEndpoints.cs|/service-sets
@@ -38,7 +38,6 @@ src/Autheris.Api/Endpoints/ConsentApiEndpoints.Deputies.cs|/api/v1/governance/de
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grant-records/keys
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grant-records/proof
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grant-records/{seq:long}
-src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grants
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grants/{id:guid}
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Requests.cs|/events
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Requests.cs|/requests
@@ -71,7 +70,6 @@ src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs|/api/governance/eu-ai-ac
 src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs|/api/governance/gdpr/export-pdf
 src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs|/api/governance/sunsetting/rules
 src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs|/api/v1/governance/audit
-src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs|/api/v1/governance/grants
 src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/governance/consents/proposals/{id:guid}
 src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/profiles
 src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/profiles/{id}

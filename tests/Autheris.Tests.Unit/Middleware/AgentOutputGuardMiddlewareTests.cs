@@ -225,6 +225,20 @@ public sealed class AgentOutputGuardMiddlewareTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Grants_prefix_is_listed()
+    {
+        // The grant list is a control-plane route like the rest of the governance API: an agent token reads it unchanged.
+        var payload = JsonSerializer.Serialize(new { mail = "jane.doe@example.com", note = Injection });
+        var (middleware, _) = Create(Writes(payload));
+        var ctx = Context(Principal("Agent.Read"), "/api/v1/grants", method: "GET");
+
+        await middleware.InvokeAsync(ctx);
+
+        ReadBody(ctx).ShouldBe(payload);
+    }
+
+    [Fact]
     public async Task AgentToken_UnknownRoute_IsGuarded_FailClosed()
     {
         var payload = JsonSerializer.Serialize(new { mail = "jane.doe@example.com", note = Injection });

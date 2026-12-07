@@ -47,4 +47,15 @@ public sealed class ConsentDto
 
     /// <summary>owner-authored description (output only through<c>ConsentDescriptionText.ForOutput</c>); <c>null</c> when none or not trusted.</summary>
     public string? Description { get; init; }
+
+    /// <summary>The grant kind in the wire spelling of the REST grant list (<c>DATA</c> or <c>UNMASK</c>).</summary>
+    public string GrantKind { get; init; } = "DATA";
+
+    /// <summary>The end of the grant after the individual-grant limit was applied.</summary>
+    public DateTimeOffset EffectiveValidTo { get; init; }
+
+    public bool IsActive { get; init; }
+
+    /// <summary>The columns an unmask grant targets; <c>null</c> for a data grant.</summary>
+    public IReadOnlyList<string>? TargetColumns { get; init; }
 }

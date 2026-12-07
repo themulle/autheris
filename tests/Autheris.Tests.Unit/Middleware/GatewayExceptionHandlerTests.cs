@@ -187,6 +187,19 @@ public sealed class GatewayExceptionHandlerTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Grants_prefix_is_listed()
+    {
+        // /api/v1/grants is a control-plane route: a source error never reads as a data source schema drift.
+        var (status, _, body) = await HandleAsync(
+            new FakePostgresException("42804", "COALESCE types timestamp with time zone and text cannot be matched"),
+            c => c.Request.Path = "/api/v1/grants");
+
+        status.ShouldBe(StatusCodes.Status500InternalServerError);
+        body.ShouldNotContain("SOURCE_SCHEMA_MISMATCH");
+    }
+
+    [Fact]
     public async Task DataPlaneRoute_PostgresDatatypeMismatch_StillReturns502SourceSchemaMismatch()
     {
         var (status, contentType, body) = await HandleAsync(

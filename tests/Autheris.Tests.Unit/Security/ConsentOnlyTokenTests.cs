@@ -150,7 +150,7 @@ public sealed class ConsentOnlyTokenTests
     [Theory]
     [InlineData("GET", "/api/v1/me/inbox")]
     [InlineData("POST", "/api/v1/consent/requests/00000000-0000-0000-0000-000000000001/decision")]
-    [InlineData("GET", "/api/v1/consent/grants")]
+    [InlineData("GET", "/api/v1/grants")]
     [InlineData("GET", "/api/v1/catalog/search")]
     [InlineData("GET", "/api/auth/session")]
     [InlineData("GET", "/api/v1/governance/deputies")]
@@ -186,6 +186,9 @@ public sealed class ConsentOnlyTokenTests
     [InlineData("GET", "/api/v1/governance/containers/domain/00000000-0000-0000-0000-000000000001/grants/extra")]
     [InlineData("GET", "/api/v1/governance/audit")]
     [InlineData("GET", "/api/v1/governance/grants")]
+    [InlineData("POST", "/api/v1/grants")]
+    [InlineData("GET", "/api/v1/grants/")]
+    [InlineData("GET", "/api/v1/grants/extra")]
     [InlineData("GET", "/api/v1/governance/domains")]
     public async Task ConsentOnlyToken_RefusesDataAndNonAllowedGovernanceEndpoints_With403ConsentOnlyToken(string method, string path)
     {

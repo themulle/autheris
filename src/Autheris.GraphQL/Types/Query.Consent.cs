@@ -14,6 +14,7 @@ using Autheris.Domain.Security;
 using HotChocolate;
 using HotChocolate.Types;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Autheris.GraphQL.Types;
@@ -162,6 +163,7 @@ public sealed partial class Query
         [Service] IOptions<GovernanceTextOptions>? textOptions = null,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
         [Service] IOptions<GatewayOptions>? gatewayOptions = null,
+        [Service] ILoggerFactory? loggerFactory = null,
         CancellationToken ct = default)
     {
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
@@ -182,7 +184,14 @@ public sealed partial class Query
         }
 
         var groupSids = principal.GetGroupSids();
-        var allSubjects = groupSids.Append(userSid.Value).ToList();
+        // The one subject set of the REST grant list: own SID plus pipeline groups, sorted, deduplicated and capped.
+        var allSubjects = GranteeSubjectSet.Build(userSid.Value, groupSids, out var groupsTruncated).Select(static s => new Sid(s)).ToList();
+        if (groupsTruncated)
+        {
+            loggerFactory?.CreateLogger("Autheris.GraphQL.MyActiveConsents")
+                .LogDebug("The group set of the caller exceeded the subject cap and was truncated.");
+        }
+
         var roles = principal.GetUserRoles();
         var now = DateTimeOffset.UtcNow;
 
@@ -219,7 +228,11 @@ public sealed partial class Query
                 ValidFrom = c.ValidFrom,
                 ValidTo = c.ValidTo,
                 Columns = c.ColumnRules.Select(cr => cr.ColumnName).ToList(),
-                Description = ConsentDescriptionText.ForOutput(c.Description, descriptionMax)
+                Description = ConsentDescriptionText.ForOutput(c.Description, descriptionMax),
+                GrantKind = c.GrantKind.ToWire(),
+                EffectiveValidTo = c.EffectiveValidTo,
+                IsActive = c.IsActive(now),
+                TargetColumns = c.TargetColumns
             })
             .ToList();
     }

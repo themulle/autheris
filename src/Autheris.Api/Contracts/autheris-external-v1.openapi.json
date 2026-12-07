@@ -296,34 +296,30 @@
         }
       }
     },
-    "/api/v1/consent/grants": {
+    "/api/v1/grants": {
       "get": {
-        "operationId": "listConsentGrants",
+        "operationId": "listGrants",
+        "description": "The grants the caller may see. What a caller sees is decided by the verified identity, never by a parameter: a person gets their own grants and those of their groups, an owner of the filtered table or domain the grants on it, an auditor or administrator the tenant, a service principal with the Autheris.Consent.Read app role the tenant with a reduced field set. The set of response fields depends on that view. A table or domain that does not exist, belongs to another tenant or is not visible to the caller returns one indistinguishable 404. A cursor is bound to the caller, the tenant, the filters and the view.",
         "parameters": [
-          { "name": "table", "in": "query", "schema": { "type": "string" } },
-          { "name": "grantee", "in": "query", "schema": { "type": "string" } },
+          { "name": "objectId", "in": "query", "description": "Qualified domain.schema.name of the table. Not combinable with domainId.", "schema": { "type": "string" } },
+          { "name": "domainId", "in": "query", "description": "Governance domain id: the grants on the tables of that domain.", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "granteeRef.type", "in": "query", "schema": { "type": "string", "enum": ["USER", "GROUP", "SERVICE_PRINCIPAL"] } },
+          { "name": "granteeRef.id", "in": "query", "description": "Grantee identifier (at most 256 characters). A person may only name their own SID or one of their groups (403 otherwise). Not combinable with mine.", "schema": { "type": "string", "maxLength": 256 } },
+          { "name": "grantKind", "in": "query", "schema": { "type": "string", "enum": ["DATA", "UNMASK"] } },
+          { "name": "state", "in": "query", "schema": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "ALL"], "default": "ACTIVE" } },
+          { "name": "mine", "in": "query", "description": "Restrict the list to the caller's own SID and the groups resolved by the identity pipeline. Always in effect for a person without a wider view.", "schema": { "type": "boolean", "default": false } },
+          { "name": "clamped", "in": "query", "description": "Only individual grants whose expiry was limited when they are read.", "schema": { "type": "boolean", "default": false } },
           { "name": "cursor", "in": "query", "schema": { "type": "string" } },
-          { "name": "pageSize", "in": "query", "schema": { "type": "integer" } },
-          { "name": "includeInactive", "in": "query", "schema": { "type": "boolean" } },
-          { "name": "clamped", "in": "query", "schema": { "type": "boolean" } },
-          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["DATA", "UNMASK"] } }
+          { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } }
         ],
         "responses": {
           "200": {
-            "description": "Consent grants page",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/ConsentGrantDto" } },
-                    "nextCursor": { "type": "string", "nullable": true },
-                    "totalCount": { "type": "integer" }
-                  }
-                }
-              }
-            }
+            "description": "A page of grants",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantListPage" } } }
           },
+          "400": { "description": "A parameter is malformed, retired or not combinable, a cursor is invalid for this caller, tenant, filter set or view, or limit is out of range", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
+          "403": { "description": "The grantee filter names a principal the caller may not see, or the tenant is unresolved", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
+          "404": { "description": "The table or domain does not exist, belongs to another tenant or is not visible to the caller", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } } },
           "429": { "description": "Rate limited" }
         }
       }
@@ -1012,10 +1008,50 @@
           "grantKind": { "type": "string", "enum": ["DATA", "UNMASK", "CATALOG", "UNKNOWN"] },
           "targetColumns": { "type": "array", "items": { "type": "string" }, "nullable": true },
           "provisioning": {
-            "description": "Unity Catalog provisioning state, returned by GET /api/v1/consent/grants and /api/v1/consent/grants/{id}; absent when the grant's data source is not provisioning-managed and on other endpoints.",
+            "description": "Unity Catalog provisioning state, returned by GET /api/v1/grants (administrator view only) and GET /api/v1/consent/grants/{id}; absent when the grant's data source is not provisioning-managed and on other endpoints.",
             "allOf": [{ "$ref": "#/components/schemas/GrantProvisioningDto" }],
             "nullable": true
           }
+        }
+      },
+      "GrantListPage": {
+        "type": "object",
+        "required": ["items", "nextCursor"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/GrantListItem" } },
+          "nextCursor": { "type": "string", "nullable": true, "description": "Null on the last page." },
+          "groupsTruncated": { "type": "boolean", "description": "Present only for the own-grants view: more than 255 groups were resolved and the surplus was left out of the subject set." }
+        }
+      },
+      "GrantListItem": {
+        "type": "object",
+        "description": "The fields up to targetColumns and description are the base set of every view. The remaining fields are present only in the views named per field.",
+        "required": ["id", "objectId", "grantKind", "effect", "granteeRef", "validFrom", "validTo", "effectiveValidTo", "isActive"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "objectId": { "type": "string", "description": "Qualified domain.schema.name of the table." },
+          "grantKind": { "type": "string", "enum": ["DATA", "UNMASK", "CATALOG", "UNKNOWN"] },
+          "effect": { "type": "string", "enum": ["ALLOW", "DENY"] },
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto" },
+          "validFrom": { "type": "string", "format": "date-time" },
+          "validTo": { "type": "string", "format": "date-time" },
+          "effectiveValidTo": { "type": "string", "format": "date-time", "description": "The end of the grant after the individual-grant limit was applied." },
+          "isActive": { "type": "boolean" },
+          "targetColumns": { "type": "array", "items": { "type": "string" }, "nullable": true },
+          "description": { "type": "string", "nullable": true },
+          "approvedBy": { "type": "string", "description": "Owner, reviewer, auditor and administrator views." },
+          "grantSource": { "type": "string", "enum": ["CONSENT_REQUEST", "ACCESS_PROFILE", "OWNER", "BULK", "DECLARATIVE", "ACCESS_PLAN", "SELF_GRANT"], "description": "Owner, reviewer, auditor, administrator and service principal views." },
+          "consentRequestId": { "type": "string", "format": "uuid", "description": "Owner, reviewer, auditor and administrator views." },
+          "operations": { "type": "array", "items": { "type": "string", "enum": ["READ", "UNMASK", "INSERT", "UPDATE", "DELETE", "EXECUTE_WRITE"] }, "description": "Owner, reviewer, auditor and administrator views." },
+          "rowFilterIds": { "type": "array", "items": { "type": "string", "format": "uuid" }, "description": "Ids only, never the filter values. Owner, reviewer, auditor and administrator views." },
+          "renewalCount": { "type": "integer", "description": "Owner, reviewer, auditor and administrator views." },
+          "clamped": { "type": "boolean", "description": "Owner, reviewer, auditor and administrator views." },
+          "message": { "type": "string", "description": "Set for a clamped grant. Owner, reviewer, auditor and administrator views." },
+          "revokedAt": { "type": "string", "format": "date-time", "description": "Auditor and administrator views." },
+          "revokeReason": { "type": "string", "description": "Auditor and administrator views." },
+          "grantRecordSeq": { "type": "integer", "format": "int64", "description": "Auditor, administrator and service principal views." },
+          "profileAssignmentId": { "type": "string", "format": "uuid", "description": "Auditor and administrator views." },
+          "provisioning": { "allOf": [{ "$ref": "#/components/schemas/GrantProvisioningDto" }], "description": "Administrator view only." }
         }
       },
       "GrantProvisioningDto": {

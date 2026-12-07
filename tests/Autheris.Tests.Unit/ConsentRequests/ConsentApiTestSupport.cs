@@ -1,6 +1,11 @@
+#pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
 namespace Autheris.Tests.Unit.ConsentRequests;
 
 using Autheris.Application.Governance.Ownership;
+using Autheris.Application.Catalog.Interfaces;
+using Autheris.Application.Common.Paging;
+using Autheris.Tests.Unit.Security;
+using NSubstitute;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -31,6 +36,7 @@ using Autheris.Application.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Grants;
+using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
@@ -125,6 +131,10 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         services.AddSingleton<IContainerOwnership>(store);
         services.AddSingleton<IAuditWriter>(new InMemoryAuditWriter());
         services.AddSingleton<IExternalDecisionService>(new HarnessExternalDecisionService(store, clock));
+        services.AddSingleton<IListCursorCodec>(new ListCursorCodec(
+            Options.Create(new GatewayOptions { RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = "consent-harness-cursor-key-0123456789" } } }),
+            new Autheris.Tests.Common.TestHostEnvironment("Production")));
+        services.AddScoped<IGrantListService>(_ => CreateGrantListService(store, clock));
         services.AddScoped<IPermissionRequestEngine>(sp => new PermissionRequestEngine(
             store,
             sp.GetRequiredService<IAuditWriter>(),
@@ -189,6 +199,8 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
 
         if (groupSids is not null)
         {
+            claims.Add(GroupResolutionClaims.CreateMarker());
+            claims.Add(GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete));
             foreach (var g in groupSids)
             {
                 claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g));
@@ -309,13 +321,8 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         return await ExecuteResultAsync(ctx, result);
     }
 
-    public async Task<ExecutedEndpointResponse> ListGrantsAsync(
-        ClaimsPrincipal caller,
-        string? table = null,
-        string? grantee = null,
-        bool? includeInactive = null,
-        string? kind = null,
-        bool? includeGroups = null)
+    /// <summary>Runs the unified grant list for <paramref name="caller"/> with the given raw query pairs.</summary>
+    public async Task<ExecutedEndpointResponse> ListGrantsAsync(ClaimsPrincipal caller, params (string Name, string Value)[] query)
     {
         if (!(await AuthorizeAsync(caller, GatewayPolicies.ConsentRead)).Succeeded)
         {
@@ -323,20 +330,48 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         }
 
         var ctx = CreateHttpContext(caller);
+        ctx.Request.Query = new QueryCollection(query
+            .GroupBy(static q => q.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(static g => g.Key, static g => new Microsoft.Extensions.Primitives.StringValues(g.Select(static q => q.Value).ToArray())));
+        // The identity pipeline has resolved the groups of a harness caller; the context is built the way the gateway builds it.
+        ctx.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(caller) with
+        {
+            GroupResolutionStatus = GroupResolutionStatus.Complete,
+            GroupSids = caller.GetGroupSids()
+        };
         await using var scope = _services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
-        var result = await ConsentApiEndpoints.ListGrantsAsync(
+        ctx.RequestServices = sp;
+        var result = await GrantListEndpoints.ListAsync(
             ctx,
+            sp.GetRequiredService<IGrantListService>(),
             sp.GetRequiredService<IConsentRepository>(),
             sp.GetService<IRateLimiterService>(),
             sp.GetService<IOptions<GovernanceOptions>>(),
-            sp.GetService<TimeProvider>(),
-            table: table,
-            grantee: grantee,
-            includeInactive: includeInactive,
-            kind: kind,
-            includeGroups: includeGroups);
+            timeProvider: sp.GetService<TimeProvider>());
         return await ExecuteResultAsync(ctx, result);
+    }
+
+    private static GrantListService CreateGrantListService(InMemoryConsentStore store, TimeProvider clock)
+    {
+        var visibility = Substitute.For<ICatalogVisibilityService>();
+        visibility.FindVisibleAsync(Arg.Any<CatalogCaller>(), Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var meta = store.GetTableMetadataAsync(call.Arg<TableIdentifier>()).GetAwaiter().GetResult();
+                return new ValueTask<CatalogVisibleRow?>(meta is null ? null : new CatalogVisibleRow(meta, CatalogOutputShape.Full));
+            });
+        var domains = NullFake.Create<IGovernanceDomainRepository>();
+        var caps = new GovernanceCapabilities(domainRepository: domains);
+        var inbox = new PermissionInboxService(
+            NullFake.Create<IConsentApprovalRepository>(),
+            NullFake.Create<IConsentRepository>(),
+            new ApproverResolver(domains),
+            new ApproverEligibility(caps),
+            new SeparationOfDutiesService(),
+            caps,
+            domains);
+        return new GrantListService(store, visibility, store, inbox, store, clock);
     }
 
     public async Task<ExecutedEndpointResponse> GetGrantByIdAsync(ClaimsPrincipal caller, Guid grantId)

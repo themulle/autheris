@@ -180,7 +180,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     [Fact]
     public void GovernanceEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
-        var endpoints = MapAndGetEndpoints(b => b.MapGovernanceEndpoints());
+        var endpoints = MapAndGetEndpoints(b => { b.MapGovernanceEndpoints(); b.MapGrantListEndpoints(); });
         endpoints.Count.ShouldBe(16);
         endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consents/proposals/{id:guid}/confirm");
         endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consents/proposals/{id:guid}/reject");
@@ -197,7 +197,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/consents/proposals/{id:guid}", GatewayPolicies.AdminOnly);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/proposals/{id:guid}/decision", GatewayPolicies.GovernanceAdmin);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/audit", GatewayPolicies.AuthenticatedCaller);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/grants", GatewayPolicies.AuditRead);
+        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/grants", GatewayPolicies.ConsentRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/governance/sunsetting/rules", GatewayPolicies.SunsettingRead);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/sunsetting/evaluate", GatewayPolicies.SunsettingEvaluate);

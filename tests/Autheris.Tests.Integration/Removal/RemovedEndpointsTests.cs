@@ -70,6 +70,9 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
     [InlineData("POST", "/api/webhooks/datahub")]
     [InlineData("GET", "/api/v1/finops/focus")]
     [InlineData("GET", "/api/v1/finops/budget/tenant-default")]
+    [InlineData("GET", "/api/v1/governance/grants")]
+    [InlineData("GET", "/api/v1/authz/objects/default.dbo.orders/grants")]
+    [InlineData("GET", "/api/v1/consent/grants")]
     public async Task Removed_routes_return_404_for_admin_and_anonymous(string method, string route)
     {
         using var admin = CreateAdminClient();

@@ -29,30 +29,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 public static partial class GovernanceEndpoints
 {
-    internal static async Task<bool> IsAuthorizedForSimulationAsync(HttpContext context, string? targetTable)
-    {
-        var user = context.User;
-        if (GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]))
-        {
-            return true;
-        }
-
-        if (string.IsNullOrWhiteSpace(targetTable) ||
-            !TableIdentifier.TryParse(targetTable, out var table))
-        {
-            return false;
-        }
-
-        var sid = EndpointSecurity.GetSecurityContext(context)?.UserSid.Value ?? user.GetUserSid()?.Value;
-        var ownershipRepository = context.RequestServices.GetService(typeof(IContainerOwnership)) as IContainerOwnership;
-        if (string.IsNullOrWhiteSpace(sid) || ownershipRepository == null)
-        {
-            return false;
-        }
-
-        return await ownershipRepository.IsAuthorizedApproverForTableAsync(table, new Sid(sid), context.RequestAborted).ConfigureAwait(false);
-    }
-
     // DT-A-3: no sentinel; an unresolved request tenant throws TENANT_UNRESOLVED (mapped to 403) at the tenant read.
     private static TenantId ResolveRequestTenant(HttpContext context) => EndpointSecurity.GetRequestTenant(context);
 
@@ -166,118 +142,10 @@ public static partial class GovernanceEndpoints
         });
     }
 
-    /// <summary>
-    /// keyset-paged consent / grant listing (also the<c>clamped=true</c>report of legacy individual grants, 16 rule 5).
-    /// Same authorization as the audit listing: tenant administrators and auditors for the tenant, a data owner for one owned table.
-    /// </summary>
-    internal static async Task<IResult> ListGrantsPageAsync(
-        HttpContext context,
-        IConsentRepository consentRepository,
-        TimeProvider? timeProvider,
-        string? cursor,
-        int? pageSize,
-        string? table,
-        string? granteeType,
-        string? grantee,
-        bool? includeInactive,
-        bool? clamped,
-        string? kind = null)
-    {
-        if (!await IsAuthorizedForSimulationAsync(context, table).ConfigureAwait(false))
-        {
-            return ApiProblems.Forbidden(httpContext: context);
-        }
-
-        if (!ConsentApiEndpoints.TryParseGrantKindFilter(kind, out var kindFilter))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Supported grant kinds: data, unmask.", context);
-        }
-
-        TableIdentifier? tableFilter = null;
-        if (!string.IsNullOrWhiteSpace(table))
-        {
-            if (!TableIdentifier.TryParse(table, out var parsedTable))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, "The table filter is malformed.", context);
-            }
-
-            tableFilter = parsedTable;
-        }
-
-        GranteeType? typeFilter = null;
-        if (!string.IsNullOrWhiteSpace(granteeType))
-        {
-            if (!GranteeTypeParsing.TryParse(granteeType, out var parsedType))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidGranteeType, "Supported values: User, Group, ServicePrincipal.", context);
-            }
-
-            typeFilter = parsedType;
-        }
-
-        Guid? after = null;
-        if (cursor != null)
-        {
-            if (!PageCursor.TryDecode(cursor, out var raw) || !Guid.TryParse(raw, out var afterId))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is malformed.", context);
-            }
-
-            after = afterId;
-        }
-
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
-        var page = await ConsentPageReader.ReadAsync(
-            consentRepository,
-            new ConsentPageQuery(
-                ResolveRequestTenant(context),
-                tableFilter,
-                typeFilter,
-                string.IsNullOrWhiteSpace(grantee) ? null : grantee,
-                includeInactive == true,
-                after,
-                pageSize ?? ConsentPageQuery.DefaultPageSize,
-                GrantKind: kindFilter),
-            clamped == true,
-            now,
-            context.RequestAborted).ConfigureAwait(false);
-
-        await Autheris.Application.Governance.ConsentDescriptionLoader.LoadAsync(consentRepository, page.Items, context.RequestAborted).ConfigureAwait(false);
-        var descriptionMax = context.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GovernanceTextOptions>>()?.Value.ConsentDescriptionMaxLength
-            ?? new Autheris.Domain.Options.GovernanceTextOptions().ConsentDescriptionMaxLength;
-        return Results.Ok(new
-        {
-            items = page.Items.Select(c => new
-            {
-                id = c.Id,
-                table = c.TableIdentifier.ToString(),
-                description = Autheris.Domain.Security.ConsentDescriptionText.ForOutput(c.Description, descriptionMax),
-                granteeType = c.GranteeType.ToWire(),
-                grantee = c.GranteeSid?.Value,
-                effect = c.Effect.ToWire(),
-                grantKind = c.GrantKind.ToWire(),
-                targetColumns = c.TargetColumns,
-                validFrom = c.ValidFrom,
-                validTo = c.ValidTo,
-                effectiveValidTo = c.EffectiveValidTo,
-                clamped = ConsentPageReader.IsClamped(c),
-                isActive = c.IsActive(now),
-                renewalCount = c.RenewalCount,
-                message = ConsentPageReader.IsClamped(c)
-                    ? $"individual grant without expiry/over limit, treated as expiring at {c.EffectiveValidTo:O}"
-                    : null
-            }),
-            nextCursor = page.NextAfterId is { } next ? PageCursor.Encode(next.ToString("D")) : null,
-            pageSize = Math.Clamp(pageSize ?? ConsentPageQuery.DefaultPageSize, 1, ConsentPageQuery.MaxPageSize)
-        });
-    }
-
     private static void MapAuditAndComplianceEndpoints(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/governance/audit", ListAuditPageAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
-        app.MapGet("/api/v1/governance/grants", ListGrantsPageAsync)
-            .RequireAuthorization(GatewayPolicies.AuditRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
 
         // P11: Automated Schema Deprecation & Client-Impact Sunsetting (Smart Sunsetting Engine)
         app.MapGet("/api/governance/sunsetting/rules", async (

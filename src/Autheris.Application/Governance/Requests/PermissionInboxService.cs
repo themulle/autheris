@@ -153,7 +153,7 @@ public sealed partial class PermissionInboxService(
         _capabilities.IsGovernance(caller.Principal, tenant) ||
         _capabilities.IsItAdmin(caller.Principal, tenant);
 
-    private static bool IsDegraded(SecurityPrincipalContext caller) =>
+    internal static bool IsDegraded(SecurityPrincipalContext caller) =>
         caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||
         GroupResolutionClaims.HasAnyDegradedClaim(caller.Claims) ||
         SeparationOfDutiesService.IsDegradedGroupOrRoleResolution(caller.Principal);

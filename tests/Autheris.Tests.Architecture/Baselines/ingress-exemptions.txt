@@ -43,7 +43,6 @@ route /api/v1/consent/grant-records/keys | governance, consent, ReBAC, FinOps or
 route /api/v1/consent/grant-records/proof | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grant-records/verify | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grant-records/{seq:long} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/consent/grants | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grants/{id:guid} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grants/{id:guid}/revoke | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/consent/grants/{id:guid}/renew | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
@@ -76,7 +75,6 @@ route /api/v1/envoy/check/{**originalPath} | governance, consent, ReBAC, FinOps 
 route /api/v1/envoy/export/envoyfilter.yaml | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/envoy/export/wasmplugin.yaml | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/authz/explain | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/authz/objects/{datasetId}/grants | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/2fa/enroll | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/2fa/verify-enrollment | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/access-profiles/{name} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
@@ -93,12 +91,12 @@ route /api/v1/governance/consents/proposals/{id:guid}/decision | governance admi
 route /api/v1/governance/contracts | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/contracts/apply | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/effective-filters | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/governance/grants | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/queries/analyze | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/{name} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/sync/apply | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/sync/webhook | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/grants | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/products/sync/webhook/{tenant} | governance, signed Git push webhook; anonymous, signature-authenticated, no C1..C5 choke point
 route /api/v1/profiles | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/profiles/{id} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
