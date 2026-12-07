@@ -328,8 +328,9 @@ public static class DmlRequestGuard
                 DmlRejectionAudit.CreateEntry(tenantId, httpContext.User, dataSource, denyCode, policyReason),
                 CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
+            // the write runs without the request token, so a cancellation here is the store's own failure: the refusal stands unchanged
             Autheris.Domain.Diagnostics.GatewayDiagnostics.DmlAuditFailedCounter.Add(1);
             logger.Error(ex, "WebSQL DML refusal audit could not be written ({DenyCode}). TraceId={TraceId}", denyCode, httpContext.TraceIdentifier);
         }

@@ -975,8 +975,8 @@ A WebSQL `INSERT`, `UPDATE` or `DELETE` passes these checks in order; each refus
 
 | Requirement | Refusal (`denyCode`) |
 | :--- | :--- |
-| The token is not marked read-only and carries the capability scope **`Sql.Write`** in `scp` (Entra) or in the RFC 9068 `scope` claim (realm, ADFS). The scope is a capability, not a data scope. | `READ_ONLY_TOKEN` (403 `SQL_POLICY_VIOLATION`) |
 | `WebSql:AllowDml = true` | `DML_DISABLED` |
+| The token is not marked read-only and carries the capability scope **`Sql.Write`** in `scp` (Entra) or in the RFC 9068 `scope` claim (realm, ADFS). The scope is a capability, not a data scope. | `READ_ONLY_TOKEN` (403 `SQL_POLICY_VIOLATION`) |
 | A canonical user identity and an `Idempotency-Key` header (1 to 128 ASCII characters); the idempotency store is reachable | `IDENTITY_REQUIRED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_UNAVAILABLE` |
 | The request's data source is allowed and resolves to a connection (`WebSql:DataSourceMappings`) | `DATA_SOURCE_NOT_ALLOWED`, `DATA_SOURCE_NOT_MAPPED` |
 | The table is catalogued under the request's data source: its `source_name` equals the effective data source. dbt-synced tables carry the dbt database as `source_name`, so request that name (with its mapping), not the connection key. | `TABLE_SOURCE_MISMATCH`, `TABLE_NOT_REGISTERED`, `TABLE_INACTIVE` |

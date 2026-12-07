@@ -491,9 +491,12 @@ public static partial class WebSqlEndpoints
             }
             var owner = new Sid(callerIdentity);
 
+            // only a failure of the submission itself is a refusal; once the statement manager answered, the statement has its own records
+            bool submitted = false;
             try
             {
                 var status = await statementManager.SubmitOrWaitAsync(governedRequest, user, owner, tenantId, waitTimeout.Value, ingress, ct);
+                submitted = true;
                 if (idempotencyLease != null && string.Equals(status.State, "FINISHED", StringComparison.Ordinal))
                 {
                     var originalBody = httpContext.Response.Body;
@@ -524,7 +527,7 @@ public static partial class WebSqlEndpoints
             }
             catch (Exception ex)
             {
-                if (idempotencyLease != null)
+                if (idempotencyLease != null && !submitted)
                 {
                     await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, tenantId, dataSource, logger);
                 }

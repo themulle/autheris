@@ -10,11 +10,13 @@ using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql;
+using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.ConsentRequests;
 using TrinoSqlEngine.Analysis;
@@ -42,18 +44,32 @@ public sealed class WebSqlDmlRefusalAuditTests
     private static async Task<(int Status, JsonElement Body, string Raw, InMemoryAuditWriter Audit)> PostAsync(
         ClaimsPrincipal user,
         StubGovernedSqlExecutionService? service = null,
-        bool withIdempotencyKey = true)
+        bool withIdempotencyKey = true,
+        InMemoryAuditWriter? audit = null,
+        IIdempotencyStore? store = null,
+        IWebSqlStatementManager? statementManager = null,
+        string dataSource = "kostentransparenz_dbx")
     {
-        var audit = new InMemoryAuditWriter();
-        var services = new ServiceCollection()
+        audit ??= new InMemoryAuditWriter();
+        var collection = new ServiceCollection()
             .AddSingleton<Autheris.Application.Audit.IAuditWriter>(audit)
-            .AddSingleton<IIdempotencyStore, InMemoryTestIdempotencyStore>()
-            .BuildServiceProvider();
+            .AddSingleton(store ?? new InMemoryTestIdempotencyStore());
+        if (statementManager is not null)
+        {
+            collection.AddSingleton(statementManager);
+        }
+
+        var services = collection.BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = services, User = user };
         context.Request.Path = "/api/v1/sql";
         context.Request.Method = HttpMethods.Post;
         context.Request.ContentType = "application/json";
-        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { sql = InsertSql, dataSource = "kostentransparenz_dbx" })));
+        if (statementManager is not null)
+        {
+            context.Request.QueryString = new QueryString("?wait_timeout=5s");
+        }
+
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { sql = InsertSql, dataSource })));
         if (withIdempotencyKey)
         {
             context.Request.Headers[WebSqlEndpoints.IdempotencyKeyHeader] = "k-1710";
@@ -69,7 +85,7 @@ public sealed class WebSqlDmlRefusalAuditTests
 
         context.Response.Body.Seek(0, SeekOrigin.Begin);
         var raw = await new StreamReader(context.Response.Body).ReadToEndAsync();
-        using var doc = JsonDocument.Parse(raw);
+        using var doc = JsonDocument.Parse(string.IsNullOrEmpty(raw) ? "{}" : raw);
         return (context.Response.StatusCode, doc.RootElement.Clone(), raw, audit);
     }
 
@@ -172,5 +188,131 @@ public sealed class WebSqlDmlRefusalAuditTests
         DmlDenyCodes.SafeReason(new string('a', 65)).ShouldBe("unclassified");
         DmlDenyCodes.SafeReason("no_write_grant").ShouldBe("no_write_grant");
         DmlDenyCodes.SafeReason(null).ShouldBeNull();
+    }
+
+    // Phase 5 review (#1710): the write capability is an exact scope name; a near miss in any scope claim never grants DML.
+    [Theory]
+    [InlineData("scope", "Sql.Write.Something")]
+    [InlineData("scope", "Sql.WriteAll")]
+    [InlineData("scope", "MySql.Write")]
+    [InlineData("scope", "Sql.Write,openid")]
+    [InlineData("scope", "Sql.Write/")]
+    [InlineData("scope", "Sql")]
+    [InlineData("scp", "Sql.Read")]
+    [InlineData("scope_hint", "Sql.Write")]
+    public void HasWriteScope_AcceptsOnlyTheExactScopeName(string claimType, string value)
+    {
+        var principal = User(new Claim(claimType, value));
+
+        principal.HasWriteScope().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ReadOnlyMarking_WinsOverWriteScopeInTheScopeClaim()
+    {
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1710"), new Claim("tenant_id", Tenant), new Claim("scope", "openid Sql.Write")], "Test");
+        TokenAccessScope.MarkReadOnly(identity);
+        var service = new StubGovernedSqlExecutionService();
+
+        var (status, body, _, audit) = await PostAsync(new ClaimsPrincipal(identity), service);
+
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+        body.GetProperty("code").GetString().ShouldBe("SQL_POLICY_VIOLATION");
+        service.Requests.ShouldBeEmpty();
+        SingleRejection(audit).GetProperty("denyCode").GetString().ShouldBe(DmlDenyCodes.ReadOnlyToken);
+    }
+
+    [Fact]
+    public async Task RequestedDataSource_EntersTheRecordOnlyAsAPlainIdentifier()
+    {
+        var (_, _, raw, audit) = await PostAsync(User(), dataSource: "x' OR 1=1 -- " + SecretValue);
+
+        raw.ShouldNotContain(SecretValue);
+        var details = SingleRejection(audit);
+        details.GetProperty("dataSource").GetString().ShouldBe("invalid");
+        audit.Entries.Single().DetailsJson.ShouldNotContain(SecretValue);
+        DmlRejectionAudit.SafeDataSource(new string('a', 129)).ShouldBe("invalid");
+        DmlRejectionAudit.SafeDataSource("lwe_dap_dev").ShouldBe("lwe_dap_dev");
+        DmlRejectionAudit.SafeDataSource(null).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task FailingAuditStore_EvenWithACancellation_KeepsTheRefusalAndItsFixedResponse()
+    {
+        var (status, body, raw, _) = await PostAsync(User(), audit: new InMemoryAuditWriter(new OperationCanceledException("audit store timeout")));
+
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+        body.GetProperty("code").GetString().ShouldBe("SQL_POLICY_VIOLATION");
+        body.GetProperty("detail").GetString().ShouldBe(WebSqlEndpoints.GenericForbiddenMessage);
+        raw.ShouldNotContain("audit store timeout");
+    }
+
+    [Fact]
+    public async Task WaitTimeout_FailureAfterTheStatementFinished_IsNotRecordedAsARefusal()
+    {
+        var manager = new FinishedStatementManager();
+
+        var (_, _, _, audit) = await PostAsync(User(new Claim("scp", "Sql.Write")), store: new OutcomeSaveFailingIdempotencyStore(), statementManager: manager);
+
+        manager.Submissions.ShouldBe(1);
+        audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.WebSqlDmlRejected);
+    }
+
+    [Fact]
+    public async Task WaitTimeout_SubmissionRefusal_IsAuditedWithItsDenyCode()
+    {
+        var manager = new FinishedStatementManager
+        {
+            Failure = new WebSqlPolicyException("x", "dml_transport_not_wired")
+        };
+
+        var (_, _, raw, audit) = await PostAsync(User(new Claim("scp", "Sql.Write")), statementManager: manager);
+
+        raw.ShouldNotContain(DmlDenyCodes.TransportNotWired);
+        SingleRejection(audit).GetProperty("denyCode").GetString().ShouldBe(DmlDenyCodes.TransportNotWired);
+    }
+
+    private sealed class FinishedStatementManager : IWebSqlStatementManager
+    {
+        public int Submissions { get; private set; }
+
+        public Exception? Failure { get; init; }
+
+        public Task<StatementExecutionStatus> SubmitOrWaitAsync(
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, Sid owner, TenantId tenantId, TimeSpan waitTimeout,
+            Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
+            System.Threading.CancellationToken ct = default)
+        {
+            Submissions++;
+            return Failure is null
+                ? Task.FromResult(new StatementExecutionStatus("s1", "FINISHED", ["id"], [], 1))
+                : Task.FromException<StatementExecutionStatus>(Failure);
+        }
+
+        public Task<StatementExecutionStatus> GetStatusOrWaitAsync(
+            string statementId, ClaimsPrincipal user, Sid owner, TenantId tenantId, TimeSpan waitTimeout,
+            Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
+            System.Threading.CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<bool> CancelStatementAsync(string statementId, ClaimsPrincipal user, Sid owner, TenantId tenantId, System.Threading.CancellationToken ct = default)
+            => throw new NotSupportedException();
+    }
+
+    /// <summary>Reserves the key, then fails to store the outcome (the second conditional write), as an idempotency store outage would.</summary>
+    private sealed class OutcomeSaveFailingIdempotencyStore : IIdempotencyStore
+    {
+        private readonly InMemoryTestIdempotencyStore _inner = new();
+        private int _conditionalWrites;
+
+        public Task<T?> GetAsync<T>(string key, System.Threading.CancellationToken ct = default) where T : class => _inner.GetAsync<T>(key, ct);
+
+        public Task<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, System.Threading.CancellationToken ct = default) where T : class =>
+            ++_conditionalWrites > 1
+                ? throw new InvalidOperationException("idempotency store unavailable")
+                : _inner.SetIfNotExistsAsync(key, value, ttl, ct);
+
+        public Task SetAsync<T>(string key, T value, TimeSpan ttl, System.Threading.CancellationToken ct = default) where T : class => _inner.SetAsync(key, value, ttl, ct);
+
+        public Task RemoveAsync(string key, System.Threading.CancellationToken ct = default) => _inner.RemoveAsync(key, ct);
     }
 }
