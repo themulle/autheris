@@ -206,9 +206,6 @@ internal static partial class DbtEndpoints
           .WithModuleRequestBodyLimit(10 * 1024 * 1024)
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
-        app.MapGet("/metrics", HandleListDbtMetricsAsync)
-          .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
     }
 
     private const int MaxAuditedCreatedTables = 100;
@@ -791,22 +788,5 @@ internal static partial class DbtEndpoints
                     context);
             }
         });
-    }
-
-    internal static async Task<IResult> HandleListDbtMetricsAsync(
-        HttpContext context,
-        IModuleRequestContext requestContext,
-        [FromServices] ISemanticCatalogService semanticCatalog,
-        [FromServices] SemanticTenancy semanticTenancy)
-    {
-        var dataset = context.Request.Query["dataset"].ToString();
-        var tenant = semanticTenancy.ResolveCallerTenant(context.User);
-        IReadOnlyList<DbtMetric> metrics = tenant is null
-            ? []
-            : await semanticCatalog.ListMetricsAsync(
-                string.IsNullOrWhiteSpace(dataset) ? null : dataset,
-                requestContext.GetRequestTenant(context),
-                context.RequestAborted);
-        return Results.Ok(SemanticMetricCatalogProjection.Project(metrics, context.User));
     }
 }

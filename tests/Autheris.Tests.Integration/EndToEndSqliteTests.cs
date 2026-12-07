@@ -267,12 +267,10 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
     public async Task OpenApi_IndexJsonAndYaml_AreServedWithValidUrls()
     {
         var c = Client(roles: "ClusterAdmin");
-        var index = await c.GetAsync("/odata/v4/$openapi/index");
+        var index = await c.GetAsync("/api/v1/openapi/index");
         index.StatusCode.ShouldBe(HttpStatusCode.OK);
         var indexBody = await index.Content.ReadAsStringAsync();
         indexBody.ShouldNotContain("/odata/v4/odata/v4/"); // Regression: doppelter Pfad
-
-        (await c.GetAsync("/api/v1/openapi/index")).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var json = await c.GetAsync("/odata/v4/finance/openapi.json");
         json.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -348,6 +346,6 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
     public async Task Dev_Docs_AreServedInDevelopment()
     {
         var c = Client(authenticated: false);
-        (await c.GetAsync("/docs")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await c.GetAsync("/ui/swagger")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 }

@@ -138,10 +138,6 @@ public sealed class CatalogTagsVisibilityEndpointTests
     [InlineData("/api/v1/catalog/datasets/{id}/tags", "POST")]
     [InlineData("/api/v1/catalog/datasets/{id}/discovery", "PUT")]
     [InlineData("/api/v1/catalog/datasets/{id}/catalog-settings", "GET")]
-    [InlineData("/api/catalog/datasets/{id}/tags", "PUT")]
-    [InlineData("/api/catalog/datasets/{id}/tags", "POST")]
-    [InlineData("/api/catalog/datasets/{id}/discovery", "PUT")]
-    [InlineData("/api/catalog/datasets/{id}/catalog-settings", "GET")]
     public void Route_RequiresAuthentication_ButNotTheGovernanceAdminPolicy_AndIsAuditedFull(string pattern, string method)
     {
         using var routes = new TestEndpointRouteBuilder(services =>

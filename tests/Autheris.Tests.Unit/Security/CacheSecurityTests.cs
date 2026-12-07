@@ -67,9 +67,6 @@ public sealed class CacheSecurityTests
 
     [Theory]
     [InlineData("/ui/swagger/assets/swagger-ui.css")]
-    [InlineData("/docs")]
-    [InlineData("/swagger")]
-    [InlineData("/odata/v4/$swagger")]
     [InlineData("/.well-known/oauth-protected-resource")]
     public async Task PublicStaticDocuments_OptOutFromNoStoreByDefault(string path)
     {

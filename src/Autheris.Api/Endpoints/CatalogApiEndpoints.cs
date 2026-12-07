@@ -48,10 +48,6 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        group.MapGet("/domains", ListBusinessDomainsAsync)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
         group.MapGet("/containers", ListContainersAsync)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -124,11 +120,6 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
-        // Also expose on /api/governance/datasources (R-54)
-        app.MapPost("/api/governance/datasources", RegisterDatasourceHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
         group.MapGet("/search", (
             string? q,
             string? domain,
@@ -196,7 +187,7 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
 
-        // Issue #94: PUT /api/v1/catalog/datasets/{id}/keys (and /api/catalog/datasets/{id}/keys)
+        // Issue #94: PUT /api/v1/catalog/datasets/{id}/keys
         group.MapPut("/datasets/{id}/keys", SetDatasetKeysHandler)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
@@ -207,16 +198,8 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
 
-        app.MapPut("/api/catalog/datasets/{id}/keys", SetDatasetKeysHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
-
-        // Issue #221: PUT /api/v1/catalog/datasets/{id}/required-filters (and /api/catalog/datasets/{id}/required-filters)
+        // Issue #221: PUT /api/v1/catalog/datasets/{id}/required-filters
         group.MapPut("/datasets/{id}/required-filters", SetDatasetRequiredFiltersHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
-        app.MapPut("/api/catalog/datasets/{id}/required-filters", SetDatasetRequiredFiltersHandler)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
@@ -237,8 +220,6 @@ public static partial class CatalogApiEndpoints
         // Issue #111: dataset tags and discovery flags. RequireAuthorization() only: owners must reach the routes, so the
         // decision (admin class, owner or delegate) is taken inside DatasetCatalogAdminService.
         MapDatasetCatalogRoutes(group);
-        var legacyCatalog = app.MapGroup("/api/catalog").WithIngressTransport(DataSourceTransportFlags.Rest);
-        MapDatasetCatalogRoutes(legacyCatalog);
 
         group.MapPut("/relations/{relationId:guid}/cross-data-source", SetRelationCrossDataSourceAsync)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)

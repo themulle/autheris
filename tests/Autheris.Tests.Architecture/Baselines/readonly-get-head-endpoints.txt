@@ -6,7 +6,6 @@
 /api/admin/trusted-documents/{appId}|GET|no side effect: reads app-scoped trusted document allowlist
 /api/auth/login|GET|no side effect: returns authenticated principal claims snapshot
 /api/auth/session|GET|no side effect: returns effective request session identity
-/api/catalog/datasets/{id}/catalog-settings|GET|no side effect: reads dataset catalog settings
 /api/dev/info|GET|no side effect: reads Development diagnostic configuration summary
 /api/dev/personas|GET|no side effect: lists Development login personas without signing in
 /api/governance/classification/config-hash|GET|no side effect: reads classification config hash
@@ -40,7 +39,6 @@
 /api/v1/catalog/datasets/{id}/samples|GET|no side effect: reads uploaded non-sensitive discovery sample rows
 /api/v1/catalog/datasets|GET|no side effect: lists catalog datasets
 /api/v1/catalog/datasources|GET|no side effect: lists catalog datasources
-/api/v1/catalog/domains|GET|no side effect: lists catalog domains
 /api/v1/catalog/graphql-schema-status|GET|no side effect: reads the GraphQL schema freshness state
 /api/v1/catalog/objects|GET|no side effect: lists external catalog objects with visibility filtering
 /api/v1/catalog/objects/facets|GET|no side effect: counts caller-visible catalog objects per domain and schema
@@ -87,7 +85,6 @@
 /api/v1/governance/grants|GET|no side effect: lists governance grants
 /api/v1/governance/consents/proposals/{id:guid}|GET|no side effect: reads one manifest proposal of the caller tenant (an elapsed proposal is shown as expired, never written)
 /api/v1/governance/policy|GET|no side effect: reads deployment-clamped tenant access policy settings
-/api/v1/governance/virtual-filters/sync/status|GET|no side effect: reads virtual filter sync status
 /api/v1/governance/virtual-filters|GET|no side effect: lists virtual filters
 /api/v1/jobs/{jobId}/result|GET|no side effect: streams completed async query job result
 /api/v1/jobs/{jobId}/status|GET|no side effect: reads async query job status
@@ -122,14 +119,12 @@
 /api/v1/usage/tariffs|GET|no side effect: lists active tariffs effective at a UTC date
 /api/v1/usage/tenant|GET|no side effect: reports overall tenant usage summary and dimensional breakdown
 /api/v1/usage/users|GET|no side effect: reports tenant usage grouped by user
-/docs|GET|no side effect: serves API documentation page
 /graphql/{**slug}|ANY|no side effect: GraphQL HTTP GET only executes queries (mutations rejected)
 /health/live|GET|no side effect: liveness probe
 /health/ready|GET|no side effect: readiness probe
 /metrics|ANY|no side effect: Prometheus metrics scrape endpoint
 /modules/dbt/exposures|GET|no side effect: lists dbt exposures metadata
 /modules/dbt/health|GET|no side effect: reads dbt extension health status
-/modules/dbt/metrics|GET|no side effect: lists dbt metrics metadata
 /modules/dbt/proposals|GET|no side effect: lists dbt governance proposals
 /modules/lakehouse/iceberg/v1/{prefix}/namespaces/{namespace}/tables/{table}|GET|no side effect: reads Iceberg table metadata
 /modules/lakehouse/iceberg/v1/{prefix}/namespaces/{namespace}/tables|GET|no side effect: lists Iceberg namespace tables
@@ -138,10 +133,8 @@
 /odata/$metadata|GET|no side effect: serves OData v4 EDMX metadata document
 /odata/v4/$batch|GET|no side effect: rejects OData v4 $batch requests with 405 Method Not Allowed
 /odata/v4/$metadata|GET|no side effect: serves OData v4 EDMX metadata document
-/odata/v4/$openapi/index|GET|no side effect: serves OData OpenAPI index
 /odata/v4/$openapi/schemas/{domain}/{schema}/{tableName}|GET|no side effect: serves OData table OpenAPI schema
 /odata/v4/$openapi|GET|no side effect: serves OData OpenAPI spec
-/odata/v4/$swagger|GET|no side effect: serves OData Swagger spec
 /odata/v4/{domain}/openapi.json|GET|no side effect: serves domain OData OpenAPI JSON
 /odata/v4/{domain}/openapi.yaml|GET|no side effect: serves domain OData OpenAPI YAML
 /odata/v4/{domain}/{schema}/{tableName}/$count|GET|no side effect: counts governed rows via OData v4
@@ -159,7 +152,6 @@
 /scim/v2/{realmId}/ServiceProviderConfig|GET|no side effect: serves SCIM ServiceProviderConfig metadata
 /scim/v2/{realmId}/Users/{id}|GET|no side effect: reads SCIM user resource
 /scim/v2/{realmId}/Users/|GET|no side effect: lists SCIM user resources
-/swagger|GET|no side effect: serves Swagger redirect/page
 /ui/bcp/{**slug}|ANY|no side effect: serves embedded Banana Cake Pop static UI assets
 /ui/swagger/assets/{file}|GET|no side effect: serves Swagger UI static assets
 /ui/swagger|GET|no side effect: serves Swagger UI page

@@ -93,7 +93,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
     {
         var client = _factory.CreateClient();
 
-        var response = await client.GetAsync("/odata/v4/$swagger");
+        var response = await client.GetAsync("/ui/swagger");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType?.MediaType.ShouldBe("text/html");
 
@@ -101,19 +101,6 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         html.ShouldContain("swagger-ui");
         html.ShouldContain("SwaggerUIBundle");
         html.ShouldContain("/odata/v4/$openapi");
-    }
-
-    [Fact]
-    public async Task DocsEndpoint_ReturnsHtmlWithExplorer()
-    {
-        var client = _factory.CreateClient();
-
-        var response = await client.GetAsync("/docs");
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentType?.MediaType.ShouldBe("text/html");
-
-        var html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("swagger-ui");
     }
 
     [Fact]
@@ -193,7 +180,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin");
 
-        var response = await client.GetAsync("/odata/v4/$openapi/index");
+        var response = await client.GetAsync("/api/v1/openapi/index");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/json");
 
@@ -252,7 +239,7 @@ public sealed class OpenApiIntegrationTests : IClassFixture<OpenApiIntegrationTe
         openApiResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // 2. OpenAPI Index
-        var indexResponse = await anonymousClient.GetAsync("/odata/v4/$openapi/index");
+        var indexResponse = await anonymousClient.GetAsync("/api/v1/openapi/index");
         indexResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // 3. Domain OpenAPI
