@@ -39,6 +39,9 @@ public static class ODataServiceCollectionExtensions
             CursorEncoder = sp.GetService<Autheris.Application.DataSources.Interfaces.IKeysetCursorEncoder>(),
             AggregationService = sp.GetService<Autheris.Application.Analytics.IGovernedAggregationService>(),
             RelationRepository = sp.GetService<Autheris.Application.Common.Interfaces.ITableRelationRepository>(),
+            SemanticCatalog = sp.GetService<Autheris.Application.Catalog.Semantic.ISemanticCatalogService>(),
+            MetricQueryService = sp.GetService<Autheris.Application.Analytics.ISemanticMetricQueryService>(),
+            SemanticTenancy = sp.GetService<Autheris.Application.Catalog.Semantic.SemanticTenancy>(),
             RowLimits = sp.GetService<Microsoft.Extensions.Options.IOptionsMonitor<GatewayOptions>>()?.CurrentValue.RowLimits?.OData
                 ?? gatewayOptions.RowLimits?.OData
                 ?? new ChannelRowLimitOptions()

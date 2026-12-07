@@ -8,7 +8,14 @@ using Autheris.Domain.Model;
 
 public static class ODataCsdlGenerator
 {
-    public static string GenerateMetadataXml(IReadOnlyList<TableMetadata> tables, string serviceNamespace = "Autheris.OData")
+    public static string GenerateMetadataXml(IReadOnlyList<TableMetadata> tables, string serviceNamespace = "Autheris.OData") =>
+        GenerateMetadataXml(tables, metricSets: null, serviceNamespace);
+
+    /// <summary>The CSDL of the tables and, after them, the read-only semantic metric entity sets the caller can see.</summary>
+    public static string GenerateMetadataXml(
+        IReadOnlyList<TableMetadata> tables,
+        IReadOnlyList<ODataMetricEntitySet>? metricSets,
+        string serviceNamespace = "Autheris.OData")
     {
         var sb = new StringBuilder();
         var escapedNamespace = EscapeAttribute(serviceNamespace);
@@ -101,6 +108,8 @@ public static class ODataCsdlGenerator
             sb.AppendLine("      </EntityType>");
         }
 
+        ODataMetricCsdl.AppendEntityTypes(sb, metricSets);
+
         // 2. Generate EntityContainer & EntitySets
         sb.AppendLine("      <EntityContainer Name=\"Container\">");
         var emittedSets = new HashSet<TableIdentifier>();
@@ -114,6 +123,7 @@ public static class ODataCsdlGenerator
             var entityName = EscapeAttribute(rawEntityName);
             sb.AppendLine($"        <EntitySet Name=\"{entityName}\" EntityType=\"{escapedNamespace}.{entityName}\" />");
         }
+        ODataMetricCsdl.AppendEntitySets(sb, escapedNamespace, metricSets);
         sb.AppendLine("      </EntityContainer>");
 
         sb.AppendLine("    </Schema>");
