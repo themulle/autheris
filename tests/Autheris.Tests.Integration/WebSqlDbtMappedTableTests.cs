@@ -71,7 +71,7 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
         }
     }
 
-    private async Task<WebApplicationFactory<Program>?> HostAsync(string? webSqlMappingTarget, bool withOtherDialectConnection = false)
+    private async Task<WebApplicationFactory<Program>?> HostAsync(string? webSqlMappingTarget, bool withOtherDialectConnection = false, bool allowLogicalSource = true)
     {
         if (_db is null || !_db.IsAvailable)
         {
@@ -87,7 +87,11 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
             builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("WebSqlDbtMappedTableTests"));
             builder.UseSetting("Gateway:WebSql:Enabled", "true");
             builder.UseSetting("Gateway:WebSql:DefaultDataSourceName", Connection);
-            builder.UseSetting("Gateway:WebSql:AllowedDataSources:0", Logical);
+            if (allowLogicalSource)
+            {
+                builder.UseSetting("Gateway:WebSql:AllowedDataSources:0", Logical);
+            }
+
             builder.UseSetting("Gateway:DataSources:RequireTenantColumn", "true");
             builder.UseSetting($"Gateway:Dbt:DatabaseMappings:{Logical}", Connection);
             if (webSqlMappingTarget is not null)
@@ -168,9 +172,22 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Query_WithoutWebSqlMapping_DeniedWithReason()
+    public async Task Query_WithoutWebSqlMapping_UsesTheDbtDerivedMapping_ReturnsRows()
     {
+        // #1710: a dbt database that WebSQL already allows gets its WebSQL mapping from Gateway:Dbt:DatabaseMappings.
         if (await HostAsync(null) is not { } host) return;
+
+        var result = await QueryAsync(host, "SELECT id FROM salesdb.public.orders ORDER BY id");
+
+        result.Rows.Select(r => Convert.ToInt64(r.First(kv => kv.Key.Equals("id", StringComparison.OrdinalIgnoreCase)).Value)).ShouldBe([1L, 2L]);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Query_WithoutWebSqlMapping_AndSourceNotAllowed_DeniedWithReason()
+    {
+        // The derived mapping never widens the allowlist: without an explicit mapping and without the allowlist entry, the read is denied.
+        if (await HostAsync(null, allowLogicalSource: false) is not { } host) return;
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => QueryAsync(host, "SELECT id FROM salesdb.public.orders"));
 
