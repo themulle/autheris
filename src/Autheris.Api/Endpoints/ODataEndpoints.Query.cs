@@ -54,6 +54,13 @@ public static partial class ODataEndpoints
         var table = await odataHandler.ResolveEntitySetAsync(context.User, entitySetName, context.RequestAborted).ConfigureAwait(false);
         if (table is not { } tableId)
         {
+            // A visible table always wins; otherwise a prefixed name may be one of the caller's metric sets. Anything else, including a
+            // metric the caller cannot see, gets the same answer as an unknown table below.
+            if (await TryHandleMetricEntitySetRequestAsync(entitySetName, odataHandler, context).ConfigureAwait(false) is { } metricResult)
+            {
+                return metricResult;
+            }
+
             var env = context.RequestServices?.GetService<IHostEnvironment>();
             if (env != null && !env.IsDevelopment())
             {

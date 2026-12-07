@@ -153,16 +153,17 @@ public sealed partial class ODataHandler : IODataHandler
             ResolveCacheTenantId(principal, _tenantResolver.DefaultTenant) is { } tenantId)
         {
             var (tables, complete, version) = await GetAuthorizedTablesCoreAsync(principal, ct).ConfigureAwait(false);
+            var metricSets = await GetMetricEntitySetsAsync(principal, tables, ct).ConfigureAwait(false);
             // EXT-01: Key by column visibility and keys shape hash rather than table identifiers alone
             var shapeHash = ComputeShapeHash(tables);
-            var cacheKey = $"odata:csdl:{tenantId}:s{version.StructureVersion}:c{version.ContentVersion}:{shapeHash}";
+            var cacheKey = $"odata:csdl:{tenantId}:s{version.StructureVersion}:c{version.ContentVersion}:{shapeHash}{ComputeMetricShapeHash(metricSets)}";
 
             if (_memoryCache.TryGetValue(cacheKey, out string? cachedXml) && cachedXml != null)
             {
                 return cachedXml;
             }
 
-            var xml = ODataCsdlGenerator.GenerateMetadataXml(tables);
+            var xml = ODataCsdlGenerator.GenerateMetadataXml(tables, metricSets);
             if (complete)
             {
                 SetCache(cacheKey, xml, xml.Length * 2L);
@@ -182,15 +183,16 @@ public sealed partial class ODataHandler : IODataHandler
             ResolveCacheTenantId(principal, _tenantResolver.DefaultTenant) is { } tenantId)
         {
             var (tables, complete, version) = await GetAuthorizedTablesCoreAsync(principal, ct).ConfigureAwait(false);
+            var metricSets = await GetMetricEntitySetsAsync(principal, tables, ct).ConfigureAwait(false);
             var visibilityHash = Autheris.Application.Catalog.Search.CatalogVisibleBitSet.ComputeSha256(tables.Select(t => t.Identifier));
-            var cacheKey = $"odata:servicedoc:{tenantId}:s{version.StructureVersion}:c{version.ContentVersion}:{visibilityHash}:{serviceRootUrl}";
+            var cacheKey = $"odata:servicedoc:{tenantId}:s{version.StructureVersion}:c{version.ContentVersion}:{visibilityHash}{ComputeMetricShapeHash(metricSets)}:{serviceRootUrl}";
 
             if (_memoryCache.TryGetValue(cacheKey, out object? cachedDoc) && cachedDoc != null)
             {
                 return cachedDoc;
             }
 
-            var doc = ODataResponseFormatter.FormatServiceDocument(serviceRootUrl, tables);
+            var doc = ODataResponseFormatter.FormatServiceDocument(serviceRootUrl, tables, metricSets);
             if (complete)
             {
                 SetCache(cacheKey, doc, 1024L + tables.Count * 256L + serviceRootUrl.Length * 2L);
@@ -514,6 +516,9 @@ public sealed partial class ODataHandler : IODataHandler
         private ODataEntityNames? _names;
 
         public ODataEntityNames Names => _names ??= ODataEntityNames.For(this);
+
+        /// <summary>The caller's metric entity sets for one manifest version (lives as long as this cached set).</summary>
+        public CachedMetricSets? MetricSets { get; set; }
     }
 
     public Task<ODataQueryResult> ExecuteEntitySetQueryAsync(
