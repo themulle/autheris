@@ -289,6 +289,7 @@ public sealed partial class DiscoveryService
         {
             _accessMemo.Clear();
             _objectMemo.Clear();
+            _searchViewMemo.Clear();
         }
 
         return true;

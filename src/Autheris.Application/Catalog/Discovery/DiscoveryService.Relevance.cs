@@ -21,8 +21,8 @@ public sealed partial class DiscoveryService
     /// the restricted ones are ordered by their caller-visible match count, so a hidden text never moves a table forward.</item>
     /// </list>
     /// Membership and count are exact: a table-level match is always visible, a match through column text only is verified against the
-    /// caller projection. The restricted state that only orders the second group is resolved lazily, so a page projects about its own
-    /// tables and not every match.
+    /// caller's search view (one Discover decision, <see cref="ResolveSearchViewsAsync"/>). The restricted state that only orders the
+    /// second group is resolved lazily from the same view, so only the page is projected in full and not every match.
     /// </summary>
     private async Task<RelevanceRanking> RankBySearchRelevanceAsync(
         CatalogCaller caller,
@@ -52,7 +52,8 @@ public sealed partial class DiscoveryService
 
         if (!IsSearchIndexUsable)
         {
-            // Without the index the order interleaves restricted and unrestricted tables by score, which needs every projection.
+            // Without the index the order interleaves restricted and unrestricted tables by score, which needs the search view of every
+            // match; only the page is projected in full.
             var ordered = await FilterAndRankBySearchAsync(
                 caller, sid, scopeKey, rest, searchText, domainFilter, mode, language, orderByRelevance: true, ct, allowSourceOnly: leading.Count == 0)
                 .ConfigureAwait(false);
@@ -133,7 +134,7 @@ public sealed partial class DiscoveryService
         CancellationToken ct)
     {
         // A match on the table name, schema, domain or table description is visible to every caller who sees the table; only a match
-        // through column text needs the caller projection to decide membership.
+        // through column text needs the caller's search view to decide membership.
         var tableLevel = new bool[group.Count];
         var columnOnly = new List<TableMetadata>();
         for (var i = 0; i < group.Count; i++)
@@ -185,7 +186,7 @@ public sealed partial class DiscoveryService
             ranked,
             restrictedScores,
             knownUnrestricted,
-            (tables, token) => ResolveObjectsBatchAsync(caller, sid, scopeKey, tables, language, token),
+            (tables, token) => ResolveSearchViewsAsync(caller, scopeKey, tables, language, token),
             visibleScore);
     }
 

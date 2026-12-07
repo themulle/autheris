@@ -6,8 +6,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Interfaces;
+using Autheris.Application.Policy.Classification;
+using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 
 public sealed partial class DiscoveryService
 {
@@ -252,8 +256,9 @@ public sealed partial class DiscoveryService
     /// <summary>
     /// Keeps the candidates a search may return for this caller: a table with nothing hidden from the caller passes as is; a
     /// column-restricted table (a denied column, a withheld column text, or no access at all) passes only when
-    /// <paramref name="matchesVisibleText"/> holds for the caller-projected object. When <paramref name="visibleScore"/> is
-    /// not needed and <paramref name="alwaysVisibleTableMatch"/> holds, table-level matches pass without projecting columns.
+    /// <paramref name="matchesVisibleText"/> holds for the caller's search view (<see cref="ResolveSearchViewsAsync"/>). When
+    /// <paramref name="visibleScore"/> is not needed and <paramref name="alwaysVisibleTableMatch"/> holds, table-level matches pass
+    /// without deciding anything.
     /// </summary>
     private async Task<List<TableMetadata>> KeepCallerVisibleMatchesAsync(
         CatalogCaller caller,
@@ -311,7 +316,7 @@ public sealed partial class DiscoveryService
             return merged;
         }
 
-        var projected = await ResolveObjectsBatchAsync(caller, sid, scopeKey, candidates, language, ct).ConfigureAwait(false);
+        var projected = await ResolveSearchViewsAsync(caller, scopeKey, candidates, language, ct).ConfigureAwait(false);
         if (projected.Count != candidates.Count)
         {
             throw new InvalidOperationException("Discovery projection returned a mismatched object count.");
@@ -332,5 +337,90 @@ public sealed partial class DiscoveryService
         }
 
         return kept;
+    }
+
+    /// <summary>
+    /// The caller's search view of <paramref name="tables"/>: everything a search reads from the caller projection (which columns are
+    /// visible, which column texts are withheld, the table and column texts in <paramref name="language"/>, tags and source text), built
+    /// by <see cref="DiscoveryAccessMapper.MapSearchView"/> from one set-based Discover decision. It is what <see cref="ResolveObjectsBatchAsync"/>
+    /// returns for those fields, without the write decisions, owners, artifacts, classifications, protections, document links and origins
+    /// that only a listed object needs. A full projection memoized for the request is used as is. A failing decision throws, so the
+    /// listing fails closed.
+    /// </summary>
+    private async Task<IReadOnlyList<DiscoveryObject>> ResolveSearchViewsAsync(
+        CatalogCaller caller,
+        ScopeMemoKey scopeKey,
+        IReadOnlyList<TableMetadata> tables,
+        string? language,
+        CancellationToken ct)
+    {
+        if (tables.Count == 0)
+        {
+            return [];
+        }
+
+        var langKey = string.IsNullOrWhiteSpace(language) ? string.Empty : language.Trim().ToLowerInvariant();
+        var results = new DiscoveryObject[tables.Count];
+        List<int>? undecided = null;
+        lock (_memoLock)
+        {
+            for (var i = 0; i < tables.Count; i++)
+            {
+                var key = new ObjectMemoKey(scopeKey, DiscoveryObjectKind.Table, tables[i].Identifier, langKey);
+                if (_objectMemo.TryGetValue(key, out var full))
+                {
+                    results[i] = full;
+                }
+                else if (_searchViewMemo.TryGetValue(key, out var view))
+                {
+                    results[i] = view;
+                }
+                else
+                {
+                    (undecided ??= new List<int>(tables.Count)).Add(i);
+                }
+            }
+        }
+
+        if (undecided is null)
+        {
+            return results;
+        }
+
+        var undecidedTables = new List<TableMetadata>(undecided.Count);
+        foreach (var index in undecided)
+        {
+            undecidedTables.Add(tables[index]);
+        }
+
+        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!, caller.Tenant);
+        var decisions = await _decisionPoint!.DecideManyAsync(
+            subject, undecidedTables, AccessOperation.Discover, AccessTransport.Discovery, ct).ConfigureAwait(false);
+        if (decisions is null || decisions.Count != undecidedTables.Count)
+        {
+            throw new InvalidOperationException("AccessDecisionPoint returned mismatched decision count.");
+        }
+
+        var tenant = caller.Tenant.Value;
+        var definitions = ClassificationAccessResolver.BuiltInCatalog(tenant).Definitions;
+        var hideMaskedText = _discoveryOptions.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true;
+        var views = new DiscoveryObject[undecidedTables.Count];
+        for (var i = 0; i < undecidedTables.Count; i++)
+        {
+            var table = undecidedTables[i];
+            var view = DiscoveryAccessMapper.MapSearchView(table, decisions[i], language, tenant, hideMaskedText, definitions);
+            views[i] = ProcedureProductMetadataResolver.ApplyTo(view, table, caller.Tenant, _procedureRegistry);
+        }
+
+        lock (_memoLock)
+        {
+            for (var i = 0; i < undecided.Count; i++)
+            {
+                results[undecided[i]] = views[i];
+                _searchViewMemo[new ObjectMemoKey(scopeKey, DiscoveryObjectKind.Table, undecidedTables[i].Identifier, langKey)] = views[i];
+            }
+        }
+
+        return results;
     }
 }
