@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- `POST /modules/dbt/sync`: the display name of an existing entry follows the renamed dbt node when dbt assigned it (it equals the node name in the recorded `dbt_unique_id` or in `previous_unique_ids`, or the table name of an entry without recorded id); a name set by hand is kept. The result lists each change in `renamed` (#1707).
+- `POST /modules/dbt/sync` reports active entries of a package in the artifact whose dbt node left the manifest in `orphaned` (dry run included) instead of keeping them silently; they stay unchanged (#1707).
+
 ## [2.6.2] - 2026-12-07
 
 Patch release on top of 2.6.1. Ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart and the versioned query-language reference artifacts with this version. Governance schema: no new steps, but the schema is re-baselined to `governance_base_v2` (the v1.5.0 base and steps 0002-0060 folded in, PostgreSQL and SQL Server); a governance database created by an earlier build fails closed with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` and must be recreated (see Changed).

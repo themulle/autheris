@@ -65,6 +65,15 @@ Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route an
 
 Further limits in `Gateway:Dbt`: `MaxRelationsPerManifest` (default 10000) and `MaxPendingDependsOn` (default 500000).
 
+### Sync result: display names and orphaned entries
+
+The sync (dry run included) reports how existing catalog entries drift from the manifest:
+
+- **Display name.** A new entry gets the node name as display name. On update the display name follows the node name when the stored name was assigned by dbt: it equals the node name encoded in the entry's recorded `dbt_unique_id` (`source.<package>.<source>.<name>`, `model|seed|snapshot.<package>.<name>`), the node name of one of the node's `meta.autheris.previous_unique_ids`, or, for an entry without recorded id, its table name. Any other name was set by hand and is kept. Each change is listed in `renamed` (`table`, `previousDisplayName`, `newDisplayName`) with `renamedCount` and `renamedTruncated` (at most 500 items).
+- **Orphaned entries.** Active entries the caller may see whose recorded `dbt_unique_id` belongs to a package of the artifact but is no node of it, and entries without recorded id whose `doc_source` names such a package, are listed in `orphaned` (`table`, `dbtUniqueId`) with `orphanedCount` and `orphanedTruncated` (at most 500 items). An entry whose identity is a node of the artifact is never orphaned. The sync leaves orphaned entries unchanged (still active, grants, tags and history kept); a later manifest can take them over again through `previous_unique_ids`.
+
+The sync audit record carries `renamed_count` and `orphaned_count`.
+
 ---
 
 ## 4. Contract enforcement

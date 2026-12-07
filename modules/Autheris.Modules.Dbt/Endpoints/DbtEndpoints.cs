@@ -374,6 +374,8 @@ internal static partial class DbtEndpoints
             ? rebound.Take(MaxAuditedCreatedTables).Select(static r => r.Table).ToArray()
             : rebound.Select(static r => r.Table).ToArray();
         auditContext.AdditionalDetails["rebound_truncated"] = result?.ReboundTruncated ?? false;
+        auditContext.AdditionalDetails["renamed_count"] = result?.RenamedCount ?? 0;
+        auditContext.AdditionalDetails["orphaned_count"] = result?.OrphanedCount ?? 0;
         auditContext.AdditionalDetails["warnings_count"] = warnings.Count;
         auditContext.AdditionalDetails["warnings"] = warnings.Count > MaxAuditedWarnings
             ? warnings.Take(MaxAuditedWarnings).Select(SanitizeAuditWarning).ToArray()
