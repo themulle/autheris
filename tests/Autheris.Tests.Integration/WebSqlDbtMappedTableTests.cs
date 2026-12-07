@@ -191,7 +191,7 @@ public sealed class WebSqlDbtMappedTableTests : IAsyncLifetime
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => QueryAsync(host, "SELECT id FROM salesdb.public.orders"));
 
-        ex.Message.ShouldContain("not enabled for WebSQL");
+        ex.Message.ShouldContain("The requested data source is not enabled.");
         ex.Message.ShouldNotContain(Connection);
     }
 }
