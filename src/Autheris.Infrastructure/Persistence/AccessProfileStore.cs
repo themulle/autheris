@@ -487,20 +487,23 @@ internal sealed class AccessProfileStore(
         return decided;
     }
 
-    internal static string ListPendingSql(AccessProfileDialect d)
+    internal static string ListPendingSql(AccessProfileDialect d, bool afterKey = false)
     {
         var select = $"a.profile_id, {AssignmentColumns}";
         // Only profiles that need an approver (exactly one PII classification row at level 2 = Unmasked) take page slots; the paging and HasMore therefore count approvable rows only.
-        const string tail = " FROM ACCESS_PROFILE_ASSIGNMENTS a WHERE a.tenant_id = @tenantId AND a.status = 'PENDING' AND a.deactivated_reason IS NULL" +
+        const string where = " FROM ACCESS_PROFILE_ASSIGNMENTS a WHERE a.tenant_id = @tenantId AND a.status = 'PENDING' AND a.deactivated_reason IS NULL" +
                             " AND 1 = (SELECT COUNT(*) FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c WHERE c.tenant_id = a.tenant_id AND c.profile_id = a.profile_id)" +
-                            " AND EXISTS (SELECT 1 FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c2 WHERE c2.tenant_id = a.tenant_id AND c2.profile_id = a.profile_id AND c2.code = 'PII' AND c2.access_level = 2)" +
-                            " ORDER BY a.assigned_at DESC, a.assignment_id";
+                            " AND EXISTS (SELECT 1 FROM ACCESS_PROFILE_CLASSIFICATION_ACCESS c2 WHERE c2.tenant_id = a.tenant_id AND c2.profile_id = a.profile_id AND c2.code = 'PII' AND c2.access_level = 2)";
+        // The keyset predicate is one parenthesised AND-group so its OR can never escape the tenant and status filter; it uses the sort columns and directions of the ORDER BY.
+        const string keyset = " AND (a.assigned_at < @afterAt OR (a.assigned_at = @afterAt AND a.assignment_id > @afterId))";
+        const string order = " ORDER BY a.assigned_at DESC, a.assignment_id";
+        var tail = afterKey ? where + keyset + order : where + order;
         return d == AccessProfileDialect.SqlServer
             ? $"SELECT TOP (@take) {select}{tail}"
             : $"SELECT {select}{tail} LIMIT @take";
     }
 
-    public async Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, CancellationToken ct)
+    public async Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct)
     {
         var take = Math.Clamp(max, 1, 500) + 1;
         await using var scope = await open(false, ct).ConfigureAwait(false);
@@ -509,9 +512,15 @@ internal sealed class AccessProfileStore(
         await using (var cmd = scope.Connection.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = ListPendingSql(dialect);
+            cmd.CommandText = ListPendingSql(dialect, after is not null);
             AddParam(cmd, "@tenantId", tenantId.Value);
             AddParam(cmd, "@take", take);
+            if (after is { } key)
+            {
+                AddParam(cmd, "@afterAt", Ts(key.AssignedAt));
+                AddParam(cmd, "@afterId", key.AssignmentId);
+            }
+
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {

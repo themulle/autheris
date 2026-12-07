@@ -287,9 +287,9 @@ public sealed class ManifestInboxSourceTests
     }
 
     [Fact]
-    public async Task FullPageWithOwnSubmission_StillReportsTruncated()
+    public async Task OwnSubmissionsDoNotCrowdOutDecidable_TruncatedOnlyWhenMoreDecidable()
     {
-        // 500 visible rows of which one is the caller's own submission, plus a 501st row: more exist, so the kind is truncated.
+        // 501 rows of which the newest is the caller's own submission: 500 decidable rows fill the page exactly, so nothing more is signalled.
         var (dg, repo) = await BuildAsync("GovernanceAdmin");
         for (var i = 0; i < 500; i++)
         {
@@ -298,10 +298,17 @@ public sealed class ManifestInboxSourceTests
 
         await repo.CreateAsync(Pending("S-1-5-21-IT", TenantA, "scope-extra", T0.AddDays(-1)));
 
-        var result = await new ManifestInboxSource().ListAsync(dg, 500, CancellationToken.None);
+        var exact = await new ManifestInboxSource().ListAsync(dg, 500, CancellationToken.None);
 
-        result.Truncated.ShouldBeTrue();
-        result.Items.Count.ShouldBe(500);
+        exact.Items.Count.ShouldBe(500);
+        exact.Truncated.ShouldBeFalse();
+
+        await repo.CreateAsync(Pending("S-1-5-21-IT", TenantA, "scope-more", T0.AddDays(-2)));
+
+        var more = await new ManifestInboxSource().ListAsync(dg, 500, CancellationToken.None);
+
+        more.Items.Count.ShouldBe(500);
+        more.Truncated.ShouldBeTrue();
     }
 
     private sealed class NoPlanner : IDeclarativeManifestPlanner
@@ -593,7 +600,7 @@ public sealed class ProfileAssignmentInboxSourceTests
     public async Task StoreFailure_Propagates_503()
     {
         var repo = NSubstitute.Substitute.For<IAccessProfileRepository>();
-        repo.ListPendingAssignmentsAsync(Arg.Any<TenantId>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        repo.ListPendingAssignmentsAsync(Arg.Any<TenantId>(), Arg.Any<int>(), Arg.Any<PendingAssignmentKey?>(), Arg.Any<CancellationToken>())
             .Returns<Task<PendingAccessProfileAssignmentPage>>(_ => throw new InvalidOperationException("store down"));
 
         await Should.ThrowAsync<InvalidOperationException>(() => new ProfileAssignmentInboxSource().ListAsync(Build(repo), 500, CancellationToken.None));
@@ -636,5 +643,143 @@ public sealed class ProfileAssignmentInboxSourceTests
 
         item.Links.Decision.ShouldBe($"/api/v1/profiles/p%2F1%20x/assignments/{InboxSourceLimits.Id(await IdOfAsync(repo, "p/1 x", "grp"))}/decision");
         item.Links.Self.ShouldBe("/api/v1/profiles/p%2F1%20x");
+    }
+
+    private sealed class ThrowingOwner : IContainerOwnership
+    {
+        public Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContainerOwnerEntry>>([]);
+
+        public Task<bool> IsAuthorizedApproverForTableAsync(TableIdentifier table, Sid approverSid, CancellationToken ct = default) =>
+            throw new InvalidOperationException("ownership lookup failed");
+    }
+
+    private static AccessProfileAssignment[] Own(int count, int firstAgeMinutes) =>
+        [.. Enumerable.Range(0, count).Select(i => Pending(Guid.NewGuid(), $"own-{i}", createdBy: Caller, ageMinutes: firstAgeMinutes + i))];
+
+    private static AccessProfileAssignment[] Decidable(int count, int firstAgeMinutes) =>
+        [.. Enumerable.Range(0, count).Select(i => Pending(Guid.NewGuid(), $"dec-{i}", ageMinutes: firstAgeMinutes + i))];
+
+    private static IAccessProfileRepository Spy(InMemoryAccessProfileRepository inner)
+    {
+        var spy = NSubstitute.Substitute.For<IAccessProfileRepository>();
+        spy.ListPendingAssignmentsAsync(Arg.Any<TenantId>(), Arg.Any<int>(), Arg.Any<PendingAssignmentKey?>(), Arg.Any<CancellationToken>())
+            .Returns(ci => inner.ListPendingAssignmentsAsync(ci.ArgAt<TenantId>(0), ci.ArgAt<int>(1), ci.ArgAt<PendingAssignmentKey?>(2), ci.ArgAt<CancellationToken>(3)));
+        return spy;
+    }
+
+    [Fact]
+    public async Task FirstPageAllNonDecidable_DecidableRowsOnLaterPage_Appear()
+    {
+        var repo = await SeedAsync("p1", TenantA, ["sales.public.orders"], [.. Own(500, 1), .. Decidable(3, 1000)]);
+
+        var result = await new ProfileAssignmentInboxSource().ListAsync(Build(repo), 500, CancellationToken.None);
+
+        result.Items.Count.ShouldBe(3);
+        result.Truncated.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task NonDecidableRows_NeverAppearInItemsOnAnyPage()
+    {
+        var repo = await SeedAsync("p1", TenantA, ["sales.public.orders"], [.. Own(520, 1), .. Decidable(5, 1000)]);
+        var ownIds = (await repo.GetProfileAsync(TenantA, "p1"))!.Assignments.Where(a => a.CreatedBy == Caller).Select(a => InboxSourceLimits.Id(a.Id)).ToHashSet(StringComparer.Ordinal);
+
+        var result = await new ProfileAssignmentInboxSource().ListAsync(Build(repo), 500, CancellationToken.None);
+
+        result.Items.Count.ShouldBe(5);
+        result.Items.ShouldAllBe(i => !ownIds.Contains(i.Id));
+    }
+
+    [Fact]
+    public async Task AllCandidatesNonDecidable_EmptyAndNoMore()
+    {
+        var repo = await SeedAsync("p1", TenantA, ["sales.public.orders"], Own(1200, 1));
+
+        var result = await new ProfileAssignmentInboxSource().ListAsync(Build(repo), 500, CancellationToken.None);
+
+        result.Items.ShouldBeEmpty();
+        result.Truncated.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task MoreDecidableThanCap_HasMoreTrue_ExactCap_HasMoreFalse()
+    {
+        var repo = await SeedAsync("p1", TenantA, ["sales.public.orders"], [.. Own(600, 1), .. Decidable(3, 1000)]);
+
+        var capped = await new ProfileAssignmentInboxSource().ListAsync(Build(repo), 2, CancellationToken.None);
+        var exact = await new ProfileAssignmentInboxSource().ListAsync(Build(repo), 3, CancellationToken.None);
+
+        capped.Items.Count.ShouldBe(2);
+        capped.Truncated.ShouldBeTrue();
+        exact.Items.Count.ShouldBe(3);
+        exact.Truncated.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ScanCapHit_WithItems_HasMore_WithoutItems_NoMore()
+    {
+        var onlyOwn = await SeedAsync("p1", TenantA, ["sales.public.orders"], Own(2001, 1));
+        var withItem = await SeedAsync("p1", TenantA, ["sales.public.orders"], [.. Decidable(1, 0), .. Own(2100, 1)]);
+
+        var none = await new ProfileAssignmentInboxSource().ListAsync(Build(onlyOwn), 500, CancellationToken.None);
+        var some = await new ProfileAssignmentInboxSource().ListAsync(Build(withItem), 500, CancellationToken.None);
+
+        none.Items.ShouldBeEmpty();
+        none.Truncated.ShouldBeFalse();
+        some.Items.Count.ShouldBe(1);
+        some.Truncated.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task PagingStopsAtScanCap_AtMostFiveStoreCalls()
+    {
+        var inner = await SeedAsync("p1", TenantA, ["sales.public.orders"], Own(3000, 1));
+        var spy = Spy(inner);
+
+        await new ProfileAssignmentInboxSource().ListAsync(Build(spy), 500, CancellationToken.None);
+
+        await spy.Received(5).ListPendingAssignmentsAsync(TenantA, 500, Arg.Any<PendingAssignmentKey?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PagesWithCursorOfLastRow_StopsWhenStoreHasNoMore()
+    {
+        var inner = await SeedAsync("p1", TenantA, ["sales.public.orders"], [.. Own(500, 1), .. Decidable(3, 1000)]);
+        var first = await inner.ListPendingAssignmentsAsync(TenantA, 500);
+        var last = first.Items[^1].Assignment;
+        var seen = new List<PendingAssignmentKey?>();
+        var spy = NSubstitute.Substitute.For<IAccessProfileRepository>();
+        spy.ListPendingAssignmentsAsync(Arg.Any<TenantId>(), Arg.Any<int>(), Arg.Any<PendingAssignmentKey?>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                seen.Add(ci.ArgAt<PendingAssignmentKey?>(2));
+                return inner.ListPendingAssignmentsAsync(ci.ArgAt<TenantId>(0), ci.ArgAt<int>(1), ci.ArgAt<PendingAssignmentKey?>(2), ci.ArgAt<CancellationToken>(3));
+            });
+
+        await new ProfileAssignmentInboxSource().ListAsync(Build(spy), 500, CancellationToken.None);
+
+        seen.Count.ShouldBe(2);
+        seen[0].ShouldBeNull();
+        seen[1].ShouldBe(new PendingAssignmentKey(last.AssignedAt, last.Id));
+    }
+
+    [Fact]
+    public async Task GateThrows_ItemIsNotListed()
+    {
+        var repo = await SeedAsync("p1", TenantA, ["sales.public.orders"], Pending(Guid.NewGuid(), Grantee, AccessProfileSubjectType.User));
+        var owners = new ThrowingOwner();
+        var services = new ServiceCollection().AddSingleton<IAccessProfileRepository>(repo);
+        var tables = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(NSubstitute.Substitute.For<ITableMetadataRepository>());
+        tables.StubAllTables([new TableMetadata
+        {
+            Identifier = new TableIdentifier("sales", "public", "orders"),
+            Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "public", TableName = "orders" }
+        }]);
+        services.AddSingleton<IContainerOwnership>(owners).AddSingleton(tables);
+        var ctx = SourceTestSupport.Http(services, Caller, "GovernanceAdmin", InboxTestSupport.Tenant);
+
+        // The gate cannot decide: the request fails closed and no item is ever returned unchecked.
+        await Should.ThrowAsync<InvalidOperationException>(() => new ProfileAssignmentInboxSource().ListAsync(ctx, 500, CancellationToken.None));
     }
 }

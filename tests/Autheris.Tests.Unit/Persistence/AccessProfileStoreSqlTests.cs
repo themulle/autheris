@@ -67,4 +67,24 @@ public sealed class AccessProfileStoreSqlTests
             sql.ShouldContain("c2.code = 'PII' AND c2.access_level = 2");
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ListPendingSql_AfterKey_KeepsTenantFilter_AndGroupsKeysetPredicate_BothDialects(bool sqlServer)
+    {
+        var dialect = sqlServer ? AccessProfileDialect.SqlServer : AccessProfileDialect.PostgreSql;
+        var sql = AccessProfileStore.ListPendingSql(dialect, afterKey: true);
+        var plain = AccessProfileStore.ListPendingSql(dialect);
+
+        const string group = " AND (a.assigned_at < @afterAt OR (a.assigned_at = @afterAt AND a.assignment_id > @afterId))";
+        sql.ShouldContain("a.tenant_id = @tenantId AND a.status = 'PENDING'");
+        sql.ShouldContain(group);
+        sql.IndexOf("a.tenant_id = @tenantId", StringComparison.Ordinal).ShouldBeLessThan(sql.IndexOf(group, StringComparison.Ordinal));
+        sql.IndexOf(group, StringComparison.Ordinal).ShouldBeLessThan(sql.IndexOf("ORDER BY a.assigned_at DESC, a.assignment_id", StringComparison.Ordinal));
+        plain.ShouldNotContain("@afterAt");
+        plain.ShouldNotContain("@afterId");
+        sql.ShouldNotContain("+");
+        sql.ShouldNotContain("$");
+    }
 }

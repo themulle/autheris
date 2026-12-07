@@ -65,6 +65,15 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
     private const string PendingListSsSql =
         "SELECT TOP (@max) " + SummaryColumns + " FROM " + SsTable + " WHERE tenant_id = @tenantId AND status = @pending AND expires_at > @now ORDER BY submitted_at DESC, id";
 
+    // The keyset predicate is one parenthesised AND-group so its OR can never escape the tenant, status and expiry filter.
+    private const string AfterPredicate = " AND (submitted_at < @afterAt OR (submitted_at = @afterAt AND id > @afterId))";
+
+    private const string PendingListAfterPgSql =
+        "SELECT " + SummaryColumns + " FROM " + PgTable + " WHERE tenant_id = @tenantId AND status = @pending AND expires_at > @now" + AfterPredicate + " ORDER BY submitted_at DESC, id LIMIT @max";
+
+    private const string PendingListAfterSsSql =
+        "SELECT TOP (@max) " + SummaryColumns + " FROM " + SsTable + " WHERE tenant_id = @tenantId AND status = @pending AND expires_at > @now" + AfterPredicate + " ORDER BY submitted_at DESC, id";
+
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
@@ -207,17 +216,26 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         return result;
     }
 
-    public async Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(TenantId tenantId, DateTimeOffset now, int max, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(
+        TenantId tenantId, DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default)
     {
         var tenant = RequireTenant(tenantId);
         var result = new List<ManifestProposalSummary>();
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = IsSqlServer ? PendingListSsSql : PendingListPgSql;
+        cmd.CommandText = after is null
+            ? (IsSqlServer ? PendingListSsSql : PendingListPgSql)
+            : (IsSqlServer ? PendingListAfterSsSql : PendingListAfterPgSql);
         cmd.AddBound("@tenantId", tenant);
         cmd.AddBound("@pending", ManifestProposalStatus.Pending.ToString());
         cmd.AddBound("@now", now.ToUniversalTime(), DbType.DateTimeOffset);
         cmd.AddBound("@max", Math.Clamp(max, 1, MaxListPending));
+        if (after is { } key)
+        {
+            cmd.AddBound("@afterAt", key.SubmittedAt.ToUniversalTime(), DbType.DateTimeOffset);
+            cmd.AddBound("@afterId", key.Id.ToString("D"));
+        }
+
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {

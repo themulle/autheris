@@ -432,6 +432,109 @@ public sealed class ManifestProposalServiceTests
         (await sut.ListDecidableAsync(foreignDg, 50)).Items.ShouldBeEmpty();
     }
 
+    private Task SeedPendingAsync(string submitter, int count, string prefix, int firstAgeMinutes)
+    {
+        var tasks = new List<Task>(count);
+        for (var i = 0; i < count; i++)
+        {
+            tasks.Add(_proposals.CreateAsync(new ManifestProposal
+            {
+                Id = Guid.NewGuid(),
+                TenantId = Autheris.Tests.Common.TestTenants.Default,
+                ScopeName = $"{prefix}-{i}",
+                SubmittedBy = new Sid(submitter),
+                SubmittedAt = _time.GetUtcNow().AddMinutes(-(firstAgeMinutes + i)),
+                ManifestJson = "{}",
+                DiffJson = "[]",
+                StateHash = new string('a', 64),
+                Status = ManifestProposalStatus.Pending,
+                ExpiresAt = _time.GetUtcNow().AddDays(30)
+            }));
+        }
+
+        return Task.WhenAll(tasks);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ListDecidable_OwnSubmissionsFillFirstPage_LaterDecidableReturned()
+    {
+        await SeedPendingAsync(DgSid, 500, "own", 1);
+        await SeedPendingAsync(ItSid, 3, "foreign", 1000);
+
+        var result = await Sut().ListDecidableAsync(Dg(), 500);
+
+        result.Items.Count.ShouldBe(3);
+        result.Items.ShouldAllBe(p => p.SubmittedBy.Value == ItSid);
+        result.HasMore.ShouldBeFalse();
+        _proposals.ListPendingCalls.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ListDecidable_OnlyOwnSubmissions_EmptyNoMore()
+    {
+        await SeedPendingAsync(DgSid, 600, "own", 1);
+
+        var result = await Sut().ListDecidableAsync(Dg(), 500);
+
+        result.Items.ShouldBeEmpty();
+        result.HasMore.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ListDecidable_MoreDecidableThanMax_HasMore_ExactMax_NoMore()
+    {
+        await SeedPendingAsync(ItSid, 3, "foreign", 1);
+
+        var capped = await Sut().ListDecidableAsync(Dg(), 2);
+        var exact = await Sut().ListDecidableAsync(Dg(), 3);
+
+        capped.Items.Count.ShouldBe(2);
+        capped.HasMore.ShouldBeTrue();
+        exact.Items.Count.ShouldBe(3);
+        exact.HasMore.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ListDecidable_ScanCapHit_HasMoreOnlyWithItems()
+    {
+        // 2001 own submissions: the scan bound (2000) is hit without a decidable row, so nothing is signalled and at most five pages were read.
+        await SeedPendingAsync(DgSid, 2001, "own", 1);
+        var empty = await Sut().ListDecidableAsync(Dg(), 500);
+
+        empty.Items.ShouldBeEmpty();
+        empty.HasMore.ShouldBeFalse();
+        _proposals.ListPendingCalls.ShouldBe(5);
+
+        // A decidable newest row plus 2100 own rows: the bound is hit with one item, so the kind is truncated.
+        var withItem = new InMemoryManifestProposalRepository();
+        var sut = new ManifestProposalService(Planner(), withItem, _audit, timeProvider: _time);
+        await withItem.CreateAsync(new ManifestProposal
+        {
+            Id = Guid.NewGuid(), TenantId = Autheris.Tests.Common.TestTenants.Default, ScopeName = "foreign", SubmittedBy = new Sid(ItSid),
+            SubmittedAt = _time.GetUtcNow(), ManifestJson = "{}", DiffJson = "[]", StateHash = new string('a', 64),
+            Status = ManifestProposalStatus.Pending, ExpiresAt = _time.GetUtcNow().AddDays(30)
+        });
+        for (var i = 0; i < 2100; i++)
+        {
+            await withItem.CreateAsync(new ManifestProposal
+            {
+                Id = Guid.NewGuid(), TenantId = Autheris.Tests.Common.TestTenants.Default, ScopeName = $"own-{i}", SubmittedBy = new Sid(DgSid),
+                SubmittedAt = _time.GetUtcNow().AddMinutes(-(i + 1)), ManifestJson = "{}", DiffJson = "[]", StateHash = new string('a', 64),
+                Status = ManifestProposalStatus.Pending, ExpiresAt = _time.GetUtcNow().AddDays(30)
+            });
+        }
+
+        var result = await sut.ListDecidableAsync(Dg(), 500);
+
+        result.Items.Count.ShouldBe(1);
+        result.HasMore.ShouldBeTrue();
+        withItem.ListPendingCalls.ShouldBe(5);
+    }
+
     [Fact]
     public async Task ListDecidable_DegradedGroupResolution_ReturnsNothing_AndMaxIsClamped()
     {
@@ -516,14 +619,21 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
             .Select(Copy)
             .ToList());
 
-    public Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(TenantId tenantId, DateTimeOffset now, int max, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<ManifestProposalSummary>>(_rows.Values
+    public int ListPendingCalls { get; private set; }
+
+    public Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(
+        TenantId tenantId, DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default)
+    {
+        ListPendingCalls++;
+        return Task.FromResult<IReadOnlyList<ManifestProposalSummary>>(_rows.Values
             .Where(p => p.TenantId == tenantId && p.Status == ManifestProposalStatus.Pending && p.ExpiresAt > now)
+            .Where(p => after is not { } k || p.SubmittedAt < k.SubmittedAt || (p.SubmittedAt == k.SubmittedAt && p.Id.CompareTo(k.Id) > 0))
             .OrderByDescending(p => p.SubmittedAt)
             .ThenBy(p => p.Id)
             .Take(Math.Clamp(max, 1, 501))
             .Select(p => new ManifestProposalSummary(p.Id, p.ScopeName, p.SubmittedBy, p.SubmittedAt, p.ExpiresAt))
             .ToList());
+    }
 
     private static ManifestProposal Copy(ManifestProposal p) => new()
     {

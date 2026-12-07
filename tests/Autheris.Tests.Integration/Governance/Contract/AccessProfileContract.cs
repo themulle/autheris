@@ -16,7 +16,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 /// Contract suite for <c>IAccessProfileRepository</c> across PostgreSQL and SQL Server engines: persisted access profiles,
 /// typed assignments, approvals, renewals and a second gateway replica on the same database.
 /// </summary>
-public abstract class AccessProfileContract : GovernanceContractBase
+public abstract partial class AccessProfileContract : GovernanceContractBase
 {
     private IAccessProfileRepository Repo => Store.AccessProfiles;
 
@@ -695,59 +695,6 @@ public abstract class AccessProfileContract : GovernanceContractBase
 
         result.Count(x => x.ProfileId == p.ProfileId).ShouldBe(1);
     }
-    private async Task<int> DecisionRowsAsync(string type, Guid assignmentId) =>
-        (await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 500, tenantId: Store.TenantA))
-            .Count(e => e.EventType == type && e.DetailsJson.Contains(assignmentId.ToString(), StringComparison.OrdinalIgnoreCase));
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Decide_Approve_WritesOneConsentApprovedRowInSameTransaction()
-    {
-        if (!Store.IsAvailable) return;
-        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
-
-        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null,
-            ProfileDecisionAudit.Entry(Store.TenantA.Value, true, pending.Id));
-
-        (await DecisionRowsAsync(Autheris.Domain.Audit.AuditEventTypes.ConsentApproved, pending.Id)).ShouldBe(1);
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Decide_AuditWriteFails_AssignmentRemainsPending_NoAuditRow()
-    {
-        if (!Store.IsAvailable) return;
-        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var group = Id("grp");
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
-        // An event type longer than the column makes the audit insert fail inside the decision transaction.
-        var oversize = ProfileDecisionAudit.Entry(Store.TenantA.Value, true, pending.Id, new string('X', 5000));
-
-        await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() =>
-            Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, oversize));
-
-        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single(a => a.Id == pending.Id).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
-        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
-        (await DecisionRowsAsync(Autheris.Domain.Audit.AuditEventTypes.ConsentApproved, pending.Id)).ShouldBe(0);
-    }
-
-    [RequiresContainerRuntimeFact]
-    [Trait("Category", "Security")]
-    public async Task Decide_Approve_AuditChainVerifiesAndTailAdvances()
-    {
-        if (!Store.IsAvailable) return;
-        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
-        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
-
-        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null,
-            ProfileDecisionAudit.Entry(Store.TenantA.Value, true, pending.Id));
-        // A following audit row must chain onto the decision row; a stale chain tail would break verification.
-        await Store.AuditLogs.RecordAuditEventAsync(ProfileDecisionAudit.Entry(Store.TenantA.Value, true, Guid.NewGuid(), Autheris.Domain.Audit.AuditEventTypes.ConsentDenied));
-
-        (await Store.Repository.VerifyAuditHashChainAsync()).ShouldBeTrue();
-    }
-
 }
 
 [Collection(GovernancePostgresCollection.Name)]

@@ -56,8 +56,8 @@ public partial class GovernanceRepository : IAccessProfileRepository
         TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) =>
         AccessProfiles.DecideAssignmentAsync(tenantId, profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
 
-    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, CancellationToken ct = default) =>
-        AccessProfiles.ListPendingAssignmentsAsync(tenantId, max, ct);
+    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after = null, CancellationToken ct = default) =>
+        AccessProfiles.ListPendingAssignmentsAsync(tenantId, max, after, ct);
 
     public Task<AccessProfileAssignment> RenewAssignmentAsync(
         TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) =>

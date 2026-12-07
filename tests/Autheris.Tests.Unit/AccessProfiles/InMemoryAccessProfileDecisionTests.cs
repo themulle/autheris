@@ -290,4 +290,38 @@ public sealed class InMemoryAccessProfileDecisionTests
 
         seen.ShouldBe(AccessProfileAssignmentStatus.Pending);
     }
+
+    [Fact]
+    public async Task ListPending_AfterKey_ReturnsStrictlyLaterRowsInOrder()
+    {
+        var (repo, _) = await SeedAsync();
+        for (var i = 0; i < 4; i++)
+        {
+            await repo.AssignProfileAsync(Tenant, Profile, new AccessProfileAssignment { Subject = $"g{i}", SubjectType = AccessProfileSubjectType.Group, CreatedBy = "adm1" });
+        }
+
+        var all = (await repo.ListPendingAssignmentsAsync(Tenant, 10)).Items.Select(i => i.Assignment.Id).ToList();
+        var firstTwo = await repo.ListPendingAssignmentsAsync(Tenant, 2);
+        var last = firstTwo.Items[^1].Assignment;
+        var next = await repo.ListPendingAssignmentsAsync(Tenant, 10, new PendingAssignmentKey(last.AssignedAt, last.Id));
+
+        all.Count.ShouldBe(5);
+        next.Items.Select(i => i.Assignment.Id).ShouldBe(all.Skip(2));
+        next.HasMore.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ListPending_AfterKey_DoesNotCrossTenants()
+    {
+        var (repo, pending) = await SeedAsync();
+        var other = new TenantId("tenant-b");
+        await repo.UpsertProfileAsync(new AccessProfile { ProfileId = "other", Name = "o", TenantId = other, MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["a.b"], CreatedBy = "adm1" });
+        await repo.AssignProfileAsync(other, "other", new AccessProfileAssignment { Subject = "grp", SubjectType = AccessProfileSubjectType.Group, CreatedBy = "adm1" });
+        var key = new PendingAssignmentKey(DateTimeOffset.UtcNow.AddDays(1), Guid.Empty);
+
+        var page = await repo.ListPendingAssignmentsAsync(Tenant, 10, key);
+
+        page.Items.ShouldAllBe(i => i.Profile.TenantId == Tenant);
+        (await repo.ListPendingAssignmentsAsync(other, 10, new PendingAssignmentKey(pending.AssignedAt.AddDays(1), Guid.Empty))).Items.ShouldAllBe(i => i.Profile.TenantId == other);
+    }
 }

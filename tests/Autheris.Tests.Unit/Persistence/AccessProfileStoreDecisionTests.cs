@@ -215,7 +215,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { PendingRowCount = 3 };
 
-        var page = await h.Store.ListPendingAssignmentsAsync(Tenant, 2, default);
+        var page = await h.Store.ListPendingAssignmentsAsync(Tenant, 2, null, default);
 
         page.Items.Count.ShouldBe(2);
         page.HasMore.ShouldBeTrue();
@@ -223,7 +223,7 @@ public sealed class AccessProfileStoreDecisionTests
         h.PendingReads.Single()["@tenantId"].ShouldBe("tenant-a");
 
         var huge = new Harness { PendingRowCount = 1 };
-        await huge.Store.ListPendingAssignmentsAsync(Tenant, 100_000, default);
+        await huge.Store.ListPendingAssignmentsAsync(Tenant, 100_000, null, default);
         huge.PendingReads.Single()["@take"].ShouldBe(501);
     }
 
@@ -232,7 +232,7 @@ public sealed class AccessProfileStoreDecisionTests
     {
         var h = new Harness { Level = 1, PendingRowCount = 2 };
 
-        var page = await h.Store.ListPendingAssignmentsAsync(Tenant, 10, default);
+        var page = await h.Store.ListPendingAssignmentsAsync(Tenant, 10, null, default);
 
         page.Items.ShouldBeEmpty();
         page.HasMore.ShouldBeFalse();
@@ -332,5 +332,22 @@ public sealed class AccessProfileStoreDecisionTests
         h.AuditEntries.ShouldBeEmpty();
         h.Commits.ShouldBeEmpty();
         h.Events.ShouldNotContain("audit");
+    }
+
+    [Fact]
+    public async Task ListPending_WithAfterKey_BindsCursorAsParameters()
+    {
+        var h = new Harness { PendingRowCount = 1 };
+        var at = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
+
+        await h.Store.ListPendingAssignmentsAsync(Tenant, 10, new PendingAssignmentKey(at, AssignmentId), default);
+        await h.Store.ListPendingAssignmentsAsync(Tenant, 10, null, default);
+
+        var keyed = h.PendingReads[0];
+        keyed["@afterId"].ShouldBe(AssignmentId);
+        keyed.ContainsKey("@afterAt").ShouldBeTrue();
+        keyed["@tenantId"].ShouldBe("tenant-a");
+        h.PendingReads[1].ContainsKey("@afterAt").ShouldBeFalse();
+        h.PendingReads[1].ContainsKey("@afterId").ShouldBeFalse();
     }
 }

@@ -41,8 +41,11 @@ public interface IAccessProfileRepository
     /// </summary>
     Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default);
 
-    /// <summary>the pending assignments that need an approver (at most <paramref name="max"/>, newest first). A store failure throws; there is no partial page.</summary>
-    Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, CancellationToken ct = default);
+    /// <summary>
+    /// the pending assignments that need an approver (at most <paramref name="max"/>, newest first, then by id). With <paramref name="after"/> the page holds the rows strictly after that
+    /// position of the same order. A store failure throws; there is no partial page.
+    /// </summary>
+    Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after = null, CancellationToken ct = default);
 
     /// <summary>renews an assignment with a new approval (never by the grantee), restarts its grant period and increments its renewal count. Break-glass is not renewable.</summary>
     Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default);

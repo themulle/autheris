@@ -183,7 +183,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         }
     }
 
-    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, CancellationToken ct = default)
+    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after = null, CancellationToken ct = default)
     {
         var cap = Math.Clamp(max, 1, 500);
         List<PendingAccessProfileAssignment> all;
@@ -192,6 +192,7 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
             all = _profiles.Values
                 .Where(p => p.TenantId == tenantId && AccessProfileAssignmentRules.NeedsApproval(p))
                 .SelectMany(p => p.Assignments.Where(a => a.Status == AccessProfileAssignmentStatus.Pending).Select(a => new PendingAccessProfileAssignment(p, a)))
+                .Where(x => after is not { } k || x.Assignment.AssignedAt < k.AssignedAt || (x.Assignment.AssignedAt == k.AssignedAt && x.Assignment.Id.CompareTo(k.AssignmentId) > 0))
                 .OrderByDescending(x => x.Assignment.AssignedAt)
                 .ThenBy(x => x.Assignment.Id)
                 .Take(cap + 1)

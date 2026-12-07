@@ -1,6 +1,7 @@
 namespace Autheris.Api.Endpoints.Approvals;
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Catalog.Semantic;
@@ -32,15 +33,26 @@ internal static class InboxSourceLimits
     /// <paramref name="cap"/> or at <see cref="ScanCap"/>. A kind is only reported as truncated when the caller was authorized for at least one item,
     /// so a hidden item never raises a signal.
     /// </summary>
-    public static async Task<InboxSourceResult> CollectAsync<T>(
+    public static Task<InboxSourceResult> CollectAsync<T>(
         IReadOnlyList<T> candidates,
+        int cap,
+        Func<T, CancellationToken, Task<InboxItemDto?>> authorize,
+        CancellationToken ct) =>
+        CollectAsync(Enumerate(candidates), cap, authorize, ct);
+
+    /// <summary>
+    /// The streaming form of <see cref="CollectAsync{T}(IReadOnlyList{T}, int, Func{T, CancellationToken, Task{InboxItemDto?}}, CancellationToken)"/>: the same rules, but the
+    /// candidates are produced lazily, so no page is fetched beyond the item after <paramref name="cap"/> or <see cref="ScanCap"/>.
+    /// </summary>
+    public static async Task<InboxSourceResult> CollectAsync<T>(
+        IAsyncEnumerable<T> candidates,
         int cap,
         Func<T, CancellationToken, Task<InboxItemDto?>> authorize,
         CancellationToken ct)
     {
         var items = new List<InboxItemDto>();
         var examined = 0;
-        foreach (var candidate in candidates)
+        await foreach (var candidate in candidates.WithCancellation(ct).ConfigureAwait(false))
         {
             if (examined >= ScanCap)
             {
@@ -62,6 +74,16 @@ internal static class InboxSourceLimits
         }
 
         return new InboxSourceResult(items, false);
+    }
+
+    private static async IAsyncEnumerable<T> Enumerate<T>(IReadOnlyList<T> candidates)
+    {
+        foreach (var candidate in candidates)
+        {
+            yield return candidate;
+        }
+
+        await Task.CompletedTask.ConfigureAwait(false);
     }
 
     public static InboxItemDto Item(ApprovalKind kind, string id, DateTimeOffset createdAt, string? target, string? self, string decision) =>
@@ -310,33 +332,54 @@ internal sealed class ProfileAssignmentInboxSource : IApprovalInboxSource
             return InboxSourceResult.Empty;
         }
 
-        var page = await context.RequestServices.GetRequiredService<IAccessProfileRepository>()
-            .ListPendingAssignmentsAsync(tenantId, cap, ct).ConfigureAwait(false);
+        var repository = context.RequestServices.GetRequiredService<IAccessProfileRepository>();
         var ownerCache = new Dictionary<string, IResult?>(StringComparer.Ordinal);
-        var items = new List<InboxItemDto>();
-        foreach (var entry in page.Items)
+        return await InboxSourceLimits.CollectAsync(
+            PendingAsync(repository, tenantId, ct),
+            cap,
+            async (entry, token) =>
+            {
+                if (await GovernanceEndpoints.CheckProfileAssignmentDeciderAsync(context, entry.Profile, entry.Assignment, callerSid, approve: true, token, ownerCache).ConfigureAwait(false) is not null)
+                {
+                    return null;
+                }
+
+                var profileId = Uri.EscapeDataString(entry.Profile.ProfileId);
+                var id = InboxSourceLimits.Id(entry.Assignment.Id);
+                return InboxSourceLimits.Item(
+                    ApprovalKind.ProfileAssignment,
+                    id,
+                    entry.Assignment.AssignedAt,
+                    entry.Profile.ProfileId,
+                    $"/api/v1/profiles/{profileId}",
+                    $"/api/v1/profiles/{profileId}/assignments/{id}/decision");
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The pending assignments of the tenant, newest first, one store page at a time. The keyset cursor is built from the last row the store returned in this
+    /// request and never leaves the process; the consumer stops reading at its own bounds, so later pages are only fetched on demand.
+    /// </summary>
+    private static async IAsyncEnumerable<PendingAccessProfileAssignment> PendingAsync(
+        IAccessProfileRepository repository, TenantId tenantId, [EnumeratorCancellation] CancellationToken ct)
+    {
+        PendingAssignmentKey? after = null;
+        while (true)
         {
-            if (items.Count >= cap)
+            var page = await repository.ListPendingAssignmentsAsync(tenantId, InboxSourceLimits.PerSourceCap, after, ct).ConfigureAwait(false);
+            foreach (var entry in page.Items)
             {
-                return new InboxSourceResult(items, true);
+                yield return entry;
             }
 
-            if (await GovernanceEndpoints.CheckProfileAssignmentDeciderAsync(context, entry.Profile, entry.Assignment, callerSid, approve: true, ct, ownerCache).ConfigureAwait(false) is not null)
+            if (!page.HasMore || page.Items.Count == 0)
             {
-                continue;
+                yield break;
             }
 
-            var profileId = Uri.EscapeDataString(entry.Profile.ProfileId);
-            var id = InboxSourceLimits.Id(entry.Assignment.Id);
-            items.Add(InboxSourceLimits.Item(
-                ApprovalKind.ProfileAssignment,
-                id,
-                entry.Assignment.AssignedAt,
-                entry.Profile.ProfileId,
-                $"/api/v1/profiles/{profileId}",
-                $"/api/v1/profiles/{profileId}/assignments/{id}/decision"));
+            var last = page.Items[^1].Assignment;
+            after = new PendingAssignmentKey(last.AssignedAt, last.Id);
         }
-
-        return new InboxSourceResult(items, items.Count > 0 && page.HasMore);
     }
 }
