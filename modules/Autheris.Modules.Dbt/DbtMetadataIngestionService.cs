@@ -1692,7 +1692,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             {
                 try
                 {
-                    await _virtualFilterAdmin.SaveFilterAsync(filter, caller.Actor, ct).ConfigureAwait(false);
+                    await _virtualFilterAdmin.SaveFilterAsync(filter, caller.Actor, ct: ct).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

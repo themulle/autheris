@@ -11,6 +11,7 @@ using Autheris.Api.Endpoints.Support;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Catalog.External;
+using Autheris.Application.Common;
 using Autheris.Application.Governance.SingleApproval;
 using Autheris.Application.Identity.Attributes;
 using Autheris.Domain.Audit;
@@ -43,14 +44,16 @@ public static class CallerAttributeAdminEndpoints
             .RequireAuthorization(GatewayPolicies.CallerAttributeRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("/{name}", (string name, HttpContext context, CallerAttributeAdministrationService service) => PutDefinitionAsync(name, context, service))
-            .RequireAuthorization(GatewayPolicies.CallerAttributeApprove);
+            .RequireAuthorization(GatewayPolicies.CallerAttributeApprove)
+            .WithIfMatch();
         group.MapDelete("/{name}", (string name, HttpContext context, CallerAttributeAdministrationService service) => DeleteDefinitionAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.CallerAttributeApprove);
         group.MapGet("/service-sets", (HttpContext context, CallerAttributeAdministrationService service) => ListServiceSetsAsync(context, service))
             .RequireAuthorization(GatewayPolicies.CallerAttributeRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("/service-sets", (HttpContext context, CallerAttributeAdministrationService service) => PutServiceSetAsync(context, service))
-            .RequireAuthorization(GatewayPolicies.CallerAttributeApprove);
+            .RequireAuthorization(GatewayPolicies.CallerAttributeApprove)
+            .WithIfMatch();
         group.MapPost("/simulate", (HttpContext context, CallerAttributeSimulationService simulation) => SimulateAsync(context, simulation))
             .RequireAuthorization(GatewayPolicies.CallerAttributeSimulate)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CallerAttributeSimulationRead);
@@ -99,9 +102,16 @@ public static class CallerAttributeAdminEndpoints
                 return Forbidden(context);
             }
 
+            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            {
+                return preconditionError!;
+            }
+
             var definition = body.ToModel(name, tenant.Value);
-            await service.SaveDefinitionAsync(definition, actor, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(new { name, status = "Active", hash = definition.ComputeDefinitionHash() });
+            await service.SaveDefinitionAsync(definition, actor, expected, context.RequestAborted).ConfigureAwait(false);
+            var hash = definition.ComputeDefinitionHash();
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(hash);
+            return Results.Ok(new { name, status = "Active", hash });
         });
 
     internal static Task<IResult> DeleteDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
@@ -155,9 +165,16 @@ public static class CallerAttributeAdminEndpoints
                 return Forbidden(context);
             }
 
-            await service.SaveServiceSetAsync(tenant.Value, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, context.RequestAborted).ConfigureAwait(false);
+            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            {
+                return preconditionError!;
+            }
+
+            await service.SaveServiceSetAsync(tenant.Value, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, context.RequestAborted).ConfigureAwait(false);
             var applied = new ServiceAttributeSet(Guid.Empty, tenant.Value, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
-            return Results.Ok(new { status = "Active", hash = applied.ComputeValuesHash() });
+            var setHash = applied.ComputeValuesHash();
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(setHash);
+            return Results.Ok(new { status = "Active", hash = setHash });
         });
 
     // ---- simulation ------------------------------------------------------------------------------------------------------------------
@@ -269,6 +286,10 @@ public static class CallerAttributeAdminEndpoints
         try
         {
             return await action(security, actor).ConfigureAwait(false);
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return IfMatchPrecondition.Failed(context);
         }
         catch (CallerAttributeAdminException ex)
         {

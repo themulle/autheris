@@ -318,7 +318,7 @@ public static partial class ConsentApiEndpoints
             }
         }
 
-        if (!TryExtractIdempotencyKey(context, out var idempotencyKey, out var keyError))
+        if (!IdempotentResponses.TryExtractKey(context, out var idempotencyKey, out var keyError))
         {
             return keyError!;
         }
@@ -359,11 +359,11 @@ public static partial class ConsentApiEndpoints
             expectedVersion = fromHeader;
         }
 
-        var bodyHash = ComputeBodyHash(body);
+        var bodyHash = IdempotentResponses.ComputeBodyHash(body);
         var callerScope = isServicePrincipal ? (callerSystem?.Id.ToString("D") ?? clientId ?? "app") : (userSid?.Value ?? "user");
         var scopedKey = BuildScopedIdempotencyKey("decision", tenantId, callerScope, id, idempotencyKey);
 
-        var (hit, replayResult) = await TryReplayIdempotentAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
+        var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
         {
             return replayResult!;
@@ -440,7 +440,7 @@ public static partial class ConsentApiEndpoints
                 grants.Length > 0 ? grants[0] : null,
                 grants);
 
-            await StoreIdempotentResponseAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, eTag, ct).ConfigureAwait(false);
+            await IdempotentResponses.StoreAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, eTag, ct).ConfigureAwait(false);
             return Results.Ok(responsePayload);
         }
         catch (ConsentDecisionException ex)

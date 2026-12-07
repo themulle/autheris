@@ -1,5 +1,6 @@
 namespace Autheris.Application.VirtualFilters;
 
+using Autheris.Application.Common;
 using System;
 using Autheris.Application.Governance.SingleApproval;
 using System.Collections.Generic;
@@ -111,7 +112,7 @@ public sealed partial class VirtualFilterAdministrationService
         }
     }
 
-    public async Task<VirtualFilterAccessProfile> SaveProfileAsync(VirtualFilterAccessProfile profile, VirtualFilterActor actor, IReadOnlySet<FilterBinding>? explicitKeyBudgets = null, CancellationToken ct = default)
+    public async Task<VirtualFilterAccessProfile> SaveProfileAsync(VirtualFilterAccessProfile profile, VirtualFilterActor actor, IReadOnlySet<FilterBinding>? explicitKeyBudgets = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(actor);
@@ -133,6 +134,12 @@ public sealed partial class VirtualFilterAdministrationService
         if (profile.Uncovered != UncoveredPolicy.Deny)
         {
             EnsureNoSelfWideningOnProfiles(actor, [profile]);
+        }
+
+        // The precondition is judged on the snapshot whose generation the commit below compares and sets.
+        if (!EntityTagMatch.Matches(expectedHashes, existing?.ComputeDefinitionHash()))
+        {
+            throw new ResourcePreconditionFailedException();
         }
 
         var direct = profile with

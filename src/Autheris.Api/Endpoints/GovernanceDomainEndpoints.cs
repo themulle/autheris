@@ -36,6 +36,7 @@ public static class GovernanceDomainEndpoints
 
         app.MapPost(DomainsRoute, CreateDomainAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithIdempotencyKey()
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");

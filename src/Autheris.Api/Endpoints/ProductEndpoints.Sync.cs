@@ -37,6 +37,7 @@ public static partial class ProductEndpoints
                 SyncAsync(context, service, httpApiSync))
             .RequireAuthorization(GatewayPolicies.ProductSync)
             .WithRequestBodyLimit(MaxSyncBodyBytes)
+            .WithIdempotencyKey()
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSyncApplied);
         app.MapPost("/api/v1/products/sync/webhook/{tenant}", (string tenant, HttpContext context, ProductSyncWebhookService service) => WebhookAsync(tenant, context, service))
             .AllowAnonymous()

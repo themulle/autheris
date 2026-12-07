@@ -288,7 +288,7 @@ public static partial class ConsentApiEndpoints
             }
         }
 
-        if (!TryExtractIdempotencyKey(context, out var idempotencyKey, out var keyError))
+        if (!IdempotentResponses.TryExtractKey(context, out var idempotencyKey, out var keyError))
         {
             return keyError!;
         }
@@ -299,11 +299,11 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A revocation reason between 3 and 1000 characters is required.", context);
         }
 
-        var bodyHash = ComputeBodyHash(new { reason });
+        var bodyHash = IdempotentResponses.ComputeBodyHash(new { reason });
         var callerScope = isServicePrincipal ? (callerSystem?.Id.ToString("D") ?? clientId ?? "app") : (userSid?.Value ?? "user");
         var scopedKey = BuildScopedIdempotencyKey("revoke", tenantId, callerScope, id, idempotencyKey);
 
-        var (hit, replayResult) = await TryReplayIdempotentAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
+        var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
         {
             return replayResult!;
@@ -381,7 +381,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var responsePayload = new { grantId = id, status = "REVOKED", revokedAt = now };
-        await StoreIdempotentResponseAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
+        await IdempotentResponses.StoreAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
         return Results.Ok(responsePayload);
     }
 
@@ -428,7 +428,7 @@ public static partial class ConsentApiEndpoints
             }
         }
 
-        if (!TryExtractIdempotencyKey(context, out var idempotencyKey, out var keyError))
+        if (!IdempotentResponses.TryExtractKey(context, out var idempotencyKey, out var keyError))
         {
             return keyError!;
         }
@@ -439,11 +439,11 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A revocation reason between 3 and 1000 characters is required.", context);
         }
 
-        var bodyHash = ComputeBodyHash(new { reason });
+        var bodyHash = IdempotentResponses.ComputeBodyHash(new { reason });
         var callerScope = isServicePrincipal ? (callerSystem?.Id.ToString("D") ?? clientId ?? "app") : (userSid?.Value ?? "user");
         var scopedKey = BuildScopedIdempotencyKey("revoke-profile-assignment", tenantId, callerScope, id, idempotencyKey);
 
-        var (hit, replayResult) = await TryReplayIdempotentAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
+        var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
         {
             return replayResult!;
@@ -498,7 +498,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var responsePayload = new { profileAssignmentId = id, revokedGrantCount = revokedCount, status = "REVOKED", revokedAt = now };
-        await StoreIdempotentResponseAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
+        await IdempotentResponses.StoreAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
         return Results.Ok(responsePayload);
     }
 
