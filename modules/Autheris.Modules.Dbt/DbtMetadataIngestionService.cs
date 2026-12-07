@@ -750,8 +750,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     }
 
                     var targetKind = caller.IsClusterAdmin ? resolvedKind : existingMeta.Table.ObjectKind;
-                    var syncedDisplayName = ResolveSyncedDisplayName(existingMeta.Table, model);
-                    if (!string.IsNullOrWhiteSpace(existingMeta.Table.DisplayName) &&
+                    var forceDisplayName = caller.UpdateDisplayNames && IsInCallerOwnerScope(existingMeta, caller);
+                    var syncedDisplayName = forceDisplayName ? model.Name : ResolveSyncedDisplayName(existingMeta.Table, model);
+                    if ((forceDisplayName || !string.IsNullOrWhiteSpace(existingMeta.Table.DisplayName)) &&
                         !string.Equals(syncedDisplayName, existingMeta.Table.DisplayName, StringComparison.Ordinal))
                     {
                         RecordRenamed(creation, existingMeta.Identifier, existingMeta.Table.DisplayName, syncedDisplayName);
@@ -1018,7 +1019,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             _lineageGraphStore.UpdateGraph(lineageNodesToUpdate);
         }
 
-        await ReportOrphanedEntriesAsync(creation, caller, manifestPackages, activeManifestUniqueIds, manifestIdentities, warnings, ct).ConfigureAwait(false);
+        await ReportOrphanedEntriesAsync(creation, caller, manifestPackages, activeManifestUniqueIds, manifestIdentities, dryRun, warnings, ct).ConfigureAwait(false);
 
         _logger.LogInformation("Completed dbt ingestion: {Models} models, {Proposals} proposals, {Lineage} lineage nodes, {Relations} relations, {RemovedRelations} removed relations, {Rejected} rejected.",
             models.Count, generatedProposals, lineageNodesToUpdate.Count, importedRelations, removedRelations, rejectedModels.Count);
@@ -1055,6 +1056,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             OrphanedCount = creation.OrphanedTotal,
             Orphaned = creation.Orphaned,
             OrphanedTruncated = creation.OrphanedTotal > creation.Orphaned.Count,
+            DeactivatedCount = creation.DeactivatedTotal,
+            Deactivated = creation.Deactivated,
+            DeactivatedTruncated = creation.DeactivatedTotal > creation.Deactivated.Count,
             DeprecationWarnings = deprecationCollector.Warnings,
             DeprecationWarningsCount = deprecationCollector.TotalCount,
             DeprecationWarningsTruncated = deprecationCollector.IsTruncated
@@ -1079,6 +1083,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         public int RenamedTotal { get; set; }
         public List<DbtSyncOrphanedItem> Orphaned { get; } = [];
         public int OrphanedTotal { get; set; }
+        public List<DbtSyncOrphanedItem> Deactivated { get; } = [];
+        public int DeactivatedTotal { get; set; }
     }
 
     /// <summary>

@@ -206,6 +206,15 @@ public sealed record DbtSyncResult(
     /// <summary>True when more entries are orphaned than <see cref="Orphaned"/> lists.</summary>
     public bool OrphanedTruncated { get; init; }
 
+    /// <summary>Total number of orphaned entries deactivated on request (<c>deactivateOrphaned=true</c>; in dry run: would be deactivated).</summary>
+    public int DeactivatedCount { get; init; }
+
+    /// <summary>Orphaned entries deactivated on request (in dry run: would be deactivated), capped.</summary>
+    public IReadOnlyList<DbtSyncOrphanedItem> Deactivated { get; init; } = Array.Empty<DbtSyncOrphanedItem>();
+
+    /// <summary>True when more entries were deactivated than <see cref="Deactivated"/> lists.</summary>
+    public bool DeactivatedTruncated { get; init; }
+
     /// <summary>Decompressed manifest size in bytes observed during a dry-run sync.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? ManifestBytes { get; init; }

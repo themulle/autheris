@@ -2,21 +2,27 @@ namespace Autheris.Modules.Dbt;
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Issue #1707: drift between the catalog and the manifest. A display name dbt assigned follows the renamed node, and active entries of
-/// a package in the artifact whose node left it are reported (never changed).
+/// a package in the artifact whose node left it are reported. Issues #1717 and #1718: on request the display name of every synced entry
+/// follows the node, and the reported orphaned entries are deactivated.
 /// </summary>
 public sealed partial class DbtMetadataIngestionService
 {
     private const int MaxRenamedItemsReported = 500;
     private const int MaxOrphanedItemsReported = 500;
+    private const int MaxDeactivatedItemsReported = 500;
 
     /// <summary>
     /// The display name an updated entry gets. A name dbt assigned (the node name encoded in the recorded unique id or in one of the
@@ -113,7 +119,8 @@ public sealed partial class DbtMetadataIngestionService
     /// <summary>
     /// Reports active entries the caller may see whose recorded unique id belongs to a package of the artifact but is no node of it, and
     /// entries without recorded id whose documentation source names such a package. An entry whose identity is a node of the artifact
-    /// is never orphaned. Read only: nothing is written, in dry run or live.
+    /// is never orphaned. The scan is read only; only <see cref="DbtGovernanceImportCaller.DeactivateOrphaned"/> deactivates the
+    /// reported entries (a dry run reports them without writing).
     /// </summary>
     private async Task ReportOrphanedEntriesAsync(
         CatalogCreationRun run,
@@ -121,6 +128,7 @@ public sealed partial class DbtMetadataIngestionService
         IReadOnlySet<string> manifestPackages,
         IReadOnlySet<string> activeManifestUniqueIds,
         IReadOnlySet<TableIdentifier> manifestIdentities,
+        bool dryRun,
         List<string> warnings,
         CancellationToken ct)
     {
@@ -156,11 +164,124 @@ public sealed partial class DbtMetadataIngestionService
             }
         }
 
-        if (run.OrphanedTotal > 0)
+        if (run.OrphanedTotal == 0)
+        {
+            return;
+        }
+
+        if (!caller.DeactivateOrphaned)
         {
             _logger.LogInformation("dbt sync found {Count} active catalog entries whose dbt node left the manifest; they are left unchanged.", run.OrphanedTotal);
+            return;
+        }
+
+        await DeactivateOrphanedEntriesAsync(
+            run, caller, orphaned, manifestPackages, activeManifestUniqueIds, manifestIdentities, dryRun, warnings, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Deactivates the reported orphaned entries. Each entry is reloaded and checked again (still active, still orphaned, in the caller's
+    /// tenant scope) before anything is written; only <c>IsActive</c> changes, so grants, consents, tags and classifications stay and a
+    /// later reactivation restores them. One fail-closed audit record per entry is written before the catalog write (a failed audit
+    /// write aborts the deactivation). The catalog upsert bumps the catalog version and the table epochs, which invalidates caches.
+    /// Dry run reloads and reports the same entries without writing or auditing.
+    /// </summary>
+    private async Task DeactivateOrphanedEntriesAsync(
+        CatalogCreationRun run,
+        DbtGovernanceImportCaller caller,
+        IReadOnlyList<TableMetadata> orphaned,
+        IReadOnlySet<string> manifestPackages,
+        IReadOnlySet<string> activeManifestUniqueIds,
+        IReadOnlySet<TableIdentifier> manifestIdentities,
+        bool dryRun,
+        List<string> warnings,
+        CancellationToken ct)
+    {
+        var toDeactivate = new List<TableMetadata>(orphaned.Count);
+        foreach (var candidate in orphaned)
+        {
+            ct.ThrowIfCancellationRequested();
+            TableMetadata? current;
+            try
+            {
+                current = await _metadataRepository.GetTableMetadataAsync(candidate.Identifier, ct).ConfigureAwait(false);
+            }
+            catch (TableMetadataUnavailableException)
+            {
+                current = null;
+            }
+
+            // Fail closed: deactivate only what is still the reported entry (same id, still orphaned and in scope); skip anything else.
+            if (current is null ||
+                current.Table.Id != candidate.Table.Id ||
+                !string.Equals(current.Table.DbtUniqueId, candidate.Table.DbtUniqueId, StringComparison.Ordinal) ||
+                !IsOrphanedEntry(current, caller, manifestPackages, activeManifestUniqueIds, manifestIdentities))
+            {
+                warnings.Add($"Table '{DbtIdentifierSanitizer.ForLog(candidate.Identifier.ToString())}': orphaned entry was not deactivated, it changed or could not be reloaded during the sync.");
+                continue;
+            }
+
+            toDeactivate.Add(current with { Table = current.Table with { IsActive = false } });
+            run.DeactivatedTotal++;
+            if (run.Deactivated.Count < MaxDeactivatedItemsReported)
+            {
+                run.Deactivated.Add(new DbtSyncOrphanedItem(
+                    DbtIdentifierSanitizer.ForLog(current.Identifier.ToString()),
+                    current.Table.DbtUniqueId is { } id ? SanitizeUniqueIdForReport(id) : null));
+            }
+        }
+
+        if (dryRun || toDeactivate.Count == 0)
+        {
+            return;
+        }
+
+        await RecordOrphanDeactivatedAuditEventsAsync(toDeactivate, caller, ct).ConfigureAwait(false);
+        await _metadataRepository.UpsertBatchWithFallbackAsync(toDeactivate, ct).ConfigureAwait(false);
+        _logger.LogInformation("dbt sync deactivated {Count} catalog entries whose dbt node left the manifest (deactivateOrphaned).", toDeactivate.Count);
+    }
+
+    private async Task RecordOrphanDeactivatedAuditEventsAsync(
+        IReadOnlyList<TableMetadata> entries,
+        DbtGovernanceImportCaller caller,
+        CancellationToken ct)
+    {
+        var actor = string.IsNullOrWhiteSpace(caller.Actor.Sid.Value) ? new Sid(DbtIngestionActor) : caller.Actor.Sid;
+        var now = _timeProvider.GetUtcNow();
+        foreach (var entry in entries)
+        {
+            var tenant = !string.IsNullOrWhiteSpace(entry.OwnerTenantId) && TenantId.TryParse(entry.OwnerTenantId, out var owner)
+                ? owner
+                : caller.Tenant;
+            var table = DbtIdentifierSanitizer.ForLog(entry.Identifier.ToString());
+            var audit = new AuditLogEntry
+            {
+                TenantId = tenant.Value is null ? TenantId.Platform : tenant,
+                OccurredAt = now,
+                ActorSid = actor,
+                EventType = AuditEventTypes.DbtOrphanDeactivated,
+                TargetTable = table,
+                Decision = AuditDecisions.Allow,
+                DetailsJson = JsonSerializer.Serialize(new
+                {
+                    table,
+                    dbtUniqueId = entry.Table.DbtUniqueId is { } id ? SanitizeUniqueIdForReport(id) : null,
+                    deactivateOrphaned = true
+                })
+            };
+
+            await WriteRequiredSyncAuditEntryAsync(audit, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// True when a caller may change the entry: a ClusterAdmin always, any other caller only for an entry without owner tenant or one
+    /// owned by its own tenant (the sync already limits the domain).
+    /// </summary>
+    private static bool IsInCallerOwnerScope(TableMetadata entry, DbtGovernanceImportCaller caller) =>
+        caller.IsClusterAdmin ||
+        string.IsNullOrWhiteSpace(entry.OwnerTenantId) ||
+        string.Equals(entry.OwnerTenantId, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsOrphanedEntry(
         TableMetadata entry,
@@ -175,9 +296,7 @@ public sealed partial class DbtMetadataIngestionService
         }
 
         // Fail closed: a tenant-scoped caller never learns about an entry another tenant owns.
-        if (!caller.IsClusterAdmin &&
-            !string.IsNullOrWhiteSpace(entry.OwnerTenantId) &&
-            !string.Equals(entry.OwnerTenantId, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
+        if (!IsInCallerOwnerScope(entry, caller))
         {
             return false;
         }
