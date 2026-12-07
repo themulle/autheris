@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Autheris.Tests.Architecture;
 
-public sealed class ReleaseWorkflowTests
+public sealed partial class ReleaseWorkflowTests
 {
     [Fact]
     [Trait("Category", "Security")]
@@ -91,13 +91,22 @@ public sealed class ReleaseWorkflowTests
         var content = File.ReadAllText(releasePath);
 
         content.ShouldContain("Nightly gate");
-        content.ShouldContain("parity-nightly.yml");
-        content.ShouldContain("sql-compiler-gate-nightly.yml");
-        content.ShouldContain("--commit");
         content.ShouldContain("GITHUB_SHA");
-        content.ShouldContain("headSha");
-        content.ShouldContain("conclusion");
-        content.ShouldContain("success");
+        content.ShouldContain("release-gate.py nightly --sha \"$TARGET_SHA\"");
+
+        // The lookup logic lives in the gate script; the identity, branch and conclusion rules are pinned there.
+        var script = ReadGateScript();
+        script.ShouldContain("parity-nightly.yml");
+        script.ShouldContain("sql-compiler-gate-nightly.yml");
+        script.ShouldContain("head_sha");
+        script.ShouldContain("conclusion");
+        script.ShouldContain("success");
+        script.ShouldContain("\"main\"");
+        script.ShouldContain("head_repository");
+        script.ShouldContain("filter=latest");
+        script.ShouldContain("SQL Compiler Gate (");
+        script.ShouldContain("Parity (PostgreSQL container)");
+        script.ShouldContain("ACCEPTED_SQLGATE_PROFILES");
 
         // Verify Nightly gate step appears before the publish step
         var nightlyGateIndex = content.IndexOf("Nightly gate", StringComparison.Ordinal);
@@ -135,21 +144,20 @@ public sealed class ReleaseWorkflowTests
         gateIndex.ShouldBeGreaterThan(checkoutIndex, "Main CI gate must run after the tag checkout.");
         publishIndex.ShouldBeGreaterThan(gateIndex, "Main CI gate must run before dotnet publish.");
 
-        gate.ShouldContain("gh run list --workflow ci.yml");
-        gate.ShouldContain("--commit \"$TARGET_SHA\"");
-        gate.ShouldContain("--event push");
-        gate.ShouldContain("--branch main");
+        gate.ShouldContain("release-gate.py main-ci --sha \"$TARGET_SHA\"");
         gate.ShouldContain("git rev-parse HEAD");
         gate.ShouldContain("GITHUB_SHA");
 
-        // The jq predicate must require every property; gh has no `path` JSON field, so the
-        // workflow name of ci.yml is pinned instead of relying on the name alone.
-        gate.ShouldContain(".headSha == $sha");
-        gate.ShouldContain(".conclusion == \"success\"");
-        gate.ShouldContain(".status == \"completed\"");
-        gate.ShouldContain(".event == \"push\"");
-        gate.ShouldContain(".headBranch == \"main\"");
-        gate.ShouldContain(".workflowName == \"CI Build & Test\"");
+        // Every property of the former jq predicate is enforced by the gate script (plus the required job set).
+        var script = ReadGateScript();
+        script.ShouldContain("ci.yml");
+        script.ShouldContain("\"push\"");
+        script.ShouldContain("\"main\"");
+        script.ShouldContain("head_sha");
+        script.ShouldContain("\"completed\"");
+        script.ShouldContain("\"success\"");
+        script.ShouldContain("CI Build & Test");
+        script.ShouldContain("Build & Test All Suites");
     }
 
     [Fact]
@@ -159,12 +167,23 @@ public sealed class ReleaseWorkflowTests
         var gate = MainCiGateStep();
 
         gate.ShouldContain("set -euo pipefail");
-        gate.ShouldContain("::error::");
-        gate.ShouldContain("exit 1");
-        gate.ShouldContain("gh run rerun");
         gate.ShouldNotContain("|| true");
         gate.ShouldNotContain("continue-on-error");
         gate.ShouldNotContain("${{ secrets.");
+
+        var script = ReadGateScript();
+        script.ShouldContain("::error::");
+        script.ShouldContain("return 1");
+        script.ShouldContain("::error::Release gate");
+        script.ShouldContain("gh run rerun");
+        script.ShouldNotContain("workflow run");
+        script.ShouldNotContain("dispatches");
+        script.ShouldNotContain("shell=True");
+        // No handler may turn a failure into a pass: the first statement of every except clause raises (or re-raises) or returns 1.
+        var handlers = Regex.Count(script, @"(?m)^\s*except [^\n]*:\s*$");
+        var failingHandlers = Regex.Count(script, @"(?m)^\s*except [^\n]*:\s*\n\s+(?:raise(?: GateError)?\b|return 1|return _fail\()");
+        handlers.ShouldBeGreaterThan(0);
+        failingHandlers.ShouldBe(handlers);
     }
 
     [Fact]
