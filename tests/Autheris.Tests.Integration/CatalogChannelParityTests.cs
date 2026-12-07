@@ -76,6 +76,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
             // the fixture domains double as their logical sources; a source that is not enabled is hidden (issue #1640)
             b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_a");
             b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b");
+            b.UseSetting("Gateway:DataSources:Allowlist:2", "dom_s");
             b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
             b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");

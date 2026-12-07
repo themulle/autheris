@@ -167,7 +167,7 @@ public sealed class OnboardingFirstGovernedQueryTests : IClassFixture<Onboarding
         }
 
         var decisionRoute = $"{ConsentRequestsRoute}/{requestId:D}{DecisionSuffix}";
-        var decisionPayload = $$"""{"decision":"approve","expectedVersion":{{version}}}""";
+        var decisionPayload = $$"""{"action":"APPROVE","expectedVersion":{{version}}}""";
 
         // The requester cannot approve its own request; the request stays pending (the admin decision below still matches the version).
         var selfApproval = await SendAsync(consumer, HttpMethod.Post, decisionRoute, decisionPayload, "onb-self-1");

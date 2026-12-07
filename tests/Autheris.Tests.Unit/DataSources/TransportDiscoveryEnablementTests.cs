@@ -66,6 +66,14 @@ public sealed class TransportDiscoveryEnablementTests
     }
 
     [Fact]
+    public void ApplyEnablement_NoAllowlist_OnlyTheDefaultSourceIsListed_CatalogEntriesNeverEnableASource()
+    {
+        var rows = new[] { Row("default", "t_default"), Row("pushed", "t_pushed") };
+
+        TransportDiscoveryFilter.ApplyEnablement(Resolver(), rows).Select(t => t.Identifier.TableName).ShouldBe(["t_default"]);
+    }
+
+    [Fact]
     public void ApplyEnablement_ProductSourceIsExempt()
     {
         var product = Row(ProductSource.Name, "p1");

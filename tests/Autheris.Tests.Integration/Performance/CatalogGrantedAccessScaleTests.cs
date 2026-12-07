@@ -238,6 +238,8 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
             Factory = Root.WithWebHostBuilder(b =>
             {
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+                // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_scale");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "100000");
                 b.UseSetting("Gateway:Catalog:Discovery:RequestsPerMinute", "100000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");

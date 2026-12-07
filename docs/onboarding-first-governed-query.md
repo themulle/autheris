@@ -102,7 +102,7 @@ The administrator decides. The decider must differ from the requester (four-eyes
 curl -X POST "$AUTHERIS/api/v1/consent/requests/$REQUEST_ID/decision" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -H "Idempotency-Key: onb-decision-1" \
-  -d "{\"decision\":\"approve\",\"expectedVersion\":$VERSION}"
+  -d "{\"action\":\"APPROVE\",\"expectedVersion\":$VERSION}"
 ```
 
 Expected: HTTP 200 and `APPROVED` in the body. Repeating the call with the same `Idempotency-Key` returns the same decision and creates no second grant.

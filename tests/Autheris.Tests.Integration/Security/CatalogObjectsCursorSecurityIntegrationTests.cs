@@ -326,6 +326,9 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
             {
                 b.UseSetting("Gateway:Tenancy:DefaultTenantId", TenantA);
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+                // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_cursor");
+                b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b_cursor");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:Cluster:Secret", "integration-catalog-cursor-secret-key-0123456789abcdef");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
