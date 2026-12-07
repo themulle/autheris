@@ -136,37 +136,4 @@ public sealed class ProcedureDialectAdmissionTests
         ProcedureConnectionProvider.CheckAdmission(options, "procedures", ProcedureKind.TableValuedFunction).ShouldBeNull();
         ProcedureConnectionProvider.CheckAdmission(Options(true, "SqlServer"), "procedures", ProcedureKind.Procedure).ShouldBeNull();
     }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void CheckAdmission_PostgreSqlProcedure_WriteMode_Admitted() =>
-        ProcedureConnectionProvider.CheckAdmission(Options(true, "PostgreSql"), "procedures", ProcedureKind.Procedure, ProcedureMode.Write).ShouldBeNull();
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void CheckAdmission_PostgreSqlProcedure_ReadMode_Rejected() =>
-        ProcedureConnectionProvider.CheckAdmission(Options(true, "PostgreSql"), "procedures", ProcedureKind.Procedure, ProcedureMode.Read)
-            .ShouldBe("PostgreSQL procedure endpoints support table-valued functions only (data source 'procedures').");
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void CheckAdmission_PostgreSqlProcedure_NullMode_Rejected() =>
-        ProcedureConnectionProvider.CheckAdmission(Options(true, "PostgreSql"), "procedures", ProcedureKind.Procedure, null)
-            .ShouldBe("PostgreSQL procedure endpoints support table-valued functions only (data source 'procedures').");
-
-    [Theory]
-    [Trait("Category", "Security")]
-    [InlineData(ProcedureMode.Read)]
-    [InlineData(ProcedureMode.Write)]
-    [InlineData(null)]
-    public void CheckAdmission_PostgreSqlTableValuedFunction_StillAdmitted(ProcedureMode? mode) =>
-        ProcedureConnectionProvider.CheckAdmission(Options(true, "PostgreSql"), "procedures", ProcedureKind.TableValuedFunction, mode).ShouldBeNull();
-
-    [Theory]
-    [Trait("Category", "Security")]
-    [InlineData("Oracle")]
-    [InlineData("Databricks")]
-    public void CheckAdmission_UnsupportedDialect_WriteProcedure_StillRejected(string provider) =>
-        ProcedureConnectionProvider.CheckAdmission(Options(true, provider), "procedures", ProcedureKind.Procedure, ProcedureMode.Write)
-            .ShouldBe("Stored procedure endpoints support SQL Server and PostgreSQL only (data source 'procedures').");
 }

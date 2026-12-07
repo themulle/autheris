@@ -56,20 +56,14 @@ public sealed class ProductSyncProcedureTests : IDisposable
     {
         Directory.CreateDirectory(_emptyProcDir);
         _tableRepo.Add(new TableIdentifier("procedures", "public", "orders"), ["order_id", "total"]);
-        _tableRepo.Add(new TableIdentifier("pg", "public", "orders"), ["order_id", "total"]);
-        _h.Owned[ProductHarness.SyncIdentity.Value] =
-        [
-            new TableIdentifier("procedures", "api", "usp_get_orders"),
-            new TableIdentifier("pg", "api", "usp_get_orders")
-        ];
+        _h.Owned[ProductHarness.SyncIdentity.Value] = [new TableIdentifier("procedures", "api", "usp_get_orders")];
 
         var sources = new SqlDataSourceOptions
         {
             Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
             {
                 ["procedures"] = new() { Provider = "SqlServer", ConnectionString = "Server=.;Database=proc;" },
-                ["ora"] = new() { Provider = "Oracle", ConnectionString = "Data Source=ora;" },
-                ["pg"] = new() { Provider = "PostgreSql", ConnectionString = "Host=pg;" }
+                ["ora"] = new() { Provider = "Oracle", ConnectionString = "Data Source=ora;" }
             }
         };
         _options = Options.Create(new GatewayOptions
@@ -83,7 +77,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
                     Directory = _emptyProcDir,
                     ConnectionName = "procedures",
                     AllowedSchemas = ["api"],
-                    AllowedDataSources = ["ora", "pg"],
+                    AllowedDataSources = ["ora"],
                     RequireDdlHashForDeclared = true,
                     MaxTimeoutSeconds = 60
                 }
@@ -112,96 +106,6 @@ public sealed class ProductSyncProcedureTests : IDisposable
 
     private ProductSyncRequest Request(string commit, params ProductSyncFile[] files) =>
         new(_h.Caller(ProductHarness.SyncIdentity, viaSync: true), commit, files);
-
-    private static string WriteYaml(string dataSource) =>
-        ValidProcYaml.Replace("data_source: procedures", "data_source: " + dataSource, StringComparison.Ordinal)
-            .Replace("mode: read", "mode: write", StringComparison.Ordinal);
-
-    private ProductSyncService SyncWithProbe(IProcedureTargetProbe? probe) =>
-        new(_h.Service, _h.Store, _h.Audit, _registry, TimeProvider.System, _loader, _procRepo, _tableRepo, _virtualFilters,
-            procedureTargetProbe: probe);
-
-    private sealed class ScriptedProbe(Func<string?> result) : IProcedureTargetProbe
-    {
-        public int Calls { get; private set; }
-
-        public Task<string?> CheckWriteTargetAsync(ProcedureDefinition definition, CancellationToken ct)
-        {
-            Calls++;
-            return Task.FromResult(result());
-        }
-    }
-
-    [Fact]
-    public async Task Apply_PostgreSqlWriteProcedure_ProbeAdmits_Synced()
-    {
-        var probe = new ScriptedProbe(() => null);
-
-        var result = await SyncWithProbe(probe).ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", WriteYaml("pg"))));
-
-        result.Applied.ShouldBeTrue();
-        probe.Calls.ShouldBe(1);
-        _registry.TryGet("orders_proc", out var registered).ShouldBeTrue();
-        registered!.Definition.Mode.ShouldBe(ProcedureMode.Write);
-    }
-
-    [Fact]
-    public async Task Apply_PostgreSqlWriteProcedure_ProbeRejects_PolicyRejected()
-    {
-        var probe = new ScriptedProbe(() => "PG_SECRET_PROBE_CODE");
-
-        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
-            SyncWithProbe(probe).ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", WriteYaml("pg")))));
-
-        ex.Reason.ShouldBe(ProductSyncReasons.ProcedurePolicyRejected);
-        ex.Message.ShouldNotContain("PG_SECRET_PROBE_CODE");
-        _registry.TryGet("orders_proc", out _).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Apply_PostgreSqlWriteProcedure_ProbeThrows_FailsClosed()
-    {
-        var probe = new ScriptedProbe(() => throw new InvalidOperationException("boom"));
-
-        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
-            SyncWithProbe(probe).ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", WriteYaml("pg")))));
-
-        ex.Reason.ShouldBe(ProductSyncReasons.ProcedurePolicyRejected);
-        _registry.TryGet("orders_proc", out _).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Apply_PostgreSqlWriteProcedure_NoProbe_FailsClosed()
-    {
-        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
-            SyncWithProbe(null).ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", WriteYaml("pg")))));
-
-        ex.Reason.ShouldBe(ProductSyncReasons.ProcedurePolicyRejected);
-    }
-
-    [Fact]
-    public async Task Apply_PostgreSqlReadProcedure_StillRejected_ProbeNotConsulted()
-    {
-        var probe = new ScriptedProbe(() => null);
-
-        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
-            SyncWithProbe(probe).ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml",
-                ValidProcYaml.Replace("data_source: procedures", "data_source: pg", StringComparison.Ordinal)))));
-
-        ex.Reason.ShouldBe(ProductSyncReasons.ProcedurePolicyRejected);
-        probe.Calls.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Apply_SqlServerWriteProcedure_ProbeNotConsulted()
-    {
-        var probe = new ScriptedProbe(() => "PG_ANY");
-
-        var result = await SyncWithProbe(probe).ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", WriteYaml("procedures"))));
-
-        result.Applied.ShouldBeTrue();
-        probe.Calls.ShouldBe(0);
-    }
 
     [Fact]
     public async Task Plan_and_apply_register_procedure_without_directory_file()

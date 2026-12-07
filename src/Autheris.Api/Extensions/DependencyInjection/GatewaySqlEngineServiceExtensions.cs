@@ -129,7 +129,6 @@ public static class GatewaySqlEngineServiceExtensions
             services.AddSingleton<IProcedureRegistry, InMemoryProcedureRegistry>();
             services.AddSingleton<ProcedureDefinitionLoader>();
             services.AddSingleton<ProcedureConnectionProvider>();
-            services.AddSingleton<IProcedureTargetProbe, PostgreSqlProcedureTargetProbe>();
             services.AddSingleton<IProcedureInvoker, ProcedureInvoker>();
             services.AddSingleton<IProcedureRowScopeResolver, SqlProcedureRowScopeResolver>();
             services.AddSingleton<ProcedureDenialAuditLimiter>();

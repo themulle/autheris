@@ -38,8 +38,8 @@ public sealed class ProcedureConnectionProvider
             throw new InvalidOperationException($"No connection string is configured for the procedure data source '{name}'.");
         }
 
-        // closed dialect set (SQL Server, PostgreSQL); PostgreSQL only with table-valued functions and write procedures.
-        string? rejection = CheckAdmission(_options.Value, name, definition.Kind, definition.Mode);
+        // closed dialect set (SQL Server, PostgreSQL); PostgreSQL only with table-valued functions.
+        string? rejection = CheckAdmission(_options.Value, name, definition.Kind);
         if (rejection != null)
         {
             throw new InvalidOperationException(rejection);
@@ -58,9 +58,9 @@ public sealed class ProcedureConnectionProvider
 
     /// <summary>
     /// null when the data source exists with an admitted dialect (and, for PostgreSQL, the declared kind is a
-    /// table-valued function or a write-mode procedure); otherwise the fixed rejection text. Shared by startup, loader and connection provider.
+    /// table-valued function); otherwise the fixed rejection text. Shared by startup, loader and connection provider.
     /// </summary>
-    public static string? CheckAdmission(GatewayOptions options, string dataSourceName, ProcedureKind? kind = null, ProcedureMode? mode = null)
+    public static string? CheckAdmission(GatewayOptions options, string dataSourceName, ProcedureKind? kind = null)
     {
         var connections = options.DataSources?.Connections;
         if (connections == null || !connections.TryGetValue(dataSourceName, out var conn) || string.IsNullOrWhiteSpace(conn.ConnectionString) ||
@@ -69,8 +69,7 @@ public sealed class ProcedureConnectionProvider
             return UnsupportedDialectMessage(dataSourceName);
         }
 
-        bool postgresProcedureAdmitted = kind is ProcedureKind.Procedure && mode is ProcedureMode.Write;
-        return dialect == Autheris.Domain.Common.DatabaseDialect.PostgreSql && kind is { } k && k != ProcedureKind.TableValuedFunction && !postgresProcedureAdmitted
+        return dialect == Autheris.Domain.Common.DatabaseDialect.PostgreSql && kind is { } k && k != ProcedureKind.TableValuedFunction
             ? $"PostgreSQL procedure endpoints support table-valued functions only (data source '{dataSourceName}')."
             : null;
     }

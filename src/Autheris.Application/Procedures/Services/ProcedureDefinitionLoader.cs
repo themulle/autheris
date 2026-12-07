@@ -256,11 +256,8 @@ public sealed class ProcedureDefinitionLoader
         return false;
     }
 
-    /// <summary>
-    /// Static policy checks that need no database access. <paramref name="admitPostgreSqlWrite"/> is set only by the product sync, which
-    /// probes the catalog target afterwards; the file loader cannot probe and so never admits a PostgreSQL write procedure.
-    /// </summary>
-    internal string? CheckPolicy(ProcedureDefinition definition, bool admitPostgreSqlWrite = false)
+    /// <summary>Static policy checks that need no database access.</summary>
+    internal string? CheckPolicy(ProcedureDefinition definition)
     {
         // A write procedure runs only as a data product (execute-write grant on the product): without a product binding it is refused.
         if (definition.Mode == ProcedureMode.Write &&
@@ -317,17 +314,7 @@ public sealed class ProcedureDefinitionLoader
 
         // every loaded definition passes the same closed dialect admission as host start.
         string sourceName = string.IsNullOrWhiteSpace(definition.DataSource) ? Settings.ConnectionName : definition.DataSource;
-        return ProcedureConnectionProvider.CheckAdmission(_options.Value, sourceName, definition.Kind, admitPostgreSqlWrite ? definition.Mode : null);
-    }
-
-    /// <summary>True when the definition's data source resolves to PostgreSQL.</summary>
-    internal bool IsPostgreSqlSource(ProcedureDefinition definition)
-    {
-        string sourceName = string.IsNullOrWhiteSpace(definition.DataSource) ? Settings.ConnectionName : definition.DataSource;
-        var connections = _options.Value.DataSources?.Connections;
-        return connections != null && connections.TryGetValue(sourceName, out var conn) &&
-            Autheris.Domain.Common.DataSourceProvider.TryResolveDialect(conn.Provider, out var dialect) &&
-            dialect == Autheris.Domain.Common.DatabaseDialect.PostgreSql;
+        return ProcedureConnectionProvider.CheckAdmission(_options.Value, sourceName, definition.Kind);
     }
 
     internal static bool HasActiveRowFilters(VirtualFilterSnapshot snapshot, ProcedureDefinition definition)

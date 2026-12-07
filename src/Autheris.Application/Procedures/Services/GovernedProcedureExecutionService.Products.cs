@@ -235,7 +235,7 @@ public sealed partial class GovernedProcedureExecutionService
                 (e.Number is not null && e.Number == bex.ErrorNumber) || (e.SqlState is not null && e.SqlState == bex.SqlState));
             RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.DenyOther, 0, false);
             await AuditAsync("PROCEDURE_WRITE_OUTCOME", "DENY", definition, tenantId, userSid,
-                new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "rejected", mappedCode = mapped?.Code, number = bex.ErrorNumber, sqlState = bex.SqlState }, traceId, ct).ConfigureAwait(false);
+                new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "rejected", mappedCode = mapped?.Code }, traceId, ct).ConfigureAwait(false);
             throw new ProcedureBusinessException(bex.ErrorNumber, bex.SqlState, traceId, mapped?.Code, mapped?.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

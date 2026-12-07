@@ -39,8 +39,7 @@ public sealed partial class ProductSyncService(
     IVirtualFilterSnapshotProvider? virtualFilters = null,
     IGovernanceDomainRepository? domains = null,
     IGovernanceWriteInvalidator? writeInvalidator = null,
-    ILogger<ProductSyncService>? logger = null,
-    IProcedureTargetProbe? procedureTargetProbe = null)
+    ILogger<ProductSyncService>? logger = null)
 {
     /// <summary>A retirement is final (the name stays taken), so one commit retires only a bounded number of products.</summary>
     internal const int MaxRetirementsPerSync = 25;
@@ -65,7 +64,6 @@ public sealed partial class ProductSyncService(
     private readonly IGovernanceDomainRepository? _domains = domains;
     private readonly IGovernanceWriteInvalidator? _writeInvalidator = writeInvalidator;
     private readonly ILogger<ProductSyncService>? _logger = logger;
-    private readonly IProcedureTargetProbe? _procedureTargetProbe = procedureTargetProbe;
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();
@@ -902,7 +900,10 @@ public sealed partial class ProductSyncService(
             ? declared with { TimeoutSeconds = maxTimeout }
             : declared;
 
-        await RequireProcedureAdmittedAsync(effective, entry.FileIndex, ct).ConfigureAwait(false);
+        if (_procedureLoader.CheckPolicy(effective) is not null)
+        {
+            throw new ProductSyncRejectedException(ProductSyncReasons.ProcedurePolicyRejected, entry.FileIndex);
+        }
 
         var outcome = await ProcedureContractValidator.ValidateAsync(effective, _tableMetadata, filterSnapshot, ct).ConfigureAwait(false);
         if (!outcome.IsValid || outcome.ValidationResult is null)

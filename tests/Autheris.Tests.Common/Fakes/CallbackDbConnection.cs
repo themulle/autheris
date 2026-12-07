@@ -28,9 +28,6 @@ public sealed class CallbackDbConnection(
     /// <summary>Observes every executed command with the transaction it was enrolled in (null when none).</summary>
     public Action<string, DbTransaction?>? OnCommandExecuting { get; set; }
 
-    /// <summary>Called when a transaction is disposed without a commit or rollback (a real provider rolls back then).</summary>
-    public Action? OnTransactionDisposedUncommitted { get; set; }
-
     /// <summary>Observes every transaction begun on the connection with its isolation level.</summary>
     public Action<IsolationLevel>? OnBeginTransaction { get; set; }
 
@@ -67,7 +64,7 @@ public sealed class CallbackDbConnection(
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
     {
         OnBeginTransaction?.Invoke(isolationLevel);
-        return new NoOpTransaction(this, isolationLevel, onCommit, onRollback, () => OnTransactionDisposedUncommitted?.Invoke());
+        return new NoOpTransaction(this, isolationLevel, onCommit, onRollback);
     }
 
     protected override DbCommand CreateDbCommand() =>
@@ -77,36 +74,12 @@ public sealed class CallbackDbConnection(
         DbConnection conn,
         IsolationLevel level,
         Action? onCommit,
-        Action? onRollback,
-        Action onDisposedUncommitted) : DbTransaction
+        Action? onRollback) : DbTransaction
     {
-        private bool _completed;
-
         public override IsolationLevel IsolationLevel => level;
         protected override DbConnection DbConnection => conn;
-
-        public override void Commit()
-        {
-            _completed = true;
-            onCommit?.Invoke();
-        }
-
-        public override void Rollback()
-        {
-            _completed = true;
-            onRollback?.Invoke();
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && !_completed)
-            {
-                _completed = true;
-                onDisposedUncommitted();
-            }
-
-            base.Dispose(disposing);
-        }
+        public override void Commit() => onCommit?.Invoke();
+        public override void Rollback() => onRollback?.Invoke();
     }
 
     private sealed class CallbackDbCommand(
