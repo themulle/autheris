@@ -1,0 +1,7 @@
+# Issue #1695: closed allow-list of integration test lanes that may run in parallel (xUnit collection parallelism).
+# Line formats:
+#   collection:<CollectionName>   a [CollectionDefinition] that is NOT DisableParallelization = true and runs as a parallel lane
+#   class:<FullyQualifiedName>    a class with [Collection("Parallel.<ClassName>")] (one parallel lane per class)
+# Every lane must be host-free and free of process-global state (see IntegrationTestParallelismArchitectureTests).
+# Additions need a Phase 3 security sign-off line in issue #1695; stale entries fail the ratchet.
+# The default (unattributed) collection and DisableParallelization collections always run serially and need no entry.

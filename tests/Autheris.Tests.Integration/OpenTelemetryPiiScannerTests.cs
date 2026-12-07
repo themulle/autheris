@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Autheris.Tests.Integration;
 
+[Collection(SerialIntegrationCollection.Name)]
 public class OpenTelemetryPiiScannerTests
 {
     private static readonly Regex EmailRegex = new(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,7}\b", RegexOptions.Compiled);

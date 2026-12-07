@@ -3,9 +3,11 @@ namespace Autheris.Tests.Integration;
 using Xunit;
 
 /// <summary>
-/// WP-TS-05: Isolates integration tests that mutate process-wide state (such as environment variables
-/// or global connection pools) into a non-parallel xUnit collection so other test collections can safely
-/// execute in parallel.
+/// Isolated lane (issue #1695): runs alone after the parallel phase. Use it for classes that mutate process-wide state
+/// (environment variables, listeners, ambient statics, global limits) or depend on wall-clock budgets.
+/// Lanes: classes without [Collection] share the serial default collection; allow-listed collections and
+/// <c>[Collection("Parallel.ClassName")]</c> classes run in parallel; this collection and every
+/// <c>DisableParallelization = true</c> collection run alone.
 /// </summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class SerialIntegrationCollection

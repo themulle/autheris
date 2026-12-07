@@ -14,6 +14,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>WP-SC-01 on PostgreSQL: result parity of the indexed consent query and index usage.</summary>
+[Collection(SerialIntegrationCollection.Name)]
 public sealed class PostgreSqlConsentQueryContractTests : ConsentQueryContractTestsBase
 {
     private PostgreSqlTestDatabase? _db;

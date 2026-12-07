@@ -24,7 +24,7 @@ using Xunit;
 
 namespace Autheris.Tests.Integration.Governance;
 
-[CollectionDefinition(Name)]
+[CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class GovernanceSqlServerCollection : ICollectionFixture<GovernanceSqlServerFixture>
 {
     public const string Name = "GovernanceSqlServer";
