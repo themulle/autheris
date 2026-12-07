@@ -116,6 +116,56 @@ Measures wall-clock CI execution duration from push to completion of the last re
   $$\text{duration} = \text{last\_job.completed\_at} - \text{run.created\_at}$$
 * Reports median overall duration across 10 runs for `main` branch pushes as well as `pull_request` events.
 
+### 4.4 Audit-Chain Lock Load Test (`benchmarks/load/run_audit_lock.sh`)
+Measures whether the PostgreSQL advisory lock that serializes the audit hash chain (`pg_advisory_xact_lock(4707761654796207188)`) limits write throughput when several gateway replicas share one governance database.
+
+#### Scenario
+* A compose stack (`benchmarks/load/docker/docker-compose.audit-lock.yml`) runs one PostgreSQL and K gateway replicas (K = 1..3). All replicas and the verifier resolve the same audit HMAC key (`BENCH_AUDIT_HMAC_KEY`, generated per run by `lib_secrets.sh`).
+* The k6 script `benchmarks/load/configs/k6/audit_lock.js` submits `SELECT 1` as an async job (`ASYNC_JOB_SUBMITTED`), polls its status and downloads the result (`ASYNC_JOB_DOWNLOADED`). Both ALLOW records are Tier A and take the chain lock synchronously. Job state is per replica, so there is no load balancer: iteration *n* goes to replica *n mod K* and stays on it.
+* The offered load is `K x rate` iterations per second (`--rate` is per replica), so scaling efficiency is measured under a load that grows with K. A warm-up phase precedes the measurement window.
+* `--scenario slow-tx` additionally holds the chain lock for `--hold-ms` every `--hold-every-s` seconds from a separate session (`configs/audit-lock/slow_tx_holder.sql`, `--hold-ms` below 10000).
+
+#### Metrics
+Latency is derived database-side because the gateway does not emit an audit-write latency metric. PostgreSQL runs with `track_commit_timestamp=on`.
+* `auditWriteMs` per ALLOW job row = `pg_xact_commit_timestamp(xmin) - occurred_at` (P50 and P99 over the measurement window).
+* `auditRecordsPerSecond` = ALLOW job rows in the window divided by the window length; `auditRowsPerSecondAll` counts every chain row (status reads included).
+* `advisoryLockWaitSeconds` = sum over 100 ms samples of the number of sessions waiting for the lock (`pg_locks`, `granted = false`) times 0.1 s (`configs/audit-lock/lock_sampler.sql`); `maxAdvisoryWaiters` is the largest sample.
+* `auditWriteSeconds` = sum of the per-row audit write latencies; `advisoryLockWaitRatio = advisoryLockWaitSeconds / auditWriteSeconds`.
+* `scalingEfficiency = auditRecordsPerSecond(K) / (K x auditRecordsPerSecond(1))`.
+
+#### Validity
+A run is valid only if all of the following hold, otherwise the verdict is `invalid`:
+* `seqContiguous`: the chain sequence has no gaps or duplicates (`chain_check.sql`).
+* `chainLinked`: every `prev_hash` equals the `entry_hash` of the preceding row.
+* `inAppVerify == "succeeded"`: a verifier gateway ran the HMAC chain verification over the whole chain after the load and logged success.
+* `countMatch`: the ALLOW job rows in the chain equal the submissions plus downloads that k6 counted.
+* The error rate is at most 1% of the requests.
+
+#### Interpretation rule (`benchmarks/load/scripts/audit_lock_verdict.sh`)
+The verdict compares the K=1 and K baseline runs: `bottleneck` if `scalingEfficiency < 0.6` or `advisoryLockWaitRatio(K) > 0.30`, otherwise `no-bottleneck`. Exit codes: 0 no bottleneck, 3 bottleneck, 2 invalid or unreadable input. The slow-transaction run is reported (P99, `maxAdvisoryWaiters`) and never changes the verdict. Status reads (`BestEffort`, also Tier A) add chain rows that take the lock but are not counted as records, so the ratio is an approximation.
+
+#### Running
+* Locally (Docker with the compose plugin, k6 via `benchmarks/load/scripts/install_k6.sh`, `jq`, `curl`):
+  ```bash
+  bash benchmarks/load/run_audit_lock.sh --replicas 1 --rate 20 --duration 300 --warmup 60 --scenario baseline
+  bash benchmarks/load/run_audit_lock.sh --replicas 3 --rate 20 --duration 300 --warmup 60 --scenario baseline
+  bash benchmarks/load/run_audit_lock.sh --replicas 3 --rate 20 --duration 300 --warmup 60 --scenario slow-tx
+  bash benchmarks/load/scripts/audit_lock_verdict.sh \
+    benchmarks/load/results/audit-chain-load-<date>-<sha7>-k1-baseline.json \
+    benchmarks/load/results/audit-chain-load-<date>-<sha7>-k3-baseline.json \
+    benchmarks/load/results/audit-chain-load-<date>-<sha7>-k3-slow-tx.json
+  ```
+* On GitHub Actions: dispatch the `Audit Chain Load` workflow (`.github/workflows/audit-chain-load.yml`). Inputs: `replicas`, `rate` (per replica), `duration`, `warmup`, `scenarios` (`baseline` or `both`) and `runner` (a `runs-on` label). The workflow runs the scenarios, writes the summary and uploads `audit-chain-load-*.json` as the `audit-chain-load-results` artifact. It has no other trigger.
+* Meaningful numbers need at least 16 vCPUs for the replicas, PostgreSQL and k6 together; the runner's CPU count is recorded in every result.
+
+#### Result files
+Per run: `benchmarks/load/results/audit-chain-load-<YYYY-MM-DD>-<sha7>-k<K>-<scenario>.json` with `metric`, `schemaVersion`, `sha`, `date`, `scenario`, `runner` (`label`, `cpus`, `memGb`), `params` (`replicas`, `ratePerReplica`, `offeredRate`, `durationS`, `warmupS`, `holdMs`, `holdEveryS`), `values` (`requestsPerSecond`, `auditRecordsPerSecond`, `auditRowsPerSecondAll`, `requestLatencyP50Ms`, `requestLatencyP99Ms`, `auditWriteP50Ms`, `auditWriteP99Ms`, `advisoryLockWaitSeconds`, `auditWriteSeconds`, `advisoryLockWaitRatio`, `maxAdvisoryWaiters`, `errors`, `requests`, `droppedIterations`), `verification` (`seqContiguous`, `chainLinked`, `inAppVerify`, `expectedRecords`, `actualRecords`, `countMatch`) and `valid`. The summary file `audit-chain-load-<date>-<sha7>-summary.json` carries `values.scalingEfficiency`, `values.lockWaitRatioK`, `values.bottleneck`, `values.verdict` (`bottleneck`, `no-bottleneck` or `invalid`), the applied `rule` and the projected runs. The files contain no credentials, hostnames or request data; `runner.label` is one of `github-hosted`, `self-hosted`, `local`.
+
+#### Caveats
+* The commit timestamp and `occurred_at` come from the same host clock in this stack; with a database on another host the latency includes clock skew.
+* The measurement window is placed from the k6 start marker; the lock samples and the audit rows use the database host clock.
+* The load driver, the replicas and PostgreSQL share one machine, so CPU contention of the driver can lower the measured scaling efficiency.
+
 ---
 
 ## 5. Result File JSON Schema

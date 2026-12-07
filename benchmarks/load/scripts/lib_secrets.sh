@@ -18,3 +18,12 @@ if [ -z "${BENCH_DB_PASSWORD:-}" ] || [ -z "${BENCH_HASURA_ADMIN_SECRET:-}" ]; t
         "${BENCH_DB_PASSWORD}" "${BENCH_HASURA_ADMIN_SECRET}" > "${_SECRETS_FILE}" )
 fi
 export BENCH_DB_PASSWORD BENCH_HASURA_ADMIN_SECRET
+
+# Audit HMAC key shared by every gateway replica of the audit-chain lock load test (and its verifier).
+# Same order as above: environment, then the untracked file, then a freshly generated random value.
+if [ -z "${BENCH_AUDIT_HMAC_KEY:-}" ]; then
+    command -v openssl >/dev/null 2>&1 || { echo "ERROR: openssl is required to generate benchmark credentials" >&2; exit 1; }
+    BENCH_AUDIT_HMAC_KEY="$(openssl rand -hex 32)"
+    ( umask 077; printf 'BENCH_AUDIT_HMAC_KEY=%s\n' "${BENCH_AUDIT_HMAC_KEY}" >> "${_SECRETS_FILE}" )
+fi
+export BENCH_AUDIT_HMAC_KEY
