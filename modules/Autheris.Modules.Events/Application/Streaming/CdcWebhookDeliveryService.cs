@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Events.Interfaces;
 using Autheris.Application.Events.Services;
+using Autheris.Application.Security;
 using Autheris.Application.Streaming.Interfaces;
 using Autheris.Application.Webhooks;
 using Autheris.Domain.Audit;
@@ -103,6 +104,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         public int Deduped;
         public int DroppedDenied;
         public int DroppedBounds;
+        public int DroppedStepUp;
         public DateTimeOffset From;
         public DateTimeOffset To;
     }
@@ -227,6 +229,25 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         var options = _options.CurrentValue;
         var webhooks = _gatewayOptions.Value.Webhooks;
         var subscriptions = await GetSubscriptionsAsync(cdcEvent, options, ct).ConfigureAwait(false);
+        if (subscriptions.Count == 0)
+        {
+            return;
+        }
+
+        // A webhook cannot answer a step-up challenge: events of step-up tables never reach a subscription, whoever created it. The
+        // table is classified per event before any principal, policy or payload work, so a table that becomes a step-up table stops
+        // emitting with its next event.
+        if (await IsStepUpBlockedAsync(cdcEvent, ct).ConfigureAwait(false))
+        {
+            foreach (var subscription in subscriptions)
+            {
+                Drop("step_up");
+                Record(subscription, static b => b.DroppedStepUp++);
+            }
+
+            return;
+        }
+
         foreach (var subscription in subscriptions)
         {
             try
@@ -243,6 +264,18 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
                 _logger.LogError("CDC webhook subscription evaluation failed ({ErrorType}).", ex.GetType().Name);
             }
         }
+    }
+
+    private async ValueTask<bool> IsStepUpBlockedAsync(CdcEvent cdcEvent, CancellationToken ct)
+    {
+        if (!HitLStepUpStreamFilter.IsEnabled(_gatewayOptions.Value))
+        {
+            return false;
+        }
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        return await HitLStepUpStreamFilter.IsBlockedAsync(
+            scope.ServiceProvider.GetService<IHitLStepUpEnforcer>(), cdcEvent.Table, cdcEvent.TenantId, _logger, ct).ConfigureAwait(false);
     }
 
     private async Task EvaluateSubscriptionAsync(
@@ -698,6 +731,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
                 deduped = batch.Deduped,
                 droppedDenied = batch.DroppedDenied,
                 droppedBounds = batch.DroppedBounds,
+                droppedStepUp = batch.DroppedStepUp,
                 from = batch.From,
                 to = batch.To
             });
@@ -707,7 +741,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
                 TenantId = new TenantId(key.Tenant),
                 EventType = AuditEventTypes.CdcWebhookDeliveryBatch,
                 ActorSid = new Sid(batch.ActorSid ?? string.Empty),
-                Decision = batch.Enqueued == 0 && batch.Deduped == 0 && (batch.DroppedDenied > 0 || batch.DroppedBounds > 0) ? "DENY" : "ALLOW",
+                Decision = batch.Enqueued == 0 && batch.Deduped == 0 && (batch.DroppedDenied > 0 || batch.DroppedBounds > 0 || batch.DroppedStepUp > 0) ? "DENY" : "ALLOW",
                 DetailsJson = details,
                 OccurredAt = _time.GetUtcNow()
             }, ct).ConfigureAwait(false);

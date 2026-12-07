@@ -284,6 +284,7 @@ Request fields: `targetUrl`, `filterTable`, `filterOperations`, `hmacSecret`, `c
 | 400 | `CDC_CUSTOM_HEADER_NOT_ALLOWED` | More than 20 headers, a name over 128 or a value over 2048 characters, a forbidden header name (see 3.6), or CR/LF in a name or value. |
 | 400 | `CDC_SECRET_REQUIRED` | `hmacSecret` missing outside Development, shorter than 32 characters outside Development, or longer than 512 characters. |
 | 503 | `CDC_SECRET_STORE_UNAVAILABLE` | A secret or custom headers were supplied but the KEK is not provisioned or protecting failed (fail closed; nothing is stored in plaintext). |
+| 403 | `STEP_UP_REQUIRED` | While `Gateway:HitLStepUp:Enabled` is true, `filterTable` names a single table (`schema.table` or `domain.schema.table`) that requires HitL step-up, or its classification failed (fail closed). A webhook cannot answer a step-up challenge, so no ticket is created. `*` and a bare table name are not checked here; delivery drops the step-up events (section 4.4.2). |
 | 403 | - | The caller has no SID, so no creator snapshot can be captured. |
 | 400 | `CDC_SNAPSHOT_TOO_LARGE` | The caller has more than `MaxSnapshotGroups` distinct group SIDs. |
 | 429 | `CDC_SUBSCRIPTION_QUOTA_EXCEEDED` | `MaxSubscriptionsPerTenant` reached. |
@@ -313,6 +314,7 @@ At creation the server captures the creating admin's SID, distinct group SIDs an
 `CdcWebhookDeliveryService` subscribes to the CDC event channel (topic `cdc_all`; re-subscribes with jittered exponential backoff up to 30 s on channel failure) and, per event and matching subscription:
 
 1. Drops events without a tenant (`no_tenant`) and rows whose tenant differs from the event (`tenant_mismatch`).
+   While `Gateway:HitLStepUp:Enabled` is true (the default), an event of a step-up table is dropped for every matching subscription, whoever created it (`step_up`), before any creator principal, policy evaluation or payload is built; a webhook cannot answer a step-up challenge. This is the rule of the GraphQL `cdc_all` stream: the table is classified per event through `IHitLStepUpEnforcer`, so a table that becomes a step-up table stops emitting with its next event, and the event is also dropped when no enforcer is registered or the classification fails.
 2. Applies the snapshot checks above, then authorises and masks the event. Only the masked payload is used: the raw event never reaches the outbox, the receiver or the logs, so the outbox row persists the masked CloudEvent JSON only. A denial drops the event (`denied`).
 3. Builds the CloudEvent with an opaque id `cdc-<first 40 hex characters of SHA-256(tenantId + "\n" + cdcEventId)>`. Native event ids (for example SQL Server change tracking ids with primary key values) never reach the outbox or the receiver, and equal ids of two tenants do not collide.
 4. Enqueues one `CloudEvent` outbox row per subscription. The unique index `(source, subscription_id, event_id)` deduplicates redelivered CDC events: a duplicate insert is counted as `deduped`, not delivered twice.
@@ -326,13 +328,13 @@ Metrics (meter of the gateway):
 | Metric | Type | Labels |
 | :--- | :--- | :--- |
 | `autheris_cdc_webhook_enqueued_total` | Counter | - |
-| `autheris_cdc_webhook_dropped_total` | Counter | `reason`: `no_tenant`, `tenant_mismatch`, `before_subscription`, `no_snapshot`, `snapshot_expired`, `denied`, `bounds`, `enqueue_failed`, `error` |
+| `autheris_cdc_webhook_dropped_total` | Counter | `reason`: `no_tenant`, `tenant_mismatch`, `before_subscription`, `no_snapshot`, `snapshot_expired`, `denied`, `step_up`, `bounds`, `enqueue_failed`, `error` |
 
 Drop reasons are reason codes only; the enforcer's reason text and event content are never logged above Debug level.
 
 #### Audit (Tier B)
 
-Per (tenant, subscription) with activity since the last flush the service writes one batched audit event `CDC_WEBHOOK_DELIVERY_BATCH` every `AuditBatchSeconds` and on shutdown, best effort, with the creator SID as actor. `details` holds `subscriptionId`, `enqueued`, `deduped`, `droppedDenied`, `droppedBounds`, `from` and `to`, never event content. The decision is `DENY` when nothing was enqueued or deduped and at least one candidate was dropped for denial or bounds, otherwise `ALLOW`. The subscription endpoints themselves are audited as `AUDIT_CONFIG_CHANGED`.
+Per (tenant, subscription) with activity since the last flush the service writes one batched audit event `CDC_WEBHOOK_DELIVERY_BATCH` every `AuditBatchSeconds` and on shutdown, best effort, with the creator SID as actor. `details` holds `subscriptionId`, `enqueued`, `deduped`, `droppedDenied`, `droppedBounds`, `droppedStepUp`, `from` and `to`, never event content. The decision is `DENY` when nothing was enqueued or deduped and at least one candidate was dropped for denial, bounds or step-up, otherwise `ALLOW`. The subscription endpoints themselves are audited as `AUDIT_CONFIG_CHANGED`.
 
 ### 4.4.3 Secrets and Durable Storage
 
