@@ -32,6 +32,22 @@ public static partial class VirtualFilterEndpoints
         });
     }
 
+    internal static async Task<IResult> GetProfileAsync(string name, HttpContext context, VirtualFilterAdministrationService service)
+    {
+        var security = EndpointSecurity.GetSecurityContext(context);
+        if (!CanRead(security))
+        {
+            return Forbidden();
+        }
+
+        var tenant = EndpointSecurity.GetRequestTenant(context);
+        var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
+        var profile = snapshot.Profiles.FirstOrDefault(p => p.TenantId == tenant && string.Equals(p.Name, name, StringComparison.Ordinal));
+        return profile is null
+            ? ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The requested resource was not found.")
+            : Results.Ok(ProfileView(profile));
+    }
+
     internal static Task<IResult> PutFilterAsync(string name, HttpContext context, VirtualFilterAdministrationService service) =>
         ExecuteAsync(context, requiredRole: null, async (security, actor) =>
         {

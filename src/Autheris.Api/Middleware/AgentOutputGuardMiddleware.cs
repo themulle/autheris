@@ -298,7 +298,6 @@ public sealed class AgentOutputGuardMiddleware
                path.StartsWithSegments("/api/v1/me/limits", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/me/inbox", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/usage", StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments("/api/v1/profiles", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/products", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/authz", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/tenants", StringComparison.OrdinalIgnoreCase) ||
@@ -337,17 +336,6 @@ public sealed class AgentOutputGuardMiddleware
             path.StartsWithSegments("/odata/v4/$openapi", StringComparison.OrdinalIgnoreCase))
         {
             return true;
-        }
-
-        if (path.StartsWithSegments("/odata/v4", StringComparison.OrdinalIgnoreCase, out var remaining) && remaining.HasValue)
-        {
-            var segments = remaining.Value.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segments.Length == 2 &&
-                (string.Equals(segments[1], "openapi.json", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(segments[1], "openapi.yaml", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
         }
 
         return false;

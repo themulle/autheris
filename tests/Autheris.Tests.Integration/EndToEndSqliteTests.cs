@@ -267,16 +267,16 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
     public async Task OpenApi_IndexJsonAndYaml_AreServedWithValidUrls()
     {
         var c = Client(roles: "ClusterAdmin");
-        var index = await c.GetAsync("/api/v1/openapi/index");
+        var index = await c.GetAsync("/api/v1/openapi");
         index.StatusCode.ShouldBe(HttpStatusCode.OK);
         var indexBody = await index.Content.ReadAsStringAsync();
         indexBody.ShouldNotContain("/odata/v4/odata/v4/"); // Regression: doppelter Pfad
 
-        var json = await c.GetAsync("/odata/v4/finance/openapi.json");
+        var json = await c.GetAsync("/odata/v4/$openapi?domain=finance");
         json.StatusCode.ShouldBe(HttpStatusCode.OK);
         using (var doc = await JsonAsync(json)) doc.RootElement.TryGetProperty("paths", out _).ShouldBeTrue();
 
-        var yaml = await c.GetAsync("/odata/v4/finance/openapi.yaml");
+        var yaml = await c.GetAsync("/odata/v4/$openapi?domain=finance&format=yaml");
         yaml.StatusCode.ShouldBe(HttpStatusCode.OK);
         var y = await yaml.Content.ReadAsStringAsync();
         y.ShouldContain("openapi:");

@@ -417,7 +417,7 @@ public static partial class GovernanceEndpoints
             ? "Bulk consent and unmasked access profile successfully created and activated."
             : "Bulk consent and access profile successfully created and activated.";
 
-        return Results.Created($"/api/v1/profiles/{profileId}", new
+        return Results.Created($"/api/v1/governance/access-profiles/{profileId}", new
         {
             profileId,
             subject = trimmedSubject,

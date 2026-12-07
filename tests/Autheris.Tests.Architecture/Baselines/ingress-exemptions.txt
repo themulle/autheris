@@ -79,7 +79,7 @@ route /api/v1/authz/explain | governance, consent, ReBAC, FinOps or ext-authz ro
 route /api/v1/authz/objects/{datasetId}/grants | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/2fa/enroll | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/2fa/verify-enrollment | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/governance/access-profiles/{name} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/governance/filter-profiles/{name} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/audit | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/caller-attributes/ | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/caller-attributes/{name} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
@@ -100,9 +100,9 @@ route /api/v1/governance/virtual-filters/{name} | governance, consent, ReBAC, Fi
 route /api/v1/governance/virtual-filters/sync/apply | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/sync/webhook | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/products/sync/webhook/{tenant} | governance, signed Git push webhook; anonymous, signature-authenticated, no C1..C5 choke point
-route /api/v1/profiles | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/profiles/{id} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/profiles/{id}/assignments/approve | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/governance/access-profiles | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/governance/access-profiles/{id} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
+route /api/v1/governance/access-profiles/{id}/assignments/approve | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/rights/{realmId}/ | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/lifecycle/deprovision | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/lifecycle/locks/{realmId}/{userKey} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
@@ -119,8 +119,7 @@ route /scim/v2/{realmId}/ServiceProviderConfig | SCIM provisioning route; identi
 route /scim/v2/{realmId}/Users/ | SCIM provisioning route; identity store only
 route /scim/v2/{realmId}/Users/{id} | SCIM provisioning route; identity store only
 route /ui/bcp/{**slug} | static docs, swagger or Nitro portal page; no data access
-route /ui/swagger | static docs, swagger or Nitro portal page; no data access
-route /ui/swagger/assets/{file} | static docs, swagger or Nitro portal page; no data access
+route /ui/swagger/{**path} | static docs, swagger or Nitro portal page; no data access
 
 # --- src files that create DI scopes or call Task.Run (copy = stamps/copies ingress; exempt = reviewed) ---
 scope src/Autheris.Api/Configuration/Validation/DataSourceTransportConfigurationReporter.cs | startup/reload advisory logging only: reads catalog source names once at start, reaches no data executor or connector (issue #447 WP-5; needs security approval, SEC-ATR-13)

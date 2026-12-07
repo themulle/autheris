@@ -30,8 +30,12 @@ public static class TrustedDocumentAdminEndpoints
     public static IEndpointRouteBuilder MapTrustedDocumentAdminEndpoints(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        var group = app.MapGroup("/api/admin/trusted-documents").RequireAuthorization(GatewayPolicies.ClusterAdmin);
+        var group = app.MapGroup("/api/admin/trusted-documents")
+            .WithIngressTransport(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest)
+            .RequireAuthorization(GatewayPolicies.ClusterAdmin);
 
+        group.MapGet("/", (HttpContext context, TrustedDocumentAdministrationService service) => ListAppsAsync(context, service))
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("/{appId}/{version}", (string appId, string version, HttpContext context, TrustedDocumentAdministrationService service) =>
                 PutAsync(appId, version, context, service))
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.TrustedDocumentsReplaced);
@@ -118,6 +122,26 @@ public static class TrustedDocumentAdminEndpoints
         {
             return Invalid();
         }
+    }
+
+    internal static async Task<IResult> ListAppsAsync(HttpContext context, TrustedDocumentAdministrationService service)
+    {
+        if (!context.User.HasScope(WriteScope) && !context.User.HasScope(ReadScope))
+        {
+            return Forbidden(context);
+        }
+
+        var list = await service.ListAppsAsync(context.RequestAborted).ConfigureAwait(false);
+        return Results.Ok(new
+        {
+            items = list.Items.Select(a => new
+            {
+                appId = a.AppId,
+                allowedOrigins = a.Origins,
+                versions = a.Versions.Select(v => new { version = v.Version, status = TrustedDocumentVersionStatus.Active, hashCount = v.HashCount })
+            }),
+            truncated = list.Truncated
+        });
     }
 
     internal static async Task<IResult> GetAsync(string appId, HttpContext context, TrustedDocumentAdministrationService service)

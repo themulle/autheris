@@ -18,6 +18,7 @@ using Autheris.Application.Webhooks;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Options.DataSources;
 using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -38,6 +39,9 @@ public static partial class ConsentWorkflowAdminEndpoints
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentWorkflowConfigChanged);
 
+        group.MapGet("/routes", ListRoutesAsync)
+            .WithIngressTransport(DataSourceTransportFlags.Rest)
+            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("/routes/{scopeKind}/{scopeRef}", UpsertRouteAsync);
         group.MapGet("/routes/{scopeKind}/{scopeRef}", GetRouteAsync)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
@@ -171,6 +175,24 @@ public static partial class ConsentWorkflowAdminEndpoints
         }
 
         return Results.Ok(ToRouteResponse(saved));
+    }
+
+    /// <summary>Hard cap of routes in the list response; the response says so when it is exceeded.</summary>
+    internal const int MaxListedRoutes = 1000;
+
+    internal static async Task<IResult> ListRoutesAsync(
+        HttpContext context,
+        IConsentWorkflowAdminRepository adminRepo,
+        CancellationToken ct)
+    {
+        // The caller's tenant only: there is deliberately no tenant parameter.
+        var (tenantId, _) = ResolveTenantAndActor(context);
+        var routes = await adminRepo.ListWorkflowRoutesAsync(tenantId, ct).ConfigureAwait(false);
+        return Results.Ok(new
+        {
+            items = routes.Take(MaxListedRoutes).Select(ToRouteResponse).ToArray(),
+            truncated = routes.Count > MaxListedRoutes
+        });
     }
 
     internal static async Task<IResult> GetRouteAsync(

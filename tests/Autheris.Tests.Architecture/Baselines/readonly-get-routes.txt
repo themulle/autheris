@@ -32,7 +32,6 @@ src/Autheris.Api/Endpoints/CatalogApiEndpoints.cs|/graphql-schema-status
 src/Autheris.Api/Endpoints/CatalogApiEndpoints.cs|/search
 src/Autheris.Api/Endpoints/ChangeDetectionEndpoints.cs|/api/v1/data/{domain}/{schema}/{table}/change-token
 src/Autheris.Api/Endpoints/ClassificationAdminEndpoints.cs|ClassificationRoute
-src/Autheris.Api/Endpoints/ClassificationAdminEndpoints.cs|ClassificationRoute + "/mask-rule"
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Decisions.cs|/api/v1/governance/containers/{kind}/{id:guid}/grants
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Deputies.cs|/api/v1/governance/deputies
 src/Autheris.Api/Endpoints/ConsentApiEndpoints.Grants.cs|/grant-records/keys
@@ -73,15 +72,13 @@ src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs|/api/governance/sunsetti
 src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs|/api/v1/governance/audit
 src/Autheris.Api/Endpoints/GovernanceEndpoints.Audit.cs|/api/v1/governance/grants
 src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/governance/consents/proposals/{id:guid}
-src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/profiles
-src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/profiles/{id}
+src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/governance/access-profiles
+src/Autheris.Api/Endpoints/GovernanceEndpoints.cs|/api/v1/governance/access-profiles/{id}
 src/Autheris.Api/Endpoints/GovernancePlanEndpoints.cs|/api/governance/plans/{planId}
 src/Autheris.Api/Endpoints/HealthEndpoints.cs|/health/live
 src/Autheris.Api/Endpoints/HealthEndpoints.cs|/health/ready
-src/Autheris.Api/Endpoints/McpEndpoints.cs|/.well-known/oauth-authorization-server
+src/Autheris.Api/Endpoints/McpEndpoints.cs|/.well-known/{doc:regex(^(oauth-authorization-server|openid-configuration)$)}
 src/Autheris.Api/Endpoints/McpEndpoints.cs|/.well-known/oauth-protected-resource
-src/Autheris.Api/Endpoints/McpEndpoints.cs|/.well-known/openid-configuration
-src/Autheris.Api/Endpoints/ODataEndpoints.cs|/api/v1/openapi/index
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/$batch
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/$metadata
@@ -89,17 +86,14 @@ src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/$batch
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/$metadata
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/$openapi
-src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/$openapi/schemas/{domain}/{schema}/{tableName}
-src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/{domain}/openapi.json
-src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/{domain}/openapi.yaml
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/{domain}/{schema}/{tableName}
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/{domain}/{schema}/{tableName}/$count
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/v4/{entitySetName}
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/{domain}/{schema}/{tableName}
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/{domain}/{schema}/{tableName}/$count
 src/Autheris.Api/Endpoints/ODataEndpoints.cs|/odata/{entitySetName}
-src/Autheris.Api/Endpoints/ODataEndpoints.cs|/ui/swagger
-src/Autheris.Api/Endpoints/ODataEndpoints.cs|/ui/swagger/assets/{file}
+src/Autheris.Api/Endpoints/ODataEndpoints.cs|/ui/swagger/{**path}
+src/Autheris.Api/Endpoints/OpenApiDocumentEndpoints.cs|/api/v1/openapi/{document?}
 src/Autheris.Api/Endpoints/ProcedureEndpointRoutes.cs|/
 src/Autheris.Api/Endpoints/ProcedureEndpointRoutes.cs|/openapi.json
 src/Autheris.Api/Endpoints/ProcedureEndpointRoutes.cs|/{name}
@@ -144,3 +138,7 @@ src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/v1/sql/functions
 src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/v1/sql/materializations/{handle}
 src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/v1/sql/openapi.json
 src/Autheris.Api/Endpoints/WebSqlEndpoints.cs|/api/v1/sql/statements/{statementId}
+src/Autheris.Api/Endpoints/ClassificationAdminEndpoints.cs|ClassificationsRoute
+src/Autheris.Api/Endpoints/VirtualFilterEndpoints.cs|/filter-profiles/{name}
+src/Autheris.Api/Endpoints/TrustedDocumentAdminEndpoints.cs|/
+src/Autheris.Api/Endpoints/ConsentWorkflowAdminEndpoints.cs|/routes

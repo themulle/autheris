@@ -94,6 +94,15 @@ public sealed class ForwardAuthGovernanceEndpointTests : IClassFixture<ForwardAu
         var governanceResp = await client.GetAsync("/api/v1/governance/classifications/PII");
         governanceResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
+        var classificationListResp = await client.GetAsync("/api/v1/governance/classifications");
+        classificationListResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var accessProfileResp = await client.GetAsync("/api/v1/governance/access-profiles/profile-1");
+        accessProfileResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var consentRoutesResp = await client.GetAsync("/api/v1/admin/consent/routes");
+        consentRoutesResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
         var itAdminResp = await client.GetAsync("/api/v1/usage/users");
         itAdminResp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }

@@ -138,8 +138,9 @@ public sealed class DynamicOpenApiGenerator : IDynamicOpenApiGenerator
         {
             var domain = group.Key;
             var tableNames = group.Select(t => t.Identifier.TableName).OrderBy(n => n).ToList();
-            var jsonUrl = $"{root}/{domain}/openapi.json";
-            var yamlUrl = $"{root}/{domain}/openapi.yaml";
+            var domainQuery = Uri.EscapeDataString(domain);
+            var jsonUrl = $"{root}/$openapi?domain={domainQuery}";
+            var yamlUrl = $"{root}/$openapi?domain={domainQuery}&format=yaml";
 
             summaries.Add(new OpenApiDomainSummary(
                 Domain: domain,
@@ -217,7 +218,7 @@ public sealed class DynamicOpenApiGenerator : IDynamicOpenApiGenerator
             var tableName = table.Identifier.TableName;
             var pathKey = $"/{domain}/{schema}/{tableName}";
             var schemaName = FormatSchemaName(table.Identifier);
-            var remoteRefUrl = $"{_options.ServerUrl.TrimEnd('/')}/$openapi/schemas/{domain}/{schema}/{tableName}";
+            var remoteRefUrl = $"{_options.ServerUrl.TrimEnd('/')}/$openapi?domain={Uri.EscapeDataString(domain)}&schema={Uri.EscapeDataString(schema)}&table={Uri.EscapeDataString(tableName)}";
 
             if (modular)
             {

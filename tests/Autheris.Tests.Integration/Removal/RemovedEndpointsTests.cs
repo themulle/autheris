@@ -70,6 +70,13 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
     [InlineData("POST", "/api/webhooks/datahub")]
     [InlineData("GET", "/api/v1/finops/focus")]
     [InlineData("GET", "/api/v1/finops/budget/tenant-default")]
+    [InlineData("GET", "/api/v1/profiles")]
+    [InlineData("GET", "/api/v1/profiles/profile-1")]
+    [InlineData("DELETE", "/api/v1/profiles/profile-1")]
+    [InlineData("POST", "/api/v1/profiles/profile-1/assignments/approve")]
+    [InlineData("GET", "/odata/v4/finance/openapi.json")]
+    [InlineData("GET", "/odata/v4/finance/openapi.yaml")]
+    [InlineData("GET", "/odata/v4/$openapi/schemas/finance/dbo/finance_table_1")]
     public async Task Removed_routes_return_404_for_admin_and_anonymous(string method, string route)
     {
         using var admin = CreateAdminClient();
@@ -131,7 +138,8 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
             "/api/webhooks/catalog",
             "/api/v1/governance/catalog/webhook",
             "/api/webhooks/datahub",
-            "/api/v1/finops"
+            "/api/v1/finops",
+            "/api/v1/profiles"
         };
 
         foreach (var pattern in removedPatterns)

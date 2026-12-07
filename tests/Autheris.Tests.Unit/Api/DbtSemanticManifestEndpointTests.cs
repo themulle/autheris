@@ -32,7 +32,7 @@ using Xunit;
 /// <summary>#112 T-3.6 / T-3.7 / T-S-11 / A1-3 / A1-6: tenant-explicit import and list routes.</summary>
 public sealed class DbtSemanticManifestEndpointTests
 {
-    private const string Manifest = """
+    internal const string Manifest = """
     { "version": "v5", "tenant_id": "tenant-b",
       "semantic_models": [ { "name": "orders", "description": "d", "node_relation": { "relation_name": "analytics.public.orders" },
         "entities": [ { "name": "id", "type": "primary" } ],
@@ -42,7 +42,7 @@ public sealed class DbtSemanticManifestEndpointTests
                      "type_params": { "measure": "order_total" }, "meta": { "unit": "EUR" } } ] }
     """;
 
-    private static ClaimsPrincipal Principal(string? tenant, string role, bool sid = true)
+    internal static ClaimsPrincipal Principal(string? tenant, string role, bool sid = true)
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "u-" + role), new(ClaimTypes.Role, role) };
         if (sid) claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-" + role));
@@ -50,7 +50,7 @@ public sealed class DbtSemanticManifestEndpointTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
-    private static DefaultHttpContext Context(ClaimsPrincipal user, string? body = null)
+    internal static DefaultHttpContext Context(ClaimsPrincipal user, string? body = null)
     {
         var ctx = new DefaultHttpContext { User = user };
         ctx.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
@@ -70,21 +70,21 @@ public sealed class DbtSemanticManifestEndpointTests
         return doc.RootElement.GetProperty("total").GetInt32();
     }
 
-    private static async Task<(int Status, string Body)> RunAsync(IResult result, DefaultHttpContext ctx)
+    internal static async Task<(int Status, string Body)> RunAsync(IResult result, DefaultHttpContext ctx)
     {
         await result.ExecuteAsync(ctx);
         ctx.Response.Body.Position = 0;
         return (ctx.Response.StatusCode, await new StreamReader(ctx.Response.Body).ReadToEndAsync());
     }
 
-    private sealed class Host
+    internal sealed class Host
     {
         public required InMemorySemanticCatalog Catalog { get; init; }
         public required DbtSemanticManifestIngestionService Ingestion { get; init; }
         public required SemanticTenancy Tenancy { get; init; }
     }
 
-    private static Host NewHost(TenancyShape mode)
+    internal static Host NewHost(TenancyShape mode)
     {
         var options = SemanticCatalogTestKit.Mode(mode);
         var catalog = new InMemorySemanticCatalog(options);

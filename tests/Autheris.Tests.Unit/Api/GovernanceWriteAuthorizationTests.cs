@@ -43,7 +43,7 @@ public sealed class GovernanceWriteAuthorizationTests
         yield return ["POST /api/governance/classification/classify-table", GatewayPolicies.GovernanceAdmin];
         // Access-profile assignments and profile deletion are declarative grants: governance capacity only.
         yield return ["POST /api/v1/consents/bulk", GatewayPolicies.ProfileAdmin];
-        yield return ["DELETE /api/v1/profiles/{id}", GatewayPolicies.ProfileAdmin];
+        yield return ["DELETE /api/v1/governance/access-profiles/{id}", GatewayPolicies.ProfileAdmin];
     }
 
     /// <summary>

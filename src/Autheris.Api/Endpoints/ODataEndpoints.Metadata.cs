@@ -3,6 +3,8 @@ namespace Autheris.Api.Endpoints;
 using System;
 using System.Collections.Generic;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using Autheris.Api.Errors;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -53,6 +55,48 @@ public static partial class ODataEndpoints
         ["favicon-32x32.png"] = "image/png",
     };
 
+    private const string SwaggerAssetPrefix = "assets/";
+
+    /// <summary>
+    /// Serves the Swagger UI page (empty path) or one static asset (exactly <c>assets/&lt;allowlisted name&gt;</c>).
+    /// Anything else is rejected, never normalized, and the file system is never touched.
+    /// </summary>
+    internal static IResult ServeSwagger(string? path, GatewayOptions gatewayOptions, HttpContext context, IWebHostEnvironment env)
+    {
+        var rawPath = context.Request.Path.Value;
+        if (rawPath is not null && rawPath.Length > 1 && rawPath[^1] == '/')
+        {
+            return ApiProblems.NotFound(httpContext: context);
+        }
+
+        if (string.IsNullOrEmpty(path))
+        {
+            var authCheck = CheckSwaggerAuth(gatewayOptions, env, context);
+            if (authCheck != null)
+            {
+                return authCheck;
+            }
+            var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+            context.Response.Headers.ContentSecurityPolicy = $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self';";
+            return Results.Content(GetSwaggerUiHtml(nonce), "text/html;charset=utf-8");
+        }
+
+        if (!path.StartsWith(SwaggerAssetPrefix, StringComparison.Ordinal))
+        {
+            return ApiProblems.NotFound(httpContext: context);
+        }
+
+        var file = path[SwaggerAssetPrefix.Length..];
+        if (!SwaggerUiAssets.TryGetValue(file, out var contentType))
+        {
+            return ApiProblems.NotFound(httpContext: context);
+        }
+        var stream = typeof(ODataEndpoints).Assembly.GetManifestResourceStream("swagger-ui/" + file);
+        return stream is null
+            ? ApiProblems.NotFound(httpContext: context)
+            : Results.Stream(stream, contentType, enableRangeProcessing: false);
+    }
+
     private static string GetSwaggerUiHtml(string nonce) => $$"""
     <!DOCTYPE html>
     <html lang="en">
@@ -86,7 +130,7 @@ public static partial class ODataEndpoints
         let primaryName = 'All Domains (Monolithic)';
 
         try {
-          const res = await fetch('/api/v1/openapi/index', { credentials: 'same-origin' });
+          const res = await fetch('/api/v1/openapi', { credentials: 'same-origin' });
           if (res.ok) {
             const data = await res.json();
             if (data && Array.isArray(data.apis)) {
@@ -98,7 +142,7 @@ public static partial class ODataEndpoints
         }
 
         if (targetDomain) {
-          const match = specUrls.find(s => s.name.toLowerCase().includes(targetDomain.toLowerCase()) || s.url.toLowerCase().includes(`/${targetDomain.toLowerCase()}/`));
+          const match = specUrls.find(s => s.name.toLowerCase().includes(targetDomain.toLowerCase()) || s.url.toLowerCase().includes(`domain=${targetDomain.toLowerCase()}`));
           if (match) {
             primaryName = match.name;
           }

@@ -284,11 +284,11 @@ public sealed class DynamicOpenApiGeneratorTests
 
         schemas.TryGetProperty("finance_dbo_invoices", out var invoiceSchema).ShouldBeTrue();
         invoiceSchema.TryGetProperty("$ref", out var refProp).ShouldBeTrue();
-        refProp.GetString().ShouldBe("/odata/v4/$openapi/schemas/finance/dbo/invoices");
+        refProp.GetString().ShouldBe("/odata/v4/$openapi?domain=finance&schema=dbo&table=invoices");
 
         schemas.TryGetProperty("sales_dbo_leads", out var leadSchema).ShouldBeTrue();
         leadSchema.TryGetProperty("$ref", out var leadRefProp).ShouldBeTrue();
-        leadRefProp.GetString().ShouldBe("/odata/v4/$openapi/schemas/sales/dbo/leads");
+        leadRefProp.GetString().ShouldBe("/odata/v4/$openapi?domain=sales&schema=dbo&table=leads");
     }
 
     [Fact]
@@ -327,8 +327,8 @@ public sealed class DynamicOpenApiGeneratorTests
         var financeDomain = index.Domains.FirstOrDefault(d => d.Domain == "finance");
         financeDomain.ShouldNotBeNull();
         financeDomain!.TableCount.ShouldBe(1);
-        financeDomain.JsonUrl.ShouldBe("https://gateway.example.com/odata/v4/finance/openapi.json");
-        financeDomain.YamlUrl.ShouldBe("https://gateway.example.com/odata/v4/finance/openapi.yaml");
+        financeDomain.JsonUrl.ShouldBe("https://gateway.example.com/odata/v4/$openapi?domain=finance");
+        financeDomain.YamlUrl.ShouldBe("https://gateway.example.com/odata/v4/$openapi?domain=finance&format=yaml");
 
         index.Apis.Count.ShouldBeGreaterThan(0);
         index.Apis.ShouldContain(a => a.Name == "All Domains (Monolithic)");

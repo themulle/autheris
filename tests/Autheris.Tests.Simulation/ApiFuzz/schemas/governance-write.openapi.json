@@ -182,101 +182,6 @@
     }
    }
   },
-  "/api/governance/differential-privacy/budget/{clientId}/reset": {
-   "post": {
-    "requestBody": {
-     "required": false,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "additionalProperties": true
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "description": "Any governed error"
-     }
-    },
-    "parameters": [
-     {
-      "name": "clientId",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
-      }
-     }
-    ]
-   }
-  },
-  "/api/governance/differential-privacy/perturb": {
-   "post": {
-    "requestBody": {
-     "required": false,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "additionalProperties": true
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "description": "Any governed error"
-     }
-    }
-   }
-  },
-  "/api/v1/governance/row-filters/{id}/evaluation": {
-   "put": {
-    "requestBody": {
-     "required": false,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "additionalProperties": true
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "description": "Any governed error"
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 64,
-       "pattern": "^[A-Za-z0-9-]+$"
-      }
-     }
-    ]
-   }
-  },
   "/api/v1/consents/bulk": {
    "post": {
     "requestBody": {
@@ -300,7 +205,7 @@
     }
    }
   },
-  "/api/v1/profiles/{id}/assignments/approve": {
+  "/api/v1/governance/access-profiles/{id}/assignments/approve": {
    "post": {
     "requestBody": {
      "required": false,
@@ -336,7 +241,7 @@
     ]
    }
   },
-  "/api/v1/profiles/{id}": {
+  "/api/v1/governance/access-profiles/{id}": {
    "delete": {
     "parameters": [
      {
