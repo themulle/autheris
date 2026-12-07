@@ -23,6 +23,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.TestSupport;
 using NSubstitute;
 using Shouldly;
 using Xunit;
@@ -55,26 +57,46 @@ public sealed class BackgroundServiceLockTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static IDistributedClusterStateProvider ClusterState(string keyFragment, bool acquired)
+    private sealed class CallCounter
     {
-        var clusterState = Substitute.For<IDistributedClusterStateProvider>();
-        clusterState.TryAcquireLeaseAsync(Arg.Is<string>(s => s.Contains(keyFragment)), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<IDistributedLease?>(acquired ? new DummyLease() : null));
-        return clusterState;
+        public int Count;
+
+        public void Hit() => Interlocked.Increment(ref Count);
     }
 
-    private static async Task RunAsync(BackgroundService service, FakeTimeProvider time, TimeSpan advance)
+    private static IDistributedClusterStateProvider ClusterState(string keyFragment, bool acquired, CallCounter attempts)
+        => new StubClusterStateProvider
+        {
+            OnTryAcquireLease = (key, _, _) =>
+            {
+                if (!key.Contains(keyFragment, StringComparison.Ordinal))
+                {
+                    return new ValueTask<IDistributedLease?>((IDistributedLease?)null);
+                }
+
+                attempts.Hit();
+                return new ValueTask<IDistributedLease?>(acquired ? new DummyLease() : null);
+            },
+        };
+
+    /// <summary>
+    /// Runs the service and advances the fake clock one second at a time, but only while the service is parked on a
+    /// fake timer, until <paramref name="done"/> holds. No wall-clock sleeps: progress is the only exit condition.
+    /// </summary>
+    private static async Task RunUntilAsync(BackgroundService service, TrackingTimeProvider time, Func<bool> done, string because)
     {
         await service.StartAsync(CancellationToken.None);
         try
         {
-            for (var i = 0; i < (int)advance.TotalSeconds; i++)
+            for (var i = 0; !done(); i++)
             {
-                time.Advance(TimeSpan.FromSeconds(1));
-                await Task.Delay(3); // yields so the service loop observes each fake-clock step
+                i.ShouldBeLessThan(10_000, because);
+                await WaitHelper.WaitUntil(() => done() || time.PendingTimers > 0, WaitHelper.HangGuard, because);
+                if (!done())
+                {
+                    time.Advance(TimeSpan.FromSeconds(1));
+                }
             }
-
-            await Task.Delay(100); // quiet period (100 ms) so the last cycle settles
         }
         finally
         {
@@ -90,12 +112,14 @@ public sealed class BackgroundServiceLockTests
 
     private static IOptionsMonitor<GatewayOptions> Monitor(GatewayOptions options) => new StaticOptionsMonitor<GatewayOptions>(options);
 
-    private static (OpenMetadataSyncBackgroundService Service, IOpenMetadataSyncService Sync) CreateOpenMetadata(
+    private static (OpenMetadataSyncBackgroundService Service, IOpenMetadataSyncService Sync, CallCounter Syncs) CreateOpenMetadata(
         IDistributedClusterStateProvider clusterState, FakeTimeProvider time)
     {
         var syncService = Substitute.For<IOpenMetadataSyncService>();
         syncService.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new OpenMetadataSyncResult(0, 0, 0, Array.Empty<TableIdentifier>(), Array.Empty<string>(), true)));
+        var syncs = new CallCounter();
+        syncService.When(x => x.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())).Do(_ => syncs.Hit());
         var services = new ServiceCollection();
         services.AddSingleton(syncService);
         services.AddScoped<OpenMetadataSyncJob>();
@@ -108,16 +132,17 @@ public sealed class BackgroundServiceLockTests
             clusterState,
             NullLogger<OpenMetadataSyncBackgroundService>.Instance,
             time);
-        return (service, syncService);
+        return (service, syncService, syncs);
     }
 
     [Fact]
     public async Task OpenMetadataSyncBackgroundService_WhenLockAcquired_ExecutesSync()
     {
-        var time = new FakeTimeProvider();
-        var (service, sync) = CreateOpenMetadata(ClusterState("openmetadata:sync", acquired: true), time);
+        var time = new TrackingTimeProvider();
+        var attempts = new CallCounter();
+        var (service, sync, syncs) = CreateOpenMetadata(ClusterState("openmetadata:sync", acquired: true, attempts), time);
 
-        await RunAsync(service, time, TimeSpan.FromSeconds(10));
+        await RunUntilAsync(service, time, () => Volatile.Read(ref syncs.Count) >= 1, "sync must run once the lock is acquired");
 
         await sync.Received().SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>());
     }
@@ -125,20 +150,23 @@ public sealed class BackgroundServiceLockTests
     [Fact]
     public async Task OpenMetadataSyncBackgroundService_WhenLockBusy_SkipsSync()
     {
-        var time = new FakeTimeProvider();
-        var (service, sync) = CreateOpenMetadata(ClusterState("openmetadata:sync", acquired: false), time);
+        var time = new TrackingTimeProvider();
+        var attempts = new CallCounter();
+        var (service, sync, syncs) = CreateOpenMetadata(ClusterState("openmetadata:sync", acquired: false, attempts), time);
 
-        await RunAsync(service, time, TimeSpan.FromSeconds(10));
+        await RunUntilAsync(service, time, () => Volatile.Read(ref attempts.Count) >= 2, "two attempts prove the skip branch of the first cycle completed");
 
         await sync.DidNotReceive().SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>());
     }
 
-    private static (DataCatalogSyncBackgroundService Service, IDataCatalogSyncService Sync) CreateDataCatalog(
+    private static (DataCatalogSyncBackgroundService Service, IDataCatalogSyncService Sync, CallCounter Syncs) CreateDataCatalog(
         IDistributedClusterStateProvider clusterState, FakeTimeProvider time)
     {
         var syncService = Substitute.For<IDataCatalogSyncService>();
         syncService.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new CatalogSyncResult(0, 0, 0, 0, Array.Empty<TableIdentifier>(), Array.Empty<string>(), true)));
+        var syncs = new CallCounter();
+        syncService.When(x => x.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())).Do(_ => syncs.Hit());
         var services = new ServiceCollection();
         services.AddSingleton(syncService);
         services.AddScoped<DataCatalogSyncJob>();
@@ -151,16 +179,17 @@ public sealed class BackgroundServiceLockTests
             clusterState,
             NullLogger<DataCatalogSyncBackgroundService>.Instance,
             time);
-        return (service, syncService);
+        return (service, syncService, syncs);
     }
 
     [Fact]
     public async Task DataCatalogSyncBackgroundService_WhenLockAcquired_ExecutesSync()
     {
-        var time = new FakeTimeProvider();
-        var (service, sync) = CreateDataCatalog(ClusterState("datacatalog:sync", acquired: true), time);
+        var time = new TrackingTimeProvider();
+        var attempts = new CallCounter();
+        var (service, sync, syncs) = CreateDataCatalog(ClusterState("datacatalog:sync", acquired: true, attempts), time);
 
-        await RunAsync(service, time, TimeSpan.FromSeconds(30));
+        await RunUntilAsync(service, time, () => Volatile.Read(ref syncs.Count) >= 1, "sync must run once the lock is acquired");
 
         await sync.Received().SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>());
     }
@@ -168,10 +197,11 @@ public sealed class BackgroundServiceLockTests
     [Fact]
     public async Task DataCatalogSyncBackgroundService_WhenLockBusy_SkipsSync()
     {
-        var time = new FakeTimeProvider();
-        var (service, sync) = CreateDataCatalog(ClusterState("datacatalog:sync", acquired: false), time);
+        var time = new TrackingTimeProvider();
+        var attempts = new CallCounter();
+        var (service, sync, syncs) = CreateDataCatalog(ClusterState("datacatalog:sync", acquired: false, attempts), time);
 
-        await RunAsync(service, time, TimeSpan.FromSeconds(30));
+        await RunUntilAsync(service, time, () => Volatile.Read(ref attempts.Count) >= 2, "two attempts prove the skip branch of the first cycle completed");
 
         await sync.DidNotReceive().SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>());
     }
@@ -183,10 +213,20 @@ public sealed class BackgroundServiceLockTests
         var expiryStore = Substitute.For<IGrantExpiryStore>();
         var workflowRouter = Substitute.For<IConsentWorkflowRouter>();
 
-        var time = new FakeTimeProvider();
-        var clusterState = Substitute.For<IDistributedClusterStateProvider>();
-        clusterState.TryAcquireLockAsync(Arg.Is<string>(s => s.Contains("grant-expiry:scan")), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<IAsyncDisposable?>((IAsyncDisposable?)null));
+        var time = new TrackingTimeProvider();
+        var attempts = new CallCounter();
+        var clusterState = new StubClusterStateProvider
+        {
+            OnTryAcquireLock = (key, _, _) =>
+            {
+                if (key.Contains("grant-expiry:scan", StringComparison.Ordinal))
+                {
+                    attempts.Hit();
+                }
+
+                return new ValueTask<IAsyncDisposable?>((IAsyncDisposable?)null);
+            },
+        };
 
         var service = new GrantExpiryHostedService(
             expiryStore,
@@ -197,10 +237,10 @@ public sealed class BackgroundServiceLockTests
             TimeSpan.FromMilliseconds(50));
 
         // Act: advance the fake clock past several intervals
-        await RunAsync(service, time, TimeSpan.FromSeconds(3));
+        await RunUntilAsync(service, time, () => Volatile.Read(ref attempts.Count) >= 2, "two attempts prove the skip branch of the first sweep completed");
 
         // Assert: the service cycled (lock attempted) yet never scanned without the lock
-        await clusterState.Received().TryAcquireLockAsync(Arg.Is<string>(s => s.Contains("grant-expiry:scan")), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        attempts.Count.ShouldBeGreaterThanOrEqualTo(2);
         await expiryStore.DidNotReceive().GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 }
