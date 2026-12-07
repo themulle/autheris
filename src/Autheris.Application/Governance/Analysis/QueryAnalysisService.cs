@@ -9,6 +9,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
+using Autheris.Application.Sql.Cost;
+using Autheris.Application.State.Caching.Interfaces;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Audit;
@@ -265,6 +267,33 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         int? totalEstimatedRows = null;
         var aggregatedRootFieldCosts = new Dictionary<string, int>(StringComparer.Ordinal);
 
+        // The principal's own policy (the caller, the simulated target or the scope principal), resolved once after every privilege check:
+        // it bounds the SQL ceiling and the row limit exactly as the execution of that principal is bounded.
+        ClientQuotaContext? policyContext = null;
+        var policyResolverConfigured = _clientTierResolver != null;
+        if (_clientTierResolver is { } tierResolver)
+        {
+            var quotaPrincipal = normalizedTargetScope != null
+                ? CreateScopeQuotaPrincipal(effectivePrincipal, normalizedTargetScope)
+                : effectivePrincipal;
+            policyContext = await tierResolver.ResolveAsync(quotaPrincipal, apiKey: null, clientIp: null, ct).ConfigureAwait(false);
+        }
+
+        var quotaPolicy = policyContext?.Policy;
+        var webSqlCostOptions = _gatewayOptions.WebSql?.Cost;
+        var sqlContext = new SqlCostContext(
+            WebSqlStatementCost.EffectiveRowLimit(_gatewayOptions.WebSql, null, quotaPolicy?.MaxResultRows),
+            quotaPolicy != null
+                ? WebSqlStatementCost.EffectiveCeiling(webSqlCostOptions, quotaPolicy)
+                : WebSqlStatementCost.InstallationCeiling(webSqlCostOptions),
+            quotaPolicy?.MaxResultRows,
+            PolicyUnresolved: policyResolverConfigured && quotaPolicy == null);
+        var statementCosts = new List<QueryStatementCost>();
+        var adHocStatementItems = 0;
+        var graphQlItems = 0;
+        long graphQlCost = 0;
+        string? graphQlName = null;
+
         for (var i = 0; i < queries.Count; i++)
         {
             var item = queries[i];
@@ -313,6 +342,9 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     keySetPushdowns,
                     plannedSubtrees,
                     coLocatedGroups);
+                graphQlItems++;
+                graphQlCost += gqlOutcome.EstimatedCost;
+                graphQlName = graphQlItems == 1 ? queryName : null;
             }
             else if (item.SqlEndpoint != null)
             {
@@ -329,6 +361,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     sunsetRules,
                     tableLookup,
                     compileDataSource: endpoint.DataSource ?? item.DataSource, runCompileParity: true,
+                    sqlCost: new StatementCost(sqlContext, queryName, ReportStatement: false),
                     ct).ConfigureAwait(false);
 
                 VerifyOrPopulateDeclaredReferencedTables(
@@ -378,6 +411,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                         sunsetRules,
                         tableLookup,
                         compileDataSource: null, runCompileParity: false,
+                        sqlCost: new StatementCost(sqlContext, queryName, ReportStatement: false),
                         ct).ConfigureAwait(false);
 
                     VerifyOrPopulateDeclaredReferencedTables(
@@ -461,6 +495,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     sunsetRules,
                     tableLookup,
                     compileDataSource: item.DataSource, runCompileParity: true,
+                    sqlCost: new StatementCost(sqlContext, queryName, ReportStatement: true, item.PageSize, item.PageOffset),
                     ct).ConfigureAwait(false);
 
                 MergeOutcome(
@@ -484,6 +519,11 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     plannedSubtrees,
                     coLocatedGroups,
                     indexHints);
+                adHocStatementItems++;
+                if (sqlOutcome.StatementCost != null)
+                {
+                    statementCosts.Add(sqlOutcome.StatementCost);
+                }
             }
             else
             {
@@ -495,25 +535,21 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         }
 
         bool hasSql = queries.Any(q => !string.IsNullOrEmpty(q.SqlQuery) || q.SqlEndpoint != null || q.StoredProcedure != null);
-        var maxAllowedCost = hasSql
-            ? (_gatewayOptions.WebSql?.Cost?.MaxStatementCost > 0 ? _gatewayOptions.WebSql.Cost.MaxStatementCost : WebSqlCostOptions.DefaultMaxStatementCost)
+        var legacyMax = hasSql
+            ? WebSqlStatementCost.InstallationCeiling(webSqlCostOptions)
             : (_analysisOptions.MaxAllowedCost > 0 ? _analysisOptions.MaxAllowedCost : 500);
         CallerBucketState? bucketState = null;
-        if (_clientTierResolver != null && effectivePrincipal != null)
+        if (policyContext != null)
         {
-            var quotaPrincipal = normalizedTargetScope != null
-                ? CreateScopeQuotaPrincipal(effectivePrincipal, normalizedTargetScope)
-                : effectivePrincipal;
-            var quotaCtx = await _clientTierResolver.ResolveAsync(quotaPrincipal, apiKey: null, clientIp: null, ct).ConfigureAwait(false);
-            if (quotaCtx?.Policy?.MaxCostPerQuery > 0)
+            if (quotaPolicy?.MaxCostPerQuery > 0)
             {
-                maxAllowedCost = quotaCtx.Policy.MaxCostPerQuery;
+                legacyMax = quotaPolicy.MaxCostPerQuery;
             }
-            if (normalizedTargetScope == null && _rateLimiterService != null && quotaCtx != null)
+            if (normalizedTargetScope == null && _rateLimiterService != null && quotaPolicy != null)
             {
                 try
                 {
-                    bucketState = await _rateLimiterService.GetBucketStateAsync(quotaCtx.SubjectId, quotaCtx.Policy, ct).ConfigureAwait(false);
+                    bucketState = await _rateLimiterService.GetBucketStateAsync(policyContext.SubjectId, quotaPolicy, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -523,14 +559,18 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             }
         }
 
-        if (totalEstimatedCost > maxAllowedCost)
-        {
-            var queryName = queries.Count == 1 ? (queries[0].Name ?? "query_1") : null;
-            diagnostics.Add(new QueryValidationDiagnostic(
-                QueryDiagnosticCodes.QueryTooComplex,
-                $"The query exceeds the complexity budget of {maxAllowedCost} (calculated cost: {totalEstimatedCost}).",
-                QueryName: queryName));
-        }
+        var (maxAllowedCost, withinCostLimit) = SummarizeCostLimit(
+            adHocStatementItems > 0,
+            adHocStatementItems,
+            statementCosts,
+            sqlContext,
+            legacyMax,
+            totalEstimatedCost,
+            graphQlItems,
+            graphQlCost,
+            graphQlName,
+            diagnostics,
+            queries.Count == 1 ? (queries[0].Name ?? "query_1") : null);
 
         int? rowsPerRequest = null;
         int? requests = null;
@@ -572,12 +612,13 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         var costEstimate = new QueryCostEstimate(
             EstimatedCost: totalEstimatedCost,
             MaxAllowedCost: maxAllowedCost,
-            IsWithinCostLimit: totalEstimatedCost <= maxAllowedCost,
+            IsWithinCostLimit: withinCostLimit,
             RootFieldCosts: aggregatedRootFieldCosts.Count > 0 ? aggregatedRootFieldCosts : null,
             EstimatedRows: totalEstimatedRows,
             RowsPerRequest: rowsPerRequest,
             Requests: requests,
-            SecondsAtCurrentBucket: secondsAtCurrentBucket);
+            SecondsAtCurrentBucket: secondsAtCurrentBucket,
+            Statements: statementCosts.Count > 0 ? statementCosts : null);
 
         var isValid = diagnostics.All(d =>
             !string.Equals(d.Code, QueryDiagnosticCodes.SyntaxError, StringComparison.OrdinalIgnoreCase) &&

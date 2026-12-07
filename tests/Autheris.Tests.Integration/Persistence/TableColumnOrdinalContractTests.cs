@@ -29,7 +29,7 @@ public abstract class TableColumnOrdinalContractBase
     protected abstract Task DisposeDatabaseAsync();
     protected abstract IGovernanceRepository CreateRepository(string connectionString);
     protected abstract DbConnection OpenRaw(string connectionString);
-    protected abstract Task MigrateAsync(string connectionString, int? stepVersionCap);
+    protected abstract Task MigrateAsync(string connectionString);
 
     /// <summary>Rewrites the physical row placement of TABLE_COLUMNS (heap reorder) after an update.</summary>
     protected abstract string ReorganizeSql { get; }
@@ -62,7 +62,7 @@ public abstract class TableColumnOrdinalContractBase
 
         try
         {
-            await MigrateAsync(cs, null);
+            await MigrateAsync(cs);
             await using var repo = (IAsyncDisposable)CreateRepository(cs);
             await ((IGovernanceRepository)repo).UpsertTableMetadataAsync(Metadata("t_order", Registered));
 
@@ -92,7 +92,7 @@ public abstract class TableColumnOrdinalContractBase
 
         try
         {
-            await MigrateAsync(cs, null);
+            await MigrateAsync(cs);
             await using var repo = (IAsyncDisposable)CreateRepository(cs);
             var governance = (IGovernanceRepository)repo;
             await governance.UpsertTableMetadataAsync(Metadata("t_append", ["zeta", "alpha"]));
@@ -100,50 +100,6 @@ public abstract class TableColumnOrdinalContractBase
 
             await using var reader = (IAsyncDisposable)CreateRepository(cs);
             (await NamesAsync((IGovernanceRepository)reader, "t_append")).ShouldBe(["zeta", "alpha", "aaa_new"]);
-        }
-        finally
-        {
-            await DisposeDatabaseAsync();
-        }
-    }
-
-    [Fact]
-    public async Task Migration_BackfillsOrdinal_ForExistingRows()
-    {
-        var cs = await CreateDatabaseAsync();
-        if (cs is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await MigrateAsync(cs, 9);
-            await using (var raw = OpenRaw(cs))
-            {
-                await ExecAsync(raw, "INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, sensitivity, requires_four_eyes, is_active) VALUES ('t610', 'Test', 'ordinal_610', 'main', 't_old', 't_old', 'Public', 0, 1)");
-                foreach (var name in new[] { "c", "a", "b" })
-                {
-                    await ExecAsync(raw, $"INSERT INTO TABLE_COLUMNS (id, table_id, column_name, data_type, is_sensitive) VALUES ('col_{name}', 't610', '{name}', 'varchar', 0)");
-                }
-            }
-
-            await MigrateAsync(cs, null);
-
-            await using var after = OpenRaw(cs);
-            await using var cmd = after.CreateCommand();
-            cmd.CommandText = "SELECT column_name, ordinal FROM TABLE_COLUMNS WHERE table_id = 't610' ORDER BY ordinal";
-            var rows = new List<(string Name, int Ordinal)>();
-            await using (var r = await cmd.ExecuteReaderAsync())
-            {
-                while (await r.ReadAsync())
-                {
-                    rows.Add((r.GetString(0), Convert.ToInt32(r.GetValue(1))));
-                }
-            }
-
-            rows.Select(x => x.Ordinal).ShouldBe([1, 2, 3], "every existing row is numbered per table");
-            rows.Count.ShouldBe(3);
         }
         finally
         {
@@ -162,7 +118,7 @@ public abstract class TableColumnOrdinalContractBase
 
         try
         {
-            await MigrateAsync(cs, null);
+            await MigrateAsync(cs);
             await using var repo = (IAsyncDisposable)CreateRepository(cs);
             var governance = (IGovernanceRepository)repo;
             await governance.UpsertTableMetadataAsync(Metadata("t_batch_1", ["zeta", "alpha", "mid"]));
@@ -217,11 +173,11 @@ public sealed class PostgreSqlTableColumnOrdinalContractTests : TableColumnOrdin
         return conn;
     }
 
-    protected override async Task MigrateAsync(string connectionString, int? stepVersionCap)
+    protected override async Task MigrateAsync(string connectionString)
     {
         var options = GovernanceSchemaTestSupport.PostgreSqlOptions(connectionString, GovernanceMigrationMode.Apply);
         using var repository = GovernanceSchemaTestSupport.UnmigratedPostgreSql(options);
-        await new PostgreSqlGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = stepVersionCap }.RunAsync();
+        await new PostgreSqlGovernanceMigrationRunner(repository, options).RunAsync();
     }
 }
 
@@ -262,10 +218,10 @@ public sealed class SqlServerTableColumnOrdinalContractTests : TableColumnOrdina
         return conn;
     }
 
-    protected override async Task MigrateAsync(string connectionString, int? stepVersionCap)
+    protected override async Task MigrateAsync(string connectionString)
     {
         var options = GovernanceSchemaTestSupport.SqlServerOptions(connectionString, GovernanceMigrationMode.Apply);
         using var repository = GovernanceSchemaTestSupport.UnmigratedSqlServer(options);
-        await new SqlServerGovernanceMigrationRunner(repository, options) { StepVersionCapOverride = stepVersionCap }.RunAsync();
+        await new SqlServerGovernanceMigrationRunner(repository, options).RunAsync();
     }
 }

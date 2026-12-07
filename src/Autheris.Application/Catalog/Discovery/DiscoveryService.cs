@@ -71,6 +71,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog;
     private readonly Autheris.Application.Products.IDataProductRepository? _productRepository;
     private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _sourceResolver;
+    private readonly ITableRowRestrictionProbe? _rowRestrictionProbe;
 
     // Issue #1044: set for the rest of this (scoped) service once the page guard found a stale cached view.
     private bool _viewCacheBypassed;
@@ -119,9 +120,11 @@ public sealed partial class DiscoveryService : IDiscoveryService
         Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
         Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
         Autheris.Application.Products.IDataProductRepository? productRepository = null,
-        Autheris.Application.DataSources.IDataSourceOptionsResolver? sourceResolver = null)
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? sourceResolver = null,
+        ITableRowRestrictionProbe? rowRestrictionProbe = null)
     {
         _sourceResolver = sourceResolver;
+        _rowRestrictionProbe = rowRestrictionProbe;
         _procedureRegistry = procedureRegistry;
         _semanticCatalog = semanticCatalog;
         _productRepository = productRepository;

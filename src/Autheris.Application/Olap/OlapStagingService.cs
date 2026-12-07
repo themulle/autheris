@@ -52,7 +52,10 @@ public sealed partial class OlapStagingService(
     Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
     Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
     Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
-    IClientIpResolver? clientIpResolver = null) : IOlapStagingService
+    IClientIpResolver? clientIpResolver = null,
+    Autheris.Application.Products.IProductResultRouter? productRouter = null,
+    Autheris.Domain.Caching.TableCache.ITableCacheStore? productCache = null,
+    Autheris.Application.Products.IProductReadAudit? productReadAudit = null) : IOlapStagingService
 {
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
 
@@ -388,7 +391,9 @@ public sealed partial class OlapStagingService(
                 }
 
                 var targetList = string.Join(",", distinct.Select(t => t.Meta.Identifier.ToString()));
-                crossSource = CrossSourceClassifier.IsCrossSource(distinct.Select(t => ResolvedSource.From(t.Connector.ConnectorId, t.Meta)));
+                // A product table is always read through the cross-source gate and guardrails, however many sources the request names.
+                crossSource = distinct.Any(t => IsProductBacked(t.Meta))
+                    || CrossSourceClassifier.IsCrossSource(distinct.Select(t => ResolvedSource.From(t.Connector.ConnectorId, t.Meta)));
 
                 if (hitlStepUpEnforcer is not null && distinct.Count > 0)
                 {
@@ -813,11 +818,22 @@ public sealed partial class OlapStagingService(
             return (null, new Denial(MapException(ex, isDev)));
         }
 
-        bool canUseConnector = connectorRegistry.TryGetConnectorForTable(meta.Identifier, out var connector) &&
-            connector != null &&
-            (meta.Table.DataSourceType == DataSourceType.Sql ||
-             (!string.Equals(connector.ConnectorId, "default-sql", StringComparison.OrdinalIgnoreCase) &&
-              !string.Equals(connector.ConnectorId, "sql", StringComparison.OrdinalIgnoreCase)));
+        // A product table resolves only through the product connector (after the access decision above), never through the registry.
+        IAutherisConnector? connector;
+        bool canUseConnector;
+        if (IsProductBacked(meta))
+        {
+            connector = Autheris.Application.Products.ProductConnector.TryCreate(meta, productRouter, productCache, productReadAudit);
+            canUseConnector = connector != null;
+        }
+        else
+        {
+            canUseConnector = connectorRegistry.TryGetConnectorForTable(meta.Identifier, out connector) &&
+                connector != null &&
+                (meta.Table.DataSourceType == DataSourceType.Sql ||
+                 (!string.Equals(connector.ConnectorId, "default-sql", StringComparison.OrdinalIgnoreCase) &&
+                  !string.Equals(connector.ConnectorId, "sql", StringComparison.OrdinalIgnoreCase)));
+        }
 
         if (!canUseConnector || connector == null)
         {
@@ -829,6 +845,10 @@ public sealed partial class OlapStagingService(
 
         return (new ResolvedTable(rawTableName, meta, decision, connector), null);
     }
+
+    private static bool IsProductBacked(TableMetadata meta) =>
+        Autheris.Application.Products.ProductSource.IsProductSource(meta.Identifier.Domain)
+        || Autheris.Application.Products.ProductSource.IsProductSource(meta.Table.SourceName);
 
     private sealed record PhaseBDenial(int Status, string Code, string Message, string Reason, string? Detail = null);
 
@@ -851,7 +871,14 @@ public sealed partial class OlapStagingService(
 
         try
         {
-            federationGate.EnsureAllowed(SqlTransports.Olap);
+            if (!federationGate.IsEnabledFor(SqlTransports.Olap)
+                && !FederatedTransportPolicy.AdmitsUnlistedProductRead(
+                    crossOptions,
+                    SqlTransports.Olap,
+                    tables.Count > 0 && tables.All(t => FederatedTransportPolicy.IsProductTable(t.Meta.Identifier.Domain, t.Connector.ConnectorId, t.Meta.Table.SourceName))))
+            {
+                federationGate.EnsureAllowed(SqlTransports.Olap);
+            }
         }
         catch (WebSqlPolicyException ex)
         {

@@ -89,6 +89,27 @@ public class ReadOnlyTokenTests
         TokenAccessScope.GetTokenScopes(scpAndScope).ShouldBe(["Agent.Read", "App.Read"]);
     }
 
+    // #1710: realm/ADFS tokens deliver delegated scopes in the RFC 9068 "scope" claim; the DML capability scope is read from it too.
+    [Theory]
+    [InlineData("scp", "Agent.Read Sql.Write", true)]
+    [InlineData(MappedScopeClaimType, "Sql.Write", true)]
+    [InlineData("scope", "openid Sql.Write", true)]
+    [InlineData("scope", "api://app/Sql.Write", true)]
+    [InlineData("scope", "openid Agent.Read", false)]
+    [InlineData("roles", "Sql.Write", false)]
+    [InlineData("Sql.Write", "true", false)]
+    public void HasWriteScope_ReadsScpTheMappedUriAndTheScopeClaim(string claimType, string value, bool expected)
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(claimType, value)], "Bearer"));
+
+        principal.HasWriteScope().ShouldBe(expected);
+        ((ClaimsPrincipal?)null).HasWriteScope().ShouldBeFalse();
+        if (claimType == "scope")
+        {
+            TokenAccessScope.GetScopes(principal).ShouldBeEmpty();   // GetScopes stays scp-only (SEC-GOV143-10)
+        }
+    }
+
     // ---------------------------------------------------------------- Entra classification
 
     [Theory]

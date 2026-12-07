@@ -26,7 +26,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>WP-ARC-B-07: table authorization, staging audit and engine call of the OLAP endpoint live in the use case.</summary>
-public sealed class OlapStagingServiceTests
+public sealed partial class OlapStagingServiceTests
 {
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
     private static readonly TableMetadata Meta = new() { Identifier = Orders, Columns = [new TableColumn { ColumnName = "id", DataType = "int" }] };

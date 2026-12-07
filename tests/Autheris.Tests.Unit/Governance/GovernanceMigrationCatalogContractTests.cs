@@ -110,6 +110,7 @@ public sealed class GovernanceMigrationCatalogContractTests
             var steps = SqlMigrationStep.LoadEmbedded(engine);
             steps.Select(s => s.Version).ShouldBe(Enumerable.Range(2, steps.Count), $"{engine} steps must be numbered consecutively from 0002");
             steps.Select(s => s.Name).Distinct().Count().ShouldBe(steps.Count);
+            steps.Select(s => (s.Version, s.Name)).ShouldNotContain(x => GovernanceBaseStep.LegacyStepNames.Contains(x), $"{engine} steps must not reuse a retired step name");
         }
     }
 

@@ -1,10 +1,13 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using Autheris.Application.Products;
+using Autheris.Application.Sql.Errors;
 using HotChocolate;
 using HotChocolate.Execution;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using CrossSourceCodes = Autheris.Application.DataSources.Relations.CrossSourceRelationErrorCodes;
+using GateCodes = Autheris.GraphQL.Security.GraphQlGateErrorCodes;
 
 namespace Autheris.Api.Middleware;
 
@@ -24,8 +27,18 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
     private static IError MapGatewayOutcome(IError error, string message, string code) =>
         error.WithExtensions(ImmutableDictionary<string, object?>.Empty).WithMessage(message).WithCode(code);
 
+    private const int ProductRetryAfterSeconds = 5;
+
     private static readonly HashSet<string> WhitelistedSafeCodes = new(StringComparer.OrdinalIgnoreCase)
     {
+        // Product load failures: fixed code and fixed text only.
+        ProductErrorCodes.Unavailable,
+        ProductErrorCodes.LoadFailed,
+        ProductErrorCodes.Stale,
+        ProductErrorCodes.LoadInProgress,
+        ProductErrorCodes.LimitExceeded,
+        ProductErrorCodes.DefinitionChanged,
+        ProductErrorCodes.BaseObjectInactive,
         "FORBIDDEN",
         "ACCESS_DENIED",
         "UNAUTHORIZED",
@@ -142,7 +155,19 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "PRIMARY_KEY_REQUIRED",
         "DML_WRITE_CONNECTION_MISSING",
         "WRITE_BUDGET_EXHAUSTED",
-        "STEP_UP_REQUIRED"
+        "STEP_UP_REQUIRED",
+        // #1615: request gate refusals (subscription admission, dbt quarantine, schema sunsetting, change stream lag); fixed text.
+        GateCodes.NotAuthenticated,
+        GateCodes.TenantMismatch,
+        GateCodes.GroupsDegraded,
+        GateCodes.TokenExpired,
+        GateCodes.TokenRevoked,
+        GateCodes.TableInQuarantine,
+        GateCodes.FieldPermanentlyDecommissioned,
+        GateCodes.UpgradeRequired,
+        GateCodes.CdcResyncRequired,
+        // Revocation lookup outage (fail closed): the code tells the client to retry; an outage, not an expected outcome, so it stays out of ExpectedOutcomeCodes.
+        GateCodes.TokenRevocationUnavailable
     };
 
     /// <summary>
@@ -237,7 +262,18 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         [CrossSourceCodes.CrossSourceSortNotSupported] = CrossSourceCodes.FixedMessage(CrossSourceCodes.CrossSourceSortNotSupported),
         // Byte sizes and limits, and the column names of a related table, stay in the log.
         ["RESPONSE_TOO_LARGE"] = "The response exceeds the size limit. Request fewer rows or columns.",
-        ["COLUMN_NOT_RELEASED"] = "A requested column is not released for the current caller."
+        ["COLUMN_NOT_RELEASED"] = "A requested column is not released for the current caller.",
+        // The thrower's text named the table or model, the field and its sunset date; structured details stay in the extensions.
+        [GateCodes.NotAuthenticated] = GateCodes.FixedMessage(GateCodes.NotAuthenticated),
+        [GateCodes.TenantMismatch] = GateCodes.FixedMessage(GateCodes.TenantMismatch),
+        [GateCodes.GroupsDegraded] = GateCodes.FixedMessage(GateCodes.GroupsDegraded),
+        [GateCodes.TokenExpired] = GateCodes.FixedMessage(GateCodes.TokenExpired),
+        [GateCodes.TokenRevoked] = GateCodes.FixedMessage(GateCodes.TokenRevoked),
+        [GateCodes.TableInQuarantine] = GateCodes.FixedMessage(GateCodes.TableInQuarantine),
+        [GateCodes.FieldPermanentlyDecommissioned] = GateCodes.FixedMessage(GateCodes.FieldPermanentlyDecommissioned),
+        [GateCodes.UpgradeRequired] = GateCodes.FixedMessage(GateCodes.UpgradeRequired),
+        [GateCodes.CdcResyncRequired] = GateCodes.FixedMessage(GateCodes.CdcResyncRequired),
+        [GateCodes.TokenRevocationUnavailable] = GateCodes.FixedMessage(GateCodes.TokenRevocationUnavailable)
     };
 
     /// <summary>Every code a GraphQL error can carry after this filter (for the error-code registry).</summary>
@@ -272,7 +308,16 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "AGGREGATION_TIME_BUCKET_UNSUPPORTED",
         "AGGREGATION_TIME_BUCKET_LIMIT_EXCEEDED",
         "ROW_POLICY_EXPRESSION_NOT_ALLOWED",
-        "STEP_UP_REQUIRED"
+        "STEP_UP_REQUIRED",
+        GateCodes.NotAuthenticated,
+        GateCodes.TenantMismatch,
+        GateCodes.GroupsDegraded,
+        GateCodes.TokenExpired,
+        GateCodes.TokenRevoked,
+        GateCodes.TableInQuarantine,
+        GateCodes.FieldPermanentlyDecommissioned,
+        GateCodes.UpgradeRequired,
+        GateCodes.CdcResyncRequired
     };
 
     private static readonly string[] SensitivePatterns =
@@ -300,6 +345,20 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
                 .SetCode(Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code)
                 .SetExtension("ticketId", stepUpEx.TicketId)
                 .Build();
+        }
+        else if (SqlCompilerErrorMapper.FindProductLoad(error.Exception) is { } productLoad
+            && SqlCompilerErrorMapper.TryMap(productLoad, out var productMapping))
+        {
+            // Fixed code and text of the product failure; the inner exception and Exception.Message never reach the client.
+            var productBuilder = ErrorBuilder.FromError(error)
+                .SetMessage(productMapping.Title)
+                .SetCode(productMapping.Code);
+            if (productMapping.Status == 503)
+            {
+                productBuilder.SetExtension("retryAfterSeconds", ProductRetryAfterSeconds);
+            }
+
+            error = productBuilder.Build();
         }
         else if (error.Exception is Autheris.Domain.Exceptions.GatewaySecurityException secEx)
         {

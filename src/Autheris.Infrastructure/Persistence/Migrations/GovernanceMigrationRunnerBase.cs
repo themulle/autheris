@@ -280,6 +280,14 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         var knownMax = steps.Length == 0 ? 0 : steps[^1].Version;
         var maxApplied = applied.Count == 0 ? 0 : applied.Max(a => a.Version);
 
+        // Legacy databases are rejected before any other history check, so no other path (newer schema, drift) can accept them.
+        if (steps.Length > 0
+            && GovernanceBaseStep.DetectLegacyBase(applied.Select(a => (a.Version, a.Name, a.Checksum)).ToArray(), steps[0].Checksum, steps[0].Name) is { } legacy)
+        {
+            _logger?.LogError("{Code}: {Message}", legacy.Code, legacy.Message);
+            throw legacy;
+        }
+
         CheckHistory(applied, steps, knownMax, maxApplied);
 
         var appliedVersions = applied.Select(a => a.Version).ToHashSet();
@@ -464,15 +472,28 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         }
     }
 
-    /// <summary>Adoption of a database without history: existing governance tables must match v0001 (missing tables and indexes are a partial baseline and allowed).</summary>
+    /// <summary>
+    /// Adoption of a database without history (strict): any table of the base shape or of the retired schema (<see cref="GovernanceBaseStep.LegacyOnlyTables"/>)
+    /// means an unmanaged or legacy database and fails closed. Foreign tables are tolerated.
+    /// </summary>
     private async Task AdoptionCheckAsync(DbConnection connection, MigrationStep[] steps, CancellationToken ct)
     {
-        var result = await ShapeVerifier.VerifyAsync(connection, ExpectedAt(steps, 1, withHistory: false), ct).ConfigureAwait(false);
-        var blocking = result.Deviations.Where(d => d.Kind is not (SchemaDeviationKind.MissingTable or SchemaDeviationKind.MissingIndex)).ToArray();
-        if (blocking.Length > 0)
+        var baseTables = ExpectedAt(steps, 1, withHistory: false).Tables.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var present = (await ShapeVerifier.ListTablesAsync(connection, ct).ConfigureAwait(false))
+            .Where(t => baseTables.Contains(t) || GovernanceBaseStep.LegacyOnlyTables.Contains(t))
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (present.Length == 0)
         {
-            throw BuildDrift(connection, GovernanceMigrationCodes.UnsupportedBase, new HashSet<int>(), steps, blocking, null);
+            return;
         }
+
+        var exception = new GovernanceSchemaDriftException(
+            GovernanceMigrationCodes.UnsupportedBase,
+            $"The {EngineDisplayName} governance database has no migration history but already contains governance tables ({string.Join(", ", present.Take(20))}{(present.Length > 20 ? ", ..." : string.Empty)}); this build requires an empty database for base '{GovernanceBaseStep.Name}'. Recreate the governance database with this build; nothing was executed.");
+        _logger?.LogError("{Code}: {Message}", exception.Code, exception.Message);
+        _logger?.LogWarning("Governance tables found in the database without migration history: {Tables}.", string.Join(", ", present.Take(20)));
+        throw exception;
     }
 
     private void LogExtraTables(SchemaShapeResult result)
@@ -507,7 +528,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
     private async Task<GovernanceSchemaDriftException> StepFailureAsync(
         DbConnection connection, MigrationStep step, MigrationStep[] steps, ISet<int> applied, MigrationStep[] pending, Exception failure, CancellationToken ct)
     {
-        if (UseStepTransactions)
+        if (UseStepTransactions && DiagnosesShapeAfterFailure(step.Version))
         {
             try
             {
@@ -534,6 +555,13 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
             $"Governance migration {step.Version:D4} '{step.Name}' failed on {EngineDisplayName} ({detail}); the step was rolled back. " +
             "Check that the migration login has DDL rights (GovernanceDb:MigrationConnectionString) and see the operations runbook.");
     }
+
+    /// <summary>
+    /// Whether a failed step is diagnosed against the shape of the previous version. A failed base step (version 1) is not: before the
+    /// base there is no expected schema, and comparing the rolled-back database with the base shape would replace the real provider error
+    /// with a list of missing tables.
+    /// </summary>
+    internal static bool DiagnosesShapeAfterFailure(int version) => version >= 2;
 
     internal readonly record struct SqlFailureInfo(int Number, int LineNumber);
 

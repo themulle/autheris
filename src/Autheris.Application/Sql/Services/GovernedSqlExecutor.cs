@@ -21,6 +21,7 @@ using Autheris.Application.Security;
 using Autheris.Application.Services;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Errors;
+using Autheris.Application.Sql.Cost;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
 using Autheris.Application.Sql.ListParameters;
@@ -326,7 +327,7 @@ public sealed partial class GovernedSqlExecutor
         var executionResult = await _scopeGuard.RunAsync(user, apiKey: null, Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.ResolveClientIp(_clientIpResolver), async (lease, scopedCt) =>
         {
             var effectiveRequest = !request.PlannedTableRead && lease.MaxResultRows is > 0
-                ? request with { RowLimit = lease.ClampRowLimit(request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql)) }
+                ? ClampToLease(request, lease)
                 : request;
             var (result, denyEntry, denyException) = await ExecuteCoreScopedAsync(effectiveRequest, user, tenantId, rowWriter, scopedCt).ConfigureAwait(false);
             pendingDenyEntry = denyEntry;
@@ -409,6 +410,11 @@ public sealed partial class GovernedSqlExecutor
                     throw new SqlPagingTokenInvalidException();
                 }
 
+                if (_scopeGuard.TryGetAmbient(out var tokenLease) && tokenLease.MaxResultRows is > 0 and var tokenCap && decoded.Size > tokenCap)
+                {
+                    throw new SqlPagingTokenInvalidException();
+                }
+
                 request = request with
                 {
                     Page = new SqlPageWindow(decoded.Offset, decoded.Size, decoded.PageNumber),
@@ -446,7 +452,9 @@ public sealed partial class GovernedSqlExecutor
             string reason = DeniedReason(policyEx);
             if (dmlContext.IsDml)
             {
-                await RecordDmlAuditAsync(tenantId, user, auditDs, dmlContext, AuditEventTypes.WebSqlDmlRejected, "DENY", compiled: null, affectedRows: null, reason: reason, synthetic: false, originalSql: request.Sql).ConfigureAwait(false);
+                await RecordDmlAuditAsync(tenantId, user, auditDs, dmlContext, AuditEventTypes.WebSqlDmlRejected, "DENY", compiled: null, affectedRows: null, reason: reason, synthetic: false, originalSql: request.Sql,
+                    denial: DmlDenyCodes.Classify(policyEx)).ConfigureAwait(false);
+                DmlRejectionAudit.MarkAudited(policyEx);
             }
             else
             {
@@ -467,7 +475,7 @@ public sealed partial class GovernedSqlExecutor
                 // never parsed again on the deny path: the estimate exists only when Stage 1 of this request produced an analysis
                 if (dmlContext.Analysis is { } stage1)
                 {
-                    deniedDetails.WithField("estimatedCost", CalculateEstimatedCost(request, stage1));
+                    deniedDetails.WithField("estimatedCost", CalculateEstimatedCost(request, stage1, page: null));
                 }
                 if (dmlContext.HasRecursiveCte)
                 {
@@ -574,6 +582,7 @@ public sealed partial class GovernedSqlExecutor
         var admission = request.Admission ?? cachePlan?.Admission;
         var executionSw = Stopwatch.StartNew();
         long deliveredOrAffectedRows = 0;
+        bool dmlIntentRecorded = false;
         bool executionFailed = false;
         bool servedFromCache = false;
         ResultCacheFill? cacheFill = null;
@@ -585,7 +594,7 @@ public sealed partial class GovernedSqlExecutor
             // Issue #447 C1: the resolved source of the rewrite, before the ALLOW audit record and before any connection exists.
             await _transportGate.EnsureCatalogSourceAsync(dsName, ct).ConfigureAwait(false);
 
-            admission ??= await AdmitCostAsync(request, user, rewrite.Metadata, rewrite.IndexHints, ct).ConfigureAwait(false);
+            admission ??= await AdmitCostAsync(request, user, rewrite.Metadata, PagePricingFor(request, rewrite), rewrite.IndexHints, ct).ConfigureAwait(false);
 
             if (rewrite.IndexHints is { Count: > 0 })
             {
@@ -708,6 +717,7 @@ public sealed partial class GovernedSqlExecutor
             // Write-ahead: the required intent record (statement fingerprint and target tables, no values) exists before any
             // connection, transaction or statement. A failing audit store refuses the statement.
             await RecordDmlAuditAsync(tenantId, user, dsName, dmlContext, AuditEventTypes.WebSqlDmlIntent, "ALLOW", compiled, affectedRows: null, reason: null, synthetic: false, clientValues: clientValues).ConfigureAwait(false);
+            dmlIntentRecorded = true;
         }
 
         var leases = await AcquireReadLeasesAsync(user, tenantId, rewrite, ct).ConfigureAwait(false);
@@ -789,7 +799,9 @@ public sealed partial class GovernedSqlExecutor
                             await RecordDmlAuditAsync(
                                 tenantId, user, dsName, dmlContext,
                                 rejected ? AuditEventTypes.WebSqlDmlRejected : AuditEventTypes.WebSqlDmlFailed, "DENY", compiled,
-                                affectedRows: null, reason: rejected ? ErrorCodeOf(dmlEx) : dmlEx.GetType().Name, synthetic: false).ConfigureAwait(false);
+                                affectedRows: null, reason: rejected ? ErrorCodeOf(dmlEx) : dmlEx.GetType().Name, synthetic: false,
+                                denial: rejected ? DmlDenyCodes.Classify(dmlEx) : null).ConfigureAwait(false);
+                            DmlRejectionAudit.MarkAudited(dmlEx);
                         }
                         catch (Exception auditEx)
                         {
@@ -941,9 +953,20 @@ public sealed partial class GovernedSqlExecutor
                     DetailsJson = detailsJson
                 }, CancellationToken.None).ConfigureAwait(false);
             }
+            else if (!DmlRejectionAudit.IsAudited(ex) && !(ex is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                // A DML statement stopped before its checked execution (transport gate, cost admission, write connection, write budget,
+                // provider mapping) is a refusal; after the intent record it is a failure. Either way it has its own record.
+                await RecordUnauditedDmlStopAsync(tenantId, user, dsName, dmlContext, compiled, ex, reported, dmlIntentRecorded).ConfigureAwait(false);
+            }
 
             if (sanitized is not null)
             {
+                if (DmlRejectionAudit.IsAudited(ex))
+                {
+                    DmlRejectionAudit.MarkAudited(sanitized);
+                }
+
                 throw sanitized;
             }
 

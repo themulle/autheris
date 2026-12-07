@@ -11,6 +11,7 @@ using Autheris.Api.Errors;
 using Autheris.Application.Analytics;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.DataSources.Services;
+using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -295,5 +296,91 @@ public sealed class GovernedAggregationServiceSecurityTests
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) =>
             Task.FromResult(true);
+    }
+    private static readonly TableIdentifier ProductTableId = new("products", "t_abc", "sales__orders");
+
+    private sealed class RecordingSqlService(List<GovernedSqlQueryRequest> requests, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) : IGovernedSqlExecutionService
+    {
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        {
+            requests.Add(request);
+            return Task.FromResult(new GovernedSqlResult("select", [], rows, rows.Count, 1));
+        }
+
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private static (GovernedAggregationService Service, List<GovernedSqlQueryRequest> Requests) CreateProductService(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> sqlRows)
+    {
+        var tableId = Guid.NewGuid();
+        var metadata = new TableMetadata
+        {
+            Identifier = ProductTableId,
+            Table = new Table
+            {
+                Id = tableId, SourceType = "PostgreSQL", SourceName = "products", SchemaName = "t_abc", TableName = "sales__orders",
+                DataSourceType = DataSourceType.Sql, IsActive = true
+            },
+            Columns =
+            [
+                new TableColumn { TableId = tableId, ColumnName = "department", DataType = "varchar" },
+                new TableColumn { TableId = tableId, ColumnName = "amount", DataType = "decimal" }
+            ]
+        };
+        var metaRepo = new StubTableMetadataRepository(metadata);
+        var requests = new List<GovernedSqlQueryRequest>();
+        var sql = new RecordingSqlService(requests, sqlRows);
+        var service = new GovernedAggregationService(
+            metaRepo,
+            new CapturingAuditLogRepository(),
+            Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Denying(),
+            sqlExecutionService: sql,
+            analyticsOptions: Options.Create(new AnalyticsOptions { Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = 5 } }));
+        return (service, requests);
+    }
+
+    private static AggregationQuery ProductQuery() => new(
+        ProductTableId,
+        GroupBy: ["department"],
+        PreEvaluatedDecision: TableAccessDecision.Allowed(
+            ProductTableId,
+            new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["department"] = ColumnAccessLevel.Clear,
+                ["amount"] = ColumnAccessLevel.Clear
+            }).AsPdpEvaluated());
+
+    private static IReadOnlyDictionary<string, object?> ProductGroup(string department, long count) => new Dictionary<string, object?>
+    {
+        ["department"] = department,
+        [GovernedTableReadPlanner.GroupCountColumnAlias] = count
+    };
+
+    [Fact]
+    public async Task Product_aggregate_routes_through_governed_sql_with_min_group_size()
+    {
+        var (service, requests) = CreateProductService([ProductGroup("Eng", 6), ProductGroup("Sales", 9)]);
+
+        var result = await service.ExecuteAggregationAsync(CreatePrincipal(), ProductQuery());
+
+        var request = requests.Single();
+        request.PlannedTableRead.ShouldBeTrue();
+        request.Transport.ShouldBe(SqlTransports.Rest);
+        result.Groups.Count.ShouldBe(2);
+        result.Suppressed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Product_aggregate_below_min_group_size_is_suppressed()
+    {
+        var (service, requests) = CreateProductService([ProductGroup("Eng", 6), ProductGroup("Executive", 1)]);
+
+        var result = await service.ExecuteAggregationAsync(CreatePrincipal(), ProductQuery());
+
+        requests.Count.ShouldBe(1);
+        result.Suppressed.ShouldBeTrue();
+        result.Groups.Select(g => g.GroupKey.Values.Single()?.ToString()).ShouldNotContain("Executive");
     }
 }

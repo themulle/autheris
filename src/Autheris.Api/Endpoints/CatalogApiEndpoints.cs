@@ -393,8 +393,8 @@ public static partial class CatalogApiEndpoints
         }
         catch (TableMetadataUnavailableException)
         {
-            // The stored key definition is invalid: it must stay replaceable (repair). The catalog row exists (resolved above) and the stored catalog
-            // keeps no owner per table, so the ownership rule is applied to the bare identifier, never skipped.
+            // A corrupt stored key definition must stay repairable through this route. The owner is then unknown, so the table is judged
+            // as shared: only a canonical ClusterAdmin or the deployment's default tenant may write it (never broader than a shared table).
             keysTarget = new TableMetadata { Identifier = tableId.Value };
         }
 

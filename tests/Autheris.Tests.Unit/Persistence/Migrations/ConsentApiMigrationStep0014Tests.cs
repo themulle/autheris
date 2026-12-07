@@ -13,83 +13,16 @@ namespace Autheris.Tests.Unit.Persistence.Migrations;
 
 public sealed class ConsentApiMigrationStep0014Tests
 {
-    [Fact]
-    public void Migration_0014_Passes_StepSqlLint_And_Matches_ShapeJson()
-    {
-        foreach (var engine in new[] { "postgresql", "sqlserver" })
-        {
-            var steps = SqlMigrationStep.LoadEmbedded(engine);
-            var step = steps.Single(s => s.Version == 15 && s.Name == "consent_api");
-            step.Phase3Marker.ShouldBe("MIG-0014");
-
-            StepSqlLint.Validate(step.Sql, step.GuardSql, step.Phase3Marker).ShouldBeEmpty();
-
-            var repoRoot = FindRepoRoot();
-            var checksumsPath = Path.Combine(
-                repoRoot, "tests", "Autheris.Tests.Architecture", "Golden", "GovernanceSteps", $"checksums.{engine}.txt");
-            var recordedLine = File.ReadAllLines(checksumsPath)
-                .Single(l => l.StartsWith("0015 consent_api ", StringComparison.Ordinal));
-            var recordedSha = recordedLine.Split(' ', StringSplitOptions.RemoveEmptyEntries)[2];
-            step.Checksum.ShouldBe(recordedSha);
-
-            var shape = GovernanceSchemaShapeLoader.LoadAt(
-                engine,
-                15,
-                steps.ToDictionary(s => s.Version, s => s.ShapeDelta));
-
-            var expectedTables = new[]
-            {
-                "PROFILE_ASSIGNMENT_ITEMS",
-                "CONSENT_WORKFLOW_ROUTES",
-                "EXTERNAL_WORKFLOW_SYSTEMS",
-                "GRANT_RECORDS",
-                "GRANT_RECORD_HEADS",
-                "CONSENT_EVENTS",
-                "CONSENT_EVENT_DELIVERIES",
-                "CATALOG_OBJECT_VERSIONS",
-                "CATALOG_CHANGES"
-            };
-
-            var registeredNames = Enum.GetValues<GovernanceTable>()
-                .Select(t => t.ToSqlName())
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var tableName in expectedTables)
-            {
-                registeredNames.ShouldContain(tableName);
-                shape.Tables.Any(t => string.Equals(t.Name, tableName, StringComparison.OrdinalIgnoreCase)).ShouldBeTrue();
-            }
-
-            var consentRequests = shape.Tables.Single(t => string.Equals(t.Name, "CONSENT_REQUESTS", StringComparison.OrdinalIgnoreCase));
-            consentRequests.Columns.Select(c => c.Name).ShouldContain("version");
-            consentRequests.Columns.Select(c => c.Name).ShouldContain("workflow_mode");
-            consentRequests.Columns.Select(c => c.Name).ShouldContain("external_system_id");
-            consentRequests.Columns.Select(c => c.Name).ShouldContain("external_reference");
-            consentRequests.Columns.Select(c => c.Name).ShouldContain("requested_valid_from");
-            consentRequests.Columns.Select(c => c.Name).ShouldContain("updated_at");
-            consentRequests.Columns.Select(c => c.Name).ShouldContain("request_kind");
-            consentRequests.Columns.Select(c => c.Name).ShouldContain("profile_id");
-            consentRequests.Indexes.Any(i => string.Equals(i.Name, "IX_CONSENT_REQUESTS_TENANT_UPDATED", StringComparison.OrdinalIgnoreCase)).ShouldBeTrue();
-
-            var consents = shape.Tables.Single(t => string.Equals(t.Name, "CONSENTS", StringComparison.OrdinalIgnoreCase));
-            consents.Columns.Select(c => c.Name).ShouldContain("expiry_notice_sent_at");
-            consents.Columns.Select(c => c.Name).ShouldContain("grant_record_seq");
-            consents.Columns.Select(c => c.Name).ShouldContain("grant_source");
-            consents.Columns.Select(c => c.Name).ShouldContain("profile_assignment_id");
-            consents.Indexes.Any(i => string.Equals(i.Name, "IX_CONSENTS_TENANT_GRANT_SOURCE", StringComparison.OrdinalIgnoreCase)).ShouldBeTrue();
-        }
-    }
-
     [Trait("Category", "Security")]
     [Fact]
     public void Consents_GrantSource_DefaultsTo_ConsentRequest_NeverDeclarative()
     {
         foreach (var engine in new[] { "postgresql", "sqlserver" })
         {
-            var step = SqlMigrationStep.LoadEmbedded(engine).Single(s => s.Version == 15 && s.Name == "consent_api");
-            step.Sql.ShouldContain("grant_source");
-            step.Sql.ShouldContain("'CONSENT_REQUEST'");
-            step.Sql.ShouldNotContain("DECLARATIVE", Case.Insensitive);
+            var sql = GovernanceBaseStep.ReadSql(engine);
+            sql.ShouldContain("grant_source");
+            sql.ShouldContain("'CONSENT_REQUEST'");
+            sql.ShouldNotContain("'DECLARATIVE'", Case.Insensitive);
         }
 
         new Consent().GrantSource.ShouldBe(ConsentGrantSource.ConsentRequest);

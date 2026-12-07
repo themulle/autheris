@@ -218,4 +218,18 @@ public sealed class AsyncJobStepUpTests : IDisposable
         using var doc = await JsonDocument.ParseAsync(context.Response.Body);
         return doc.RootElement.Clone();
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Worker_ProductLoadFailure_PersistsProductCodeAndFixedMessage()
+    {
+        var (_, job, _) = await RunJobAsync(new AsyncQueryJobRequest("SELECT * FROM p.sales.stale_product"),
+            _ => throw new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Stale, new System.Security.SecurityException("secret-definer-table")));
+
+        job.State.ShouldBe(AsyncJobState.Failed);
+        job.ErrorCode.ShouldBe("PRODUCT_STALE");
+        job.ErrorMessage.ShouldNotBeNullOrWhiteSpace();
+        job.ErrorMessage.ShouldNotContain("secret-definer-table");
+        job.ErrorCode.ShouldNotBe("SQL_POLICY_VIOLATION");
+    }
 }

@@ -17,7 +17,9 @@ public enum SqlFailureKind
     Throttled,
     NotSupported,
     Canceled,
-    Internal
+    Internal,
+    /// <summary>A mapped 503: a transient server-side condition with a stable code (appended last so the ordinals stay stable).</summary>
+    Unavailable
 }
 
 /// <summary>A classified SQL failure: the kind, the fixed message and stable code of the failure, never exception text.</summary>
@@ -77,13 +79,17 @@ public static class SqlFailureClassifier
     }
 
     /// <summary>The step-up challenge in the exception or its inner chain (the governed rewriter wraps engine exceptions).</summary>
-    public static HitLStepUpRequiredException? FindStepUp(Exception? ex)
+    public static HitLStepUpRequiredException? FindStepUp(Exception? ex) => FindInChain<HitLStepUpRequiredException>(ex);
+
+    /// <summary>The first exception of type <typeparamref name="T"/> in the exception or its inner chain, bounded like <see cref="SqlCompilerErrorMapper"/>.</summary>
+    public static T? FindInChain<T>(Exception? ex)
+        where T : Exception
     {
         for (var (current, depth) = (ex, 0); current is not null && depth < 8; current = current.InnerException, depth++)
         {
-            if (current is HitLStepUpRequiredException stepUp)
+            if (current is T match)
             {
-                return stepUp;
+                return match;
             }
         }
 
@@ -135,6 +141,11 @@ public static class SqlFailureClassifier
         if (mapped.Status == 400 || mapped.Status == 422 || mapped.Status == 409)
         {
             return new SqlFailure(SqlFailureKind.InvalidQuery, mapped.Title, mapped.Code, mapped.Line, mapped.Column);
+        }
+
+        if (mapped.Status == 503)
+        {
+            return new SqlFailure(SqlFailureKind.Unavailable, mapped.Title, mapped.Code);
         }
 
         if (mapped.Status >= 500)

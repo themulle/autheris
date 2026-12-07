@@ -16,6 +16,16 @@ public sealed class MigrationFailureDiagnosticsTests
 {
     private const string EmptyDelta = "{\"ops\":[]}";
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(17, true)]
+    public void FailedStep_IsShapeDiagnosed_OnlyAfterTheBase(int version, bool diagnosed)
+    {
+        // A failed base step must surface the provider error (StepFailed), not a list of tables missing after the rollback.
+        GovernanceMigrationRunnerBase.DiagnosesShapeAfterFailure(version).ShouldBe(diagnosed);
+    }
+
     [Fact]
     public void DescribeFailure_NamesPhaseBatchLineAndStatementPrefix_ForASqlServerError()
     {
@@ -67,25 +77,25 @@ public sealed class MigrationFailureDiagnosticsTests
     }
 
     [Fact]
-    public void EmbeddedSqlServerSteps_SplitIntoNonEmptyMarkerFreeBatches_AndStayEqualUnderConcurrentParsing()
+    public void EmbeddedSqlServerBase_SplitsIntoNonEmptyMarkerFreeBatches_AndStaysEqualUnderConcurrentParsing()
     {
-        var reference = SqlMigrationStep.LoadEmbedded("sqlserver");
-        reference.ShouldNotBeEmpty();
-        foreach (var step in reference)
+        static string Fingerprint()
         {
-            step.Batches.ShouldNotBeEmpty();
-            step.Batches.ShouldAllBe(b => b.Length > 0 && b == b.Trim());
-            step.Batches.ShouldAllBe(b => !b.Split('\n').Any(l => l.Trim().Equals("-- batch", StringComparison.OrdinalIgnoreCase)));
-            step.Batches.ShouldAllBe(b => !b.Contains('\r'));
+            var sql = GovernanceBaseStep.ReadSql("sqlserver");
+            return GovernanceBaseStep.ComputeChecksum("sqlserver", sql) + "|" + string.Join("\u0001", GovernanceBaseStep.Batches(sql));
         }
 
-        var expected = reference.Select(s => s.Checksum + "|" + string.Join("\u0001", s.Batches)).ToArray();
+        var batches = GovernanceBaseStep.Batches(GovernanceBaseStep.ReadSql("sqlserver"));
+        batches.ShouldNotBeEmpty();
+        batches.ShouldAllBe(b => b.Length > 0 && b == b.Trim());
+        batches.ShouldAllBe(b => !b.Split('\n').Any(l => l.Trim().Equals("-- batch", StringComparison.OrdinalIgnoreCase)));
+        batches.ShouldAllBe(b => !b.Contains('\r'));
+
+        var expected = Fingerprint();
         var mismatches = new System.Collections.Concurrent.ConcurrentBag<int>();
         Parallel.For(0, 64, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
         {
-            var again = SqlMigrationStep.LoadEmbedded("sqlserver");
-            var actual = again.Select(s => s.Checksum + "|" + string.Join("\u0001", s.Batches)).ToArray();
-            if (!actual.SequenceEqual(expected, StringComparer.Ordinal))
+            if (!string.Equals(Fingerprint(), expected, StringComparison.Ordinal))
             {
                 mismatches.Add(i);
             }

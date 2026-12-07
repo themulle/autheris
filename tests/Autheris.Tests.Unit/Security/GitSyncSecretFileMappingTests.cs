@@ -317,4 +317,50 @@ public sealed class GitSyncSecretFileMappingTests : IDisposable
         var task = Task.Run(() => Should.Throw<InvalidOperationException>(() => Provider().GetSecretBytes(GitRef)));
         await task.WaitAsync(TimeSpan.FromSeconds(10));
     }
+
+    [Fact]
+    public async Task FileRef_Fifo_RejectedWithoutBlocking()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var secrets = Path.Combine(_dir.Path, "secrets");
+        Directory.CreateDirectory(secrets);
+        var path = Path.Combine(secrets, "fifo-key");
+        using (var mk = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mkfifo", path) { RedirectStandardError = true }))
+        {
+            mk?.WaitForExit();
+            if (mk is null || mk.ExitCode != 0)
+            {
+                return;
+            }
+        }
+
+        var provider = new DefaultEnvironmentSecretProvider(null, new TestHostEnvironment(Environments.Production), null, secrets, _store);
+
+        var task = Task.Run(() => Should.Throw<InvalidOperationException>(() => provider.GetSecretBytes("file:" + path)));
+        var ex = await task.WaitAsync(TimeSpan.FromSeconds(10));
+        ex.Message.ShouldNotContain(secrets);
+        ex.Message.ShouldNotContain("fifo-key");
+    }
+
+    [Fact]
+    public void FileRef_EmptyFile_Rejected()
+    {
+        var secrets = Path.Combine(_dir.Path, "secrets");
+        Directory.CreateDirectory(secrets);
+        var path = Path.Combine(secrets, "empty-key");
+        File.WriteAllBytes(path, []);
+        var blank = Path.Combine(secrets, "blank-key");
+        File.WriteAllText(blank, " \r\n");
+
+        var provider = new DefaultEnvironmentSecretProvider(null, new TestHostEnvironment(Environments.Production), null, secrets, _store);
+
+        var ex = Should.Throw<InvalidOperationException>(() => provider.GetSecretBytes("file:" + path));
+        ex.Message.ShouldNotContain(secrets);
+        var blankEx = Should.Throw<InvalidOperationException>(() => provider.GetSecretBytes("file:" + blank));
+        blankEx.Message.ShouldNotContain(secrets);
+    }
 }

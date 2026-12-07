@@ -3,6 +3,7 @@ namespace Autheris.Tests.Unit.Sql;
 using System;
 using System.Data.Common;
 using System.Security;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql.Errors;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Options.DataSources;
@@ -115,5 +116,38 @@ public sealed class SqlFailureClassifierTests
             failure.FixedMessage.ShouldNotBeNullOrWhiteSpace();
             failure.FixedMessage.ShouldNotContain(secret);
         }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ClassifyMapped_ProductLoad503_IsUnavailableNotInternal()
+    {
+        var failure = SqlFailureClassifier.Classify(
+            new Autheris.Application.Products.ProductLoadException(
+                Autheris.Application.Products.ProductErrorCodes.Stale, new InvalidOperationException("secret-definer-table")));
+
+        failure.Kind.ShouldBe(SqlFailureKind.Unavailable);
+        failure.Code.ShouldBe(Autheris.Application.Products.ProductErrorCodes.Stale);
+        failure.FixedMessage.ShouldNotBe(SqlFailureClassifier.GenericServerErrorMessage);
+        failure.FixedMessage.ShouldNotContain("secret-definer-table");
+    }
+
+    [Fact]
+    public void Classify_Mapped503_IsUnavailableWithStableCode()
+    {
+        var failure = SqlFailureClassifier.Classify(new SqlSourceUnavailableException("pin failed"));
+
+        failure.Kind.ShouldBe(SqlFailureKind.Unavailable);
+        failure.Code.ShouldBe(GovernedSqlErrorCodes.SourceUnavailable);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void SqlFailureKind_Unavailable_IsLastOrdinal()
+    {
+        var values = Enum.GetValues<SqlFailureKind>();
+
+        values[^1].ShouldBe(SqlFailureKind.Unavailable);
+        ((int)SqlFailureKind.Internal).ShouldBe(values.Length - 2);
     }
 }

@@ -25,6 +25,15 @@ public sealed class ProductConnector : IAutherisConnector
         _records = new ProductRecordSource(router ?? throw new ArgumentNullException(nameof(router)), store ?? throw new ArgumentNullException(nameof(store)), productObject, readAudit);
     }
 
+    /// <summary>
+    /// The only way a product table gets a reader. Returns null for a non-product table or missing infrastructure; the caller must then
+    /// deny and never fall back to a registered connector.
+    /// </summary>
+    public static IAutherisConnector? TryCreate(TableMetadata metadata, IProductResultRouter? router, ITableCacheStore? cache, IProductReadAudit? audit) =>
+        metadata is null || router is null || cache is null || !ProductSource.IsProductSource(metadata.Identifier.Domain)
+            ? null
+            : new ProductConnector(router, cache, metadata.Identifier, audit);
+
     public string ConnectorId => ProductSource.Name;
 
     public string ConnectorType => ProductSource.Name;

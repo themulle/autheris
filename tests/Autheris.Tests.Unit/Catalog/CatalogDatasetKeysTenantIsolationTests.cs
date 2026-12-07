@@ -25,8 +25,9 @@ public sealed class CatalogDatasetKeysTenantIsolationTests
     private static readonly TableIdentifier Foreign = new("hr", "dbo", "salaries");
     private static readonly Guid ForeignGuid = Guid.NewGuid();
     private static readonly Guid OwnGuid = Guid.NewGuid();
+    private static readonly TableIdentifier Shared = new("ref", "dbo", "countries");
 
-    private static TableMetadata Meta(TableIdentifier id, Guid guid, string owner) => new()
+    private static TableMetadata Meta(TableIdentifier id, Guid guid, string? owner) => new()
     {
         Identifier = id,
         OwnerTenantId = owner,
@@ -34,12 +35,12 @@ public sealed class CatalogDatasetKeysTenantIsolationTests
         Columns = [new TableColumn { TableId = guid, ColumnName = "id", DataType = "int" }]
     };
 
-    private static InMemoryTableMetadataRepository Repo() => new(Meta(Own, OwnGuid, "tenant-a"), Meta(Foreign, ForeignGuid, "tenant-b"));
+    private static InMemoryTableMetadataRepository Repo() => new(Meta(Own, OwnGuid, "tenant-a"), Meta(Foreign, ForeignGuid, "tenant-b"), Meta(Shared, Guid.NewGuid(), null));
 
-    private static DefaultHttpContext Http()
+    private static DefaultHttpContext Http(string role = "GovernanceAdmin")
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-1"), new Claim("tenant_id", TenantA.Value), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "Bearer"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-1"), new Claim("tenant_id", TenantA.Value), new Claim(ClaimTypes.Role, role)], "Bearer"));
         var http = new DefaultHttpContext { User = principal, RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         http.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA);
         http.Items[SecurityPrincipalContext.TenantIdItemKey] = TenantA;
@@ -56,9 +57,9 @@ public sealed class CatalogDatasetKeysTenantIsolationTests
         return (http.Response.StatusCode, body);
     }
 
-    private static Task<(int Status, string Body)> SetKeysAsync(string id, InMemoryTableMetadataRepository repo, InMemoryAuditWriter audit)
+    private static Task<(int Status, string Body)> SetKeysAsync(string id, InMemoryTableMetadataRepository repo, InMemoryAuditWriter audit, string role = "GovernanceAdmin")
     {
-        var http = Http();
+        var http = Http(role);
         return RunAsync(
             CatalogApiEndpoints.SetDatasetKeysHandler(id, new SetDatasetKeysDto(PrimaryKey: ["id"]), repo, audit, http, CancellationToken.None).GetAwaiter().GetResult(),
             http);
@@ -131,5 +132,73 @@ public sealed class CatalogDatasetKeysTenantIsolationTests
 
         result.Status.ShouldBe(StatusCodes.Status200OK);
         repo.KeyReplacements.ShouldHaveSingleItem().ShouldBe(Own);
+    }
+
+    [Fact]
+    public async Task SetRequiredFilters_ForeignTenantTable_ByGuid_Returns404LikeUnknown()
+    {
+        var repo = Repo();
+        var audit = new InMemoryAuditWriter();
+
+        async Task<(int Status, string Body)> CallAsync(string id)
+        {
+            var http = Http();
+            return await RunAsync(
+                await CatalogApiEndpoints.SetDatasetRequiredFiltersHandler(id, new SetDatasetRequiredFiltersDto(RequiredFilterColumns: ["id"]), repo, audit, http, CancellationToken.None),
+                http);
+        }
+
+        var foreign = await CallAsync(ForeignGuid.ToString("D"));
+        var unknown = await CallAsync(Guid.NewGuid().ToString("D"));
+
+        foreign.Status.ShouldBe(StatusCodes.Status404NotFound);
+        foreign.ShouldBe(unknown);
+        repo.UpsertCalls.ShouldBe(0);
+        audit.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SetKeys_OwnTenantTable_ByGuid_Succeeds()
+    {
+        var repo = Repo();
+        var result = await SetKeysAsync(OwnGuid.ToString("D"), repo, new InMemoryAuditWriter());
+
+        result.Status.ShouldBe(StatusCodes.Status200OK);
+        repo.KeyReplacements.ShouldHaveSingleItem().ShouldBe(Own);
+    }
+
+    [Fact]
+    public async Task SetKeys_SharedTable_TenantBoundAdmin_Returns404LikeUnknown()
+    {
+        var repo = Repo();
+        var audit = new InMemoryAuditWriter();
+
+        var shared = await SetKeysAsync("ref.dbo.countries", repo, audit);
+        var unknown = await SetKeysAsync("ref.dbo.nothere", repo, audit);
+
+        shared.Status.ShouldBe(StatusCodes.Status404NotFound);
+        shared.ShouldBe(unknown);
+        repo.KeyReplacements.ShouldBeEmpty();
+        audit.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SetKeys_SharedTable_ClusterAdmin_Succeeds()
+    {
+        var repo = Repo();
+        var result = await SetKeysAsync("ref.dbo.countries", repo, new InMemoryAuditWriter(), role: "ClusterAdmin");
+
+        result.Status.ShouldBe(StatusCodes.Status200OK);
+        repo.KeyReplacements.ShouldHaveSingleItem().ShouldBe(Shared);
+    }
+
+    [Fact]
+    public async Task SetKeys_ForeignTenantTable_ClusterAdminWithoutTenantSelection_Returns404()
+    {
+        var repo = Repo();
+        var result = await SetKeysAsync("hr.dbo.salaries", repo, new InMemoryAuditWriter(), role: "ClusterAdmin");
+
+        result.Status.ShouldBe(StatusCodes.Status404NotFound);
+        repo.KeyReplacements.ShouldBeEmpty();
     }
 }

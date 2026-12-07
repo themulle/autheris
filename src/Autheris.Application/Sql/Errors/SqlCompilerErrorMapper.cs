@@ -49,6 +49,20 @@ public static class SqlCompilerErrorMapper
         "autheris_sql_compiler_invariant_failures_total",
         description: "Gateway defects of the governed SQL compiler that failed closed (SQL_COMPILER_INVARIANT, DML_CHECKED_EXECUTION_REQUIRED).");
 
+    /// <summary>The first <see cref="Autheris.Application.Products.ProductLoadException"/> of the exception chain, or null; one probe for every channel adapter.</summary>
+    public static Autheris.Application.Products.ProductLoadException? FindProductLoad(Exception? exception)
+    {
+        for (var (current, depth) = (exception, 0); current is not null && depth < MaxDepth; current = current.InnerException, depth++)
+        {
+            if (current is Autheris.Application.Products.ProductLoadException found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Maps an exception (or an exception in its inner chain) to the stable error; false when it is not a governed SQL error.</summary>
     public static bool TryMap(Exception? exception, out SqlErrorMapping mapping)
     {
@@ -139,6 +153,8 @@ public static class SqlCompilerErrorMapper
 
     private static readonly Func<Exception, SqlErrorMapping?>[] Rules =
     [
+        // A product load failure precedes every other row: its inner exception belongs to the definer and must never decide the caller's answer.
+        e => e is Autheris.Application.Products.ProductLoadException ple ? MapProductLoad(ple.Code) : null,
         e => e is SqlCostExceededException ? Of(400, GovernedSqlErrorCodes.QueryCostExceeded) : null,
         e => e is Autheris.Application.Policy.WriteGrants.WriteBudgetExhaustedException
             or Autheris.Application.Sql.WebSqlPolicyException { Code: GovernedSqlErrorCodes.WriteBudgetExhausted }
@@ -301,6 +317,33 @@ public static class SqlCompilerErrorMapper
             Column = located ? col.Column : null,
             Hint = $"The column '{name}' does not exist on the referenced tables. Check the spelling against the catalog.",
             Subject = new SqlErrorSubject(SqlErrorSubject.ColumnName, name)
+        };
+    }
+
+    private const string ProductLoadLimit = "ProductLoad";
+    private const string ProductUnavailableTitle = "The data product is temporarily unavailable. Retry later.";
+    private const string ProductLoadFailedTitle = "The data product could not be loaded. Retry later.";
+    private const string ProductStaleTitle = "The data product is out of date and is being refreshed. Retry later.";
+    private const string ProductLoadInProgressTitle = "The data product is being loaded. Retry later.";
+    private const string ProductBaseObjectInactiveTitle = "A base object of the data product is not available. Retry later.";
+    private const string ProductLimitExceededTitle = "The data product exceeds a load limit.";
+    private const string ProductDefinitionChangedTitle = "The data product definition changed. Retry the request.";
+
+    /// <summary>The fixed text of a product load code; the same text on every channel.</summary>
+    internal static string ProductLoadTitle(string code) => MapProductLoad(code).Title;
+
+    /// <summary>The fixed status, code and text of a product load failure; an unknown code is the generic load failure and is never echoed.</summary>
+    private static SqlErrorMapping MapProductLoad(string? code)
+    {
+        return code switch
+        {
+            Autheris.Application.Products.ProductErrorCodes.Unavailable => new(503, code, ProductUnavailableTitle),
+            Autheris.Application.Products.ProductErrorCodes.Stale => new(503, code, ProductStaleTitle),
+            Autheris.Application.Products.ProductErrorCodes.LoadInProgress => new(503, code, ProductLoadInProgressTitle),
+            Autheris.Application.Products.ProductErrorCodes.BaseObjectInactive => new(503, code, ProductBaseObjectInactiveTitle),
+            Autheris.Application.Products.ProductErrorCodes.LimitExceeded => new(422, code, ProductLimitExceededTitle, ProductLoadLimit),
+            Autheris.Application.Products.ProductErrorCodes.DefinitionChanged => new(409, code, ProductDefinitionChangedTitle),
+            _ => new(503, Autheris.Application.Products.ProductErrorCodes.LoadFailed, ProductLoadFailedTitle)
         };
     }
 

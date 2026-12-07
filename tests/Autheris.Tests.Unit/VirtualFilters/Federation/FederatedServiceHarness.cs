@@ -104,7 +104,9 @@ internal static class FederatedServiceHarness
         VirtualFilterFederationOptions? federation = null,
         List<(LogLevel Level, string Message)>? logs = null,
         bool consentBypass = false,
-        IMandatoryRowFilterResolver? resolverOverride = null)
+        IMandatoryRowFilterResolver? resolverOverride = null,
+        Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
+        IReadOnlyList<string>? allowedTransports = null)
     {
         var repository = Substitute.For<ITableMetadataRepository>();
         foreach (var (table, _) in tables)
@@ -119,7 +121,7 @@ internal static class FederatedServiceHarness
             {
                 Enabled = true,
                 DefaultDataSourceName = tables[0].Table.Identifier.Domain,
-                CrossSource = new CrossSourceOptions { Enabled = true, AllowedTransports = ["WebSql"], TimeoutSeconds = timeoutSeconds ?? 0, MaxStagedRowsPerTable = maxStagedRowsPerTable ?? 0 }
+                CrossSource = new CrossSourceOptions { Enabled = true, AllowedTransports = allowedTransports?.ToList() ?? ["WebSql"], TimeoutSeconds = timeoutSeconds ?? 0, MaxStagedRowsPerTable = maxStagedRowsPerTable ?? 0 }
             },
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxMemory = "256MB", MaxTempDirectorySize = "0B" },
             VirtualFilters = new VirtualFilterOptions { Federation = federation ?? new VirtualFilterFederationOptions() },
@@ -141,6 +143,7 @@ internal static class FederatedServiceHarness
             Staging(StubRegistry.For(tables.ToArray()), options, audit, logs == null ? null : new ListLogger<FederatedStagingService>(logs)),
             new DuckDbOlapEngine(options.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance),
             sqlEngine: FastSqlEngine.Default,
+            costQuota: costQuota,
             consentResolution: consents == null ? null : new ConsentResolutionService(),
             consentRepository: consents,
             mandatoryFilters: resolverOverride ?? resolver,

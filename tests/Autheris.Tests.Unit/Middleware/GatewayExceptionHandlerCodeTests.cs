@@ -37,6 +37,38 @@ public sealed class GatewayExceptionHandlerCodeTests
     }
 
     [Fact]
+    public async Task WrappedCostRejection_CarriesFigures_WithoutExceptionText()
+    {
+        // #1650: the global handler answers a cost rejection with the same figures as WebSQL, also when it is wrapped.
+        var (status, body, raw) = await HandleAsync(
+            new InvalidOperationException("finance.payroll secret", new TrinoSqlEngine.Ast.Emit.SqlCostExceededException(3051, 2000)));
+
+        status.ShouldBe(400);
+        body.GetProperty("code").GetString().ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.QueryCostExceeded);
+        body.GetProperty("estimatedCost").GetInt32().ShouldBe(3051);
+        body.GetProperty("maxAllowedCost").GetInt32().ShouldBe(2000);
+        raw.ShouldNotContain("finance.payroll");
+        raw.ShouldNotContain("secret");
+    }
+
+    [Fact]
+    public async Task QuotaExhaustion_CarriesRetryAfter()
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var handler = new GatewayExceptionHandler(NullLogger<GatewayExceptionHandler>.Instance);
+
+        (await handler.TryHandleAsync(context, new TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException(12), CancellationToken.None)).ShouldBeTrue();
+
+        context.Response.StatusCode.ShouldBe(429);
+        context.Response.Headers.RetryAfter.ToString().ShouldBe("12");
+        context.Response.Body.Position = 0;
+        using var doc = JsonDocument.Parse(await new StreamReader(context.Response.Body).ReadToEndAsync());
+        doc.RootElement.GetProperty("retryAfterSeconds").GetInt32().ShouldBe(12);
+        doc.RootElement.TryGetProperty("estimatedCost", out _).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task BadHttpRequest_Is400BadRequest_WithFixedMessage_SEC_PG_14()
     {
         var (status, body, raw) = await HandleAsync(
@@ -89,5 +121,46 @@ public sealed class GatewayExceptionHandlerCodeTests
         status.ShouldBe(statusCode);
         body.GetProperty("code").GetString().ShouldBe(code);
         raw.ShouldNotContain("secret-header-name");
+    }
+
+    [Fact]
+    public async Task ProductStale_Answers503WithRetryAfter5()
+    {
+        var (status, body, raw) = await HandleAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.Stale, new InvalidOperationException("secret-definer-table")));
+
+        status.ShouldBe(503);
+        body.GetProperty("code").GetString().ShouldBe("PRODUCT_STALE");
+        raw.ShouldNotContain("secret-definer-table");
+    }
+
+    [Fact]
+    public async Task ProductDefinitionChanged_Answers409WithoutRetryAfter()
+    {
+        var (status, body, _) = await HandleAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.DefinitionChanged));
+
+        status.ShouldBe(409);
+        body.GetProperty("code").GetString().ShouldBe("PRODUCT_DEFINITION_CHANGED");
+        body.TryGetProperty("retryAfterSeconds", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ProductLimitExceeded_Answers422WithLimit()
+    {
+        var (status, body, raw) = await HandleAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.LimitExceeded));
+
+        status.ShouldBe(422);
+        body.GetProperty("code").GetString().ShouldBe("PRODUCT_LIMIT_EXCEEDED");
+        raw.ShouldContain("ProductLoad");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ProductLoad_WithSecurityInner_Answers503NotPolicyViolation()
+    {
+        var (status, body, raw) = await HandleAsync(new Autheris.Application.Products.ProductLoadException(Autheris.Application.Products.ProductErrorCodes.LoadFailed, new System.Security.SecurityException("secret-definer-table")));
+
+        status.ShouldBe(503);
+        body.GetProperty("code").GetString().ShouldBe("PRODUCT_LOAD_FAILED");
+        raw.ShouldNotContain("secret-definer-table");
     }
 }

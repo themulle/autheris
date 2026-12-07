@@ -25,6 +25,7 @@ Autheris.Application.Mcp.Services.McpDatasetCatalog::VisibleSetAsync | MCP datas
 Autheris.Application.Mcp.Services.SemanticMcpCompiler::GetSemanticResourcesAsync | Semantic MCP compiler enumerating active semantic resources.
 Autheris.Application.Mcp.Services.SemanticMcpCompiler::ReadSemanticResourceAsync | Semantic MCP compiler reading semantic resource definitions.
 Autheris.Application.OData.ODataHandler::GetAuthorizedTablesCoreAsync | OData handler building Edm model metadata over authorized tables.
+Autheris.Application.OData.ODataHandler::GetEntityNameIndexAsync | OData entity name index builder: one caller-independent read per catalog version (cached by version), so query responses name @odata.context without a per-query catalog read.
 Autheris.Application.OData.Services.DynamicOpenApiGenerator::GetOpenApiTablesAsync | Dynamic OpenAPI document generator enumerating exposed tables.
 Autheris.Application.Olap.OlapStagingService::ResolveUniqueUnqualifiedTableAsync | OLAP staging job resolving unqualified target table names.
 Autheris.Application.Policy.Pdp.EffectiveAccessService::FindVisiblePatternTablesAsync | Governance effective-access report scanning tables matching pattern grants.

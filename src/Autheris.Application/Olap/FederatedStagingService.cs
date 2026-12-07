@@ -768,9 +768,7 @@ public sealed class FederatedStagingService : IFederatedStagingService
         if (Autheris.Application.Products.ProductSource.IsProductSource(metadata.Identifier.Domain) ||
             Autheris.Application.Products.ProductSource.IsProductSource(metadata.Table.SourceName))
         {
-            return _productRouter is null || _productCache is null || !Autheris.Application.Products.ProductSource.IsProductSource(metadata.Identifier.Domain)
-                ? null
-                : new Autheris.Application.Products.ProductConnector(_productRouter, _productCache, metadata.Identifier, _productReadAudit);
+            return Autheris.Application.Products.ProductConnector.TryCreate(metadata, _productRouter, _productCache, _productReadAudit);
         }
 
         if (metadata.Table.DataSourceType == DataSourceType.Sql)

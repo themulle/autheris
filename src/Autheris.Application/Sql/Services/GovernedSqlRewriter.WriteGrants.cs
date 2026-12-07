@@ -79,7 +79,7 @@ public sealed partial class GovernedSqlRewriter
         if (!decision.IsAllowed || decision.WriteGrant is null)
         {
             _logger?.LogWarning("WebSQL DML write access to table {Table} denied: {Reasons}", target.FullName, string.Join("; ", decision.DeniedReasons));
-            throw SqlDataSourceResolver.TableDenied(target);
+            throw SqlDataSourceResolver.TableDenied(target, DmlDenyCodes.WriteDenied, decision.WriteGrant?.DenyCode ?? FirstReasonCode(decision));
         }
 
         var permit = BuildWritePermit(metadata.StatementType, tableMeta, decision.WriteGrant);
@@ -182,6 +182,10 @@ public sealed partial class GovernedSqlRewriter
             PrimaryKeyColumns: pkCols,
             BoundedMaxRows: bounded ? writeGrant.MaxRowsPerStatement ?? policy!.MaxRowsPerStatement ?? TableWritePolicy.DefaultBoundedMaxRows : null);
     }
+
+    /// <summary>The first reason code of a denied decision (audit only), or null.</summary>
+    private static string? FirstReasonCode(TableAccessDecision decision) =>
+        decision.Reasons is { Count: > 0 } reasons ? reasons[0].Code : null;
 
     // A DML target without a tenant column is exempt only by its exact schema-qualified name (case-insensitive, never by suffix or bare table name).
     private static bool IsDmlTenantExempt(TableIdentifier id, IEnumerable<string>? exemptTables)

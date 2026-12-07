@@ -213,7 +213,7 @@ public sealed partial class GovernedSqlExecutor
             {
                 try
                 {
-                    plan.Admission = await AdmitCostAsync(request with { RowLimit = fullLimit }, user, full!.Metadata, rewrite.IndexHints, ct).ConfigureAwait(false);
+                    plan.Admission = await AdmitCostAsync(request with { RowLimit = fullLimit }, user, full!.Metadata, page: null, rewrite.IndexHints, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
                 {

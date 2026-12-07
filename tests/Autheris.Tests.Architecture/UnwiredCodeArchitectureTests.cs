@@ -7,7 +7,6 @@ using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Model;
 using Autheris.Modules.Dbt;
-using Autheris.Application.State.Caching.TableCache.Governance;
 using Shouldly;
 using Xunit;
 
@@ -108,6 +107,7 @@ public sealed class UnwiredCodeArchitectureTests
     [InlineData("McpStdioRunner")]
     [InlineData("IMcpStdioRunner")]
     [InlineData("TableCacheAdminEndpoints")]
+    [InlineData("GovernedTableCacheExecutionService")]
     public void Unwired_types_do_not_exist_in_production_assemblies(string typeName)
     {
         foreach (var assembly in ProductionAssemblies)
@@ -117,12 +117,6 @@ public sealed class UnwiredCodeArchitectureTests
                 t.FullName?.EndsWith("." + typeName, StringComparison.Ordinal) == true);
             found.ShouldBeFalse($"Unwired type '{typeName}' must not exist in {assembly.GetName().Name}.");
         }
-    }
-
-    [Fact]
-    public void Governed_table_cache_execution_service_is_retained()
-    {
-        typeof(GovernedTableCacheExecutionService).ShouldNotBeNull();
     }
 
     [Theory]

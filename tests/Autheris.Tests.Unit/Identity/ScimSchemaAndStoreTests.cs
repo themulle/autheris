@@ -41,26 +41,12 @@ public sealed class ScimSchemaAndStoreTests
     [Theory]
     [InlineData("postgresql")]
     [InlineData("sqlserver")]
-    public void Migration0012_SqlAndShapeDelta_Exist_PassLint_AndComposeFromV0001(string engine)
+    public void Base_DeclaresTheScimIdentityCorrelationSchema(string engine)
     {
-        var root = FindRepoRoot();
-        var stepsDir = Path.Combine(root, "src", "Autheris.Infrastructure", "Persistence", "Migrations", "Steps", engine);
-        var sqlPath = Path.Combine(stepsDir, "0013_scim_identity_correlation.sql");
-        var shapePath = Path.Combine(stepsDir, "0013_scim_identity_correlation.shape.json");
-
-        File.Exists(sqlPath).ShouldBeTrue($"Missing migration step SQL: {sqlPath}");
-        File.Exists(shapePath).ShouldBeTrue($"Missing migration step shape sidecar: {shapePath}");
-
-        var rawSql = File.ReadAllText(sqlPath);
-        var rawShape = File.ReadAllText(shapePath);
-
-        var step = SqlMigrationStep.Parse(engine, 13, "scim_identity_correlation", rawSql, rawShape);
-        step.Version.ShouldBe(13);
-        step.Name.ShouldBe("scim_identity_correlation");
-        StepSqlLint.Validate(step.Sql, step.GuardSql, step.Phase3Marker).ShouldBeEmpty();
+        var rawSql = GovernanceBaseStep.ReadSql(engine);
 
         // Check expected columns, tables, and indexes in SQL DDL
-        var normalizedSql = Regex.Replace(step.Sql, @"\s+", " ").ToLowerInvariant();
+        var normalizedSql = Regex.Replace(rawSql, @"\s+", " ").ToLowerInvariant();
         normalizedSql.ShouldContain("identity_users");
         normalizedSql.ShouldContain("object_sid");
         normalizedSql.ShouldContain("immutable_id");
@@ -78,11 +64,7 @@ public sealed class ScimSchemaAndStoreTests
         normalizedSql.ShouldContain("ix_identity_groups_tenant_realm_object_sid");
         normalizedSql.ShouldContain("ix_identity_group_nesting_child");
 
-        // Verify all embedded steps compose cleanly from v0001 through 0012
-        var embeddedSteps = SqlMigrationStep.LoadEmbedded(engine);
-        embeddedSteps.Select(s => s.Version).ShouldContain(13);
-        var deltas = embeddedSteps.ToDictionary(s => s.Version, s => s.ShapeDelta);
-        var composed = GovernanceSchemaShapeLoader.LoadAt(engine, 13, deltas);
+        var composed = GovernanceSchemaShapeLoader.LoadEmbedded(engine);
 
         var users = composed.Tables.First(t => t.Name.Equals("IDENTITY_USERS", StringComparison.OrdinalIgnoreCase));
         users.Columns.Select(c => c.Name.ToLowerInvariant()).ShouldContain("object_sid");

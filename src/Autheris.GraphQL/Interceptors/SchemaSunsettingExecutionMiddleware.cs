@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.GraphQL.Security;
 using HotChocolate.Execution;
 using HotChocolate.Language;
 using Microsoft.AspNetCore.Http;
@@ -80,8 +81,8 @@ public sealed class SchemaSunsettingExecutionMiddleware
             if (eval.IsHardSunsetBlocked)
             {
                 var error = ErrorBuilder.New()
-                    .SetMessage(eval.DeprecationNotice)
-                    .SetCode("FIELD_PERMANENTLY_DECOMMISSIONED")
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.FieldPermanentlyDecommissioned))
+                    .SetCode(GraphQlGateErrorCodes.FieldPermanentlyDecommissioned)
                     .SetExtension("field", field)
                     .SetExtension("table", table)
                     .SetExtension("sunsetting", eval.ExtensionsData)
@@ -94,8 +95,8 @@ public sealed class SchemaSunsettingExecutionMiddleware
             if (eval.ShouldRejectWith426)
             {
                 var error = ErrorBuilder.New()
-                    .SetMessage(eval.DeprecationNotice)
-                    .SetCode("UPGRADE_REQUIRED")
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.UpgradeRequired))
+                    .SetCode(GraphQlGateErrorCodes.UpgradeRequired)
                     .SetExtension("field", field)
                     .SetExtension("table", table)
                     .SetExtension("httpStatusCode", 426)

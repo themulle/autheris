@@ -252,7 +252,7 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
         result.ValidationReport.OutputColumns
             .Single(c => c.Column == "secret_col")
             .EffectiveAccessLevel.ShouldBe(ColumnAccessLevel.Clear);
-        result.ValidationReport.CostEstimate.MaxAllowedCost.ShouldBe(5000);
+        result.ValidationReport.CostEstimate.MaxAllowedCost.ShouldBe(Math.Min(WebSqlCostOptions.DefaultMaxStatementCost, 10000));
         result.ValidationReport.CostEstimate.IsWithinCostLimit.ShouldBeTrue();
         result.ValidationReport.CostEstimate.RowsPerRequest.ShouldNotBeNull();
         result.ValidationReport.CostEstimate.Requests.ShouldNotBeNull();
@@ -518,7 +518,7 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
         using var allowedDoc = JsonDocument.Parse(allowedMcp.ContentJson);
         allowedDoc.RootElement.GetProperty("verdict").GetString().ShouldBe("ALLOWED");
         allowedDoc.RootElement.GetProperty("targetScope").GetString().ShouldBe(TargetReadScope);
-        allowedDoc.RootElement.GetProperty("costEstimate").GetProperty("maxAllowedCost").GetInt32().ShouldBe(5000);
+        allowedDoc.RootElement.GetProperty("costEstimate").GetProperty("maxAllowedCost").GetInt32().ShouldBe(Math.Min(WebSqlCostOptions.DefaultMaxStatementCost, 10000));
         allowedDoc.RootElement.TryGetProperty("indexHints", out var hintsProp).ShouldBeTrue();
         hintsProp.ValueKind.ShouldBe(JsonValueKind.Array);
         allowedDoc.RootElement.TryGetProperty("rows", out _).ShouldBeFalse();

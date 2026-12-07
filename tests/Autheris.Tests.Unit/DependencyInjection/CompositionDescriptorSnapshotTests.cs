@@ -81,7 +81,7 @@ public sealed class CompositionDescriptorSnapshotTests
         services.AddGatewayTelemetry(configuration);
         services.AddDataSourceHierarchicalConfiguration(configuration);
         var gatewayOptions = services.AddGatewayOptions(configuration, environment);
-        services.AddGatewayInfrastructure(gatewayOptions, environment);
+        services.AddGatewayInfrastructure(gatewayOptions, environment, configuration);
         services.AddGatewayAuth(gatewayOptions, environment);
         var demoDataEnabled = DemoDataSwitch.Resolve(gatewayOptions, environment.EnvironmentName);
         services.AddSingleton<IDemoDataSwitch>(new DemoDataSwitch(demoDataEnabled));

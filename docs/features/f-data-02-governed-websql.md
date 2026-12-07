@@ -232,7 +232,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 #### 4.5.2 Dialect and names
 
-- Trino grammar, one statement per request. Only `SELECT` is accepted unless `Gateway:WebSql:AllowDml` is enabled; DML is then governed like reads.
+- Trino grammar, one statement per request. Only `SELECT` is accepted unless `Gateway:WebSql:AllowDml` is enabled; DML is then governed like reads. DML additionally needs a token with the `Sql.Write` scope (in `scp` or the RFC 9068 `scope` claim), an `Idempotency-Key` header and an approved write rule; see the DML checklist in the configuration guide (section 2.19).
 - Use `LIMIT n`, not `TOP n`. Name tables `<dataSource>.<schema>.<table>`, or `<schema>.<table>` in the request's `dataSource` (or the default data source). Physical database- or server-qualified names are refused (`INVALID_IDENTIFIER_QUALIFICATION`).
 - For "latest row per key" queries, use `LEFT JOIN LATERAL (SELECT ... FROM <table2> WHERE <table2>.<key> = <table1>.<key> ORDER BY <ts> DESC LIMIT 1) AS latest ON true` (or `CROSS JOIN LATERAL` to drop keys with no match). On SQL Server sources this compiles to `OUTER APPLY` / `CROSS APPLY` with `TOP (n)`; `ON` on `LEFT`/`INNER JOIN LATERAL` must be `ON true`.
 
@@ -257,6 +257,8 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 - Masked columns come back masked (`columns[].masked: true`). They cannot be used in `WHERE`, `JOIN ... ON` or `ORDER BY` (403 `FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (403 `AGGREGATION_ON_MASKED_COLUMN`).
 - Only functions the gateway permits for the data source's dialect are accepted; any other function is refused (403 `SQL_POLICY_VIOLATION`).
 - Comments (`--` and `/* */`) are accepted and never sent to the data source; a nested block comment is a syntax error. Optimizer hints are not passed on.
+
+- Every refused `INSERT`, `UPDATE` or `DELETE` writes a `WEBSQL_DML_REJECTED` audit record with a closed `denyCode` (for example `READ_ONLY_TOKEN`, `TABLE_SOURCE_MISMATCH`, `TENANT_COLUMN_MISSING`, `WRITE_DENIED`, `COMPILE_REJECTED`) and, where a policy or compiler rule decided, a `policyReason` rule code. The response keeps its fixed code and message; the record holds no value and no statement text. A refusal after the write-ahead intent record is recorded as `WEBSQL_DML_FAILED`.
 
 #### 4.5.6 Time stamps and time zones
 
