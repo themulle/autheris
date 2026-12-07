@@ -95,6 +95,36 @@ dotnet test tests/TrinoSqlEngine.Tests/TrinoSqlEngine.Tests.csproj
     -d '{"query":"{__typename}"}' http://localhost:8080/graphql
   ```
 
+### 2.4 CI integration shards and weights
+CI runs `Autheris.Tests.Integration` in six shards (`.github/workflows/ci.yml`, job `integration-tests`). Shard membership is computed per job by `.github/scripts/integration-shard-filter.py` from the test sources and `tests/Autheris.Tests.Integration/ci-shard-weights.json`.
+
+**Assignment**
+- Classes are placed longest first. Each class goes to the shard with the lowest estimated makespan; ties go to the lowest shard index.
+- Classes that share an xUnit collection run on one lane. Lanes come from the sources: `[Collection(X.Name)]` is lane `X`, a literal that equals a definition's `Name` constant is that definition, any other literal is its own lane, and a class without `[Collection]` is lane `default`. Definitions with `DisableParallelization = true` are serial lanes.
+- With `T` runner threads (`maxParallelThreads` in `xunit.runner.json` when `parallelizeTestCollections` is true, otherwise 1), a shard's estimate is the sum of its serial lanes plus `max(longest other lane, sum of other lanes / T)`. The modelled `T` is capped by `MODELLED_THREAD_CAP` (currently 2) in `integration-shard-filter.py`, so the assignment never assumes more concurrency than has been measured; with `T = 1` it is the plain longest-first balance. Raise the cap only after `--from-run latest --runs 4` has been run on four green `main` pushes that use the parallel lanes and the shard timing report ratios are about 1; set it to 1 to fall back to the plain balance.
+- A class without a usable weight (missing, negative, NaN or infinite) weighs the mean of the valid weights. When unweighted classes exceed 10% of the total weight, a `::warning::` is printed.
+- Shards 1..5 select their classes explicitly; the last shard is the exact complement, so every test runs in exactly one shard even if it is missing from the weights or the lane map. A shard without classes selects nothing.
+- A missing or malformed weights file makes the script exit non-zero, which fails the shard job before `dotnet test`.
+
+**How weights are measured**
+- Weights are seconds of wall time per class, taken from the TRX files of green `main` push runs. The results of a timeline are sorted by start and end, and each result is charged the time from the previous result's end (the first one from its own start). In a serial run the weights of a shard therefore sum to its wall time, including fixture and collection start.
+- TRX `duration` is not used: it excludes per-test `IAsyncLifetime` setup.
+- If the results of a TRX overlap (parallel collections), each lane is measured on its own timeline. The leading fixture start of a lane in parallel mode is not charged.
+- A class weighs the median over the runs (default four), rounded to 0.1 s, so a slow runner does not move it. Classes that no longer exist in the sources are dropped.
+
+**Regenerating the weights**
+```bash
+GH_TOKEN="$(gh auth token)" python3 -I .github/scripts/update-shard-weights.py --from-run latest --runs 4
+# or from TRX files already on disk
+python3 -I .github/scripts/update-shard-weights.py <trx-file-or-dir> [...]
+```
+`--from-run` accepts `latest` or a numeric run id, calls `gh` without a shell, and only uses successful `ci.yml` push runs on `main`. Runs with fewer than six TRX files or with fewer than 90% of the largest result count (for example doc-only runs that execute only Security tests) are skipped; if no run qualifies, the weights file is left untouched. Unreadable TRX files are skipped with a warning.
+
+Regenerate after the parallel-collection configuration changes (once four green `main` pushes exist), and afterwards when the shard timing report warns or the unweighted-class warning appears, at most about monthly. Shard wall time varies by about 0.7x to 1.5x between runners, so regenerating more often mostly adds churn.
+
+**Shard timing report**
+Each shard job appends a "Shard timing report" to its step summary: predicted time, measured time (first start to last end of the shard's TRX), their ratio, unweighted classes in the shard and the five slowest classes by measured time against their weight. The step is non-blocking (`continue-on-error`, runs `if: always()` when .NET sources changed) and never changes the job result. A `::warning::` appears when the ratio is above 1.6 or below 0.6, which is outside the normal runner noise.
+
 ### OpenLineage tenant scoping
 
 `PushLineageGraphAsync(tenant)` only pushes lineage nodes whose `TenantId` equals the pushed tenant. Nodes without a tenant (legacy data) are pushed only for the configured default tenant (`Gateway:Tenancy:DefaultTenantId`). dbt manifest ingestion tags nodes with the request tenant, and the in-memory lineage store replaces only the nodes of the ingesting tenant, keeping other tenants' graphs.
