@@ -404,6 +404,7 @@ public sealed class Issue390DeclarationPathTests : IDisposable
         await _repo.UpsertTableMetadataAsync(Meta(Orders));
         var spy = Substitute.For<ITableMetadataRepository>();
         spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
+        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
 
         var (status, body) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a", "b"], PrimaryKeyDirections: ["DESC"]), spy));
         var (indexStatus, _) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a"], Indexes: [new DatasetIndexDto("ix", ["a", "b"], false, Directions: ["DESC"])]), spy));
