@@ -578,16 +578,26 @@ internal static class DatasetCatalogStore
     }
 
     /// <summary>
-    /// Sets the discovery hidden and samples disabled flags, and replaces the hidden columns.
+    /// Sets the discovery hidden and samples disabled flags, and replaces the hidden columns. <paramref name="tightenOnly"/> applies the edit
+    /// against the locked before-state without loosening it: a set flag stays set and the stored hidden columns are kept (requested spelling first).
     /// </summary>
     internal static Task<DatasetCatalogChange?> SetDiscoveryFlagsAsync(
         DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, TableIdentifier table,
-        bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, CancellationToken ct)
+        bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, CancellationToken ct, bool tightenOnly = false)
     {
         return MutateAsync(conn, tx, dialect, table, actor, async (tableId, before) =>
         {
             var newHidden = discoveryHidden ?? before.DiscoveryHidden;
             var newSamplesDisabled = samplesDisabled ?? before.SamplesDisabled;
+            if (tightenOnly)
+            {
+                newHidden |= before.DiscoveryHidden;
+                newSamplesDisabled |= before.SamplesDisabled;
+                if (hiddenColumns is not null && before.HiddenColumns is { Count: > 0 } stored)
+                {
+                    hiddenColumns = [.. hiddenColumns, .. stored];
+                }
+            }
 
             if (newHidden != before.DiscoveryHidden || newSamplesDisabled != before.SamplesDisabled)
             {
