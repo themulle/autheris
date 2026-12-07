@@ -37,7 +37,8 @@ internal static class GovernanceStoreFactory
         IHostEnvironment? environment = null,
         IAuditChainAnchorStore? auditAnchorStore = null,
         Microsoft.Extensions.Logging.ILogger<PostgreSqlGovernanceRepository>? logger = null,
-        Autheris.Application.Common.Interfaces.IEventBus? eventBus = null)
+        Autheris.Application.Common.Interfaces.IEventBus? eventBus = null,
+        Autheris.Domain.Model.IIndividualGrantLimits? individualGrantLimits = null)
     {
         var env = environment ?? DefaultEnvironment();
         var secrets = NSubstitute.Substitute.For<IKeyVaultSecretProvider>();
@@ -52,7 +53,8 @@ internal static class GovernanceStoreFactory
             NSubstitute.Substitute.For<ICallerContextProvider>(),
             logger,
             eventBus,
-            grantWriter: CreateGrantWriter(dialect));
+            grantWriter: CreateGrantWriter(dialect),
+            individualGrantLimits: individualGrantLimits);
         try
         {
             new PostgreSqlGovernanceMigrationRunner(repository, options).RunAsync().GetAwaiter().GetResult();
@@ -79,7 +81,8 @@ internal static class GovernanceStoreFactory
     public static SqlServerGovernanceRepository CreateSqlServer(
         IEpochValidationService epochValidationService,
         IOptions<GatewayOptions> options,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        Autheris.Domain.Model.IIndividualGrantLimits? individualGrantLimits = null)
     {
         var env = environment ?? DefaultEnvironment();
         var secrets = NSubstitute.Substitute.For<IKeyVaultSecretProvider>();
@@ -91,7 +94,8 @@ internal static class GovernanceStoreFactory
             secrets,
             AuditChainAnchorStoreFactory.CreateForGovernance(options.Value, env, secrets, null, null),
             NSubstitute.Substitute.For<ICallerContextProvider>(),
-            grantWriter: CreateGrantWriter(dialect));
+            grantWriter: CreateGrantWriter(dialect),
+            individualGrantLimits: individualGrantLimits);
         try
         {
             new SqlServerGovernanceMigrationRunner(repository, options).RunAsync().GetAwaiter().GetResult();

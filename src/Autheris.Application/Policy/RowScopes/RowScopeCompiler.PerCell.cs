@@ -55,7 +55,7 @@ public sealed partial class RowScopeCompiler
 
         var denyRowFilters = activeConsents
             .Where(c => c.Effect == ConsentEffect.Deny && c.RowFilters.Count > 0 &&
-                        ConsentResolutionService.IsApplicable(c, table, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids))
+                        ConsentResolutionService.IsApplicable(c, table, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids, _grantLimits))
             .Select(static c => c.RowFilters)
             .ToList();
 
@@ -298,7 +298,7 @@ public sealed partial class RowScopeCompiler
         return scopes;
     }
 
-    private static (HashSet<string> HardDenied, HashSet<string> HardMasked) CollectFilterlessDenyColumnCaps(
+    private (HashSet<string> HardDenied, HashSet<string> HardMasked) CollectFilterlessDenyColumnCaps(
         IReadOnlyList<Consent> activeConsents,
         TableIdentifier table,
         DateTimeOffset now,
@@ -316,7 +316,7 @@ public sealed partial class RowScopeCompiler
             if (consent.Effect != ConsentEffect.Deny ||
                 consent.RowFilters.Count > 0 ||
                 consent.RowScope.Count > 0 ||
-                !ConsentResolutionService.IsApplicable(consent, table, now, userSid, groupSids, roles, allUserSids))
+                !ConsentResolutionService.IsApplicable(consent, table, now, userSid, groupSids, roles, allUserSids, _grantLimits))
             {
                 continue;
             }

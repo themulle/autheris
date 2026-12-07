@@ -64,7 +64,7 @@ public sealed partial class SemanticMetricQueryService
         {
             var now = _timeProvider.GetUtcNow();
             var allSubjectConsents = (await _consentRepository.GetAllActiveConsentsForSubjectsAsync(subjects, roles, now, tenantId, ct).ConfigureAwait(false))
-                .Where(c => c.TenantId == tenantId && c.IsActive(now))
+                .Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits))
                 .ToList();
 
             var matchedMetricConsents = new List<Consent>();
@@ -84,7 +84,7 @@ public sealed partial class SemanticMetricQueryService
                 foreach (var candidateId in CandidateSemanticObjectIdentifiers(tenantId, semanticModelName))
                 {
                     var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, tenantId, ct).ConfigureAwait(false);
-                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now)))
+                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits)))
                     {
                         if (semanticObjectConsents.All(existing => existing.Id != c.Id))
                         {
@@ -117,7 +117,7 @@ public sealed partial class SemanticMetricQueryService
                 foreach (var candidateId in CandidateMetricIdentifiers(table, metric.Name))
                 {
                     var specific = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, candidateId, now, tenantId, ct).ConfigureAwait(false);
-                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now)))
+                    foreach (var c in specific.Where(c => c.TenantId == tenantId && c.IsActive(now, _grantLimits)))
                     {
                         if (metricConsents.All(existing => existing.Id != c.Id))
                         {

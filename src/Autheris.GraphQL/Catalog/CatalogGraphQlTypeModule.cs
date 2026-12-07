@@ -24,7 +24,7 @@ using Microsoft.Extensions.Options;
 
 namespace Autheris.GraphQL.Catalog;
 
-public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable, ICatalogSchemaDiagnostics
+public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable, ICatalogSchemaDiagnostics, ICatalogTableMetadataLookup
 {
     private readonly ITableMetadataRepository _metadataRepo;
     private readonly ITableRelationRepository _relationRepo;
@@ -117,11 +117,10 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         return (nullable, new NonNullTypeNode(nullable));
     }
 
-    /// <summary>
-    /// Issue #421: Ambient table metadata lookup for GraphQL cost analysis.
-    /// </summary>
-    public static Func<string, TableMetadata?>? CurrentLookup { get; set; }
+    /// <summary>Issue #177: the relation cardinalities this module registers while building; host-owned (injected), never process-global.</summary>
+    public ICatalogRelationRegistry RelationRegistry => _relationRegistry;
 
+    /// <inheritdoc />
     public TableMetadata? GetTableMetadataForField(string fieldName)
     {
         var model = _currentSchemaModel;
@@ -140,6 +139,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Catalog.ICatalogSnapshotProvider? _snapshotProvider;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry;
+    private readonly ICatalogRelationRegistry _relationRegistry;
     private volatile string _builtProceduresFingerprint = string.Empty;
 
     /// <summary>Logical source -> was it visible over GraphQL when the schema was built (issue #447).</summary>
@@ -161,8 +161,10 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
         IEventBus? eventBus = null,
         Autheris.Application.Catalog.ICatalogSnapshotProvider? snapshotProvider = null,
         string defaultBucketTimeZone = AggregationOptions.UtcTimeZoneId,
-        Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null)
+        Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
+        ICatalogRelationRegistry? relationRegistry = null)
     {
+        _relationRegistry = relationRegistry ?? new DefaultCatalogRelationRegistry();
         _defaultBucketTimeZone = defaultBucketTimeZone;
         _procedureRegistry = procedureRegistry;
         _transportResolver = transportResolver;
@@ -325,7 +327,6 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
                 schemaModel = pending.Model;
                 _transportSeen = pending.TransportSeen;
                 _currentSchemaModel = schemaModel;
-                CurrentLookup = GetTableMetadataForField;
                 if (publishedVersion.HasValue)
                 {
                     Volatile.Write(ref _builtStructureVersion, publishedVersion.Value.StructureVersion);
@@ -549,7 +550,7 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
                 }
             }
 
-            AddRelationFields(d, table, schemaModel);
+            AddRelationFields(d, table, schemaModel, _relationRegistry);
         }));
 
         if (table.Metadata.DataSourceType == DataSourceType.Sql)

@@ -27,6 +27,7 @@ namespace Autheris.Application.Governance.Requests;
 /// </summary>
 public sealed partial class PermissionRequestEngine : IPermissionRequestEngine
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     private readonly IConsentApprovalRepository _approvalRepository;
     private readonly IAuditWriter _auditWriter;
     private readonly ApproverResolver _approverResolver;
@@ -93,8 +94,10 @@ public sealed partial class PermissionRequestEngine : IPermissionRequestEngine
         Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore? assignmentStore = null,
         IGovernanceWriteInvalidator? writeInvalidator = null,
         ICatalogVisibilityService? catalogVisibility = null,
-        ITableWritePolicyRepository? writePolicyRepository = null)
+        ITableWritePolicyRepository? writePolicyRepository = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _approvalRepository = approvalRepository ?? throw new ArgumentNullException(nameof(approvalRepository));
         _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _approverResolver = approverResolver ?? throw new ArgumentNullException(nameof(approverResolver));

@@ -451,7 +451,7 @@ public sealed class AggregationIndexPricingTests
     [Trait("Category", "Security")]
     public async Task CostAndQuotaMiddleware_EnforcesAggregateSurcharge_AndMergesAutherisExtensions()
     {
-        // End-to-end middleware execution with CurrentLookup and an authenticated user + IAccessDecisionPoint:
+        // End-to-end middleware execution with the host's table metadata lookup and an authenticated user + IAccessDecisionPoint:
         // charges surcharged aggregate cost, suppresses denied column from helpfulIndexColumns,
         // and merges extensions.autheris.indexHints without clobbering sibling keys inside extensions.autheris.
         var ordersMeta = CreateOrdersMetadata(indexCustomerId: false);
@@ -499,6 +499,8 @@ public sealed class AggregationIndexPricingTests
         services.AddSingleton(Options.Create(gatewayOptions));
         services.AddSingleton<IClientTierResolver>(new ClientTierResolver(NullLogger<ClientTierResolver>.Instance, Options.Create(gatewayOptions)));
         services.AddSingleton<IQueryCostQuota, QueryCostQuota>();
+        services.AddSingleton<ICatalogTableMetadataLookup>(new StubTableMetadataLookup(name =>
+            string.Equals(name, "orders", StringComparison.OrdinalIgnoreCase) ? ordersMeta : null));
         var builder = services.AddGraphQLServer().AddDocumentFromString(Sdl);
         foreach (var type in Utf8GraphQLParser.Parse(Sdl).Definitions.OfType<ObjectTypeDefinitionNode>())
         {
@@ -528,47 +530,36 @@ public sealed class AggregationIndexPricingTests
             .UseDefaultPipeline()
             .BuildRequestExecutorAsync();
 
-        var prevLookup = CatalogGraphQlTypeModule.CurrentLookup;
-        try
-        {
-            CatalogGraphQlTypeModule.CurrentLookup = name =>
-                string.Equals(name, "orders", StringComparison.OrdinalIgnoreCase) ? ordersMeta : null;
+        // 1. Visible groupBy column emits helpfulIndexColumns: ["region"] and preserves sibling autheris keys
+        var query = "{ orders_aggregate(groupBy: [region], aggregates: [{ fn: COUNT, alias: \"c\" }]) { count } }";
+        int unsurcharged = QueryCostAnalyzerRule.CalculateCost(Utf8GraphQLParser.Parse(query), executor.Schema, costOptions: new QueryCostOptions { UnindexedRootListSurchargeMultiplier = 1.0 });
 
-            // 1. Visible groupBy column emits helpfulIndexColumns: ["region"] and preserves sibling autheris keys
-            var query = "{ orders_aggregate(groupBy: [region], aggregates: [{ fn: COUNT, alias: \"c\" }]) { count } }";
-            int unsurcharged = QueryCostAnalyzerRule.CalculateCost(Utf8GraphQLParser.Parse(query), executor.Schema, costOptions: new QueryCostOptions { UnindexedRootListSurchargeMultiplier = 1.0 });
+        var result = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(query).Build());
+        result.Errors.ShouldBeEmpty();
+        result.Extensions.ShouldNotBeNull();
+        var extAutheris = result.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!;
+        extAutheris.ShouldContainKey("maskedFields");
+        var hints = ToHints(extAutheris["indexHints"]);
+        hints.ShouldHaveSingleItem();
+        hints[0].Root.ShouldBe("orders_aggregate");
+        hints[0].HelpfulIndexColumns.ShouldBe(["region"]);
 
-            var result = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(query).Build());
-            result.Errors.ShouldBeEmpty();
-            result.Extensions.ShouldNotBeNull();
-            var extAutheris = result.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!;
-            extAutheris.ShouldContainKey("maskedFields");
-            var hints = ToHints(extAutheris["indexHints"]);
-            hints.ShouldHaveSingleItem();
-            hints[0].Root.ShouldBe("orders_aggregate");
-            hints[0].HelpfulIndexColumns.ShouldBe(["region"]);
+        await rateLimiter.Received(1).ReserveCostQuotaAsync(
+            Arg.Any<string>(),
+            Arg.Is<int>(c => c == unsurcharged * 2),
+            Arg.Any<ClientQuotaPolicy>(),
+            Arg.Any<CancellationToken>());
 
-            await rateLimiter.Received(1).ReserveCostQuotaAsync(
-                Arg.Any<string>(),
-                Arg.Is<int>(c => c == unsurcharged * 2),
-                Arg.Any<ClientQuotaPolicy>(),
-                Arg.Any<CancellationToken>());
-
-            // 2. Denied column in filter triggers all-or-nothing helpfulIndexColumns: [] through middleware PDP evaluation
-            accessor.HttpContext = CreateHttpContext();
-            var deniedQuery = "{ orders_aggregate(where: { region: { eq: \"EU\" }, secret_col: { eq: \"x\" } }, groupBy: [region], aggregates: [{ fn: COUNT, alias: \"c\" }]) { count } }";
-            var deniedResult = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(deniedQuery).Build());
-            deniedResult.Errors.ShouldBeEmpty();
-            deniedResult.Extensions.ShouldNotBeNull();
-            var deniedAutheris = deniedResult.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!;
-            var deniedHints = ToHints(deniedAutheris["indexHints"]);
-            deniedHints.ShouldHaveSingleItem();
-            deniedHints[0].HelpfulIndexColumns.ShouldBeEmpty();
-        }
-        finally
-        {
-            CatalogGraphQlTypeModule.CurrentLookup = prevLookup;
-        }
+        // 2. Denied column in filter triggers all-or-nothing helpfulIndexColumns: [] through middleware PDP evaluation
+        accessor.HttpContext = CreateHttpContext();
+        var deniedQuery = "{ orders_aggregate(where: { region: { eq: \"EU\" }, secret_col: { eq: \"x\" } }, groupBy: [region], aggregates: [{ fn: COUNT, alias: \"c\" }]) { count } }";
+        var deniedResult = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(deniedQuery).Build());
+        deniedResult.Errors.ShouldBeEmpty();
+        deniedResult.Extensions.ShouldNotBeNull();
+        var deniedAutheris = deniedResult.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!;
+        var deniedHints = ToHints(deniedAutheris["indexHints"]);
+        deniedHints.ShouldHaveSingleItem();
+        deniedHints[0].HelpfulIndexColumns.ShouldBeEmpty();
     }
 
     [Fact]
@@ -621,6 +612,8 @@ public sealed class AggregationIndexPricingTests
         services.AddSingleton(Options.Create(gatewayOptions));
         services.AddSingleton<IClientTierResolver>(new ClientTierResolver(NullLogger<ClientTierResolver>.Instance, Options.Create(gatewayOptions)));
         services.AddSingleton<IQueryCostQuota, QueryCostQuota>();
+        services.AddSingleton<ICatalogTableMetadataLookup>(new StubTableMetadataLookup(name =>
+            string.Equals(name, "orders", StringComparison.OrdinalIgnoreCase) ? ordersMeta : null));
         var builder = services.AddGraphQLServer().AddDocumentFromString(Sdl);
         foreach (var type in Utf8GraphQLParser.Parse(Sdl).Definitions.OfType<ObjectTypeDefinitionNode>())
         {
@@ -646,42 +639,36 @@ public sealed class AggregationIndexPricingTests
             .UseDefaultPipeline()
             .BuildRequestExecutorAsync();
 
-        var prevLookup = CatalogGraphQlTypeModule.CurrentLookup;
-        try
-        {
-            CatalogGraphQlTypeModule.CurrentLookup = name =>
-                string.Equals(name, "orders", StringComparison.OrdinalIgnoreCase) ? ordersMeta : null;
+        // 1. Relay Connection field strips "Connection" and resolves PDP column visibility (allows clear "region")
+        var connClearQuery = "{ ordersConnection(first: 10, where: { region: { eq: \"EU\" } }) { nodes { id } } }";
+        var connClearResult = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(connClearQuery).Build());
+        connClearResult.Errors.ShouldBeEmpty();
+        var connClearHints = ToHints(connClearResult.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!["indexHints"]);
+        connClearHints.ShouldHaveSingleItem();
+        connClearHints[0].Root.ShouldBe("ordersConnection");
+        connClearHints[0].HelpfulIndexColumns.ShouldBe(["region"]);
 
-            // 1. Relay Connection field strips "Connection" and resolves PDP column visibility (allows clear "region")
-            var connClearQuery = "{ ordersConnection(first: 10, where: { region: { eq: \"EU\" } }) { nodes { id } } }";
-            var connClearResult = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(connClearQuery).Build());
-            connClearResult.Errors.ShouldBeEmpty();
-            var connClearHints = ToHints(connClearResult.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!["indexHints"]);
-            connClearHints.ShouldHaveSingleItem();
-            connClearHints[0].Root.ShouldBe("ordersConnection");
-            connClearHints[0].HelpfulIndexColumns.ShouldBe(["region"]);
+        // 2. Relay Connection field with denied "secret_col" suppresses HelpfulIndexColumns (all-or-nothing)
+        accessor.HttpContext = CreateHttpContext(authenticated: true);
+        var connDeniedQuery = "{ ordersConnection(first: 10, where: { region: { eq: \"EU\" }, secret_col: { eq: \"x\" } }) { nodes { id } } }";
+        var connDeniedResult = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(connDeniedQuery).Build());
+        connDeniedResult.Errors.ShouldBeEmpty();
+        var connDeniedHints = ToHints(connDeniedResult.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!["indexHints"]);
+        connDeniedHints.ShouldHaveSingleItem();
+        connDeniedHints[0].HelpfulIndexColumns.ShouldBeEmpty();
 
-            // 2. Relay Connection field with denied "secret_col" suppresses HelpfulIndexColumns (all-or-nothing)
-            accessor.HttpContext = CreateHttpContext(authenticated: true);
-            var connDeniedQuery = "{ ordersConnection(first: 10, where: { region: { eq: \"EU\" }, secret_col: { eq: \"x\" } }) { nodes { id } } }";
-            var connDeniedResult = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(connDeniedQuery).Build());
-            connDeniedResult.Errors.ShouldBeEmpty();
-            var connDeniedHints = ToHints(connDeniedResult.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!["indexHints"]);
-            connDeniedHints.ShouldHaveSingleItem();
-            connDeniedHints[0].HelpfulIndexColumns.ShouldBeEmpty();
+        // 3. Anonymous request when IAccessDecisionPoint is registered fails closed -> EmptyVisibleColumns -> []
+        accessor.HttpContext = CreateHttpContext(authenticated: false);
+        var anonQuery = "{ orders_aggregate(groupBy: [region], aggregates: [{ fn: COUNT, alias: \"c\" }]) { count } }";
+        var anonResult = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(anonQuery).Build());
+        anonResult.Errors.ShouldBeEmpty();
+        var anonHints = ToHints(anonResult.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!["indexHints"]);
+        anonHints.ShouldHaveSingleItem();
+        anonHints[0].HelpfulIndexColumns.ShouldBeEmpty();
+    }
 
-            // 3. Anonymous request when IAccessDecisionPoint is registered fails closed -> EmptyVisibleColumns -> []
-            accessor.HttpContext = CreateHttpContext(authenticated: false);
-            var anonQuery = "{ orders_aggregate(groupBy: [region], aggregates: [{ fn: COUNT, alias: \"c\" }]) { count } }";
-            var anonResult = (OperationResult)await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(anonQuery).Build());
-            anonResult.Errors.ShouldBeEmpty();
-            var anonHints = ToHints(anonResult.Extensions!["autheris"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!["indexHints"]);
-            anonHints.ShouldHaveSingleItem();
-            anonHints[0].HelpfulIndexColumns.ShouldBeEmpty();
-        }
-        finally
-        {
-            CatalogGraphQlTypeModule.CurrentLookup = prevLookup;
-        }
+    private sealed class StubTableMetadataLookup(Func<string, TableMetadata?> lookup) : ICatalogTableMetadataLookup
+    {
+        public TableMetadata? GetTableMetadataForField(string fieldName) => lookup(fieldName);
     }
 }

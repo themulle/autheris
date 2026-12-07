@@ -425,7 +425,7 @@ public sealed class DiscoveryWriteStateTests
                 .Where(c => c.TableIdentifier.Equals(table) &&
                             c.GranteeSid.HasValue &&
                             subjectSet.Contains(c.GranteeSid.Value) &&
-                            c.IsActive(atTime) &&
+                            c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                             (!tenantId.HasValue || c.TenantId == tenantId.Value))
                 .ToList());
         }

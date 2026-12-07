@@ -17,9 +17,14 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
     private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
 
-    private readonly PostgreSqlGovernanceRepository _repo = GovernanceTestDatabase.CreateRepository(new EpochValidationService());
+    // Field initializers run in order: the repository reads with these test-owned limits (no limits unless a test sets them).
+    private readonly Autheris.Tests.Common.Fakes.SwitchableIndividualGrantLimits _grantLimits = new();
+    private readonly PostgreSqlGovernanceRepository _repo;
     private readonly TableIdentifier _table = new("Sales", "Crm", "Orders_" + Guid.NewGuid().ToString("N")[..6]);
     private Guid _tableId;
+
+    public ConsentReplaceRepositoryTests() =>
+        _repo = GovernanceTestDatabase.CreateRepository(new EpochValidationService(), individualGrantLimits: _grantLimits);
 
     public void Dispose() => _repo.Dispose();
 
@@ -209,7 +214,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
     public async Task SEC_SC_20_LegacyPermanentDeny_StaysActive_WhileALegacyAllowIsClamped()
     {
         // The read-time clamp exists only for an operator-configured limit (no compiled-in ceiling).
-        Autheris.Domain.Model.IndividualGrantLimits.Configure(TimeSpan.FromDays(180), null, null);
+        _grantLimits.Inner = Autheris.Domain.Model.IndividualGrantLimits.Create(TimeSpan.FromDays(180), null);
         try
         {
             await EnsureTableAsync();
@@ -224,7 +229,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         }
         finally
         {
-            Autheris.Domain.Model.IndividualGrantLimits.Reset();
+            _grantLimits.Inner = Autheris.Domain.Model.IndividualGrantLimits.Unbounded;
         }
     }
     [Fact]

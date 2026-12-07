@@ -25,13 +25,10 @@ using static Autheris.Tests.Unit.Mcp.ScopeLevelTestKit;
 /// allow grants that apply to the caller (same predicate as the access decision). SEC-GOV158-01..07.
 /// </summary>
 [Trait("Category", "Security")]
-[Collection("IndividualGrantLimits")]
-public sealed class Issue158ExplainAccessMatchingTests : IDisposable
+public sealed class Issue158ExplainAccessMatchingTests
 {
-    // The read-time clamp exists only for operator-configured limits (no compiled-in ceilings); these tests exercise a 180/30/365 day profile.
-    public Issue158ExplainAccessMatchingTests() => IndividualGrantLimits.Configure(TimeSpan.FromDays(180), TimeSpan.FromDays(30), TimeSpan.FromDays(365));
-
-    public void Dispose() => IndividualGrantLimits.Reset();
+    // The read-time clamp exists only for operator-configured limits (no compiled-in ceilings); these tests exercise a 180/30 day profile.
+    private static readonly IIndividualGrantLimits Limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), TimeSpan.FromDays(30));
 
     private const string RoleA = "role-analyst";
     private const string RoleB = "role-FOREIGN-secret";
@@ -88,7 +85,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
             .ReturnsForAnyArgs(Task.FromResult(consents));
         repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult(consents));
-        return (new EffectiveAccessExplanationService(tables, repo, resolver ?? new ConsentResolutionService()), tables, repo);
+        return (new EffectiveAccessExplanationService(tables, repo, resolver ?? new ConsentResolutionService(individualGrantLimits: Limits), individualGrantLimits: Limits), tables, repo);
     }
 
     private static Task<EffectiveTableAccessDto> Explain(IReadOnlyList<Consent> consents, ClaimsPrincipal caller) =>
@@ -125,7 +122,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var dto = await Explain([RoleGrant(RoleB, 1), own], Caller(roles: [RoleA]));
 
         dto.ConsentDescription.ShouldBeNull();
-        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -140,11 +137,11 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
             ValidFrom = Start.AddDays(-1),
             ValidTo = Start.AddDays(5000)
         };
-        legacy.EffectiveValidTo.ShouldBeLessThan(legacy.ValidTo);
+        legacy.EffectiveValidTo(Limits).ShouldBeLessThan(legacy.ValidTo);
 
         var dto = await Explain([legacy], Caller());
 
-        ShouldBeSameWithin(dto.ValidTo, legacy.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, legacy.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -155,7 +152,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
             [RoleGrant(RoleA, 30), Grant(GranteeType.Group, 20, GroupMember), user],
             Caller(roles: [RoleA], groups: [GroupMember]));
 
-        ShouldBeSameWithin(dto.ValidTo, user.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, user.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -164,7 +161,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var own = UserGrant(30);
         var dto = await Explain([Grant(GranteeType.Group, 2, GroupForeign), own], Caller(groups: [GroupMember]));
 
-        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -173,7 +170,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var group = Grant(GranteeType.Group, 2, GroupMember);
         var dto = await Explain([group, UserGrant(30)], Caller(groups: [GroupMember]));
 
-        ShouldBeSameWithin(dto.ValidTo, group.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, group.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -182,7 +179,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var own = UserGrant(30);
         var dto = await Explain([UserGrant(2, "S-1-OTHER"), own], Caller());
 
-        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -191,7 +188,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var linkedGrant = UserGrant(2, LinkedSid);
         var dto = await Explain([linkedGrant, UserGrant(30)], Caller(linked: [LinkedSid]));
 
-        ShouldBeSameWithin(dto.ValidTo, linkedGrant.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, linkedGrant.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -202,7 +199,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
             [Grant(GranteeType.User, -0.5, UserSid), Grant(GranteeType.User, 40, UserSid, validFromDays: 5), Grant(GranteeType.User, 3, UserSid, revoked: true), active],
             Caller());
 
-        ShouldBeSameWithin(dto.ValidTo, active.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, active.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -214,7 +211,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
             Caller());
 
         dto.Decision.ShouldBe("ALLOWED");
-        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));
         dto.ConsentDescription.ShouldBeNull();
     }
 
@@ -273,7 +270,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         dto.Decision.ShouldBe("ALLOWED");
         dto.ConsentDescription.ShouldBeNull();
         JsonSerializer.Serialize(dto).ShouldNotContain(RoleB);
-        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));
     }
 
     [Fact]
@@ -283,12 +280,12 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var caller = Caller(roles: [RoleB]);
         var own = UserGrant(30);
 
-        new ConsentResolutionService().ResolveAccess(new Sid(UserSid), caller.GetGroupSids(), caller.GetUserRoles(), Orders, [unknown]).IsAllowed.ShouldBeFalse();
+        new ConsentResolutionService(individualGrantLimits: Limits).ResolveAccess(new Sid(UserSid), caller.GetGroupSids(), caller.GetUserRoles(), Orders, [unknown]).IsAllowed.ShouldBeFalse();
 
         var dto = await Explain([unknown, own], caller);
         dto.ConsentDescription.ShouldBeNull();
         JsonSerializer.Serialize(dto).ShouldNotContain(RoleB);
-        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));
     }
 
     public static IEnumerable<object[]> ParityCases()
@@ -318,11 +315,11 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var all = caller.GetAllUserSids();
         var now = DateTimeOffset.UtcNow;
 
-        var helper = EffectiveAccessExplanationService.MatchingAllowConsents([consent], Orders, now, new Sid(UserSid), groups, roles, all);
-        var decision = new ConsentResolutionService().ResolveAccess(new Sid(UserSid), groups, roles, Orders, [consent], allUserSids: all);
+        var helper = EffectiveAccessExplanationService.MatchingAllowConsents([consent], Orders, now, new Sid(UserSid), groups, roles, all, Limits);
+        var decision = new ConsentResolutionService(individualGrantLimits: Limits).ResolveAccess(new Sid(UserSid), groups, roles, Orders, [consent], allUserSids: all);
 
         (helper.Count == 1).ShouldBe(decision.IsAllowed);
-        ConsentResolutionService.IsApplicable(consent, Orders, now, new Sid(UserSid), groups, roles, all).ShouldBe(helper.Count == 1);
+        ConsentResolutionService.IsApplicable(consent, Orders, now, new Sid(UserSid), groups, roles, all, Limits).ShouldBe(helper.Count == 1);
     }
 
     [Fact]
@@ -334,9 +331,9 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var roles = caller.GetUserRoles();
         var all = caller.GetAllUserSids();
 
-        ConsentResolutionService.IsApplicable(consent, Orders, consent.EffectiveValidTo, new Sid(UserSid), groups, roles, all).ShouldBeFalse();
-        ConsentResolutionService.IsApplicable(consent, Orders, consent.EffectiveValidTo.AddTicks(-1), new Sid(UserSid), groups, roles, all).ShouldBeTrue();
-        EffectiveAccessExplanationService.MatchingAllowConsents([consent], Orders, consent.EffectiveValidTo, new Sid(UserSid), groups, roles, all).ShouldBeEmpty();
+        ConsentResolutionService.IsApplicable(consent, Orders, consent.EffectiveValidTo(Limits), new Sid(UserSid), groups, roles, all, Limits).ShouldBeFalse();
+        ConsentResolutionService.IsApplicable(consent, Orders, consent.EffectiveValidTo(Limits).AddTicks(-1), new Sid(UserSid), groups, roles, all, Limits).ShouldBeTrue();
+        EffectiveAccessExplanationService.MatchingAllowConsents([consent], Orders, consent.EffectiveValidTo(Limits), new Sid(UserSid), groups, roles, all, Limits).ShouldBeEmpty();
     }
 
     [Fact]
@@ -356,7 +353,7 @@ public sealed class Issue158ExplainAccessMatchingTests : IDisposable
         var dto = await Explain([Grant(GranteeType.User, 1, UserSid, tenant: "tenant-other"), Grant(GranteeType.Group, 1, GroupMember, tenant: "tenant-other"), own], Caller(roles: [RoleA]));
 
         dto.ConsentDescription.ShouldBeNull();
-        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo);
+        ShouldBeSameWithin(dto.ValidTo, own.EffectiveValidTo(Limits));
     }
 
     [Fact]

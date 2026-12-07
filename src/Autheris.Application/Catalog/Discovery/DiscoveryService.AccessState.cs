@@ -148,7 +148,7 @@ public sealed partial class DiscoveryService
         var subjects = caller.Principal!.GetAllUserSids();
         subjects.Add(subject.UserSid);
         subjects.UnionWith(subject.GroupSids);
-        return ReadGrantCandidates.LoadAsync(_consentRepository!, subjects, _timeProvider.GetUtcNow(), caller.Tenant, ct);
+        return ReadGrantCandidates.LoadAsync(_consentRepository!, subjects, _timeProvider.GetUtcNow(), caller.Tenant, _grantLimits, ct);
     }
 
     /// <summary>

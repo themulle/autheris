@@ -24,6 +24,7 @@ using Autheris.Domain.Model;
 /// </summary>
 public sealed class ConsentBatchPrefetch
 {
+    private readonly IIndividualGrantLimits _grantLimits;
     private readonly HashSet<Sid> _subjects;
     private readonly IReadOnlyDictionary<TableIdentifier, IReadOnlyList<Consent>> _byTable;
     private readonly IReadOnlyList<Consent> _tenantPatterns;
@@ -37,8 +38,10 @@ public sealed class ConsentBatchPrefetch
         IReadOnlyDictionary<TableIdentifier, IReadOnlyList<Consent>> byTable,
         IReadOnlyList<Consent> tenantPatterns,
         HashSet<string>? prefetchedCandidateApprovers = null,
-        IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>? authorizedApproversByTable = null)
+        IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>? authorizedApproversByTable = null,
+        IIndividualGrantLimits? individualGrantLimits = null)
     {
+        _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         Tenant = tenant;
         _subjects = subjects;
         ReadAt = readAt;
@@ -62,6 +65,7 @@ public sealed class ConsentBatchPrefetch
         IReadOnlyCollection<TableIdentifier> tables,
         TenantId tenant,
         DateTimeOffset readAt,
+        IIndividualGrantLimits grantLimits,
         CancellationToken ct,
         Autheris.Application.Governance.Ownership.IContainerOwnership? ownershipRepository = null,
         IReadOnlyCollection<TableMetadata>? tableMetadata = null)
@@ -69,6 +73,7 @@ public sealed class ConsentBatchPrefetch
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(subjects);
         ArgumentNullException.ThrowIfNull(tables);
+        ArgumentNullException.ThrowIfNull(grantLimits);
         var subjectSet = subjects.ToHashSet();
         var byTable = await repository.GetActiveConsentsForSubjectsBatchAsync(subjectSet, tables, readAt, tenant, ct).ConfigureAwait(false);
         var patterns = await repository.GetPatternConsentsForSubjectsWithPendingDeniesAsync(subjectSet, tenant, readAt, ct).ConfigureAwait(false);
@@ -95,7 +100,7 @@ public sealed class ConsentBatchPrefetch
             }
         }
 
-        return new ConsentBatchPrefetch(tenant, subjectSet, readAt, byTable, patterns, candidateApprovers, authorizedByTable);
+        return new ConsentBatchPrefetch(tenant, subjectSet, readAt, byTable, patterns, candidateApprovers, authorizedByTable, grantLimits);
     }
 
     internal bool TryIsAnyApproverAuthorized(TableIdentifier table, IReadOnlyCollection<string> ownerSids, DateTimeOffset now, out bool authorized)
@@ -153,7 +158,7 @@ public sealed class ConsentBatchPrefetch
             if (consent.GranteeSid is not { } grantee || !callSubjects.Contains(grantee)) continue;
 
             // Final activity rule of the per-table read.
-            if (!consent.IsActive(now) && !(consent.Effect == ConsentEffect.Deny && consent.ValidFrom > now)) continue;
+            if (!consent.IsActive(now, _grantLimits) && !(consent.Effect == ConsentEffect.Deny && consent.ValidFrom > now)) continue;
             consents.Add(consent);
         }
 
@@ -193,7 +198,7 @@ public sealed class ConsentBatchPrefetch
         foreach (var consent in _tenantPatterns)
         {
             if (consent.GrantKind == PermissionGrantKind.Data &&
-                consent.IsActive(now) &&
+                consent.IsActive(now, _grantLimits) &&
                 consent.GranteeSid is { } sid &&
                 callSubjects.Contains(sid))
             {

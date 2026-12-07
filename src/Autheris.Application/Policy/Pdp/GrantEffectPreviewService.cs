@@ -25,8 +25,11 @@ public sealed class GrantEffectPreviewService(
     IConsentRepository consents,
     IAuditWriter audit,
     IVirtualFilterSnapshotProvider? filterSnapshots = null,
-    TimeProvider? timeProvider = null) : IGrantEffectPreview
+    TimeProvider? timeProvider = null,
+    IIndividualGrantLimits? individualGrantLimits = null) : IGrantEffectPreview
 {
+    private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
+
     private readonly ITableMetadataRepository _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly IConsentRepository _consents = consents ?? throw new ArgumentNullException(nameof(consents));
     private readonly IAuditWriter _audit = audit ?? throw new ArgumentNullException(nameof(audit));
@@ -191,7 +194,7 @@ public sealed class GrantEffectPreviewService(
         catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
     }
 
-    private static GrantEffectPreviewResult EvaluateForSubject(
+    private GrantEffectPreviewResult EvaluateForSubject(
         IReadOnlyList<TableMetadata> tenantTables,
         VirtualFilterSnapshot? snapshot,
         IReadOnlyList<Consent> existingConsents,
@@ -233,7 +236,7 @@ public sealed class GrantEffectPreviewService(
         return new GrantEffectPreviewResult(affectedNames.Count, includesFutureObjects, redundantFlags, emptyHardIntersection, affectedNames.ToList());
     }
 
-    private static List<Consent> FilterTableAllows(
+    private List<Consent> FilterTableAllows(
         IReadOnlyList<Consent> source,
         IReadOnlySet<Sid> subjectSids,
         Sid userSid,
@@ -244,7 +247,7 @@ public sealed class GrantEffectPreviewService(
             .Where(c =>
                 c.Effect == ConsentEffect.Allow &&
                 c.TenantId == tenant &&
-                c.IsActive(now) &&
+                c.IsActive(now, _grantLimits) &&
                 ConsentResolutionService.IsTableTargetMatch(c, table) &&
                 GranteeMatcher.MatchesGrant(c.GranteeType, c.GranteeSid, userSid, subjectSids, subjectSids))
             .ToList();
