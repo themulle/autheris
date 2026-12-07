@@ -109,8 +109,9 @@ public static class DataProductAssert
     }
 
     /// <summary>
-    /// The product cannot be served right now: no row, HTTP 503 (REST, WebSQL, Trino; the MCP envelope carries no HTTP status) and the stable product
-    /// code (the Trino protocol error name carries it too).
+    /// The product cannot be served right now: no row, HTTP 503 (REST, WebSQL, Trino, OData) and the stable product code (the Trino protocol error
+    /// name carries it too). The MCP envelope carries no HTTP status, and GraphQL answers a field error with HTTP 200 and the code in
+    /// <c>errors[].extensions.code</c> (GraphQL over HTTP), so both are checked on the code alone.
     /// </summary>
     public static void Unavailable(string channel, ProductRead read, string productCode)
     {
@@ -126,7 +127,7 @@ public static class DataProductAssert
         }
 
         var expectedCode = productCode;
-        if (channel != "Mcp" && r.Status != 503)
+        if (channel is not ("Mcp" or "GraphQl") && r.Status != 503)
         {
             throw new XunitException($"Expected HTTP 503 on {channel}, got HTTP {r.Status} code '{r.Code}': {Snippet(r.RawBody)}");
         }
