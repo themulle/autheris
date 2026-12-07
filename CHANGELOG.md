@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- `file:` secret references open only non-empty regular files: a FIFO, socket, device or empty or whitespace-only file under the secrets directory (also behind a link) is refused with the generic missing-file error before it is opened, so it can no longer block or stream secret resolution (#1634).
+
 ## [2.6.1] - 2026-12-06
 
 Patch release on top of 2.6.0. Ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart and the versioned query-language reference artifacts with this version. No new governance schema steps.

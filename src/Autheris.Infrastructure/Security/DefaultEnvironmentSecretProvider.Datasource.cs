@@ -211,12 +211,6 @@ public sealed partial class DefaultEnvironmentSecretProvider
         byte[] bytes;
         try
         {
-            // Only regular files are opened: a FIFO or device would block or stream forever.
-            if (!IsRegularFile(fullPath))
-            {
-                throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
-            }
-
             bytes = ReadSecretFile(fullPath, allowedRoot, canonical, MaxPlaintextBytes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -233,10 +227,11 @@ public sealed partial class DefaultEnvironmentSecretProvider
     }
 
     /// <summary>
-    /// True only for a non-empty regular file (after resolving every link) of at most the plaintext limit. FIFOs, sockets and devices
-    /// report a size of zero and are therefore rejected without ever being opened, so a special file can never block or stream forever.
+    /// True only for a non-empty regular file (after resolving every link) of at most <paramref name="maxBytes"/>. On Unix .NET exposes no
+    /// file type (FIFOs, sockets and devices report <see cref="FileAttributes.Normal"/>), but they report a size of zero and are therefore
+    /// rejected without ever being opened, so a special file can never block or stream forever. An empty secret is never valid anyway.
     /// </summary>
-    private static bool IsRegularFile(string path)
+    private static bool IsRegularFile(string path, long maxBytes)
     {
         if (!TryGetRealPath(path, out var real))
         {
@@ -244,7 +239,7 @@ public sealed partial class DefaultEnvironmentSecretProvider
         }
 
         var info = new FileInfo(real);
-        return info.Exists && (info.Attributes & FileAttributes.Directory) == 0 && info.Length > 0 && info.Length <= MaxPlaintextBytes;
+        return info.Exists && (info.Attributes & FileAttributes.Directory) == 0 && info.Length > 0 && info.Length <= maxBytes;
     }
 
     private static string ExtractDomain(string canonical)
