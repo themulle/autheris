@@ -24,6 +24,8 @@ import sys
 NAMESPACE = "Autheris.Tests.Integration."
 FALLBACK_WEIGHT = 10.0
 UNWEIGHTED_WARN_THRESHOLD = 0.10
+# Upper bound for the concurrency the assignment models until the parallel lanes are measured on CI.
+MODELLED_THREAD_CAP = 2
 EMPTY_SHARD_PREDICATE = "FullyQualifiedName~--no-such-test-class--"
 BASE_FILTER = "Category!=Spark&Category!=Parity&((Category!=Oracle&Category!=Stress)|Category=Security)"
 
@@ -142,6 +144,8 @@ def class_lanes(project_dir: pathlib.Path = project) -> tuple[dict[str, str], fr
         if serial_attr.search(attrs):
             serial.add(bare)
 
+    # Classes without [Collection] all run in one serial assembly collection (CollectionBehavior.CollectionPerAssembly),
+    # so they form a single "default" lane rather than one lane per class.
     lanes: dict[str, str] = {}
     for key, bare, attrs, _ in declared:
         if bare.endswith("Fixture"):
@@ -166,7 +170,7 @@ def runner_threads(project_dir: pathlib.Path = project) -> int:
         if config.get("parallelizeTestCollections") is True:
             threads = config.get("maxParallelThreads")
             if isinstance(threads, int) and not isinstance(threads, bool) and threads >= 1:
-                return threads
+                return min(threads, MODELLED_THREAD_CAP)
     except (OSError, ValueError, AttributeError):
         pass
     return 1

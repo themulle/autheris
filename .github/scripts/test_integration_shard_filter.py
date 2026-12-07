@@ -203,12 +203,21 @@ class LaneAwareAssignmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
             self.assertEqual(1, isf.runner_threads(d))
-            (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": true, "maxParallelThreads": 4}', encoding="utf-8")
-            self.assertEqual(4, isf.runner_threads(d))
+            (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": true, "maxParallelThreads": 2}', encoding="utf-8")
+            self.assertEqual(2, isf.runner_threads(d))
             (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": false, "maxParallelThreads": 4}', encoding="utf-8")
             self.assertEqual(1, isf.runner_threads(d))
             (d / "xunit.runner.json").write_text("{broken", encoding="utf-8")
             self.assertEqual(1, isf.runner_threads(d))
+
+    def test_runner_threads_capped_until_parallel_lanes_measured(self):
+        self.assertEqual(2, isf.MODELLED_THREAD_CAP)
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": true, "maxParallelThreads": 4}', encoding="utf-8")
+            self.assertEqual(isf.MODELLED_THREAD_CAP, isf.runner_threads(d))
+            (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": true, "maxParallelThreads": 64}', encoding="utf-8")
+            self.assertEqual(isf.MODELLED_THREAD_CAP, isf.runner_threads(d))
 
     def test_estimate_makespan_formula(self):
         loads = {"S": 100.0, "a": 60.0, "b": 40.0, "c": 20.0}
