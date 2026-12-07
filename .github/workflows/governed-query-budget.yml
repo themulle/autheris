@@ -1,0 +1,64 @@
+name: Governed-Query Latency Budget
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A called workflow sees the caller's github.workflow: the group must differ from the caller's own group
+# (footprint-budget-nightly.yml), otherwise the called run is cancelled at start-up and no job ever runs.
+concurrency:
+  group: governed-query-budget-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  governed-query-budget:
+    name: Measure Governed-Query Latency & Enforce Budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      CONTAINER_ENGINE: docker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Run offline script self-tests
+        run: |
+          set -euo pipefail
+          bash benchmarks/scripts/check-budgets.test.sh
+          bash benchmarks/scripts/governed-query.test.sh
+
+      - name: Measure governed-query latency
+        run: bash benchmarks/scripts/governed-query.sh
+
+      - name: Check result against the governed-query budgets
+        run: |
+          set -euo pipefail
+          SHA="$(git rev-parse --short=7 HEAD)"
+          shopt -s nullglob
+          files=(benchmarks/results/governed-query-*-"${SHA}".json)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "Error: expected exactly one governed-query result for ${SHA}, found ${#files[@]}." >&2
+            exit 1
+          fi
+          bash benchmarks/scripts/check-budgets.sh --source governed-query benchmarks/budgets.json "${files[0]}"
+
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: governed-query-budget-results
+          path: benchmarks/results/governed-query-*.json
+          retention-days: 90
+          if-no-files-found: ignore
