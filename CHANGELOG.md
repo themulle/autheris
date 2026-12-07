@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - MCP `query_dataset`: a governed SQL refusal that is not an access denial now answers with its own code, as the REST dataset endpoint does, instead of `DATASET_NOT_FOUND`. A limit refusal answers `SQL_LIMIT_EXCEEDED` with the limit kind in `limit` (no counts); likewise a refused function, construct or masked-column use keeps its code. Access denials, hidden and unknown datasets still answer one `DATASET_NOT_FOUND` (#1683).
+- `POST /modules/dbt/sync`: the display name of an existing entry follows the renamed dbt node when dbt assigned it (it equals the node name in the recorded `dbt_unique_id` or in `previous_unique_ids`, or the table name of an entry without recorded id); a name set by hand is kept. The result lists each change in `renamed` (#1707).
+- `POST /modules/dbt/sync` reports active entries of a package in the artifact whose dbt node left the manifest in `orphaned` (dry run included) instead of keeping them silently; they stay unchanged (#1707).
 
 ### Security
 - GraphQL procedure fields answer a missing or retired procedure exactly like one the caller may not run: both return `ACCESS_DENIED` with the fixed text "Access denied." in every environment (previously `NOT_FOUND` "Procedure endpoint not found." next to `ACCESS_DENIED`). Outside Development the enumeration shield folds both into the generic validation answer, as before. REST, WebSQL and MCP `call_procedure` already answered both alike (#1688).

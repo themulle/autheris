@@ -1,0 +1,199 @@
+namespace Autheris.Modules.Dbt;
+
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Catalog;
+using Autheris.Domain.Common;
+using Autheris.Domain.Model;
+using Microsoft.Extensions.Logging;
+
+/// <summary>
+/// Issue #1707: drift between the catalog and the manifest. A display name dbt assigned follows the renamed node, and active entries of
+/// a package in the artifact whose node left it are reported (never changed).
+/// </summary>
+public sealed partial class DbtMetadataIngestionService
+{
+    private const int MaxRenamedItemsReported = 500;
+    private const int MaxOrphanedItemsReported = 500;
+
+    /// <summary>
+    /// The display name an updated entry gets. A name dbt assigned (the node name encoded in the recorded unique id or in one of the
+    /// node's previous unique ids, or the table name of an entry without recorded id) follows the node; any other name was set by
+    /// hand and stays. An empty name is filled only for an aliased node, as before.
+    /// </summary>
+    private static string ResolveSyncedDisplayName(Table stored, DbtModelDefinition model)
+    {
+        var current = stored.DisplayName;
+        if (string.IsNullOrWhiteSpace(current))
+        {
+            return IsAliased(model) ? model.Name : current;
+        }
+
+        if (string.Equals(current, model.Name, StringComparison.Ordinal))
+        {
+            return current;
+        }
+
+        return IsDbtAssignedDisplayName(current, stored, model) ? model.Name : current;
+    }
+
+    private static bool IsDbtAssignedDisplayName(string current, Table stored, DbtModelDefinition model)
+    {
+        if (stored.DbtUniqueId is { } recorded)
+        {
+            if (NodeNameMatches(recorded, current))
+            {
+                return true;
+            }
+        }
+        else if (string.Equals(stored.TableName, current, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var previous in model.PreviousUniqueIds)
+        {
+            if (NodeNameMatches(previous, current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// True when <paramref name="name"/> is the node name inside a dbt unique id: the fourth segment of <c>source.pkg.source.name</c>,
+    /// the third of <c>model|seed|snapshot.pkg.name[.vN]</c>. An id of any other shape matches nothing (the name is then kept).
+    /// </summary>
+    private static bool NodeNameMatches(string uniqueId, string name)
+    {
+        var parts = uniqueId.Split('.');
+        if (parts.Length < 3)
+        {
+            return false;
+        }
+
+        var isSource = string.Equals(parts[0], "source", StringComparison.Ordinal);
+        if (isSource ? parts.Length != 4 : parts.Length > 4)
+        {
+            return false;
+        }
+
+        return string.Equals(parts[isSource ? 3 : 2], name, StringComparison.Ordinal);
+    }
+
+    /// <summary>The package segment of a dbt unique id (<c>type.package.…</c>), or null for an id of another shape.</summary>
+    private static string? PackageOf(string uniqueId)
+    {
+        var first = uniqueId.IndexOf('.', StringComparison.Ordinal);
+        if (first <= 0)
+        {
+            return null;
+        }
+
+        var second = uniqueId.IndexOf('.', first + 1);
+        return second > first + 1 ? uniqueId[(first + 1)..second] : null;
+    }
+
+    private static void RecordRenamed(CatalogCreationRun run, TableIdentifier tableId, string previous, string next)
+    {
+        run.RenamedTotal++;
+        if (run.Renamed.Count < MaxRenamedItemsReported)
+        {
+            run.Renamed.Add(new DbtSyncRenamedItem(
+                DbtIdentifierSanitizer.ForLog(tableId.ToString()),
+                DbtIdentifierSanitizer.ForLog(previous),
+                DbtIdentifierSanitizer.ForLog(next)));
+        }
+    }
+
+    /// <summary>
+    /// Reports active entries the caller may see whose recorded unique id belongs to a package of the artifact but is no node of it, and
+    /// entries without recorded id whose documentation source names such a package. An entry whose identity is a node of the artifact
+    /// is never orphaned. Read only: nothing is written, in dry run or live.
+    /// </summary>
+    private async Task ReportOrphanedEntriesAsync(
+        CatalogCreationRun run,
+        DbtGovernanceImportCaller caller,
+        IReadOnlySet<string> manifestPackages,
+        IReadOnlySet<string> activeManifestUniqueIds,
+        IReadOnlySet<TableIdentifier> manifestIdentities,
+        List<string> warnings,
+        CancellationToken ct)
+    {
+        if (manifestPackages.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<TableMetadata> orphaned;
+        try
+        {
+            orphaned = await CatalogTablePageReader.ReadAllAsync(
+                _metadataRepository,
+                new CatalogTableQuery(IncludeInactive: false, Limit: CatalogTableQuery.MaxLimit),
+                entry => IsOrphanedEntry(entry, caller, manifestPackages, activeManifestUniqueIds, manifestIdentities),
+                ct: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning("dbt sync could not determine orphaned catalog entries ({Error}).", ex.GetType().Name);
+            warnings.Add("Orphaned catalog entries could not be determined for this sync.");
+            return;
+        }
+
+        foreach (var entry in orphaned)
+        {
+            run.OrphanedTotal++;
+            if (run.Orphaned.Count < MaxOrphanedItemsReported)
+            {
+                run.Orphaned.Add(new DbtSyncOrphanedItem(
+                    DbtIdentifierSanitizer.ForLog(entry.Identifier.ToString()),
+                    entry.Table.DbtUniqueId is { } id ? SanitizeUniqueIdForReport(id) : null));
+            }
+        }
+
+        if (run.OrphanedTotal > 0)
+        {
+            _logger.LogInformation("dbt sync found {Count} active catalog entries whose dbt node left the manifest; they are left unchanged.", run.OrphanedTotal);
+        }
+    }
+
+    private static bool IsOrphanedEntry(
+        TableMetadata entry,
+        DbtGovernanceImportCaller caller,
+        IReadOnlySet<string> manifestPackages,
+        IReadOnlySet<string> activeManifestUniqueIds,
+        IReadOnlySet<TableIdentifier> manifestIdentities)
+    {
+        if (!entry.Table.IsActive || !IsTenantAllowed(entry.Identifier, caller))
+        {
+            return false;
+        }
+
+        // Fail closed: a tenant-scoped caller never learns about an entry another tenant owns.
+        if (!caller.IsClusterAdmin &&
+            !string.IsNullOrWhiteSpace(entry.OwnerTenantId) &&
+            !string.Equals(entry.OwnerTenantId, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (manifestIdentities.Contains(entry.Identifier))
+        {
+            return false;
+        }
+
+        if (entry.Table.DbtUniqueId is { } recorded)
+        {
+            return !activeManifestUniqueIds.Contains(recorded) &&
+                   PackageOf(recorded) is { } package &&
+                   manifestPackages.Contains(package);
+        }
+
+        return entry.Table.DocumentationSource is { } docSource && manifestPackages.Contains(docSource);
+    }
+}
