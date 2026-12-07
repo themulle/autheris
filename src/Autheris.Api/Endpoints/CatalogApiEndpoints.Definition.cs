@@ -76,7 +76,7 @@ public static partial class CatalogApiEndpoints
 
         // Same answer for "not allowed for this tenant" and "not configured": no existence oracle.
         const string dataSourceNotConfiguredMessage = "The specified dataSource is not configured.";
-        if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value.WebSql, EndpointSecurity.GetRequestTenant(httpContext), tableId.Domain))
+        if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value, EndpointSecurity.GetRequestTenant(httpContext), tableId.Domain))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, dataSourceNotConfiguredMessage, httpContext);
         }

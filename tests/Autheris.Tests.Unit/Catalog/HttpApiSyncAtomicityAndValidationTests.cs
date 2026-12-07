@@ -205,7 +205,7 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
             }
         });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, apply: true, httpApiSync: service);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, httpApiSync: service);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
         var json = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value!);

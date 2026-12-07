@@ -50,7 +50,7 @@ public sealed class ProductSyncRejectionProblemTests
     {
         var body = JsonSerializer.Serialize(new { commit = Commit1, kind = "products", files = Array.Empty<object>() });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), _sync, apply: false);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body, dryRun: true), _sync);
 
         var problem = ProblemOf(result, StatusCodes.Status422UnprocessableEntity);
         problem.GetProperty("code").GetString().ShouldBe("PRODUCT_SYNC_REJECTED");
@@ -75,7 +75,7 @@ public sealed class ProductSyncRejectionProblemTests
             files = Array.Empty<object>()
         });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), _sync, apply: true);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), _sync);
 
         var problem = ProblemOf(result, StatusCodes.Status422UnprocessableEntity);
         problem.GetProperty("code").GetString().ShouldBe("PRODUCT_SYNC_REJECTED");
@@ -98,7 +98,7 @@ public sealed class ProductSyncRejectionProblemTests
             }
         });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), _sync, apply: false);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body, dryRun: true), _sync);
 
         var problem = ProblemOf(result, StatusCodes.Status422UnprocessableEntity);
         problem.GetProperty("code").GetString().ShouldBe("PRODUCT_SYNC_REJECTED");
@@ -163,7 +163,7 @@ public sealed class ProductSyncRejectionProblemTests
 
     private static JsonElement Serialize(IResult result) => JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value!);
 
-    private static DefaultHttpContext CreateEndpointContext(string body)
+    private static DefaultHttpContext CreateEndpointContext(string body, bool dryRun = false)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, ProductHarness.SyncIdentity.Value)], "test");
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
@@ -176,6 +176,11 @@ public sealed class ProductSyncRejectionProblemTests
             ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
+        if (dryRun)
+        {
+            context.Request.QueryString = new QueryString("?dryRun=true");
+        }
+
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         return context;

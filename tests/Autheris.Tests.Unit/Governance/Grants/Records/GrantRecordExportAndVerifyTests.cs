@@ -276,12 +276,6 @@ public sealed class GrantRecordExportAndVerifyTests
         await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(tenantAGrantId, lowPrivCtx, service)).ExecuteAsync(lowPrivCtx);
         lowPrivCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
-        // Verification is gated by the route policy; the handler itself applies the tenant rule to every caller.
-        var foreignVerifyCtx = CreateHttpContext(TenantA, "SecurityAuditor");
-        await (await ConsentApiEndpoints.VerifyGrantRecordsRangeAsync(
-            new GrantRecordVerifyRequest(GrantId: tenantAGrantId, TenantId: TenantB.Value), foreignVerifyCtx, service)).ExecuteAsync(foreignVerifyCtx);
-        foreignVerifyCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-
         // Non-ClusterAdmin sending a foreign tenant header never reaches the handler (the factory refuses it; the middleware answers 403)
         var crossTenantCtx = CreateHttpContext(TenantA, "TenantAdmin");
         crossTenantCtx.Request.Headers["X-Tenant-ID"] = TenantB.Value;

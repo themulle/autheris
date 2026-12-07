@@ -577,11 +577,7 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (callerTenant, _, _, _, _, _) = ResolveCaller(context);
-        if (!ConsentWorkflowAdminEndpoints.TryResolveGrantRecordTenant(context, callerTenant, body?.TenantId, out var tenantId, out var tenantError))
-        {
-            return tenantError!;
-        }
+        var (tenantId, _, _, _, _, _) = ResolveCaller(context);
 
         var result = await exportService.VerifyAsync(tenantId, body ?? new GrantRecordVerifyRequest(), ct).ConfigureAwait(false);
         return result is null

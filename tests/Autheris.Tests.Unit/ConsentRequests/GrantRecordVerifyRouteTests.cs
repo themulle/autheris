@@ -71,67 +71,6 @@ public sealed class GrantRecordVerifyRouteTests
     }
 
     [Fact]
-    public async Task ServicePrincipal_GrantVerify_ForeignTenant_Returns403CrossTenant()
-    {
-        // SEC-1622-12
-        await using var harness = await SeededAsync();
-
-        var response = await harness.VerifyGrantRecordsRangeAsync(ServicePrincipal(harness), Range with { TenantId = "tenant-b" });
-
-        response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        response.Body.ShouldContain("CROSS_TENANT_ACCESS_FORBIDDEN");
-    }
-
-    [Fact]
-    public async Task Auditor_ForeignTenant_Returns403CrossTenant_NoEcho()
-    {
-        // SEC-1622-12, SEC-1622-14
-        await using var harness = await SeededAsync();
-
-        var response = await harness.VerifyGrantRecordsRangeAsync(Auditor(), Range with { TenantId = "tenant-zzz-secret" });
-
-        response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        response.Body.ShouldContain("CROSS_TENANT_ACCESS_FORBIDDEN");
-        response.Body.ShouldNotContain("tenant-zzz-secret");
-        response.Body.ShouldNotContain("SecurityAuditor");
-    }
-
-    [Fact]
-    public async Task OwnTenant_Explicit_IsAccepted_ForEveryCallerType()
-    {
-        // SEC-1622-12
-        await using var harness = await SeededAsync();
-
-        (await harness.VerifyGrantRecordsRangeAsync(ServicePrincipal(harness), Range with { TenantId = "tenant-a" })).StatusCode.ShouldBe(StatusCodes.Status200OK);
-        (await harness.VerifyGrantRecordsRangeAsync(Auditor(), Range with { TenantId = "tenant-a" })).StatusCode.ShouldBe(StatusCodes.Status200OK);
-    }
-
-    [Fact]
-    public async Task ClusterAdmin_BodyTenant_Used()
-    {
-        // SEC-1622-12: the canonical ClusterAdmin addresses another tenant; that tenant has no records, so the answer is the not-found of tenant-b.
-        await using var harness = await SeededAsync();
-
-        var own = await harness.VerifyGrantRecordsRangeAsync(ClusterAdmin(), Range);
-        var foreign = await harness.VerifyGrantRecordsRangeAsync(ClusterAdmin(), Range with { TenantId = "tenant-b" });
-
-        own.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        foreign.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-    }
-
-    [Fact]
-    public async Task InvalidTenant_Returns400()
-    {
-        // SEC-1622-12
-        await using var harness = await SeededAsync();
-
-        var response = await harness.VerifyGrantRecordsRangeAsync(Auditor(), Range with { TenantId = "bad tenant!!" });
-
-        response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        response.Body.ShouldContain("INVALID_TENANT_ID");
-    }
-
-    [Fact]
     public async Task ProofRateLimit_AppliesToBothCallerTypes()
     {
         // SEC-1622-13

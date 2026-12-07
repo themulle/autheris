@@ -21,11 +21,11 @@ public sealed class ConsentIdempotencyTests
         const string legacyBody = "{\"id\":\"3f2c1d7e-0000-0000-0000-000000000001\",\"effect\":\"Allow\",\"granteeType\":\"User\",\"grantKind\":\"Data\",\"table\":\"pg.public.orders\"}";
         var store = new InMemoryTestIdempotencyStore();
         var body = new CreateConsentRequestBody(ObjectId: "pg.public.orders", Kind: "DATA");
-        var hash = ConsentApiEndpoints.ComputeBodyHash(body);
+        var hash = IdempotentResponses.ComputeBodyHash(body);
         await store.SetIfNotExistsAsync("k1", new StoredIdempotentApiResponse(hash, StatusCodes.Status201Created, "application/json", legacyBody, "\"r1\""), TimeSpan.FromHours(1));
         var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(), Response = { Body = new System.IO.MemoryStream() } };
 
-        var (hit, replay) = await ConsentApiEndpoints.TryReplayIdempotentAsync(context, store, "k1", hash, default);
+        var (hit, replay) = await IdempotentResponses.TryReplayAsync(context, store, "k1", hash, default);
 
         hit.ShouldBeTrue();
         replay.ShouldNotBeNull();
@@ -43,7 +43,7 @@ public sealed class ConsentIdempotencyTests
         var options = ApiJson.Apply(new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var expected = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(body, options)));
 
-        ConsentApiEndpoints.ComputeBodyHash(body).ShouldBe(expected);
-        ConsentApiEndpoints.ComputeBodyHash(body with { GranteeRef = new GranteeRefDto("USER", "S-1-5-21-G") }).ShouldNotBe(expected);
+        IdempotentResponses.ComputeBodyHash(body).ShouldBe(expected);
+        IdempotentResponses.ComputeBodyHash(body with { GranteeRef = new GranteeRefDto("USER", "S-1-5-21-G") }).ShouldNotBe(expected);
     }
 }

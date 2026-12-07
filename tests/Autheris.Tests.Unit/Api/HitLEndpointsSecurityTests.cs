@@ -37,39 +37,25 @@ public sealed class HitLEndpointsSecurityTests
         "a1", "tool", tenant, "S-1-5-21-REQ", new TableIdentifier("default", "sales", "orders"), null,
         DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), HitLApprovalStatus.Pending);
 
-    [Fact]
-    public async Task NonApprover_MissingApprovalId_Returns403Not400()
+    private static readonly Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions> Options =
+        Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { HitLStepUp = new Autheris.Domain.Options.HitLStepUpOptions { Enabled = true } });
+
+    private static DefaultHttpContext WithBody(DefaultHttpContext ctx, string json)
     {
-        var hitl = new FakeHitl();
-
-        var approve = await HitLEndpoints.ApproveAsync(null, null, "approvalId", Ctx("DataSteward"), hitl);
-        var reject = await HitLEndpoints.RejectAsync("  ", null, Ctx("DataSteward"), hitl);
-
-        StatusOf(approve).ShouldBe(StatusCodes.Status403Forbidden);
-        StatusOf(reject).ShouldBe(StatusCodes.Status403Forbidden);
-        hitl.TicketLookups.ShouldBe(0);
+        ctx.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+        ctx.Request.ContentType = "application/json";
+        return ctx;
     }
 
     [Fact]
-    public async Task Approver_MissingApprovalId_Returns400MissingRequiredField()
+    public async Task NonApprover_BlankTicketId_Returns403Not400()
     {
         var hitl = new FakeHitl();
 
-        foreach (var result in new[]
-                 {
-                     await HitLEndpoints.ApproveAsync("", null, "approvalId", Ctx("GovernanceAdmin"), hitl),
-                     await HitLEndpoints.ApproveAsync(" ", null, "approvalId", Ctx("GovernanceAdmin"), hitl),
-                     await HitLEndpoints.RejectAsync(null, null, Ctx("GovernanceAdmin"), hitl)
-                 })
-        {
-            StatusOf(result).ShouldBe(StatusCodes.Status400BadRequest);
-            using var doc = JsonDocument.Parse(await BodyAsync(result));
-            doc.RootElement.GetProperty("code").GetString().ShouldBe("MISSING_REQUIRED_FIELD");
-            doc.RootElement.GetProperty("detail").GetString().ShouldBe("The approvalId field is required.");
-        }
+        var decide = await HitLEndpoints.DecideTicketAsync("  ", WithBody(Ctx("DataSteward"), "{\"action\":\"REJECT\"}"), hitl, Options);
 
-        var byTicket = await HitLEndpoints.ApproveAsync(null, null, "ticketId", Ctx("GovernanceAdmin"), hitl);
-        (await BodyAsync(byTicket)).ShouldContain("The ticketId field is required.");
+        StatusOf(decide).ShouldBe(StatusCodes.Status403Forbidden);
+        hitl.TicketLookups.ShouldBe(0);
     }
 
     [Fact]
@@ -98,7 +84,7 @@ public sealed class HitLEndpointsSecurityTests
         var ctx = Ctx("GovernanceAdmin");
         ctx.RequestServices = new ServiceCollection().AddLogging().AddSingleton<IContainerOwnership>(owners).BuildServiceProvider();
 
-        var result = await HitLEndpoints.ApproveAsync("a1", "123456", "approvalId", ctx, hitl);
+        var result = await HitLEndpoints.DecideTicketAsync("a1", WithBody(ctx, "{\"action\":\"APPROVE\",\"totpCode\":\"123456\"}"), hitl, Options);
 
         StatusOf(result).ShouldBe(StatusCodes.Status400BadRequest);
         var body = await BodyAsync(result);

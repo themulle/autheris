@@ -241,12 +241,16 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         }
 
         public Task<CallerAttributeChangeResult> DeleteDefinitionAsync(
-            TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default) =>
-            Task.FromResult(CallerAttributeChangeResult.Applied);
+            TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default)
+        {
+            return Task.FromResult(CallerAttributeChangeResult.Applied);
+        }
 
         public Task<CallerAttributeChangeResult> SaveServiceSetAsync(
             TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default) =>
             Task.FromResult(CallerAttributeChangeResult.Applied);
+    }
+
     [Fact]
     public async Task LegacyTenantBodyOrQuery_IsNotHonoured()
     {
@@ -307,9 +311,7 @@ public sealed class CallerAttributeAdminEndpointSecurityTests
         public Task<long> GetCallerAttributeGenerationAsync(CancellationToken ct = default) => Task.FromResult(0L);
 
         public Task<CallerAttributeChangeResult> SaveDefinitionAsync(
-            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default) =>
-            Task.FromResult(CallerAttributeChangeResult.Applied);
-            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, CancellationToken ct = default)
+            CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default)
         {
             TenantsUsed.Add(definition.Tenant);
             return Task.FromResult(CallerAttributeChangeResult.Applied);

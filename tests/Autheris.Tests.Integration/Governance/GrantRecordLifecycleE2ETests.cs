@@ -160,15 +160,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
         await verifyHttp.ExecuteAsync(verifyCtx);
         verifyCtx.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
 
-        // The merged verify route applies the tenant rule to every caller type: a foreign tenant is refused for the auditor.
-        var foreignCtx = BuildHttpContext(tenant, "SecurityAuditor");
-        var foreignHttp = await ConsentApiEndpoints.VerifyGrantRecordsRangeAsync(
-            new GrantRecordVerifyRequest(GrantId: grantId, TenantId: "tenant-foreign-e2e"),
-            foreignCtx,
-            exportService);
-        await foreignHttp.ExecuteAsync(foreignCtx);
-        foreignCtx.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-
         var initialBundle = await exportService.ExportForGrantAsync(tenant, grantId);
         initialBundle.Should().NotBeNull();
         initialBundle!.ChainVerified.Should().BeTrue();

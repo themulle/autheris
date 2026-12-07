@@ -94,7 +94,7 @@ public sealed class UsageReportAuthorizationTests
         // Page 1 as Alice on /usage/users hands out a signed cursor that is not the store position.
         var first = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: [("limit", "1")]);
         var (firstStatus, firstBody) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
-            first, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None), first);
+            first, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), first);
         firstStatus.ShouldBe(StatusCodes.Status200OK);
         harness.Repo.LastLimitSeen.ShouldBe(1);
         using var firstDoc = JsonDocument.Parse(firstBody);
@@ -109,8 +109,8 @@ public sealed class UsageReportAuthorizationTests
             query.AddRange(extra);
             var ctx = harness.CreateHttpContext(role, tenant, sid, query: [.. query]);
             var result = route == "users"
-                ? await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None)
-                : await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "sources", UsageGroupBy.DataSource, false, null, null, null, null, CancellationToken.None);
+                ? await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None)
+                : await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "sources", UsageGroupBy.DataSource, false, null, null, null, null, null, CancellationToken.None);
             return await ExecuteAsync(result, ctx);
         }
 
@@ -149,14 +149,14 @@ public sealed class UsageReportAuthorizationTests
         {
             var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: query);
             var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
-                ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None), ctx);
+                ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), ctx);
             status.ShouldBe(StatusCodes.Status400BadRequest);
             body.ShouldContain("INVALID_QUERY");
         }
 
         var okCtx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: [("limit", "200")]);
         (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
-            okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None), okCtx)).Status.ShouldBe(StatusCodes.Status200OK);
+            okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None), okCtx)).Status.ShouldBe(StatusCodes.Status200OK);
         harness.Repo.LastLimitSeen.ShouldBe(200);
     }
 
