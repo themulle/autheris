@@ -164,6 +164,38 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         entry.DetailsJson.ShouldNotContain("orders");
     }
 
+    [Fact]
+    public async Task StepUp_HostRegistration_DeliversNonStepUpTable_AndDropsStepUpTable()
+    {
+        // The host's own registration (scoped enforcer, resolved per event from a delivery scope without an HTTP request) must
+        // classify, not fail closed for every event: a non-step-up table is delivered, a SECRET-classified one is dropped.
+        var metadata = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(
+            TableOf(Orders),
+            TableOf(Invoices, new ColumnClassification { TableColumnId = "invoices.ssn", Code = "SECRET", Source = "test" }));
+        var f = new Fixture { StepUp = null, HostStepUpMetadata = metadata };
+        f.Gateway.HitLStepUp.Enabled.ShouldBeTrue();
+        await f.AddSubscription();
+        var service = f.Create();
+
+        await service.ProcessEventAsync(Event(eventId: "pg_orders_1"), default);
+        await service.ProcessEventAsync(EventOf(Invoices, "pg_invoices_1"), default);
+
+        var row = f.Outbox.Rows.ShouldHaveSingleItem();
+        row.PayloadJson.ShouldContain("orders");
+        row.PayloadJson.ShouldNotContain("invoices");
+        metadata.GetCalls.ShouldContain(Invoices);
+    }
+
+    private static TableMetadata TableOf(TableIdentifier table, ColumnClassification? ssnClassification = null) => new()
+    {
+        Identifier = table,
+        Table = new Table { SourceName = table.Domain, SchemaName = table.Schema, TableName = table.TableName },
+        Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "name" }, new TableColumn { ColumnName = "ssn" }],
+        ColumnClassifications = ssnClassification is null
+            ? new Dictionary<string, IReadOnlyList<ColumnClassification>>()
+            : new Dictionary<string, IReadOnlyList<ColumnClassification>> { ["ssn"] = [ssnClassification] }
+    };
+
     /// <summary>Classifies the tables in <see cref="StepUpTables"/> as step-up tables; everything else is not.</summary>
     internal sealed class FakeStepUpEnforcer : IHitLStepUpEnforcer
     {

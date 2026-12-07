@@ -119,6 +119,9 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         public CdcWebhooksOptions Options { get; set; } = new() { Enabled = true, SubscriptionCacheSeconds = 5 };
         public GatewayOptions Gateway { get; set; } = new();
         public FakeStepUpEnforcer? StepUp { get; set; } = new();
+
+        /// <summary>Registers the host's own HitL step-up services (instead of <see cref="StepUp"/>) with this metadata source.</summary>
+        public Autheris.Application.Common.Interfaces.ITableMetadataRepository? HostStepUpMetadata { get; set; }
         public List<AuditLogEntry> AuditEntries { get; } = [];
 
         public Fixture()
@@ -137,7 +140,14 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         {
             var services = new ServiceCollection();
             services.AddScoped<IStreamRlsPolicyEnforcer>(_ => EnforcerOverride ?? Enforcer);
-            if (StepUp is not null)
+            if (HostStepUpMetadata is not null)
+            {
+                services.AddLogging();
+                services.AddSingleton(Microsoft.Extensions.Options.Options.Create(Gateway));
+                services.AddSingleton(HostStepUpMetadata);
+                Autheris.Api.Extensions.DependencyInjection.GatewaySecurityServiceExtensions.TryAddHitLStepUpServices(services);
+            }
+            else if (StepUp is not null)
             {
                 services.AddScoped<Autheris.Application.Security.IHitLStepUpEnforcer>(_ => StepUp);
             }
