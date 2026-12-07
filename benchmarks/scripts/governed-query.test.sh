@@ -161,7 +161,9 @@ head -c 5000 /dev/zero | tr '\0' 'x' > "$TMP_DIR/big.txt"
 [ "$(gq_describe_failure 502 "$TMP_DIR/big.txt" "$TMP_DIR/secrets.txt" | wc -c)" -le 2100 ] || fail "failure description is not bounded"
 : > "$TMP_DIR/empty-body.txt"
 [[ "$(gq_describe_failure 500 "$TMP_DIR/empty-body.txt" "$TMP_DIR/secrets.txt")" == *"(empty body)"* ]] || fail "empty body not described"
-if grep -qF -- 'Logging__LogLevel' "$MAIN_SCRIPT"; then fail "debug logging floods the log and hides the failing request"; fi
+# Only the WebSQL failure category may log at Debug (SafeLog writes the full exception there); a broad Debug level floods the log.
+[ "$(grep -c -- 'Logging__LogLevel' "$MAIN_SCRIPT")" -eq 1 ] || fail "exactly one Logging__LogLevel override expected"
+grep -qF -- '-e Logging__LogLevel__Autheris.Api.WebSql=Debug' "$MAIN_SCRIPT" || fail "WebSQL failure category must log the full exception at Debug"
 grep -qF -- 'dump_logs_for_trace' "$MAIN_SCRIPT" || fail "trace id log excerpt missing"
 grep -qF -- 'active tables' "$MAIN_SCRIPT" || fail "catalog settle wait missing"
 # log excerpt: JSON severity filtering, trace id lines, bounded output
