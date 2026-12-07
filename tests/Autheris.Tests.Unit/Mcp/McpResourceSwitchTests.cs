@@ -372,7 +372,7 @@ public sealed class McpResourceSwitchTests
         forbidden.AddRange(
         [
             "request_access", "admin_plan_access", "admin_apply_access", "admin_register_datasource",
-            "admin_set_dataset_state", "admin_resolve_principal", "admin_set_dataset_catalog"
+            "admin_resolve_principal", "admin_set_dataset_catalog"
         ]);
         foreach (var (surface, text) in texts)
         {

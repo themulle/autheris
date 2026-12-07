@@ -88,6 +88,22 @@ public sealed class RouteCleanupSecurityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void RemovedDatasetStateKeysFiltersPuts_NotMapped()
+    {
+        var endpoints = MapAll();
+
+        foreach (var suffix in new[] { "state", "keys", "required-filters" })
+        {
+            Find(endpoints, "PUT", $"/api/v1/catalog/datasets/{{id}}/{suffix}").ShouldBeNull($"PUT .../{suffix} must stay removed.");
+            endpoints.ShouldNotContain(e => (e.RoutePattern.RawText ?? string.Empty).EndsWith($"/datasets/{{id}}/{suffix}", StringComparison.Ordinal));
+        }
+
+        Require(endpoints, "PATCH", "/api/v1/catalog/datasets/{id}/catalog-settings").ShouldNotBeNull();
+        Require(endpoints, "PUT", "/api/v1/catalog/datasets/{id}/definition").ShouldNotBeNull();
+    }
+
+    [Fact]
     public void KeptTwinRoutes_HaveSamePolicyAndAuditAsRemovedOnes()
     {
         var endpoints = MapAll();
@@ -96,8 +112,6 @@ public sealed class RouteCleanupSecurityTests
         (string Method, string Pattern, string? Policy, AuditLevel Level, string EventType)[] kept =
         [
             ("POST", "/api/v1/catalog/datasources", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
-            ("PUT", "/api/v1/catalog/datasets/{id}/keys", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged),
-            ("PUT", "/api/v1/catalog/datasets/{id}/required-filters", GatewayPolicies.GovernanceAdmin, AuditLevel.Full, AuditEventTypes.AuditConfigChanged),
             ("POST", "/api/v1/governance/consents/apply", GatewayPolicies.AdminOnly, AuditLevel.Full, AuditEventTypes.ConsentApplied),
             ("GET", "/api/v1/governance/config-sync/status", GatewayPolicies.VirtualFilterRead, AuditLevel.Summarized, AuditEventTypes.CatalogRead),
             ("GET", "/api/v1/openapi/index", null, AuditLevel.Summarized, AuditEventTypes.CatalogRead),

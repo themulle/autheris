@@ -10,9 +10,11 @@ using System.Text.Json;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Events;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Events;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -42,6 +44,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
     private readonly TimeProvider _time;
     private readonly IEventBus? _eventBus;
     private readonly IGovernanceCapabilities? _capabilities;
+    private readonly IGatewayEventBus? _gatewayEvents;
     // Probe throttle state: bounded (hard cap, then one shared overflow bucket), swept at most once per window under the lock.
     private readonly Dictionary<string, ProbeWindowState> _probes = new(StringComparer.Ordinal);
     private readonly object _probeLock = new();
@@ -60,7 +63,8 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         IOptionsMonitor<GatewayOptions> options,
         TimeProvider? time = null,
         IEventBus? eventBus = null,
-        IGovernanceCapabilities? capabilities = null)
+        IGovernanceCapabilities? capabilities = null,
+        IGatewayEventBus? gatewayEvents = null)
     {
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _owners = owners;
@@ -69,6 +73,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         _time = time ?? TimeProvider.System;
         _eventBus = eventBus;
         _capabilities = capabilities;
+        _gatewayEvents = gatewayEvents;
     }
 
     private sealed class ProbeWindowState(DateTimeOffset start, Caller owner, bool overflow = false)
@@ -84,7 +89,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
 
     public async Task<DatasetCatalogResult> GetAsync(ClaimsPrincipal? caller, string datasetId, CancellationToken ct)
     {
-        var gate = await AuthorizeAsync(caller, datasetId, ct).ConfigureAwait(false);
+        var gate = await AuthorizeAsync(caller, datasetId, inactiveWanted: true, ct).ConfigureAwait(false);
         if (gate.Failure is { } failure)
         {
             return failure;
@@ -92,10 +97,13 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
 
         try
         {
-            var settings = await _tables.GetDatasetCatalogSettingsAsync(gate.Table, strict: true, ct).ConfigureAwait(false);
-            return settings is null
+            var snapshot = await _tables.GetDatasetSettingsAsync(gate.Table, gate.IncludeInactive, ct).ConfigureAwait(false);
+            return snapshot is null
                 ? new DatasetCatalogResult(DatasetCatalogOutcome.NotFound)
-                : new DatasetCatalogResult(DatasetCatalogOutcome.Unchanged, gate.Table, settings);
+                : new DatasetCatalogResult(DatasetCatalogOutcome.Unchanged, gate.Table, snapshot.Catalog, Snapshot: snapshot, ETag: DatasetSettingsETag.Compute(snapshot))
+                {
+                    StructuralVisible = HoldsGovernance(caller, gate.Caller!.Value.Tenant)
+                };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -106,30 +114,87 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
     public async Task<DatasetCatalogResult> ApplyAsync(ClaimsPrincipal? caller, string datasetId, DatasetCatalogEdit edit, string source, CancellationToken ct, bool dryRun = false)
     {
         ArgumentNullException.ThrowIfNull(edit);
-        var gate = await AuthorizeAsync(caller, datasetId, ct).ConfigureAwait(false);
+
+        // The set of present fields is computed once; a JSON null (null member) is "unchanged" and needs no capability, an empty value is present.
+        var hasState = edit.State is not null;
+        var hasKeys = edit.Keys is not null;
+        var hasFilters = edit.RequiredFilters is not null;
+        var structural = hasState || hasKeys || hasFilters;
+        var hasCatalog = edit.ReplaceTags is not null || edit.AddTags is not null || edit.RemoveTags is not null || edit.MinGroupSize is not null ||
+            edit.NonPersonal.HasValue || edit.DiscoveryHidden.HasValue || edit.HiddenColumns is not null || edit.SamplesDisabled.HasValue;
+
+        var gate = await AuthorizeAsync(caller, datasetId, inactiveWanted: hasState, ct).ConfigureAwait(false);
         if (gate.Failure is { } failure)
         {
-            if (!dryRun && failure.Outcome == DatasetCatalogOutcome.NotFound && gate.Caller is { } probe)
-            {
-                await AuditProbeAsync(probe, ct).ConfigureAwait(false);
-            }
-
-            return failure;
+            return await NotFoundWithProbeAsync(failure, gate.Caller, dryRun, ct).ConfigureAwait(false);
         }
 
         var actor = gate.Caller!.Value;
         var table = gate.Table;
 
-        // Tags and privacy flags are governance-owned: an IT administrator without governance capacity or ownership never edits them.
-        if (await IsItOnlyWriterAsync(caller, actor, table, ct).ConfigureAwait(false))
+        DatasetSettingsSnapshot before;
+        try
+        {
+            var read = await _tables.GetDatasetSettingsAsync(table, gate.IncludeInactive, ct).ConfigureAwait(false);
+            if (read is null)
+            {
+                return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
+            }
+
+            before = read;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
+        }
+
+        // Tenant rule of structural changes: a table outside the request tenant answers like an unknown one, also for a mixed body and on a dry run.
+        if (structural && !MayMutate(caller, before, actor.Tenant))
+        {
+            return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
+        }
+
+        // Every capability is decided before the first store call. Structural fields need governance capacity (never granted without a capability
+        // source); tags and privacy flags are governance-owned: an IT administrator without governance capacity or ownership never edits them.
+        if (structural && !HoldsGovernance(caller, actor.Tenant))
+        {
+            return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden, RequiredPolicy: GovernancePolicy);
+        }
+
+        if ((hasCatalog || !structural) && await IsItOnlyWriterAsync(caller, actor, table, ct).ConfigureAwait(false))
         {
             return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
         }
 
-        // Validation of the whole body, only after the caller is known to manage the dataset.
-        if (edit.Malformed)
+        // Validation of the whole body, only after the caller is known to manage the dataset and to hold every capability.
+        if (edit.Malformed || (!structural && !hasCatalog))
         {
             return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest);
+        }
+
+        string? requestedState = null;
+        if (hasState)
+        {
+            if (!DatasetLifecycle.TryNormalize(edit.State, out var normalizedState))
+            {
+                return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest);
+            }
+
+            requestedState = normalizedState;
+        }
+
+        if (edit.StateReason is not null && (!hasState || !IsValidStateReason(edit.StateReason)))
+        {
+            return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest);
+        }
+
+        DatasetRequiredFilters? requestedFilters = null;
+        if (hasFilters)
+        {
+            if (!TryNormalizeFilters(edit.RequiredFilters!, out requestedFilters))
+            {
+                return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidRequest);
+            }
         }
 
         int? requestedMinGroupSize = null;
@@ -143,25 +208,24 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             minGroupSizeSpecified = true;
         }
 
-        bool? requestedNonPersonal = edit.NonPersonal;
-        bool nonPersonalSpecified = edit.NonPersonal.HasValue;
-        bool? requestedDiscoveryHidden = edit.DiscoveryHidden;
-        bool? requestedSamplesDisabled = edit.SamplesDisabled;
-        IReadOnlyList<string>? requestedHiddenColumns = edit.HiddenColumns;
-        bool discoverySpecified = requestedDiscoveryHidden.HasValue || requestedSamplesDisabled.HasValue || requestedHiddenColumns is not null;
-
-        if (requestedHiddenColumns is not null)
+        var requestedHiddenColumns = edit.HiddenColumns;
+        if (requestedHiddenColumns is not null || requestedFilters is not null)
         {
-            var meta = await _tables.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-            if (meta is null)
+            // An inactive table has no active metadata entry; the store then checks the columns under its lock.
+            if (before.Target?.Table.IsActive != false)
             {
-                return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-            }
+                var meta = await _tables.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
+                if (meta is null)
+                {
+                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
+                }
 
-            var knownColumns = meta.Columns.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (requestedHiddenColumns.Any(col => !knownColumns.Contains(col)))
-            {
-                return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidColumns);
+                var knownColumns = meta.Columns.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var referenced = (requestedHiddenColumns ?? []).Concat(requestedFilters?.Columns ?? []).Concat((requestedFilters?.Groups ?? []).SelectMany(g => g));
+                if (referenced.Any(col => !knownColumns.Contains(col)))
+                {
+                    return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidColumns);
+                }
             }
         }
 
@@ -171,150 +235,75 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidTag);
         }
 
-        DatasetCatalogSettings before;
+        if ((replace is not null || add is not null || remove is not null) && ExceedsCap(before.Catalog, replace, add, remove, max))
+        {
+            return new DatasetCatalogResult(DatasetCatalogOutcome.TagLimitExceeded);
+        }
+
+        if (edit.IfMatchMalformed)
+        {
+            return new DatasetCatalogResult(DatasetCatalogOutcome.PreconditionFailed);
+        }
+
+        var write = new DatasetSettingsWrite(
+            table,
+            actor.Sid,
+            requestedState,
+            edit.Keys,
+            requestedFilters,
+            replace,
+            add,
+            remove,
+            minGroupSizeSpecified,
+            requestedMinGroupSize,
+            edit.NonPersonal.HasValue,
+            edit.NonPersonal,
+            edit.DiscoveryHidden,
+            edit.SamplesDisabled,
+            requestedHiddenColumns)
+        {
+            // Derived from the caller, never from a client flag.
+            IncludeInactive = gate.IncludeInactive,
+            AllowUnhide = actor.IsAdmin,
+            DryRun = dryRun,
+            ExpectedETags = edit.IfMatch
+        };
+
+        DatasetSettingsChange? change;
         try
         {
-            var read = await _tables.GetDatasetCatalogSettingsAsync(table, strict: true, ct).ConfigureAwait(false);
-            if (read is null)
-            {
-                return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-            }
-
-            before = read;
+            change = await _tables.ApplyDatasetSettingsAsync(write, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (TableDefinitionException)
         {
-            return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
-        }
-
-        // Only an administrator may lift a discovery hide; a dataset owner may hide but never unhide.
-        if (!actor.IsAdmin && requestedDiscoveryHidden == false && before.DiscoveryHidden)
-        {
-            return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
-        }
-
-        if (replace is not null || add is not null || remove is not null)
-        {
-            if (ExceedsCap(before, replace, add, remove, max))
-            {
-                return new DatasetCatalogResult(DatasetCatalogOutcome.TagLimitExceeded);
-            }
-        }
-
-        if (dryRun)
-        {
-            return await SimulateAsync(
-                table,
-                before,
-                replace,
-                add,
-                remove,
-                minGroupSizeSpecified,
-                requestedMinGroupSize,
-                nonPersonalSpecified,
-                requestedNonPersonal,
-                requestedDiscoveryHidden,
-                requestedSamplesDisabled,
-                requestedHiddenColumns,
-                ct).ConfigureAwait(false);
-        }
-
-        DatasetCatalogChange? tagChange = null;
-        DatasetCatalogChange? privacyChange = null;
-        DatasetCatalogChange? discoveryChange = null;
-        var actorSid = actor.Sid;
-        var auditing = false;
-        try
-        {
-            // Protective categories first (hide, privacy) and tags last: a failure after a partial commit never leaves a weaker state than before.
-            // Each committed category is audited before the next write.
-            if (discoverySpecified)
-            {
-                discoveryChange = await _tables.SetDatasetDiscoveryAsync(table, requestedDiscoveryHidden, requestedSamplesDisabled, requestedHiddenColumns, actorSid, ct).ConfigureAwait(false);
-                if (discoveryChange is null)
-                {
-                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-                }
-
-                if (discoveryChange.Changed)
-                {
-                    auditing = true;
-                    await AuditChangeAsync(AuditEventTypes.CatalogVisibilityChanged, actor, table, source, discoveryChange.Before, discoveryChange.After).ConfigureAwait(false);
-                    auditing = false;
-                    await PublishVisibilityChangedAsync(table, ct).ConfigureAwait(false);
-                }
-            }
-
-            if (minGroupSizeSpecified || nonPersonalSpecified)
-            {
-                var newMinGroup = minGroupSizeSpecified ? requestedMinGroupSize : before.MinGroupSize;
-                var newNonPersonal = nonPersonalSpecified ? requestedNonPersonal : before.NonPersonal;
-                privacyChange = await _tables.SetDatasetPrivacyAsync(table, newMinGroup, newNonPersonal, actorSid, ct).ConfigureAwait(false);
-                if (privacyChange is null)
-                {
-                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-                }
-
-                if (privacyChange.Changed)
-                {
-                    auditing = true;
-                    await AuditChangeAsync(AuditEventTypes.CatalogMinGroupSizeChanged, actor, table, source, privacyChange.Before, privacyChange.After).ConfigureAwait(false);
-                    auditing = false;
-                }
-            }
-
-            if (replace is not null)
-            {
-                tagChange = await _tables.ReplaceDatasetTagsAsync(table, replace, DatasetTagSource.Admin, actorSid, ct).ConfigureAwait(false);
-                if (tagChange is null)
-                {
-                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-                }
-            }
-
-            if (add is not null || remove is not null)
-            {
-                var change = await _tables.ChangeDatasetTagsAsync(table, add ?? [], remove ?? [], actorSid, ct).ConfigureAwait(false);
-                if (change is null)
-                {
-                    return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-                }
-
-                tagChange = tagChange is null ? change : new DatasetCatalogChange(table, tagChange.Before, change.After);
-            }
-
-            if (tagChange?.Changed == true)
-            {
-                auditing = true;
-                await AuditChangeAsync(AuditEventTypes.CatalogTagsChanged, actor, table, source, tagChange.Before, tagChange.After).ConfigureAwait(false);
-                auditing = false;
-            }
+            return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidKeyDefinition);
         }
         catch (ArgumentException)
         {
             // The repository re-validates the tag form; a rejection there is the same class as the service validation.
             return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidTag);
         }
-        catch (Exception ex) when (!auditing && ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // A write failed after earlier categories may have committed: never report Applied.
+            // The store rolled everything back (or never committed): never report Applied.
             return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
         }
 
-        var after = new DatasetCatalogSettings(
-            tagChange?.After.Tags ?? before.Tags,
-            privacyChange?.After.MinGroupSize ?? before.MinGroupSize,
-            privacyChange?.After.NonPersonal ?? before.NonPersonal,
-            discoveryChange?.After.DiscoveryHidden ?? before.DiscoveryHidden,
-            discoveryChange?.After.SamplesDisabled ?? before.SamplesDisabled,
-            discoveryChange?.After.HiddenColumns ?? before.HiddenColumns);
+        switch (change)
+        {
+            case null:
+                return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
+            case { Status: DatasetSettingsWriteStatus.PreconditionFailed }:
+                return new DatasetCatalogResult(DatasetCatalogOutcome.PreconditionFailed);
+            case { Status: DatasetSettingsWriteStatus.UnhideRefused }:
+                return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden);
+            case { Status: DatasetSettingsWriteStatus.InvalidColumns }:
+                return new DatasetCatalogResult(DatasetCatalogOutcome.InvalidColumns);
+        }
 
-        var tagsChanged = tagChange?.Changed == true;
-        var privacyChanged = privacyChange?.Changed == true;
-        var discoveryChanged = discoveryChange?.Changed == true;
-
+        var after = change.After;
         string? warning = null;
-        if (after.NonPersonal == true)
+        if (after.Catalog.NonPersonal == true)
         {
             var meta = await _tables.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
             if (meta is not null && meta.Columns.Any(c => TableAccessDecision.IsCatalogSensitive(c.ColumnName, meta)))
@@ -323,10 +312,248 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             }
         }
 
-        return new DatasetCatalogResult(
-            tagsChanged || privacyChanged || discoveryChanged ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged,
-            table, after, warning);
+        var outcome = change.Changed ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged;
+        var result = new DatasetCatalogResult(outcome, table, after.Catalog, warning, Snapshot: after, ETag: change.AfterETag)
+        {
+            StructuralVisible = HoldsGovernance(caller, actor.Tenant)
+        };
+        if (dryRun || !change.Changed)
+        {
+            return result;
+        }
+
+        // Post-commit: the change is committed, so every audit entry is required (a failure surfaces to the caller, never as success) and the events
+        // follow only after the audit.
+        await AuditCommittedAsync(change, actor, table, source, edit.StateReason).ConfigureAwait(false);
+        if (change.StateChanged)
+        {
+            await PublishStateChangedAsync(change, actor, table, edit.StateReason, ct).ConfigureAwait(false);
+        }
+
+        if (change.DiscoveryChanged)
+        {
+            await PublishVisibilityChangedAsync(table, ct).ConfigureAwait(false);
+        }
+
+        return result;
     }
+
+    private bool HoldsGovernance(ClaimsPrincipal? principal, TenantId tenant) =>
+        _capabilities is not null && principal is not null && _capabilities.IsGovernance(principal, tenant);
+
+    private const string GovernancePolicy = "GovernanceAdmin";
+    private const int MaxStateReasonLength = 500;
+
+    private async Task<DatasetCatalogResult> NotFoundWithProbeAsync(DatasetCatalogResult failure, Caller? probe, bool dryRun, CancellationToken ct)
+    {
+        if (!dryRun && failure.Outcome == DatasetCatalogOutcome.NotFound && probe is { } caller)
+        {
+            await AuditProbeAsync(caller, ct).ConfigureAwait(false);
+        }
+
+        return failure;
+    }
+
+    private bool MayMutate(ClaimsPrincipal? principal, DatasetSettingsSnapshot snapshot, TenantId requestTenant) =>
+        snapshot.Target is { } target &&
+        DatasetMutationScope.MayMutate(principal, target, requestTenant, TenantResolver.EffectiveDefaultOf(_options.CurrentValue.Tenancy));
+
+    private static bool IsValidStateReason(string reason)
+    {
+        var trimmed = reason.Trim();
+        if (trimmed.Length > MaxStateReasonLength)
+        {
+            return false;
+        }
+
+        foreach (var c in trimmed)
+        {
+            if (char.IsControl(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Trims, drops blanks and duplicates (case-insensitive) and bounds the definition before anything is written.</summary>
+    private static bool TryNormalizeFilters(DatasetRequiredFilters raw, out DatasetRequiredFilters? normalized)
+    {
+        normalized = null;
+        if (raw.Columns is null || raw.Groups is null || raw.Columns.Count > DatasetRequiredFilters.MaxColumnsPerGroup || raw.Groups.Count > DatasetRequiredFilters.MaxGroups)
+        {
+            return false;
+        }
+
+        if (!TryNormalizeColumns(raw.Columns, out var columns))
+        {
+            return false;
+        }
+
+        var groups = new List<IReadOnlyList<string>>();
+        foreach (var group in raw.Groups)
+        {
+            if (group is null)
+            {
+                continue;
+            }
+
+            if (group.Count > DatasetRequiredFilters.MaxColumnsPerGroup || !TryNormalizeColumns(group, out var groupColumns))
+            {
+                return false;
+            }
+
+            if (groupColumns.Count > 0)
+            {
+                groups.Add(groupColumns);
+            }
+        }
+
+        normalized = new DatasetRequiredFilters(columns, groups);
+        return true;
+    }
+
+    private static bool TryNormalizeColumns(IReadOnlyList<string?> raw, out List<string> columns)
+    {
+        columns = [];
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var column in raw)
+        {
+            if (string.IsNullOrWhiteSpace(column))
+            {
+                continue;
+            }
+
+            var trimmed = column.Trim();
+            if (trimmed.Length > DatasetRequiredFilters.MaxColumnNameLength)
+            {
+                return false;
+            }
+
+            if (seen.Add(trimmed))
+            {
+                columns.Add(trimmed);
+            }
+        }
+
+        return true;
+    }
+
+    private async Task AuditCommittedAsync(DatasetSettingsChange change, Caller actor, TableIdentifier table, string source, string? stateReason)
+    {
+        if (change.StateChanged)
+        {
+            await AuditAsync(AuditEventTypes.AdminSetDatasetState, actor, table, new
+            {
+                datasetId = table.ToString(),
+                previousState = change.Before.State,
+                newState = change.After.State,
+                reason = stateReason?.Trim(),
+                source,
+                authType = actor.AuthType,
+                tenant = actor.Tenant.Value
+            }).ConfigureAwait(false);
+        }
+
+        if (change.KeysChanged)
+        {
+            await AuditAsync(AuditEventTypes.CatalogKeyDefinitionChanged, actor, table, new
+            {
+                datasetId = table.ToString(),
+                before = change.Before.KeysUnavailable ? (object)new { unavailable = true } : KeyView(change.Before.Keys),
+                after = KeyView(change.After.Keys),
+                source,
+                authType = actor.AuthType,
+                tenant = actor.Tenant.Value
+            }).ConfigureAwait(false);
+        }
+
+        if (change.RequiredFiltersChanged)
+        {
+            await AuditAsync(AuditEventTypes.CatalogRequiredFiltersChanged, actor, table, new
+            {
+                datasetId = table.ToString(),
+                before = change.Before.RequiredFiltersUnavailable ? (object)new { unavailable = true } : FilterView(change.Before.RequiredFilters),
+                after = FilterView(change.After.RequiredFilters),
+                source,
+                authType = actor.AuthType,
+                tenant = actor.Tenant.Value
+            }).ConfigureAwait(false);
+        }
+
+        if (change.DiscoveryChanged)
+        {
+            await AuditChangeAsync(AuditEventTypes.CatalogVisibilityChanged, actor, table, source, change.Before.Catalog, change.After.Catalog).ConfigureAwait(false);
+        }
+
+        if (change.PrivacyChanged)
+        {
+            await AuditChangeAsync(AuditEventTypes.CatalogMinGroupSizeChanged, actor, table, source, change.Before.Catalog, change.After.Catalog).ConfigureAwait(false);
+        }
+
+        if (change.TagsChanged)
+        {
+            await AuditChangeAsync(AuditEventTypes.CatalogTagsChanged, actor, table, source, change.Before.Catalog, change.After.Catalog).ConfigureAwait(false);
+        }
+    }
+
+    private Task AuditAsync(string eventType, Caller actor, TableIdentifier table, object details)
+        => _audit.RecordRequiredAsync(new AuditLogEntry
+        {
+            TenantId = actor.Tenant,
+            EventType = eventType,
+            ActorSid = actor.Sid,
+            TargetTable = table.ToString(),
+            Decision = "ALLOW",
+            DetailsJson = JsonSerializer.Serialize(details)
+        }, CancellationToken.None);
+
+    /// <summary>Key definition for audit details (identifiers only); <c>primaryKeyDirections</c> appears only when a column is descending.</summary>
+    private static Dictionary<string, object> KeyView(TableKeyDefinition definition)
+    {
+        var view = new Dictionary<string, object>
+        {
+            ["primaryKey"] = definition.PrimaryKey,
+            ["indexes"] = definition.Indexes
+        };
+        if (KeyDirections.AnyDescending(definition.PrimaryKeyDirections))
+        {
+            view["primaryKeyDirections"] = KeyDirections.ToWire(definition.PrimaryKeyDirections);
+        }
+
+        return view;
+    }
+
+    private static object FilterView(DatasetRequiredFilters filters) => new { columns = filters.Columns, groups = filters.Groups };
+
+    /// <summary>The state change is committed and audited; a failing event bus must not turn it into a failure.</summary>
+    private async Task PublishStateChangedAsync(DatasetSettingsChange change, Caller actor, TableIdentifier table, string? reason, CancellationToken ct)
+    {
+        if (_gatewayEvents is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _gatewayEvents.PublishAsync(new DatasetStateChangedEvent(
+                EventId: Guid.NewGuid().ToString("N"),
+                DatasetId: table.ToString(),
+                OldState: IsQueryable(change.Before.State),
+                NewState: IsQueryable(change.After.State),
+                ChangedBySid: actor.Sid.Value,
+                Reason: reason?.Trim(),
+                Timestamp: _time.GetUtcNow(),
+                TenantId: actor.Tenant.Value), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Subscribers fall back to their periodic refresh; the change itself is committed.
+        }
+    }
+
+    private static bool IsQueryable(string state) => state is "active" or "deprecated";
 
     /// <summary>The visibility change is already committed and audited; a failing event bus must not skip the remaining writes.</summary>
     private async Task PublishVisibilityChangedAsync(TableIdentifier table, CancellationToken ct)
@@ -347,53 +574,6 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         {
             // Search warm-up falls back to its periodic refresh.
         }
-    }
-
-    /// <summary>Dry run: the state the edit would produce, computed from the strict before-state like the repositories do.</summary>
-    private async Task<DatasetCatalogResult> SimulateAsync(
-        TableIdentifier table, DatasetCatalogSettings before, IReadOnlyList<string>? replace, IReadOnlyList<string>? add, IReadOnlyList<string>? remove,
-        bool minGroupSizeSpecified, int? requestedMinGroupSize, bool nonPersonalSpecified, bool? requestedNonPersonal,
-        bool? requestedDiscoveryHidden, bool? requestedSamplesDisabled, IReadOnlyList<string>? requestedHiddenColumns, CancellationToken ct)
-    {
-        var admin = new HashSet<string>(before.Tags.Where(t => t.Source == DatasetTagSource.Admin).Select(t => t.Tag), StringComparer.Ordinal);
-        if (replace is not null)
-        {
-            admin = new HashSet<string>(replace, StringComparer.Ordinal);
-        }
-
-        if (remove is not null)
-        {
-            admin.ExceptWith(remove);
-        }
-
-        if (add is not null)
-        {
-            admin.UnionWith(add);
-        }
-
-        var tags = admin.Select(t => new DatasetTag(t, DatasetTagSource.Admin))
-            .Concat(before.Tags.Where(t => t.Source == DatasetTagSource.Dbt && !admin.Contains(t.Tag))).ToList();
-        var afterMinGroup = minGroupSizeSpecified ? requestedMinGroupSize : before.MinGroupSize;
-        var afterNonPersonal = nonPersonalSpecified ? requestedNonPersonal : before.NonPersonal;
-        var afterDiscoveryHidden = requestedDiscoveryHidden ?? before.DiscoveryHidden;
-        var afterSamplesDisabled = requestedSamplesDisabled ?? before.SamplesDisabled;
-        var afterHiddenColumns = requestedHiddenColumns ?? before.HiddenColumns;
-        var after = new DatasetCatalogSettings(
-            tags, afterMinGroup, afterNonPersonal,
-            afterDiscoveryHidden, afterSamplesDisabled, afterHiddenColumns);
-        var changed = new DatasetCatalogChange(table, before, after).Changed;
-
-        string? warning = null;
-        if (after.NonPersonal == true)
-        {
-            var meta = await _tables.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-            if (meta is not null && meta.Columns.Any(c => TableAccessDecision.IsCatalogSensitive(c.ColumnName, meta)))
-            {
-                warning = "Table has catalog-sensitive columns; small-group suppression lowering will be refused at query time.";
-            }
-        }
-
-        return new DatasetCatalogResult(changed ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged, table, after, warning);
     }
 
     private async Task<bool> IsItOnlyWriterAsync(ClaimsPrincipal? principal, Caller actor, TableIdentifier table, CancellationToken ct)
@@ -420,10 +600,10 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         }
     }
 
-    private readonly record struct Gate(DatasetCatalogResult? Failure, Caller? Caller, TableIdentifier Table);
+    private readonly record struct Gate(DatasetCatalogResult? Failure, Caller? Caller, TableIdentifier Table, bool IncludeInactive = false);
 
     /// <summary>Steps 1-5 of the mandatory order (A-5): returns a failure (identical NotFound for every non-manageable case) or the manageable table.</summary>
-    private async Task<Gate> AuthorizeAsync(ClaimsPrincipal? principal, string? datasetId, CancellationToken ct)
+    private async Task<Gate> AuthorizeAsync(ClaimsPrincipal? principal, string? datasetId, bool inactiveWanted, CancellationToken ct)
     {
         var notFound = new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
         var catalogOwner = TenantResolver.EffectiveDefaultOf(_options.CurrentValue.Tenancy);
@@ -465,12 +645,20 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             }
         }
 
+        // An inactive or quarantined dataset resolves only for a governance caller who changes its state (or reads it); it is derived from
+        // the principal here, never from the request.
+        var includeInactive = inactiveWanted && _capabilities is not null && _capabilities.IsGovernance(principal, caller.Tenant);
         TableIdentifier? resolved = null;
         if (parsed is { } id)
         {
             try
             {
                 resolved = await _tables.GetActiveTableIdentifierAsync(id, ct).ConfigureAwait(false);
+                if (resolved is null && includeInactive)
+                {
+                    var inactive = await _tables.GetDatasetSettingsAsync(id, true, ct).ConfigureAwait(false);
+                    resolved = inactive is null ? null : inactive.Target?.Identifier ?? id;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -492,7 +680,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             return new Gate(notFound, caller.IsAdmin ? null : caller, default);
         }
 
-        return new Gate(null, caller, table);
+        return new Gate(null, caller, table, includeInactive);
     }
 
     private async Task<TableIdentifier?> ParseAsync(string? id, CancellationToken ct)

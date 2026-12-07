@@ -145,7 +145,7 @@ public sealed class DeclarativeConsentApplyDatasetsTests
         foreignResult.Unchanged.ShouldBe(missingResult.Unchanged);
         foreignResult.TotalEvaluated.ShouldBe(missingResult.TotalEvaluated);
         foreignResult.Details.Select(d => d.Replace("foreign_t", "N")).ShouldBe(missingResult.Details.Select(d => d.Replace("ghost_t", "N")));
-        await tables.DidNotReceiveWithAnyArgs().ReplaceDatasetTagsAsync(default!, default!, default, default, default);
+        await tables.DidNotReceiveWithAnyArgs().ApplyDatasetSettingsAsync(default!, default);
         // The skipped entries are one aggregated probe audit per manifest.
         await audit.Received(2).RecordBestEffortAsync(Arg.Is<AuditLogEntry>(e => e.DetailsJson.Contains("\"source\":\"manifest\"")), Arg.Any<CancellationToken>());
     }

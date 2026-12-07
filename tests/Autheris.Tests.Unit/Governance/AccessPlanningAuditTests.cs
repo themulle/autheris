@@ -77,17 +77,6 @@ public sealed class AccessPlanningAuditTests
     }
 
     [Fact]
-    public async Task Set_dataset_state_is_refused_when_audit_write_fails()
-    {
-        AuditDown();
-
-        await Should.ThrowAsync<AuditUnavailableException>(() =>
-            _service.SetDatasetStateAsync(new AdminSetDatasetStateRequest("sales.public.orders", "quarantined", "drift"), AdminSid, Tenant));
-
-        await _tableRepo.DidNotReceiveWithAnyArgs().UpsertTableMetadataAsync(default!, default);
-    }
-
-    [Fact]
     public async Task Apply_access_is_refused_when_audit_write_fails()
     {
         var request = new AdminPlanAccessRequest(
@@ -104,25 +93,5 @@ public sealed class AccessPlanningAuditTests
             _service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, confirm.ConfirmationToken), AdminSid, new TenantId(Tenant)));
 
         await _consentRepo.DidNotReceiveWithAnyArgs().CreateConsentAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task Admin_changes_write_their_record_before_the_change()
-    {
-        var order = new List<string>();
-        _writer.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(c =>
-        {
-            order.Add(c.Arg<AuditLogEntry>().EventType);
-            return Task.CompletedTask;
-        });
-        _tableRepo.UpsertTableMetadataAsync(Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>()).Returns(c =>
-        {
-            order.Add("UPSERT");
-            return Task.FromResult(c.Arg<TableMetadata>());
-        });
-
-        await _service.SetDatasetStateAsync(new AdminSetDatasetStateRequest("sales.public.orders", "quarantined", "drift"), AdminSid, Tenant);
-
-        order.ShouldBe([AuditEventTypes.AdminSetDatasetState, "UPSERT"]);
     }
 }

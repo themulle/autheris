@@ -500,6 +500,30 @@ internal static class CatalogKeyDefinitionStore
         return dict;
     }
 
+    /// <summary>The stored columns (id, name, key markers) of a table, read inside the caller's transaction.</summary>
+    internal static async Task<List<TableColumn>> ReadColumnsAsync(
+        DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, Guid tableId, CancellationToken ct)
+    {
+        var columns = new List<TableColumn>();
+        await using var cmd = conn.CreateCommand();
+        Enlist(cmd, tx);
+        cmd.CommandText = $"SELECT id, column_name, meta_json FROM {dialect.Prefix}TABLE_COLUMNS WHERE table_id = @tid";
+        AddParameter(cmd, "@tid", tableId.ToString());
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            columns.Add(new TableColumn
+            {
+                Id = Guid.Parse(reader.GetString(0)),
+                TableId = tableId,
+                ColumnName = reader.GetString(1),
+                Meta = GovernanceRepository.ParseColumnMetaJson(reader.IsDBNull(2) ? null : reader.GetString(2))
+            });
+        }
+
+        return columns;
+    }
+
     /// <summary>
     /// SD-5: narrow replacement inside the caller's transaction. Reads the stored columns, validates against them, replaces the three
     /// definition tables and the key markers of the columns only; returns null when the table does not exist. Masking rules are never touched.
@@ -530,24 +554,7 @@ internal static class CatalogKeyDefinitionStore
             }
         }
 
-        var columns = new List<TableColumn>();
-        await using (var cmd = conn.CreateCommand())
-        {
-            Enlist(cmd, tx);
-            cmd.CommandText = $"SELECT id, column_name, meta_json FROM {dialect.Prefix}TABLE_COLUMNS WHERE table_id = @tid";
-            AddParameter(cmd, "@tid", tableId.ToString());
-            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                columns.Add(new TableColumn
-                {
-                    Id = Guid.Parse(reader.GetString(0)),
-                    TableId = tableId,
-                    ColumnName = reader.GetString(1),
-                    Meta = GovernanceRepository.ParseColumnMetaJson(reader.IsDBNull(2) ? null : reader.GetString(2))
-                });
-            }
-        }
+        var columns = await ReadColumnsAsync(conn, tx, dialect, tableId, ct).ConfigureAwait(false);
 
         var before = new TableKeyDefinition(Array.Empty<string>(), Array.Empty<TableIndexDefinition>());
         var beforeUnavailable = false;

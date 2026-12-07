@@ -39,10 +39,18 @@ internal static partial class CatalogRowHydrator
             ? JsonSerializer.Deserialize<HttpEndpointDescriptor>(httpEndpointJson)
             : null;
         var reqFiltersJson = reader.IsDBNull(o + 13) ? null : reader.GetString(o + 13);
-        var reqFilters = string.IsNullOrWhiteSpace(reqFiltersJson)
-            ? ImmutableArray<string>.Empty
-            : JsonSerializer.Deserialize<ImmutableArray<string>>(reqFiltersJson);
-        if (reqFilters.IsDefault) reqFilters = ImmutableArray<string>.Empty;
+        ImmutableArray<string> reqFilters;
+        ImmutableArray<ImmutableArray<string>> reqFilterGroups;
+        try
+        {
+            (reqFilters, reqFilterGroups) = RequiredFilterJson.Parse(reqFiltersJson);
+        }
+        catch (RequiredFilterDefinitionException)
+        {
+            // Fail closed: an unreadable definition makes the table unavailable, it never reads as "no required filters".
+            throw new Autheris.Domain.Exceptions.TableMetadataUnavailableException(
+                new TableIdentifier(reader.GetString(o + 2), reader.GetString(o + 3), reader.GetString(o + 4)));
+        }
         var textsJson = reader.IsDBNull(o + 14) ? null : reader.GetString(o + 14);
         var texts = CatalogLocalizationPersistence.ParseLocalizedTexts(textsJson, tableId, logger);
 
@@ -89,6 +97,7 @@ internal static partial class CatalogRowHydrator
             Texts = texts,
             DocumentationSource = reader.IsDBNull(o + 12) ? null : reader.GetString(o + 12),
             RequiredFilterColumns = reqFilters,
+            RequiredFilterColumnGroups = reqFilterGroups,
             MinGroupSize = minGroupSize,
             NonPersonal = nonPersonal,
             DbtUniqueId = reader.FieldCount > o + 17 && !reader.IsDBNull(o + 17) ? reader.GetString(o + 17) : null,

@@ -77,7 +77,8 @@ public sealed class McpOpenFindingsSecurityTests
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? policy = null,
         IMcpQueryExecutor? executor = null,
         IAuditLogRepository? audit = null,
-        IAccessPlanningService? planning = null) =>
+        IAccessPlanningService? planning = null,
+        Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService? catalog = null) =>
         new(
             new McpToolRegistry(Options.Create(new GatewayOptions()), new NoDemo()),
             Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
@@ -86,7 +87,11 @@ public sealed class McpOpenFindingsSecurityTests
             queryExecutor: executor ?? Executor(),
             decisionPoint: policy ?? Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(),
-            accessPlanningService: planning);
+            accessPlanningService: planning,
+            datasetCatalogAdmin: catalog);
+
+    private static Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService NewCatalogService() =>
+        Substitute.For<Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService>();
 
     private static McpToolDefinition Tool(string name) =>
         new McpToolRegistry(Options.Create(new GatewayOptions()), new NoDemo()).FindTool(name)
@@ -469,7 +474,7 @@ public sealed class McpOpenFindingsSecurityTests
         "s1", "sp1", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: AdminSid, Roles: ["ClusterAdmin"]);
 
     [Theory]
-    [InlineData(McpAdminTools.SetDatasetState, """{"datasetId":"sales.public.orders","state":"quarantined"}""")]
+    [InlineData(McpAdminTools.SetDatasetCatalog, """{"dataset":"sales.public.orders","state":"quarantined"}""")]
     [InlineData(McpAdminTools.RegisterDatasource, """{"name":"crm","domain":"sales","baseUrl":"https://crm.example"}""")]
     public async Task MutatingAdminTool_WithoutConfirmation_OnlyPlans(string tool, string args)
     {
@@ -477,11 +482,13 @@ public sealed class McpOpenFindingsSecurityTests
         planning.PlanAdminOperationAsync(default!, default!, default!, default!, default, default)
             .ReturnsForAnyArgs(new AdminPlanAccessResult("plan_1", "t", [], [], DateTimeOffset.UtcNow.AddMinutes(10)));
 
-        var result = await McpAdminTools.ExecuteAdminToolAsync(tool, args, AdminSession, planning);
+        var catalog = NewCatalogService();
+
+        var result = await McpAdminTools.ExecuteAdminToolAsync(tool, args, AdminSession, planning, catalog);
 
         result.IsSuccess.ShouldBeTrue();
         result.ContentJson.ShouldContain("CONFIRMATION_REQUIRED");
-        await planning.DidNotReceiveWithAnyArgs().SetDatasetStateAsync(default!, default!, default, default);
+        catalog.ReceivedCalls().ShouldBeEmpty();
         await planning.DidNotReceiveWithAnyArgs().RegisterDatasourceAsync(default!, default!, default, default);
         await planning.Received(1).PlanAdminOperationAsync(tool, Arg.Any<string>(), Arg.Any<string>(), AdminSid, "tenant-a", Arg.Any<CancellationToken>());
     }
@@ -491,11 +498,13 @@ public sealed class McpOpenFindingsSecurityTests
     {
         var planning = Substitute.For<IAccessPlanningService>();
 
-        var result = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetState,
-            """{"datasetId":"sales.public.orders","state":"quarantined","planId":"plan_1"}""", AdminSession, planning);
+        var catalog = NewCatalogService();
+
+        var result = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetCatalog,
+            """{"dataset":"sales.public.orders","state":"quarantined","planId":"plan_1"}""", AdminSession, planning, catalog);
 
         result.IsSuccess.ShouldBeFalse();
-        await planning.DidNotReceiveWithAnyArgs().SetDatasetStateAsync(default!, default!, default, default);
+        catalog.ReceivedCalls().ShouldBeEmpty();
         await planning.DidNotReceiveWithAnyArgs().PlanAdminOperationAsync(default!, default!, default!, default!, default, default);
     }
 
@@ -503,43 +512,52 @@ public sealed class McpOpenFindingsSecurityTests
     public async Task MutatingAdminTool_UnexpectedFailure_ReturnsAFixedMessage()
     {
         var planning = Substitute.For<IAccessPlanningService>();
-        planning.SetDatasetStateAsync(default!, default!, default, default)
-            .ReturnsForAnyArgs<Task<AdminSetDatasetStateResult>>(_ => throw new InvalidOperationException("Server=db-prod-01;Password=hunter2"));
+        var catalog = NewCatalogService();
+        catalog.ApplyAsync(default, default!, default!, default!, default, default)
+            .ReturnsForAnyArgs<Task<Autheris.Application.Governance.Interfaces.DatasetCatalogResult>>(_ => throw new InvalidOperationException("Server=db-prod-01;Password=hunter2"));
 
-        var result = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetState,
-            """{"datasetId":"sales.public.orders","state":"quarantined","planId":"plan_1","confirmationToken":"tok"}""", AdminSession, planning);
+        var result = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetCatalog,
+            """{"dataset":"sales.public.orders","state":"quarantined","planId":"plan_1","confirmationToken":"tok"}""", AdminSession, planning, catalog);
 
         result.IsSuccess.ShouldBeFalse();
-        result.ErrorMessage.ShouldBe("Admin tool 'admin_set_dataset_state' failed.");
+        result.ErrorMessage.ShouldBe("Admin tool 'admin_set_dataset_catalog' failed.");
     }
 
     [Fact]
     public async Task MutatingAdminTool_InvalidArguments_ReturnAFixedMessage()
     {
-        var result = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetState,
-            """{"datasetId":"sales.public.orders","state":{"x":"secret-value"}}""", AdminSession, Substitute.For<IAccessPlanningService>());
+        var result = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetCatalog,
+            """{"dataset":"sales.public.orders","state":{"x":"secret-value"}}""", AdminSession, Substitute.For<IAccessPlanningService>(),
+            NewCatalogService());
 
         result.IsSuccess.ShouldBeFalse();
         result.ErrorMessage!.ShouldNotContain("secret-value");
-        result.ErrorMessage.ShouldBe("Invalid arguments for admin tool 'admin_set_dataset_state'.");
+        result.ErrorMessage.ShouldBe("Invalid arguments for admin tool 'admin_set_dataset_catalog'.");
     }
 
     [Fact]
     public async Task MutatingAdminTool_EndToEnd_RunsOnlyWithTheTotpConfirmedTokenForTheSameArguments()
     {
-        var tableRepo = new InMemoryTableMetadataRepository(
-            new TableMetadata { Identifier = Orders, Table = new Table { TableName = "orders", SchemaName = "public", IsActive = true } });
         ITotpSecretStore secrets = new InMemoryTotpSecretStore();
         ITotpVerificationService totp = new TotpVerificationService();
-        var service = new AccessPlanningService(global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), tableRepo, new InMemoryConsentRepository(), totp, secrets);
-        const string args = """{"datasetId":"sales.public.orders","state":"quarantined","reason":"drift"}""";
+        var service = new AccessPlanningService(global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(new InMemoryAuditLogRepository()), new InMemoryTableMetadataRepository(), new InMemoryConsentRepository(), totp, secrets);
+        var applyCount = 0;
+        var catalog = NewCatalogService();
+        catalog.ApplyAsync(default, default!, default!, default!, default, default)
+            .ReturnsForAnyArgs(_ =>
+            {
+                applyCount++;
+                return Task.FromResult(new Autheris.Application.Governance.Interfaces.DatasetCatalogResult(
+                    Autheris.Application.Governance.Interfaces.DatasetCatalogOutcome.Applied, Orders, new DatasetCatalogSettings([])));
+            });
+        const string args = """{"dataset":"sales.public.orders","state":"quarantined","stateReason":"drift"}""";
 
         // Phase 1: plan only.
-        var planned = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetState, args, AdminSession, service);
+        var planned = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetCatalog, args, AdminSession, service, catalog);
         planned.IsSuccess.ShouldBeTrue();
         using var plannedDoc = JsonDocument.Parse(planned.ContentJson);
         var planId = plannedDoc.RootElement.GetProperty("planId").GetString()!;
-        tableRepo.UpsertCalls.ShouldBe(0);
+        applyCount.ShouldBe(0);
 
         // Confirmation with TOTP (the REST confirm endpoint calls the same method).
         var enrollment = totp.GenerateEnrollment(AdminSid, "admin@autheris.local");
@@ -547,23 +565,23 @@ public sealed class McpOpenFindingsSecurityTests
         var token = (await service.ConfirmPlanAsync(planId, totp.GenerateTotpCode(enrollment.SecretBase32), AdminSid)).ConfirmationToken;
 
         // The token never applies other arguments (and a rejected attempt does not burn it).
-        var tampered = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetState,
-            JsonSerializer.Serialize(new { datasetId = "sales.public.orders", state = "active", reason = "drift", planId, confirmationToken = token }), AdminSession, service);
+        var tampered = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetCatalog,
+            JsonSerializer.Serialize(new { dataset = "sales.public.orders", state = "active", stateReason = "drift", planId, confirmationToken = token }), AdminSession, service, catalog);
         tampered.IsSuccess.ShouldBeFalse();
-        tableRepo.UpsertCalls.ShouldBe(0);
+        applyCount.ShouldBe(0);
 
         // Nor another operation.
         await Should.ThrowAsync<SecurityException>(() => service.ApplyAccessAsync(new AdminApplyAccessRequest(planId, token), AdminSid, "tenant-a"));
 
         // Phase 2: the same arguments with the confirmed token run once.
-        var confirmed = JsonSerializer.Serialize(new { datasetId = "sales.public.orders", state = "quarantined", reason = "drift", planId, confirmationToken = token });
-        var applied = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetState, confirmed, AdminSession, service);
+        var confirmed = JsonSerializer.Serialize(new { dataset = "sales.public.orders", state = "quarantined", stateReason = "drift", planId, confirmationToken = token });
+        var applied = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetCatalog, confirmed, AdminSession, service, catalog);
         applied.IsSuccess.ShouldBeTrue(applied.ErrorMessage);
-        tableRepo.UpsertCalls.ShouldBe(1);
+        applyCount.ShouldBe(1);
 
-        var replay = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetState, confirmed, AdminSession, service);
+        var replay = await McpAdminTools.ExecuteAdminToolAsync(McpAdminTools.SetDatasetCatalog, confirmed, AdminSession, service, catalog);
         replay.IsSuccess.ShouldBeFalse();
-        tableRepo.UpsertCalls.ShouldBe(1);
+        applyCount.ShouldBe(1);
     }
 
     [Fact]
@@ -574,18 +592,17 @@ public sealed class McpOpenFindingsSecurityTests
         planning.PlanAdminOperationAsync(default!, default!, default!, default!, default, default)
             .ReturnsForAnyArgs(new AdminPlanAccessResult("plan_1", "t", [], [], DateTimeOffset.UtcNow.AddMinutes(10)));
 
-        var result = await Guardrail(audit: audit, planning: planning).ExecuteToolWithGuardrailAsync(
-            new McpToolCallRequest(McpAdminTools.SetDatasetState, """{"datasetId":"sales.public.orders","state":"quarantined"}"""), AdminSession);
+        var result = await Guardrail(audit: audit, planning: planning, catalog: NewCatalogService()).ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpAdminTools.SetDatasetCatalog, """{"dataset":"sales.public.orders","state":"quarantined"}"""), AdminSession);
 
         result.IsSuccess.ShouldBeTrue(result.ErrorMessage);
-        audit.Entries.Count(e => e.EventType == "MCP_TOOL_EXECUTION" && e.Decision == "ALLOW" && e.TargetTable == McpAdminTools.SetDatasetState).ShouldBe(1);
+        audit.Entries.Count(e => e.EventType == "MCP_TOOL_EXECUTION" && e.Decision == "ALLOW" && e.TargetTable == McpAdminTools.SetDatasetCatalog).ShouldBe(1);
     }
 
     [Theory]
     [InlineData(McpAdminTools.PlanAccess)]
     [InlineData(McpAdminTools.ApplyAccess)]
     [InlineData(McpAdminTools.RegisterDatasource)]
-    [InlineData(McpAdminTools.SetDatasetState)]
     [InlineData(McpAdminTools.SetDatasetCatalog)]
     [InlineData(McpAdminTools.ResolvePrincipal)]
     public async Task AdminTool_WithoutPlanningService_ReturnsToolNotAvailable_WithoutFallingThrough(string toolName)
@@ -595,7 +612,6 @@ public sealed class McpOpenFindingsSecurityTests
                 McpAdminTools.PlanAccess,
                 McpAdminTools.ApplyAccess,
                 McpAdminTools.RegisterDatasource,
-                McpAdminTools.SetDatasetState,
                 McpAdminTools.SetDatasetCatalog,
                 McpAdminTools.ResolvePrincipal
             ],
