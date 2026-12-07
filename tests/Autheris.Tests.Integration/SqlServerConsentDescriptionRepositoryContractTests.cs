@@ -13,6 +13,7 @@ using Microsoft.Data.SqlClient;
 using NSubstitute;
 
 /// <summary>PLAN-GOV-158-INC1 consent description persistence contract on SqlServer.</summary>
+[Collection("Parallel.SqlServerConsentDescriptionRepositoryContractTests")]
 public sealed class SqlServerConsentDescriptionRepositoryContractTests : ConsentDescriptionRepositoryContractBase
 {
     private SqlServerTestDatabase? _db;

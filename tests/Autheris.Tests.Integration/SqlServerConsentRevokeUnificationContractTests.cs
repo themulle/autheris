@@ -13,6 +13,7 @@ using NSubstitute;
 using Xunit;
 
 /// <summary>DEF-02/03/04 on SqlServer: see <see cref="ConsentRevokeUnificationContractTestsBase"/>.</summary>
+[Collection("Parallel.SqlServerConsentRevokeUnificationContractTests")]
 public sealed class SqlServerConsentRevokeUnificationContractTests : ConsentRevokeUnificationContractTestsBase
 {
     private SqlServerTestDatabase? _db;

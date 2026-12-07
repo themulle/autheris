@@ -18,6 +18,7 @@ using NSubstitute;
 using Npgsql;
 
 /// <summary>Issue #111 persistence contract of dataset tags and the catalog tier on PostgreSQL.</summary>
+[Collection("Parallel.PostgreSqlCatalogSettingsRepositoryContractTests")]
 public sealed class PostgreSqlCatalogSettingsRepositoryContractTests : CatalogSettingsRepositoryContractTestsBase
 {
     private PostgreSqlTestDatabase? _db;

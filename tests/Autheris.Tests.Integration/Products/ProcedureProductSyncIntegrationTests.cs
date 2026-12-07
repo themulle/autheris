@@ -595,7 +595,7 @@ public sealed class PostgreSqlProcedureProductSyncIntegrationTests(GovernancePos
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "proc_product_sync");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerProcedureProductSyncIntegrationTests(GovernanceSqlServerFixture fixture) : ProcedureProductSyncIntegrationTestsBase
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

@@ -256,7 +256,7 @@ public sealed class PostgreSqlCloudEventSubscriptionContractTests(GovernancePost
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "cloud_event_subscription_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerCloudEventSubscriptionContractTests(GovernanceSqlServerFixture fixture) : CloudEventSubscriptionContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

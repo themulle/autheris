@@ -24,10 +24,22 @@ using Xunit;
 
 namespace Autheris.Tests.Integration.Governance;
 
-[CollectionDefinition(Name, DisableParallelization = true)]
+[CollectionDefinition(Name)]
 public sealed class GovernanceSqlServerCollection : ICollectionFixture<GovernanceSqlServerFixture>
 {
     public const string Name = "GovernanceSqlServer";
+}
+
+[CollectionDefinition(Name)]
+public sealed class GovernanceSqlServer2Collection : ICollectionFixture<GovernanceSqlServerFixture>
+{
+    public const string Name = "GovernanceSqlServer2";
+}
+
+[CollectionDefinition(Name)]
+public sealed class GovernanceSqlServer3Collection : ICollectionFixture<GovernanceSqlServerFixture>
+{
+    public const string Name = "GovernanceSqlServer3";
 }
 
 /// <summary>
@@ -39,7 +51,8 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
 {
     public const string PinnedSqlServerImage = TestImages.SqlServer;
 
-    private MsSqlContainer? _container;
+    private static readonly Lazy<Task<SharedServer>> Shared = new(StartSharedAsync);
+
     private string? _adminConnectionString;
     private readonly ConcurrentBag<string> _createdDatabases = new();
 
@@ -49,54 +62,17 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
 
     public async Task InitializeAsync()
     {
-        var external = Environment.GetEnvironmentVariable("AUTHERIS_TEST_MSSQL");
-        try
+        var server = await Shared.Value.ConfigureAwait(false);
+        if (server.Failure is not null)
         {
-            if (!string.IsNullOrWhiteSpace(external))
-            {
-                var builder = new SqlConnectionStringBuilder(external)
-                {
-                    InitialCatalog = "master",
-                    TrustServerCertificate = true
-                };
-                _adminConnectionString = builder.ConnectionString;
-            }
-            else
-            {
-                var reuse = string.Equals(
-                    Environment.GetEnvironmentVariable("TESTCONTAINERS_REUSE_ENABLE"),
-                    "true",
-                    StringComparison.OrdinalIgnoreCase);
-
-                _container = new MsSqlBuilder(PinnedSqlServerImage)
-                    .WithPassword(NewPassword())
-                    .WithReuse(reuse)
-                    .WithLabel("autheris.tests", "governance-sqlserver")
-                    .Build();
-
-                await _container.StartAsync().ConfigureAwait(false);
-                var builder = new SqlConnectionStringBuilder(_container.GetConnectionString())
-                {
-                    InitialCatalog = "master",
-                    TrustServerCertificate = true
-                };
-                _adminConnectionString = builder.ConnectionString;
-            }
-
-            await using var conn = new SqlConnection(_adminConnectionString);
-            await conn.OpenAsync().ConfigureAwait(false);
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT 1";
-            _ = await cmd.ExecuteScalarAsync().ConfigureAwait(false);
-
-            IsAvailable = true;
-        }
-        catch (Exception ex)
-        {
-            ContainerStartup.FailIfRequired(ex, "The SQL Server governance fixture");
+            ContainerStartup.FailIfRequired(server.Failure, "The SQL Server governance fixture");
             IsAvailable = false;
-            UnavailableReason = ex.Message;
+            UnavailableReason = server.Failure.Message;
+            return;
         }
+
+        _adminConnectionString = server.AdminConnectionString;
+        IsAvailable = true;
     }
 
     public async Task<string> CreateDatabaseAsync(string? name = null)
@@ -133,7 +109,9 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
 
     public async Task DisposeAsync()
     {
-        if (_container is null && !string.IsNullOrWhiteSpace(_adminConnectionString))
+        // Only databases created by this fixture instance are dropped; the shared container outlives every lane
+        // and is reclaimed by Ryuk (CI) or kept via WithReuse (local).
+        if (!string.IsNullOrWhiteSpace(_adminConnectionString))
         {
             while (_createdDatabases.TryTake(out var db))
             {
@@ -143,16 +121,64 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
                 }
                 catch
                 {
-                    // Best-effort cleanup on external SQL Server instance.
+                    // Best-effort cleanup.
                 }
             }
         }
+    }
 
-        if (_container is not null)
+    private static async Task<SharedServer> StartSharedAsync()
+    {
+        try
         {
-            await _container.DisposeAsync().ConfigureAwait(false);
+            string adminConnectionString;
+            var external = Environment.GetEnvironmentVariable("AUTHERIS_TEST_MSSQL");
+            if (!string.IsNullOrWhiteSpace(external))
+            {
+                var builder = new SqlConnectionStringBuilder(external)
+                {
+                    InitialCatalog = "master",
+                    TrustServerCertificate = true
+                };
+                adminConnectionString = builder.ConnectionString;
+            }
+            else
+            {
+                var reuse = string.Equals(
+                    Environment.GetEnvironmentVariable("TESTCONTAINERS_REUSE_ENABLE"),
+                    "true",
+                    StringComparison.OrdinalIgnoreCase);
+
+                var container = new MsSqlBuilder(PinnedSqlServerImage)
+                    .WithPassword(NewPassword())
+                    .WithReuse(reuse)
+                    .WithLabel("autheris.tests", "governance-sqlserver")
+                    .Build();
+
+                await container.StartAsync().ConfigureAwait(false);
+                var builder = new SqlConnectionStringBuilder(container.GetConnectionString())
+                {
+                    InitialCatalog = "master",
+                    TrustServerCertificate = true
+                };
+                adminConnectionString = builder.ConnectionString;
+            }
+
+            await using var conn = new SqlConnection(adminConnectionString);
+            await conn.OpenAsync().ConfigureAwait(false);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT 1";
+            _ = await cmd.ExecuteScalarAsync().ConfigureAwait(false);
+
+            return new SharedServer(adminConnectionString, null);
+        }
+        catch (Exception ex)
+        {
+            return new SharedServer(null, ex);
         }
     }
+
+    private sealed record SharedServer(string? AdminConnectionString, Exception? Failure);
 
     private static async Task MigrateDatabaseAsync(string connectionString)
     {

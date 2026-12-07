@@ -124,6 +124,10 @@ public class OpenTelemetryPiiScannerTests
             snapshot = exportedTags.ToList();
         }
 
+        // Non-vacuous precondition: the listener must have observed the allow-listed tags, otherwise the scan below proves nothing.
+        snapshot.Count.ShouldBeGreaterThan(0, "the activity listener captured no tags, so the PII scan would pass vacuously");
+        snapshot.ShouldContain(t => t.Key == "tenant.id");
+
         foreach (var tag in snapshot)
         {
             var strVal = tag.Value?.ToString() ?? string.Empty;

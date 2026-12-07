@@ -197,7 +197,7 @@ public sealed class PostgreSqlCallerAttributeContractTests(GovernancePostgresFix
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "caller_attribute_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerCallerAttributeContractTests(GovernanceSqlServerFixture fixture) : CallerAttributeContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

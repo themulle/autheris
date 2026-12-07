@@ -13,6 +13,7 @@ using Npgsql;
 using NSubstitute;
 
 /// <summary>PLAN-GOV-158-INC1 consent description persistence contract on PostgreSql.</summary>
+[Collection("Parallel.PostgreSqlConsentDescriptionRepositoryContractTests")]
 public sealed class PostgreSqlConsentDescriptionRepositoryContractTests : ConsentDescriptionRepositoryContractBase
 {
     private PostgreSqlTestDatabase? _db;

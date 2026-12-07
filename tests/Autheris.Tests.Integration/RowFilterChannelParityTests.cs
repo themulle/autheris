@@ -32,6 +32,7 @@ using Autheris.Tests.Integration.Governance;
 /// transport. Real consents (no consent bypass), real SQLite data. The expected set is computed directly in SQLite.
 /// Run: dotnet test tests/Autheris.Tests.Integration --filter "FullyQualifiedName~RowFilterChannelParityTests"
 /// </summary>
+[Collection(SerialIntegrationCollection.Name)]
 public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannelParityTests.Fixture>
 {
     private readonly Fixture _fixture;

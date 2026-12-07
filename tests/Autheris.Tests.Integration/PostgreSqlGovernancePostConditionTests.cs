@@ -9,6 +9,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>SEC-94-09 on PostgreSQL: the append-only audit trigger post-condition checks table, function, timing, events and enabled state, also in Verify mode.</summary>
+[Collection("Parallel.PostgreSqlGovernancePostConditionTests")]
 public sealed class PostgreSqlGovernancePostConditionTests : IAsyncLifetime
 {
     private PostgreSqlTestDatabase _db = null!;

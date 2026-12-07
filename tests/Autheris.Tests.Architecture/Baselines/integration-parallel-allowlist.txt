@@ -5,3 +5,17 @@
 # Every lane must be host-free and free of process-global state (see IntegrationTestParallelismArchitectureTests).
 # Additions need a Phase 3 security sign-off line in issue #1695; stale entries fail the ratchet.
 # The default (unattributed) collection and DisableParallelization collections always run serially and need no entry.
+collection:GovernanceSqlServer
+collection:GovernanceSqlServer2
+collection:GovernanceSqlServer3
+class:Autheris.Tests.Integration.PostgreSqlConsentRevokeUnificationContractTests
+class:Autheris.Tests.Integration.SqlServerConsentRevokeUnificationContractTests
+class:Autheris.Tests.Integration.PostgreSqlCatalogSettingsRepositoryContractTests
+class:Autheris.Tests.Integration.SqlServerCatalogSettingsRepositoryContractTests
+class:Autheris.Tests.Integration.PostgreSqlGovernancePostConditionTests
+class:Autheris.Tests.Integration.PostgreSqlConsentDescriptionRepositoryContractTests
+class:Autheris.Tests.Integration.PostgreSqlGovernanceContractTests
+class:Autheris.Tests.Integration.SqlServerConsentDescriptionRepositoryContractTests
+class:Autheris.Tests.Integration.SqlServerGovernanceContractTests
+class:Autheris.Tests.Integration.PostgreSqlConsentDecisionStatusGuardContractTests
+class:Autheris.Tests.Integration.SqlServerConsentDecisionStatusGuardContractTests

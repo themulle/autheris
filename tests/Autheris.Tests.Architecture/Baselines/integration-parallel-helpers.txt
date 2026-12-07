@@ -8,3 +8,4 @@ helper-ok:PostgreSqlTestDatabase
 helper-ok:SqlServerTestDatabase
 helper-ok:GovernanceSqlServerDatabaseName
 helper-ok:GovernancePostgresFixture
+ambient-aware:Autheris.Tests.Integration.Governance.Contract.SqlServerUsageContractTests
