@@ -86,22 +86,23 @@ public static class DatasetRowWriteEndpoints
 
     public static IEndpointRouteBuilder MapDatasetRowWriteEndpoints(this IEndpointRouteBuilder app)
     {
-        var ingress = app.MapGroup("").WithIngressTransport(DataSourceTransportFlags.Rest);
-
-        ingress.MapPost("/api/v1/data/{domain}/{schema}/{table}", HandleInsertAsync)
+        app.MapPost("/api/v1/data/{domain}/{schema}/{table}", HandleInsertAsync)
             .WithName("InsertDatasetRowRest")
+            .WithIngressTransport(DataSourceTransportFlags.Rest)
             .RequireAuthorization()
             .WithRequestBodyLimit(MaxBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
-        ingress.MapPatch("/api/v1/data/{domain}/{schema}/{table}/{key}", HandleUpdateAsync)
+        app.MapPatch("/api/v1/data/{domain}/{schema}/{table}/{key}", HandleUpdateAsync)
             .WithName("UpdateDatasetRowRest")
+            .WithIngressTransport(DataSourceTransportFlags.Rest)
             .RequireAuthorization()
             .WithRequestBodyLimit(MaxBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
-        ingress.MapDelete("/api/v1/data/{domain}/{schema}/{table}/{key}", HandleDeleteAsync)
+        app.MapDelete("/api/v1/data/{domain}/{schema}/{table}/{key}", HandleDeleteAsync)
             .WithName("DeleteDatasetRowRest")
+            .WithIngressTransport(DataSourceTransportFlags.Rest)
             .RequireAuthorization()
             .WithAudit(AuditLevel.Full, AuditEventTypes.WebSqlQuery);
 
