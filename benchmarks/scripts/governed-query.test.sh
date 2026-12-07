@@ -189,6 +189,14 @@ for setting in \
 done
 ok "script_enables_basic_auth_realm_and_relaxes_standard_tier_quota"
 
+# Outside Development a data source connection string never carries a password: it comes from a vault ref resolved from the environment.
+if grep -nE 'DataSources__Connections__[A-Za-z0-9_]+__ConnectionString=.*Password=' "$MAIN_SCRIPT" >/dev/null; then fail "a data source connection string carries a password"; fi
+if grep -nE '^export Gateway__DataSources__Connections__bench__ConnectionString=.*Password' "$MAIN_SCRIPT" >/dev/null; then fail "the bench connection string carries a password"; fi
+grep -qF -- '-e Gateway__DataSources__Connections__bench__PasswordKeyVaultRef=GQ_BENCH_PASSWORD' "$MAIN_SCRIPT" || fail "bench PasswordKeyVaultRef missing"
+grep -qE '^  -e GQ_BENCH_PASSWORD$' "$MAIN_SCRIPT" || fail "bench password is not passed as -e NAME"
+grep -qE '^export GQ_BENCH_PASSWORD=' "$MAIN_SCRIPT" || fail "bench password is not exported"
+ok "script_supplies_datasource_password_via_vault_ref"
+
 grep -qF -- '::add-mask::' "$MAIN_SCRIPT" || fail "secrets are not masked in GitHub Actions"
 grep -qF -- 'GITHUB_ACTIONS' "$MAIN_SCRIPT" || fail "masking is not conditional on GITHUB_ACTIONS"
 for name in PG_PASSWORD BENCH_PASSWORD ADMIN_PASSWORD FORWARD_SECRET HMAC_KEY BULK_KEY GRANT_KEY; do

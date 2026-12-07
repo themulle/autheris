@@ -245,10 +245,11 @@ export Gateway__RestApi__BulkStream__SigningKey="$BULK_KEY"
 export Gateway__Authentication__ForwardAuth__SharedSecret="$FORWARD_SECRET"
 export Gateway__Governance__GrantRecords__SigningKey="$GRANT_KEY"
 export Gateway__GovernanceDb__ConnectionString="Host=$PG_NAME;Port=5432;Database=governancedb;Username=gq;Password=$PG_PASSWORD;SSL Mode=VerifyFull;Root Certificate=/tls/ca.crt"
-export Gateway__DataSources__Connections__bench__ConnectionString="Host=$PG_NAME;Port=5432;Database=benchdata;Username=bench_reader;Password=$BENCH_PASSWORD;SSL Mode=VerifyFull;Root Certificate=/tls/ca.crt"
+export Gateway__DataSources__Connections__bench__ConnectionString="Host=$PG_NAME;Port=5432;Database=benchdata;Username=bench_reader;SSL Mode=VerifyFull;Root Certificate=/tls/ca.crt"
 export Gateway__Authentication__BasicAuth__Users__0__Password="$ADMIN_HASH"
+# Outside Development the data source password comes from a vault reference; a plain reference name resolves from the environment variable of that name.
+export GQ_BENCH_PASSWORD="$BENCH_PASSWORD"
 register_secret "$Gateway__GovernanceDb__ConnectionString"
-register_secret "$Gateway__DataSources__Connections__bench__ConnectionString"
 
 RUN_ENV=(
   --network "$NET_NAME"
@@ -292,6 +293,8 @@ RUN_ENV=(
   -e Gateway__DataSources__Connections__bench__Provider=PostgreSql
   -e Gateway__DataSources__Connections__bench__DefaultSchema=public
   -e Gateway__DataSources__Connections__bench__ConnectionString
+  -e Gateway__DataSources__Connections__bench__PasswordKeyVaultRef=GQ_BENCH_PASSWORD
+  -e GQ_BENCH_PASSWORD
   -e Gateway__WebSql__Enabled=true
   -e Gateway__WebSql__AllowedDataSources__0=bench
   -e Gateway__RateLimiting__PreAuthIpRateLimit__PermitLimit=100000
