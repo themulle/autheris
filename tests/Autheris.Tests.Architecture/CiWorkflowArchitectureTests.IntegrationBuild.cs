@@ -10,8 +10,6 @@ public sealed partial class CiWorkflowArchitectureTests
     private const string IntegrationOutput = "tests/Autheris.Tests.Integration/bin/Release/net11.0/";
     private static readonly string[] IntegrationConsumers = ["integration-tests", "oracle-smoke", "sqlserver-2019-compiler-tests", "spark-integration-tests"];
 
-    private static string IntegrationBuildJob() => string.Join('\n', Job("ci.yml", "integration-build"));
-
     [Fact]
     [Trait("Category", "Security")]
     public void IntegrationBuildJob_IsReadOnly_SameGateAsShards_AndUploadsOneDayArtifact()
