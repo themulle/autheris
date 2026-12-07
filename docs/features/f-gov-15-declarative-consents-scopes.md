@@ -89,7 +89,7 @@ A manifest grants to **groups** (standing access for everyone in the group) and,
           "columnName": "tenant_id",
           "operator": "EQ",
           "valueType": "string",
-          "valueJson": "[\"tenant_100\"]",
+          "valueJson": "\"tenant_100\"",
           "valueSource": "LITERAL"
         }
       ]
@@ -112,6 +112,8 @@ A manifest grants to **groups** (standing access for everyone in the group) and,
 ```
 
 `granteeType` is `Group`, `User` or `ServicePrincipal`; `granteeRef` is the SID of the grantee. `Role` grantees are not accepted (see below). `effect` is `Allow` or `Deny` and must be given explicitly.
+
+A literal row filter (`valueSource` `LITERAL` or omitted) uses one of the operators `EQ`, `NEQ`, `LT`, `LTE`, `GT`, `GTE`, `LIKE` or `IN`. `valueJson` is a JSON scalar (`"\"EU\""`, `100`) for every operator except `IN`, which takes a non-empty JSON array (`"[\"EU\",\"UK\"]"`); SQL keywords, quotes, `;` and comment markers are not allowed in the value. A `USER_ATTRIBUTE` filter uses `EQ`, `NEQ` or `IN`, names the attribute in `userAttribute` and carries no literal value. Every row filter is checked in plan, dry-run, proposal and apply mode before anything is written; a violation rejects the whole manifest with `400 BAD_REQUEST` naming only the policy index. A stored row filter that cannot be evaluated (for example one stored before this check) denies access to the table (reason `POLICY_UNAVAILABLE`); the query is never run without the filter.
 
 ### GitOps Apply API Endpoint
 

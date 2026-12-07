@@ -54,79 +54,102 @@ public static class RowFilterAstValidator
                 throw new ConsentRequestException("BAD_REQUEST", $"Column '{colName}' does not exist on table '{metadata.Identifier}'.");
             }
 
-            if (string.IsNullOrWhiteSpace(predicate.Operator))
-            {
-                throw new ConsentRequestException("BAD_REQUEST", "Operator is required in row filter predicate.");
-            }
-
-            var op = predicate.Operator.Trim();
-            if (!AllowedOperators.Contains(op))
-            {
-                throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' is not permitted in row filter predicate.");
-            }
-
-            var normOp = NormalizeOperator(op);
-
-            // Subquery and arbitrary SQL injection prevention
-            if (SqlInjectionKeywordsRegex.IsMatch(colName) || SqlInjectionKeywordsRegex.IsMatch(op))
+            if (SqlInjectionKeywordsRegex.IsMatch(colName))
             {
                 throw new ConsentRequestException("BAD_REQUEST", "Subqueries and arbitrary SQL expressions are forbidden in row filter AST.");
             }
 
-            var valJson = predicate.ValueJson?.Trim();
+            ValidateOperatorAndValue(predicate.Operator, predicate.ValueJson);
+        }
+    }
 
-            if (normOp is "IS NULL" or "IS NOT NULL")
+    /// <summary>
+    /// The column-independent rules of one literal predicate: operator allow-list, no SQL keywords or comment/quote characters in the
+    /// operator or the value, no value for IS NULL / IS NOT NULL, a value otherwise, valid JSON, a non-empty JSON array for IN / NOT IN
+    /// and a scalar for every other operator. Shared by every writer of literal row filters.
+    /// </summary>
+    /// <exception cref="ConsentRequestException">Code <c>BAD_REQUEST</c> when a rule is violated.</exception>
+    public static void ValidateOperatorAndValue(string? @operator, string? valueJson)
+    {
+        if (string.IsNullOrWhiteSpace(@operator))
+        {
+            throw new ConsentRequestException("BAD_REQUEST", "Operator is required in row filter predicate.");
+        }
+
+        var op = @operator.Trim();
+        if (!AllowedOperators.Contains(op))
+        {
+            throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' is not permitted in row filter predicate.");
+        }
+
+        var normOp = NormalizeOperator(op);
+
+        // Subquery and arbitrary SQL injection prevention
+        if (SqlInjectionKeywordsRegex.IsMatch(op))
+        {
+            throw new ConsentRequestException("BAD_REQUEST", "Subqueries and arbitrary SQL expressions are forbidden in row filter AST.");
+        }
+
+        var valJson = valueJson?.Trim();
+
+        if (normOp is "IS NULL" or "IS NOT NULL")
+        {
+            if (!string.IsNullOrEmpty(valJson) && valJson != "null" && valJson != "[]" && valJson != "\"\"")
             {
-                if (!string.IsNullOrEmpty(valJson) && valJson != "null" && valJson != "[]" && valJson != "\"\"")
+                throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' does not accept a value.");
+            }
+
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(valJson))
+        {
+            throw new ConsentRequestException("BAD_REQUEST", $"Value is required for operator '{op}'.");
+        }
+
+        // Reject SQL injection / subquery patterns in value text
+        if (SqlInjectionKeywordsRegex.IsMatch(valJson))
+        {
+            throw new ConsentRequestException("BAD_REQUEST", "Subqueries and arbitrary SQL expressions are forbidden in row filter AST.");
+        }
+
+        // Validate JSON syntax
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(valJson);
+        }
+        catch (JsonException ex)
+        {
+            throw new ConsentRequestException("BAD_REQUEST", $"Value JSON is invalid: {ex.Message}");
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (normOp is "IN" or "NOT IN")
+            {
+                if (root.ValueKind != JsonValueKind.Array)
                 {
-                    throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' does not accept a value.");
+                    throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' requires a JSON array value.");
                 }
-                continue;
-            }
 
-            if (string.IsNullOrWhiteSpace(valJson))
-            {
-                throw new ConsentRequestException("BAD_REQUEST", $"Value is required for operator '{op}'.");
-            }
-
-            // Reject SQL injection / subquery patterns in value text
-            if (SqlInjectionKeywordsRegex.IsMatch(valJson))
-            {
-                throw new ConsentRequestException("BAD_REQUEST", "Subqueries and arbitrary SQL expressions are forbidden in row filter AST.");
-            }
-
-            // Validate JSON syntax
-            JsonDocument doc;
-            try
-            {
-                doc = JsonDocument.Parse(valJson);
-            }
-            catch (JsonException ex)
-            {
-                throw new ConsentRequestException("BAD_REQUEST", $"Value JSON is invalid: {ex.Message}");
-            }
-
-            using (doc)
-            {
-                var root = doc.RootElement;
-                if (normOp is "IN" or "NOT IN")
+                if (root.GetArrayLength() == 0)
                 {
-                    if (root.ValueKind != JsonValueKind.Array)
-                    {
-                        throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' requires a JSON array value.");
-                    }
-                    if (root.GetArrayLength() == 0)
-                    {
-                        throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' requires a non-empty array.");
-                    }
+                    throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' requires a non-empty array.");
                 }
-                else
+
+                foreach (var item in root.EnumerateArray())
                 {
-                    if (root.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                    if (item.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                     {
-                        throw new ConsentRequestException("BAD_REQUEST", $"Scalar operator '{op}' cannot be applied to an array or object.");
+                        throw new ConsentRequestException("BAD_REQUEST", $"Operator '{op}' requires an array of scalar values.");
                     }
                 }
+            }
+            else if (root.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+            {
+                throw new ConsentRequestException("BAD_REQUEST", $"Scalar operator '{op}' cannot be applied to an array or object.");
             }
         }
     }

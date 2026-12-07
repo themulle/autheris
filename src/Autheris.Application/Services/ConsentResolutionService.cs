@@ -12,6 +12,9 @@ namespace Autheris.Application.Services;
 
 public sealed class ConsentResolutionService : IConsentResolutionService
 {
+    /// <summary>The reason code of a decision denied because a stored row filter cannot be rendered.</summary>
+    public const string RowFilterNotEvaluableCode = "POLICY_UNAVAILABLE";
+
     private readonly IIndividualGrantLimits _grantLimits;
     private readonly IRowFilterSqlBuilder _sqlBuilder;
     private readonly IRestrictedScopePolicy _restrictedScopes;
@@ -121,9 +124,12 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             }
 
             var orderedDenies = dConsents.OrderBy(c => c.Id).ToList();
-            string? denyRowFilterSql = orderedDenies.Any(static c => c.RowFilters.Count > 0)
-                ? _sqlBuilder.BuildCombinedRowFilter([], orderedDenies, dialect)
-                : null;
+            string? denyRowFilterSql = null;
+            if (orderedDenies.Any(static c => c.RowFilters.Count > 0) && !TryBuildRowFilter([], orderedDenies, dialect, out denyRowFilterSql))
+            {
+                return RowFilterNotEvaluable(table);
+            }
+
             var denyRecipe = denyRowFilterSql is null
                 ? null
                 : new ConsentRowFilterRecipe(
@@ -269,7 +275,10 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         }
 
         // Rule 4: Row Predicate resolution delegated to dedicated IRowFilterSqlBuilder
-        string? rowFilterSql = _sqlBuilder.BuildCombinedRowFilter(aConsents, dConsents, dialect);
+        if (!TryBuildRowFilter(aConsents, dConsents, dialect, out var rowFilterSql))
+        {
+            return RowFilterNotEvaluable(table);
+        }
 
         // SEC H-11: Columns without any explicit rule (e.g. 'ssn' when only 'name' is mentioned) default to Clear only if
         // the same union semantics yield Clear for an unmentioned column, i.e. every row of the result is visible through
@@ -298,6 +307,33 @@ public sealed class ConsentResolutionService : IConsentResolutionService
                 Reasons = reasons
             };
     }
+
+    /// <summary>
+    /// Renders the combined row filter. A stored filter that cannot be rendered (an operator, a JSON value or a value shape the builder
+    /// does not accept) yields <c>false</c>: the caller denies the decision instead of running the query without the filter or failing it.
+    /// Only the exception type is logged, never the stored value.
+    /// </summary>
+    private bool TryBuildRowFilter(IReadOnlyList<Consent> aConsents, IReadOnlyList<Consent> dConsents, DatabaseDialect dialect, out string? rowFilterSql)
+    {
+        try
+        {
+            rowFilterSql = _sqlBuilder.BuildCombinedRowFilter(aConsents, dConsents, dialect);
+            return true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger?.LogError("A consent row filter could not be rendered ({ExceptionType}); access is denied for this decision.", ex.GetType().Name);
+            rowFilterSql = null;
+            return false;
+        }
+    }
+
+    private static TableAccessDecision RowFilterNotEvaluable(TableIdentifier table) =>
+        TableAccessDecision.Denied(table, "Access denied: a row filter of an applicable grant cannot be evaluated.") with
+        {
+            DenialKind = TableAccessDenialKind.Policy,
+            Reasons = [new DecisionReason(DecisionStep.DefaultDeny, RowFilterNotEvaluableCode, "RowFilter", null)]
+        };
 
     private static GrantSourceKind MapGrantSourceKind(Consent consent) => consent.GrantSource switch
     {

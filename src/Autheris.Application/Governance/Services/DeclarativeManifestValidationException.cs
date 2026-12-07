@@ -13,7 +13,10 @@ public enum DeclarativeManifestViolation
     GranteeType = 2,
 
     /// <summary>A proposal names its object by a pattern; a proposal may name objects explicitly only (no `secret` object through a pattern).</summary>
-    Pattern = 3
+    Pattern = 3,
+
+    /// <summary>A row filter has an invalid column name, value source, operator or a value that does not fit the operator.</summary>
+    RowFilter = 4
 }
 
 /// <summary>
@@ -36,6 +39,8 @@ public sealed class DeclarativeManifestValidationException(int policyIndex, Decl
             $"Manifest policy at index {policyIndex} has an unsupported grantee type; use user, group or service principal.",
         DeclarativeManifestViolation.Pattern =>
             $"Manifest policy at index {policyIndex} names its object by a pattern; a proposal must name every domain, schema and table explicitly.",
+        DeclarativeManifestViolation.RowFilter =>
+            $"Manifest policy at index {policyIndex} has an invalid row filter; use a supported operator (EQ, NEQ, LT, LTE, GT, GTE, LIKE, IN) with a JSON scalar value (a non-empty JSON array for IN) on a valid column name.",
         _ => $"Manifest policy at index {policyIndex} has an invalid description.",
     };
 }
