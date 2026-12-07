@@ -35,30 +35,65 @@ public partial class ProcedureExecutionSecurityTests
         DenyConsent(hidden);
         var unknown = Active();
 
-        async Task<string> CallAsync(Env env, string name)
-        {
-            var service = env.Create();
-            var handler = new global::Autheris.Application.Mcp.Services.McpToolExecutionHandler(
-                Dummy<global::Autheris.Application.Sql.Interfaces.IGovernedSqlExecutionService>(),
-                Dummy<global::Autheris.Application.DataSources.Interfaces.IGovernedDataQueryService>(),
-                Dummy<global::Autheris.Application.Catalog.Interfaces.ICatalogDiscoveryService>(),
-                Dummy<global::Autheris.Application.Mcp.Interfaces.IApiDispatcherService>(),
-                Dummy<global::Autheris.Application.Lineage.ILineageGraphStore>(),
-                Dummy<ITableMetadataRepository>(),
-                procedureCatalog: new ProcedureCatalog(env.Registry, service),
-                procedureExecutionService: service);
-            var tool = global::Autheris.Application.Mcp.Services.McpDatasetTools.Definitions()
-                .Single(t => t.Name == global::Autheris.Application.Mcp.Services.McpDatasetTools.CallProcedure);
-            var session = new McpSessionContext("s", "u", Tenant.Value, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-1001");
-            return await handler.ExecuteToolAsync(tool, "{\"procedure_name\":\"" + name + "\",\"arguments\":{\"customer_id\":7}}", session, CancellationToken.None);
-        }
-
-        string hiddenResult = await CallAsync(hidden, "get_orders");
-        string unknownResult = await CallAsync(unknown, "nope");
+        string hiddenResult = await CallMcpAsync(hidden, "get_orders");
+        string unknownResult = await CallMcpAsync(unknown, "nope");
 
         hiddenResult.ShouldContain("\"code\":\"RESOURCE_NOT_FOUND\"");
         unknownResult.ShouldBe(hiddenResult);
         AssertSameDenialAudit(hidden, unknown);
+    }
+
+    private static async Task<string> CallMcpAsync(Env env, string name)
+    {
+        var service = env.Create();
+        var handler = new global::Autheris.Application.Mcp.Services.McpToolExecutionHandler(
+            Dummy<global::Autheris.Application.Sql.Interfaces.IGovernedSqlExecutionService>(),
+            Dummy<global::Autheris.Application.DataSources.Interfaces.IGovernedDataQueryService>(),
+            Dummy<global::Autheris.Application.Catalog.Interfaces.ICatalogDiscoveryService>(),
+            Dummy<global::Autheris.Application.Mcp.Interfaces.IApiDispatcherService>(),
+            Dummy<global::Autheris.Application.Lineage.ILineageGraphStore>(),
+            Dummy<ITableMetadataRepository>(),
+            procedureCatalog: new ProcedureCatalog(env.Registry, service),
+            procedureExecutionService: service);
+        var tool = global::Autheris.Application.Mcp.Services.McpDatasetTools.Definitions()
+            .Single(t => t.Name == global::Autheris.Application.Mcp.Services.McpDatasetTools.CallProcedure);
+        var session = new McpSessionContext("s", "u", Tenant.Value, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-1001");
+        return await handler.ExecuteToolAsync(tool, "{\"procedure_name\":\"" + name + "\",\"arguments\":{\"customer_id\":7}}", session, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// #1705: a missing procedure runs the visibility stage against a never-visible placeholder, so it reads catalog metadata,
+    /// consents and the consent resolution exactly as often as an existing procedure without a grant (counted, never timed).
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Rest_and_Mcp_missing_and_ungranted_procedures_do_the_same_visibility_work()
+    {
+        var restHidden = Active();
+        DenyConsent(restHidden);
+        var restUnknown = Active();
+        var hiddenResponse = await CallRoute(restHidden.Create(), post: false, "get_orders", "customer_id=7", null);
+        var unknownResponse = await CallRoute(restUnknown.Create(), post: false, "nope", "customer_id=7", null);
+        unknownResponse.ShouldBe(hiddenResponse);
+        AssertSameVisibilityWork(restHidden, restUnknown);
+
+        var mcpHidden = Active();
+        DenyConsent(mcpHidden);
+        var mcpUnknown = Active();
+        (await CallMcpAsync(mcpUnknown, "nope")).ShouldBe(await CallMcpAsync(mcpHidden, "get_orders"));
+        AssertSameVisibilityWork(mcpHidden, mcpUnknown);
+    }
+
+    private static void AssertSameVisibilityWork(Env hidden, Env unknown)
+    {
+        int Reads(object substitute) => NSubstitute.SubstituteExtensions.ReceivedCalls(substitute).Count();
+
+        Reads(hidden.Tables).ShouldBeGreaterThan(0);
+        Reads(hidden.Resolution).ShouldBeGreaterThan(0);
+        Reads(unknown.Tables).ShouldBe(Reads(hidden.Tables));
+        Reads(unknown.Consents).ShouldBe(Reads(hidden.Consents));
+        Reads(unknown.Resolution).ShouldBe(Reads(hidden.Resolution));
+        NSubstitute.SubstituteExtensions.ReceivedCalls(unknown.Invoker).ShouldBeEmpty();
     }
 
     /// <summary>A dependency the call_procedure path never touches; any call fails loudly.</summary>

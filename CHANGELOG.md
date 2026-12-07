@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- Procedure existence timing oracle closed: an unknown, foreign-tenant, refused-write or non-Active procedure name now runs the visibility stage (catalog metadata read, access decision with consent and grant reads) against a never-visible placeholder before answering `404`, so it costs what an existing procedure without a grant costs on REST, WebSQL `CALL`, MCP and GraphQL. Responses and audit rows are unchanged (#1705).
+
 ## [2.6.2] - 2026-12-07
 
 Patch release on top of 2.6.1. Ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart and the versioned query-language reference artifacts with this version. Governance schema: no new steps, but the schema is re-baselined to `governance_base_v2` (the v1.5.0 base and steps 0002-0060 folded in, PostgreSQL and SQL Server); a governance database created by an earlier build fails closed with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` and must be recreated (see Changed).
