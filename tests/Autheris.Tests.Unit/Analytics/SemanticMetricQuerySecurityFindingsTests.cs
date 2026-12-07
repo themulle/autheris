@@ -622,7 +622,6 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
             var enforcer = new HitLStepUpEnforcer(
                 _opts,
                 _approvalService,
-                RestrictedScopePolicy.Default,
                 _protectionProvider,
                 _metaRepo,
                 ticketCtx,

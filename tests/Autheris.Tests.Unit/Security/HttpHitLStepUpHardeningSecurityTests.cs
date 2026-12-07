@@ -51,7 +51,7 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         IProtectionSnapshotProvider? provider,
         ITableMetadataRepository? repo,
         IHitLStepUpTicketContext? ctx) =>
-        new(fx.Options, approval, RestrictedScopePolicy.Default, provider, repo, ctx, fx.AuditWriter, NullLogger<HitLStepUpEnforcer>.Instance);
+        new(fx.Options, approval, provider, repo, ctx, fx.AuditWriter, NullLogger<HitLStepUpEnforcer>.Instance);
 
     [Fact]
     public async Task WebSql_JoinTwoSecretTables_ApproveBothChallenges_Succeeds()
@@ -294,7 +294,10 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         denied.Allowed.ShouldBeFalse();
 
         (await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, true, HitLHttpTestFixture.PublicTable))).Allowed.ShouldBeTrue();
-        (await enforcer.EnforceAsync(Req(fx.HumanCarol, "default", null, true, TableA))).Allowed.ShouldBeTrue();
+
+        // Step-up applies whatever the token scope (#1720): a caller without a restricted scope is denied fail-closed too.
+        await Should.ThrowAsync<GatewayForbiddenException>(async () =>
+            await enforcer.EnforceAsync(Req(fx.HumanCarol, "default", null, true, TableA)));
     }
 
     [Fact]
@@ -311,7 +314,7 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
     }
 
     [Fact]
-    public async Task Enforcer_NullPrincipalWithRestrictedScopeRequired_StillEnforcesRestrictedTable()
+    public async Task Enforcer_NullPrincipal_StillEnforcesRestrictedTable()
     {
         var fx = new HitLHttpTestFixture();
         var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());

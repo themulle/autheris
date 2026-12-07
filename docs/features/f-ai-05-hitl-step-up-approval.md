@@ -21,6 +21,8 @@ When autonomous AI agents perform high-impact actions—such as requesting sensi
 ## 3. Architecture & Capabilities
 
 - Policy-driven triggers based on table sensitivity (`HIGH`, `RESTRICTED`), row count thresholds, or specific GraphQL mutations.
+- **One rule for every caller and channel.** A step-up table (protection class `SECRET`, or a column classified `PII_SPECIAL`, `L4_STRICTLY_CONFIDENTIAL`, `SECRET`, `RESTRICTED`, or with a sensitivity level that sets `RequiresStepUpAuth`) requires an approved, single-use ticket for every caller, whatever the token scope (agent and human tokens alike), on every read channel: REST data, OData, GraphQL (queries and table subscriptions), WebSQL (`SELECT`, `CALL`, materialization), SQL endpoints, procedures, analytics, OLAP, async query jobs, Arrow, Trino and MCP. Without a ticket the request fails with `STEP_UP_REQUIRED` and a `ticketId`; with the approved ticket (`X-Autheris-HitL-Ticket`, or `approvalTicketId` on MCP) bound to the same request it proceeds. Step-up runs after authorization, so a caller without access gets the ordinary denial and no ticket.
+- **Channels that cannot complete a challenge fail closed.** The all-tables GraphQL subscription `cdc_all` is refused with `FORBIDDEN` for every caller while `Gateway:HitLStepUp:Enabled` is true, because events cannot be approved one by one; per-table subscriptions remain available.
 - Real-time notification dispatch via webhook to approval portals (Slack, Microsoft Teams, ServiceNow).
 - Cryptographic challenge-token verification upon human approval.
 

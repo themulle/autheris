@@ -10,7 +10,6 @@ using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Autheris.GraphQL.Catalog;
 using HotChocolate;
 using Microsoft.AspNetCore.Http;
@@ -39,8 +38,9 @@ internal static class SubscriptionStepUpGuard
     {
         if (table is null)
         {
-            // All-tables stream: per-event approval is impossible, so a restricted-scope token is refused fail-closed.
-            if (HoldsRestrictedScope(services, principal))
+            // All-tables stream: per-event approval is impossible, and step-up applies to every caller, so while step-up is enabled
+            // the stream is refused fail-closed whatever the token scope.
+            if (IsStepUpEnabled(services))
             {
                 throw new GraphQLException(
                     ErrorBuilder.New()
@@ -81,7 +81,6 @@ internal static class SubscriptionStepUpGuard
             [new HitLStepUpTableTarget(table.Value)],
             SuppliedTicketId: ticketContext?.SuppliedTicketId,
             CanonicalPayload: JsonSerializer.Serialize(new { table = topic, tenantId = tenant }),
-            RequireRestrictedScope: true,
             ThrowOnDeny: true);
 
         try
@@ -105,17 +104,9 @@ internal static class SubscriptionStepUpGuard
         }
     }
 
-    private static bool HoldsRestrictedScope(IServiceProvider services, ClaimsPrincipal principal)
-    {
-        var options = services.GetService<IOptions<GatewayOptions>>()?.Value;
-        if (options?.HitLStepUp is not { Enabled: true })
-        {
-            return false;
-        }
-
-        var policy = services.GetService<IRestrictedScopePolicy>() ?? RestrictedScopePolicy.Default;
-        return policy.HeldBy(TokenAccessScope.GetScopeSet(principal.Claims)).Count > 0;
-    }
+    /// <summary>Step-up is on unless options say otherwise; without options the secure default (enabled) applies.</summary>
+    private static bool IsStepUpEnabled(IServiceProvider services) =>
+        (services.GetService<IOptions<GatewayOptions>>()?.Value ?? new GatewayOptions()).HitLStepUp.Enabled;
 
     /// <summary>Reads the optional ticket id from a connection_init payload (normalized, absent when malformed).</summary>
     public static string? ReadTicket(IReadOnlyDictionary<string, object?>? payload) =>

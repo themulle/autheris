@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- **Breaking for HTTP callers without a restricted scope:** HitL step-up now applies to every caller on a step-up table, on every channel, whatever the token scope. Human and app tokens (for example `Apps.Read`) reading a step-up table over REST data, OData, GraphQL, WebSQL, SQL endpoints, procedures, analytics, OLAP, async jobs, Arrow or Trino now get `STEP_UP_REQUIRED` with a `ticketId`, as MCP already did; an approved ticket in `X-Autheris-HitL-Ticket` unlocks the request. The GraphQL `cdc_all` subscription is refused with `FORBIDDEN` for every caller while `Gateway:HitLStepUp:Enabled` is true (previously only for restricted-scope tokens), because its events cannot be approved one by one. The internal opt-out that let HTTP paths skip step-up for callers without a restricted scope is removed (#1720).
+
 ## [2.6.2] - 2026-12-07
 
 Patch release on top of 2.6.1. Ships the `autheris-full` container image, the signed module archive (including the dbt, events, lakehouse, lineage, and OpenMetadata modules), the Helm chart and the versioned query-language reference artifacts with this version. Governance schema: no new steps, but the schema is re-baselined to `governance_base_v2` (the v1.5.0 base and steps 0002-0060 folded in, PostgreSQL and SQL Server); a governance database created by an earlier build fails closed with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` and must be recreated (see Changed).

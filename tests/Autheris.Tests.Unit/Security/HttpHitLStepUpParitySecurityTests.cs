@@ -15,7 +15,7 @@ namespace Autheris.Tests.Unit.Security;
 public sealed class HttpHitLStepUpParitySecurityTests
 {
     [Fact]
-    public async Task WebSql_Select_EnforcesStepUpOnlyForRestrictedScope_AfterAbac_WithSingleUseBinding()
+    public async Task WebSql_Select_EnforcesStepUpForEveryCaller_AfterAbac_WithSingleUseBinding()
     {
         var fx = new HitLHttpTestFixture();
         const string sql = "SELECT id, salary FROM pg.hr.salaries";
@@ -51,10 +51,11 @@ public sealed class HttpHitLStepUpParitySecurityTests
         statusBob.ShouldBe(StatusCodes.Status403Forbidden);
         bodyBob.GetProperty("code").GetString().ShouldNotBe("STEP_UP_REQUIRED");
 
-        // 6. Unrestricted token (Apps.Read) succeeds without any ticket
+        // 6. A token without a restricted scope (Apps.Read) is challenged too (#1720) and gets no rows
         var (statusHuman, bodyHuman) = await fx.InvokeWebSqlAsync(fx.HumanCarol, sql);
-        statusHuman.ShouldBe(StatusCodes.Status200OK);
-        bodyHuman.GetProperty("rows").GetArrayLength().ShouldBe(1);
+        statusHuman.ShouldBe(StatusCodes.Status403Forbidden);
+        bodyHuman.GetProperty("code").GetString().ShouldBe("STEP_UP_REQUIRED");
+        bodyHuman.TryGetProperty("rows", out _).ShouldBeFalse();
 
         // 7. Restricted-scope token WITHOUT ABAC grant returns standard denial (NO STEP_UP_REQUIRED oracle)
         var (statusDenied, bodyDenied) = await fx.InvokeWebSqlAsync(fx.AgentAlice, "SELECT id FROM pg.hr.secret_ungranted");
@@ -109,9 +110,10 @@ public sealed class HttpHitLStepUpParitySecurityTests
         statusReplay.ShouldBe(StatusCodes.Status403Forbidden);
         bodyReplay.GetProperty("code").GetString().ShouldBe("ACCESS_DENIED");
 
-        // 4. Unrestricted token -> 200 OK without ticket
-        var (statusHuman, _) = await fx.InvokeWebSqlAsync(fx.HumanCarol, callSql);
-        statusHuman.ShouldBe(StatusCodes.Status200OK);
+        // 4. A token without a restricted scope is challenged too (#1720)
+        var (statusHuman, bodyHuman) = await fx.InvokeWebSqlAsync(fx.HumanCarol, callSql);
+        statusHuman.ShouldBe(StatusCodes.Status403Forbidden);
+        bodyHuman.GetProperty("code").GetString().ShouldBe("STEP_UP_REQUIRED");
 
         // 5. Procedure over ungranted table -> indistinguishable 404 (no STEP_UP_REQUIRED existence oracle)
         var (statusDenied, bodyDenied) = await fx.InvokeWebSqlAsync(fx.AgentAlice, "CALL hr_get_ungranted()");
@@ -143,10 +145,11 @@ public sealed class HttpHitLStepUpParitySecurityTests
         var (statusReplay, _) = await fx.InvokeWebSqlAsync(fx.AgentAlice, sql, ticketId: ticketId, materialize: true);
         statusReplay.ShouldBe(StatusCodes.Status403Forbidden);
 
-        // 4. Unrestricted token succeeds without ticket
+        // 4. A token without a restricted scope is challenged too (#1720) and gets no handle
         var (statusHuman, bodyHuman) = await fx.InvokeWebSqlAsync(fx.HumanCarol, sql, materialize: true);
-        statusHuman.ShouldBe(StatusCodes.Status200OK);
-        bodyHuman.GetProperty("handle").GetString().ShouldNotBeNullOrWhiteSpace();
+        statusHuman.ShouldBe(StatusCodes.Status403Forbidden);
+        bodyHuman.GetProperty("code").GetString().ShouldBe("STEP_UP_REQUIRED");
+        bodyHuman.TryGetProperty("handle", out _).ShouldBeFalse();
 
         // 5. Ungranted table returns SQL_POLICY_DENIED (no STEP_UP_REQUIRED oracle)
         var (statusDenied, bodyDenied) = await fx.InvokeWebSqlAsync(fx.AgentAlice, "SELECT id FROM pg.hr.secret_ungranted", materialize: true);
@@ -184,9 +187,10 @@ public sealed class HttpHitLStepUpParitySecurityTests
         var (statusWrongTable, _) = await fx.InvokeRestDataAsync(fx.AgentAlice, HitLHttpTestFixture.SecretTable, ticketId: otherTicket);
         statusWrongTable.ShouldBe(StatusCodes.Status403Forbidden);
 
-        // 5. Unrestricted token unaffected
-        var (statusHuman, _) = await fx.InvokeRestDataAsync(fx.HumanCarol, HitLHttpTestFixture.SecretTable);
-        statusHuman.ShouldBe(StatusCodes.Status200OK);
+        // 5. A token without a restricted scope is challenged too (#1720)
+        var (statusHuman, bodyHuman) = await fx.InvokeRestDataAsync(fx.HumanCarol, HitLHttpTestFixture.SecretTable);
+        statusHuman.ShouldBe(StatusCodes.Status403Forbidden);
+        bodyHuman.GetProperty("code").GetString().ShouldBe("STEP_UP_REQUIRED");
 
         // 6. Ungranted table -> ACCESS_DENIED (no STEP_UP_REQUIRED oracle)
         var (statusDenied, bodyDenied) = await fx.InvokeRestDataAsync(fx.AgentAlice, HitLHttpTestFixture.UngrantedSecretTable);
@@ -222,9 +226,9 @@ public sealed class HttpHitLStepUpParitySecurityTests
         await Should.ThrowAsync<GatewayForbiddenException>(() =>
             fx.InvokeGraphQlTreeAsync(fx.AgentAlice, treeRoot, opId: "op-3", ticketId: stepUpEx.TicketId));
 
-        // 4. Unrestricted token -> succeeds without ticket
-        using var docHuman = await fx.InvokeGraphQlTreeAsync(fx.HumanCarol, treeRoot, opId: "op-4");
-        docHuman.RootElement.GetArrayLength().ShouldBe(1);
+        // 4. A token without a restricted scope is challenged too (#1720)
+        await Should.ThrowAsync<HitLStepUpRequiredException>(() =>
+            fx.InvokeGraphQlTreeAsync(fx.HumanCarol, treeRoot, opId: "op-4"));
 
         // 5. Ungranted table -> GatewayForbiddenException BEFORE HitL (no challenge created)
         var ungrantedRoot = new TreeQueryNode(HitLHttpTestFixture.UngrantedSecretTable, ["id"]);
@@ -272,9 +276,10 @@ public sealed class HttpHitLStepUpParitySecurityTests
         resReplay.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         resReplay.ErrorCode.ShouldBe("ACCESS_DENIED");
 
-        // 5. Unrestricted token -> 200 OK without ticket
+        // 5. A token without a restricted scope is challenged too (#1720)
         var resHuman = await fx.InvokeODataAsync(fx.HumanCarol, HitLHttpTestFixture.SecretTable);
-        resHuman.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        resHuman.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        resHuman.ErrorCode.ShouldBe("STEP_UP_REQUIRED");
 
         // 6. Ungranted table -> 403 ACCESS_DENIED (no STEP_UP_REQUIRED oracle)
         var resDenied = await fx.InvokeODataAsync(fx.AgentAlice, HitLHttpTestFixture.UngrantedSecretTable);

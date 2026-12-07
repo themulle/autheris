@@ -180,7 +180,7 @@ internal sealed class HitLHttpTestFixture
     public IHitLStepUpApprovalService? ApprovalServiceOverride { get; set; }
 
     public HitLStepUpEnforcer CreateEnforcer(IHitLStepUpTicketContext ticketContext) =>
-        new(Options, ApprovalServiceOverride ?? ApprovalService, RestrictedScopePolicy.Default, ProtectionProvider, MetadataRepo, ticketContext, AuditWriter, EnforcerLogger);
+        new(Options, ApprovalServiceOverride ?? ApprovalService, ProtectionProvider, MetadataRepo, ticketContext, AuditWriter, EnforcerLogger);
 
     public GovernedSqlExecutionService CreateSqlService(IHitLStepUpTicketContext ticketContext)
     {
