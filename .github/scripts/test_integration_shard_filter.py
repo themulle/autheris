@@ -1,7 +1,9 @@
 import importlib.util
 import io
 import json
+import math
 import pathlib
+import tempfile
 import unittest
 
 _spec = importlib.util.spec_from_file_location(
@@ -141,6 +143,162 @@ class IntegrationShardFilterTests(unittest.TestCase):
             "&& needs.changes.outputs.spark != 'false' }}",
             ci_yml,
         )
+
+
+def _write_lane_sources(dir_: pathlib.Path) -> None:
+    (dir_ / "Defs.cs").write_text(
+        """namespace Autheris.Tests.Integration;
+
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SerialThing
+{
+    public const string Name = "SerialThingName";
+}
+
+[CollectionDefinition(Name)]
+public sealed class ParallelThing : ICollectionFixture<ParallelFixture>
+{
+    public const string Name = "ParallelThingName";
+}
+""",
+        encoding="utf-8",
+    )
+    (dir_ / "Classes.cs").write_text(
+        """namespace Autheris.Tests.Integration;
+
+[Collection(SerialThing.Name)]
+public sealed class SerialTests { }
+
+/// <summary>doc</summary>
+[Trait("Category", "Security")]
+[Collection(ParallelThing.Name)]
+public sealed class ParaTests { }
+
+[Collection("ParallelThingName")]
+public sealed class LiteralResolvedTests { }
+
+[Collection("Parallel.Own")]
+public sealed class OwnLaneTests { }
+
+public sealed class PlainTests { }
+""",
+        encoding="utf-8",
+    )
+
+
+class LaneAwareAssignmentTests(unittest.TestCase):
+    def test_class_lanes_parses_name_const_literal_and_serial_definitions(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            _write_lane_sources(d)
+            lanes, serial = isf.class_lanes(d)
+        self.assertEqual("SerialThing", lanes["SerialTests"])
+        self.assertEqual("ParallelThing", lanes["ParaTests"])
+        self.assertEqual("ParallelThing", lanes["LiteralResolvedTests"])
+        self.assertEqual("Parallel.Own", lanes["OwnLaneTests"])
+        self.assertEqual("default", lanes["PlainTests"])
+        self.assertEqual(frozenset({"SerialThing"}), serial)
+
+    def test_runner_threads_reads_xunit_runner_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            self.assertEqual(1, isf.runner_threads(d))
+            (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": true, "maxParallelThreads": 4}', encoding="utf-8")
+            self.assertEqual(4, isf.runner_threads(d))
+            (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": false, "maxParallelThreads": 4}', encoding="utf-8")
+            self.assertEqual(1, isf.runner_threads(d))
+            (d / "xunit.runner.json").write_text("{broken", encoding="utf-8")
+            self.assertEqual(1, isf.runner_threads(d))
+
+    def test_estimate_makespan_formula(self):
+        loads = {"S": 100.0, "a": 60.0, "b": 40.0, "c": 20.0}
+        serial = frozenset({"S"})
+        # serial 100 + max(max lane 60, parallel sum 120 / 4 = 30) = 160
+        self.assertAlmostEqual(160.0, isf.estimate(loads, serial, 4))
+        # threads 1: plain total
+        self.assertAlmostEqual(220.0, isf.estimate(loads, serial, 1))
+        # threads 2: 100 + max(60, 60) = 160
+        self.assertAlmostEqual(160.0, isf.estimate(loads, serial, 2))
+        self.assertEqual(0.0, isf.estimate({}, serial, 4))
+
+    def test_assign_with_one_thread_matches_plain_lpt(self):
+        weights = json.loads((isf.project / "ci-shard-weights.json").read_text(encoding="utf-8"))
+        names = isf.classes()
+        lanes = {n: ("L" + str(i % 7)) for i, n in enumerate(names)}
+        plain = isf.assign(names, weights, 6)
+        lane_aware = isf.assign(names, weights, 6, lanes=lanes, serial_lanes=frozenset({"L0"}), threads=1)
+        self.assertEqual(plain, lane_aware)
+
+    def test_assign_spreads_a_lane_across_shards(self):
+        names = [f"G{i}" for i in range(6)] + ["Solo1", "Solo2", "Solo3"]
+        weights = {n: 100.0 for n in names}
+        lanes = {f"G{i}": "Gov" for i in range(6)}
+        shards = isf.assign(names, weights, 3, lanes=lanes, serial_lanes=frozenset(), threads=4)
+        per_shard = [sum(1 for n in s if n.startswith("G")) for s in shards]
+        # The shared lane must not pile onto one shard even though the plain LPT would be indifferent.
+        self.assertEqual([2, 2, 2], per_shard)
+
+    def test_last_shard_remains_exact_complement_with_lanes(self):
+        names = [f"C{i}" for i in range(30)] + ["NoWeightNoLane"]
+        weights = {f"C{i}": float(i + 1) for i in range(25)}
+        lanes = {f"C{i}": f"L{i % 3}" for i in range(20)}
+        shards = isf.assign(names, weights, 6, lanes=lanes, serial_lanes=frozenset({"L1"}), threads=4)
+        self.assertEqual(sorted(names), sorted(n for s in shards for n in s))
+        filters = [isf.shard_filter(shards, i) for i in range(6)]
+        for n in names:
+            fqn = f"{isf.NAMESPACE}{n}.T"
+            self.assertEqual(1, len([i for i, f in enumerate(filters) if isf.matches_shard_filter(f, fqn)]), n)
+
+    def test_union_of_shards_is_all_classes_for_adversarial_weights(self):
+        names = [f"C{i}" for i in range(40)]
+        adversarial = {
+            "nan": {"C0": float("nan"), "C1": 5.0},
+            "inf": {"C0": float("inf"), "C1": float("-inf")},
+            "negative": {f"C{i}": -10.0 for i in range(10)},
+            "zero": {n: 0 for n in names},
+            "empty": {},
+            "unknown": {"DoesNotExist": 1e9},
+            "huge": {"C0": 1e308, "C1": 1e308},
+        }
+        for label, weights in adversarial.items():
+            for count in (1, 2, 6):
+                shards = isf.assign(names, weights, count, lanes={"C0": "x", "C1": "x"}, serial_lanes=frozenset({"x"}), threads=4)
+                self.assertEqual(sorted(names), sorted(n for s in shards for n in s), f"{label}/{count}")
+                filters = [isf.shard_filter(shards, i) for i in range(count)]
+                for n in names:
+                    fqn = f"{isf.NAMESPACE}{n}.T"
+                    matched = [i for i, f in enumerate(filters) if isf.matches_shard_filter(f, fqn)]
+                    self.assertEqual(1, len(matched), f"{label}/{count}/{n}")
+
+    def test_default_weight_ignores_non_finite_and_negative_entries(self):
+        self.assertTrue(math.isfinite(isf.default_weight({"A": float("nan"), "B": 10.0, "C": -4.0})))
+
+    def test_malformed_weights_file_exits_nonzero(self):
+        for content in ("{broken", "[1, 2]", "", '{"A": "x"}', '"text"'):
+            with tempfile.TemporaryDirectory() as d:
+                d = pathlib.Path(d)
+                (d / "Some.cs").write_text("namespace Autheris.Tests.Integration;\npublic sealed class SomeTests { }\n", encoding="utf-8")
+                (d / "ci-shard-weights.json").write_text(content, encoding="utf-8")
+                buf = io.StringIO()
+                with self.assertRaises(SystemExit) as ctx:
+                    isf.main(["0", "6"], project_dir=d, out=buf)
+                self.assertNotIn(ctx.exception.code, (0, None), content)
+                self.assertEqual("", buf.getvalue(), "no filter may be printed for a malformed weights file")
+
+    def test_missing_weights_file_exits_nonzero(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(SystemExit) as ctx:
+                isf.main(["0", "6"], project_dir=pathlib.Path(d), out=io.StringIO())
+            self.assertNotIn(ctx.exception.code, (0, None))
+
+    def test_main_prints_filter_for_valid_weights(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "Some.cs").write_text("namespace Autheris.Tests.Integration;\npublic sealed class SomeTests { }\n", encoding="utf-8")
+            (d / "ci-shard-weights.json").write_text('{"SomeTests": 3}', encoding="utf-8")
+            buf = io.StringIO()
+            isf.main(["0", "1"], project_dir=d, out=buf)
+            self.assertEqual(isf.BASE_FILTER, buf.getvalue().strip())
 
 
 if __name__ == "__main__":
