@@ -56,6 +56,8 @@ public sealed class CdcWebhookHardeningTests
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => enforcer);
+        // No protection or metadata source: nothing is a step-up table.
+        services.AddScoped<Autheris.Application.Security.IHitLStepUpEnforcer>(_ => new Autheris.Application.Security.HitLStepUpEnforcer());
         if (identityStore is not null)
         {
             services.AddScoped(_ => identityStore);

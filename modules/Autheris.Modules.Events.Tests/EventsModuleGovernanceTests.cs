@@ -117,6 +117,8 @@ public sealed class EventsModuleGovernanceTests
         services.AddSingleton<IWebhookOutbox>(outbox);
         services.AddSingleton(audit);
         services.AddScoped(_ => enforcer);
+        // The host step-up rule; without protection or classification data nothing is a step-up table.
+        services.AddScoped<Autheris.Application.Security.IHitLStepUpEnforcer>(_ => new Autheris.Application.Security.HitLStepUpEnforcer());
         services.AddSingleton(Substitute.For<IWebhookSecretProtector>());
         services.AddSingleton(Substitute.For<Autheris.Application.Events.IGatewayEventBus>());
         services.AddSingleton(Substitute.For<IHostEnvironment>());

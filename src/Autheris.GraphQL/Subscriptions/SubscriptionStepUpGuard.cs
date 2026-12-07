@@ -9,12 +9,13 @@ using System.Threading.Tasks;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
+using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Autheris.GraphQL.Catalog;
 using HotChocolate;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -39,16 +40,8 @@ internal static class SubscriptionStepUpGuard
     {
         if (table is null)
         {
-            // All-tables stream: per-event approval is impossible, so a restricted-scope token is refused fail-closed.
-            if (HoldsRestrictedScope(services, principal))
-            {
-                throw new GraphQLException(
-                    ErrorBuilder.New()
-                        .SetMessage("Forbidden: subscription to this topic is not permitted.")
-                        .SetCode("FORBIDDEN")
-                        .Build());
-            }
-
+            // All-tables stream: per-event approval is impossible, so step-up tables are dropped event by event instead
+            // (see CreateAllTablesFilter); the other tables stream as before.
             return;
         }
 
@@ -81,7 +74,6 @@ internal static class SubscriptionStepUpGuard
             [new HitLStepUpTableTarget(table.Value)],
             SuppliedTicketId: ticketContext?.SuppliedTicketId,
             CanonicalPayload: JsonSerializer.Serialize(new { table = topic, tenantId = tenant }),
-            RequireRestrictedScope: true,
             ThrowOnDeny: true);
 
         try
@@ -105,16 +97,28 @@ internal static class SubscriptionStepUpGuard
         }
     }
 
-    private static bool HoldsRestrictedScope(IServiceProvider services, ClaimsPrincipal principal)
-    {
-        var options = services.GetService<IOptions<GatewayOptions>>()?.Value;
-        if (options?.HitLStepUp is not { Enabled: true })
-        {
-            return false;
-        }
+    /// <summary>
+    /// The per-event step-up filter of an all-tables stream, decided at admission: <c>null</c> while step-up is disabled, otherwise a
+    /// filter that drops every event of a step-up table for every caller. Without options the secure default (enabled) applies.
+    /// </summary>
+    internal static AllTablesStepUpFilter? CreateAllTablesFilter(IServiceProvider services, ILogger? logger) =>
+        HitLStepUpStreamFilter.IsEnabled(services.GetService<IOptions<GatewayOptions>>()?.Value)
+            ? new AllTablesStepUpFilter(services.GetService<IHitLStepUpEnforcer>(), logger)
+            : null;
 
-        var policy = services.GetService<IRestrictedScopePolicy>() ?? RestrictedScopePolicy.Default;
-        return policy.HeldBy(TokenAccessScope.GetScopeSet(principal.Claims)).Count > 0;
+    /// <summary>
+    /// Drops the events of step-up tables from an all-tables stream (the shared <see cref="HitLStepUpStreamFilter"/> rule): classified
+    /// per event, fail closed.
+    /// </summary>
+    internal sealed class AllTablesStepUpFilter(IHitLStepUpEnforcer? enforcer, ILogger? logger)
+    {
+        public ValueTask<bool> IsBlockedAsync(CdcEvent cdcEvent, string? callerTenant, CancellationToken ct) =>
+            HitLStepUpStreamFilter.IsBlockedAsync(
+                enforcer,
+                cdcEvent.Table,
+                string.IsNullOrWhiteSpace(cdcEvent.TenantId) ? callerTenant : cdcEvent.TenantId,
+                logger,
+                ct);
     }
 
     /// <summary>Reads the optional ticket id from a connection_init payload (normalized, absent when malformed).</summary>

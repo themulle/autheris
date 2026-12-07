@@ -108,7 +108,9 @@ public sealed class EventsModuleParityTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
-        services.AddSingleton(Options.Create(new GatewayOptions()));
+        // Outside Development (the substituted host environment) the step-up approval service needs its HMAC secret from the vault.
+        services.AddSingleton(Options.Create(new GatewayOptions { DataMasking = new DataMaskingOptions { HmacSecretKeyVaultRef = "hitl-hmac" } }));
+        services.AddSingleton<IKeyVaultSecretProvider>(new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider(Enumerable.Range(1, 32).Select(static i => (byte)i).ToArray()));
         services.AddSingleton<ICdcEventChannel>(new Channel());
         services.AddSingleton<ICloudEventSubscriptionStore>(store);
         services.AddSingleton<ICloudEventTransformer, CloudEventTransformer>();
@@ -120,6 +122,10 @@ public sealed class EventsModuleParityTests
         services.AddSingleton(new WebhookRetryPolicy(new WebhooksOptions(), TimeProvider.System));
         services.AddHttpClient<WebhookDeliveryClient>();
         services.AddScoped(_ => enforcer);
+
+        // The host's HitL step-up services: the delivery service classifies every event with them and drops it fail-closed
+        // without an enforcer, so the module only delivers inside a host composition that registers them.
+        Autheris.Api.Extensions.DependencyInjection.GatewaySecurityServiceExtensions.TryAddHitLStepUpServices(services);
         services.AddEventsModule(new ConfigurationBuilder().Build());
         var subscription = new CloudEventWebhookSubscription(
             "sub-1", "tenant-a", "https://example.test/h", "*", [], "enc:v1:x",

@@ -70,7 +70,12 @@ public sealed class CdcSubscriptionGovernorGql34Tests
             });
 
         var audit = Substitute.For<IAuditLogRepository>();
-        var options = Options.Create(new GatewayOptions { GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = maxPerSubject } });
+        // Step-up off: these tests cover admission and limits; cdc_all step-up filtering (#1720) needs the enforcer they do not register.
+        var options = Options.Create(new GatewayOptions
+        {
+            GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = maxPerSubject },
+            HitLStepUp = new HitLStepUpOptions { Enabled = false }
+        });
         var governor = new CdcSubscriptionGovernor(options, NullLogger<CdcSubscriptionGovernor>.Instance);
         var services = new ServiceCollection()
             .AddSingleton(options)

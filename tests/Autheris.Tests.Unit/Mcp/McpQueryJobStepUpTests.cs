@@ -109,7 +109,7 @@ public sealed class McpQueryJobStepUpTests : IDisposable
         enforcer.Requests.Count.ShouldBe(2);
         enforcer.Requests.ShouldAllBe(r =>
             r.Surface == HitLStepUpEnforcer.SqlSurface && r.CanonicalPayload == SalariesSql && r.SuppliedTicketId == Ticket &&
-            r.RequesterSid == "agent-alice" && r.Principal != null && !r.RequireRestrictedScope && !r.ConsumeWhenRestrictedScopeHeld);
+            r.RequesterSid == "agent-alice" && r.Principal != null && !r.ConsumeTickets);
         executor.Calls.ShouldAllBe(c => !c.ArgumentsJson.Contains(Ticket));
     }
 
@@ -202,33 +202,42 @@ public sealed class McpQueryJobStepUpTests : IDisposable
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task SubmitQueryJob_CallerWithoutRestrictedScope_TicketConsumedAtSubmit()
+    public async Task SubmitQueryJob_CallerWithoutRestrictedScope_WorkerEnforcesAndConsumesOnce()
     {
-        // The worker does not enforce step-up for a caller without a restricted scope, so the submit consumes the ticket: no replay.
+        // Step-up applies to every caller (#1720): the worker enforces it for a caller without a restricted scope too, so the submit only
+        // validates the ticket and the worker consumes it once. One approval runs one job; the others fail closed without a result.
         var fx = new HitLHttpTestFixture();
-        var jobs = RecordingJobs();
+        var audit = new InMemoryAuditLogRepository();
+        var manager = new AsyncQueryJobManager(audit, environment: new TestHostEnvironment { ContentRootPath = _dir }, options: fx.Options);
+        var worker = StartWorker(fx, manager, audit);
         var session = AgentSession() with { AdditionalClaims = null };
-
-        async Task<McpToolCallResult> SubmitAsync(string? ticket)
+        try
         {
-            var ticketContext = new HitLStepUpTicketContext();
-            var guardrail = Pipeline(jobs, fx.CreateEnforcer(ticketContext), ticketContext, fx.Options, fx.Pdp, fx.MetadataRepo);
-            return await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.SubmitQueryJob, Args(SalariesSql, ticket)), session);
-        }
+            var ticket = TicketOf(await SubmitThroughGuardrailAsync(fx, manager, SalariesSql, ticket: null, session));
+            (await fx.ApproveAsync(ticket, "approver-dave")).IsApproved.ShouldBeTrue();
 
-        var challenge = await SubmitAsync(null);
-        McpErrorEnvelopeAssert.Code(challenge).ShouldBe(McpErrorCodes.StepUpRequired);
-        string ticket;
-        using (var body = JsonDocument.Parse(challenge.ContentJson))
+            var handles = new List<McpToolCallResult>();
+            for (var i = 0; i < 2; i++)
+            {
+                handles.Add(await SubmitThroughGuardrailAsync(fx, manager, SalariesSql, ticket, session));
+            }
+
+            handles.ShouldAllBe(h => h.IsSuccess);
+            await worker.StartAsync(CancellationToken.None);
+            var jobs = new List<AsyncJobDescriptor>();
+            foreach (var handle in handles)
+            {
+                jobs.Add(await WaitAsync(manager, JobIdOf(handle.ContentJson)));
+            }
+
+            jobs.Count(j => j.State == AsyncJobState.Completed).ShouldBe(1);
+            jobs.Where(j => j.State != AsyncJobState.Completed).ShouldAllBe(j =>
+                j.State == AsyncJobState.Failed && j.ResultFilePath == null && j.RowsProduced == null);
+        }
+        finally
         {
-            ticket = body.RootElement.GetProperty("error").GetProperty("ticketId").GetString()!;
+            await worker.StopAsync(CancellationToken.None);
         }
-
-        (await fx.ApproveAsync(ticket, "approver-dave")).IsApproved.ShouldBeTrue();
-
-        (await SubmitAsync(ticket)).IsSuccess.ShouldBeTrue();
-        (await SubmitAsync(ticket)).IsSuccess.ShouldBeFalse();
-        jobs.Submissions.ShouldHaveSingleItem();
     }
 
     [Trait("Category", "Security")]
@@ -340,11 +349,12 @@ public sealed class McpQueryJobStepUpTests : IDisposable
         return context;
     }
 
-    private static ValueTask<McpToolCallResult> SubmitThroughGuardrailAsync(HitLHttpTestFixture fx, AsyncQueryJobManager manager, string sql, string? ticket)
+    private static ValueTask<McpToolCallResult> SubmitThroughGuardrailAsync(
+        HitLHttpTestFixture fx, AsyncQueryJobManager manager, string sql, string? ticket, McpSessionContext? session = null)
     {
         var ticketContext = new HitLStepUpTicketContext();
         var guardrail = Pipeline(manager, fx.CreateEnforcer(ticketContext), ticketContext, fx.Options, fx.Pdp, fx.MetadataRepo);
-        return guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.SubmitQueryJob, Args(sql, ticket)), AgentSession());
+        return guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.SubmitQueryJob, Args(sql, ticket)), session ?? AgentSession());
     }
 
     private static string JobIdOf(string handleJson)
