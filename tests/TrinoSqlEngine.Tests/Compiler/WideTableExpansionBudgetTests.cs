@@ -135,9 +135,17 @@ public sealed class WideTableExpansionBudgetTests
     {
         var compiled = Compile(sql, Request(dialect));
 
-        // The governed projection alone is larger than the budget the statement length buys, which used to refuse it.
-        Assert.True(compiled.Sql.Length > OldBudget(sql), $"{compiled.Sql.Length} <= {OldBudget(sql)}");
-        Assert.Contains("t_c310", compiled.Sql, StringComparison.Ordinal);
+        if (sql.Contains('*', StringComparison.Ordinal) && !sql.Contains("(*)", StringComparison.Ordinal))
+        {
+            // SELECT * keeps the whole governed projection, which alone is larger than the budget the statement length buys.
+            Assert.True(compiled.Sql.Length > OldBudget(sql), $"{compiled.Sql.Length} <= {OldBudget(sql)}");
+            Assert.Contains("t_c310", compiled.Sql, StringComparison.Ordinal);
+        }
+        else
+        {
+            // #1681: the governed projection holds only what the statement reaches.
+            Assert.DoesNotContain("t_c310", compiled.Sql, StringComparison.Ordinal);
+        }
     }
 
     [Theory]
@@ -157,7 +165,8 @@ public sealed class WideTableExpansionBudgetTests
     [InlineData(TargetSqlDialect.PostgreSql)]
     public void MaskExpansion_IsStillCharged(TargetSqlDialect dialect)
     {
-        const string sql = "SELECT COUNT(*) AS n FROM dbo.ttdsls401";
+        // SELECT * reaches every column, so every mask is emitted.
+        const string sql = "SELECT * FROM dbo.ttdsls401";
         var every = new DictMaskProvider();
         var redact = TwoMasks().Masks[(Wide, RedactColumn)];
         foreach (var column in Columns(dialect, WideColumns).Skip(1))
@@ -224,11 +233,11 @@ public sealed class WideTableExpansionBudgetTests
     // Flat repetition (scalar subqueries side by side), so neither the nesting depth nor the join depth stops it first.
     private static string ManyReferences(int references)
     {
-        var sb = new StringBuilder("SELECT ");
-        for (int i = 0; i < references; i++)
+        // The one wildcard keeps the whole governed projection on every reference of the statement (#1681).
+        var sb = new StringBuilder("SELECT (SELECT COUNT(*) FROM (SELECT * FROM dbo.ttdsls401) AS w) AS w0");
+        for (int i = 1; i < references; i++)
         {
-            if (i > 0) sb.Append(", ");
-            sb.Append("(SELECT COUNT(*) FROM dbo.ttdsls401) AS n").Append(i);
+            sb.Append(", (SELECT COUNT(*) FROM dbo.ttdsls401) AS n").Append(i);
         }
 
         return sb.ToString();

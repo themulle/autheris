@@ -63,6 +63,10 @@ governed path throws `SqlCompileNotSupportedException`.
 
 - Every table reference becomes a derived table: `(SELECT <cataloged columns> FROM <physical table> WHERE <tenant> AND <policy>)`.
   Only cataloged columns are projected, so non-cataloged and system columns cannot be reached.
+  A read statement gets only the catalog columns whose name it spells somewhere (any clause, any scope, compared case-insensitively;
+  at least one column, preferably an unmasked one); the policy predicates read the physical table and need no projection. Every
+  catalog column is projected when the column use cannot be determined from identifiers: a wildcard anywhere in the statement,
+  `TABLE t`, `NATURAL` joins, possible whole-row references, DML, and catalog names with non-ASCII characters (`ProjectionDemand`).
 - The tenant predicate is always applied when the catalog declares a tenant column, and compares **binary-exact** per dialect
   (`TenantComparisonStyle`), independent of the column collation.
 - Row policy predicates are `PolicyPredicate` ASTs. They contain `PolicyParameterExpression` nodes, never values.
