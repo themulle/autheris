@@ -233,7 +233,7 @@ public sealed partial class DeclarativeConsentApplyService
     }
 
     /// <summary>
-    /// The save-time shape rules of consent row filters plus, for a literal filter, the shared operator and value rules and an operator the
+    /// The save-time shape rules of consent row filters plus, for a literal filter, the shared operator and value shape rules and an operator the
     /// decision path renders. Checked for every policy before anything is read or written, so plan, proposal and apply refuse alike.
     /// </summary>
     private static bool IsValidRowFilter(DeclarativeRowFilter filter)
@@ -262,7 +262,8 @@ public sealed partial class DeclarativeConsentApplyService
                 return true;
             }
 
-            RowFilterAstValidator.ValidateOperatorAndValue(filter.Operator, filter.ValueJson);
+            // Values reach SQL only as bound parameters or escaped typed literals, so text with quotes or SQL words is a valid value.
+            RowFilterAstValidator.ValidateOperatorAndValue(filter.Operator, filter.ValueJson, rejectSqlPatternsInValue: false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ConsentRequestException)
         {

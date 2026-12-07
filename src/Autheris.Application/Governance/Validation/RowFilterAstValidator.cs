@@ -59,7 +59,7 @@ public static class RowFilterAstValidator
                 throw new ConsentRequestException("BAD_REQUEST", "Subqueries and arbitrary SQL expressions are forbidden in row filter AST.");
             }
 
-            ValidateOperatorAndValue(predicate.Operator, predicate.ValueJson);
+            ValidateOperatorAndValue(predicate.Operator, predicate.ValueJson, rejectSqlPatternsInValue: true);
         }
     }
 
@@ -68,8 +68,13 @@ public static class RowFilterAstValidator
     /// operator or the value, no value for IS NULL / IS NOT NULL, a value otherwise, valid JSON, a non-empty JSON array for IN / NOT IN
     /// and a scalar for every other operator. Shared by every writer of literal row filters.
     /// </summary>
+    /// <param name="rejectSqlPatternsInValue">
+    /// Also refuse SQL keywords, quotes, <c>;</c> and comment markers inside the value. A writer whose values reach SQL only as bound
+    /// parameters or escaped typed literals (the consent row filter builders) passes <c>false</c>, so ordinary text such as
+    /// <c>O'Brien</c> or <c>Research and Development</c> stays a valid value.
+    /// </param>
     /// <exception cref="ConsentRequestException">Code <c>BAD_REQUEST</c> when a rule is violated.</exception>
-    public static void ValidateOperatorAndValue(string? @operator, string? valueJson)
+    public static void ValidateOperatorAndValue(string? @operator, string? valueJson, bool rejectSqlPatternsInValue)
     {
         if (string.IsNullOrWhiteSpace(@operator))
         {
@@ -108,7 +113,7 @@ public static class RowFilterAstValidator
         }
 
         // Reject SQL injection / subquery patterns in value text
-        if (SqlInjectionKeywordsRegex.IsMatch(valJson))
+        if (rejectSqlPatternsInValue && SqlInjectionKeywordsRegex.IsMatch(valJson))
         {
             throw new ConsentRequestException("BAD_REQUEST", "Subqueries and arbitrary SQL expressions are forbidden in row filter AST.");
         }

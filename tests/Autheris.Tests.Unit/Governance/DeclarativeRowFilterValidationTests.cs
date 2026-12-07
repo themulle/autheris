@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Autheris.Application.Governance.Services;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestSupport;
@@ -43,7 +44,6 @@ public sealed class DeclarativeRowFilterValidationTests
         { "IN with an empty array", "IN", "[]" },
         { "IN with a nested array", "IN", "[[\"EU\"]]" },
         { "invalid JSON", "EQ", "{\"EU\"" },
-        { "injection pattern", "EQ", "\"x' UNION SELECT " + Marker + "\"" },
         { "operator the decision path does not render", "=", "\"EU\"" },
         { "unknown operator", "BETWEEN", "\"EU\"" },
         { "missing value", "EQ", "" },
@@ -103,26 +103,73 @@ public sealed class DeclarativeRowFilterValidationTests
     }
 
     [Fact]
-    public async Task InjectionPattern_IsRejected_WithoutEchoingTheValue()
+    public async Task InjectionInColumnIdentifier_IsRejected_WithoutEchoingIt()
     {
-        var svc = new DeclarativeConsentApplyService(Tables(), new FakeConsentRepository(), new InMemoryAuditLogRepository());
+        var repo = new FakeConsentRepository();
+        var svc = new DeclarativeConsentApplyService(Tables(), repo, new InMemoryAuditLogRepository());
 
         var ex = await Should.ThrowAsync<DeclarativeManifestValidationException>(
-            () => svc.ApplyManifestAsync(Admin(), Manifest(new DeclarativeRowFilter("region", "EQ", "string", "\"EU'; DROP TABLE " + Marker + "--\""))));
+            () => svc.ApplyManifestAsync(Admin(), Manifest(new DeclarativeRowFilter("region) OR (1=1 --" + Marker, "EQ", "string", "\"EU\""))));
 
         ex.Violation.ShouldBe(DeclarativeManifestViolation.RowFilter);
         ex.Message.ShouldNotContain(Marker);
+        repo.Active(DateTimeOffset.UtcNow).ShouldBeEmpty();
+    }
+
+    // Ordinary text with a quote, SQL words, a statement separator and a comment marker: values are bound or escaped, never spliced.
+    private const string HostileLookingText = "O'Brien and Research OR 1=1; -- DROP TABLE x";
+
+    [Fact]
+    public async Task ValueWithQuotesAndSqlWords_IsAccepted_AndRenderedAsOneSafeLiteral()
+    {
+        var repo = new FakeConsentRepository();
+        var svc = new DeclarativeConsentApplyService(Tables(), repo, new InMemoryAuditLogRepository());
+        var valueJson = System.Text.Json.JsonSerializer.Serialize(HostileLookingText);
+
+        var result = await svc.ApplyManifestAsync(Admin(), Manifest(new DeclarativeRowFilter("region", "EQ", "string", valueJson)));
+
+        result.Applied.ShouldBe(1);
+        var consent = repo.Active(DateTimeOffset.UtcNow).Single();
+        consent.RowFilters.Single().ValueJson.ShouldBe(valueJson);
+
+        // Text path: exactly one predicate whose right side is the whole value as one escaped literal.
+        var decision = new Autheris.Application.Services.ConsentResolutionService().ResolveAccess(
+            consent.GranteeSid!.Value, new HashSet<Sid> { consent.GranteeSid!.Value }, new HashSet<string>(), Orders, [consent], DatabaseDialect.SqlServer);
+        decision.IsAllowed.ShouldBeTrue();
+        decision.CombinedRowFilterSql.ShouldBe($"{DatabaseDialect.SqlServer.QuoteIdentifier("region")} = 'O''Brien and Research OR 1=1; -- DROP TABLE x'");
+
+        // Parameterized path: one bound parameter carrying the raw value; the SQL text contains none of it.
+        var bound = new Autheris.Application.Services.RowFilterSqlBuilder().BuildCombinedRowFilterParameterized([consent], [], DatabaseDialect.SqlServer);
+        bound.Parameters.Count.ShouldBe(1);
+        bound.Parameters.Values.Single().ShouldBe(HostileLookingText);
+        bound.Sql.ShouldNotBeNull().ShouldNotContain("Brien");
+        bound.Sql.ShouldNotContain("DROP");
     }
 
     [Fact]
-    public async Task InvalidColumnName_IsRejected()
+    public async Task DenyWithQuotesAndSqlWords_IsAccepted_AndExcludesOnlyThatValue()
     {
-        var svc = new DeclarativeConsentApplyService(Tables(), new FakeConsentRepository(), new InMemoryAuditLogRepository());
+        var repo = new FakeConsentRepository();
+        var svc = new DeclarativeConsentApplyService(Tables(), repo, new InMemoryAuditLogRepository());
+        var valueJson = System.Text.Json.JsonSerializer.Serialize(HostileLookingText);
+        var manifest = new DeclarativeConsentManifest("1",
+        [
+            new DeclarativeConsentPolicy("default", "sales", "orders", "Group", "S-1-5-21-GROUP-1726", "Allow",
+                Description: "test grant justification", ValidUntil: DateTimeOffset.UtcNow.AddDays(30)),
+            new DeclarativeConsentPolicy("default", "sales", "orders", "Group", "S-1-5-21-GROUP-1726-DENY", "Deny",
+                RowFilters: [new DeclarativeRowFilter("region", "IN", "string", $"[\"EU\",{valueJson}]")],
+                Description: "test deny justification", ValidUntil: DateTimeOffset.UtcNow.AddDays(30)),
+        ]);
 
-        var ex = await Should.ThrowAsync<DeclarativeManifestValidationException>(
-            () => svc.ApplyManifestAsync(Admin(), Manifest(new DeclarativeRowFilter("region) OR (1=1", "EQ", "string", "\"EU\""))));
+        (await svc.ApplyManifestAsync(Admin(), manifest)).Applied.ShouldBe(2);
 
-        ex.Violation.ShouldBe(DeclarativeManifestViolation.RowFilter);
+        var consents = repo.Active(DateTimeOffset.UtcNow);
+        var groups = consents.Select(c => c.GranteeSid!.Value).ToHashSet();
+        var decision = new Autheris.Application.Services.ConsentResolutionService().ResolveAccess(
+            new Sid("S-1-5-21-USER-1726"), groups, new HashSet<string>(), Orders, consents.ToList(), DatabaseDialect.SqlServer);
+
+        decision.IsAllowed.ShouldBeTrue();
+        decision.CombinedRowFilterSql.ShouldBe($"NOT ({DatabaseDialect.SqlServer.QuoteIdentifier("region")} IN ('EU', 'O''Brien and Research OR 1=1; -- DROP TABLE x'))");
     }
 
     [Theory]
