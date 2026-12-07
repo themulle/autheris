@@ -52,6 +52,14 @@ public static class TokenAccessScope
         return GetScopes(principal).Any(s => string.Equals(ScopeNames.ToBareName(s), bareTarget, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// Whether the token carries the DML capability scope <see cref="WriteScope"/>. Unlike <see cref="HasScope"/> it also reads the
+    /// RFC 9068 <c>scope</c> claim, because realm and ADFS issuers deliver delegated scopes there (the read-only classification of those
+    /// tokens already reads it). A read-only marking still wins; callers check <see cref="IsReadOnly"/> first.
+    /// </summary>
+    public static bool HasWriteScope(this ClaimsPrincipal? principal) =>
+        principal != null && SplitScopeClaims(principal, OidcScopeClaimTypes).Any(IsWriteScope);
+
     private static bool IsWriteScope(string scope) =>
         string.Equals(ScopeNames.ToBareName(scope), WriteScope, StringComparison.OrdinalIgnoreCase);
 

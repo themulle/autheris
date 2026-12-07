@@ -783,7 +783,7 @@ public static class GatewayStartupValidator
 
     /// <summary>
     /// #668: every <c>WebSql:DataSourceMappings</c> entry must name an existing connection and must not chain (one hop only).
-    /// Warns about a dbt-mapped source database that WebSQL cannot reach through a mapping.
+    /// Warns about a dbt-mapped source database that WebSQL cannot reach through a mapping (explicit or derived from the dbt mapping).
     /// </summary>
     public static void ValidateDataSourceMappings(GatewayOptions options, ILogger? logger = null)
     {
@@ -804,8 +804,9 @@ public static class GatewayStartupValidator
             if (options.WebSql.AllowedDataSources.Contains(database, StringComparer.OrdinalIgnoreCase) &&
                 !SqlDataSourceResolver.TryGetMapping(options.WebSql, database, out _))
             {
+                // a reachable dbt target was derived into DataSourceMappings at options binding; what is left here could not be derived
                 logger?.LogWarning(
-                    "Gateway:Dbt:DatabaseMappings maps database '{Database}' to a connection and Gateway:WebSql:AllowedDataSources lists it, but Gateway:WebSql:DataSourceMappings has no entry for it; WebSQL cannot reach the tables of that database. Add Gateway:WebSql:DataSourceMappings:{Database}.",
+                    "Gateway:Dbt:DatabaseMappings maps database '{Database}' to a connection and Gateway:WebSql:AllowedDataSources lists it, but no Gateway:WebSql:DataSourceMappings entry could be derived (the dbt target is not an existing connection, or is itself a mapping key); WebSQL cannot reach the tables of that database. Add Gateway:WebSql:DataSourceMappings:{Database}.",
                     database, database);
             }
         }

@@ -953,6 +953,7 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
 | `WebSql:AllowDml` | `bool` | `false` | Allows write operations (`INSERT`, `UPDATE`, `DELETE`) based on explicitly approved write rules (`WriteRules`) in consents/access profiles. Startup fails unless `DataSources:RequireTenantColumn=true`, `WebSql:MaxAffectedRows` is greater than 0, and a cluster-wide idempotency store (`Caching:Redis:Enabled = true`) is configured. DML on `/api/v1/sql` requires the `Idempotency-Key` header. |
 | `WebSql:MaxAffectedRows` | `long` | `1000` | Maximum permitted row count for DML; exceeding it triggers an automatic rollback. |
 | `WebSql:RejectUnfilteredDml` | `bool` | `true` | Prevents unfiltered `UPDATE`/`DELETE` statements (`WHERE 1=1`, `WHERE true`). |
+| `WebSql:DataSourceMappings` | `Dictionary<string, string>` | `{}` | Logical data source name (catalog `source_name`) to `DataSources:Connections` key, one hop. A dbt database listed in `DefaultDataSourceName`/`AllowedDataSources` without an entry here takes the connection of its `Dbt:DatabaseMappings` entry (see below). |
 
 ```json
 "WebSql": {
@@ -966,6 +967,36 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
   "MaxAffectedRows": 1000,
   "RejectUnfilteredDml": true
 }
+```
+
+#### Data-changing statements (DML) checklist
+
+A WebSQL `INSERT`, `UPDATE` or `DELETE` passes these checks in order; each refusal writes a `WEBSQL_DML_REJECTED` audit record whose `denyCode` names the check (the HTTP response keeps its fixed message):
+
+| Requirement | Refusal (`denyCode`) |
+| :--- | :--- |
+| `WebSql:AllowDml = true` | `DML_DISABLED` |
+| The token is not marked read-only and carries the capability scope **`Sql.Write`** in `scp` (Entra) or in the RFC 9068 `scope` claim (realm, ADFS). The scope is a capability, not a data scope. | `READ_ONLY_TOKEN` (403 `SQL_POLICY_VIOLATION`) |
+| A canonical user identity and an `Idempotency-Key` header (1 to 128 ASCII characters); the idempotency store is reachable | `IDENTITY_REQUIRED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_UNAVAILABLE` |
+| The request's data source is allowed and resolves to a connection (`WebSql:DataSourceMappings`) | `DATA_SOURCE_NOT_ALLOWED`, `DATA_SOURCE_NOT_MAPPED` |
+| The table is catalogued under the request's data source: its `source_name` equals the effective data source. dbt-synced tables carry the dbt database as `source_name`, so request that name (with its mapping), not the connection key. | `TABLE_SOURCE_MISMATCH`, `TABLE_NOT_REGISTERED`, `TABLE_INACTIVE` |
+| The target has a tenant column, or is listed in `DataSources:TenantColumnExemptTables` exactly as `schema.table` (no data source prefix) | `TENANT_COLUMN_MISSING` |
+| No row policy reads the target table | `TARGET_READ_BY_ROW_POLICY` |
+| An approved write rule (`WriteRule`) covers the operation and every written column | `WRITE_DENIED` with `policyReason` (for example `no_write_grant`) |
+| The compiler's write rules (listed columns, no masked or write-protected column, tenant value) | `COMPILE_REJECTED` with `policyReason` (for example `column_not_writable`) |
+| The connection has a `WriteConnectionString` | `WRITE_CONNECTION_MISSING` |
+
+`policyReason` is a closed rule code; no record carries a value, a column value or the statement text. DML is accepted on `POST /api/v1/sql` only; the Trino protocol and MCP `query_sql` refuse it (`DML_TRANSPORT_NOT_WIRED`).
+
+A consent with write rules follows the request and approval workflow. Separation of duties refuses self-approval without exception, so a complete request-to-approval run needs a second user as approver; there is no configuration bypass.
+
+#### dbt databases and `WebSql:DataSourceMappings`
+
+The dbt sync registers tables under the dbt `database` as `source_name` and resolves the connection through `Dbt:DatabaseMappings`. WebSQL resolves the same name through `WebSql:DataSourceMappings`. When a dbt database is a WebSQL data source the operator already allows (`DefaultDataSourceName` or `AllowedDataSources`) and has no explicit WebSQL entry, the gateway derives `WebSql:DataSourceMappings:<database>` from the dbt mapping at startup and logs one Information line per derived entry (names only). An explicit WebSQL entry always wins. The derivation never adds a data source to an allowlist, never applies to a database that is itself a connection key, and skips a dbt target that is not an existing connection or is itself a mapping key (the startup warning then remains).
+
+```json
+"Dbt": { "DatabaseMappings": { "lwe_dap_dev": "kostentransparenz_dbx" } },
+"WebSql": { "AllowedDataSources": ["lwe_dap_dev"] }
 ```
 
 #### Row Limits per Transport (`RowLimits`)

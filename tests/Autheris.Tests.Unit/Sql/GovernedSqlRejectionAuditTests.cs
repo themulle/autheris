@@ -30,7 +30,7 @@ using Xunit;
 /// unchanged so that every error surface still maps it.
 /// </summary>
 [Trait("Category", "Security")]
-public sealed class GovernedSqlRejectionAuditTests
+public sealed partial class GovernedSqlRejectionAuditTests
 {
     private const string Tenant = "tenant_a";
     private const string DataSource = "default";
@@ -39,9 +39,14 @@ public sealed class GovernedSqlRejectionAuditTests
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L4"), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
 
-    private static (GovernedSqlExecutionService Service, List<AuditLogEntry> Audit) CreateService(global::Autheris.Application.Audit.IAuditWriter? writer = null)
+    private static (GovernedSqlExecutionService Service, List<AuditLogEntry> Audit) CreateService(
+        global::Autheris.Application.Audit.IAuditWriter? writer = null,
+        TableMetadata? tableOverride = null,
+        WebSqlOptions? webSql = null,
+        SqlDataSourceOptions? dataSources = null,
+        WriteRule[]? writeRules = null)
     {
-        var table = new TableMetadata
+        var table = tableOverride ?? new TableMetadata
         {
             Identifier = new TableIdentifier("default", "public", "orders"),
             Table = new Table { TableName = "orders", SchemaName = "public", SourceType = "PostgreSQL", SourceName = DataSource },
@@ -66,7 +71,7 @@ public sealed class GovernedSqlRejectionAuditTests
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-            WriteRules =
+            WriteRules = writeRules ??
             [
                 new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["id", "dept", "amount", "tenant_id"], WriteRowScope.AllRows)
             ]
@@ -85,7 +90,8 @@ public sealed class GovernedSqlRejectionAuditTests
         var service = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
             Options.Create(new GatewayOptions
             {
-                WebSql = new WebSqlOptions { Enabled = true, AllowDml = true, DefaultDataSourceName = DataSource, DefaultMaxRows = 100, MaxAllowedRows = 500 }
+                WebSql = webSql ?? new WebSqlOptions { Enabled = true, AllowDml = true, DefaultDataSourceName = DataSource, DefaultMaxRows = 100, MaxAllowedRows = 500 },
+                DataSources = dataSources ?? new SqlDataSourceOptions()
             }), executionGuard: GovernedTestSupport.Guard,
             consentResolution: resolution,
             tableRepository: repo, policyFactory: global::Autheris.Tests.Unit.GovernedTestSupport.PolicyFactory(repo), typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),

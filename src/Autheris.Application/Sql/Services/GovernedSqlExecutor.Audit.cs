@@ -31,7 +31,8 @@ public sealed partial class GovernedSqlExecutor
         string? reason,
         bool synthetic,
         string? originalSql = null,
-        IReadOnlyDictionary<string, object?>? clientValues = null)
+        IReadOnlyDictionary<string, object?>? clientValues = null,
+        (string DenyCode, string? PolicyReason)? denial = null)
     {
         var fields = new Dictionary<string, object?>
         {
@@ -43,6 +44,16 @@ public sealed partial class GovernedSqlExecutor
             ["reason"] = reason,
             ["synthetic"] = synthetic
         };
+        if (denial is { } d)
+        {
+            // the closed refusal code (and the policy rule behind it) next to the reason, so an operator can tell refusals apart
+            fields["denyCode"] = d.DenyCode;
+            if (d.PolicyReason is not null)
+            {
+                fields["policyReason"] = d.PolicyReason;
+            }
+        }
+
         if (compiled is null && dmlContext.HasRecursiveCte)
         {
             fields["recursiveCte"] = true;   // a rejection before the compile still carries the flag
@@ -75,6 +86,44 @@ public sealed partial class GovernedSqlExecutor
             // M-1: a DML audit never takes the request token. The statement may already be committed; a client that disconnects must not
             // leave it without its audit record.
         }, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The record of a DML statement that stopped in the executor without a DML audit record: <c>WEBSQL_DML_REJECTED</c> with the closed
+    /// deny code before the write-ahead intent record, <c>WEBSQL_DML_FAILED</c> after it. A failing audit store does not replace the
+    /// statement's own error (logged and counted, as for the other DML failure records).
+    /// </summary>
+    private async Task RecordUnauditedDmlStopAsync(
+        TenantId tenantId,
+        ClaimsPrincipal user,
+        string dsName,
+        DmlAuditContext dmlContext,
+        CompiledSql compiled,
+        Exception error,
+        Exception reported,
+        bool intentRecorded)
+    {
+        try
+        {
+            if (intentRecorded)
+            {
+                await RecordDmlAuditAsync(tenantId, user, dsName, dmlContext, AuditEventTypes.WebSqlDmlFailed, "DENY", compiled,
+                    affectedRows: null, reason: error.GetType().Name, synthetic: false).ConfigureAwait(false);
+            }
+            else
+            {
+                var denial = DmlDenyCodes.Classify(reported);
+                await RecordDmlAuditAsync(tenantId, user, dsName, dmlContext, AuditEventTypes.WebSqlDmlRejected, "DENY", compiled,
+                    affectedRows: null, reason: denial.DenyCode, synthetic: false, denial: denial).ConfigureAwait(false);
+            }
+
+            DmlRejectionAudit.MarkAudited(error);
+        }
+        catch (Exception auditEx)
+        {
+            GatewayDiagnostics.DmlAuditFailedCounter.Add(1);
+            _logger?.LogCritical(auditEx, "WebSQL DML refusal audit could not be written on data source {DataSource}.", dsName);
+        }
     }
 
     private static void AddListAuditField(Dictionary<string, object?> fields, CompiledSql compiled, IReadOnlyDictionary<string, object?>? clientValues)
