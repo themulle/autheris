@@ -9,6 +9,8 @@ using Autheris.Application.DataSources.Relations;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy;
 using Autheris.Application.Services;
+using Autheris.Application.DataSources.Interfaces;
+using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Tree.Federation;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -148,7 +150,11 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         Autheris.Application.Usage.IUsageRecorder? usageRecorder = null,
         TreeSecuredSourceBuilder? securedSourceBuilder = null,
         Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
-        IGatewayExecutionService? executionService = null) {
+        IGatewayExecutionService? executionService = null,
+        IGovernedSqlExecutionService? governedSqlExecution = null,
+        IGovernedTableReadPlanner? readPlanner = null) {
+        _governedSql = governedSqlExecution;
+        _readPlanner = readPlanner;
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _executionService = executionService;
         _securedSourceBuilder = securedSourceBuilder;
@@ -322,6 +328,11 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         //    (RelationExecutability.IsSameExecutionSource); the type and dialect checks stay separate here so that each
         //    failure keeps its own exception and message. Together they are never more permissive than the schema predicate.
         var rootAccess = resolved[root.Table];
+        if (IsProductTree(resolved))
+        {
+            return await ExecuteProductRootAsync(principal, root, rootAccess, memo, observer, ct).ConfigureAwait(false);
+        }
+
         if (rootAccess.Metadata.DataSourceType == DataSourceType.HttpDeclarative)
         {
             return await ExecuteHttpRootAsync(principal, root, rootAccess, resolved, requestHeaders, memo, maxRows, observer, ct).ConfigureAwait(false);
