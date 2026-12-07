@@ -87,7 +87,7 @@ public sealed class DbtModuleContractTests
     {
         using var app = new ContractEndpointRouteBuilder();
         var endpoints = MapModule(app);
-        endpoints.Count.ShouldBe(11);
+        endpoints.Count.ShouldBe(9); // dbt-routes.txt baseline: approve/reject moved to the shared decision sub-resource (#1621)
 
         foreach (var endpoint in endpoints)
         {
