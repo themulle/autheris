@@ -627,11 +627,44 @@ public static partial class GovernanceEndpoints
             return NotPendingResult(context);
         }
 
+        // The decision audit row is written by the store in the decision transaction; the reason text is never audited, only its length.
+        var actor = context.User.GetUserSid() ?? new Sid(callerSid);
+        var decisionAudit = new AuditLogEntry
+        {
+            TenantId = tenantId,
+            EventType = approve ? AuditEventTypes.ConsentApproved : AuditEventTypes.ConsentDenied,
+            ActorSid = actor,
+            TargetTable = string.Join(",", profile.TargetTables),
+            Decision = "ALLOW",
+            TraceId = context.Features.Get<AuditContext>()?.TraceId ?? context.TraceIdentifier,
+            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["profileId"] = id,
+                ["assignmentId"] = assignmentId,
+                ["action"] = approve ? "APPROVE" : "REJECT",
+                ["maskingMode"] = profile.MaskingMode.ToString(),
+                ["decidedBy"] = callerSid,
+                ["createdBy"] = assignment.CreatedBy,
+                ["rejectReasonLength"] = approve ? 0 : reason?.Length ?? 0
+            })
+        };
+
         AccessProfileAssignment decided;
         string? invalidationFailure = null;
         try
         {
-            decided = await accessProfileRepo.DecideAssignmentAsync(tenantId, id, assignmentId, approve, callerSid, approve ? null : reason, ct).ConfigureAwait(false);
+            decided = await accessProfileRepo.DecideAssignmentAsync(tenantId, id, assignmentId, approve, callerSid, approve ? null : reason, decisionAudit, ct).ConfigureAwait(false);
+        }
+        catch (Autheris.Application.Audit.AuditUnavailableException ex)
+        {
+            // Nothing was committed: the assignment stays pending and no cache is touched. Only the exception type is logged.
+            if (context.RequestServices.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.ProfileAssignmentDecision") is { } logger)
+            {
+                Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, "The profile assignment decision audit is unavailable ({ExceptionType})", ex.GetType().Name);
+            }
+
+            DenyBestEffort(context, "DECISION_AUDIT_UNAVAILABLE");
+            return ApiProblems.ServiceUnavailable(httpContext: context);
         }
         catch (AccessProfileInvalidationFailedException ex)
         {
@@ -653,7 +686,6 @@ public static partial class GovernanceEndpoints
         }
 
         var auditRepo = context.RequestServices.GetRequiredService<Autheris.Application.Audit.IAuditWriter>();
-        var actor = context.User.GetUserSid() ?? new Sid(callerSid);
 
         // The approval changes what is effective, so the cache is invalidated before the response and the audit; a failure is a 503.
         if (approve && invalidationFailure == null && context.RequestServices.GetService<Autheris.Application.Policy.Interfaces.IAccessProfileCache>() is { } cache)
@@ -668,23 +700,7 @@ public static partial class GovernanceEndpoints
             }
         }
 
-        // The one decision audit entry is written by the request audit from this context; the reason text is never audited, only its length.
-        if (context.Features.Get<AuditContext>() is { } audit)
-        {
-            audit.Allow(approve ? AuditEventTypes.ConsentApproved : AuditEventTypes.ConsentDenied);
-            audit.Describe(string.Join(",", profile.TargetTables));
-            audit.AdditionalDetails["profileId"] = id;
-            audit.AdditionalDetails["assignmentId"] = assignmentId;
-            audit.AdditionalDetails["action"] = approve ? "APPROVE" : "REJECT";
-            audit.AdditionalDetails["maskingMode"] = profile.MaskingMode.ToString();
-            audit.AdditionalDetails["decidedBy"] = callerSid;
-            audit.AdditionalDetails["createdBy"] = assignment.CreatedBy;
-            audit.AdditionalDetails["rejectReasonLength"] = approve ? 0 : reason?.Length ?? 0;
-            if (invalidationFailure != null)
-            {
-                audit.ReasonCode = "PROFILE_INVALIDATION_FAILED";
-            }
-        }
+        context.Features.Get<AuditContext>()?.MarkHandled();
 
         if (invalidationFailure != null)
         {
@@ -708,6 +724,18 @@ public static partial class GovernanceEndpoints
             decidedBy = callerSid,
             decidedAt = approve ? decided.ApprovedAt : decided.RejectedAt
         });
+    }
+
+    private static void DenyBestEffort(HttpContext context, string reason)
+    {
+        try
+        {
+            context.Features.Get<AuditContext>()?.Deny(reason, AuditEventTypes.AuthzEndpointDenied);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The route-level denial is best effort; the 503 stays a 503.
+        }
     }
 
     private const int MaxAssignmentRejectReasonLength = 512;

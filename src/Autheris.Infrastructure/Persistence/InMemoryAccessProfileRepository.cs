@@ -14,6 +14,10 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
 {
     private readonly ConcurrentDictionary<(TenantId Tenant, string ProfileId), AccessProfile> _profiles = new();
     private readonly object _decisionGate = new();
+    private readonly Action<AuditLogEntry>? _decisionAuditSink;
+
+    /// <param name="decisionAuditSink">Test/dev hook called inside the decision gate before the status changes; a failure aborts the decision.</param>
+    public InMemoryAccessProfileRepository(Action<AuditLogEntry>? decisionAuditSink = null) => _decisionAuditSink = decisionAuditSink;
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
     {
@@ -138,9 +142,10 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
         }
     }
 
-    public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, CancellationToken ct = default)
+    public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        ArgumentNullException.ThrowIfNull(decisionAudit);
         lock (_decisionGate)
         {
             var profile = RequireProfile(tenantId, profileId);
@@ -162,6 +167,15 @@ public sealed class InMemoryAccessProfileRepository : IAccessProfileRepository
             {
                 var text = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
                 decided = existing with { Status = AccessProfileAssignmentStatus.Rejected, RejectedBy = trimmedActor, RejectedAt = now, RejectReason = text };
+            }
+
+            try
+            {
+                _decisionAuditSink?.Invoke(decisionAudit);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw new Autheris.Application.Audit.AuditUnavailableException("The decision audit could not be written.", ex);
             }
 
             Replace(profile, decided);

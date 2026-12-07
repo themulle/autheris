@@ -37,8 +37,9 @@ public interface IAccessProfileRepository
     /// <summary>
     /// decides a PENDING assignment of an <c>Unmasked</c> profile by its id: approve (the approver rules apply) or reject. The first decision wins; any other state throws
     /// <see cref="AccessProfileAssignmentRejectedException"/> with <see cref="AccessProfileAssignmentRules.NotPending"/>. An unknown or foreign-tenant id throws <see cref="KeyNotFoundException"/>.
+    /// <paramref name="decisionAudit"/> is written atomically with the status change: when the write fails, an <c>AuditUnavailableException</c> is thrown and nothing changes. A lost race writes no audit.
     /// </summary>
-    Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, CancellationToken ct = default);
+    Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default);
 
     /// <summary>the pending assignments that need an approver (at most <paramref name="max"/>, newest first). A store failure throws; there is no partial page.</summary>
     Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, CancellationToken ct = default);

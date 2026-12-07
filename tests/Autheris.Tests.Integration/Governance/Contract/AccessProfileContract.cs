@@ -6,6 +6,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
 using Shouldly;
 using Xunit;
 
@@ -360,10 +361,10 @@ public abstract class AccessProfileContract : GovernanceContractBase
         pending.Id.ShouldNotBe(Guid.Empty);
         Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
 
-        Rejected(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "ADMIN1", null), AccessProfileAssignmentRules.SameApprover);
+        Rejected(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "ADMIN1", null, ProfileDecisionAudit.Entry(Store.TenantA.Value)), AccessProfileAssignmentRules.SameApprover);
         Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
 
-        var approved = await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null);
+        var approved = await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value));
 
         approved.ApprovedBy.ShouldBe("admin2");
         approved.Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
@@ -383,8 +384,8 @@ public abstract class AccessProfileContract : GovernanceContractBase
         {
             var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
 
-            var approve = Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null));
-            var reject = Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, false, "admin3", "race"));
+            var approve = Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value)));
+            var reject = Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, false, "admin3", "race", ProfileDecisionAudit.Entry(Store.TenantA.Value)));
             var outcomes = await Task.WhenAll(approve, reject);
 
             outcomes.Count(o => o).ShouldBe(1, "exactly one decision wins");
@@ -404,8 +405,8 @@ public abstract class AccessProfileContract : GovernanceContractBase
         var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
 
         var outcomes = await Task.WhenAll(
-            Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null)),
-            Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin3", null)));
+            Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value))),
+            Attempt(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin3", null, ProfileDecisionAudit.Entry(Store.TenantA.Value))));
 
         outcomes.Count(o => o).ShouldBe(1);
     }
@@ -418,8 +419,8 @@ public abstract class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(Store.TenantB, p.ProfileId, pending.Id, true, "admin2", null));
-        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, Guid.NewGuid(), true, "admin2", null));
+        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(Store.TenantB, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value)));
+        await Should.ThrowAsync<KeyNotFoundException>(() => Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, Guid.NewGuid(), true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value)));
         (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
     }
 
@@ -432,7 +433,7 @@ public abstract class AccessProfileContract : GovernanceContractBase
         var masked = await NewProfileAsync(MaskingPolicyMode.Default);
         var open = await Repo.AssignProfileAsync(Store.TenantA, unmasked.ProfileId, Group(Id("grp"), "admin1"));
         var decided = await Repo.AssignProfileAsync(Store.TenantA, unmasked.ProfileId, Group(Id("grp"), "admin1"));
-        await Repo.DecideAssignmentAsync(Store.TenantA, unmasked.ProfileId, decided.Id, false, "admin2", null);
+        await Repo.DecideAssignmentAsync(Store.TenantA, unmasked.ProfileId, decided.Id, false, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value));
         await Repo.AssignProfileAsync(Store.TenantA, masked.ProfileId, Group(Id("grp")));
 
         var page = await Repo.ListPendingAssignmentsAsync(Store.TenantA, 500);
@@ -461,7 +462,7 @@ public abstract class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var group = Id("grp");
         var first = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
-        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, first.Id, false, "admin2", "no");
+        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, first.Id, false, "admin2", "no", ProfileDecisionAudit.Entry(Store.TenantA.Value));
 
         var again = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
 
@@ -481,7 +482,7 @@ public abstract class AccessProfileContract : GovernanceContractBase
         var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
         var group = Id("grp");
         var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
-        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, false, "admin2", null);
+        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, false, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value));
 
         Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
         var stored = (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single(a => a.Subject == group);
@@ -675,7 +676,7 @@ public abstract class AccessProfileContract : GovernanceContractBase
         var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
 
         Ids(await second.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
-        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null);
+        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, ProfileDecisionAudit.Entry(Store.TenantA.Value));
         Ids(await second.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldContain(p.ProfileId);
         await second.RemoveAssignmentAsync(Store.TenantA, p.ProfileId, AccessProfileSubjectType.Group, group);
         Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
@@ -694,6 +695,59 @@ public abstract class AccessProfileContract : GovernanceContractBase
 
         result.Count(x => x.ProfileId == p.ProfileId).ShouldBe(1);
     }
+    private async Task<int> DecisionRowsAsync(string type, Guid assignmentId) =>
+        (await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 500, tenantId: Store.TenantA))
+            .Count(e => e.EventType == type && e.DetailsJson.Contains(assignmentId.ToString(), StringComparison.OrdinalIgnoreCase));
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Decide_Approve_WritesOneConsentApprovedRowInSameTransaction()
+    {
+        if (!Store.IsAvailable) return;
+        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
+        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
+
+        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null,
+            ProfileDecisionAudit.Entry(Store.TenantA.Value, true, pending.Id));
+
+        (await DecisionRowsAsync(Autheris.Domain.Audit.AuditEventTypes.ConsentApproved, pending.Id)).ShouldBe(1);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Decide_AuditWriteFails_AssignmentRemainsPending_NoAuditRow()
+    {
+        if (!Store.IsAvailable) return;
+        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
+        var group = Id("grp");
+        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(group, "admin1"));
+        // An event type longer than the column makes the audit insert fail inside the decision transaction.
+        var oversize = ProfileDecisionAudit.Entry(Store.TenantA.Value, true, pending.Id, new string('X', 5000));
+
+        await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() =>
+            Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null, oversize));
+
+        (await Repo.GetProfileAsync(Store.TenantA, p.ProfileId))!.Assignments.Single(a => a.Id == pending.Id).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
+        Ids(await Repo.GetProfilesForSubjectsAsync(Store.TenantA, [], [group], [])).ShouldNotContain(p.ProfileId);
+        (await DecisionRowsAsync(Autheris.Domain.Audit.AuditEventTypes.ConsentApproved, pending.Id)).ShouldBe(0);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Decide_Approve_AuditChainVerifiesAndTailAdvances()
+    {
+        if (!Store.IsAvailable) return;
+        var p = await NewProfileAsync(MaskingPolicyMode.Unmasked);
+        var pending = await Repo.AssignProfileAsync(Store.TenantA, p.ProfileId, Group(Id("grp"), "admin1"));
+
+        await Repo.DecideAssignmentAsync(Store.TenantA, p.ProfileId, pending.Id, true, "admin2", null,
+            ProfileDecisionAudit.Entry(Store.TenantA.Value, true, pending.Id));
+        // A following audit row must chain onto the decision row; a stale chain tail would break verification.
+        await Store.AuditLogs.RecordAuditEventAsync(ProfileDecisionAudit.Entry(Store.TenantA.Value, true, Guid.NewGuid(), Autheris.Domain.Audit.AuditEventTypes.ConsentDenied));
+
+        (await Store.Repository.VerifyAuditHashChainAsync()).ShouldBeTrue();
+    }
+
 }
 
 [Collection(GovernancePostgresCollection.Name)]

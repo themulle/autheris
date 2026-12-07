@@ -20,7 +20,10 @@ public partial class GovernanceRepository : IAccessProfileRepository
             var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
             return new AccessProfileStoreScope(connection, connection.DisposeAsync);
         },
-        writeInvalidator: _writeInvalidator);
+        writeInvalidator: _writeInvalidator,
+        auditInTransaction: (entry, tx, ct) => RecordAuditEventAsync(entry, tx, ct),
+        commitTransaction: CommitTransactionAsync,
+        rollbackTransaction: RollbackTransactionAsync);
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
     {
@@ -50,8 +53,8 @@ public partial class GovernanceRepository : IAccessProfileRepository
         AccessProfiles.AssignProfileAsync(tenantId, profileId, assignment, ct);
 
     public Task<AccessProfileAssignment> DecideAssignmentAsync(
-        TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, CancellationToken ct = default) =>
-        AccessProfiles.DecideAssignmentAsync(tenantId, profileId, assignmentId, approve, actor, reason, ct);
+        TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) =>
+        AccessProfiles.DecideAssignmentAsync(tenantId, profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
 
     public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, CancellationToken ct = default) =>
         AccessProfiles.ListPendingAssignmentsAsync(tenantId, max, ct);

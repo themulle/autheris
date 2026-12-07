@@ -1,4 +1,5 @@
 using Autheris.Domain.Common;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
 using Shouldly;
@@ -31,7 +32,7 @@ public sealed class InMemoryAccessProfileDecisionTests
         pending.Id.ShouldNotBe(Guid.Empty);
         pending.Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
 
-        var approved = await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm2", null);
+        var approved = await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm2", null, ProfileDecisionAudit.Entry());
 
         approved.Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
         approved.ApprovedBy.ShouldBe("adm2");
@@ -44,7 +45,7 @@ public sealed class InMemoryAccessProfileDecisionTests
     {
         var (repo, pending) = await SeedAsync();
 
-        var rejected = await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", " not needed ");
+        var rejected = await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", " not needed ", ProfileDecisionAudit.Entry());
 
         rejected.Status.ShouldBe(AccessProfileAssignmentStatus.Rejected);
         rejected.RejectedBy.ShouldBe("adm2");
@@ -57,9 +58,9 @@ public sealed class InMemoryAccessProfileDecisionTests
     public async Task Decide_Twice_ThrowsNotPending()
     {
         var (repo, pending) = await SeedAsync();
-        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", null);
+        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", null, ProfileDecisionAudit.Entry());
 
-        var again = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm3", null));
+        var again = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm3", null, ProfileDecisionAudit.Entry()));
         again.Code.ShouldBe(AccessProfileAssignmentRules.NotPending);
     }
 
@@ -68,7 +69,7 @@ public sealed class InMemoryAccessProfileDecisionTests
     {
         var (repo, _) = await SeedAsync();
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => repo.DecideAssignmentAsync(Tenant, Profile, Guid.NewGuid(), true, "adm2", null));
+        await Should.ThrowAsync<KeyNotFoundException>(() => repo.DecideAssignmentAsync(Tenant, Profile, Guid.NewGuid(), true, "adm2", null, ProfileDecisionAudit.Entry()));
     }
 
     [Fact]
@@ -76,7 +77,7 @@ public sealed class InMemoryAccessProfileDecisionTests
     {
         var (repo, pending) = await SeedAsync();
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => repo.DecideAssignmentAsync(new TenantId("tenant-b"), Profile, pending.Id, true, "adm2", null));
+        await Should.ThrowAsync<KeyNotFoundException>(() => repo.DecideAssignmentAsync(new TenantId("tenant-b"), Profile, pending.Id, true, "adm2", null, ProfileDecisionAudit.Entry()));
         (await repo.GetProfileAsync(Tenant, Profile))!.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
     }
 
@@ -86,7 +87,7 @@ public sealed class InMemoryAccessProfileDecisionTests
         var (repo, assigned) = await SeedAsync(MaskingPolicyMode.Default);
         assigned.Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
 
-        var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => repo.DecideAssignmentAsync(Tenant, Profile, assigned.Id, false, "adm2", null));
+        var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => repo.DecideAssignmentAsync(Tenant, Profile, assigned.Id, false, "adm2", null, ProfileDecisionAudit.Entry()));
         ex.Code.ShouldBe(AccessProfileAssignmentRules.NotPending);
     }
 
@@ -95,9 +96,9 @@ public sealed class InMemoryAccessProfileDecisionTests
     {
         var (repo, pending) = await SeedAsync();
 
-        (await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm1", null)))
+        (await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm1", null, ProfileDecisionAudit.Entry())))
             .Code.ShouldBe(AccessProfileAssignmentRules.SameApprover);
-        (await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "grp", null)))
+        (await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "grp", null, ProfileDecisionAudit.Entry())))
             .Code.ShouldBe(AccessProfileAssignmentRules.SelfRenewal);
         (await repo.GetProfileAsync(Tenant, Profile))!.Assignments.Single().Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
     }
@@ -106,7 +107,7 @@ public sealed class InMemoryAccessProfileDecisionTests
     public async Task Renew_Rejected_ThrowsNotPending()
     {
         var (repo, pending) = await SeedAsync();
-        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", null);
+        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", null, ProfileDecisionAudit.Entry());
 
         var ex = await Should.ThrowAsync<AccessProfileAssignmentRejectedException>(() =>
             repo.RenewAssignmentAsync(Tenant, Profile, AccessProfileSubjectType.Group, "grp", DateTimeOffset.UtcNow.AddDays(10), "adm3"));
@@ -117,7 +118,7 @@ public sealed class InMemoryAccessProfileDecisionTests
     public async Task Assign_OverRejected_NewIdPending_RejectFieldsCleared()
     {
         var (repo, pending) = await SeedAsync();
-        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", "no");
+        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", "no", ProfileDecisionAudit.Entry());
 
         var again = await repo.AssignProfileAsync(Tenant, Profile, new AccessProfileAssignment
         {
@@ -136,7 +137,7 @@ public sealed class InMemoryAccessProfileDecisionTests
     public async Task Assign_OverRejected_IgnoresCallerSuppliedIdAndApprover()
     {
         var (repo, pending) = await SeedAsync();
-        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", null);
+        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm2", null, ProfileDecisionAudit.Entry());
         var forged = Guid.NewGuid();
 
         var again = await repo.AssignProfileAsync(Tenant, Profile, new AccessProfileAssignment
@@ -172,7 +173,7 @@ public sealed class InMemoryAccessProfileDecisionTests
         {
             Subject = "grp2", SubjectType = AccessProfileSubjectType.Group, CreatedBy = "adm1", Justification = "second"
         });
-        await repo.DecideAssignmentAsync(Tenant, Profile, other.Id, false, "adm2", null);
+        await repo.DecideAssignmentAsync(Tenant, Profile, other.Id, false, "adm2", null, ProfileDecisionAudit.Entry());
         await repo.UpsertProfileAsync(new AccessProfile { ProfileId = "masked", Name = "m", TenantId = Tenant, MaskingMode = MaskingPolicyMode.Default, TargetTables = ["a.b"] });
         await repo.AssignProfileAsync(Tenant, "masked", new AccessProfileAssignment { Subject = "grp", SubjectType = AccessProfileSubjectType.Group, CreatedBy = "adm1" });
 
@@ -203,8 +204,8 @@ public sealed class InMemoryAccessProfileDecisionTests
     {
         var (repo, pending) = await SeedAsync();
 
-        var approve = Task.Run(() => Attempt(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm2", null)));
-        var reject = Task.Run(() => Attempt(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm3", "x")));
+        var approve = Task.Run(() => Attempt(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm2", null, ProfileDecisionAudit.Entry())));
+        var reject = Task.Run(() => Attempt(() => repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, false, "adm3", "x", ProfileDecisionAudit.Entry())));
         var results = await Task.WhenAll(approve, reject);
 
         results.Count(r => r).ShouldBe(1);
@@ -244,11 +245,49 @@ public sealed class InMemoryAccessProfileDecisionTests
         await repo.UpsertProfileAsync(Build());
         (await repo.GetProfileAsync(Tenant, Profile))!.Assignments.Single().Id.ShouldBe(first.Id);
 
-        await repo.DecideAssignmentAsync(Tenant, Profile, first.Id, false, "adm2", "no");
+        await repo.DecideAssignmentAsync(Tenant, Profile, first.Id, false, "adm2", "no", ProfileDecisionAudit.Entry());
         await repo.UpsertProfileAsync(Build());
         var replaced = (await repo.GetProfileAsync(Tenant, Profile))!.Assignments.Single();
         replaced.Id.ShouldNotBe(first.Id);
         replaced.Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
         replaced.RejectReason.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Decide_AuditSinkThrows_AssignmentStaysPending(bool approve)
+    {
+        var failing = new InMemoryAccessProfileRepository(_ => throw new InvalidOperationException("sink down"));
+        await failing.UpsertProfileAsync(new AccessProfile { ProfileId = Profile, Name = "n", TenantId = Tenant, MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["sales.orders"], CreatedBy = "adm1" });
+        var pending = await failing.AssignProfileAsync(Tenant, Profile, new AccessProfileAssignment
+        {
+            Subject = "grp", SubjectType = AccessProfileSubjectType.Group, CreatedBy = "adm1", Justification = "mapping"
+        });
+
+        await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(
+            () => failing.DecideAssignmentAsync(Tenant, Profile, pending.Id, approve, "adm2", approve ? null : "no", ProfileDecisionAudit.Entry(approve: approve)));
+
+        var stored = (await failing.GetProfileAsync(Tenant, Profile))!.Assignments.Single();
+        stored.Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
+        stored.ApprovedBy.ShouldBeNull();
+        stored.RejectedBy.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Decide_AuditSink_ReceivesTheEntry_BeforeStateChange()
+    {
+        AccessProfileAssignmentStatus? seen = null;
+        InMemoryAccessProfileRepository? repo = null;
+        repo = new InMemoryAccessProfileRepository(_ => seen = repo!.GetProfileAsync(Tenant, Profile).GetAwaiter().GetResult()!.Assignments.Single().Status);
+        await repo.UpsertProfileAsync(new AccessProfile { ProfileId = Profile, Name = "n", TenantId = Tenant, MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["sales.orders"], CreatedBy = "adm1" });
+        var pending = await repo.AssignProfileAsync(Tenant, Profile, new AccessProfileAssignment
+        {
+            Subject = "grp", SubjectType = AccessProfileSubjectType.Group, CreatedBy = "adm1", Justification = "mapping"
+        });
+
+        await repo.DecideAssignmentAsync(Tenant, Profile, pending.Id, true, "adm2", null, ProfileDecisionAudit.Entry());
+
+        seen.ShouldBe(AccessProfileAssignmentStatus.Pending);
     }
 }

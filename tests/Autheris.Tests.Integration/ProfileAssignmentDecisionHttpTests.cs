@@ -117,4 +117,25 @@ public sealed class ProfileAssignmentDecisionHttpTests : IClassFixture<ProfileAs
         var stored = (await services.GetRequiredService<IAccessProfileRepository>().GetProfileAsync(TenantA, profileId))!.Assignments.Single();
         stored.Status.ShouldNotBe(AccessProfileAssignmentStatus.Pending);
     }
+
+    [RequiresContainerRuntimeTheory]
+    [InlineData("APPROVE", AuditEventTypes.ConsentApproved)]
+    [InlineData("REJECT", AuditEventTypes.ConsentDenied)]
+    public async Task Decide_Http_WritesExactlyOneDecisionRowPerDecision(string action, string expectedType)
+    {
+        var (profileId, id) = await SeedPendingAsync();
+        using var admin = Client("tenant-a", "S-1-5-21-approver-1");
+
+        using var response = await admin.PostAsJsonAsync(Route(profileId, id), new { action });
+
+        ((int)response.StatusCode).ShouldBe(200);
+        using var scope = _factory.Services.CreateScope();
+        await ((GovernanceRepository)scope.ServiceProvider.GetRequiredService<IGovernanceRepository>()).FlushAuditChannelAsync();
+        var entries = await scope.ServiceProvider.GetRequiredService<IAuditLogRepository>().GetAuditLogEntriesAsync(limit: 500, tenantId: TenantA);
+        entries.Count(e => e.DetailsJson != null && e.DetailsJson.Contains(id.ToString(), StringComparison.Ordinal) &&
+                           e.EventType is AuditEventTypes.ConsentApproved or AuditEventTypes.ConsentDenied)
+            .ShouldBe(1);
+        entries.Single(e => e.DetailsJson != null && e.DetailsJson.Contains(id.ToString(), StringComparison.Ordinal) &&
+                            e.EventType is AuditEventTypes.ConsentApproved or AuditEventTypes.ConsentDenied).EventType.ShouldBe(expectedType);
+    }
 }

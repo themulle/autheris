@@ -43,7 +43,9 @@ public sealed class ProfileAssignmentDecisionEndpointTests
 
     private sealed class Fixture
     {
-        public InMemoryAccessProfileRepository Repo { get; } = new();
+        public InMemoryAccessProfileRepository Repo { get; }
+        public List<AuditLogEntry> DecisionAudits { get; } = [];
+        public bool FailDecisionAudit { get; set; }
         public InMemoryAuditLogRepository Audit { get; } = new();
         public StubAccessProfileCache Cache { get; } = new();
         public IContainerOwnership Owners { get; } = Substitute.For<IContainerOwnership>();
@@ -51,6 +53,16 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         public bool OwnershipRegistered { get; set; } = true;
         public Guid AssignmentId { get; private set; }
         public Autheris.Tests.Common.CapturingLogger Logs { get; } = new();
+
+        public Fixture() => Repo = new InMemoryAccessProfileRepository(entry =>
+        {
+            if (FailDecisionAudit)
+            {
+                throw new InvalidOperationException("secret-sql-text SELECT * FROM audit");
+            }
+
+            DecisionAudits.Add(entry);
+        });
 
         public async Task SeedAsync(
             MaskingPolicyMode mode = MaskingPolicyMode.Unmasked,
@@ -79,7 +91,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
             AssignmentId = (await Repo.GetProfileAsync(new TenantId(Tenant), ProfileId))!.Assignments.Single().Id;
             if (status == AccessProfileAssignmentStatus.Rejected)
             {
-                await Repo.DecideAssignmentAsync(new TenantId(Tenant), ProfileId, AssignmentId, false, "S-1-5-21-REJECTER", null);
+                await Repo.DecideAssignmentAsync(new TenantId(Tenant), ProfileId, AssignmentId, false, "S-1-5-21-REJECTER", null, ProfileDecisionAudit.Entry());
             }
         }
 
@@ -184,7 +196,8 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
         Stored(f).ApprovedBy.ShouldBe(Approver);
         f.Cache.InvalidatedTenants.Count.ShouldBe(1);
-        context.Features.Get<AuditContext>()!.EventType.ShouldBe(AuditEventTypes.ConsentApproved);
+        f.DecisionAudits.Single().EventType.ShouldBe(AuditEventTypes.ConsentApproved);
+        context.Features.Get<AuditContext>()!.IsHandled.ShouldBeTrue();
     }
 
     [Fact]
@@ -201,11 +214,11 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Rejected);
         Stored(f).RejectedBy.ShouldBe(Approver);
         f.Cache.InvalidatedTenants.ShouldBeEmpty();
-        context.Features.Get<AuditContext>()!.EventType.ShouldBe(AuditEventTypes.ConsentDenied);
-        var audit = context.Features.Get<AuditContext>()!;
+        var audit = f.DecisionAudits.Single();
+        audit.EventType.ShouldBe(AuditEventTypes.ConsentDenied);
         audit.Decision.ShouldBe("ALLOW");
-        audit.AdditionalDetails["action"].ShouldBe("REJECT");
-        audit.AdditionalDetails.ContainsKey("rejectReasonLength").ShouldBeTrue();
+        audit.DetailsJson.ShouldContain("\"action\":\"REJECT\"");
+        audit.DetailsJson.ShouldContain("rejectReasonLength");
     }
 
     [Fact]
@@ -432,9 +445,9 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         status.ShouldBe(StatusCodes.Status200OK);
         response.ShouldNotContain("top-secret-reason-text");
         f.Logs.Lines.ShouldAllBe(l => !l.Contains("top-secret-reason-text", StringComparison.Ordinal));
-        var details = context.Features.Get<AuditContext>()!.AdditionalDetails;
-        details.Values.ShouldAllBe(v => !(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "").Contains("top-secret-reason-text", StringComparison.Ordinal));
-        details["rejectReasonLength"].ShouldBe("top-secret-reason-text".Length);
+        var details = f.DecisionAudits.Single().DetailsJson;
+        details.ShouldNotContain("top-secret-reason-text");
+        details.ShouldContain($"\"rejectReasonLength\":{"top-secret-reason-text".Length}");
     }
 
     [Fact]
@@ -526,10 +539,11 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         var (status, entries) = await ThroughMiddlewareAsync(f, f.Context(Admin(), body));
 
         status.ShouldBe(StatusCodes.Status200OK);
-        entries.Count.ShouldBe(1);
-        entries[0].EventType.ShouldBe(expectedType);
-        entries[0].Decision.ShouldBe("ALLOW");
-        entries[0].DetailsJson.ShouldContain(f.AssignmentId.ToString());
+        entries.ShouldBeEmpty("the decision row is written in the decision transaction, never a second time by the request audit");
+        f.DecisionAudits.Count.ShouldBe(1);
+        f.DecisionAudits[0].EventType.ShouldBe(expectedType);
+        f.DecisionAudits[0].Decision.ShouldBe("ALLOW");
+        f.DecisionAudits[0].DetailsJson.ShouldContain(f.AssignmentId.ToString());
     }
 
     [Fact]
@@ -562,16 +576,90 @@ public sealed class ProfileAssignmentDecisionEndpointTests
     }
 
     [Fact]
-    public async Task Approve_AuditFailure_Is5xx_CacheAlreadyInvalidated()
+    public async Task DecideAssignment_Approve_AuditUnavailable_Returns503_StaysPending_NoCacheInvalidation()
+    {
+        var f = new Fixture { FailDecisionAudit = true };
+        await f.SeedAsync();
+        var context = f.Context(Admin(), ApproveBody);
+
+        var (status, _) = await RunAsync(f, context);
+
+        status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
+        Stored(f).ApprovedBy.ShouldBeNull();
+        f.Cache.InvalidatedTenants.ShouldBeEmpty();
+        f.Audit.Entries.ShouldBeEmpty();
+        var audit = context.Features.Get<AuditContext>()!;
+        audit.Decision.ShouldBe("DENY");
+        audit.ReasonCode.ShouldBe("DECISION_AUDIT_UNAVAILABLE");
+        audit.EventType.ShouldNotBe(AuditEventTypes.ConsentApproved);
+    }
+
+    [Fact]
+    public async Task DecideAssignment_Reject_AuditUnavailable_Returns503_StaysPending()
+    {
+        var f = new Fixture { FailDecisionAudit = true };
+        await f.SeedAsync();
+
+        var (status, _) = await RunAsync(f, f.Context(Admin(), RejectBody));
+
+        status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Pending);
+        Stored(f).RejectReason.ShouldBeNull();
+        f.Cache.InvalidatedTenants.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DecideAssignment_AuditUnavailable_ResponseBodyLeaksNothing()
+    {
+        var f = new Fixture { FailDecisionAudit = true };
+        await f.SeedAsync();
+
+        var (status, body) = await RunAsync(f, f.Context(Admin(), ApproveBody));
+
+        status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        body.ShouldNotContain("secret-sql-text");
+        body.ShouldNotContain("SELECT");
+        body.ShouldNotContain(f.AssignmentId.ToString());
+        body.ShouldNotContain(ProfileId + "\"");
+        f.Logs.Lines.ShouldAllBe(l => !l.Contains("secret-sql-text", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(ApproveBody, AuditEventTypes.ConsentApproved)]
+    [InlineData(RejectBody, AuditEventTypes.ConsentDenied)]
+    public async Task DecideAssignment_Success_WritesExactlyOneDecisionAudit_WithoutReasonText_MarksContextHandled(string body, string expectedType)
     {
         var f = new Fixture();
         await f.SeedAsync();
+        var context = f.Context(Admin(), body);
 
-        var (status, _) = await ThroughMiddlewareAsync(f, f.Context(Admin(), ApproveBody), null, new CollectingWriter(failRequired: true));
+        (await RunAsync(f, context)).Status.ShouldBe(StatusCodes.Status200OK);
 
-        status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
-        f.Cache.InvalidatedTenants.Count.ShouldBe(1);
-        Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
+        var entry = f.DecisionAudits.Single();
+        entry.EventType.ShouldBe(expectedType);
+        entry.ActorSid.Value.ShouldBe(Approver);
+        entry.TenantId.Value.ShouldBe(Tenant);
+        entry.TargetTable.ShouldBe("sales.public.orders");
+        using var json = System.Text.Json.JsonDocument.Parse(entry.DetailsJson);
+        json.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal).ShouldBe(
+            ["profileId", "assignmentId", "action", "maskingMode", "decidedBy", "createdBy", "rejectReasonLength"], ignoreOrder: true);
+        entry.DetailsJson.ShouldNotContain("not needed");
+        context.Features.Get<AuditContext>()!.IsHandled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DecideAssignment_NotPending_StillWritesRouteLevelDenyAudit()
+    {
+        var f = new Fixture();
+        await f.SeedAsync(status: AccessProfileAssignmentStatus.Rejected);
+
+        var (status, entries) = await ThroughMiddlewareAsync(f, f.Context(Admin(), ApproveBody));
+
+        status.ShouldBe(StatusCodes.Status409Conflict);
+        entries.Count.ShouldBe(1);
+        entries[0].Decision.ShouldBe("DENY");
+        f.DecisionAudits.Count.ShouldBe(1, "only the seeding rejection wrote a decision row; the refused request wrote none");
     }
 
     [Fact]
@@ -582,10 +670,10 @@ public sealed class ProfileAssignmentDecisionEndpointTests
         var inner = f.Repo;
         var repo = Substitute.For<IAccessProfileRepository>();
         repo.GetProfileAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ci => inner.GetProfileAsync(ci.ArgAt<TenantId>(0), ci.ArgAt<string>(1)));
-        repo.DecideAssignmentAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        repo.DecideAssignmentAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
             .Returns<Task<AccessProfileAssignment>>(async _ =>
             {
-                var decided = await inner.DecideAssignmentAsync(new TenantId(Tenant), ProfileId, f.AssignmentId, true, Approver, null);
+                var decided = await inner.DecideAssignmentAsync(new TenantId(Tenant), ProfileId, f.AssignmentId, true, Approver, null, ProfileDecisionAudit.Entry());
                 throw new AccessProfileInvalidationFailedException(decided, new InvalidOperationException("cache down"));
             });
         var context = f.Context(Admin(), ApproveBody);
@@ -595,9 +683,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         f.Audit.Entries.Select(e => e.EventType).ShouldBe([AuditEventTypes.ProfileInvalidationFailed]);
-        var audit = context.Features.Get<AuditContext>()!;
-        audit.EventType.ShouldBe(AuditEventTypes.ConsentApproved);
-        audit.ReasonCode.ShouldBe("PROFILE_INVALIDATION_FAILED");
+        context.Features.Get<AuditContext>()!.IsHandled.ShouldBeTrue();
         Stored(f).Status.ShouldBe(AccessProfileAssignmentStatus.Approved);
     }
 
@@ -637,7 +723,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
     {
         var f = new Fixture();
         await f.SeedAsync();
-        await f.Repo.DecideAssignmentAsync(new TenantId(Tenant), ProfileId, f.AssignmentId, false, "S-1-5-21-REJECTER", "private-reason");
+        await f.Repo.DecideAssignmentAsync(new TenantId(Tenant), ProfileId, f.AssignmentId, false, "S-1-5-21-REJECTER", "private-reason", ProfileDecisionAudit.Entry());
         var context = f.Context(Caller(Approver, role), "");
 
         var result = await GovernanceEndpoints.GetProfileByIdAsync(ProfileId, context, f.Repo, CancellationToken.None);
@@ -656,7 +742,7 @@ public sealed class ProfileAssignmentDecisionEndpointTests
     {
         var f = new Fixture();
         await f.SeedAsync();
-        await f.Repo.DecideAssignmentAsync(new TenantId(Tenant), ProfileId, f.AssignmentId, false, "S-1-5-21-REJECTER", "private-reason");
+        await f.Repo.DecideAssignmentAsync(new TenantId(Tenant), ProfileId, f.AssignmentId, false, "S-1-5-21-REJECTER", "private-reason", ProfileDecisionAudit.Entry());
         var context = f.Context(Caller(Approver, "TenantAdmin"), "");
 
         var result = await GovernanceEndpoints.GetProfilesAsync(context, f.Repo, CancellationToken.None);

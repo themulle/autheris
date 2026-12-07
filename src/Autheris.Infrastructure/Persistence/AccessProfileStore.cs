@@ -4,6 +4,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Autheris.Application.Audit;
 using Autheris.Application.Governance.Caching;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -36,12 +37,18 @@ internal sealed class AccessProfileStore(
     Func<bool, CancellationToken, Task<AccessProfileStoreScope>> open,
     TimeProvider? timeProvider = null,
     ILogger? logger = null,
-    IGovernanceWriteInvalidator? writeInvalidator = null)
+    IGovernanceWriteInvalidator? writeInvalidator = null,
+    Func<AuditLogEntry, DbTransaction, CancellationToken, Task>? auditInTransaction = null,
+    Func<DbTransaction, CancellationToken, Task>? commitTransaction = null,
+    Func<DbTransaction, CancellationToken, Task>? rollbackTransaction = null)
 {
     private const int MaxTermsPerStatement = 900;
     private const AccessProfileAssignmentKind UnknownAssignmentKind = (AccessProfileAssignmentKind)(-1);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly IGovernanceWriteInvalidator? _writeInvalidator = writeInvalidator;
+    private readonly Func<AuditLogEntry, DbTransaction, CancellationToken, Task>? _auditInTransaction = auditInTransaction;
+    private readonly Func<DbTransaction, CancellationToken, Task>? _commitTransaction = commitTransaction;
+    private readonly Func<DbTransaction, CancellationToken, Task>? _rollbackTransaction = rollbackTransaction;
 
     private const string ProfileColumns = "p.profile_id, p.tenant_id, p.name, p.row_scope_json, p.justification, p.created_by, p.created_at, p.valid_to";
     private const int ProfileColumnCount = 8;
@@ -394,10 +401,17 @@ internal sealed class AccessProfileStore(
     internal const int MaxRejectReasonLength = 512;
 
     public async Task<AccessProfileAssignment> DecideAssignmentAsync(
-        TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, CancellationToken ct)
+        TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        ArgumentNullException.ThrowIfNull(decisionAudit);
+        if (_auditInTransaction is null || _commitTransaction is null || _rollbackTransaction is null)
+        {
+            // Fail closed: a decision is never committed without its audit row and the hash-chain bookkeeping of the commit.
+            throw new InvalidOperationException("The decision audit writer is not configured.");
+        }
+
         var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         if (trimmedReason is { Length: > MaxRejectReasonLength })
         {
@@ -437,7 +451,26 @@ internal sealed class AccessProfileStore(
             throw new AccessProfileAssignmentRejectedException(AccessProfileAssignmentRules.NotPending, "The assignment is not waiting for a decision.");
         }
 
-        await tx.CommitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            try
+            {
+                await _auditInTransaction(decisionAudit, tx, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw new AuditUnavailableException("The decision audit could not be written.", ex);
+            }
+
+            await _commitTransaction(tx, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Releases the pending audit chain state of this transaction; the uncommitted decision is rolled back.
+            await _rollbackTransaction(tx, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+
         if (approve)
         {
             try
