@@ -104,7 +104,8 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Infrastructure.Persistence.PermissionRequestStore>(sp =>
             new Autheris.Infrastructure.Persistence.PermissionRequestStore(
                 sp.GetRequiredService<Autheris.Infrastructure.Persistence.Dialects.IGovernanceSqlDialect>(),
-                sp.GetService<TimeProvider>()));
+                sp.GetService<TimeProvider>(),
+                sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
         services.AddSingleton<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(sp =>
             sp.GetRequiredService<Autheris.Infrastructure.Persistence.PermissionRequestStore>());
         services.AddSingleton<Autheris.Application.Governance.Requests.ApproverResolver>();
