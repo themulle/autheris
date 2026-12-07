@@ -32,6 +32,11 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Self-test budget scripts
+        run: |
+          bash benchmarks/scripts/check-budgets.test.sh
+          bash benchmarks/scripts/ci-duration.test.sh
+
       - name: Measure binary and runtime footprint
         run: bash benchmarks/scripts/footprint.sh
 

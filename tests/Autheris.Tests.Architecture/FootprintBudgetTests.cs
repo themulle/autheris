@@ -79,6 +79,20 @@ public sealed class FootprintBudgetTests
     }
 
     [Fact]
+    public void Ci_duration_measures_job_run_time_not_queue_time()
+    {
+        var scripts = Path.Combine(RepositoryScan.RepoRoot, "benchmarks", "scripts");
+        var script = File.ReadAllText(Path.Combine(scripts, "ci-duration.sh"));
+        script.ShouldContain("/jobs");
+        script.ShouldContain("ci-duration.jq");
+        File.Exists(Path.Combine(scripts, "ci-duration.test.sh")).ShouldBeTrue();
+
+        var workflow = File.ReadAllText(Path.Combine(RepositoryScan.RepoRoot, ".github", "workflows", "footprint-budget.yml"));
+        workflow.ShouldContain("ci-duration.test.sh");
+        workflow.ShouldContain("check-budgets.test.sh");
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public void Workflow_permissions_are_read_only()
     {
