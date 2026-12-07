@@ -4,7 +4,6 @@
 Autheris.Api.Configuration.Validation.DataSourceTransportConfigurationReporter::ReportUnprofiledCatalogSourcesAsync | Startup validation reporter inspecting unprofiled active catalog sources.
 Autheris.Api.Endpoints.GovernanceEndpoints::ApproveProfileAssignmentAsync | Governance admin access preview resolving matched table identifiers.
 Autheris.Api.Endpoints.GovernanceEndpoints::CreateBulkConsentAsync | Governance admin bulk-consent endpoint resolving matched table identifiers.
-Autheris.Api.Endpoints.ODataEndpoints::HandleFlatEntitySetRequestAsync | Legacy flat-table OData entity set fallback when paged lookup is unavailable.
 Autheris.Api.Extensions.DependencyInjection.DeniedTablesStartupReporter::ExecuteAsync | Startup diagnostic reporter scanning denied tables at boot.
 Autheris.Application.Catalog.CatalogSnapshotProvider::RefreshAsync | Snapshot builder populating and refreshing the in-process catalog snapshot.
 Autheris.Application.Catalog.Discovery.CatalogVisibilityEvaluator::ReadAllTablesFallbackAsync | Explicit fallback used only when no ICatalogSnapshotProvider is registered in the host.
@@ -21,7 +20,7 @@ Autheris.Application.DataSources.Connectors.Adapters.LegacyDataSourceExecutorAda
 Autheris.Application.Federation.Services.CatalogFederatedMaskingCatalog::GetClassificationsAsync | Federation masking catalog builder reading active classifications.
 Autheris.Application.Governance.Domains.GovernanceDomainService::AssignTablesAsync | Governance domain administration resolving unassigned tables.
 Autheris.Application.Governance.Domains.GovernanceDomainService::ValidateDelegatedDomainUpdateAsync | Governance domain update validating delegated tables.
-Autheris.Application.Mcp.Services.AiDataGuardrailService::ExecuteToolWithGuardrailAsync | Guardrail evaluation explicit fallback when no snapshot provider is wired.
+Autheris.Application.Mcp.Services.AiDataGuardrailService::ReadVisibleGoldenQueriesAsync | get_golden_queries caller visibility over the active catalog, read only after a non-empty candidate set.
 Autheris.Application.Mcp.Services.McpDatasetCatalog::VisibleSetAsync | MCP dataset catalog explicit fallback when no snapshot provider is wired.
 Autheris.Application.Mcp.Services.SemanticMcpCompiler::GetSemanticResourcesAsync | Semantic MCP compiler enumerating active semantic resources.
 Autheris.Application.Mcp.Services.SemanticMcpCompiler::ReadSemanticResourceAsync | Semantic MCP compiler reading semantic resource definitions.

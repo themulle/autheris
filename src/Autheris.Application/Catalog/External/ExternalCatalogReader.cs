@@ -25,6 +25,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -52,7 +53,8 @@ public sealed partial class ExternalCatalogReader(
     Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
     Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
     Autheris.Application.Products.IDataProductRepository? productRepository = null,
-    ILogger<ExternalCatalogReader>? logger = null)
+    ILogger<ExternalCatalogReader>? logger = null,
+    IHostEnvironment? environment = null)
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
@@ -72,10 +74,12 @@ public sealed partial class ExternalCatalogReader(
     private readonly GatewayOptions _gatewayOptions = gatewayOptions?.Value ?? throw new ArgumentNullException(nameof(gatewayOptions));
     private readonly IDiscoveryArtifactStore? _artifactStore = artifactStore;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
-    private readonly byte[]? _cursorKey = ExternalCatalogCursor.ResolvePersistentKey(
+    private readonly byte[] _cursorKey = ExternalCatalogCursor.ResolvePersistentKey(
         (gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions))).Value,
         secretProvider,
-        configuration);
+        configuration,
+        environment,
+        logger);
     private readonly int _descriptionMaxLength = (textOptions?.Value ?? new GovernanceTextOptions()).ConsentDescriptionMaxLength;
     private readonly IProtectionSnapshotProvider? _protectionProvider = protectionProvider;
     private readonly IContainerVisibilitySnapshotProvider? _containerVisibility = containerVisibility;
@@ -101,6 +105,11 @@ public sealed partial class ExternalCatalogReader(
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(query);
+
+        if (query.SinceSeq is < 0)
+        {
+            return ExternalCatalogResult.Fail<ExternalCatalogPageDto>(400, "INVALID_QUERY", "The sinceSeq parameter must not be negative.");
+        }
 
         if (!TryParseKindFilter(query.Kind, out var kindFilter, out var kindEnum))
         {
@@ -278,112 +287,6 @@ public sealed partial class ExternalCatalogReader(
         var single = new List<ExternalCatalogObjectDto> { mapped };
         await AttachRowScopeDescriptionsAsync(single, [matchedTable], user, tenantId, ct).ConfigureAwait(false);
         return ExternalCatalogResult.Ok(single[0]);
-    }
-
-    public async Task<ExternalCatalogResult<ExternalCatalogChangesResponseDto>> GetChangesAsync(
-        ClaimsPrincipal user,
-        TenantId tenantId,
-        long sinceSeq,
-        int limit,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(user);
-
-        var clampedLimit = Math.Clamp(limit <= 0 ? 100 : limit, 1, MaxChangesLimit);
-        var normalizedSince = Math.Max(0L, sinceSeq);
-        var feed = await _changeStore.ReadCatalogChangesAsync(tenantId, normalizedSince, clampedLimit, ct).ConfigureAwait(false);
-
-        if (feed.Changes.Count == 0)
-        {
-            return ExternalCatalogResult.Ok(
-                new ExternalCatalogChangesResponseDto([], feed.NextSince));
-        }
-
-        var allTables = await LoadActiveTablesAsync(ct).ConfigureAwait(false);
-        var byObjectId = allTables.ToDictionary(static t => t.Identifier.ToString(), StringComparer.OrdinalIgnoreCase);
-        var referencedTables = new List<TableMetadata>(feed.Changes.Count);
-        foreach (var ch in feed.Changes)
-        {
-            if (byObjectId.TryGetValue(ch.ObjectId, out var referenced))
-            {
-                referencedTables.Add(referenced);
-            }
-        }
-
-        var inScopeTables = await FilterInScopeTablesAsync(referencedTables, tenantId, ct).ConfigureAwait(false);
-        if (_containerVisibility is not null)
-        {
-            var protectionsByTable = await ResolveProtectionsAsync(tenantId, inScopeTables, ct).ConfigureAwait(false);
-            inScopeTables = await FilterContainerVisibleTablesAsync(user, tenantId, inScopeTables, protectionsByTable, ct).ConfigureAwait(false);
-        }
-
-        var visibleActiveIds = inScopeTables.Select(static t => t.Identifier).ToHashSet();
-        var visibility = await ResolveCallerVisibilityAsync(user, tenantId, inScopeTables, ct).ConfigureAwait(false);
-        ContainerVisibilitySnapshot? removalSnapshot = null;
-
-        var items = new List<ExternalCatalogChangeDto>(feed.Changes.Count);
-        foreach (var ch in feed.Changes)
-        {
-            var effectiveKind = NormalizeChangeKind(ch.Kind);
-            if (byObjectId.TryGetValue(ch.ObjectId, out var table))
-            {
-                if (!visibleActiveIds.Contains(table.Identifier) || !CanViewHiddenTable(table, visibility))
-                {
-                    continue;
-                }
-
-                items.Add(new ExternalCatalogChangeDto(ch.ObjectId, effectiveKind, ch.Seq, ch.ChangedAt));
-                continue;
-            }
-
-            if (!string.Equals(effectiveKind, "removed", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (TryParseTableIdentifier(ch.ObjectId, out var removedId))
-            {
-                var inactive = await _metadataRepository.GetTableMetadataAsync(removedId, ct).ConfigureAwait(false);
-                if (inactive is not null)
-                {
-                    if (!await IsTableInTenantScopeAsync(inactive, tenantId, ct).ConfigureAwait(false))
-                    {
-                        continue;
-                    }
-
-                    var inactiveVis = await ResolveCallerVisibilityAsync(user, tenantId, [inactive], ct).ConfigureAwait(false);
-                    if (!CanViewHiddenTable(inactive, inactiveVis))
-                    {
-                        continue;
-                    }
-                }
-            }
-
-            if (_containerVisibility is not null)
-            {
-                if (_protectionProvider is null || !TryParseTableIdentifier(ch.ObjectId, out var removedTableId))
-                {
-                    continue;
-                }
-
-                removalSnapshot ??= await _containerVisibility.GetAsync(tenantId, user, ct).ConfigureAwait(false);
-                if (!removalSnapshot.IsAvailable)
-                {
-                    continue;
-                }
-
-                var removedProt = await _protectionProvider.GetAsync(tenantId, removedTableId, ct).ConfigureAwait(false);
-                if (!IsTableVisibleInContainer(removalSnapshot, removedTableId, removedProt))
-                {
-                    continue;
-                }
-            }
-
-            items.Add(new ExternalCatalogChangeDto(ch.ObjectId, "removed", ch.Seq, ch.ChangedAt));
-        }
-
-        return ExternalCatalogResult.Ok(
-            new ExternalCatalogChangesResponseDto(items, feed.NextSince));
     }
 
     private Task<IReadOnlyList<TableMetadata>> LoadActiveTablesAsync(CancellationToken ct) =>
@@ -660,7 +563,7 @@ public sealed partial class ExternalCatalogReader(
             CallerState: null,
             Columns: cols,
             ChangeSeq: changeSeq,
-            TableId: table.Table.Id == Guid.Empty ? null : table.Table.Id,
+            DatasetId: table.Table.Id == Guid.Empty ? null : table.Table.Id,
             Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(baseObj.Parameters),
             Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(baseObj.Outputs),
@@ -710,7 +613,7 @@ public sealed partial class ExternalCatalogReader(
             CallerState: callerState,
             Columns: cols,
             ChangeSeq: changeSeq,
-            TableId: table.Table.Id == Guid.Empty ? null : table.Table.Id,
+            DatasetId: table.Table.Id == Guid.Empty ? null : table.Table.Id,
             Container: protection is null ? null : new ExternalCatalogContainerDto(protection.Container.Kind.ToString(), protection.Container.Id),
             Parameters: ProcedureProductMetadataResolver.ToExternalParameters(obj.Parameters),
             Outputs: ProcedureProductMetadataResolver.ToExternalOutputs(obj.Outputs),

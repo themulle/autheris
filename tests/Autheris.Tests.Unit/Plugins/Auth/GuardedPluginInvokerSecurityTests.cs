@@ -9,6 +9,7 @@ using Autheris.Application.Plugins;
 using Autheris.Infrastructure.Plugins;
 using Autheris.Infrastructure.Plugins.Auth;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
 
@@ -18,32 +19,43 @@ public sealed class GuardedPluginInvokerSecurityTests
     [Fact]
     public async Task InvokeAsync_SynchronouslyBlockingPlugin_ReturnsTimeoutWithinBudget()
     {
-        using var invoker = new GuardedPluginInvoker(TimeProvider.System, NullLogger<GuardedPluginInvoker>.Instance);
+        var fakeTime = new FakeTimeProvider();
+        using var invoker = new GuardedPluginInvoker(fakeTime, NullLogger<GuardedPluginInvoker>.Instance);
         var timeout = TimeSpan.FromMilliseconds(150);
-        using var blocker = new ManualResetEventSlim(false);
+        using var gate = new ManualResetEventSlim(false);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var sw = Stopwatch.StartNew();
-        var (ok, code) = await invoker.InvokeAsync(
+        var invokeTask = invoker.InvokeAsync(
             "blocking-plugin",
             "role_enrichment",
             timeout,
             _ =>
             {
                 started.TrySetResult();
-                blocker.Wait(timeout * 4, CancellationToken.None);
+                gate.Wait(TimeSpan.FromSeconds(30), CancellationToken.None);
                 return ValueTask.FromResult((true, string.Empty));
             },
             (errCode, _) => (false, errCode),
-            CancellationToken.None);
-        sw.Stop();
+            CancellationToken.None).AsTask();
 
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        ok.ShouldBeFalse();
-        code.ShouldBe("AUTH_PLUGIN_TIMEOUT");
-        sw.Elapsed.ShouldBeLessThan(timeout * 3);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-        blocker.Set();
+            fakeTime.Advance(timeout - TimeSpan.FromTicks(1));
+            invokeTask.IsCompleted.ShouldBeFalse();
+
+            fakeTime.Advance(TimeSpan.FromTicks(1));
+            var (ok, code) = await invokeTask.WaitAsync(TimeSpan.FromSeconds(30));
+
+            gate.IsSet.ShouldBeFalse();
+            ok.ShouldBeFalse();
+            code.ShouldBe("AUTH_PLUGIN_TIMEOUT");
+        }
+        finally
+        {
+            gate.Set();
+        }
     }
 
     [Fact]

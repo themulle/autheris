@@ -51,7 +51,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         _store.Dispose();
     }
 
-    private static HttpContext Context(string sid, object? body = null, string? query = null, params string[] roles)
+    private static HttpContext Context(string sid, object? body = null, string? query = null, string? tenant = null, params string[] roles)
     {
         var context = new DefaultHttpContext
         {
@@ -60,7 +60,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = new TenantId(Tenant),
+            TenantId = new TenantId(tenant ?? Tenant),
             GroupSids = new HashSet<Sid>(),
             TenantRoles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
             ClusterRoles = new HashSet<string>(roles.Where(r => r is "ClusterAdmin" or "GovernanceAdmin")),
@@ -84,9 +84,8 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         return (context.Response.StatusCode, await new StreamReader(context.Response.Body).ReadToEndAsync());
     }
 
-    private static object ClaimsBody(string? tenant = null) => new
+    private static object ClaimsBody() => new
     {
-        tenant,
         value_type = "Text",
         cardinality = "List",
         max_values = 20,
@@ -149,13 +148,10 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task AnotherTenant_NeedsClusterAdmin()
+    public async Task OverrideTenantOfAClusterAdmin_IsTheRequestTenant()
     {
-        var context = Context("alice", ClaimsBody(tenant: "tenant_b"), roles: "GovernanceAdmin");
-        (await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", context, _service), context)).Status.ShouldBe(StatusCodes.Status403Forbidden);
-        var bareCluster = Context("alice", ClaimsBody(tenant: "tenant_b"), roles: "ClusterAdmin");
-        (await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", bareCluster, _service), bareCluster)).Status.ShouldBe(StatusCodes.Status403Forbidden);
-        var cluster = Context("alice", ClaimsBody(tenant: "tenant_b"), roles: ["ClusterAdmin", "GovernanceAdmin"]);
+        // The request tenant (the claim tenant, or the X-Tenant-ID tenant of a canonical ClusterAdmin) is resolved before the handler runs.
+        var cluster = Context("alice", ClaimsBody(), tenant: "tenant_b", roles: ["ClusterAdmin", "GovernanceAdmin"]);
         (await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", cluster, _service), cluster)).Status.ShouldBe(StatusCodes.Status200OK);
     }
 
@@ -164,7 +160,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     {
         var put = Context("alice", ClaimsBody(), roles: "GovernanceAdmin");
         await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", put, _service), put);
-        var other = Context("alice", ClaimsBody(tenant: "tenant_b"), roles: ["ClusterAdmin", "GovernanceAdmin"]);
+        var other = Context("alice", ClaimsBody(), tenant: "tenant_b", roles: ["ClusterAdmin", "GovernanceAdmin"]);
         await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", other, _service), other);
 
         var list = Context("auditor", roles: "SecurityAuditor");
@@ -233,9 +229,9 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
             Options.Create(new GatewayOptions { CallerAttributes = new CallerAttributeOptions { Enabled = true } }));
     }
 
-    private static object SimBody(bool reveal = false, string? reason = null, string? tenant = null) => new
+    private static object SimBody(bool reveal = false, string? reason = null) => new
     {
-        tenant, key_kind = "EntraObjectId", key_value = "11111111-1111-1111-1111-111111111111", attributes = new[] { "cost_center" }, reveal, reason
+        key_kind = "EntraObjectId", key_value = "11111111-1111-1111-1111-111111111111", attributes = new[] { "cost_center" }, reveal, reason
     };
 
     [Fact]
@@ -264,13 +260,6 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     public async Task Simulation_WithoutGovernanceOrFilterAdmin_Returns403(string role)
     {
         var context = Context("admin", SimBody(), roles: role);
-        (await Run(await CallerAttributeAdminEndpoints.SimulateAsync(context, Simulation()), context)).Status.ShouldBe(StatusCodes.Status403Forbidden);
-    }
-
-    [Fact]
-    public async Task Simulation_ForASubjectOfAnotherTenant_IsForbidden()
-    {
-        var context = Context("admin", SimBody(tenant: "tenant_b"), roles: "GovernanceAdmin");
         (await Run(await CallerAttributeAdminEndpoints.SimulateAsync(context, Simulation()), context)).Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
 }

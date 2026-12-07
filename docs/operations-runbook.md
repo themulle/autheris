@@ -476,7 +476,7 @@ Reference workload: 5,000 named users (plus about 50 service principals), 10% co
 | Resource | Recommendation |
 | :--- | :--- |
 | Gateway replicas | **3 × 4 vCPU / 8 GB** (2 would carry the load; 3 for HA). Expected hot-path CPU about 1.5 to 3 cores cluster-wide. |
-| Gateway memory | About 1.5 to 2.5 GB steady per replica with the bounded caches. Keep `Caching:L1MemoryCache:SizeLimitMb` at 512; leave headroom for buffered exports. |
+| Gateway memory | About 1.5 to 2.5 GB steady per replica with the bounded caches. Keep `Caching:L1MemoryCache:SizeLimitMb` at 512 (it bounds the shared memory cache and the consent decision cache separately); leave headroom for buffered exports. |
 | Governance database | PostgreSQL (or SQL Server) with the consent indexes of the baseline ([F-GOV-12](features/f-gov-12-multi-engine-governance-storage.md)). Default pool of 100 connections per replica; verify `replicas × pool ≤ max_connections − headroom`. Audit load is about 5 to 10 batch commits per second at peak instead of one round trip per row. |
 | Redis | Standalone or Redis Cluster (epoch reads are single-key and Cluster-safe). About 2,000 ops/s at peak; the 150 ms staleness budget saves one round trip per request for non-sensitive tables. Enable AOF persistence (F-OPS-02). |
 | Basic-auth clients | Set `Authentication:BasicAuth:MarkerKeyRef` so BI tools pay the password hash once per cluster, not once per replica. |
@@ -518,7 +518,7 @@ Credentials of HTTP datasources (registration, OpenAPI ingestion, access plannin
 Usage accounting is configured under `Gateway:UsageAccounting` (`Enabled`, `FlushIntervalSeconds`, `MaxBuckets`, `IncludeGroupPrefixes`, `BillingGroups`, `GroupDisplayNames`, `RetentionDays`, `PurgeBatchSize`, `DefaultPageSize`, `MaxReportRangeDays`, `FailOpenOnStoreFailure`).
 
 * **Retention & automated purge:** daily aggregated rows older than `Gateway:UsageAccounting:RetentionDays` are purged in bounded batches (`Gateway:UsageAccounting:PurgeBatchSize`) by the background usage flush worker without holding long table locks.
-* **User erasure (GDPR Art. 17):** `TenantAdmin` and `ClusterAdmin` callers can erase a user's stored usage attribution records via `DELETE /api/v1/usage/users/{userSid}?tenant=<tenantId>` (cross-tenant requires canonical `ClusterAdmin`). Every erasure and every administrative report read is fail-closed audited (`USAGE_DATA_ERASED` / `USAGE_REPORT_READ`) before returning `204`/`200` (`503 USAGE_AUDIT_UNAVAILABLE` if the audit sink fails).
+* **User erasure (GDPR Art. 17):** `TenantAdmin` and `ClusterAdmin` callers can erase a user's stored usage attribution records via `DELETE /api/v1/usage/users/{userSid}` (a canonical `ClusterAdmin` selects another tenant with the `X-Tenant-ID` header). Every erasure and every administrative report read is fail-closed audited (`USAGE_DATA_ERASED` / `USAGE_REPORT_READ`) before returning `204`/`200` (`503 USAGE_AUDIT_UNAVAILABLE` if the audit sink fails).
 
 ## 12. HA Checklist (more than one replica)
 

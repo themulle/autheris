@@ -261,8 +261,16 @@ public static class QueryAnalysisAndProfilingEndpoints
         [FromQuery] int? count,
         HttpContext httpContext,
         IMcpDatasetCatalog mcpCatalog,
+        [FromServices] Autheris.Application.DataSources.IDataSourceTransportGate transportGate,
         CancellationToken ct)
     {
+        // The client names the source in the dataset id: a disabled and an unknown source are denied alike by the transport gate,
+        // before the catalog (which would hide the table and answer with the generic access denial).
+        if (Autheris.Application.Mcp.Services.McpDatasetCatalog.TryParseDatasetId(dataset, out var requested))
+        {
+            await transportGate.EnsureCatalogSourceAsync(requested.Domain, ct).ConfigureAwait(false);
+        }
+
         try
         {
             var result = await mcpCatalog.SampleRowsAsync(

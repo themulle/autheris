@@ -25,8 +25,8 @@ public sealed record ExplainSubjectRef(string? Sid, string? Upn);
 public sealed record ExplainRequest(
     ExplainSubjectRef? Subject,
     [property: JsonPropertyName("object")] string? ObjectName,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<AccessOperation>))] AccessOperation? Operation,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<AccessTransport>))] AccessTransport? Transport = null,
+    AccessOperation? Operation,
+    AccessTransport? Transport = null,
     IReadOnlyList<string>? Columns = null);
 
 public enum ExplainOutcome
@@ -240,7 +240,7 @@ public sealed class AccessExplanationService(
     /// <summary>Uniform NotFound for unknown, foreign-tenant, hidden or unresolvable objects (no existence oracle).</summary>
     private async Task<(ExplainOutcome Outcome, TableMetadata? VisibleMetadata, TableMetadata? RawMetadata)> FindObjectAsync(SecurityPrincipalContext caller, string? objectName, CancellationToken ct)
     {
-        if (!TableIdentifier.TryParse(objectName, out var id))
+        if (!DatasetId.TryParse(objectName, out var id))
         {
             return (ExplainOutcome.BadRequest, null, null);
         }
@@ -328,7 +328,7 @@ public sealed class AccessExplanationService(
             OccurredAt = _time.GetUtcNow(),
             EventType = eventType,
             ActorSid = caller.UserSid,
-            TargetTable = TableIdentifier.TryParse(objectName, out var id) ? id.ToString() : string.Empty,
+            TargetTable = DatasetId.TryParse(objectName, out var id) ? DatasetId.Format(id) : string.Empty,
             Decision = outcome == ExplainOutcome.Ok && allowed != false ? "ALLOW" : "DENY",
             DetailsJson = details
         }, ct);

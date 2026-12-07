@@ -34,7 +34,7 @@ public static class UsageCsvWriter
         }
 
         AppendRow(sb, HeaderColumns);
-        foreach (var row in report.Rows)
+        foreach (var row in report.Items)
         {
             if (row.Cost.Count == 0)
             {

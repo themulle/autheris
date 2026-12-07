@@ -48,6 +48,7 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
         builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
         builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("DbtSyncCatalogRegistrationPostgreSqlTests"));
         builder.UseSetting("Gateway:DataSources:Connections:warehouse:Provider", "PostgreSql");
+        builder.UseSetting("Gateway:DataSources:Allowlist:0", "warehouse");
         builder.UseSetting("Gateway:DataSources:Connections:warehouse:ConnectionString", _fixture.ConnectionString);
         builder.UseSetting("Gateway:DataSources:Connections:warehouse:DefaultSchema", "public");
         builder.UseSetting("Gateway:Dbt:CreateMissingTables", "true");

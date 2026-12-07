@@ -135,6 +135,40 @@ public sealed partial class TransportGateCoverageTests
             "AccessDecisionPointFallback.AllowInlineCreation stays false in src, Integration, Modules, Benchmarks and SqlCompilerGate; only Autheris.Tests.Unit installs the seam.");
     }
 
+    [GeneratedRegex(@"DataSourceTransportGate\s*\.\s*Decide\s*\(")]
+    private static partial Regex DecideCall();
+
+    [Fact]
+    public void EveryGatePathReachesIsEnabled()
+    {
+        const string gateFile = "src/Autheris.Application/DataSources/DataSourceTransportGate.cs";
+        var gate = string.Join('\n', RepositoryScan.CodeLines(RepositoryScan.ReadText(gateFile)));
+
+        // Decide is the one decision: enablement of the uncanonicalised logical name comes before mapping and any profile lookup
+        var decideStart = gate.IndexOf("TransportDecision Decide(IDataSourceOptionsResolver resolver, string? logicalName, DataSourceTransportFlags transport, bool catalogKnown)", StringComparison.Ordinal);
+        decideStart.ShouldBeGreaterThan(-1, "the core Decide must take the logical name.");
+        var body = gate[decideStart..];
+        var isEnabled = body.IndexOf("resolver.IsEnabled(logicalName)", StringComparison.Ordinal);
+        isEnabled.ShouldBeGreaterThan(-1, "Decide must ask IsEnabled with the logical name.");
+        foreach (var later in new[] { "resolver.CanonicalName(", "resolver.TryResolve(", "resolver.Resolve(" })
+        {
+            var at = body.IndexOf(later, StringComparison.Ordinal);
+            (at > isEnabled).ShouldBeTrue($"{later} must come after IsEnabled in Decide.");
+        }
+
+        // every Ensure*/IsAllowed form funnels into Decide with the name as given (no canonicalisation first)
+        gate.ShouldContain("Decide(_resolver, logicalName, transport, catalogKnown)");
+        gate.ShouldContain("Decide(_resolver, dataSourceName, _ingress.Current).IsAllowed");
+
+        // the only other caller of Decide is the discovery filter, so a listing cannot bypass enablement either
+        var callers = Measure(RepositoryScan.ProductionFiles, DecideCall());
+        callers.ShouldBe(["src/Autheris.Application/DataSources/TransportDiscoveryFilter.cs"], ignoreOrder: false);
+        var filter = string.Join('\n', RepositoryScan.CodeLines(RepositoryScan.ReadText("src/Autheris.Application/DataSources/TransportDiscoveryFilter.cs")));
+        filter.ShouldNotContain(".CanonicalName(");
+        filter.ShouldNotContain(".TryResolve(");
+        filter.ShouldContain("Decide(resolver, logicalSource, transport, catalogKnown: true)");
+    }
+
     [Fact]
     public void Scanners_DetectPlantedViolations()
     {

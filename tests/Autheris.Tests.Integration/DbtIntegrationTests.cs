@@ -186,7 +186,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         var proposalId = firstProposal.GetProperty("id").GetString();
 
         // 3. R-EXT-1: approving a proposal for a table that is not in the catalog has no effect -> 409, still pending
-        var conflictResponse = await client.PostAsync($"/modules/dbt/proposals/{proposalId}/approve", null);
+        var conflictResponse = await client.PostAsJsonAsync($"/modules/dbt/proposals/{proposalId}/decision", new { action = "APPROVE" });
         conflictResponse.StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         // 4. Register the table, then the approval applies the masking rule
@@ -210,10 +210,10 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
             });
         }
 
-        var approveResponse = await client.PostAsync($"/modules/dbt/proposals/{proposalId}/approve", null);
+        var approveResponse = await client.PostAsJsonAsync($"/modules/dbt/proposals/{proposalId}/decision", new { action = "APPROVE" });
         approveResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var approveBody = await approveResponse.Content.ReadAsStringAsync();
-        approveBody.ShouldContain("\"status\":1"); // DbtProposalStatus.Approved
+        approveBody.ShouldContain("\"status\":\"APPROVED\""); // DbtProposalStatus.Approved (UPPER_SNAKE wire name)
     }
 
     [Fact]
@@ -223,10 +223,11 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SID");
 
         var content = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
-        var response = await client.PostAsync("/modules/dbt/validate-contract", content);
+        var response = await client.PostAsync("/modules/dbt/sync?dryRun=true", content);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("\"contractValidation\"");
         body.ShouldContain("\"isCompatible\":true");
         body.ShouldContain("\"validatedModelsCount\":1");
     }
@@ -271,17 +272,17 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         var healthResponse = await client.GetAsync("/modules/dbt/health?table=monthly_revenue");
         healthResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var healthBody = await healthResponse.Content.ReadAsStringAsync();
-        healthBody.ShouldContain("\"status\":2"); // Quarantined
+        healthBody.ShouldContain("\"status\":\"QUARANTINED\""); // UPPER_SNAKE wire name
 
         // 3. Reset health
         var resetResponse = await client.PostAsync("/modules/dbt/health/reset?table=monthly_revenue", null);
-        resetResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        resetResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // 4. Verify healthy again
         var recheckResponse = await client.GetAsync("/modules/dbt/health?table=monthly_revenue");
         recheckResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var recheckBody = await recheckResponse.Content.ReadAsStringAsync();
-        recheckBody.ShouldContain("\"status\":0"); // Healthy
+        recheckBody.ShouldContain("\"status\":\"HEALTHY\""); // UPPER_SNAKE wire name
     }
 
     [Fact]
@@ -343,7 +344,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
 
         // 3. Reset health
         var resetResponse = await client.PostAsync("/modules/dbt/health/reset?table=finance_table_1", null);
-        resetResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        resetResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // 4. Query again - should no longer be blocked by TABLE_IN_QUARANTINE
         var recheckResponse = await client.PostAsJsonAsync("/graphql", query);

@@ -19,19 +19,20 @@ public interface IConsentCacheService
     Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default);
 
     /// <summary>
-    /// RR-L4-06: Returns the invalidation epoch of <paramref name="table"/>. Must be read <b>before</b> consents are loaded
-    /// from the governance store and passed to the compare-and-set overload of <c>SetCachedDecisionAsync</c>.
-    /// Returns <c>null</c> when the implementation does not support epoch snapshots.
+    /// RR-L4-06: Captures the cache state that a decision about to be computed for <paramref name="table"/> depends on (table
+    /// epoch, invalidation generations, catalog version). Must be taken <b>before</b> consents are loaded from the governance
+    /// store and passed to the compare-and-set overload of <c>SetCachedDecisionAsync</c>. Returns <c>null</c> when the
+    /// implementation does not support snapshots.
     /// </summary>
-    Task<long?> GetEpochSnapshotAsync(TableIdentifier table, CancellationToken ct = default)
-        => Task.FromResult<long?>(null);
+    Task<ConsentCacheLoadSnapshot?> GetLoadSnapshotAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        => Task.FromResult<ConsentCacheLoadSnapshot?>(null);
 
     /// <summary>
-    /// RR-L4-06: Compare-and-set variant. The decision is cached only if the table epoch is still
-    /// <paramref name="epochAtLoad"/>; a revocation that happened between loading and caching therefore never
-    /// gets "laundered" into a cache entry carrying the new epoch.
+    /// RR-L4-06: Compare-and-set variant. The decision is cached only if nothing in <paramref name="snapshot"/> moved while the
+    /// consents were loaded, and the entry carries the captured state; a revocation that happened between loading and caching
+    /// therefore never gets "laundered" into a current-looking cache entry. A null snapshot caches unconditionally.
     /// </summary>
-    Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, long? epochAtLoad, CancellationToken ct = default)
+    Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, ConsentCacheLoadSnapshot? snapshot, CancellationToken ct = default)
         => SetCachedDecisionAsync(tenant, userSid, table, decision, ttl, contextHash, ct);
 
     Task ClearL1CacheAsync(CancellationToken ct = default);
@@ -81,3 +82,21 @@ public interface IConsentCacheService
     }
 }
 
+/// <summary>
+/// The consent decision cache state captured before consents are loaded (see <see cref="IConsentCacheService.GetLoadSnapshotAsync"/>).
+/// </summary>
+/// <param name="Epoch">The table's invalidation epoch.</param>
+/// <param name="LocalGlobalGeneration">The node-local global invalidation generation.</param>
+/// <param name="LocalTenantGeneration">The node-local tenant invalidation generation.</param>
+/// <param name="ClusterGlobalGeneration">The cluster-wide global invalidation generation.</param>
+/// <param name="ClusterTenantGeneration">The cluster-wide tenant invalidation generation.</param>
+/// <param name="ClusterGenerationsKnown">False when the cluster generations could not be read; the decision is then not shared.</param>
+/// <param name="Catalog">The catalog version, when the cache keys decisions by catalog version.</param>
+public readonly record struct ConsentCacheLoadSnapshot(
+    long Epoch,
+    long LocalGlobalGeneration = 0,
+    long LocalTenantGeneration = 0,
+    long ClusterGlobalGeneration = 0,
+    long ClusterTenantGeneration = 0,
+    bool ClusterGenerationsKnown = true,
+    Autheris.Application.Catalog.CatalogVersion? Catalog = null);

@@ -1,4 +1,3 @@
-#pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
 namespace Autheris.Tests.Unit.Data;
 
 using Autheris.Application.Policy.Pdp;
@@ -25,13 +24,13 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ChangesSinceDisclosureTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
-    private static readonly TableIdentifier Table = new("crm", "public", "customers");
+    internal static readonly TenantId Tenant = new("tenant-a");
+    internal static readonly TableIdentifier Table = new("crm", "public", "customers");
 
-    private static ClaimsPrincipal User() =>
+    internal static ClaimsPrincipal User() =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1"), new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1")], "test"));
 
-    private static TableMetadata Customers(bool tenanted = true, DeletedKeyPolicy policy = DeletedKeyPolicy.KnownKeysOnly) => new()
+    internal static TableMetadata Customers(bool tenanted = true, DeletedKeyPolicy policy = DeletedKeyPolicy.KnownKeysOnly) => new()
     {
         Identifier = Table,
         PrimaryKeyColumns = ["id"],
@@ -42,8 +41,9 @@ public sealed class ChangesSinceDisclosureTests
             : [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "name", DataType = "varchar" }]
     };
 
-    private static (GovernedChangeDetectionService Service, IChangeVersionProvider Provider, string Cursor) Setup(
-        IChangeVersionProvider provider, TableMetadata metadata, int maxChanges = 1000)
+    /// <summary>Shared with <see cref="ChangesSinceScopeLimitTests"/>.</summary>
+    internal static (GovernedChangeDetectionService Service, IChangeVersionProvider Provider, string Cursor) Setup(
+        IChangeVersionProvider provider, TableMetadata metadata, int maxChanges = 1000, Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Table, Arg.Any<CancellationToken>()).Returns(metadata);
@@ -55,7 +55,8 @@ public sealed class ChangesSinceDisclosureTests
                 hasUnconstrainedColumnAllow: true));
         var service = new GovernedChangeDetectionService(
             repo, pdp, provider, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IAuditLogRepository>(),
-            options: Options.Create(new ChangeDetectionOptions { MaxChangesPerCall = maxChanges }));
+            options: Options.Create(new ChangeDetectionOptions { MaxChangesPerCall = maxChanges }),
+            scopeGuard: scopeGuard);
         return (service, provider, service.IssueCursor(Table, User(), Tenant, syncVersion: 1L));
     }
 
@@ -188,16 +189,64 @@ public sealed class ChangesSinceDisclosureTests
     [Fact]
     public async Task ChangesSince_ProviderReceivesCapPlusOne()
     {
-        var provider = Substitute.For<IChangeVersionProvider>();
-        provider.ProvidesPreImages.Returns(true);
-        provider.GetCurrentVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(5L));
-        provider.GetMinValidVersionAsync(Table, Arg.Any<CancellationToken>()).Returns(new ValueTask<long?>(0L));
-        provider.GetChangesBetweenAsync(Table, Arg.Any<long>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<SourceChangeRecord>>(Array.Empty<SourceChangeRecord>()));
+        var provider = new RecordingChangeVersionProvider(currentVersion: 5L);
         var (service, _, cursor) = Setup(provider, Customers(), maxChanges: 10);
 
         await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant));
 
-        await provider.Received(1).GetChangesBetweenAsync(Table, 1L, 5L, 11, Arg.Any<CancellationToken>());
+        provider.RangeCalls.ShouldBe([(Table, 1L, 5L, 11)]);
+    }
+
+    [Fact]
+    public async Task ChangesSince_MaxChanges_LowersCapWithoutSkipping()
+    {
+        var store = new InMemoryChangeVersionStore();
+        store.RecordChange(Table, Delete(1, 2));
+        store.RecordChange(Table, Delete(2, 3));
+        store.RecordChange(Table, Delete(3, 4));
+        var (service, _, cursor) = Setup(store, Customers(), maxChanges: 1000);
+
+        var first = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, MaxChanges: 2));
+
+        first.HasMore.ShouldBeTrue();
+        first.SyncVersion.ShouldBe(3L);
+        first.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([1, 2]);
+
+        var second = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, first.NextCursor, User(), Tenant, MaxChanges: 2));
+
+        second.HasMore.ShouldBeFalse();
+        second.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([3]);
+    }
+
+    [Fact]
+    public async Task ChangesSince_MaxChangesAboveOption_DoesNotRaiseCap()
+    {
+        var provider = new RecordingChangeVersionProvider(currentVersion: 5L);
+        var (service, _, cursor) = Setup(provider, Customers(), maxChanges: 10);
+
+        await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User(), Tenant, MaxChanges: 500));
+
+        provider.RangeCalls.ShouldBe([(Table, 1L, 5L, 11)]);
+    }
+
+    /// <summary>An empty change log at a fixed version that records the ranges it is asked for.</summary>
+    private sealed class RecordingChangeVersionProvider(long currentVersion) : IChangeVersionProvider
+    {
+        public List<(TableIdentifier Table, long Since, long UpTo, int MaxRecords)> RangeCalls { get; } = [];
+
+        public bool ProvidesPreImages => true;
+
+        public ValueTask<long?> GetCurrentVersionAsync(TableIdentifier table, CancellationToken ct = default) => new(currentVersion);
+
+        public ValueTask<long?> GetMinValidVersionAsync(TableIdentifier table, CancellationToken ct = default) => new(0L);
+
+        public Task<IReadOnlyList<SourceChangeRecord>> GetChangesBetweenAsync(TableIdentifier table, long sinceVersion, long upToVersion, int maxRecords, CancellationToken ct = default)
+        {
+            RangeCalls.Add((table, sinceVersion, upToVersion, maxRecords));
+            return Task.FromResult<IReadOnlyList<SourceChangeRecord>>(Array.Empty<SourceChangeRecord>());
+        }
+
+        public Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ReadCurrentRowsByPrimaryKeysAsync(TableIdentifier table, IReadOnlyList<string> primaryKeyColumns, IReadOnlyList<CompositeKey> keys, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(Array.Empty<IReadOnlyDictionary<string, object?>>());
     }
 }

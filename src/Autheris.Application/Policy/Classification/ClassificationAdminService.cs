@@ -88,16 +88,16 @@ public sealed record MaskRuleInput(
 public interface IClassificationAdminService
 {
     Task<ClassificationAdminResult<DataClassification>> GetClassificationAsync(
-        ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, string? tenant, CancellationToken ct = default);
+        ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, CancellationToken ct = default);
 
     Task<ClassificationAdminResult<DataClassification>> UpsertClassificationAsync(
-        ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope, string? tenant, CancellationToken ct = default);
+        ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope, CancellationToken ct = default);
 
     Task<ClassificationAdminResult<ClassificationMaskRule>> GetMaskRuleAsync(
-        ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, string? tenant, CancellationToken ct = default);
+        ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, CancellationToken ct = default);
 
     Task<ClassificationAdminResult<ClassificationMaskRule>> UpsertMaskRuleAsync(
-        ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope, string? tenant, CancellationToken ct = default);
+        ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope, CancellationToken ct = default);
 
     Task<ClassificationAdminResult<ColumnClassification>> AssignColumnClassificationAsync(
         ClassificationAdminCaller caller, string columnId, string code, ClassificationAdminScope scope, CancellationToken ct = default);
@@ -136,9 +136,9 @@ public sealed class ClassificationAdminService(
         string.Equals(codeOrAll, ColumnWideOverride, StringComparison.Ordinal) ? null : codeOrAll;
 
     public async Task<ClassificationAdminResult<DataClassification>> GetClassificationAsync(
-        ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, string? tenant, CancellationToken ct = default)
+        ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, CancellationToken ct = default)
     {
-        var resolved = ResolveVocabularyScope<DataClassification>(caller, scope, tenant, write: false);
+        var resolved = ResolveVocabularyScope<DataClassification>(caller, scope, write: false);
         if (resolved.Failure is { } failure)
         {
             return failure;
@@ -156,10 +156,10 @@ public sealed class ClassificationAdminService(
     }
 
     public async Task<ClassificationAdminResult<DataClassification>> UpsertClassificationAsync(
-        ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope, string? tenant, CancellationToken ct = default)
+        ClassificationAdminCaller caller, string code, ClassificationDefinitionInput input, ClassificationAdminScope scope, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var resolved = ResolveVocabularyScope<DataClassification>(caller, scope, tenant, write: true);
+        var resolved = ResolveVocabularyScope<DataClassification>(caller, scope, write: true);
         if (resolved.Failure is { } failure)
         {
             return failure;
@@ -216,9 +216,9 @@ public sealed class ClassificationAdminService(
     }
 
     public async Task<ClassificationAdminResult<ClassificationMaskRule>> GetMaskRuleAsync(
-        ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, string? tenant, CancellationToken ct = default)
+        ClassificationAdminCaller caller, string code, ClassificationAdminScope scope, CancellationToken ct = default)
     {
-        var resolved = ResolveVocabularyScope<ClassificationMaskRule>(caller, scope, tenant, write: false);
+        var resolved = ResolveVocabularyScope<ClassificationMaskRule>(caller, scope, write: false);
         if (resolved.Failure is { } failure)
         {
             return failure;
@@ -236,10 +236,10 @@ public sealed class ClassificationAdminService(
     }
 
     public async Task<ClassificationAdminResult<ClassificationMaskRule>> UpsertMaskRuleAsync(
-        ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope, string? tenant, CancellationToken ct = default)
+        ClassificationAdminCaller caller, string code, MaskRuleInput input, ClassificationAdminScope scope, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var resolved = ResolveVocabularyScope<ClassificationMaskRule>(caller, scope, tenant, write: true);
+        var resolved = ResolveVocabularyScope<ClassificationMaskRule>(caller, scope, write: true);
         if (resolved.Failure is { } failure)
         {
             return failure;
@@ -416,7 +416,7 @@ public sealed class ClassificationAdminService(
     }
 
     private static (string? Scope, string? EffectiveTenant, ClassificationAdminResult<T>? Failure) ResolveVocabularyScope<T>(
-        ClassificationAdminCaller caller, ClassificationAdminScope scope, string? tenant, bool write)
+        ClassificationAdminCaller caller, ClassificationAdminScope scope, bool write)
     {
         if (!caller.IsClusterAdmin && !caller.IsGovernanceAdmin)
         {
@@ -430,32 +430,11 @@ public sealed class ClassificationAdminService(
                 : (ClassificationScopes.Global, caller.Tenant.Value, null);
         }
 
-        var target = ResolveTargetTenant<T>(caller, tenant);
-        return target.Failure is not null
-            ? (null, null, target.Failure)
-            : (target.Tenant, target.Tenant, null);
-    }
-
-    private static (string? Tenant, ClassificationAdminResult<T>? Failure) ResolveTargetTenant<T>(
-        ClassificationAdminCaller caller, string? tenant)
-    {
+        // The target is always the caller's request tenant (own tenant, or the header tenant of a ClusterAdmin).
         var own = caller.Tenant.Value;
-        if (string.IsNullOrWhiteSpace(tenant) || string.Equals(tenant, own, StringComparison.Ordinal))
-        {
-            return ClassificationScopes.IsValidTenantScope(own)
-                ? (own, null)
-                : (null, Invalid<T>("The tenant is not valid."));
-        }
-
-        // Another tenant is invisible to a tenant administrator (no existence oracle).
-        if (!caller.IsClusterAdmin)
-        {
-            return (null, NotFound<T>());
-        }
-
-        return ClassificationScopes.IsValidTenantScope(tenant)
-            ? (tenant, null)
-            : (null, Invalid<T>("The tenant is not valid."));
+        return ClassificationScopes.IsValidTenantScope(own)
+            ? (own, own, null)
+            : (null, null, Invalid<T>("The tenant is not valid."));
     }
 
     private async ValueTask<(string? Scope, string? EffectiveTenant, ClassificationAdminResult<T>? Failure)> AuthorizeColumnAsync<T>(

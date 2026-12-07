@@ -42,6 +42,7 @@ public sealed class ManifestProposalService(
     /// <summary>A proposal stays open this long for a Data Governance decision (Amendment 6: 30 days).</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
     private const int ExpireBatchSize = 100;
+    private const int MaxListDecidable = 500;
 
     private static readonly GatewayRole[] DecideRoles = [GatewayRole.GovernanceAdmin];
     private static readonly GatewayRole[] ReadRoles = [GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin];
@@ -247,6 +248,61 @@ public sealed class ManifestProposalService(
         return result;
     }
 
+    /// <summary>
+    /// Runs the role and tenant check shared by <see cref="ConfirmAsync"/> and <see cref="RejectAsync"/> without touching any proposal, so a
+    /// caller can refuse an unauthorized decider before reading the request body.
+    /// </summary>
+    public void EnsureMayDecide(ClaimsPrincipal decider)
+    {
+        ArgumentNullException.ThrowIfNull(decider);
+        AuthorizeTenantRole(decider, DecideRoles, out _);
+    }
+
+    /// <summary>
+    /// Pending proposals the caller may confirm: the decider role in the caller's own tenant, complete group resolution, and not the caller's own
+    /// submissions (the same predicate as <see cref="ConfirmAsync"/>). An unauthorized caller gets an empty result. At most <paramref name="max"/>
+    /// (clamped to 1..500) items are returned; <see cref="ManifestDecidableList.HasMore"/> is decided on the store rows before the own-submission
+    /// filter, so a filtered row never hides that more exist.
+    /// </summary>
+    public async Task<ManifestDecidableList> ListDecidableAsync(
+        ClaimsPrincipal caller,
+        int max,
+        SecurityPrincipalContext? callerContext = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        TenantId tenant;
+        Sid callerSid;
+        try
+        {
+            tenant = AuthorizeTenantRole(caller, DecideRoles, out callerSid);
+        }
+        catch (ConsentApplyForbiddenException)
+        {
+            return ManifestDecidableList.Empty;
+        }
+
+        if (IsGroupResolutionDegraded(caller, callerContext))
+        {
+            return ManifestDecidableList.Empty;
+        }
+
+        var wanted = Math.Clamp(max, 1, MaxListDecidable);
+        var identifiers = ActorIdentifiers.Collect(caller, callerSid, callerContext);
+        var pending = await _repository.ListPendingAsync(tenant, _time.GetUtcNow().ToUniversalTime(), wanted + 1, ct).ConfigureAwait(false);
+        var hasMore = pending.Count > wanted;
+        var result = new List<ManifestProposalSummary>(Math.Min(pending.Count, wanted));
+        foreach (var proposal in pending)
+        {
+            if (result.Count < wanted && !ActorIdentifiers.IsActorSubject(identifiers, proposal.SubmittedBy.Value))
+            {
+                result.Add(proposal);
+            }
+        }
+
+        return new ManifestDecidableList(result, hasMore);
+    }
+
     /// <summary>Rejects a pending proposal (the reason is optional); the first decision wins.</summary>
     public async Task<ManifestProposalView> RejectAsync(ClaimsPrincipal decider, Guid id, string? reason, CancellationToken ct = default)
     {
@@ -437,7 +493,7 @@ public sealed class ManifestProposalService(
         return check.Value;
     }
 
-    private static string SerializeDiff(IReadOnlyList<DeclarativeDiffEntry> diff) => JsonSerializer.Serialize(diff, JsonOptions);
+    internal static string SerializeDiff(IReadOnlyList<DeclarativeDiffEntry> diff) => JsonSerializer.Serialize(diff, JsonOptions);
 
     private static IReadOnlyList<DeclarativeDiffEntry> ReadDiff(ManifestProposal proposal) =>
         JsonSerializer.Deserialize<List<DeclarativeDiffEntry>>(proposal.DiffJson, JsonOptions) ?? [];
@@ -473,6 +529,12 @@ public sealed class ManifestProposalService(
     };
 
     private sealed record ManifestEnvelope(DeclarativePruneMode PruneMode, DeclarativeConsentManifest Manifest);
+}
+
+/// <summary>Decidable pending proposals; <paramref name="HasMore"/> is true when the store held more rows than requested.</summary>
+public sealed record ManifestDecidableList(IReadOnlyList<ManifestProposalSummary> Items, bool HasMore)
+{
+    public static ManifestDecidableList Empty { get; } = new([], false);
 }
 
 /// <summary>A manifest proposal as Data Governance reviews it: the diff per grant with grantee, object, period and justification.</summary>

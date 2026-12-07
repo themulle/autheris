@@ -36,7 +36,9 @@ public static class LegacySwitchGuard
             ["Profile"] = "Dev:Preset",
             // DT-SC-13: the tenancy mode switch and the forward-auth default tenant are replaced by the one default tenant.
             ["Tenancy:Mode"] = "Tenancy:DefaultTenantId",
-            ["Authentication:ForwardAuth:DefaultTenantId"] = "Tenancy:DefaultTenantId"
+            ["Authentication:ForwardAuth:DefaultTenantId"] = "Tenancy:DefaultTenantId",
+            // The WebSQL-only allowlist became the channel-neutral one that every channel enforces identically.
+            ["WebSql:AllowedDataSources"] = "DataSources:Allowlist"
         };
 
     /// <summary>Removed keys (relative to <c>Gateway:</c>) without a replacement: the behaviour they enabled no longer exists.</summary>
@@ -47,7 +49,7 @@ public static class LegacySwitchGuard
             ["Caching:Redis:FailClosedOnRevocationLookupError"] = "was removed together with the behaviour it enabled (a failed token revocation lookup always rejects the token); delete the key.",
             ["OpenSchema"] = "OpenSchema was removed (OD-19). Authenticated users discover the catalog by default; anonymous catalog access is not supported. Remove the key.",
             ["Catalog:OpenSchema"] = "OpenSchema was removed (OD-19). Authenticated users discover the catalog by default; anonymous catalog access is not supported. Remove the key.",
-            ["Catalog:DefaultVisibility"] = "was removed with the Hidden/Summary/Full tier model (OD-19). Every object is discoverable unless it is explicitly hidden (PUT /api/v1/catalog/datasets/{id}/discovery); delete the key.",
+            ["Catalog:DefaultVisibility"] = "was removed with the Hidden/Summary/Full tier model (OD-19). Every object is discoverable unless it is explicitly hidden (PATCH /api/v1/catalog/datasets/{id}/catalog-settings {\"hidden\":true}); delete the key.",
             ["WebSql:DmlWriterRoles"] = "was removed; governed writes use explicit approved WriteRules on consents or access profiles. Delete the key."
         };
 

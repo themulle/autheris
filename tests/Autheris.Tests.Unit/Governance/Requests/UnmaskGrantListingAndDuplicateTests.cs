@@ -89,10 +89,10 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         items.GetArrayLength().ShouldBe(2);
 
         var byId = items.EnumerateArray().ToDictionary(e => e.GetProperty("id").GetGuid());
-        byId[dataGrant.Id].GetProperty("grantKind").GetString().ShouldBe("Data");
+        byId[dataGrant.Id].GetProperty("grantKind").GetString().ShouldBe("DATA");
         byId[dataGrant.Id].GetProperty("targetColumns").ValueKind.ShouldBe(JsonValueKind.Null);
 
-        byId[unmaskGrant.Id].GetProperty("grantKind").GetString().ShouldBe("Unmask");
+        byId[unmaskGrant.Id].GetProperty("grantKind").GetString().ShouldBe("UNMASK");
         byId[unmaskGrant.Id].GetProperty("targetColumns").EnumerateArray().Select(x => x.GetString()).ToArray()
             .ShouldBe(["email", "phone"]);
 
@@ -118,7 +118,7 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         var single = await harness.GetGrantByIdAsync(admin, unmaskGrant.Id);
         single.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var singleJson = single.ReadJson();
-        singleJson.GetProperty("grantKind").GetString().ShouldBe("Unmask");
+        singleJson.GetProperty("grantKind").GetString().ShouldBe("UNMASK");
         singleJson.GetProperty("targetColumns").EnumerateArray().Select(x => x.GetString()).ToArray()
             .ShouldBe(["email", "phone"]);
     }
@@ -165,8 +165,8 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         var jsonAll = JsonDocument.Parse(await new StreamReader(ctxAll.Response.Body).ReadToEndAsync()).RootElement;
         var items = jsonAll.GetProperty("items").EnumerateArray().ToDictionary(e => e.GetProperty("id").GetGuid());
         items.Count.ShouldBe(2);
-        items[dataGrant.Id].GetProperty("grantKind").GetString().ShouldBe("Data");
-        items[unmaskGrant.Id].GetProperty("grantKind").GetString().ShouldBe("Unmask");
+        items[dataGrant.Id].GetProperty("grantKind").GetString().ShouldBe("DATA");
+        items[unmaskGrant.Id].GetProperty("grantKind").GetString().ShouldBe("UNMASK");
         items[unmaskGrant.Id].GetProperty("targetColumns").EnumerateArray().Select(x => x.GetString()).ToArray().ShouldBe(["email"]);
 
         // Filtered ?kind=unmask returns only unmask grant

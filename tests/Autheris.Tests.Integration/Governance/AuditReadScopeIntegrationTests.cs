@@ -154,6 +154,42 @@ public sealed class AuditReadScopeIntegrationTests : IClassFixture<AuditReadScop
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
 
     [Fact]
+    public async Task ScopePlatform_NonClusterAdmin_Is403()
+    {
+        using var client = Client("S-1-5-21-9003-2001", roles: "GovernanceAdmin");
+
+        (await client.GetAsync("/api/v1/governance/audit?scope=platform")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ScopePlatform_ClusterAdmin_ReadsPlatformBucket()
+    {
+        using var client = Client("S-1-5-21-9003-2002", roles: "ClusterAdmin");
+
+        (await client.GetAsync("/api/v1/governance/audit?scope=platform")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetAsync("/api/v1/governance/audit?scope=Platform")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task ScopePlatform_WithTenantHeader_Is400()
+    {
+        // a tenant selected by header must be registered (looked up only), so the other tenant registers itself through its own request first
+        using (var other = _factory.CreateClient())
+        {
+            other.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-9003-2004");
+            other.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-other");
+            other.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
+            (await other.GetAsync("/api/v1/governance/audit")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        using var client = Client("S-1-5-21-9003-2003", roles: "ClusterAdmin");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/governance/audit?scope=platform");
+        request.Headers.Add("X-Tenant-ID", "tenant-other");
+
+        (await client.SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Owner_sees_only_rows_of_the_owned_container()
     {
         await SeedAsync();

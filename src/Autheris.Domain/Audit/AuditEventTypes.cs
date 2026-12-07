@@ -19,6 +19,7 @@ public static class AuditEventTypes
     public const string TokenRevoked = "TOKEN_REVOKED";
     public const string TokenRevokedHit = "TOKEN_REVOKED_HIT";
     public const string TenantCollisionDenied = "TENANT_COLLISION_DENIED";
+    public const string CrossTenantAccessDenied = "CROSS_TENANT_ACCESS_DENIED";
     public const string TenantCollisionResolved = "TENANT_COLLISION_RESOLVED";
     public const string TenancyDefaultTenantConfigured = "TENANCY_DEFAULT_TENANT_CONFIGURED";
 
@@ -73,6 +74,7 @@ public static class AuditEventTypes
     public const string CatalogVisibilityChanged = "CATALOG_VISIBILITY_CHANGED";
     public const string CatalogTagsChanged = "CATALOG_TAGS_CHANGED";
     public const string CatalogMinGroupSizeChanged = "CATALOG_MIN_GROUP_SIZE_CHANGED";
+    public const string CatalogSettingsChanged = "CATALOG_SETTINGS_CHANGED";
 
     // Issue #111 (A-9): aggregated count of probe attempts on datasets the caller cannot manage (one entry per principal and window).
     public const string CatalogProbeSuppressed = "CATALOG_PROBE_SUPPRESSED";

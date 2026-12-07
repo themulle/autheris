@@ -154,6 +154,13 @@ curl -X DELETE http://localhost:8080/v1/statement/20261008_080000_00002_def456 \
 # Response: HTTP 204 No Content
 ```
 
+**Failed statements.** A failed Trino statement (`POST /v1/statement` and its `nextUri`) and a failed asynchronous WebSQL statement (`/api/v1/sql/statements/{id}`) answer with state `FAILED`, no `data`, and an `error` object:
+
+- `errorType` and `errorCode` are the Trino category of the failure (`USER_ERROR`, `INSUFFICIENT_RESOURCES`, `INTERNAL_ERROR`).
+- `errorName` is the stable code that `POST /api/v1/sql` returns in `code` for the same statement, for example `REQUIRED_FILTER_COLUMN_MISSING`, `QUERY_COST_QUOTA_EXCEEDED`, `SQL_FUNCTION_NOT_PERMITTED` or `STEP_UP_REQUIRED`. Generic failures keep the Trino standard name (`PERMISSION_DENIED`, `SYNTAX_ERROR`, `EXCEEDED_TIME_LIMIT`, `QUERY_QUEUE_FULL`, `NOT_SUPPORTED`); an internal failure is always `GENERIC_INTERNAL_ERROR` (Trino) or `INTERNAL_ERROR` (asynchronous WebSQL).
+- `message` is the fixed message of the code. On Trino it is followed by ` Hint: <hint>` when the code has a server hint; the asynchronous WebSQL statement returns the hint in a separate `hint` member.
+- A Human-in-the-Loop step-up answers `errorName: STEP_UP_REQUIRED` with a `ticketId` member. On Trino the message also names the ticket, because most Trino clients show only the message. After the ticket is approved, the same caller retries the statement with the `X-Autheris-HitL-Ticket: <ticketId>` header. A statement is bound to the caller who submitted it, so no other caller can read the ticket.
+
 ### 4.3 Standard WebSQL JSON Endpoint (`POST /api/v1/sql`)
 
 The example is a stored statement with a list parameter, run with values (demo data set). The statement text stays fixed; only `parameters` change between runs.
@@ -264,7 +271,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 #### 4.5.8 Errors
 
-Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) with the members `type` (`urn:autheris:error:<CODE>`), `title`, `status`, `detail`, `code`, `traceId`, `correlationId` and `instance`; some also carry the optional members `line`, `column`, `limit`, `hint` or `retryAfterSeconds`. Branch on `code`, never on `detail`.
+Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) with the members `type` (`urn:autheris:error:<CODE>`), `title`, `status`, `detail`, `code`, `traceId`, `correlationId` and `instance`; some also carry the optional members `line`, `column`, `limit`, `hint`, `retryAfterSeconds`, or `estimatedCost` and `maxAllowedCost` (numbers: the statement's cost estimate and the caller's cost ceiling, on `QUERY_COST_QUOTA_EXCEEDED`). Branch on `code`, never on `detail`.
 
 ```json
 {
@@ -279,10 +286,10 @@ Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) w
 
 | Status | Codes |
 |---|---|
-| 400 | `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`, `SQL_PAGING_UNSUPPORTED`, `SQL_VIEW_INVALID`, `SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED`, `BAD_REQUEST` |
+| 400 | `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`, `SQL_PAGING_UNSUPPORTED`, `SQL_VIEW_INVALID`, `SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED`, `QUERY_COST_QUOTA_EXCEEDED` (with `estimatedCost` and `maxAllowedCost`), `BAD_REQUEST` |
 | 403 | `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`, `SQL_VIEW_NOT_ALLOWED` |
 | 422 | `SQL_CONSTRUCT_NOT_SUPPORTED`, `SQL_LIMIT_EXCEEDED`, `SQL_TIMEZONE_ARGUMENT` |
-| 429 | `RATE_LIMIT_EXCEEDED`, `QUERY_COST_QUOTA_EXCEEDED` (with `Retry-After`) |
+| 429 | `RATE_LIMIT_EXCEEDED` (with `Retry-After` and `retryAfterSeconds`) |
 | 504 | `SQL_TIMEOUT` |
 
 #### 4.5.9 Structured view (`view`, for data grids)
@@ -368,6 +375,30 @@ When the gateway result cache (`Gateway:WebSql:ResultCacheMaxMegabytes > 0`) and
   - `ageSeconds`: present on `"hit"` so clients can display data freshness.
   - `reason`: fixed code when nothing was served/stored, including `"max_age"` (existing entry exceeded `maxAgeSeconds`), `"store_disabled"` (`store: false` and no entry stored), `"too_large"`, `"incomplete"`, `"source_disabled"`, `"volatile_function"`, `"governance_changed"`, and `"keyset_page"`.
 - **MCP `query_sql`:** Keeps having no `resultCache` parameter.
+
+### 4.5.13 Dry run (`dryRun`)
+
+`"dryRun": true` analyzes the statement for the caller without executing it. The analysis is the one of `POST /api/v1/governance/queries/analyze` and MCP `analyze_query` (syntax, catalog, consent and mandatory filters, permitted functions, cost estimate), so the verdict is the same as theirs for the same caller and statement. Nothing is compiled for execution, no data source is contacted, and no rows, `next` token or statement handle are returned.
+
+```json
+POST /api/v1/sql
+{ "sql": "SELECT id, total FROM sales.dbo.orders WHERE status = @s", "parameters": { "s": "OPEN" }, "dryRun": true }
+
+200 OK
+{
+  "dryRun": true,
+  "verdict": "ALLOWED",
+  "errorCode": null,
+  "message": null,
+  "costEstimate": { "estimatedCost": 12, "maxAllowedCost": 100, "isWithinCostLimit": true, "rowsPerRequest": 50, "requests": 1 },
+  "indexHints": null,
+  "diagnostics": null
+}
+```
+
+- A denied statement is still `200` with `verdict: "DENIED"`, the code and fixed message of the first blocking diagnostic in `errorCode`/`message` (`SQL_POLICY_DENIED` when no diagnostic names the reason) and the `diagnostics` list (`code`, `message`, `location`, `function`, `construct`, `hint`). Hidden tables are never named.
+- `dryRun` cannot be combined with a `CALL` statement, `view`, `next` or `materialize` (400 `INVALID_QUERY`). Without an analysis service the answer is 501 `NOT_IMPLEMENTED`.
+- The request is audited as a WebSQL request with the detail `dry_run`.
 
 ---
 

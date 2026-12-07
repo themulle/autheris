@@ -80,20 +80,6 @@ public sealed class ExtensionsSecurityAuditRemediationTests
     }
 
     [Fact]
-    public async Task Dbt_ValidateContractsStreamAsync_RejectsNullOrMalformedManifest()
-    {
-        var metaMock = new InMemoryTableMetadataRepository();
-        var validator = new DbtContractValidator(metaMock, NullLogger<DbtContractValidator>.Instance);
-
-        await Should.ThrowAsync<ArgumentNullException>(() => validator.ValidateContractsStreamAsync(null!));
-
-        using var badStream = new System.IO.MemoryStream(Encoding.UTF8.GetBytes("{not-json"));
-        var result = await validator.ValidateContractsStreamAsync(badStream);
-        result.IsCompatible.ShouldBeFalse();
-        result.Warnings.ShouldNotBeEmpty();
-    }
-
-    [Fact]
     public void Iceberg_ValidateManifestLocation_RejectsTraversalAndRestrictedPaths()
     {
         // CRIT-07: Iceberg manifest location must reject null bytes, restricted paths, and directory traversal

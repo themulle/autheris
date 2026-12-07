@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using RequestDelegate = HotChocolate.Execution.RequestDelegate;
 using RequestContext = HotChocolate.Execution.RequestContext;
 
-public sealed class DbtHealthExecutionMiddleware
+public sealed partial class DbtHealthExecutionMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly IDbtHealthCircuitBreaker _circuitBreaker;
@@ -80,38 +80,47 @@ public sealed class DbtHealthExecutionMiddleware
         var tableRepo = context.RequestServices.GetService<ITableMetadataRepository>();
         var ownershipRepo = context.RequestServices.GetService<IContainerOwnership>();
 
-        // 1. Extract referenced models (field names, nested selections, and name arguments / variables)
+        var targetMap = context.RequestServices.GetService<IDbtTestTargetMap>();
+        var tenant = principal.GetTenantId();
+
+        // 1. Collect the tables the operation reads: catalog root fields and registered relations resolve to their real table ids;
+        // other root fields and name/table arguments stay model names. Columns and other nested fields are never models.
         System.Text.Json.JsonElement? rawVariables = (context.Request as OperationRequest)?.VariableValues?.Document.RootElement;
-        var referencedModels = ExtractReferencedModels(doc, context.VariableValues, rawVariables);
+        var referenced = ReferencedTableCollector.Collect(doc, context.Schema, context.VariableValues, rawVariables);
         var degradedModels = new List<DbtHealthState>();
 
-        // 2. Check health for each referenced model
-        foreach (var modelName in referencedModels)
+        // 2. Check health for each referenced table or model
+        foreach (var candidate in BuildHealthCandidates(referenced, tenant, targetMap))
         {
-            var tenant = principal.GetTenantId();
-            // #341: a name argument is caller text (empty, dotted, with line breaks); it cannot name a dbt model, so it has no health
-            // state to disclose and the downstream resolver validates it.
-            if (!TableIdentifier.TryCreate(tenant.Value, "default", modelName, out var tableId))
+            // The first key that is not healthy decides; otherwise the first key's (healthy) state stands.
+            DbtHealthState? health = null;
+            var tableId = default(TableIdentifier);
+            foreach (var key in candidate.HealthKeys)
+            {
+                var state = await _circuitBreaker.GetTableHealthAsync(key, context.RequestAborted).ConfigureAwait(false);
+                if (health is null || state.Status != DbtModelHealthStatus.Healthy)
+                {
+                    health = state;
+                    tableId = key;
+                }
+
+                if (state.Status != DbtModelHealthStatus.Healthy)
+                {
+                    break;
+                }
+            }
+
+            if (health is null)
             {
                 continue;
             }
 
-            var health = await _circuitBreaker.GetTableHealthAsync(tableId, context.RequestAborted).ConfigureAwait(false);
-            if (health.Status == DbtModelHealthStatus.Healthy && !string.Equals(tenant.Value, "default", StringComparison.OrdinalIgnoreCase))
-            {
-                var defaultTableId = new TableIdentifier("default", "default", modelName);
-                var defaultHealth = await _circuitBreaker.GetTableHealthAsync(defaultTableId, context.RequestAborted).ConfigureAwait(false);
-                if (defaultHealth.Status != DbtModelHealthStatus.Healthy)
-                {
-                    tableId = defaultTableId;
-                    health = defaultHealth;
-                }
-            }
-
+            var modelName = candidate.Label;
             bool isPrivileged = false;
             if (health.Status == DbtModelHealthStatus.Quarantined || health.Status == DbtModelHealthStatus.Degraded)
             {
-                var targetTable = await ResolveTargetTableAsync(tableRepo, tableId, modelName, context.RequestAborted).ConfigureAwait(false);
+                var targetTable = candidate.Table
+                    ?? await ResolveTargetTableAsync(tableRepo, tableId, modelName, context.RequestAborted).ConfigureAwait(false);
                 bool isGlobalAdmin = Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin, tenant.Value) ||
                                      Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
                 bool isTableOwner = false;
@@ -256,110 +265,5 @@ public sealed class DbtHealthExecutionMiddleware
         }
 
         return fallback;
-    }
-
-    private static HashSet<string> ExtractReferencedModels(
-        DocumentNode document,
-        IReadOnlyList<IVariableValueCollection>? variableCollections,
-        System.Text.Json.JsonElement? rawVariables)
-    {
-        var models = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var fragments = new Dictionary<string, FragmentDefinitionNode>(StringComparer.Ordinal);
-
-        foreach (var definition in document.Definitions)
-        {
-            if (definition is FragmentDefinitionNode fragmentDef)
-            {
-                fragments[fragmentDef.Name.Value] = fragmentDef;
-            }
-        }
-
-        // GQL-14: the visited set is per document and bounds cycles and repeated spreads.
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var definition in document.Definitions)
-        {
-            if (definition is OperationDefinitionNode opDef)
-            {
-                CollectModelsFromSelections(opDef.SelectionSet.Selections, models, fragments, visited, variableCollections, rawVariables);
-            }
-        }
-
-        return models;
-    }
-
-    private static void CollectModelsFromSelections(
-        IEnumerable<ISelectionNode> selections,
-        HashSet<string> models,
-        Dictionary<string, FragmentDefinitionNode> fragments,
-        HashSet<string> visited,
-        IReadOnlyList<IVariableValueCollection>? variableCollections,
-        System.Text.Json.JsonElement? rawVariables)
-    {
-        foreach (var selection in selections)
-        {
-            // GQL-14: type-agnostic traversal; type conditions are never evaluated (over-collection fails closed).
-            if (selection is InlineFragmentNode inlineFragment)
-            {
-                CollectModelsFromSelections(inlineFragment.SelectionSet.Selections, models, fragments, visited, variableCollections, rawVariables);
-            }
-            else if (selection is FragmentSpreadNode spread)
-            {
-                var fragmentName = spread.Name.Value;
-                if (fragments.TryGetValue(fragmentName, out var fragmentDef) && visited.Add(fragmentName))
-                {
-                    CollectModelsFromSelections(fragmentDef.SelectionSet.Selections, models, fragments, visited, variableCollections, rawVariables);
-                }
-            }
-            else if (selection is FieldNode fieldNode)
-            {
-                var name = fieldNode.Name.Value;
-                if (!name.StartsWith("__", StringComparison.Ordinal))
-                {
-                    models.Add(name);
-
-                    // Check arguments: if argument is "name" or "table"
-                    foreach (var arg in fieldNode.Arguments)
-                    {
-                        if (string.Equals(arg.Name.Value, "name", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(arg.Name.Value, "table", StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (arg.Value is StringValueNode strVal)
-                            {
-                                models.Add(strVal.Value);
-                            }
-                            else if (arg.Value is VariableNode varNode)
-                            {
-                                if (variableCollections != null)
-                                {
-                                    foreach (var variables in variableCollections)
-                                    {
-                                        if (variables.TryGetValue<StringValueNode>(varNode.Name.Value, out var strVarNode) && strVarNode != null)
-                                        {
-                                            models.Add(strVarNode.Value);
-                                        }
-                                    }
-                                }
-
-                                if (rawVariables is { ValueKind: System.Text.Json.JsonValueKind.Object } rawObj &&
-                                    rawObj.TryGetProperty(varNode.Name.Value, out var rawProp) &&
-                                    rawProp.ValueKind == System.Text.Json.JsonValueKind.String &&
-                                    rawProp.GetString() is { } rawStr &&
-                                    !string.IsNullOrWhiteSpace(rawStr))
-                                {
-                                    models.Add(rawStr);
-                                }
-                            }
-                        }
-                    }
-
-                    // Traverse nested selections (e.g. table { jsonRows } under fragments)
-                    if (fieldNode.SelectionSet != null)
-                    {
-                        CollectModelsFromSelections(fieldNode.SelectionSet.Selections, models, fragments, visited, variableCollections, rawVariables);
-                    }
-                }
-            }
-        }
     }
 }

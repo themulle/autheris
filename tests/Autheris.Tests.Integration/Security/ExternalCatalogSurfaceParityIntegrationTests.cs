@@ -115,6 +115,8 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("SurfaceParity"));
+                // the fixture domain doubles as its logical source and must be enabled (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_parity");
                 b.UseSetting("Gateway:Mcp:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");
             });
@@ -239,7 +241,7 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
         var surfaces = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
 
         // REST listings.
-        using (var doc = await GetJsonAsync(client, "/api/v1/catalog/objects?pageSize=100"))
+        using (var doc = await GetJsonAsync(client, "/api/v1/catalog/objects?limit=100"))
         {
             surfaces["rest:objects"] = Names(doc.RootElement.GetProperty("items").EnumerateArray().Select(static e => e.GetProperty("objectId").GetString()!));
         }
@@ -493,7 +495,7 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
             foreach (var table in HiddenTables)
             {
                 using var content = new StringContent("{\"hidden\":true}", Encoding.UTF8, "application/json");
-                using var response = await admin.PutAsync($"/api/v1/catalog/datasets/{table}/discovery", content);
+                using var response = await admin.PatchAsync($"/api/v1/catalog/datasets/{table}/catalog-settings", content);
                 response.StatusCode.ShouldBe(HttpStatusCode.OK, $"{table}: {await response.Content.ReadAsStringAsync()}");
             }
         }

@@ -42,13 +42,15 @@ public static partial class VirtualFilterEndpoints
                 return await AuditDeniedAsync(context, security, requiredRole).ConfigureAwait(false);
             }
 
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
+            var tenant = EndpointSecurity.GetRequestTenant(context);
+
+            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
             {
-                return Forbidden();
+                return preconditionError!;
             }
 
-            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant.Value), actor, context.RequestAborted).ConfigureAwait(false);
+            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant), actor, expected, context.RequestAborted).ConfigureAwait(false);
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(FilterView(saved));
         });
 
@@ -63,20 +65,22 @@ public static partial class VirtualFilterEndpoints
         ExecuteAsync(context, GatewayRole.GovernanceAdmin, async (security, actor) =>
         {
             var body = await ReadAsync<ProfileBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden();
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             // Declarative grant (D5): Data Governance of the target tenant only, checked here and again in the service.
-            if (!IsDataGovernance(context, security, tenant.Value))
+            if (!IsDataGovernance(context, security, tenant))
             {
                 return await AuditDeniedAsync(context, security, GatewayRole.GovernanceAdmin).ConfigureAwait(false);
             }
 
-            var model = body.ToModel(name, tenant.Value);
-            var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), context.RequestAborted).ConfigureAwait(false);
+            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
+            {
+                return preconditionError!;
+            }
+
+            var model = body.ToModel(name, tenant);
+            var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), expected, context.RequestAborted).ConfigureAwait(false);
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(ProfileView(saved));
         });
 
@@ -107,8 +111,8 @@ public static partial class VirtualFilterEndpoints
         valid_from = f.ValidFromColumn,
         valid_to = f.ValidToColumn,
         supersedes = f.Supersedes,
-        parameters = f.Parameters.Select(p => new { name = p.Name, type = p.Type.ToString(), is_list = p.IsList, max_values = p.MaxValues }),
-        evaluation_mode = f.EvaluationMode.ToString(),
+        parameters = f.Parameters.Select(p => new { name = p.Name, type = p.Type.ToWire(), is_list = p.IsList, max_values = p.MaxValues }),
+        evaluation_mode = f.EvaluationMode.ToWire(),
         key_set_max_age_seconds = f.KeySetMaxAge?.TotalSeconds,
         key_set_max_keys = f.KeySetMaxKeys,
         managed_by = f.ManagedBy,
@@ -189,14 +193,13 @@ public static partial class VirtualFilterEndpoints
         [JsonPropertyName("max_values")] public int MaxValues { get; set; } = 100;
 
         public RowPolicyParameter ToModel() =>
-            Enum.TryParse<RowPolicyParameterType>(Type, ignoreCase: true, out var parsed)
+            EnumWireFormat.TryParse<RowPolicyParameterType>(Type, out var parsed)
                 ? new RowPolicyParameter(Name, parsed, IsList, MaxValues)
-                : throw new ArgumentException($"Unknown parameter type '{Type}'.");
+                : throw new ArgumentException("Unknown parameter type.");
     }
 
     internal sealed class FilterBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
         [JsonPropertyName("source")] public string Source { get; set; } = string.Empty;
         [JsonPropertyName("key_columns")] public List<string>? KeyColumns { get; set; }
         [JsonPropertyName("from")] public TableRef? From { get; set; }
@@ -215,7 +218,7 @@ public static partial class VirtualFilterEndpoints
         {
             var parameters = (Parameters ?? []).Select(p => p.ToModel()).ToList();
             var mode = string.IsNullOrWhiteSpace(EvaluationMode) ? RowPolicyEvaluationMode.Live
-                : Enum.TryParse<RowPolicyEvaluationMode>(EvaluationMode, true, out var pm) ? pm : throw new ArgumentException($"Unknown evaluation_mode '{EvaluationMode}'.");
+                : EnumWireFormat.TryParse<RowPolicyEvaluationMode>(EvaluationMode, out var pm) ? pm : throw new ArgumentException("Unknown evaluation_mode.");
             if (Sql == null && From == null) throw new ArgumentException("A virtual filter needs 'from' or 'sql'.");
             return new VirtualFilter
             {
@@ -307,7 +310,6 @@ public static partial class VirtualFilterEndpoints
 
     internal sealed class ProfileBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
         [JsonPropertyName("grantee")] public GranteeBody? Grantee { get; set; }
         [JsonPropertyName("scope")] public string Scope { get; set; } = string.Empty;
         [JsonPropertyName("uncovered")] public string? Uncovered { get; set; }

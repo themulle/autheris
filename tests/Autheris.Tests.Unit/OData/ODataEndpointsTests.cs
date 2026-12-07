@@ -414,28 +414,22 @@ public sealed class ODataEndpointsTests
     public async Task HandleFlatEntitySetRequestAsync_ResolvesEntitySetName_AndExecutesQuery()
     {
         var context = CreateHttpContext(path: "/odata/v4/sales_dbo_invoices");
-        var table = new Autheris.Domain.Model.TableMetadata
-        {
-            Identifier = new TableIdentifier("sales", "dbo", "invoices"),
-            Table = new Autheris.Domain.Model.Table { SchemaName = "dbo", TableName = "invoices" }
-        };
-
-        var metadataRepo = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
-            Substitute.For<Autheris.Application.Common.Interfaces.ITableMetadataRepository>());
-        metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<Autheris.Domain.Model.TableMetadata>>([table]));
+        var tableId = new TableIdentifier("sales", "dbo", "invoices");
 
         var rows = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["id"] = 1 } };
-        var payload = ODataResponseFormatter.FormatEntitySetResponse("http://localhost:8080/odata/v4", table.Identifier, rows);
+        var payload = ODataResponseFormatter.FormatEntitySetResponse("http://localhost:8080/odata/v4", tableId, rows);
         var handler = CreateMockHandler(new ODataQueryResult(true, StatusCodes.Status200OK, payload));
+        handler.ResolveEntitySetAsync(Arg.Any<ClaimsPrincipal?>(), "sales_dbo_invoices", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<TableIdentifier?>(tableId));
 
         var result = await ODataEndpoints.HandleFlatEntitySetRequestAsync(
             "sales_dbo_invoices",
             handler,
-            metadataRepo,
             context
         );
 
         result.ShouldBeOfType<JsonHttpResult<object>>();
+        await handler.Received(1).ResolveEntitySetAsync(context.User, "sales_dbo_invoices", Arg.Any<CancellationToken>());
         await handler.Received(1).ExecuteEntitySetQueryAsync(
             Arg.Any<ClaimsPrincipal?>(),
             "http://localhost:8080/odata/v4",
@@ -452,97 +446,35 @@ public sealed class ODataEndpointsTests
     }
 
     [Fact]
-    public async Task HandleFlatEntitySetRequestAsync_WhenNotFound_Returns404()
+    public async Task HandleFlatEntitySetRequestAsync_WhenNotResolved_Returns404AndDoesNotExecute()
     {
-        var context = CreateHttpContext(path: "/odata/v4/unknown_table");
-        var metadataRepo = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
-            Substitute.For<Autheris.Application.Common.Interfaces.ITableMetadataRepository>());
-        metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<Autheris.Domain.Model.TableMetadata>>([]));
-
-        var handler = CreateMockHandler(new ODataQueryResult(true, StatusCodes.Status200OK, new { }));
-
-        var result = await ODataEndpoints.HandleFlatEntitySetRequestAsync(
-            "unknown_table",
-            handler,
-            metadataRepo,
-            context
-        );
-
-        var notFound = result.ShouldBeAssignableTo<IStatusCodeHttpResult>();
-        notFound.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-    }
-
-    [Fact]
-    public async Task HandleFlatEntitySetRequestAsync_WhenEntitySetBelongsToDifferentTenant_Returns404NotFound()
-    {
-        // SR15-31: User is in tenant "sales", but entity set belongs to tenant "finance"
+        // The handler resolves only names of the caller's authorized set (other tenants, denied or unknown tables resolve to null).
         var context = CreateHttpContext(path: "/odata/v4/finance_dbo_invoices");
-        var table = new Autheris.Domain.Model.TableMetadata
-        {
-            Identifier = new TableIdentifier("finance", "dbo", "invoices"),
-            Table = new Autheris.Domain.Model.Table { SchemaName = "dbo", TableName = "invoices" }
-        };
-
-        var metadataRepo = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
-            Substitute.For<Autheris.Application.Common.Interfaces.ITableMetadataRepository>());
-        metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<Autheris.Domain.Model.TableMetadata>>([table]));
-
         var handler = CreateMockHandler(new ODataQueryResult(true, StatusCodes.Status200OK, new { }));
+        handler.ResolveEntitySetAsync(Arg.Any<ClaimsPrincipal?>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<TableIdentifier?>(null));
 
         var result = await ODataEndpoints.HandleFlatEntitySetRequestAsync(
             "finance_dbo_invoices",
             handler,
-            metadataRepo,
             context
         );
 
         var notFound = result.ShouldBeAssignableTo<IStatusCodeHttpResult>();
         notFound.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-        await handler.DidNotReceive().ExecuteEntitySetQueryAsync(
-            Arg.Any<ClaimsPrincipal?>(),
-            Arg.Any<string>(),
-            Arg.Any<TableIdentifier>(),
-            Arg.Any<int?>(),
-            Arg.Any<int?>(),
-            Arg.Any<string?>(),
-            Arg.Any<bool>(),
-            Arg.Any<IReadOnlyDictionary<string, string[]>?>(),
-            Arg.Any<string?>(),
-            Arg.Any<string?>(),
-            Arg.Any<CancellationToken>());
+        await DidNotExecute(handler);
     }
 
     [Fact]
-    public async Task HandleFlatEntitySetRequestAsync_WhenEntityNameIsAmbiguousWithinTenant_Returns404NotFound()
+    public async Task HandleFlatEntitySetRequestAsync_SystemSegment_IsNotResolved()
     {
-        // SR15-31: Ambiguous match within tenant returns 404
-        var context = CreateHttpContext(path: "/odata/v4/sales_invoices");
-        var table1 = new Autheris.Domain.Model.TableMetadata
-        {
-            Identifier = new TableIdentifier("sales", "dbo", "invoices"),
-            Table = new Autheris.Domain.Model.Table { SchemaName = "dbo", TableName = "invoices" }
-        };
-        var table2 = new Autheris.Domain.Model.TableMetadata
-        {
-            Identifier = new TableIdentifier("sales", "archive", "invoices"),
-            Table = new Autheris.Domain.Model.Table { SchemaName = "archive", TableName = "invoices" }
-        };
-
-        var metadataRepo = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
-            Substitute.For<Autheris.Application.Common.Interfaces.ITableMetadataRepository>());
-        metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<Autheris.Domain.Model.TableMetadata>>([table1, table2]));
-
+        var context = CreateHttpContext(path: "/odata/v4/$batch");
         var handler = CreateMockHandler(new ODataQueryResult(true, StatusCodes.Status200OK, new { }));
 
-        var result = await ODataEndpoints.HandleFlatEntitySetRequestAsync(
-            "sales_invoices",
-            handler,
-            metadataRepo,
-            context
-        );
+        var result = await ODataEndpoints.HandleFlatEntitySetRequestAsync("$batch", handler, context);
 
-        var notFound = result.ShouldBeAssignableTo<IStatusCodeHttpResult>();
-        notFound.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+        result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+        await handler.DidNotReceiveWithAnyArgs().ResolveEntitySetAsync(default, default!, default);
     }
 
     [Theory]
@@ -577,11 +509,11 @@ public sealed class ODataEndpointsTests
         Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, env);
         Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(services);
         context.RequestServices = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
-        var repo = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
-            Substitute.For<Autheris.Application.Common.Interfaces.ITableMetadataRepository>());
-        repo.StubAllTables(Task.FromResult<IReadOnlyList<Autheris.Domain.Model.TableMetadata>>([]));
+        var handler = CreateMockHandler(new ODataQueryResult(true, 200, new object()));
+        handler.ResolveEntitySetAsync(Arg.Any<ClaimsPrincipal?>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<TableIdentifier?>(null));
 
-        var result = await ODataEndpoints.HandleFlatEntitySetRequestAsync("SecretEntity_XYZ", CreateMockHandler(new ODataQueryResult(true, 200, new object())), repo, context);
+        var result = await ODataEndpoints.HandleFlatEntitySetRequestAsync("SecretEntity_XYZ", handler, context);
         await result.ExecuteAsync(context);
 
         context.Response.StatusCode.ShouldBe(status);

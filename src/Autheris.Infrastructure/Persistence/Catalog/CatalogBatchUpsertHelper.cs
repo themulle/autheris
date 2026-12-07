@@ -618,6 +618,8 @@ internal static class CatalogBatchUpsertHelper
             }
         }
 
+        // One invalidation per chunk: every changed table gets its epoch bump, the governance broadcast goes out once.
+        var changedTables = new List<TableIdentifier>(count);
         for (var i = 0; i < count; i++)
         {
             if (classifications[i] == CatalogWriteClassification.Unchanged)
@@ -626,10 +628,11 @@ internal static class CatalogBatchUpsertHelper
             }
             else
             {
-                await repo.InvalidateTableEpochAsync(chunk[i].Identifier, ct).ConfigureAwait(false);
+                changedTables.Add(chunk[i].Identifier);
             }
         }
 
+        await repo.InvalidateTableEpochsAsync(changedTables, ct).ConfigureAwait(false);
         return outcomes;
     }
 

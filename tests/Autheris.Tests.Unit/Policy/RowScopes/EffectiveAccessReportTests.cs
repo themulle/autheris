@@ -128,19 +128,19 @@ public sealed class EffectiveAccessReportTests
             new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.*", Cursor: null, PageSize: 1));
 
         page1.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        page1.Report!.Truncated.ShouldBeTrue();
+        page1.Report!.NextCursor.ShouldNotBeNull();
         page1.Report.NextCursor.ShouldNotBeNullOrWhiteSpace();
-        page1.Report.Objects.Count.ShouldBe(1);
+        page1.Report.Items.Count.ShouldBe(1);
 
         var page2 = await h.Service.GetEffectiveAccessAsync(
             admin,
             new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.*", page1.Report.NextCursor, PageSize: 10));
 
         page2.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        page2.Report!.Truncated.ShouldBeFalse();
-        page2.Report.Objects.Count.ShouldBe(1);
+        page2.Report!.NextCursor.ShouldBeNull();
+        page2.Report.Items.Count.ShouldBe(1);
 
-        var ordersEntry = new[] { page1.Report.Objects[0], page2.Report.Objects[0] }
+        var ordersEntry = new[] { page1.Report.Items[0], page2.Report.Items[0] }
             .Single(o => o.Object == Orders.ToString());
 
         ordersEntry.Allowed.ShouldBeTrue();
@@ -231,7 +231,7 @@ public sealed class EffectiveAccessReportTests
             new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.orders"));
 
         result.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        var entry = result.Report!.Objects.ShouldHaveSingleItem();
+        var entry = result.Report!.Items.ShouldHaveSingleItem();
         entry.RedundantGrants.ShouldContain(f => f.GrantId == narrowSubset.Id && f.CoveredBy == broadSuperset.Id);
 
         var candidateId = Guid.Parse("30000000-0000-0000-0000-000000000003");
@@ -312,7 +312,7 @@ public sealed class EffectiveAccessReportTests
             new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.orders"));
 
         result.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        var entry = result.Report!.Objects.ShouldHaveSingleItem();
+        var entry = result.Report!.Items.ShouldHaveSingleItem();
         entry.EmptyHardIntersection.ShouldBeTrue();
         entry.HardPolicies.Count.ShouldBe(2);
     }
@@ -420,7 +420,7 @@ public sealed class EffectiveAccessReportTests
         // Owner querying other subject on owned vs unowned object -> OK on owned, Forbidden on unowned
         var ownerOnOwned = await h.Service.GetEffectiveAccessAsync(ownerCaller, new EffectiveAccessReportQuery(BobSid.Value, "pg.sales.orders"));
         ownerOnOwned.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        ownerOnOwned.Report!.Objects.Select(o => o.Object).ShouldBe([Orders.ToString()]);
+        ownerOnOwned.Report!.Items.Select(o => o.Object).ShouldBe([Orders.ToString()]);
 
         var ownerOnUnowned = await h.Service.GetEffectiveAccessAsync(ownerCaller, new EffectiveAccessReportQuery(BobSid.Value, "pg.sales.invoices"));
         ownerOnUnowned.Outcome.ShouldBe(EffectiveAccessOutcome.Forbidden);

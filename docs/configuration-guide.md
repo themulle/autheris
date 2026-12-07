@@ -277,6 +277,7 @@ SQL table reads (GraphQL, OData, MCP, connectors) run through the governed SQL p
 | :--- | :--- | :--- | :--- | :--- |
 | `DataSources:Connections:{sourceName}:Provider` | `string` | `"SqlServer"`, `"PostgreSql"`, `"Oracle"`, `"Databricks"` | `""` (required) | Database driver for the target data source. Any other value fails with `NotSupportedException`. |
 | `DataSources:Connections:{sourceName}:ConnectionString` | `string` | ADO.NET ConnStr | `""` | Connection string to the target database. DEP-7: outside Development, startup requires `SSL Mode=VerifyFull` (or `VerifyCA`) for PostgreSQL and `Encrypt=Mandatory`/`Strict` without `TrustServerCertificate=true` for SQL Server. |
+| `DataSources:Allowlist` | `string[]` | logical data source names | `[]` | Channel-neutral allowlist of data sources. A data source is enabled for every channel (REST, WebSQL, GraphQL, OData, MCP, Trino, ...) or for none. `WebSql:DefaultDataSourceName` is always enabled; every other source must be listed here (exact, case-insensitive match; no wildcards; blank entries are ignored). An empty list enables only the default data source. A `WebSql:DataSourceMappings` key, a catalog entry or a tenant list does not enable a source; a mapping key that is not enabled fails the start. With `SqlEndpoints:Procedures:Enabled`, `ConnectionName` and every `Procedures:AllowedDataSources` entry must be listed too, and the procedure login must hold EXECUTE-only grants. `WebSql:TenantDataSourceAllowlist` can only narrow the list. The removed key `WebSql:AllowedDataSources` fails the start. Removals from the list apply live (a reload denies the source at once); an added source or a changed `WebSql:DefaultDataSourceName` needs a restart, and a reload with a wildcard or an oversize entry is rejected as a whole (the last good list stays). |
 | `DataSources:RequireTenantColumn` | `bool` | `true`, `false` | `false` | Review E-5: when `true`, a table without a tenant column (`tenant_id`, `TenantId`, ...) is refused fail-closed instead of being read unscoped. |
 | `DataSources:TenantColumnExemptTables` | `string[]` | `schema.table` or `table` | `[]` | Tables that are deliberately shared across tenants and therefore exempt from `RequireTenantColumn`. For WebSQL DML an entry exempts a table only by its exact `schema.table` name (case-insensitive); a bare table name or a suffix never matches, and DML on any other table without a tenant column is refused. |
 
@@ -391,7 +392,7 @@ Controls the L1 in-memory cache, L2 Redis and the consistency check.
 #### `Caching.L1MemoryCache`
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `SizeLimitMb` | `int` | `16 .. 4096` | `512` | Maximum in-memory cache size in megabytes. |
+| `SizeLimitMb` | `int` | `16 .. 4096` | `512` | Maximum in-memory cache size in megabytes. The budget applies separately to the shared memory cache and to the consent decision cache, which has its own memory cache so that consent invalidation never evicts other cached data. |
 | `DefaultTtlMinutes` | `int` | `1 .. 120` | `10` | Default validity of cached consent decisions. |
 
 #### `Caching.Redis`
@@ -762,7 +763,7 @@ Enables the central connection to **OpenMetadata** for automated mirroring of me
 
 #### Removed: OpenSchema
 
-The `Gateway:OpenSchema` and `Gateway:Catalog:OpenSchema` keys were removed (OD-19). Setting either key triggers application startup failure via `LegacySwitchGuard`. Anonymous catalog access is not supported; authenticated users discover the catalog by default ("visible unless hidden"). Objects and columns can be explicitly hidden using `PUT /api/v1/catalog/datasets/{id}/discovery`, and the legacy `visibility` tier is ignored.
+The `Gateway:OpenSchema` and `Gateway:Catalog:OpenSchema` keys were removed (OD-19). Setting either key triggers application startup failure via `LegacySwitchGuard`. Anonymous catalog access is not supported; authenticated users discover the catalog by default ("visible unless hidden"). Objects and columns can be explicitly hidden using `PATCH /api/v1/catalog/datasets/{id}/catalog-settings` with `{"hidden":true}`, and the legacy `visibility` tier is ignored.
 
 > [!NOTE]
 > **Sensitivity Classification Ranking (D-4 & ADR-010)**:
@@ -863,7 +864,7 @@ Exposes authorized GraphQL persisted queries as typed tools for autonomous AI ag
 | `Mcp:Enabled` | `bool` | `true \| false` | `false` | Enables the MCP server (streamable HTTP at `Mcp:EndpointPath`, official MCP C# SDK, stateless). |
 | `Mcp:EndpointPath` | `string` | URL path | `"/mcp"` | Path of the MCP endpoint (streamable HTTP). |
 | `Mcp:MaxTokensPerCall` | `int` | `256 .. 128000` | `4096` | Maximum token budget per tool call; prevents context window overflows. |
-| `Mcp:MaxResultRows` | `int` | `1 .. 10000` | `100` | Maximum `query_sql` page size (a larger `page.size`, or a call without `page`, is run at this size before execution and the result carries `_meta.pageSizeCapped: true` when an explicit size was reduced; `next` stays valid) and upper limit of result rows for `query_dataset`, `call_procedure` and `sample_rows`. A smaller `limit` in the request is kept, a larger one never raises the limit; an invalid `limit` (0, negative, not an integer) is rejected. If rows of those tools were truncated, the result carries `truncated: true` and `rowCap`. `sample_rows` additionally stays limited to 20 rows. It no longer applies to `query_graphql`. A value `<= 0` falls back to `100`. |
+| `Mcp:MaxResultRows` | `int` | `1 .. 10000` | `100` | Maximum `query_sql` page size (a larger `page.size`, or a call without `page`, is run at this size before execution and the result carries `_meta.pageSizeCapped: true` when an explicit size was reduced; `next` stays valid) and upper limit of result rows for `query_dataset`, `call_procedure`, `sample_rows` and `invoke_api` data reads, of the changes `get_changes` returns per call, and of the groups of `query_metrics` (its `limit` is lowered to this value before the metric query runs; without a positive `limit` this value applies). A smaller `limit` in the request is kept, a larger one never raises the limit; an invalid `limit` (0, negative, not an integer) is rejected. If rows of those tools were truncated, the result carries `truncated: true` and `rowCap`. `sample_rows` additionally stays limited to 20 rows. It no longer applies to `query_graphql`. A value `<= 0` falls back to `100`. |
 | `Mcp:AllowedOperations` | `string[]` | GraphQL operations | `[]` | Allowlist of approved queries. |
 
 > `warn_allow_unmasked_ai_access` and `danger_bypass_mcp_auth` live exclusively under `Insecure` (ADR-012, phase 4).
@@ -947,7 +948,6 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
 | :--- | :--- | :--- | :--- |
 | `WebSql:Enabled` | `bool` | `true` | Enables the WebSQL and Trino statement endpoints. |
 | `WebSql:DefaultDataSourceName` | `string` | `"default"` | Default data source when no catalog/data source is specified explicitly. |
-| `WebSql:AllowedDataSources` | `string[]` | `[]` | List of globally approved data sources for WebSQL queries. |
 | `WebSql:TenantDataSourceAllowlist` | `Dictionary<string, string[]>` | `{}` | Tenant-specific restriction of allowed data sources. |
 | `WebSql:DefaultMaxRows` | `long` | `1000` | Rows of a query without `LIMIT` (`POST /api/v1/sql`). |
 | `WebSql:MaxAllowedRows` | `long` | `10000` | Upper limit for an explicit `LIMIT` (`0` = no upper limit). |
@@ -960,7 +960,6 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
 "WebSql": {
   "Enabled": true,
   "DefaultDataSourceName": "default",
-  "AllowedDataSources": ["sales", "finance", "analytics"],
   "DefaultMaxRows": 1000,
   "MaxAllowedRows": 10000,
   "ExecutionTimeoutSeconds": 30,
@@ -980,8 +979,11 @@ All SQL transports run through the same WebSQL pipeline. Without their own value
 | `RowLimits:Parquet:...` | WebSQL with `Accept: application/vnd.apache.parquet` | `ParquetEgress:MaxRowsPerFile` |
 | `RowLimits:SqlEndpoints:...` | Declared SQL endpoints (`/api/v1/queries/...`) | – |
 | `RowLimits:ArrowExport:...` | Arrow-Export (`POST /api/v1/export/arrow`) | `Arrow:MaxExportRows` |
+| `RowLimits:AsyncJob:...` | Asynchronous query jobs (`POST /api/v1/jobs/query`) | – |
 
-Results that reach the limit are reported as truncated (`truncated`, `X-Autheris-Truncated`, for Parquet additionally `X-Export-Truncated`).
+OData has its own entry that does not fall back to `WebSql`: `RowLimits:OData:DefaultMaxRows` (page size without `$top`, default 100) and `RowLimits:OData:MaxAllowedRows` (ceiling of `$top`, default 1000; 0 or less keeps 1000).
+
+Results that reach the limit are reported as truncated: a `truncated` body flag and `X-Autheris-Truncated: true` on WebSQL (synchronous and asynchronous statements), procedures, SQL endpoints, REST data, OLAP and async jobs (status and download); for Parquet additionally `X-Export-Truncated`; OData sends the header only and keeps the standard payload. Trino reports the `AUTHERIS_ROW_LIMIT` warning, GraphQL `extensions.pagination.isTruncated`, MCP tools `truncated` with `rowCap`.
 
 ```json
 "RowLimits": {
@@ -1092,7 +1094,7 @@ Identity realms are read from `Authentication:Realms` once at start and register
 | Everybody else | consent path: tables and columns allowed by the caller's active consents | same |
 | No principal, unauthenticated, invalid tenant claim | nothing | nothing |
 
-**Semantic metric catalog.** The in-memory semantic catalog (dbt semantic manifest, `GET /modules/dbt/metrics`, metric queries) is partitioned per tenant. A tenant sees only its own partition; the default tenant is the partition of principals without tenant claim. `GET /modules/dbt/metrics` and `GET /api/v1/analytics/metrics` return the full metric definition (filter template, type parameters, meta) only to `GovernanceAdmin` and `DbtAdmin`; everybody else gets name, type, label, description and unit.
+**Semantic metric catalog.** The in-memory semantic catalog (dbt semantic manifest, metric queries) is partitioned per tenant. A tenant sees only its own partition; the default tenant is the partition of principals without tenant claim. `GET /api/v1/analytics/metrics` returns the full metric definition (filter template, type parameters, meta) only to `GovernanceAdmin` and `DbtAdmin`; everybody else gets name, type, label, description and unit.
 
 The tenant signal of the tenant administrator view is derived from consent records and is not a hard tenant boundary; a dedicated tenant-owner attribute for tables is a separate topic.
 

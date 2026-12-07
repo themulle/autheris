@@ -292,7 +292,7 @@ public sealed partial class AdvisoryRegressionTests
         var audit = new InMemoryAuditLogRepository();
 
         var staging = new FederatedStagingService(registry, StubColumnMaskingProvider.Null, audit,
-            Options.Create(new GatewayOptions()), NullLogger<FederatedStagingService>.Instance);
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms", "sales", "hr"] } }), NullLogger<FederatedStagingService>.Instance);
         await staging.StageAsync([plan.StagingRequests.Single(r => r.Subtree != null)], user, TenantA,
             new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
 
@@ -527,8 +527,7 @@ public sealed partial class AdvisoryRegressionTests
         var result = await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(
             Guid.NewGuid(),
             ctx,
-            Substitute.For<Autheris.Application.Governance.Grants.Records.IGrantRecordExportService>(),
-            tenantId: "tenant-b");
+            Substitute.For<Autheris.Application.Governance.Grants.Records.IGrantRecordExportService>());
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
     }
 

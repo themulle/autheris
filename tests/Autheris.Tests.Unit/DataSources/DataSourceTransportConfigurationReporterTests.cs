@@ -186,8 +186,9 @@ public sealed class DataSourceTransportConfigurationReporterTests
     {
         using var resolver = new HierarchicalDataSourceOptionsResolver(
             new DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(
-                Config(DataSourceTransportFlags.WebSql | DataSourceTransportFlags.Rest, ("restricted", DataSourceTransportFlags.GraphQL), ("inheriting", null))));
-        var tables = Wp0.Tables(Wp0.Table("restricted", "a"), Wp0.Table("inheriting", "b"), Wp0.Table("noprofile", "c"));
+                Config(DataSourceTransportFlags.WebSql | DataSourceTransportFlags.Rest, ("restricted", DataSourceTransportFlags.GraphQL), ("inheriting", null))),
+            DataSourceTransportGateTests.EnablingMonitor("restricted", "inheriting", "noprofile"));
+        var tables = Wp0.Tables(Wp0.Table("restricted", "a"), Wp0.Table("inheriting", "b"), Wp0.Table("noprofile", "c"), Wp0.Table("not_enabled", "d"));
         var options = Wp0.Options(TenancyShape.Multi);
         var visibility = CatalogVisibilityTestFactory.Create(tables, Wp0.Consents(), options);
         var admin = Wp0.User("root", null, ["ClusterAdmin"]);
@@ -196,7 +197,9 @@ public sealed class DataSourceTransportConfigurationReporterTests
 
         var sources = await service.ListDatasourcesAsync(Wp0.Context(admin));
 
+        // a source that is not enabled is not listed, not even to an administrator
         sources.Count.ShouldBe(3);
+        sources.ShouldNotContain(x => x.Domain == "not_enabled");
         sources.Single(s => s.Domain == "restricted").AllowedTransports.ShouldBe(["GraphQL"]);
         sources.Single(s => s.Domain == "inheriting").AllowedTransports.ShouldBe(["WebSql", "Rest"], ignoreOrder: true);
         sources.Single(s => s.Domain == "noprofile").AllowedTransports.ShouldBe(["WebSql", "Rest"], ignoreOrder: true);

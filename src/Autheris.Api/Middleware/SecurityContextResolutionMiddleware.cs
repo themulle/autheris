@@ -194,12 +194,60 @@ public sealed class SecurityContextResolutionMiddleware(RequestDelegate next)
             "The tenant id is ambiguous (differs from another tenant id only in case) and is denied until an operator resolves the collision.", context.RequestAborted).ConfigureAwait(false);
     }
 
+    private static Task WriteCrossTenantForbiddenAsync(HttpContext context) =>
+        ApiProblems.WriteAsync(context, StatusCodes.Status403Forbidden, ApiErrorCodes.CrossTenantAccessForbidden,
+            "Cross-tenant access forbidden.", context.RequestAborted);
+
+    private readonly CrossTenantDenialAuditLimiter _denialAuditLimiter = new();
+
+    /// <summary>Best-effort, rate-limited audit of a refused tenant header in the caller's home bucket. Never echoes the header value.</summary>
+    private async Task WriteCrossTenantDenialAuditAsync(HttpContext context, CrossTenantHeaderException denied)
+    {
+        try
+        {
+            var time = context.RequestServices?.GetService<TimeProvider>() ?? TimeProvider.System;
+            if (!_denialAuditLimiter.TryAcquire(denied.UserSid.Value, time.GetUtcNow()))
+            {
+                return;
+            }
+
+            var audit = context.RequestServices?.GetService<Autheris.Application.Audit.IAuditWriter>();
+            if (audit is null)
+            {
+                return;
+            }
+
+            var template = (context.GetEndpoint() as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText;
+            await audit.RecordBestEffortAsync(new AuditLogEntry
+            {
+                TenantId = denied.HomeTenant ?? TenantId.Platform,
+                EventType = AuditEventTypes.CrossTenantAccessDenied,
+                ActorSid = denied.UserSid,
+                TargetTable = string.Empty,
+                Decision = "DENY",
+                TraceId = context.TraceIdentifier,
+                DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { reason = denied.Reason, path = template })
+            }, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.RequestServices?.GetService<ILoggerFactory>()?.CreateLogger<SecurityContextResolutionMiddleware>()
+                .LogError(ex, "Audit write for a cross-tenant header denial failed.");
+        }
+    }
+
     public async Task InvokeAsync(HttpContext context)
     {
         SecurityPrincipalContext securityContext;
         try
         {
             securityContext = SecurityContextFactory.CreateFromHttpContext(context);
+        }
+        catch (CrossTenantHeaderException denied)
+        {
+            await WriteCrossTenantDenialAuditAsync(context, denied).ConfigureAwait(false);
+            await WriteCrossTenantForbiddenAsync(context).ConfigureAwait(false);
+            return;
         }
         catch (SecurityException)
         {

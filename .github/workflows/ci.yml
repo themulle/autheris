@@ -448,6 +448,40 @@ jobs:
       - name: Boot the chart in kind
         run: bash deploy/scripts/helm-boot-test.sh
 
+  # Boots the root docker-compose stack (docker-compose.yml + docker-compose.dev.yml) with the freshly built gateway image and waits for
+  # /health/ready on the loopback port. No secrets, no image push; the database password is generated per run; the stack is always torn down.
+  compose-smoke:
+    name: Compose Smoke
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Publish the gateway (no test auth)
+        run: dotnet publish src/Autheris.Api/Autheris.Api.csproj -c Release -p:AutherisIncludeTestAuth=false -o dist/publish
+
+      - name: Build the gateway image (local only, not pushed)
+        run: docker build -f Dockerfile -t autheris:compose-smoke .
+
+      - name: Boot the compose stack
+        run: bash deploy/scripts/compose-smoke-test.sh
+
+      - name: Tear down the compose stack
+        if: always()
+        run: docker compose -p autheris-compose-smoke -f docker-compose.yml -f docker-compose.dev.yml down -v --remove-orphans || true
+
   # SQL compiler evidence gate (plan 9.5, 16.5). It must run on the merge result: a pull_request run checks out
   # refs/pull/N/merge by default, so no explicit `ref:` is set (a test in tests/Autheris.Tests.SqlCompilerGate asserts that).
   # There is deliberately no path filter (policy producers live outside src/TrinoSqlEngine) and no retry of any kind

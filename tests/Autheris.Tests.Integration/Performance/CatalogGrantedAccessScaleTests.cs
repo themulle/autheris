@@ -56,8 +56,8 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
     // 1,000 tables; the warm request (issue #1044: cached access view, issue #1047: batched page) costs a constant number of statements,
     // whatever the number of granted tables.
     [Theory]
-    [InlineData("/api/v1/catalog/objects?pageSize=50&accessStatus=granted", 200, 60)]
-    [InlineData("/api/v1/catalog/objects?pageSize=50&accessStatus=granted&q=t0001&sort=relevance", 200, 70)]
+    [InlineData("/api/v1/catalog/objects?limit=50&accessStatus=granted", 200, 60)]
+    [InlineData("/api/v1/catalog/objects?limit=50&accessStatus=granted&q=t0001&sort=relevance", 200, 70)]
     [InlineData("/api/v1/catalog/objects/facets?accessStatus=granted", 200, 20)]
     public async Task GrantedAccessFilter_StatementCount_DoesNotGrowWithTheGrantedTables(string path, int budget, int warmBudget)
     {
@@ -65,7 +65,7 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
 
         // The page itself (metadata of its 50 items) costs a bounded number of statements on a cold metadata cache; warm it with an
         // unfiltered page first, so the budget measures the access filter whatever order the tests run in.
-        await MeasureAsync("/api/v1/catalog/objects?pageSize=50");
+        await MeasureAsync("/api/v1/catalog/objects?limit=50");
 
         // Cold (first request of a fresh host scope cache) and warm request.
         var cold = await MeasureAsync(path);
@@ -94,12 +94,12 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
 
     // #1063 §4a: an internal-workflow pattern grant resolves container approver authorization set-based rather than once per table.
     [Theory]
-    [InlineData("/api/v1/catalog/objects?pageSize=50&accessStatus=granted", 200, 60)]
+    [InlineData("/api/v1/catalog/objects?limit=50&accessStatus=granted", 200, 60)]
     [InlineData("/api/v1/catalog/objects/facets?accessStatus=granted", 200, 20)]
     public async Task PatternGrantedAccessFilter_StatementCount_DoesNotGrowWithTheGrantedTables(string path, int budget, int warmBudget)
     {
         await _fixture.SeedAsync(TableCount);
-        await MeasureAsync("/api/v1/catalog/objects?pageSize=50", PatternUserSid, PatternGroupSid);
+        await MeasureAsync("/api/v1/catalog/objects?limit=50", PatternUserSid, PatternGroupSid);
 
         var cold = await MeasureAsync(path, PatternUserSid, PatternGroupSid);
         var warm = await MeasureAsync(path, PatternUserSid, PatternGroupSid);
@@ -238,6 +238,8 @@ public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrante
             Factory = Root.WithWebHostBuilder(b =>
             {
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
+                // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
+                b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_scale");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "100000");
                 b.UseSetting("Gateway:Catalog:Discovery:RequestsPerMinute", "100000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");

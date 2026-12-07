@@ -159,7 +159,7 @@ public sealed class ProfileAssignmentTests
             accessProfileRepository: fx,
             timeProvider: fx.Clock);
         var badRoleResult = await ConsentApiEndpoints.CreateRequestAsync(
-            new CreateConsentRequestBody(Kind: "profileAssignment", ProfileId: fx.ProfileId, Grantee: "AnalystRole", GranteeType: "Role", DurationDays: 14),
+            new CreateConsentRequestBody(Kind: "profileAssignment", ProfileId: fx.ProfileId, GranteeRef: new GranteeRefDto("ROLE", "AnalystRole"), DurationDays: 14),
             reqCtx, engine);
         await badRoleResult.ExecuteAsync(reqCtx);
         reqCtx.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);

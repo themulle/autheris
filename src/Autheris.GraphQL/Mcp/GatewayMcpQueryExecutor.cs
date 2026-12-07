@@ -62,13 +62,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         return trimmed;
     }
 
-    private int RowCap()
-    {
-        var cap = McpRowCap.ResolveCap(_options.CurrentValue.Mcp.MaxResultRows);
-        return Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var scopeLease)
-            ? scopeLease.ClampRows(cap)
-            : cap;
-    }
+    private int RowCap() => McpRowCap.ResolveToolCap(_options.CurrentValue.Mcp);
 
     public GatewayMcpQueryExecutor(
         IRequestExecutorProvider executorProvider,
@@ -776,6 +770,11 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         {
             _logger.LogDebug(ex, "Fast-path table not found for '{ToolName}'. Falling back to GraphQL operation.", toolName);
             return null;
+        }
+        catch (HitLStepUpRequiredException ex)
+        {
+            // STEP_UP_REQUIRED with the ticket of the challenge, never EXECUTION_FAILED.
+            return CreateMappedErrorResult(sessionContext.TenantId, toolName, ex);
         }
         catch (Exception ex)
         {

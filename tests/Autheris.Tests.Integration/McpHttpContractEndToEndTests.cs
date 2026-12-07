@@ -71,7 +71,7 @@ public sealed partial class McpHttpContractEndToEndTests : IClassFixture<McpHttp
             builder.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:MaxCostPerQuery", "10000");
             builder.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:MaxTokensCapacity", "100000");
             builder.UseSetting("Gateway:WebSql:Enabled", "true");
-            builder.UseSetting("Gateway:WebSql:AllowedDataSources:0", "default");
+            builder.UseSetting("Gateway:DataSources:Allowlist:0", "default");
         }
 
         protected override void Dispose(bool disposing)

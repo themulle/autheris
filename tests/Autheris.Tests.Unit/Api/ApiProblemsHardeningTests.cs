@@ -81,6 +81,44 @@ public sealed class ApiProblemsHardeningTests
     }
 
     [Fact]
+    public void Violations_extension_admits_only_the_typed_bounded_list()
+    {
+        // Issue #1662: the one structured extension carries typed records only, at most MaxViolations of them; policyIndex is numeric only.
+        var listed = new[] { new ProblemPolicyViolation(3, "default.sales.payroll", "SECRET_GRANT_REQUIRES_FOUR_EYES") };
+        var accepted = ApiProblems.Problem(400, "SECRET_GRANT_REQUIRES_FOUR_EYES", "x", extraExtensions: new Dictionary<string, object?>
+        {
+            ["violations"] = listed,
+            ["violationsTruncated"] = false,
+            ["policyIndex"] = 3,
+            ["target"] = "default.sales.payroll"
+        }).ShouldBeOfType<ProblemHttpResult>().ProblemDetails;
+
+        accepted.Extensions["violations"].ShouldBeSameAs(listed);
+        accepted.Extensions["violationsTruncated"].ShouldBe(false);
+        accepted.Extensions["policyIndex"].ShouldBe(3);
+        accepted.Extensions["target"].ShouldBe("default.sales.payroll");
+
+        foreach (var forged in new object?[]
+        {
+            new[] { new { policyIndex = 1, target = "x", code = "y", leak = "z" } },
+            new List<ProblemPolicyViolation>(listed),
+            new[] { "default.sales.payroll" },
+            "default.sales.payroll",
+            Enumerable.Repeat(listed[0], ApiProblems.MaxViolations + 1).ToArray()
+        })
+        {
+            var dropped = ApiProblems.Problem(400, "SECRET_GRANT_REQUIRES_FOUR_EYES", "x", extraExtensions: new Dictionary<string, object?>
+            {
+                ["violations"] = forged,
+                ["policyIndex"] = "3"
+            }).ShouldBeOfType<ProblemHttpResult>().ProblemDetails;
+
+            dropped.Extensions.ContainsKey("violations").ShouldBeFalse();
+            dropped.Extensions.ContainsKey("policyIndex").ShouldBeFalse();
+        }
+    }
+
+    [Fact]
     public void Problem_Extensions_Outside_Allowlist_Are_Dropped()
     {
         // NL-T-29 / NL-SC-27

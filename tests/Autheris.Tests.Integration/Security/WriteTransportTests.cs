@@ -243,7 +243,7 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
                 b.UseSetting("Gateway:WebSql:AllowDml", "true");
                 b.UseSetting("Gateway:DataSources:RequireTenantColumn", "true");
                 b.UseSetting("Gateway:WebSql:DefaultDataSourceName", Source);
-                b.UseSetting("Gateway:WebSql:AllowedDataSources:0", Source);
+                b.UseSetting("Gateway:DataSources:Allowlist:0", Source);
                 b.UseSetting("Gateway:OData:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");

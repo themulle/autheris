@@ -25,7 +25,7 @@ public static class TrustedDocumentAdminEndpoints
     public const string ReadScope = "trusted-documents:read";
     public const long MaxPutBodyBytes = 1024 * 1024;
 
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
     public static IEndpointRouteBuilder MapTrustedDocumentAdminEndpoints(this IEndpointRouteBuilder app)
     {
@@ -57,7 +57,7 @@ public static class TrustedDocumentAdminEndpoints
     {
         if (!HasWriteAccess(context.User, out var actor))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         if (!AppIdentity.IsValidAppId(appId) || !AppIdentity.IsValidVersion(version))
@@ -101,7 +101,7 @@ public static class TrustedDocumentAdminEndpoints
     {
         if (!HasWriteAccess(context.User, out var actor))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         if (!AppIdentity.IsValidAppId(appId) || !AppIdentity.IsValidVersion(version))
@@ -112,7 +112,7 @@ public static class TrustedDocumentAdminEndpoints
         try
         {
             var outcome = await service.RetireAsync(appId, version, actor!, context.RequestAborted).ConfigureAwait(false);
-            return outcome == TrustedDocumentRetireOutcome.NotFound ? Results.NotFound() : Results.NoContent();
+            return outcome == TrustedDocumentRetireOutcome.NotFound ? ApiProblems.NotFound(httpContext: context) : Results.NoContent();
         }
         catch (TrustedDocumentAdminException)
         {
@@ -124,7 +124,7 @@ public static class TrustedDocumentAdminEndpoints
     {
         if (!context.User.HasScope(WriteScope) && !context.User.HasScope(ReadScope))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         if (!AppIdentity.IsValidAppId(appId))
@@ -135,7 +135,7 @@ public static class TrustedDocumentAdminEndpoints
         var view = await service.GetAppAsync(appId, context.RequestAborted).ConfigureAwait(false);
         if (view is null)
         {
-            return Results.NotFound();
+            return ApiProblems.NotFound(httpContext: context);
         }
 
         return Results.Ok(new
@@ -166,7 +166,7 @@ public static class TrustedDocumentAdminEndpoints
         return true;
     }
 
-    private static IResult Forbidden() => Results.StatusCode(StatusCodes.Status403Forbidden);
+    private static IResult Forbidden(HttpContext context) => ApiProblems.Forbidden(httpContext: context);
 
     private static IResult Invalid() => ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The trusted document request is invalid.");
 }

@@ -44,7 +44,7 @@ public sealed partial class GovernedSqlExecutor
         {
             double factor = (costOpts.RowCostFactor <= 0.0) ? 0.01 : costOpts.RowCostFactor;
             long effectiveRows = rowLimit.DefaultMaxRows;
-            long rTerm = (long)Math.Ceiling(factor * (double)effectiveRows);
+            long rTerm = SqlStatementCostEstimator.RowTerm(factor, effectiveRows, SqlStatementCostEstimator.IsAggregateStatement(metadata), webSqlCost);
             long surchargedRTerm = (long)Math.Ceiling(rTerm * costOpts.UnindexedRootListSurchargeMultiplier);
             cost = (int)Math.Clamp((long)cost + (surchargedRTerm - rTerm), 1, int.MaxValue);
         }
@@ -77,7 +77,7 @@ public sealed partial class GovernedSqlExecutor
         }
 
         int cEst = CalculateEstimatedCost(request, metadata, indexHints);
-        int maxCost = _options.Value.WebSql?.Cost?.MaxStatementCost ?? 2000;
+        int maxCost = _options.Value.WebSql?.Cost?.MaxStatementCost ?? WebSqlCostOptions.DefaultMaxStatementCost;
 
         QueryCostAdmission admission;
         try

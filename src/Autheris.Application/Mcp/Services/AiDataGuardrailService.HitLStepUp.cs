@@ -32,6 +32,15 @@ public sealed partial class AiDataGuardrailService
         CancellationToken cancellationToken)
     {
         var rawArgsJson = request.ArgumentsJson ?? "{}";
+        if (IsQueryJobSubmit(tool))
+        {
+            // The job runs in a worker scope without this request: the supplied ticket travels with the queued request, and the worker
+            // binds and consumes it for the caller and statement like a ticket sent with POST /api/v1/jobs/query. It is handed on whatever
+            // the check below decides, because the worker validates it again.
+            ExtractStepUpTicket(request, rawArgsJson, out var jobTicketId, out _);
+            _stepUpTicketContext?.SetSuppliedTicketId(jobTicketId);
+        }
+
         if (!_options.Value.HitLStepUp.Enabled)
         {
             return new StepUpEvaluationOutcome(null, rawArgsJson);
@@ -71,19 +80,8 @@ public sealed partial class AiDataGuardrailService
         ExtractStepUpTicket(request, rawArgsJson, out var suppliedTicketId, out var strippedArgsJson);
         var requesterSid = CallerSidOf(sessionContext);
         var tenantId = string.IsNullOrWhiteSpace(sessionContext.TenantId) ? TenantId.Platform.Value! : sessionContext.TenantId;
-        var canonicalArgs = CanonicalizeJsonForDigest(strippedArgsJson);
-
         var outcome = await _stepUpEnforcer.EnforceAsync(
-            new HitLStepUpRequest(
-                Surface: tool.Name,
-                Principal: null,
-                TenantId: tenantId,
-                RequesterSid: requesterSid,
-                Tables: targets,
-                SuppliedTicketId: suppliedTicketId,
-                CanonicalPayload: canonicalArgs,
-                RequireRestrictedScope: false,
-                ThrowOnDeny: false),
+            StepUpRequestFor(tool, sessionContext, tenantId, requesterSid, targets, suppliedTicketId, strippedArgsJson),
             cancellationToken).ConfigureAwait(false);
 
         if (outcome.Allowed)
@@ -111,6 +109,51 @@ public sealed partial class AiDataGuardrailService
             0,
             cancellationToken).ConfigureAwait(false);
         return new StepUpEvaluationOutcome(McpToolError.Fail(McpErrorCodes.Forbidden), strippedArgsJson);
+    }
+
+    private static bool IsQueryJobSubmit(McpToolDefinition tool) =>
+        string.Equals(tool.Name, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A tool call is bound to the tool and its canonical arguments and consumes the ticket here. A <c>submit_query_job</c> is bound to
+    /// the statement exactly as its job will run it (SQL surface, raw SQL, the session principal), so the challenge raised here is the
+    /// one the worker accepts. Its ticket is consumed here only when the worker will not enforce step-up for this caller (no
+    /// restricted scope); otherwise the worker consumes it, and nothing here vouches for the job.
+    /// </summary>
+    private HitLStepUpRequest StepUpRequestFor(
+        McpToolDefinition tool,
+        McpSessionContext sessionContext,
+        string tenantId,
+        string requesterSid,
+        IReadOnlyList<HitLStepUpTableTarget> targets,
+        string? suppliedTicketId,
+        string strippedArgsJson)
+    {
+        if (IsQueryJobSubmit(tool) && McpDatasetTools.TryGetStringArgument(strippedArgsJson, "sql", out var sql) && sql is not null)
+        {
+            return new HitLStepUpRequest(
+                Surface: HitLStepUpEnforcer.SqlSurface,
+                Principal: McpProtocolHandler.BuildPrincipalFromSession(sessionContext, _timeProvider),
+                TenantId: tenantId,
+                RequesterSid: requesterSid,
+                Tables: targets,
+                SuppliedTicketId: suppliedTicketId,
+                CanonicalPayload: sql,
+                RequireRestrictedScope: false,
+                ThrowOnDeny: false,
+                ConsumeWhenRestrictedScopeHeld: false);
+        }
+
+        return new HitLStepUpRequest(
+            Surface: tool.Name,
+            Principal: null,
+            TenantId: tenantId,
+            RequesterSid: requesterSid,
+            Tables: targets,
+            SuppliedTicketId: suppliedTicketId,
+            CanonicalPayload: CanonicalizeJsonForDigest(strippedArgsJson),
+            RequireRestrictedScope: false,
+            ThrowOnDeny: false);
     }
 
     private async ValueTask<McpToolCallResult> BlockForStepUpChallengeAsync(

@@ -62,6 +62,7 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
                 ["Gateway:DataSources:Connections:alpha:DefaultSchema"] = "public",
                 ["Gateway:DataSources:Connections:alpha:ConnectionString"] = ConnectionString,
                 ["Gateway:DataSources:Connections:beta:Provider"] = "PostgreSql",
+                ["Gateway:DataSources:Allowlist:0"] = "beta",
                 ["Gateway:DataSources:Connections:beta:DefaultSchema"] = "public",
                 ["Gateway:DataSources:Connections:beta:ConnectionString"] = ConnectionString,
                 ["Gateway:WebSql:Enabled"] = "true",

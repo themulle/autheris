@@ -753,8 +753,8 @@ public sealed partial class McpDatasetCatalog
     /// </summary>
     public static string SqlNameOf(TableIdentifier id, Autheris.Domain.Options.GatewayOptions? gatewayOptions = null)
     {
-        var catalog = gatewayOptions?.WebSql is { } webSql &&
-            Autheris.Application.Sql.Services.SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(webSql, id.Domain, out var resolved)
+        var catalog = gatewayOptions is not null &&
+            Autheris.Application.Sql.Services.SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(gatewayOptions, id.Domain, out var resolved)
             ? resolved
             : id.Domain;
         return $"{catalog}.{id.Schema}.{id.TableName}";

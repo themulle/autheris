@@ -46,6 +46,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
     private static TableMetadata Meta(TableIdentifier id, IReadOnlyDictionary<string, MaskingRule>? masking = null, bool active = true) => new()
     {
         Identifier = id,
+        OwnerTenantId = "tenant-a",
         Table = new Table { SourceType = "sql", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = id.TableName, IsActive = active },
         Columns = [new TableColumn { ColumnName = "a", DataType = "integer" }, new TableColumn { ColumnName = "b", DataType = "integer" }, new TableColumn { ColumnName = "ssn", DataType = "varchar" }],
         ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>(),
@@ -54,7 +55,10 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
     private static HttpContext Context(string? sid = "S-1-5-21-ADMIN")
     {
-        var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
+        // a table without a stored owner belongs to the catalog owner (the default tenant), and key writes reach only the tables of the request tenant (issue #1625)
+        var services = new ServiceCollection().AddLogging().AddOptions()
+            .AddSingleton(Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }))
+            .BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.Response.Body = new MemoryStream();
         ctx.TraceIdentifier = "trace-1";
@@ -106,6 +110,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         var spy = Substitute.For<ITableMetadataRepository>();
         spy.GetActiveTableIdentifierByIdAsync(id, Arg.Any<CancellationToken>()).Returns(Orders);
         spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
+        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
         spy.ReplaceTableKeyDefinitionAsync(Orders, Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<TableIndexDefinition>>(), Arg.Any<IReadOnlyList<KeyColumnDirection>?>(), Arg.Any<CancellationToken>())
             .Returns(new TableKeyDefinitionChange(new([], []), new(["a"], [])));
 
@@ -120,6 +125,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
     {
         var spy = Substitute.For<ITableMetadataRepository>();
         spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
+        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
         spy.ReplaceTableKeyDefinitionAsync(Orders, Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<TableIndexDefinition>>(), Arg.Any<IReadOnlyList<KeyColumnDirection>?>(), Arg.Any<CancellationToken>())
             .Returns(new TableKeyDefinitionChange(new([], []), new(["a"], [])));
 
@@ -338,7 +344,6 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
     [Theory]
     [InlineData("/api/v1/catalog/datasets/{id}/keys")]
-    [InlineData("/api/catalog/datasets/{id}/keys")]
     public void Route_RequiresGovernanceAdmin_SoAnonymous401_AndNonAdmin403(string pattern)
     {
         var builder = WebApplication.CreateBuilder();

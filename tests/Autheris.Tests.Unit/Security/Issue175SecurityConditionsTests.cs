@@ -152,7 +152,7 @@ public class Issue175SecurityConditionsTests
     [InlineData("POST", "/api/v1/governance/consents/apply", false, StatusCodes.Status403Forbidden)]
     [InlineData("POST", "/api/governance/consents/bundle", false, StatusCodes.Status403Forbidden)]
     [InlineData("POST", "/api/governance/plans/apply", false, StatusCodes.Status403Forbidden)]
-    [InlineData("POST", "/api/governance/hitl/approve", false, StatusCodes.Status403Forbidden)]
+    [InlineData("POST", "/api/governance/hitl/tickets/T-1/decision", false, StatusCodes.Status403Forbidden)]
     public async Task T_SEC_GOV175_01_ReadOnlyToken_RouteAuthorization(string method, string path, bool expectedPassed, int expectedStatusCode)
     {
         var (passed, status) = await InvokeMiddlewareAsync(ReadOnlyPrincipal(), method, path);

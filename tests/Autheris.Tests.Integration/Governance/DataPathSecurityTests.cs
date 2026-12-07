@@ -221,11 +221,11 @@ public class DataPathSecurityTests : IDisposable
         var accessor = CreateAccessor(new Sid("S-1-5-21-ADMIN"), roles: ["ClusterAdmin"]);
         accessor.HttpContext!.Items["Autheris.DomainScope"] = "finance";
 
-        var catalogFromScope = await _query.GetCatalogAsync(domain: null, first: null, after: null, search: null,
+        var catalogFromScope = await _query.GetCatalogAsync(domain: null, first: null, offset: null, search: null,
             _repository, _repository, accessor, options, _visibility);
         catalogFromScope.All(t => t.Domain == "finance").ShouldBeTrue();
 
-        var emptyDomainCatalog = await _query.GetCatalogAsync(domain: "nonexistent", first: null, after: null, search: null,
+        var emptyDomainCatalog = await _query.GetCatalogAsync(domain: "nonexistent", first: null, offset: null, search: null,
             _repository, _repository, accessor, options, _visibility);
         emptyDomainCatalog.ShouldBeEmpty();
     }
@@ -236,7 +236,7 @@ public class DataPathSecurityTests : IDisposable
         var options = Options.Create(new GatewayOptions());
         var accessor = CreateAccessor(new Sid("S-1-5-21-ADMIN"), roles: ["ClusterAdmin"]);
 
-        var searchResult = await _query.GetCatalogAsync(domain: null, first: 1, after: null, search: "finance_table_1",
+        var searchResult = await _query.GetCatalogAsync(domain: null, first: 1, offset: null, search: "finance_table_1",
             _repository, _repository, accessor, options, _visibility);
         searchResult.Count.ShouldBe(1);
         searchResult[0].TableName.ShouldBe("finance_table_1");

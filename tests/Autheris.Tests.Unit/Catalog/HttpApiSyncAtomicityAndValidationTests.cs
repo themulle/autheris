@@ -191,6 +191,31 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
     }
 
     [Fact]
+    public async Task Endpoint_http_api_apply_rejection_carries_stable_code_and_reason()
+    {
+        var (service, repo, _) = CreateHarness();
+        var body = JsonSerializer.Serialize(new
+        {
+            commit = Commit1,
+            planHash = new string('c', 64),
+            files = new[]
+            {
+                new { path = "apis/billing.api.yaml", content = MultiEndpointApiYaml },
+                new { path = "apis/billing.openapi.json", content = ThreeTableOpenApiJson }
+            }
+        });
+
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, httpApiSync: service);
+
+        ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
+        var json = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value!);
+        json.GetProperty("code").GetString().ShouldBe("HTTP_API_SYNC_REJECTED");
+        json.GetProperty("reason").GetString().ShouldBe(HttpApiSyncReasons.PlanHashMismatch);
+        json.TryGetProperty("fileIndex", out _).ShouldBeFalse();
+        repo.Tables.ShouldBeEmpty();
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public async Task SEC_EndpointOpenApiInvalidSchemaKey_Returns422WithNamedReasonNotGeneric400()
     {
@@ -205,11 +230,13 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
             }
         });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, apply: false, httpApiSync: service);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body, dryRun: true), null, httpApiSync: service);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
         var json = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value!);
-        json.GetProperty("code").GetString().ShouldBe("UNPROCESSABLE_ENTITY");
+        json.GetProperty("code").GetString().ShouldBe("HTTP_API_SYNC_REJECTED");
+        json.GetProperty("reason").GetString().ShouldBe(HttpApiSyncReasons.TableNameInvalid);
+        json.GetProperty("fileIndex").GetInt32().ShouldBe(1);
         json.GetProperty("detail").GetString()!.ShouldContain(HttpApiSyncReasons.TableNameInvalid);
         audit.Entries.ShouldContain(e =>
             e.EventType == AuditEventTypes.HttpApiSyncRejected &&
@@ -514,7 +541,7 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
             }
         });
 
-        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, apply: true, httpApiSync: service);
+        var result = await ProductEndpoints.SyncAsync(CreateEndpointContext(body), null, httpApiSync: service);
 
         var detail = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value!).GetProperty("detail").GetString()!;
         detail.ShouldNotContain(schemaKey);
@@ -567,7 +594,7 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
         """;
     }
 
-    private static DefaultHttpContext CreateEndpointContext(string body)
+    private static DefaultHttpContext CreateEndpointContext(string body, bool dryRun = false)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, SyncSid.Value)], "test");
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
@@ -580,6 +607,11 @@ public sealed class HttpApiSyncAtomicityAndValidationTests
             ClusterRoles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
+        if (dryRun)
+        {
+            context.Request.QueryString = new QueryString("?dryRun=true");
+        }
+
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Request.ContentType = "application/json";
         return context;

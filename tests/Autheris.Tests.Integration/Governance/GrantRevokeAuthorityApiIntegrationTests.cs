@@ -291,6 +291,6 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         var body = await response.Content.ReadAsStringAsync();
         body.ShouldContain(seeded.Grant.Id.ToString("D"));
         body.ShouldContain(seeded.CatalogGrant.Id.ToString("D"));
-        (await owner.GetAsync("/api/v1/consent/inbox?cursor=not-a-cursor")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await owner.GetAsync("/api/v1/me/inbox?kind=CONSENT_REQUEST&cursor=not-a-cursor")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 }

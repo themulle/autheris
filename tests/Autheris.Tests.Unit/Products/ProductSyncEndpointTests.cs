@@ -43,13 +43,41 @@ public sealed class ProductSyncEndpointTests
         return context;
     }
 
-    private Task<IResult> SyncAsync(HttpContext context, bool apply) =>
-        ProductEndpoints.SyncAsync(context, new ProductSyncService(_h.Service, _h.Store, _h.Audit), apply);
+    private Task<IResult> SyncAsync(HttpContext context, bool apply)
+    {
+        if (!apply)
+        {
+            context.Request.QueryString = new QueryString("?dryRun=true");
+        }
+
+        return ProductEndpoints.SyncAsync(context, new ProductSyncService(_h.Service, _h.Store, _h.Audit));
+    }
 
     private static int StatusOf(IResult result) => ((IStatusCodeHttpResult)result).StatusCode ?? 0;
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("?dryRun=yes")]
+    [InlineData("?dryRun=1")]
+    [InlineData("?dryRun=")]
+    [InlineData("?dryRun=true&dryRun=true")]
+    public async Task Invalid_dryRun_returns_400_without_tenant_lock_or_service_call(string query)
+    {
+        var context = ContextOf(readOnly: false);
+        context.Request.QueryString = new QueryString(query);
+        var body = context.Request.Body;
+
+        // A null service would fault on any use; the 400 must come before the lock, body read and service call.
+        var result = await ProductEndpoints.SyncAsync(context, null);
+
+        StatusOf(result).ShouldBe(StatusCodes.Status400BadRequest);
+        body.Position.ShouldBe(0);
+        _h.Audit.Entries.ShouldBeEmpty();
+    }
+
     [Fact]
-    public async Task SyncApply_ReadOnlyToken_IsRefused()
+    [Trait("Category", "Security")]
+    public async Task ReadOnly_token_apply_is_403_and_dryRun_allowed_as_before()
     {
         var refused = await SyncAsync(ContextOf(readOnly: true), apply: true);
 

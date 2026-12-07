@@ -47,5 +47,8 @@ internal sealed class DmlAuditContext
     /// <summary>the analysis found a<c>WITH RECURSIVE</c>; known before any compile, so rejection audits can carry the flag.</summary>
     public bool HasRecursiveCte { get; set; }
 
+    /// <summary>The Stage-1 analysis of the statement once it succeeded; rejection audits take the cost estimate from it instead of parsing again.</summary>
+    public SqlQueryMetadata? Analysis { get; set; }
+
     public bool IsDml => StatementType is SqlStatementType.Insert or SqlStatementType.Update or SqlStatementType.Delete;
 }

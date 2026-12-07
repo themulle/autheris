@@ -97,7 +97,9 @@ public sealed class AnalyticsAggregationErrorCodesEndpointTests
         { new AggregationGroupKeyNotSupportedException(Autheris.Application.DataSources.Services.GroupKeyTypeFamily.Xml), 422, "AGGREGATION_NOT_SUPPORTED", NotSupportedMessage },
         { new AggregationGroupKeyNotSupportedException(Autheris.Application.DataSources.Services.GroupKeyTypeFamily.Spatial), 422, "AGGREGATION_NOT_SUPPORTED", NotSupportedMessage },
         { new AggregationGroupKeyNotSupportedException(Autheris.Application.DataSources.Services.GroupKeyTypeFamily.Unknown), 422, "AGGREGATION_NOT_SUPPORTED", NotSupportedMessage },
-        { new SqlTimeZoneException(GovernedSqlErrorCodes.FunctionUnsupportedDialect), 422, "AGGREGATION_NOT_SUPPORTED", NotSupportedMessage }
+        { new SqlTimeZoneException(GovernedSqlErrorCodes.FunctionUnsupportedDialect), 422, "AGGREGATION_NOT_SUPPORTED", NotSupportedMessage },
+        // #1556 (C6): the one required-filter exception answers its own code on analytics, not INVALID_AGGREGATION_QUERY.
+        { new RequiredFilterColumnMissingException(Sentinel), 400, GovernedSqlErrorCodes.RequiredFilterColumnMissing, GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.RequiredFilterColumnMissing) }
     };
 
     [Theory]

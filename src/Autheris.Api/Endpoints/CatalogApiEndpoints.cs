@@ -13,6 +13,7 @@ using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Localization;
+using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Catalog.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -45,10 +46,6 @@ public static partial class CatalogApiEndpoints
             HttpContext httpContext,
             CancellationToken ct) =>
             CatalogDiscoveryApiHelpers.GetDatasetDetailAsync(datasetId, discoveryService, httpContext, ApplyCatalogLanguageAndVary, CreateRequestContext, ct))
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
-        group.MapGet("/domains", ListBusinessDomainsAsync)
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -124,11 +121,6 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
-        // Also expose on /api/governance/datasources (R-54)
-        app.MapPost("/api/governance/datasources", RegisterDatasourceHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
         group.MapGet("/search", (
             string? q,
             string? domain,
@@ -196,7 +188,7 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
 
-        // Issue #94: PUT /api/v1/catalog/datasets/{id}/keys (and /api/catalog/datasets/{id}/keys)
+        // Issue #94: PUT /api/v1/catalog/datasets/{id}/keys
         group.MapPut("/datasets/{id}/keys", SetDatasetKeysHandler)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
@@ -207,16 +199,8 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
 
-        app.MapPut("/api/catalog/datasets/{id}/keys", SetDatasetKeysHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
-
-        // Issue #221: PUT /api/v1/catalog/datasets/{id}/required-filters (and /api/catalog/datasets/{id}/required-filters)
+        // Issue #221: PUT /api/v1/catalog/datasets/{id}/required-filters
         group.MapPut("/datasets/{id}/required-filters", SetDatasetRequiredFiltersHandler)
-        .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
-        app.MapPut("/api/catalog/datasets/{id}/required-filters", SetDatasetRequiredFiltersHandler)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
@@ -237,8 +221,6 @@ public static partial class CatalogApiEndpoints
         // Issue #111: dataset tags and discovery flags. RequireAuthorization() only: owners must reach the routes, so the
         // decision (admin class, owner or delegate) is taken inside DatasetCatalogAdminService.
         MapDatasetCatalogRoutes(group);
-        var legacyCatalog = app.MapGroup("/api/catalog").WithIngressTransport(DataSourceTransportFlags.Rest);
-        MapDatasetCatalogRoutes(legacyCatalog);
 
         group.MapPut("/relations/{relationId:guid}/cross-data-source", SetRelationCrossDataSourceAsync)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
@@ -256,7 +238,7 @@ public static partial class CatalogApiEndpoints
     {
         if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: context);
         }
 
         var updated = await relationRepo.SetRelationCrossDataSourceOptInAsync(relationId, request.AllowCrossDataSource, ct);
@@ -273,34 +255,10 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        group.MapPut("/datasets/{id}/tags", PutDatasetTagsHandler)
+        group.MapPatch("/datasets/{id}/catalog-settings", PatchDatasetCatalogSettingsHandler)
+        .WithRequestBodyLimit(PatchBodyLimitBytes)
         .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogTagsChanged);
-
-        group.MapPost("/datasets/{id}/tags", PostDatasetTagsHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogTagsChanged);
-
-        group.MapPut("/datasets/{id}/discovery", PutDatasetDiscoveryHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogVisibilityChanged);
-
-        group.MapPut("/datasets/{id}/privacy", PutDatasetPrivacyHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogMinGroupSizeChanged);
-    }
-
-    internal static async Task<IResult> PutDatasetPrivacyHandler(
-        string id,
-        SetDatasetPrivacyDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request is null || (request.MinGroupSize is null && !request.NonPersonal.HasValue)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null, request.MinGroupSize, request.NonPersonal);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
+        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogSettingsChanged);
     }
 
     internal static async Task<IResult> GetDatasetCatalogSettingsHandler(
@@ -310,46 +268,7 @@ public static partial class CatalogApiEndpoints
         CancellationToken ct)
         => MapCatalogResult(await service.GetAsync(httpContext.User, id, ct).ConfigureAwait(false));
 
-    internal static async Task<IResult> PutDatasetTagsHandler(
-        string id,
-        SetDatasetTagsDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request?.Tags is null
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(request.Tags, null, null);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
-    }
-
-    internal static async Task<IResult> PostDatasetTagsHandler(
-        string id,
-        ChangeDatasetTagsDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request is null || (request.Add is null && request.Remove is null)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, request.Add, request.Remove);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
-    }
-
-    internal static async Task<IResult> PutDatasetDiscoveryHandler(
-        string id,
-        SetDatasetDiscoveryDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request is null || (!request.Hidden.HasValue && request.HiddenColumns is null && !request.SamplesDisabled.HasValue)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null, null, null, request.Hidden, request.HiddenColumns, request.SamplesDisabled);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
-    }
-
-    /// <summary>One mapping for all four routes; NotFound has one fixed body so unknown, inactive and non-manageable datasets cannot be told apart.</summary>
+    /// <summary>One mapping for GET and PATCH catalog-settings; NotFound has one fixed body so unknown, inactive and non-manageable datasets cannot be told apart.</summary>
     private static IResult MapCatalogResult(Autheris.Application.Governance.Interfaces.DatasetCatalogResult result)
     {
         switch (result.Outcome)
@@ -378,6 +297,33 @@ public static partial class CatalogApiEndpoints
             default:
                 return ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The dataset was not found.");
         }
+    }
+
+    /// <summary>
+    /// A key or required-filter change reaches only a table of the request tenant. A table without an owner tenant (shared catalog) is changed by a
+    /// canonical ClusterAdmin or by the catalog owner tenant. This is broader than discovery artifact mutations, which allow only the catalog owner
+    /// tenant: a ClusterAdmin is global, and an owned table of another tenant still needs that tenant selected. Foreign and unknown tables answer alike.
+    /// </summary>
+    private static bool MayMutateTable(HttpContext httpContext, TableMetadata table)
+    {
+        var requestTenant = EndpointSecurity.GetRequestTenant(httpContext);
+        if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier))
+        {
+            return SemanticVirtualTables.BelongsToTenant(table, requestTenant);
+        }
+
+        if (!string.IsNullOrWhiteSpace(table.OwnerTenantId))
+        {
+            return string.Equals(table.OwnerTenantId, requestTenant.Value, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
+        {
+            return true;
+        }
+
+        var gatewayOptions = (httpContext.RequestServices?.GetService(typeof(IOptions<GatewayOptions>)) as IOptions<GatewayOptions>)?.Value ?? new GatewayOptions();
+        return CallerScopeResolver.IsOwner(requestTenant, TenantResolver.EffectiveDefaultOf(gatewayOptions.Tenancy));
     }
 
     private static IResult DatasetKeysNotFound() => ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The dataset was not found.");
@@ -426,7 +372,7 @@ public static partial class CatalogApiEndpoints
         if (httpContext.User.GetUserSid() is not { } actorSid)
         {
             // Fail closed: a change without an identifiable actor is never written (no placeholder SID in the HMAC-chained audit).
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return ApiProblems.Forbidden(httpContext: httpContext);
         }
 
         if (request == null)
@@ -436,6 +382,23 @@ public static partial class CatalogApiEndpoints
 
         var tableId = await ResolveActiveDatasetAsync(id, metadataRepository, ct).ConfigureAwait(false);
         if (tableId is null)
+        {
+            return DatasetKeysNotFound();
+        }
+
+        TableMetadata? keysTarget;
+        try
+        {
+            keysTarget = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
+        }
+        catch (TableMetadataUnavailableException)
+        {
+            // The stored key definition is invalid: it must stay replaceable (repair). The catalog row exists (resolved above) and the stored catalog
+            // keeps no owner per table, so the ownership rule is applied to the bare identifier, never skipped.
+            keysTarget = new TableMetadata { Identifier = tableId.Value };
+        }
+
+        if (keysTarget is null || !MayMutateTable(httpContext, keysTarget))
         {
             return DatasetKeysNotFound();
         }
@@ -580,7 +543,7 @@ public static partial class CatalogApiEndpoints
         }
 
         var meta = await metadataRepository.GetTableMetadataAsync(tableId.Value, ct).ConfigureAwait(false);
-        if (meta is null)
+        if (meta is null || !MayMutateTable(httpContext, meta))
         {
             return DatasetKeysNotFound();
         }

@@ -70,6 +70,9 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
     private readonly IProtectionSnapshotProvider? _protectionProvider;
     private readonly Autheris.Application.Procedures.Interfaces.IProcedureRegistry? _procedureRegistry;
     private readonly Autheris.Application.Products.IDataProductRepository? _productRepository;
+    private readonly Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager? _jobManager;
+    private readonly Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? _changeDetection;
+    private readonly Autheris.Application.Security.IHitLStepUpTicketContext? _stepUpTicketContext;
 
     public McpToolExecutionHandler(
         IGovernedSqlExecutionService sqlExecutionService,
@@ -95,8 +98,14 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         Autheris.Application.Governance.Analysis.IQueryAnalysisService? queryAnalysisService = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         Autheris.Application.Procedures.Interfaces.IProcedureRegistry? procedureRegistry = null,
-        Autheris.Application.Products.IDataProductRepository? productRepository = null)
+        Autheris.Application.Products.IDataProductRepository? productRepository = null,
+        Autheris.Application.Runtime.Jobs.Interfaces.IAsyncQueryJobManager? jobManager = null,
+        Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService? changeDetection = null,
+        Autheris.Application.Security.IHitLStepUpTicketContext? stepUpTicketContext = null)
     {
+        _jobManager = jobManager;
+        _stepUpTicketContext = stepUpTicketContext;
+        _changeDetection = changeDetection;
         _catalogVisibility = catalogVisibility;
         _switches = switches;
         _accessDecisionPoint = accessDecisionPoint;
@@ -138,6 +147,8 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         string.Equals(toolName, McpDatasetTools.InvokeApi, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(toolName, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase) ||
+        McpDatasetTools.IsQueryJobTool(toolName) ||
+        string.Equals(toolName, McpDatasetTools.GetChanges, StringComparison.OrdinalIgnoreCase) ||
         McpSemanticTools.IsSemanticTool(toolName);
 
     private const string QueryNextStep =
@@ -612,12 +623,16 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'dataset'.");
             }
 
-            var node = _lineageGraphStore.GetNode(dataset);
-            bool isTenantMatch = node != null && (isClusterAdmin || string.IsNullOrWhiteSpace(node.TenantId) || string.Equals(node.TenantId, sessionContext.TenantId, StringComparison.OrdinalIgnoreCase));
-
-            // The node must also be a catalog dataset the caller may see (same visibility as get_table_schema/get_my_permissions), so a
-            // tenant-less node is no longer enough on its own. Unknown, foreign and hidden nodes get one indistinguishable answer.
-            if (node == null || !isTenantMatch || !await IsLineageNodeVisibleAsync(node.Id, requestContext, ct).ConfigureAwait(false))
+            // Shared with the REST dataset detail (include=lineage): unknown, foreign and hidden nodes get one indistinguishable answer, and downstream
+            // consumers the caller cannot see are left out.
+            var lineage = await DatasetLineageReader.ReadAsync(
+                _lineageGraphStore,
+                async (id, token) => await _catalogDiscoveryService.GetDatasetDetailAsync(id, requestContext, token).ConfigureAwait(false) != null,
+                dataset,
+                sessionContext.TenantId,
+                isClusterAdmin,
+                ct).ConfigureAwait(false);
+            if (lineage == null)
             {
                 return JsonSerializer.Serialize(new
                 {
@@ -627,23 +642,13 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 }, JsonOpts);
             }
 
-            // Downstream consumers the caller cannot see are left out (their ids alone disclose the existence of hidden datasets).
-            var visibleDownstream = new List<string>();
-            foreach (var downstreamId in node.DownstreamNodeIds)
-            {
-                if (await IsLineageNodeVisibleAsync(downstreamId, requestContext, ct).ConfigureAwait(false))
-                {
-                    visibleDownstream.Add(downstreamId);
-                }
-            }
-
             return JsonSerializer.Serialize(new
             {
-                dataset = node.Id,
-                name = node.Name,
-                type = node.Type.ToString(),
-                downstreamNodes = visibleDownstream,
-                ownerTeam = node.OwnerTeam,
+                dataset = lineage.Dataset,
+                name = lineage.Name,
+                type = lineage.Type.ToString(),
+                downstreamNodes = lineage.DownstreamNodes,
+                ownerTeam = lineage.OwnerTeam,
                 hasLineage = true
             }, JsonOpts);
         }
@@ -702,7 +707,8 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
                 return McpToolError.Serialize("NOT_AVAILABLE", "Semantic metric query service is not configured.");
             }
 
-            return await McpSemanticTools.ExecuteQueryMetricsAsync(_metricQueryService, userPrincipal, argumentsJson, ct).ConfigureAwait(false);
+            return await McpSemanticTools.ExecuteQueryMetricsAsync(
+                _metricQueryService, userPrincipal, argumentsJson, McpRowCap.ResolveToolCap(_gatewayOptions?.Mcp), ct).ConfigureAwait(false);
         }
 
         if (string.Equals(tool.Name, McpDatasetTools.CallProcedure, StringComparison.OrdinalIgnoreCase))
@@ -713,6 +719,16 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         if (string.Equals(tool.Name, McpDatasetTools.AnalyzeQuery, StringComparison.OrdinalIgnoreCase))
         {
             return await ExecuteAnalyzeQueryAsync(tool, root, sessionContext, userPrincipal, ct).ConfigureAwait(false);
+        }
+
+        if (McpDatasetTools.IsQueryJobTool(tool.Name))
+        {
+            return await ExecuteQueryJobToolAsync(tool.Name, root, userPrincipal, tenantId, ct).ConfigureAwait(false);
+        }
+
+        if (string.Equals(tool.Name, McpDatasetTools.GetChanges, StringComparison.OrdinalIgnoreCase))
+        {
+            return await ExecuteGetChangesAsync(root, userPrincipal, tenantId, sessionContext.ClientIp, ct).ConfigureAwait(false);
         }
 
         throw new NotSupportedException($"Tool '{tool.Name}' is not supported by McpToolExecutionHandler.");
@@ -757,10 +773,12 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
             }
         }
 
-        int maxRows = 100;
+        // the procedure reads no more rows than the MCP row cap allows; a client value only lowers it.
+        int rowCap = McpRowCap.ResolveToolCap(_gatewayOptions?.Mcp);
+        int maxRows = Math.Min(100, rowCap);
         if (root.TryGetProperty("max_rows", out var mrProp) && mrProp.TryGetInt32(out var mr))
         {
-            maxRows = Math.Clamp(mr, 1, 1000);
+            maxRows = Math.Clamp(mr, 1, rowCap);
         }
         rawInputs["limit"] = maxRows;
 
@@ -806,6 +824,11 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         {
             return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, "NOT_AVAILABLE", "Procedure endpoint is currently unavailable.");
         }
+        catch (HitLStepUpRequiredException ex)
+        {
+            // A step-up challenge raised while the procedure ran: the caller gets the ticket to approve, not an execution failure.
+            return McpToolError.FailStepUpRequired(ex.TicketId).ContentJson;
+        }
         catch (GatewayForbiddenException)
         {
             return McpToolError.Serialize(McpErrorCodes.ResourceNotFound, string.Empty);
@@ -814,29 +837,6 @@ public sealed partial class McpToolExecutionHandler : IMcpToolExecutionHandler
         {
             return CreateMcpError(sessionContext.TenantId, McpDatasetTools.CallProcedure, "EXECUTION_FAILED", "Procedure execution failed.");
         }
-    }
-
-    /// <summary>
-    /// Whether a lineage node id names a catalog dataset the caller may see. Ids that are no table identifier (dashboards, pipelines,
-    /// malformed ids) cannot be checked against the catalog and are not visible (fail closed).
-    /// </summary>
-    private async Task<bool> IsLineageNodeVisibleAsync(string? nodeId, RequestContext requestContext, CancellationToken ct)
-    {
-        TableIdentifier tableId;
-        try
-        {
-            if (!TableIdentifier.TryParse(nodeId, out tableId))
-            {
-                return false;
-            }
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-
-        var detail = await _catalogDiscoveryService.GetDatasetDetailAsync(tableId, requestContext, ct).ConfigureAwait(false);
-        return detail != null;
     }
 
     /// <summary>

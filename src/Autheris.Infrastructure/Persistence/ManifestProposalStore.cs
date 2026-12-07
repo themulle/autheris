@@ -56,6 +56,15 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
     private const string ExpiredSsSql =
         "SELECT TOP (@max) " + Columns + " FROM " + SsTable + " WHERE status = @pending AND expires_at <= @now ORDER BY expires_at";
 
+    private const int MaxListPending = 501;
+    private const string SummaryColumns = "id, scope_name, submitted_by, submitted_at, expires_at";
+
+    private const string PendingListPgSql =
+        "SELECT " + SummaryColumns + " FROM " + PgTable + " WHERE tenant_id = @tenantId AND status = @pending AND expires_at > @now ORDER BY submitted_at DESC, id LIMIT @max";
+
+    private const string PendingListSsSql =
+        "SELECT TOP (@max) " + SummaryColumns + " FROM " + SsTable + " WHERE tenant_id = @tenantId AND status = @pending AND expires_at > @now ORDER BY submitted_at DESC, id";
+
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
@@ -193,6 +202,31 @@ public sealed class ManifestProposalStore(IGovernanceSqlDialect dialect) : IMani
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             result.Add(ReadRow(reader));
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(TenantId tenantId, DateTimeOffset now, int max, CancellationToken ct = default)
+    {
+        var tenant = RequireTenant(tenantId);
+        var result = new List<ManifestProposalSummary>();
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = IsSqlServer ? PendingListSsSql : PendingListPgSql;
+        cmd.AddBound("@tenantId", tenant);
+        cmd.AddBound("@pending", ManifestProposalStatus.Pending.ToString());
+        cmd.AddBound("@now", now.ToUniversalTime(), DbType.DateTimeOffset);
+        cmd.AddBound("@max", Math.Clamp(max, 1, MaxListPending));
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result.Add(new ManifestProposalSummary(
+                Guid.Parse(reader.GetString(0)),
+                reader.GetString(1),
+                new Sid(reader.GetString(2)),
+                ConsentWorkflowSql.ReadOptionalTimestamp(reader, 3) ?? DateTimeOffset.UnixEpoch,
+                ConsentWorkflowSql.ReadOptionalTimestamp(reader, 4) ?? DateTimeOffset.UnixEpoch));
         }
 
         return result;

@@ -110,30 +110,30 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
                 "the HitL step-up ticket was never registered");
 
             var ticket = hitl.GetPendingTickets(Tenant)[0];
-            var approvePath = $"/api/governance/hitl/tickets/{ticket.ApprovalId}/approve";
+            var approvePath = $"/api/governance/hitl/tickets/{ticket.ApprovalId}/decision";
 
             // 4. Replay the already-consumed code 3 times to reach MaxFailedAttempts and lock the approver out.
             for (var i = 0; i < 3; i++)
             {
-                var replayResp = await client.PostAsJsonAsync(approvePath, new { totpCode = consumedCode });
+                var replayResp = await client.PostAsJsonAsync(approvePath, new { action = "APPROVE", totpCode = consumedCode });
                 replayResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
                 using var body = JsonDocument.Parse(await replayResp.Content.ReadAsStringAsync());
-                body.RootElement.GetProperty("isApproved").GetBoolean().ShouldBeFalse();
+                body.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
             }
 
             // 5. After lockout, neither a fresh valid code nor another replay can unlock or approve the ticket.
-            var lockedFreshResp = await client.PostAsJsonAsync(approvePath, new { totpCode = nextStepCode });
+            var lockedFreshResp = await client.PostAsJsonAsync(approvePath, new { action = "APPROVE", totpCode = nextStepCode });
             lockedFreshResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
             using (var body = JsonDocument.Parse(await lockedFreshResp.Content.ReadAsStringAsync()))
             {
-                body.RootElement.GetProperty("isApproved").GetBoolean().ShouldBeFalse();
+                body.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
             }
 
-            var lockedReplayResp = await client.PostAsJsonAsync(approvePath, new { totpCode = consumedCode });
+            var lockedReplayResp = await client.PostAsJsonAsync(approvePath, new { action = "APPROVE", totpCode = consumedCode });
             lockedReplayResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
             using (var body = JsonDocument.Parse(await lockedReplayResp.Content.ReadAsStringAsync()))
             {
-                body.RootElement.GetProperty("isApproved").GetBoolean().ShouldBeFalse();
+                body.RootElement.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
             }
 
             var storedTicket = await hitl.GetTicketAsync(ticket.ApprovalId);

@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 
 public static partial class WebSqlEndpoints
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
     public const string GenericForbiddenMessage = "The SQL statement was rejected by the gateway security policy.";
     public const string GenericBadRequestMessage = "The SQL request is invalid (syntax error, empty statement, invalid parameter or size limit exceeded). " +
@@ -34,7 +34,8 @@ public static partial class WebSqlEndpoints
         JsonElement? ResultCache = null,
         JsonElement? View = null,
         bool? DatasetFacts = null,
-        bool? Materialize = null);
+        bool? Materialize = null,
+        bool? DryRun = null);
 
     public static IEndpointRouteBuilder MapWebSqlEndpoints(this IEndpointRouteBuilder app, GatewayOptions? gatewayOptions = null)
     {

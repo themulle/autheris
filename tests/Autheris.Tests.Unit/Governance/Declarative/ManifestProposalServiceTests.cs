@@ -402,7 +402,48 @@ public sealed class ManifestProposalServiceTests
         await Should.ThrowAsync<ManifestProposalNotFoundException>(() => sut.ConfirmAsync(foreign, proposal.Id));
         _consents.ReplaceCalls.ShouldBe(0);
     }
+
+    [Fact]
+    public async Task ListDecidable_ExcludesOwnSubmissions_RequiresGovernanceAdmin()
+    {
+        // SEC-1621-10
+        var sut = Sut();
+        var byIt = await sut.SubmitAsync(It(), Manifest(Policy(table: "orders")));
+        var byDg = await sut.SubmitAsync(Dg(), Manifest(Policy(table: "invoices")) with { Name = "other-scope" });
+
+        var forDg = (await sut.ListDecidableAsync(Dg(), 50)).Items;
+        forDg.ShouldHaveSingleItem().Id.ShouldBe(byIt.Id);
+        forDg.ShouldNotContain(p => p.Id == byDg.Id);
+
+        (await sut.ListDecidableAsync(It(), 50)).Items.ShouldBeEmpty();
+        (await sut.ListDecidableAsync(Caller("S-1-5-21-ROOT", "ClusterAdmin"), 50)).Items.ShouldBeEmpty();
+        (await sut.ListDecidableAsync(new ClaimsPrincipal(new ClaimsIdentity()), 50)).Items.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ListDecidable_ForeignTenantNeverReturned()
+    {
+        // SEC-1621-10: the tenant is the caller's own; a decider of another tenant sees nothing.
+        var sut = Sut();
+        await sut.SubmitAsync(It(), Manifest(Policy()));
+        var foreignDg = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("tenant_id", "other-tenant"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FOREIGN-DG"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
+
+        (await sut.ListDecidableAsync(foreignDg, 50)).Items.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ListDecidable_DegradedGroupResolution_ReturnsNothing_AndMaxIsClamped()
+    {
+        var sut = Sut();
+        await sut.SubmitAsync(It(), Manifest(Policy()));
+
+        (await sut.ListDecidableAsync(Dg(GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Degraded)), 50)).Items.ShouldBeEmpty();
+        (await sut.ListDecidableAsync(Dg(), int.MaxValue)).Items.ShouldHaveSingleItem();
+        (await sut.ListDecidableAsync(Dg(), -5)).Items.ShouldHaveSingleItem();
+    }
 }
+
 
 /// <summary>In-memory <see cref="IManifestProposalRepository"/> with the conditional transition semantics of the SQL store.</summary>
 internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepository
@@ -473,6 +514,15 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
             .OrderBy(p => p.ExpiresAt)
             .Take(max)
             .Select(Copy)
+            .ToList());
+
+    public Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(TenantId tenantId, DateTimeOffset now, int max, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<ManifestProposalSummary>>(_rows.Values
+            .Where(p => p.TenantId == tenantId && p.Status == ManifestProposalStatus.Pending && p.ExpiresAt > now)
+            .OrderByDescending(p => p.SubmittedAt)
+            .ThenBy(p => p.Id)
+            .Take(Math.Clamp(max, 1, 501))
+            .Select(p => new ManifestProposalSummary(p.Id, p.ScopeName, p.SubmittedBy, p.SubmittedAt, p.ExpiresAt))
             .ToList());
 
     private static ManifestProposal Copy(ManifestProposal p) => new()

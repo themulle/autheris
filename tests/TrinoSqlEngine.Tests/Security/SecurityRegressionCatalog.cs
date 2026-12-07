@@ -196,7 +196,7 @@ internal static class SecurityRegressionCatalog
         new("SR15-07", LegacyIdKind.Application, "forced filter sync needs two roles", Array.Empty<string>(), new[] { "Autheris.Tests.Integration/Governance/VirtualFilterEndpointsTests.cs" }),
         new("SR15-11", LegacyIdKind.Application, "basic-auth lockout keys in multi-key operations", Array.Empty<string>(), new[] { "Autheris.Tests.Unit/Security/Api13BasicAuthLockoutAtomicTests.cs" }),
         new("SR15-29", LegacyIdKind.Application, "OAuth advertisement without a tenant id", Array.Empty<string>(), new[] { "Autheris.Tests.Unit/Security/GatewayMcpOAuthTests.cs" }),
-        new("SR15-31", LegacyIdKind.Application, "OData entity set of another tenant", Array.Empty<string>(), new[] { "Autheris.Tests.Unit/OData/ODataEndpointsTests.cs" }),
+        new("SR15-31", LegacyIdKind.Application, "OData entity set of another tenant", Array.Empty<string>(), new[] { "Autheris.Tests.Unit/OData/ODataFlatEntitySetResolutionTests.cs" }),
         new("SR15-32", LegacyIdKind.Application, "denied or masked column in filter and orderBy", Array.Empty<string>(), new[] { "Autheris.Tests.Unit/Api/GatewayExecutionRequestValidationTests.cs" }),
         new("SR15-38", LegacyIdKind.Application, "unknown basic-auth users cost a PBKDF2 round", Array.Empty<string>(), new[] { "Autheris.Tests.Unit/Identity/BasicAuthOptimizationTests.cs" }),
         new("SR15-39", LegacyIdKind.Application, "MCP advertises the agent scope", Array.Empty<string>(), new[] { "Autheris.Tests.Unit/Security/GatewayMcpOAuthTests.cs" }),

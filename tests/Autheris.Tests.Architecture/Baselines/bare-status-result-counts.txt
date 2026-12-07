@@ -1,0 +1,26 @@
+# Bare 4xx results and code-less Results.Problem( per endpoint file. Format: path|count. Counts may only fall; no wildcards.
+modules/Autheris.Modules.Dbt/Endpoints/DbtEndpoints.Health.cs|5
+modules/Autheris.Modules.Dbt/Endpoints/DbtEndpoints.cs|19
+modules/Autheris.Modules.Events/Endpoints/CdcStreamAdminEndpoints.cs|9
+modules/Autheris.Modules.Events/Endpoints/StreamingCdcEndpoints.cs|9
+modules/Autheris.Modules.Lineage/Endpoints/LineageEndpoints.cs|4
+src/Autheris.Api/Endpoints/AccessPolicyEndpoints.cs|2
+src/Autheris.Api/Endpoints/AsyncJobEndpoints.cs|12
+src/Autheris.Api/Endpoints/AuthzMigrationReportEndpoints.cs|1
+src/Autheris.Api/Endpoints/CatalogApiEndpoints.Containers.cs|2
+src/Autheris.Api/Endpoints/CatalogApiEndpoints.GraphQlSchemaStatus.cs|1
+src/Autheris.Api/Endpoints/DataContractEndpoints.cs|1
+src/Autheris.Api/Endpoints/GovernanceApiEndpoints.cs|2
+src/Autheris.Api/Endpoints/GovernanceEndpoints.SimulationSunsetting.cs|2
+src/Autheris.Api/Endpoints/McpEndpoints.cs|2
+src/Autheris.Api/Endpoints/ODataEndpoints.Metadata.cs|1
+src/Autheris.Api/Endpoints/ODataEndpoints.Query.cs|2
+src/Autheris.Api/Endpoints/ODataEndpoints.cs|3
+src/Autheris.Api/Endpoints/ProductEndpoints.Sync.cs|3
+src/Autheris.Api/Endpoints/SqlEndpointRoutes.cs|1
+src/Autheris.Api/Endpoints/TenantRegistryAdminEndpoints.cs|1
+src/Autheris.Api/Endpoints/TokenRevocationEndpoints.cs|1
+src/Autheris.Api/Endpoints/VirtualFilterEndpoints.Seeding.cs|1
+src/Autheris.Api/Endpoints/VirtualFilterEndpoints.cs|1
+src/Autheris.Api/Endpoints/WebSqlEndpoints.OpenApi.cs|1
+src/Autheris.Api/Endpoints/WebhookEndpoints.cs|2

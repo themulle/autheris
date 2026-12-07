@@ -277,6 +277,7 @@ public sealed class Issue390DeclarationPathTests : IDisposable
     private static TableMetadata Meta(TableIdentifier id) => new()
     {
         Identifier = id,
+        OwnerTenantId = "tenant-a",
         Table = new Table { SourceType = "sql", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = id.TableName, IsActive = true },
         Columns = [new TableColumn { ColumnName = "a", DataType = "integer" }, new TableColumn { ColumnName = "b", DataType = "integer" }, new TableColumn { ColumnName = "ssn", DataType = "varchar" }],
         ReplaceKeyDefinition = true
@@ -284,7 +285,10 @@ public sealed class Issue390DeclarationPathTests : IDisposable
 
     private static HttpContext Context()
     {
-        var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
+        // a table without a stored owner belongs to the catalog owner (the default tenant), and key writes reach only the tables of the request tenant (issue #1625)
+        var services = new ServiceCollection().AddLogging().AddOptions()
+            .AddSingleton(Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }))
+            .BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.Response.Body = new MemoryStream();
         ctx.TraceIdentifier = "trace-1";
@@ -399,6 +403,7 @@ public sealed class Issue390DeclarationPathTests : IDisposable
         await _repo.UpsertTableMetadataAsync(Meta(Orders));
         var spy = Substitute.For<ITableMetadataRepository>();
         spy.GetActiveTableIdentifierAsync(Orders, Arg.Any<CancellationToken>()).Returns(Orders);
+        spy.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta(Orders));
 
         var (status, body) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a", "b"], PrimaryKeyDirections: ["DESC"]), spy));
         var (indexStatus, _) = await Run(await Put(new SetDatasetKeysDto(PrimaryKey: ["a"], Indexes: [new DatasetIndexDto("ix", ["a", "b"], false, Directions: ["DESC"])]), spy));

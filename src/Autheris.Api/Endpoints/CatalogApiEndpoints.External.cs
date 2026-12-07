@@ -7,10 +7,12 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Catalog.External;
+using Autheris.Application.Common.Paging;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
@@ -25,7 +27,7 @@ using Microsoft.Extensions.Options;
 public static class ExternalCatalogApiEndpoints
 {
     private const string OpenApiResourceName = "Autheris.Api.Contracts.autheris-external-v1.openapi.json";
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new(JsonSerializerDefaults.Web));
     private static readonly Lazy<string> CachedOpenApiJson = new(LoadEmbeddedOpenApiJson);
 
     public static IEndpointRouteBuilder MapExternalCatalogApiEndpoints(this IEndpointRouteBuilder app)
@@ -76,9 +78,7 @@ public static class ExternalCatalogApiEndpoints
         string? tag = null,
         string? protectionClass = null,
         bool? pii = null,
-        long? changedSince = null,
-        string? cursor = null,
-        int? pageSize = null,
+        long? sinceSeq = null,
         string? accessStatus = null,
         string? q = null,
         string? mode = null,
@@ -91,6 +91,11 @@ public static class ExternalCatalogApiEndpoints
             return denied!;
         }
 
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var page, out var pageProblem, "since", "changedSince"))
+        {
+            return pageProblem!;
+        }
+
         var query = new ExternalCatalogListQuery(
             Kind: kind,
             Domain: domain,
@@ -99,9 +104,9 @@ public static class ExternalCatalogApiEndpoints
             Tag: tag,
             ProtectionClass: protectionClass,
             Pii: pii,
-            ChangedSince: changedSince,
-            Cursor: cursor,
-            PageSize: pageSize ?? ExternalCatalogReader.DefaultPageSize,
+            SinceSeq: sinceSeq,
+            Cursor: page.Cursor,
+            PageSize: page.Limit,
             AccessStatus: accessStatus,
             Q: q,
             Mode: mode,
@@ -168,8 +173,6 @@ public static class ExternalCatalogApiEndpoints
         ExternalCatalogReader reader,
         string? direction = null,
         string? q = null,
-        string? cursor = null,
-        int? pageSize = null,
         string? groupBy = null,
         CancellationToken ct = default)
     {
@@ -178,7 +181,12 @@ public static class ExternalCatalogApiEndpoints
             return denied!;
         }
 
-        var query = new ExternalCatalogRelationQuery(direction, q, cursor, pageSize ?? ExternalCatalogReader.DefaultPageSize, groupBy);
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var page, out var pageProblem))
+        {
+            return pageProblem!;
+        }
+
+        var query = new ExternalCatalogRelationQuery(direction, q, page.Cursor, page.Limit, groupBy);
         var result = await reader.ListRelationsAsync(context.User, tenantId, id, query, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
@@ -186,8 +194,7 @@ public static class ExternalCatalogApiEndpoints
     internal static async Task<IResult> GetChangesAsync(
         HttpContext context,
         ExternalCatalogReader reader,
-        long since = 0,
-        int limit = 100,
+        long sinceSeq = 0,
         CancellationToken ct = default)
     {
         if (!TryResolveTenant(context, out var tenantId, out var denied))
@@ -195,7 +202,13 @@ public static class ExternalCatalogApiEndpoints
             return denied!;
         }
 
-        var result = await reader.GetChangesAsync(context.User, tenantId, since, limit, ct).ConfigureAwait(false);
+        // The checkpoint is sinceSeq; the cursor only carries the sealed scan position of a page that found nothing visible.
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Feed, out var page, out var pageProblem, "since"))
+        {
+            return pageProblem!;
+        }
+
+        var result = await reader.GetChangesAsync(context.User, tenantId, sinceSeq, page.Limit, page.Cursor, ct).ConfigureAwait(false);
         return ToJsonOrProblemResult(context, result);
     }
 

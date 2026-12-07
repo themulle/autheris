@@ -61,9 +61,10 @@ public sealed record GrantRecordExportBundle(
     IReadOnlyList<GrantRecord> Records,
     IReadOnlyList<GrantRecordAuditEntry> CorrelatedAuditEntries);
 
+/// <summary>Verification request. The tenant is never part of the body (it comes from the request tenant); an unknown member such as <c>tenantId</c> is rejected.</summary>
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record GrantRecordVerifyRequest(
     Guid? GrantId = null,
-    string? TenantId = null,
     IReadOnlyList<GrantRecord>? Records = null,
     long? FromSeq = null,
     long? ToSeq = null);

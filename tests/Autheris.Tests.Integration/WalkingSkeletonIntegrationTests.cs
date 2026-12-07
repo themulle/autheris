@@ -44,6 +44,9 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("WalkingSkeletonIntegrationTests"),
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "500",
+                // the seeded domains double as their logical sources; a source that is not enabled is denied (issue #1640)
+                ["Gateway:DataSources:Allowlist:0"] = "finance",
+                ["Gateway:DataSources:Allowlist:1"] = "sales",
             });
         }
     }
@@ -66,7 +69,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
-        content.ShouldContain("Live");
+        content.ShouldContain("LIVE");
     }
 
     [Fact]
@@ -77,7 +80,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
-        content.ShouldContain("Ready");
+        content.ShouldContain("READY");
     }
 
     [Fact]
@@ -235,7 +238,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
         var apprResponse = await approverClient.PostAsJsonAsync(
             $"/api/v1/consent/requests/{requestId}/decision",
-            new { decision = "approve", expectedVersion = 1 });
+            new { action = "APPROVE", expectedVersion = 1 });
         apprResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var apprBody = await apprResponse.Content.ReadAsStringAsync();
         apprBody.ShouldContain("APPROVED");
@@ -266,6 +269,32 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
         var response = await client.PostAsJsonAsync("/graphql", query);
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ForbiddenPolicy_NonDevEnvironment_OmitsRolesAndTenant()
+    {
+        // The test auth handler only runs in Development, so verbose errors are switched off to select the production handler.
+        using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Gateway:Dev:VerboseErrors", "false"));
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-READER-FORBIDDEN");
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
+
+        var response = await client.PostAsync("/api/v1/docs/sync", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        var raw = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(raw);
+        doc.RootElement.GetProperty("code").GetString().ShouldBe("ACCESS_DENIED");
+        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe(Autheris.Api.Security.GatewayPolicies.ClusterAdmin);
+        doc.RootElement.TryGetProperty("roles", out _).ShouldBeFalse();
+        doc.RootElement.TryGetProperty("tenant", out _).ShouldBeFalse();
+        doc.RootElement.TryGetProperty("user", out _).ShouldBeFalse();
+        raw.ShouldNotContain("READER-FORBIDDEN");
+        raw.ShouldNotContain("Reader");
     }
 
     [Fact]

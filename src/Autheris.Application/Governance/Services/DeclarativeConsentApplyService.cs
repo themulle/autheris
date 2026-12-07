@@ -308,6 +308,8 @@ public sealed partial class DeclarativeConsentApplyService(
         var auditEntries = new List<AuditLogEntry>();
         var manifestGrantees = new HashSet<(GranteeType Type, Sid Sid)>();
         var declaredPairs = new HashSet<(GranteeType Type, Sid Sid, TableIdentifier Table)>();
+        var secretViolations = new List<DeclarativeGrantViolation>();
+        var secretViolationsTruncated = false;
 
         for (var policyIndex = 0; policyIndex < policies.Count; policyIndex++)
         {
@@ -350,19 +352,39 @@ public sealed partial class DeclarativeConsentApplyService(
 
             if (!Enum.TryParse<ConsentEffect>(policy.Effect, ignoreCase: true, out var effect))
             {
+                // After the first secret policy only the secret check runs: the manifest is refused for that one already.
+                if (secretViolations.Count > 0)
+                {
+                    continue;
+                }
+
                 throw new ArgumentException($"Invalid consent effect '{policy.Effect}' for table '{tableId}'. Effect must be explicitly specified (e.g. 'Allow' or 'Deny').", nameof(manifest));
             }
 
             // Issue #1121: a grant on secret data needs two distinct approvals. A manifest has one decider (the Data Governance apply or the
             // one confirmation of an IT proposal), so an Allow on a secret target is refused for the whole manifest (dry-run, proposal submit and
             // confirm included); such a grant is requested through the permission request engine. A Deny only restricts and stays allowed.
+            // Every refused policy is collected (bounded) so one response names all of them; the target is the catalog identifier of a table
+            // that passed the tenant eligibility check above, never the request text.
             if (effect == ConsentEffect.Allow && protectionProvider is not null)
             {
                 var protection = await protectionProvider.GetAsync(tenantId, metadata.Identifier, ct).ConfigureAwait(false);
                 if (SecretFourEyesRule.MaxEffectiveClass(protection) == ProtectionClass.Secret)
                 {
-                    throw SecretFourEyesRule.DeclarativeRefusal(tableId.ToString());
+                    if (secretViolations.Count == SecretFourEyesRule.MaxReportedViolations)
+                    {
+                        secretViolationsTruncated = true;
+                        break;
+                    }
+
+                    secretViolations.Add(new DeclarativeGrantViolation(policyIndex, CatalogTarget(metadata), GrantErrorCodes.SecretRequiresFourEyes));
+                    continue;
                 }
+            }
+
+            if (secretViolations.Count > 0)
+            {
+                continue;
             }
 
             Sid? granteeSid = null;
@@ -569,6 +591,12 @@ public sealed partial class DeclarativeConsentApplyService(
             diff.Add(DiffEntry(activeExisting.Count > 0 ? DeclarativeDiffAction.Replace : DeclarativeDiffAction.Add, policy, tableId, description));
         }
 
+        // The whole manifest is refused before datasets and prune are evaluated; nothing is written on any path.
+        if (secretViolations.Count > 0)
+        {
+            throw SecretFourEyesRule.DeclarativeRefusal(secretViolations, secretViolationsTruncated);
+        }
+
         // Issue #111 (A-7, BC-11): the dataset entries run the service dry run first (same authorization, tenant rule and validation as the
         // apply), so one rejected entry stops the whole manifest before anything is written.
         var datasetEdits = new List<(string Id, DatasetCatalogEdit Edit)>();
@@ -745,6 +773,18 @@ public sealed partial class DeclarativeConsentApplyService(
             skippedDatasets,
             policyEvaluatedGrants,
             diff);
+    }
+
+    /// <summary>
+    /// The identifier of a table as the catalog stores it. <see cref="TableMetadata.Identifier"/> echoes the identifier of the lookup (the
+    /// lookup is case-insensitive and cached), so the stored names of the table row are used; metadata without them falls back to it.
+    /// </summary>
+    private static string CatalogTarget(TableMetadata metadata)
+    {
+        var table = metadata.Table;
+        return string.IsNullOrEmpty(table.SourceName) || string.IsNullOrEmpty(table.SchemaName) || string.IsNullOrEmpty(table.TableName)
+            ? metadata.Identifier.ToString()
+            : new TableIdentifier(table.SourceName, table.SchemaName, table.TableName).ToString();
     }
 
     private static DeclarativeDiffEntry DiffEntry(DeclarativeDiffAction action, DeclarativeConsentPolicy policy, TableIdentifier table, string? justification) =>

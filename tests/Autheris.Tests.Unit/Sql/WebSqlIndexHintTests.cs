@@ -83,7 +83,7 @@ public sealed class WebSqlIndexHintTests
             webSqlCost,
             getTableMetadata: name => ordersMeta);
 
-        int expectedSurcharge = (int)Math.Ceiling((double)rowLimit.DefaultMaxRows * costOptions.RowCostFactor * (costOptions.UnindexedRootListSurchargeMultiplier - 1.0));
+        int expectedSurcharge = (int)Math.Ceiling((double)rowLimit.DefaultMaxRows * costOptions.RowCostFactor * webSqlCost.AggregateRowCostWeight * (costOptions.UnindexedRootListSurchargeMultiplier - 1.0));
         surchargedCost.Should().Be(baseCost + expectedSurcharge);
         hints.Should().HaveCount(1);
         hints[0].Table.Should().Be("orders");

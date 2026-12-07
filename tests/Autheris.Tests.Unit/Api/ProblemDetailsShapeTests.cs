@@ -32,3 +32,26 @@ public sealed class ProblemDetailsShapeTests
         problem.Extensions["code"].ShouldBe("BAD_REQUEST");
     }
 }
+
+[Trait("Category", "Security")]
+public sealed class ApiProblemsTests
+{
+    [Fact]
+    public void Help_IsRelativeAndBuiltFromCodeOnly()
+    {
+        var problem = ApiProblems.Problem(StatusCodes.Status403Forbidden, "ACCESS_DENIED", "Nope.")
+            .ShouldBeOfType<ProblemHttpResult>().ProblemDetails;
+        problem.Extensions["help"].ShouldBe("/api/v1/docs/errors/ACCESS_DENIED");
+        problem.Type.ShouldBe("urn:autheris:error:ACCESS_DENIED");
+
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Path = "/evil/../x?y=<script>";
+        var created = ApiProblems.CreateProblemDetails(StatusCodes.Status400BadRequest, "BAD_REQUEST", "Bad.", ctx);
+        created.Extensions["help"].ShouldBe("/api/v1/docs/errors/BAD_REQUEST");
+
+        // An unknown code is resolved to the status default before it reaches the path.
+        var unknown = ApiProblems.CreateProblemDetails(StatusCodes.Status400BadRequest, "../../etc", "Bad.");
+        ((string)unknown.Extensions["help"]!).ShouldStartWith("/api/v1/docs/errors/");
+        ((string)unknown.Extensions["help"]!).ShouldNotContain("..");
+    }
+}

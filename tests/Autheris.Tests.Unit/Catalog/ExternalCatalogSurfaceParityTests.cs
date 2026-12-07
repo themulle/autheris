@@ -303,7 +303,8 @@ public sealed class ExternalCatalogSurfaceParityTests
             changeStore,
             options,
             artifacts,
-            snapshotProvider: snapshotProvider);
+            snapshotProvider: snapshotProvider,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var app = ExternalCatalogTestHarness.BuildAppPrincipal(TenantA, "wf-client");
         var list = await reader.ListObjectsAsync(app, new TenantId(TenantA), new ExternalCatalogListQuery());

@@ -24,6 +24,9 @@ using Autheris.Tests.Integration.Governance;
 
 public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClassificationWorkflowIntegrationTests.HostFixture>
 {
+    // HTTP responses carry the UPPER_SNAKE enum wire format (issue #1627), so the reader uses the gateway converter
+    private static readonly JsonSerializerOptions WireJson = Autheris.Api.Serialization.ApiJson.Apply(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
     private readonly WebApplicationFactory<Program> _factory;
 
     public DataClassificationWorkflowIntegrationTests(HostFixture factory)
@@ -81,7 +84,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var response = await client.PostAsJsonAsync("/api/governance/classification/classify-table", context);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>();
+        var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>(WireJson);
         proposal.ShouldNotBeNull();
         proposal.TableIdentifier.TableName.ShouldBe("customer_accounts");
         proposal.DataOwnerSid.ShouldBe("S-1-5-21-DATA-OWNER-ALICE");
@@ -151,7 +154,7 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var response = await client.PostAsJsonAsync("/api/governance/classification/classify-table", context);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>();
+        var proposal = await response.Content.ReadFromJsonAsync<TableClassificationProposal>(WireJson);
         proposal.ShouldNotBeNull();
         // Zero-touch in LEAN_DATA_MESH profile should automatically transition low-risk public/internal data
         proposal.Status.ShouldBe("CLASSIFIED");
@@ -173,18 +176,17 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         return proposal;
     }
 
-    private static TableClassificationApprovalRequest ForgedRequest(TableClassificationProposal p, string sid, string role) =>
-        new(p.ProposalId, p.TableIdentifier, new Sid(sid), role, "APPROVE", [], StepUpAuthToken: "MFA_TOTP_TOKEN_123456");
+    private static string DecisionPath(TableClassificationProposal p) =>
+        $"/api/governance/classification/proposals/{p.ProposalId}/decision";
 
     [Fact]
-    public async Task SR_H_04_Transition_ClientSuppliedProposal_IsRejected()
+    public async Task SR_H_04_Decision_ClientSuppliedProposal_IsRejected()
     {
         var client = CreateClient(new Sid("S-1-5-21-ADMIN-1"));
         var proposal = await SeedProposalAsync("S-1-5-21-ADMIN-1", rank: 4);
 
-        var forged = proposal with { Status = "PENDING_GOVERNANCE_REVIEW", DataOwnerSid = null };
-        var payload = new TableClassificationTransitionPayload(forged, ForgedRequest(proposal, "S-1-5-21-ADMIN-1", "DATA_GOVERNANCE_REVIEWER"));
-        var resp = await client.PostAsJsonAsync("/api/governance/classification/transition", payload);
+        // A client-supplied proposal is an unknown member of the decision body.
+        var resp = await client.PostAsJsonAsync(DecisionPath(proposal), new { action = "APPROVE", proposal });
 
         resp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
@@ -192,18 +194,18 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
     }
 
     [Fact]
-    public async Task SR_H_04_Transition_ForgedReviewerIdentity_IsRejected()
+    public async Task SR_H_04_Decision_ForgedReviewerIdentity_IsRejected()
     {
         var client = CreateClient(new Sid("S-1-5-21-ADMIN-1"));
         var proposal = await SeedProposalAsync("S-1-5-21-ADMIN-1", rank: 1);
 
         // Claims to be someone else / another role.
-        var spoofSid = new TableClassificationTransitionPayload(null, ForgedRequest(proposal, "S-1-5-21-SOMEONE-ELSE", "DATA_OWNER"));
-        (await client.PostAsJsonAsync("/api/governance/classification/transition", spoofSid)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(DecisionPath(proposal), new { action = "APPROVE", reviewerSid = "S-1-5-21-SOMEONE-ELSE" }))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         // A Data Governance member decides as DATA_GOVERNANCE_REVIEWER; claiming the owner role instead is a forgery.
-        var spoofRole = new TableClassificationTransitionPayload(null, ForgedRequest(proposal, "S-1-5-21-ADMIN-1", "DATA_OWNER"));
-        (await client.PostAsJsonAsync("/api/governance/classification/transition", spoofRole)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(DecisionPath(proposal), new { action = "APPROVE", reviewerRole = "DATA_OWNER" }))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -214,13 +216,13 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var proposal = await SeedProposalAsync(ownerSid: null, rank: 1, status: "UNCLASSIFIED");
 
         var resp = await client.PostAsJsonAsync(
-            $"/api/governance/classification/proposals/{proposal.ProposalId}/approve",
-            new ClassificationApprovalPayload(null));
+            DecisionPath(proposal),
+            new { action = "APPROVE" });
         resp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         var rej = await client.PostAsJsonAsync(
-            $"/api/governance/classification/proposals/{proposal.ProposalId}/reject",
-            new ClassificationRejectionPayload("no"));
+            DecisionPath(proposal),
+            new { action = "REJECT", reason = "no" });
         rej.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
@@ -235,8 +237,8 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var proposal = await SeedProposalAsync(ownerSid: "S-1-5-21-OWNER-ZED", rank: 1, status: "PENDING_GOVERNANCE_REVIEW");
 
         var resp = await client.PostAsJsonAsync(
-            $"/api/governance/classification/proposals/{proposal.ProposalId}/approve",
-            new ClassificationApprovalPayload(null));
+            DecisionPath(proposal),
+            new { action = "APPROVE" });
         resp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var stored = await _factory.Services.GetRequiredService<IClassificationProposalStore>().GetProposalByIdAsync(proposal.ProposalId, DefaultTestTenant);
@@ -251,14 +253,14 @@ public class DataClassificationWorkflowIntegrationTests : IClassFixture<DataClas
         var proposal = await SeedProposalAsync("S-1-5-21-OWNER-ZED", rank: 1);
 
         var resp = await client.PostAsJsonAsync(
-            $"/api/governance/classification/proposals/{proposal.ProposalId}/approve",
-            new ClassificationApprovalPayload(null));
+            DecisionPath(proposal),
+            new { action = "APPROVE" });
         resp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Sealed proposals cannot be approved again.
         var again = await client.PostAsJsonAsync(
-            $"/api/governance/classification/proposals/{proposal.ProposalId}/approve",
-            new ClassificationApprovalPayload(null));
+            DecisionPath(proposal),
+            new { action = "APPROVE" });
         again.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 

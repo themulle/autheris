@@ -50,7 +50,7 @@ using Microsoft.Extensions.Options;
 public static class TableStreamEndpoints
 {
     private static readonly byte[] NewLineBytes = [(byte)'\n'];
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
     private static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? tenant, string? defaultKeyId = null) =>
         !string.IsNullOrWhiteSpace(tenant) && rule.IsHmac ? MaskingRule.CreateTenantScopedHmacRule(rule, tenant, defaultKeyId) : rule;
@@ -315,7 +315,7 @@ public static class TableStreamEndpoints
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.InvalidCursor, "The supplied cursor is invalid.", scopedCt).ConfigureAwait(false);
             return;
         }
-        catch (RequiredFilterColumnMissingException ex)
+        catch (TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException ex)
         {
             logger.LogWarning(ex, "Required filter column missing in bulk stream request");
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.RequiredFilterColumnMissing, "A required filter column is missing.", scopedCt).ConfigureAwait(false);

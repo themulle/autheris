@@ -117,7 +117,7 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             "/api/v1/consent/requests",
             new
             {
-                table = tableIdentifier.ToString(),
+                objectId = tableIdentifier.ToString(),
                 kind = "DATA",
                 justification = "Write consent request PK regression verification",
                 requestedValidTo = DateTimeOffset.UtcNow.AddDays(30),
@@ -127,17 +127,17 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
                     new
                     {
                         id = insertRuleId,
-                        operation = (int)WriteOperation.Insert,
+                        operation = "INSERT",
                         columns = new[] { "id", "status" },
-                        rowScope = (int)WriteRowScope.AllRows,
+                        rowScope = "ALL_ROWS",
                         maxRowsPerStatement = 25L
                     },
                     new
                     {
                         id = updateRuleId,
-                        operation = (int)WriteOperation.Update,
+                        operation = "UPDATE",
                         columns = new[] { "status" },
-                        rowScope = (int)WriteRowScope.OwnRows,
+                        rowScope = "OWN_ROWS",
                         maxRowsPerStatement = 10L
                     }
                 }
@@ -156,7 +156,7 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             idempotencyKey: "write-rules-decide-" + Guid.NewGuid().ToString("N"));
         var decideResponse = await approverClient.PostAsJsonAsync(
             $"/api/v1/consent/requests/{requestId:D}/decision",
-            new { decision = "Approve", expectedVersion });
+            new { action = "APPROVE", expectedVersion });
 
         var decideBody = await decideResponse.Content.ReadAsStringAsync();
         decideResponse.StatusCode.ShouldBe(HttpStatusCode.OK, decideBody);

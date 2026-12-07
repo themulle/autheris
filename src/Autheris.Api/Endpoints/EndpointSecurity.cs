@@ -234,32 +234,26 @@ internal static class EndpointSecurity
         }
     }
 
-    /// <summary>
-    /// Finding 04: Rejects with 403 Forbidden when route {tenantId} does not match caller's token tenant
-    /// unless the caller is a canonical ClusterAdmin.
-    /// </summary>
-    public static RouteGroupBuilder RequireTenantRouteMatch(this RouteGroupBuilder group)
+    /// <summary>True when a canonical ClusterAdmin selected the request tenant through the tenant header.</summary>
+    public static bool IsTenantOverride(HttpContext context)
     {
-        return group.AddEndpointFilter(async (invocationContext, next) =>
+        ArgumentNullException.ThrowIfNull(context);
+        return GetSecurityContext(context).TenantSelectedByHeader;
+    }
+
+    /// <summary>
+    /// A canonical ClusterAdmin calling a route that acts on exactly one tenant must name it in the tenant header; without it the request is
+    /// a 400. Returns null when the caller is not a canonical ClusterAdmin or a valid tenant header was sent.
+    /// </summary>
+    public static IResult? RequireTenantSelectionForClusterAdmin(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var security = GetSecurityContext(context);
+        if (security.IsClusterAdmin && IsCanonicalClusterAdmin(context.User) && !security.TenantSelectedByHeader && !security.TenantHeaderSupplied)
         {
-            var httpContext = invocationContext.HttpContext;
-            if (IsCanonicalClusterAdmin(httpContext.User))
-            {
-                return await next(invocationContext);
-            }
+            return ApiProblems.BadRequest(ApiErrorCodes.InvalidTenantId, $"A ClusterAdmin must select the tenant with the {SecurityContextFactory.TenantHeaderName} header.", context);
+        }
 
-            if (httpContext.Request.RouteValues.TryGetValue("tenantId", out var rawRouteTenant) &&
-                rawRouteTenant is string routeTenantStr &&
-                !string.IsNullOrWhiteSpace(routeTenantStr))
-            {
-                var tokenTenant = GetRequestTenant(httpContext);
-                if (!string.Equals(routeTenantStr, tokenTenant.Value, StringComparison.OrdinalIgnoreCase))
-                {
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
-                }
-            }
-
-            return await next(invocationContext);
-        });
+        return null;
     }
 }

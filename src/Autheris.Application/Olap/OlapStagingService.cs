@@ -36,7 +36,7 @@ using TrinoSqlEngine.Analysis;
 /// authorized (no source is touched), the request is classified, a cross-source request passes the federation gate and the SQL
 /// guardrails, and only then are admission, the governed reads, the required audits and the query executed.
 /// </summary>
-public sealed class OlapStagingService(
+public sealed partial class OlapStagingService(
     IDuckDbOlapEngine olapEngine,
     ITableMetadataRepository metadataRepository,
     IAutherisConnectorRegistry connectorRegistry,
@@ -49,8 +49,13 @@ public sealed class OlapStagingService(
     ISqlEngine sqlEngine,
     IOlapRequestLimiter requestLimiter,
     Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
-    Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null) : IOlapStagingService
+    Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+    Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
+    Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
+    IClientIpResolver? clientIpResolver = null) : IOlapStagingService
 {
+    private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
+
     // Issue #447 no gate means deny, never pass-through.
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
 
@@ -90,16 +95,52 @@ public sealed class OlapStagingService(
             return new OlapStagingOutcome(403, "Forbidden: Missing tenant identity.");
         }
 
+        // The per-scope limits (concurrency, duration, result rows) bound the whole request like every other read path.
+        try
+        {
+            return await _scopeGuard.RunAsync(
+                user,
+                apiKey: null,
+                Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.ResolveClientIp(clientIpResolver),
+                (lease, scopedCt) => ExecuteScopedAsync(user, caller, command, isDevelopment, traceId, options, lease, scopedCt, ct),
+                ct).ConfigureAwait(false);
+        }
+        catch (Autheris.Domain.Exceptions.ScopeConcurrencyExceededException ex)
+        {
+            logger.LogWarning("OLAP request refused: scope concurrency limit reached.");
+            return new OlapStagingOutcome(429, "Too many concurrent queries are active for this client scope.", ErrorCode: "SCOPE_CONCURRENCY_EXCEEDED", RetryAfterSeconds: ex.RetryAfterSeconds);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogWarning("OLAP request exceeded the scope duration limit.");
+            return new OlapStagingOutcome(504, "The analytical request timed out.", ErrorCode: "OLAP_TIMEOUT");
+        }
+    }
+
+    private async Task<OlapStagingOutcome> ExecuteScopedAsync(
+        ClaimsPrincipal user,
+        SecurityPrincipalContext caller,
+        OlapQueryCommand command,
+        bool isDevelopment,
+        string traceId,
+        DuckDbOlapOptions options,
+        Autheris.Application.Common.Quota.ScopeExecutionLease lease,
+        CancellationToken scopedCt,
+        CancellationToken ct)
+    {
         // BC-OLAP-09b: the request timeout starts before authorization and covers the source reads and the query.
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(scopedCt);
         if (options.QueryTimeoutSeconds > 0)
         {
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(options.QueryTimeoutSeconds));
         }
 
+        var cost = new OlapCost(EffectiveLimit(command, options, lease));
+        OlapStagingOutcome? outcome = null;
         try
         {
-            return await RunAsync(user, caller, command, isDevelopment, traceId, options, timeoutCts.Token, ct).ConfigureAwait(false);
+            outcome = await RunAsync(user, caller, command, isDevelopment, traceId, options, cost, timeoutCts.Token, ct).ConfigureAwait(false);
+            return outcome;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
@@ -114,6 +155,26 @@ public sealed class OlapStagingService(
         {
             // BC-OLAP-12: nothing escapes ExecuteAsync; the mapping never exposes exception text outside Development.
             return MapException(ex, isDevelopment);
+        }
+        finally
+        {
+            // The reservation taken before staging is settled exactly once: with the delivered rows (failure fee when there is no
+            // result) once the request took its staging slot, refunded when it was refused before any source was read.
+            if (cost.Ran)
+            {
+                await Autheris.Application.Sql.Cost.ClientSqlCostMeter.SettleAsync(
+                    costQuota,
+                    cost.Admission,
+                    outcome?.Result?.Rows.Count ?? 0,
+                    System.Diagnostics.Stopwatch.GetElapsedTime(cost.StartTimestamp),
+                    outcome?.Result is null,
+                    gatewayOptions.Value,
+                    logger).ConfigureAwait(false);
+            }
+            else
+            {
+                await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(costQuota, cost.Admission, logger).ConfigureAwait(false);
+            }
         }
     }
 
@@ -162,6 +223,7 @@ public sealed class OlapStagingService(
         bool isDev,
         string traceId,
         DuckDbOlapOptions options,
+        OlapCost cost,
         CancellationToken token,
         CancellationToken ct)
     {
@@ -372,11 +434,18 @@ public sealed class OlapStagingService(
                 }
 
                 // Phase C: admission, governed reads, required audits.
+                if (await AdmitCostAsync(user, command, inspection, cost, token).ConfigureAwait(false) is { } costRefusal)
+                {
+                    return costRefusal;
+                }
+
                 lease = await requestLimiter.TryAcquireAsync(tenantId.Value, token).ConfigureAwait(false);
                 if (lease == null)
                 {
                     return await CapacityRefusalAsync(crossSource, distinct.Count, targetList).ConfigureAwait(false);
                 }
+
+                cost.Ran = true;
 
                 long maxBytesPerTable = Smaller(options.MaxStagedBytesPerTable, crossSource ? crossOptions.MaxStagedBytesPerTable : 0);
                 long maxTotalBytes = Smaller(options.MaxTotalStagedBytes, crossSource ? crossOptions.MaxTotalStagedBytes : 0);
@@ -465,21 +534,28 @@ public sealed class OlapStagingService(
 
                 return await ExecuteQueryAsync(
                     new QueryContext(
-                        command, sources, crossSource, crossOptions.AllowNonEquiJoins, stagedCounts, totalStagedBytes, sourceLabels,
+                        command, cost.EffectiveLimit, sources, crossSource, crossOptions.AllowNonEquiJoins, stagedCounts, totalStagedBytes, sourceLabels,
                         sqlHash, sqlLength, traceId, tenantId.Value, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
                     token).ConfigureAwait(false);
             }
 
-            // A request without tables takes the lease too: the engine work is bounded the same way.
+            // A request without tables is metered and takes the lease too: the engine work is bounded the same way.
+            if (await AdmitCostAsync(user, command, inspection, cost, token).ConfigureAwait(false) is { } noTableCostRefusal)
+            {
+                return noTableCostRefusal;
+            }
+
             lease = await requestLimiter.TryAcquireAsync(tenantId.Value, token).ConfigureAwait(false);
             if (lease == null)
             {
                 return await CapacityRefusalAsync(false, 0, string.Empty).ConfigureAwait(false);
             }
 
+            cost.Ran = true;
+
             return await ExecuteQueryAsync(
                 new QueryContext(
-                    command, sources, crossSource, crossOptions.AllowNonEquiJoins, stagedCounts, totalStagedBytes, [],
+                    command, cost.EffectiveLimit, sources, crossSource, crossOptions.AllowNonEquiJoins, stagedCounts, totalStagedBytes, [],
                     sqlHash, sqlLength, traceId, tenantId.Value, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
                 token).ConfigureAwait(false);
         }
@@ -492,6 +568,7 @@ public sealed class OlapStagingService(
     /// <summary>The state of one request that the query execution and its audit records need.</summary>
     private sealed record QueryContext(
         OlapQueryCommand Command,
+        int? EffectiveLimit,
         List<OlapTableSource> Sources,
         bool CrossSource,
         bool AllowNonEquiJoins,
@@ -526,7 +603,7 @@ public sealed class OlapStagingService(
         try
         {
             var queryRequest = new OlapQueryRequest(
-                command.Sql, sources, command.Limit, CrossSource: crossSource, AllowNonEquiJoins: ctx.AllowNonEquiJoins);
+                command.Sql, sources, ctx.EffectiveLimit, CrossSource: crossSource, AllowNonEquiJoins: ctx.AllowNonEquiJoins);
             var result = await olapEngine.ExecuteOlapQueryAsync(queryRequest, token).ConfigureAwait(false);
 
             if (!await tryAudit("OLAP_QUERY", string.Join(",", stagedCounts.Keys), "ALLOW", new
@@ -702,7 +779,7 @@ public sealed class OlapStagingService(
         try
         {
             DataSourceAllowlistGuard.EnsureAllowed(
-                gatewayOptions.Value.WebSql ?? new WebSqlOptions(), tenantId,
+                gatewayOptions.Value, tenantId,
                 meta.Identifier.Domain);
         }
         catch (WebSqlPolicyException)

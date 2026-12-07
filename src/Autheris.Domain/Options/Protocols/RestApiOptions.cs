@@ -119,12 +119,6 @@ public sealed class WebSqlOptions
     public int MaxListParameters { get; init; } = 8;
 
     /// <summary>
-    /// SEC C-03: Additional data sources (keys of DataSources.Connections) a WebSQL request may target.
-    /// DefaultDataSourceName is always allowed; empty list = only DefaultDataSourceName.
-    /// </summary>
-    public List<string> AllowedDataSources { get; init; } = [];
-
-    /// <summary>
     /// Logical-to-physical data source connection mappings (e.g. catalog/domain name -&gt; connection key in DataSources.Connections).
     /// </summary>
     public Dictionary<string, string> DataSourceMappings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
@@ -132,7 +126,7 @@ public sealed class WebSqlOptions
     /// <summary>
     /// Optional per-tenant data source allowlist (tenant id -&gt; data sources, or <c>"*"</c> for an explicit fallback
     /// entry for unlisted tenants). If a tenant has an entry, only those data sources are allowed, intersected with
-    /// the global allowlist (<c>DefaultDataSourceName</c> + <c>AllowedDataSources</c>). When non-empty,
+    /// the global allowlist (<c>DefaultDataSourceName</c> + <c>DataSources:Allowlist</c>). When non-empty,
     /// unlisted and empty tenants follow <c>TenantDataSourceAllowlistMode</c> (default: fail-closed <c>DenyUnlisted</c>).
     /// Applies to WebSQL and SQL endpoints (both run through GovernedSqlExecutionService).
     /// </summary>
@@ -205,9 +199,20 @@ public sealed class WebSqlCostOptions
 {
     public const string SectionName = "Cost";
 
-    /// <summary>Maximum estimated cost permitted for a single WebSQL statement on HTTP /api/v1/sql and MCP query_sql (transport-wide cap; ignores ClientTiers TierLimits and ScopeLimits MaxCostPerQuery).</summary>
+    /// <summary>Default for <see cref="MaxStatementCost"/>: admits a plain SELECT with the default maximum LIMIT and two joins.</summary>
+    public const int DefaultMaxStatementCost = 6000;
+
+    /// <summary>Maximum estimated cost permitted for a single client SQL statement on HTTP /api/v1/sql, Trino, MCP query_sql, Arrow export with sql, async jobs, and OLAP (transport-wide cap; ignores ClientTiers TierLimits and ScopeLimits MaxCostPerQuery).</summary>
     [Range(1, 1_000_000)]
-    public int MaxStatementCost { get; init; } = 2000;
+    public int MaxStatementCost { get; init; } = DefaultMaxStatementCost;
+
+    /// <summary>
+    /// Multiplier applied to the row term of a root aggregate statement (GROUP BY, DISTINCT or aggregate-only projection) estimated from its LIMIT or page size.
+    /// Aggregates return far fewer rows than they read, so the LIMIT overstates the delivered volume; delivered rows are still settled at the full row factor.
+    /// Range 0.01 to 1.0 (1.0 disables the discount).
+    /// </summary>
+    [Range(0.01, 1.0)]
+    public double AggregateRowCostWeight { get; init; } = 0.1;
 
     /// <summary>Cost weight added per cross join in a WebSQL statement.</summary>
     [Range(0, 100_000)]
@@ -348,7 +353,7 @@ public sealed class SqlEndpointsOptions
     /// <summary>
     /// Writes dbt models as SQL endpoint files. Note: SQL endpoints (also dbt-generated ones) are executed via
     /// GovernedSqlExecutionService and therefore require <c>WebSql.Enabled = true</c> (default: false); a model's
-    /// <c>-- @datasource</c> (dbt database) must be <c>WebSql.DefaultDataSourceName</c> or listed in <c>WebSql.AllowedDataSources</c>.
+    /// <c>-- @datasource</c> (dbt database) must be <c>WebSql.DefaultDataSourceName</c> or listed in <c>DataSources:Allowlist</c>.
     /// </summary>
     public bool AutoSyncFromDbt { get; init; } = true;
 

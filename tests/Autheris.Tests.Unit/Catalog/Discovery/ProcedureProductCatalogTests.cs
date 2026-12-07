@@ -346,7 +346,8 @@ public sealed partial class ProcedureProductCatalogTests
             new NoopWorkflowConfigRepo(),
             new NoopCatalogChangeStore(),
             gatewayOptions,
-            procedureRegistry: registry);
+            procedureRegistry: registry,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var caller = MakeUser(RegularUserSid);
 
@@ -751,7 +752,8 @@ public sealed partial class ProcedureProductCatalogTests
             new NoopCatalogChangeStore(),
             gatewayOptions,
             protectionProvider: protectionProvider,
-            containerVisibility: containerVisibility);
+            containerVisibility: containerVisibility,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var caller = MakeUser(RegularUserSid);
         var probes = new[]

@@ -281,11 +281,11 @@ public sealed class GovernedEntryPointsEndToEndTests : IClassFixture<GovernedEnt
             var status = await client.GetAsync($"/api/v1/jobs/{jobId}/status");
             using var statusJson = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
             var state = statusJson.RootElement.GetProperty("state").ToString();
-            if (state is "Completed" or "2" or "completed")
+            if (state is "COMPLETED")
             {
                 result = await (await client.GetAsync($"/api/v1/jobs/{jobId}/result")).Content.ReadAsStringAsync();
             }
-            else if (state is "Failed" or "failed")
+            else if (state is "FAILED")
             {
                 throw new InvalidOperationException("The job failed: " + statusJson.RootElement.GetRawText());
             }

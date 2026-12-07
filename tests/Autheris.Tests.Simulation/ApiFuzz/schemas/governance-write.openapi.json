@@ -5,7 +5,7 @@
   "version": "1"
  },
  "paths": {
-  "/api/catalog/datasets/{id}/keys": {
+  "/api/v1/catalog/datasets/{id}/keys": {
    "put": {
     "requestBody": {
      "required": false,
@@ -41,7 +41,7 @@
     ]
    }
   },
-  "/api/catalog/datasets/{id}/required-filters": {
+  "/api/v1/catalog/datasets/{id}/required-filters": {
    "put": {
     "requestBody": {
      "required": false,

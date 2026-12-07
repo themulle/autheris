@@ -132,20 +132,6 @@ public static partial class ODataEndpoints
             return Results.Bytes(bytes, contentType: contentType);
         })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        // OpenAPI Catalog Index Endpoint (Lists all available domain slices & API specs)
-        ConfigureOpenApiAuth(ingress.MapGet("/odata/v4/$openapi/index", async (
-            IDynamicOpenApiGenerator generator,
-            HttpContext context) =>
-        {
-            var authCheck = CheckOpenApiAuth(context);
-            if (authCheck != null) return authCheck;
-
-            // The generator appends the configured OData server prefix ("/odata/v4") itself, so it must only get the origin.
-            var origin = $"{context.Request.Scheme}://{context.Request.Host}";
-            var indexDoc = await generator.GetIndexDocumentAsync(origin, context.RequestAborted);
-            return Results.Json(indexDoc, contentType: "application/json;charset=utf-8");
-        })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
         ConfigureOpenApiAuth(ingress.MapGet("/api/v1/openapi/index", async (
             IDynamicOpenApiGenerator generator,
             HttpContext context) =>
@@ -227,7 +213,7 @@ public static partial class ODataEndpoints
             return Results.Bytes(bytes, contentType: "application/yaml;charset=utf-8");
         })).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        // Swagger UI: page under /ui/swagger (analogous to /graphql for Nitro); /docs and /odata/v4/$swagger remain as aliases.
+        // Swagger UI: page under /ui/swagger (analogous to /graphql for Nitro).
         // The UI assets are served from the assembly (no CDN, offline-capable).
         IResult ServeSwaggerUi(HttpContext context, IWebHostEnvironment env)
         {
@@ -243,9 +229,6 @@ public static partial class ODataEndpoints
 
         // SEC M-03: handlers perform their own (Dev/authenticated) check
         app.MapGet("/ui/swagger", ServeSwaggerUi).AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation");
-        app.MapGet("/odata/v4/$swagger", ServeSwaggerUi).AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation");
-        app.MapGet("/docs", ServeSwaggerUi).AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation");
-        app.MapGet("/swagger", ServeSwaggerUi).AllowAnonymous().WithPublicDocument().WithAuditExemption("Developer swagger documentation");
 
         // Static, public library files (allowlist only, no path resolution from client)
         app.MapGet("/ui/swagger/assets/{file}", (string file) =>

@@ -84,9 +84,8 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         return context.Response.StatusCode;
     }
 
-    private static object DavidFilterBody(string? tenant = null, string? evaluationMode = null, int? keySetMaxKeys = null) => new
+    private static object DavidFilterBody(string? evaluationMode = null, int? keySetMaxKeys = null) => new
     {
-        tenant,
         evaluation_mode = evaluationMode,
         key_set_max_keys = keySetMaxKeys,
         source = "lwetem_prod",
@@ -164,15 +163,10 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task PutFilter_ForAnotherTenant_Returns403_UnlessClusterAdmin()
+    public async Task PutFilter_OfAClusterAdminWithOverrideTenant_IsStoredInThatTenant()
     {
-        var foreign = Context(Tenant, DavidFilterBody(tenant: "other"), "FilterAdmin");
-        (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", foreign, _service), foreign)).ShouldBe(StatusCodes.Status403Forbidden);
-
-        var bareCluster = Context(Tenant, DavidFilterBody(tenant: "other"), "ClusterAdmin");
-        (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", bareCluster, _service), bareCluster)).ShouldBe(StatusCodes.Status403Forbidden);
-
-        var cluster = Context(Tenant, DavidFilterBody(tenant: "other"), "ClusterAdmin", "FilterAdmin");
+        // The request tenant is resolved before the handler (X-Tenant-ID of a canonical ClusterAdmin); the body carries no tenant.
+        var cluster = Context("other", DavidFilterBody(), "ClusterAdmin", "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", cluster, _service), cluster)).ShouldBe(StatusCodes.Status200OK);
         (await _repository.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem().TenantId.ShouldBe(new TenantId("other"));
     }
@@ -239,7 +233,8 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     public async Task SyncPlan_AndApply_UseTheirOwnRoles()
     {
         var plan = Context(Tenant, SyncBody("c1"), "FilterSync");
-        (await StatusAsync(await VirtualFilterEndpoints.PlanSyncAsync(plan, _service), plan)).ShouldBe(StatusCodes.Status200OK);
+        plan.Request.QueryString = new QueryString("?dryRun=true");
+        (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(plan, _service), plan)).ShouldBe(StatusCodes.Status200OK);
         plan.Response.Body.Position = 0;
         (await new StreamReader(plan.Response.Body).ReadToEndAsync()).ShouldContain("nicht_ausgelieferte_krane");
 
@@ -251,6 +246,22 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var snapshot = await _repository.LoadSnapshotAsync();
         snapshot.Filters.ShouldHaveSingleItem().ManagedBy.ShouldBe(new ManagedBy("governance/access", "c1"));
         snapshot.Profiles.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DryRun_does_not_change_state_or_generation()
+    {
+        var before = await _repository.LoadSnapshotAsync();
+        var plan = Context(Tenant, SyncBody("c1"), "FilterAdmin");
+        plan.Request.QueryString = new QueryString("?dryRun=true");
+
+        (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(plan, _service), plan)).ShouldBe(StatusCodes.Status200OK);
+
+        var after = await _repository.LoadSnapshotAsync();
+        after.Generation.ShouldBe(before.Generation);
+        after.Filters.ShouldBeEmpty();
+        after.Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -678,7 +689,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     public async Task PutProfile_FormatIsCheckedAgainstTheCapabilityOfAnExactTarget(string format, HttpBatchType batch, int expected)
     {
         // The filter reads 'lwetem_prod' while the target is the 'web_crm' endpoint: a cross-source binding is only allowed for key-set evaluation.
-        await PutFilterAsync("KeySet");
+        await PutFilterAsync("KEY_SET");
 
         var (status, body) = await PutBindingAsync(
             new { filter = "nicht_ausgelieferte_krane", target = "web_crm.public.customers", pushdown_format = format },

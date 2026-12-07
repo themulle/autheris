@@ -312,7 +312,8 @@ public sealed partial class AiDataGuardrailService
         string? defaultDataSourceName = null,
         CancellationToken ct = default)
     {
-        if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tool.Name, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase))
         {
             var (tables, _) = await McpDataTargetResolver.TryResolveSqlTablesAsync(
                 McpDatasetTools.TryGetStringArgument(argumentsJson, "sql", out var sql) ? sql : null,
@@ -334,7 +335,8 @@ public sealed partial class AiDataGuardrailService
         TrinoSqlEngine.ISqlEngine? sqlEngine = null,
         string? defaultDataSourceName = null)
     {
-        if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(tool.Name, McpDatasetTools.QuerySql, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tool.Name, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase))
         {
             return McpDataTargetResolver.ResolveSqlTables(
                 McpDatasetTools.TryGetStringArgument(argumentsJson, "sql", out var sql) ? sql : null,

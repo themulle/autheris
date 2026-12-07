@@ -125,6 +125,8 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
         using var factory = _factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Gateway:DuckDbOlap:Enabled", "true");
+            // the denial must come from the access resolver, so the source is enabled and no earlier guard answers (issue #1640)
+            builder.UseSetting("Gateway:DataSources:Allowlist:0", "secret");
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton(metadata);

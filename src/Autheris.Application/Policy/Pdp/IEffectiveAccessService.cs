@@ -2,9 +2,9 @@ namespace Autheris.Application.Policy.Pdp;
 
 using System;
 using System.Collections.Generic;
-using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -37,7 +37,7 @@ public sealed record EffectiveAccessReportQuery(
 public sealed record EffectiveRowScopeSummary(
     string Policy,
     int ParameterCount,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<UncoveredPolicy>))] UncoveredPolicy Uncovered);
+    UncoveredPolicy Uncovered);
 
 /// <summary>Contributing grant provenance entry on an object in the effective-access report.</summary>
 public sealed record EffectiveContributingGrant(
@@ -58,7 +58,7 @@ public sealed record RedundantGrantFlag(
 /// <summary>Effective column access state projected for the report (<c>Clear</c>, <c>Masked</c>, <c>RowDependent</c>, <c>NoAccess</c>).</summary>
 public sealed record EffectiveColumnState(
     string ColumnName,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<ColumnAccessLevel>))] ColumnAccessLevel Level,
+    ColumnAccessLevel Level,
     string State,
     string? MaskType = null);
 
@@ -78,10 +78,9 @@ public sealed record EffectiveAccessObjectEntry(
 /// <summary>Paged effective-access report for one subject within a tenant.</summary>
 public sealed record EffectiveAccessReport(
     string SubjectSid,
-    IReadOnlyList<EffectiveAccessObjectEntry> Objects,
+    IReadOnlyList<EffectiveAccessObjectEntry> Items,
     string? NextCursor,
-    bool Truncated,
-    bool SubjectResolved = true);
+    bool SubjectResolved = true) : Page<EffectiveAccessObjectEntry>(Items, NextCursor);
 
 /// <summary>Service response pairing HTTP-mappable outcome with the redacted report payload.</summary>
 public sealed record EffectiveAccessReportResult(

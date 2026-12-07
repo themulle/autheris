@@ -1,5 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Api.Errors;
 using System.Linq;
 using Autheris.Api.Configuration;
 using Autheris.Api.Extensions;
@@ -61,19 +62,17 @@ public static class DevEndpoints
     {
         if (!BasicAuthSession.IsAllowed(options, env))
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                title: "Session login unavailable",
-                detail: $"BasicAuth.Session is not active: {BasicAuthSession.GetInactiveReason(options, env) ?? "not enabled"}.");
+            return ApiProblems.Conflict(
+                ApiErrorCodes.Conflict,
+                "Session login is not available.", context);
         }
 
         var user = BasicAuthPrincipalFactory.FindUser(options.Authentication.BasicAuth, persona);
         if (user == null)
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status404NotFound,
-                title: "Unknown persona",
-                detail: $"Available personas: {string.Join(", ", options.Authentication.BasicAuth.Users.Select(u => u.Username))}.");
+            return ApiProblems.NotFound(
+                ApiErrorCodes.ResourceNotFound,
+                "The requested persona does not exist.", context);
         }
 
         // Review A-1: login CSRF. A foreign web page must not be able to switch a developer's browser to another persona
@@ -81,10 +80,9 @@ public static class DevEndpoints
         // banner link and a typed URL arrive as "none" (or "same-origin"). Requests without the header are not browsers.
         if (IsCrossSiteRequest(context.Request))
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "Cross-site persona login refused",
-                detail: "Open the login link directly (address bar or terminal link); it cannot be triggered from another site.");
+            return ApiProblems.Forbidden(
+                ApiErrorCodes.AccessDenied,
+                "Open the login link directly (address bar or terminal link); it cannot be triggered from another site.", context);
         }
 
         await BasicAuthSession.IssueAsync(context, user).ConfigureAwait(false);

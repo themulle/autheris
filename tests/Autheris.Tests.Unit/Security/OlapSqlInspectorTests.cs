@@ -276,4 +276,22 @@ public sealed class OlapSqlInspectorTests
         OlapStagedNames.For(a).ToArray().ShouldBe(new[] { "a_b", "sales_a_b" });
         OlapStagedNames.For(a).Intersect(OlapStagedNames.For(b), StringComparer.OrdinalIgnoreCase).ShouldNotBeEmpty();
     }
+
+    // ---- Cost shape: the estimate of SQL the gateway analyzer cannot read is taken from these counts ----
+
+    [Theory]
+    [InlineData("FROM a, b, c SELECT a.x", 2, 2, 0, false)]
+    [InlineData("SELECT * FROM a CROSS JOIN b", 1, 1, 0, false)]
+    [InlineData("SELECT * FROM a JOIN b ON a.id = b.id", 1, 0, 0, false)]
+    [InlineData("SELECT 1 UNION ALL SELECT 2 UNION SELECT 3", 0, 0, 2, false)]
+    [InlineData("WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT n FROM r", 0, 0, 0, true)]
+    public void Inspect_ReportsTheCostShape(string sql, int joins, int crossJoins, int setOperations, bool recursive)
+    {
+        var inspection = OlapSqlInspector.Inspect(sql);
+
+        inspection.JoinCount.ShouldBe(joins);
+        inspection.CrossJoinCount.ShouldBe(crossJoins);
+        inspection.SetOperationCount.ShouldBe(setOperations);
+        inspection.HasRecursiveCte.ShouldBe(recursive);
+    }
 }

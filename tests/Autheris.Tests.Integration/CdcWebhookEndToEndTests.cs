@@ -82,6 +82,8 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.CreateStable(dbPath),
                 ["Gateway:Insecure:danger_bypass_consent_checks"] = "true",
+                // the registered table's source must be enabled for change detection and delivery (issue #1640)
+                ["Gateway:DataSources:Allowlist:0"] = "salesdb",
                 ["Gateway:Events:CdcWebhooks:Enabled"] = "true",
                 ["Gateway:Events:CdcWebhooks:SubscriptionCacheSeconds"] = "1",
                 ["Gateway:Webhooks:PollIntervalSeconds"] = "1",

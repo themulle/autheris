@@ -2,6 +2,7 @@ namespace Autheris.Application.Sql.Services;
 
 using System;
 using System.Collections.Generic;
+using Autheris.Application.DataSources;
 using Autheris.Application.Sql;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
@@ -15,17 +16,24 @@ using TrinoSqlEngine.Analysis;
 /// </summary>
 public sealed class SqlDataSourceResolver
 {
-    public const string DataSourceNotEnabledMessage = "The requested data source is not enabled for WebSQL.";
+    public const string DataSourceNotEnabledMessage = "The requested data source is not enabled.";
 
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger? _logger;
+    private readonly IDataSourceOptionsResolver? _liveEnablement;
 
+    /// <param name="liveEnablement">
+    /// The hot-reloaded enablement snapshot the transport gate also uses. When wired, a source removed from the allowlist at run time is
+    /// denied here with the same answer as a never-enabled one; an addition still needs a restart (the configured options must list it too).
+    /// </param>
     public SqlDataSourceResolver(
         IOptions<GatewayOptions> options,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IDataSourceOptionsResolver? liveEnablement = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger;
+        _liveEnablement = liveEnablement;
     }
 
     public string ResolveAllowedDataSource(string? requested, TenantId tenantId)
@@ -48,7 +56,7 @@ public sealed class SqlDataSourceResolver
 
     private string? EvaluateAllowed(string? requested, TenantId tenantId, out string resolved)
     {
-        if (!TryResolveGloballyAllowedDataSource(_options.Value.WebSql, requested, out resolved))
+        if (!TryResolveGloballyEnabled(requested, out resolved))
         {
             return DataSourceNotEnabledMessage;
         }
@@ -60,7 +68,7 @@ public sealed class SqlDataSourceResolver
 
     public string ResolveGloballyAllowedDataSource(string? requested)
     {
-        if (TryResolveGloballyAllowedDataSource(_options.Value.WebSql, requested, out var resolved))
+        if (TryResolveGloballyEnabled(requested, out var resolved))
         {
             return resolved;
         }
@@ -68,37 +76,37 @@ public sealed class SqlDataSourceResolver
         throw new WebSqlPolicyException(DataSourceNotEnabledMessage);
     }
 
-    public static bool TryResolveGloballyAllowedDataSource(WebSqlOptions webSqlOptions, string? requested, out string resolved)
+    private bool TryResolveGloballyEnabled(string? requested, out string resolved)
     {
-        string defaultName = webSqlOptions.DefaultDataSourceName;
-        if (string.IsNullOrWhiteSpace(requested) || string.Equals(requested, defaultName, StringComparison.OrdinalIgnoreCase))
+        if (!TryResolveGloballyAllowedDataSource(_options.Value, requested, out resolved))
         {
-            resolved = defaultName;
+            return false;
+        }
+
+        if (_liveEnablement is null)
+        {
             return true;
         }
 
-        var allowed = webSqlOptions.AllowedDataSources;
-        if (allowed != null)
+        try
         {
-            foreach (var candidate in allowed)
+            if (_liveEnablement.IsEnabled(resolved))
             {
-                if (string.Equals(candidate, requested, StringComparison.OrdinalIgnoreCase))
-                {
-                    resolved = candidate;
-                    return true;
-                }
+                return true;
             }
         }
-
-        if (TryGetMapping(webSqlOptions, requested, out _))
+        catch (Exception)
         {
-            resolved = requested;
-            return true;
+            // an unreadable live snapshot denies
         }
 
         resolved = string.Empty;
         return false;
     }
+
+    /// <summary>The global enablement decision (<see cref="DataSourceEnablement"/>); the tenant allowlist is applied by the callers.</summary>
+    public static bool TryResolveGloballyAllowedDataSource(GatewayOptions gatewayOptions, string? requested, out string resolved) =>
+        DataSourceEnablement.TryResolveEnabled(gatewayOptions, requested, out resolved);
 
     /// <summary>The <c>DataSources:Connections</c> key a logical data source name resolves to, or null (deny) when there is none.</summary>
     public string? ResolveConnectionKey(string? logicalName) => ResolveConnectionKey(_options.Value, logicalName);

@@ -17,9 +17,9 @@ exception message, so the root cause was not triaged. Hand-reproduced shapes (au
    `{ finance_dbo_finance_items(first: 1, offset: 0) { sensitive_note_2 } }`, `{ governance_system_policies(first: 1, offset: 0) { classification_tags } }`
    (212 of 234). The same request on the seeded table `default_main_sim_accounts` works. The OData route for the same catalog entries answers 403 `SQL_POLICY_DENIED`, so GraphQL is the only channel that surfaces an internal error.
 2. Query fields called with empty-string arguments:
-   `{ table(domain: "", name: "", schema: "", first: 0, after: 0) { jsonRows } }`, `{ myAccess(table: "") { consentDescriptionOrigin } }`,
+   `{ table(domain: "", name: "", schema: "", first: 0, offset: 0) { jsonRows } }`, `{ myAccess(table: "") { consentDescriptionOrigin } }`,
    `myActiveConsents(table: "", ...)`, `tableConsumers(domain: "", ...)`, `gdprDataDisclosureReport(...)`, `exportGdprDataDisclosureReportPdfBase64(...)`,
-   `{ finance { invoices(first: 0, after: 0) { jsonRows } } }`, `{ hr { employees(first: 0, after: 0) { jsonRows } } }`.
+   `{ finance { invoices(first: 0, offset: 0) { jsonRows } } }`, `{ hr { employees(first: 0, offset: 0) { jsonRows } } }`.
 3. Mutations with unknown identifiers or empty text (write profile): `rejectConsentRequest`, `requestTableAccess`, `revokeConsent`, `syncDataCatalog(dryRun: false)`,
    `calculateConsentRevocationImpact` with a random GUID (the last one answers `NOT_FOUND` for some ids and `INTERNAL_SERVER_ERROR` for others).
 

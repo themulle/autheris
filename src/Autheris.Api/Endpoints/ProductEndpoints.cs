@@ -32,7 +32,7 @@ public static partial class ProductEndpoints
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { Autheris.Api.Serialization.ApiJson.CreateEnumConverter() }
     };
 
     public static IEndpointRouteBuilder MapProductEndpoints(this IEndpointRouteBuilder app)
@@ -58,7 +58,7 @@ public static partial class ProductEndpoints
         group.MapPost("{schema}/{name}/retire", (string schema, string name, HttpContext context, DataProductService service) => RetireAsync(schema, name, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductRetired);
-        group.MapPost("{schema}/{name}/settings", (string schema, string name, HttpContext context, DataProductService service) => SettingsAsync(schema, name, context, service))
+        group.MapPut("{schema}/{name}/settings", (string schema, string name, HttpContext context, DataProductService service) => SettingsAsync(schema, name, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithRequestBodyLimit(MaxBodyBytes)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ProductSettingsChanged);
@@ -138,17 +138,19 @@ public static partial class ProductEndpoints
         catch (ProductSyncRejectedException ex)
         {
             return ApiProblems.Unprocessable(
-                ProductSyncRejectedException.StableCode,
+                ApiErrorCodes.ProductSyncRejected,
                 $"The commit was rejected ({ex.Reason}{(ex.FileIndex >= 0 ? $", file {ex.FileIndex}" : string.Empty)}{(ex.ProductCode is null ? string.Empty : $", {ex.ProductCode}")}); nothing was applied.",
-                context);
+                context,
+                SyncRejectionProblem.Extensions(ex.Reason, ex.FileIndex));
         }
         catch (Autheris.Application.Catalog.Sync.HttpApiSyncRejectedException ex)
         {
             var filePart = ex.FileIndex is >= 0 ? $", file {ex.FileIndex}" : string.Empty;
             return ApiProblems.Unprocessable(
-                "HTTP_API_SYNC_REJECTED",
+                ApiErrorCodes.HttpApiSyncRejected,
                 $"The commit was rejected ({ex.Reason}{filePart}); nothing was applied.",
-                context);
+                context,
+                SyncRejectionProblem.Extensions(ex.Reason, ex.FileIndex));
         }
         catch (JsonException ex)
         {

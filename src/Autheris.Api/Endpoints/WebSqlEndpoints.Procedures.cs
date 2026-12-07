@@ -225,6 +225,25 @@ public static partial class WebSqlEndpoints
                 ex.RetryAfterSeconds,
                 ct).ConfigureAwait(false);
         }
+        catch (ScopeConcurrencyExceededException ex)
+        {
+            await ApiProblems.WriteTooManyRequests(
+                httpContext,
+                ApiErrorCodes.ScopeConcurrencyExceeded,
+                "Too many concurrent queries are active for this client scope. Retry later.",
+                ex.RetryAfterSeconds,
+                ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The scope's MaxQueryDurationSeconds cancelled the call.
+            await ApiProblems.WriteAsync(
+                httpContext,
+                StatusCodes.Status504GatewayTimeout,
+                ApiErrorCodes.GatewayTimeout,
+                "The query exceeded the execution time limit.",
+                ct).ConfigureAwait(false);
+        }
         catch (ArgumentException ex)
         {
             logger.LogWarning("Invalid WebSQL procedure CALL arguments ({ExceptionType}).", ex.GetType().Name);

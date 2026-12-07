@@ -65,7 +65,8 @@ public sealed class ExternalCatalogCursorTests
             harness.ChangeStore,
             Microsoft.Extensions.Options.Options.Create(harness.GatewayOptions),
             countingArtifacts,
-            harness.Clock);
+            harness.Clock,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var page1 = await reader.ListObjectsAsync(app, new TenantId("tenant-a"), new ExternalCatalogListQuery(PageSize: 2));
         page1.IsSuccess.ShouldBeTrue();

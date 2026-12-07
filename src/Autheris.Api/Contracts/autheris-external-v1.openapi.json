@@ -28,9 +28,9 @@
           { "name": "tag", "in": "query", "schema": { "type": "string" } },
           { "name": "protectionClass", "in": "query", "schema": { "type": "string", "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "SECRET"] } },
           { "name": "pii", "in": "query", "schema": { "type": "boolean" } },
-          { "name": "changedSince", "in": "query", "schema": { "type": "integer", "format": "int64" } },
-          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated keyset cursor returned as nextCursor on the previous page (at most 512 characters). Bound to all active query filters, tenant and caller scope; passing a malformed, stale-version or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 512 } },
-          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } },
+          { "name": "sinceSeq", "in": "query", "description": "Only objects whose change sequence is greater than this checkpoint (applied after the caller's visibility). Must not be negative.", "schema": { "type": "integer", "format": "int64", "minimum": 0 } },
+          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated keyset cursor returned as nextCursor on the previous page (at most 512 characters). The signature is mandatory. Bound to all active query filters, tenant and caller scope; passing an unsigned, malformed, stale-version or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 512 } },
+          { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
           { "name": "accessStatus", "in": "query", "description": "Only objects with this callerState.access, applied before totalCount and nextCursor. User callers only (an app-only caller gets 400). The value is case-insensitive; the MCP names GRANTED, PENDING, EXPIRED and REQUEST_ACCESS are accepted as aliases of granted, requested, expired and none. An empty or unknown value is rejected with 400.", "schema": { "type": "string", "enum": ["granted", "requested", "expired", "none"] } },
           { "name": "q", "in": "query", "description": "Catalog search query (multi-term, BM25/hybrid index when ready) over names, descriptions and the column names the caller may see (never values), applied before totalCount and nextCursor and combinable with accessStatus and the other filters. Trimmed, at most 256 characters (longer: 400). User callers only (an app-only caller gets 400). A nextCursor is bound to q, mode, sort, language and accessStatus.", "schema": { "type": "string", "maxLength": 256 } },
           { "name": "mode", "in": "query", "description": "Optional search mode when q is set (hybrid, keyword, semantic).", "schema": { "type": "string", "enum": ["hybrid", "keyword", "semantic"] } },
@@ -109,8 +109,8 @@
           { "name": "direction", "in": "query", "schema": { "type": "string", "enum": ["outgoing", "incoming"], "default": "outgoing" } },
           { "name": "q", "in": "query", "schema": { "type": "string" }, "description": "Case-insensitive substring of the target name, target display name or a key column." },
           { "name": "groupBy", "in": "query", "schema": { "type": "string", "enum": ["target"] }, "description": "One row per target table; keySets lists every key set." },
-          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
-          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } }
+          { "name": "cursor", "in": "query", "description": "Opaque HMAC-authenticated cursor returned as nextCursor on the previous page; an unsigned or mismatched cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "description": "Page size. A value outside 1..200 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } }
         ],
         "responses": {
           "200": {
@@ -127,10 +127,12 @@
     "/api/v1/catalog/changes": {
       "get": {
         "operationId": "getCatalogChanges",
-        "summary": "Read incremental tenant catalog changes since sequence cursor",
+        "summary": "Read incremental tenant catalog changes since a sequence checkpoint",
+        "description": "Follow nextCursor until it is null, then checkpoint nextSinceSeq and use it as sinceSeq on the next poll. nextSinceSeq is derived from the returned changes only.",
         "parameters": [
-          { "name": "since", "in": "query", "schema": { "type": "integer", "format": "int64", "default": 0 } },
-          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } },
+          { "name": "sinceSeq", "in": "query", "description": "Sequence checkpoint: only changes with a greater sequence are returned. Must not be negative (400 otherwise). Resume with nextSinceSeq, which is derived from the returned changes only.", "schema": { "type": "integer", "format": "int64", "minimum": 0, "default": 0 } },
+          { "name": "limit", "in": "query", "description": "Page size. A value outside 1..500 returns 400 INVALID_QUERY; it is never clamped.", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } },
+          { "name": "cursor", "in": "query", "description": "Sealed scan position returned as nextCursor when a page found no visible change but more of the feed remains. Repeat the same sinceSeq with it (a different sinceSeq returns 400 INVALID_QUERY). A malformed, tampered or foreign cursor returns 400 INVALID_CURSOR.", "schema": { "type": "string", "maxLength": 512 } },
           { "name": "If-None-Match", "in": "header", "schema": { "type": "string" } }
         ],
         "responses": {
@@ -304,7 +306,7 @@
           { "name": "pageSize", "in": "query", "schema": { "type": "integer" } },
           { "name": "includeInactive", "in": "query", "schema": { "type": "boolean" } },
           { "name": "clamped", "in": "query", "schema": { "type": "boolean" } },
-          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["data", "unmask"] } }
+          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["DATA", "UNMASK"] } }
         ],
         "responses": {
           "200": {
@@ -322,42 +324,6 @@
               }
             }
           },
-          "429": { "description": "Rate limited" }
-        }
-      }
-    },
-    "/api/v1/consent/inbox": {
-      "get": {
-        "operationId": "listDecisionInbox",
-        "parameters": [
-          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
-          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
-        ],
-        "responses": {
-          "200": {
-            "description": "Open requests the caller may decide, newest first, with the capacity they decide in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "request": { "$ref": "#/components/schemas/ConsentRequestDto" },
-                          "capacity": { "type": "string" }
-                        }
-                      }
-                    },
-                    "nextCursor": { "type": "string", "nullable": true }
-                  }
-                }
-              }
-            }
-          },
-          "400": { "description": "Malformed cursor (INVALID_CURSOR)" },
           "429": { "description": "Rate limited" }
         }
       }
@@ -679,12 +645,15 @@
     "/api/v1/consent/grant-records/verify": {
       "post": {
         "operationId": "verifyGrantRecordsRange",
+        "description": "Verifies grant records of the caller's tenant. Callers need the grants.verify permission or an audit-read role. A tenantId other than the caller's tenant is refused unless the caller is a cluster administrator.",
         "requestBody": {
           "required": false,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantRecordVerifyRequest" } } }
         },
         "responses": {
           "200": { "description": "Verification result" },
+          "400": { "description": "Invalid tenantId" },
+          "403": { "description": "Forbidden" },
           "404": { "description": "Not Found" },
           "429": { "description": "Rate limited" }
         }
@@ -785,7 +754,7 @@
           "callerState": { "$ref": "#/components/schemas/ExternalCatalogCallerStateDto", "nullable": true },
           "columns": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogColumnDto" } },
           "changeSeq": { "type": "integer", "format": "int64", "nullable": true },
-          "tableId": { "type": "string", "format": "uuid", "nullable": true },
+          "datasetId": { "type": "string", "format": "uuid", "nullable": true },
           "container": {
             "type": "object",
             "nullable": true,
@@ -972,10 +941,11 @@
       },
       "ExternalCatalogChangesResponseDto": {
         "type": "object",
-        "required": ["changes", "nextSince"],
+        "required": ["items", "nextSinceSeq"],
         "properties": {
-          "changes": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogChangeDto" } },
-          "nextSince": { "type": "integer", "format": "int64" }
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ExternalCatalogChangeDto" } },
+          "nextSinceSeq": { "type": "integer", "format": "int64" },
+          "nextCursor": { "type": "string", "nullable": true, "description": "Present while the scan is not finished; null when the page reached the end of the feed or filled its limit." }
         }
       },
       "ApprovalEffectPreviewDto": {
@@ -989,52 +959,57 @@
           "flags": { "type": "array", "items": { "type": "string" } }
         }
       },
+      "GranteeRefDto": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "maxLength": 64, "enum": ["USER", "GROUP", "SERVICE_PRINCIPAL"], "description": "In request bodies an omitted or blank type means self (USER); a present but unsupported type is rejected." },
+          "id": { "type": "string", "nullable": true }
+        }
+      },
       "ConsentRequestDto": {
         "type": "object",
-        "required": ["id", "tenantId", "table", "requesterSid", "granteeType", "granteeRef", "justification", "status", "version", "workflowMode", "requestedAt", "requestedValidTo", "requestKind"],
+        "required": ["id", "tenantId", "objectId", "requesterSid", "granteeRef", "justification", "status", "version", "workflowMode", "requestedAt", "requestedValidTo", "requestKind"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "tenantId": { "type": "string" },
-          "table": { "type": "string" },
+          "objectId": { "type": "string", "description": "Qualified domain.schema.name of the table." },
           "requesterSid": { "type": "string" },
-          "granteeType": { "type": "string" },
-          "granteeRef": { "type": "string" },
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto" },
           "justification": { "type": "string" },
-          "status": { "type": "string" },
+          "status": { "type": "string", "enum": ["PENDING", "PENDING_SECOND_APPROVAL", "PENDING_EXTERNAL_APPROVAL", "APPROVED", "REJECTED", "WITHDRAWN", "EXPIRED"] },
           "version": { "type": "integer" },
-          "workflowMode": { "type": "string" },
+          "workflowMode": { "type": "string", "enum": ["INTERNAL", "EXTERNAL"] },
           "externalSystemId": { "type": "string", "format": "uuid", "nullable": true },
           "externalReference": { "type": "string", "nullable": true },
           "requestedAt": { "type": "string", "format": "date-time" },
           "requestedValidFrom": { "type": "string", "format": "date-time", "nullable": true },
           "requestedValidTo": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time", "nullable": true },
-          "requestKind": { "type": "string" },
+          "requestKind": { "type": "string", "enum": ["DATA", "PROFILE_ASSIGNMENT", "UNMASK", "CATALOG"] },
           "profileId": { "type": "string", "format": "uuid", "nullable": true },
           "effectPreview": { "$ref": "#/components/schemas/ApprovalEffectPreviewDto", "nullable": true }
         }
       },
       "ConsentGrantDto": {
         "type": "object",
-        "required": ["id", "tenantId", "table", "effect", "granteeType", "validFrom", "validTo", "isRevoked", "grantSource", "grantRecordSeq", "grantKind"],
+        "required": ["id", "tenantId", "objectId", "effect", "granteeRef", "validFrom", "validTo", "isRevoked", "grantSource", "grantRecordSeq", "grantKind"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "tenantId": { "type": "string" },
-          "table": { "type": "string" },
+          "objectId": { "type": "string", "description": "Qualified domain.schema.name of the table." },
           "consentRequestId": { "type": "string", "format": "uuid", "nullable": true },
-          "effect": { "type": "string" },
-          "granteeType": { "type": "string" },
-          "granteeSid": { "type": "string", "nullable": true },
+          "effect": { "type": "string", "enum": ["ALLOW", "DENY"] },
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto" },
           "validFrom": { "type": "string", "format": "date-time" },
           "validTo": { "type": "string", "format": "date-time" },
           "isRevoked": { "type": "boolean" },
           "revokedAt": { "type": "string", "format": "date-time", "nullable": true },
           "revokeReason": { "type": "string", "nullable": true },
-          "grantSource": { "type": "string" },
+          "grantSource": { "type": "string", "enum": ["CONSENT_REQUEST", "ACCESS_PROFILE", "OWNER", "BULK", "DECLARATIVE", "ACCESS_PLAN", "SELF_GRANT"] },
           "grantRecordSeq": { "type": "integer", "format": "int64" },
           "profileAssignmentId": { "type": "string", "format": "uuid", "nullable": true },
           "description": { "type": "string", "nullable": true },
-          "grantKind": { "type": "string" },
+          "grantKind": { "type": "string", "enum": ["DATA", "UNMASK", "CATALOG", "UNKNOWN"] },
           "targetColumns": { "type": "array", "items": { "type": "string" }, "nullable": true },
           "provisioning": {
             "description": "Unity Catalog provisioning state, returned by GET /api/v1/consent/grants and /api/v1/consent/grants/{id}; absent when the grant's data source is not provisioning-managed and on other endpoints.",
@@ -1059,7 +1034,7 @@
           "domain": { "type": "string", "nullable": true },
           "schema": { "type": "string", "nullable": true },
           "tableName": { "type": "string", "nullable": true },
-          "table": { "type": "string", "nullable": true },
+          "objectId": { "type": "string", "nullable": true, "description": "Qualified domain.schema.name of the table." },
           "justification": { "type": "string", "nullable": true },
           "durationDays": { "type": "integer", "nullable": true },
           "requestedWriteRules": { "type": "array", "items": { "type": "object" }, "nullable": true },
@@ -1067,30 +1042,29 @@
           "requestedDuration": { "type": "string", "nullable": true },
           "requestedValidFrom": { "type": "string", "format": "date-time", "nullable": true },
           "requestedValidTo": { "type": "string", "format": "date-time", "nullable": true },
-          "kind": { "type": "string", "nullable": true },
+          "kind": { "type": "string", "nullable": true, "maxLength": 64, "enum": ["DATA", "PROFILE_ASSIGNMENT", "UNMASK", "CATALOG"] },
           "profileId": { "type": "string", "format": "uuid", "nullable": true },
-          "grantee": { "type": "string", "nullable": true },
-          "granteeType": { "type": "string", "nullable": true },
-          "target": {
-            "type": "object",
-            "nullable": true,
-            "properties": {
-              "domain": { "type": "string", "nullable": true },
-              "schema": { "type": "string", "nullable": true },
-              "tableName": { "type": "string", "nullable": true },
-              "table": { "type": "string", "nullable": true },
-              "columns": { "type": "array", "items": { "type": "string" }, "nullable": true },
-              "containerKind": { "type": "string", "nullable": true },
-              "containerId": { "type": "string", "format": "uuid", "nullable": true },
-              "profileId": { "type": "string", "format": "uuid", "nullable": true }
-            }
-          }
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto", "nullable": true },
+          "target": { "$ref": "#/components/schemas/CreateConsentRequestTarget", "nullable": true }
+        }
+      },
+      "CreateConsentRequestTarget": {
+        "type": "object",
+        "properties": {
+          "domain": { "type": "string", "nullable": true },
+          "schema": { "type": "string", "nullable": true },
+          "tableName": { "type": "string", "nullable": true },
+          "objectId": { "type": "string", "nullable": true },
+          "columns": { "type": "array", "items": { "type": "string" }, "nullable": true },
+          "containerKind": { "type": "string", "nullable": true },
+          "containerId": { "type": "string", "format": "uuid", "nullable": true },
+          "profileId": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
       "ConsentDecisionBody": {
         "type": "object",
         "properties": {
-          "decision": { "type": "string", "nullable": true },
+          "action": { "type": "string", "enum": [ "APPROVE", "REJECT" ], "nullable": true },
           "expectedVersion": { "type": "integer", "nullable": true },
           "approvedValidTo": { "type": "string", "format": "date-time", "nullable": true },
           "reason": { "type": "string", "nullable": true },
@@ -1146,14 +1120,13 @@
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "containerKind": { "type": "string" },
+          "containerKind": { "type": "string", "enum": ["DOMAIN", "DATA_PRODUCT"] },
           "containerId": { "type": "string", "format": "uuid" },
-          "granteeType": { "type": "string" },
-          "grantee": { "type": "string" },
+          "granteeRef": { "$ref": "#/components/schemas/GranteeRefDto" },
           "validFrom": { "type": "string", "format": "date-time" },
           "validTo": { "type": "string", "format": "date-time", "nullable": true },
           "grantedBy": { "type": "string" },
-          "capacity": { "type": "string" },
+          "capacity": { "type": "string", "enum": ["DATA_OWNER", "GOVERNANCE", "IT_ADMIN", "SELF_GRANT"] },
           "isRevoked": { "type": "boolean" },
           "revokedAt": { "type": "string", "format": "date-time", "nullable": true }
         }
@@ -1179,7 +1152,7 @@
             "type": "string",
             "nullable": true
           },
-          "table": {
+          "objectId": {
             "type": "string",
             "nullable": true
           },
@@ -1192,18 +1165,15 @@
           },
           "kind": {
             "type": "string",
+            "maxLength": 64,
             "enum": [
-              "data",
-              "unmask"
+              "DATA",
+              "UNMASK"
             ],
             "nullable": true
           },
-          "grantee": {
-            "type": "string",
-            "nullable": true
-          },
-          "granteeType": {
-            "type": "string",
+          "granteeRef": {
+            "$ref": "#/components/schemas/GranteeRefDto",
             "nullable": true
           },
           "validTo": {
@@ -1235,11 +1205,11 @@
         "type": "object",
         "properties": {
           "grantId": { "type": "string", "format": "uuid", "nullable": true },
-          "tenantId": { "type": "string", "nullable": true },
           "records": { "type": "array", "items": { "type": "object" }, "nullable": true },
           "fromSeq": { "type": "integer", "format": "int64", "nullable": true },
           "toSeq": { "type": "integer", "format": "int64", "nullable": true }
-        }
+        },
+        "additionalProperties": false
       }
     }
   }

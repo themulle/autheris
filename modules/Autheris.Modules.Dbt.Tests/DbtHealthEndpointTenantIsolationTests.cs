@@ -186,7 +186,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
 
         using var resetMatchingDb = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset?table=t&database=tenant-a&schema=s", "tenant-a", "DbtAdmin");
         using var resReset = await harness.Client.SendAsync(resetMatchingDb);
-        resReset.StatusCode.ShouldBe(HttpStatusCode.OK);
+        resReset.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantAExplicit)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantBTable)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
@@ -282,13 +282,13 @@ public sealed class DbtHealthEndpointTenantIsolationTests
 
         using var resetForeign = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset?table=t&database=tenant-b&schema=s", "tenant-a", "ClusterAdmin");
         using var resetForeignRes = await harness.Client.SendAsync(resetForeign);
-        resetForeignRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+        resetForeignRes.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantBTable)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantATable)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
 
         using var resetAll = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset", "tenant-a", "ClusterAdmin");
         using var resetAllRes = await harness.Client.SendAsync(resetAll);
-        resetAllRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+        resetAllRes.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantATable)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
     }
 
@@ -349,7 +349,7 @@ public sealed class DbtHealthEndpointTenantIsolationTests
 
         // Resetting tenant-a.archive.orders leaves tenant-a.sales.orders and tenant-b.archive.orders untouched.
         using var resetArchive = CreateRequest(HttpMethod.Post, "/modules/dbt/health/reset?table=orders&database=tenant-a&schema=archive", "tenant-a", "DbtAdmin");
-        (await harness.Client.SendAsync(resetArchive)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await harness.Client.SendAsync(resetArchive)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantAArchive)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantASales)).Status.ShouldBe(DbtModelHealthStatus.Degraded);
         (await harness.CircuitBreaker.GetTableHealthAsync(tenantBArchive)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
@@ -414,7 +414,6 @@ public sealed class DbtHealthEndpointTenantIsolationTests
                         services.AddSingleton<IDbtHealthCircuitBreaker>(circuitBreaker);
                         services.AddSingleton<IDbtMetadataIngestionService, StubMetadataIngestionService>();
                         services.AddSingleton<IDbtExposurePublisher, StubExposurePublisher>();
-                        services.AddSingleton<IDbtContractValidator, StubContractValidator>();
                         services.AddSingleton<IDbtSemanticManifestIngestionService, StubSemanticManifestIngestionService>();
                         services.AddSingleton<ISemanticCatalogService, StubSemanticCatalogService>();
                         services.AddSingleton(SemanticTenancy.FromOptions(null));
@@ -500,12 +499,6 @@ public sealed class DbtHealthEndpointTenantIsolationTests
     private sealed class StubExposurePublisher : IDbtExposurePublisher
     {
         public Task<string> GenerateExposuresYamlAsync(CancellationToken ct = default) =>
-            throw new NotSupportedException();
-    }
-
-    private sealed class StubContractValidator : IDbtContractValidator
-    {
-        public Task<DbtContractValidationResult> ValidateContractsStreamAsync(Stream manifestStream, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

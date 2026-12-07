@@ -59,7 +59,8 @@ public sealed class ProcedureTransportGateTests
         }
     }
 
-    private sealed class Rig
+    /// <summary>Shared with <see cref="ProcedureScopeLimitTests"/>.</summary>
+    internal sealed class Rig
     {
         public IProcedureInvoker Invoker { get; } = Substitute.For<IProcedureInvoker>();
         public IProcedureRowScopeResolver RowScope { get; } = Substitute.For<IProcedureRowScopeResolver>();
@@ -68,7 +69,9 @@ public sealed class ProcedureTransportGateTests
         public IConsentRepository Consents { get; } = Substitute.For<IConsentRepository>();
         public IAuditLogRepository Audit { get; } = Substitute.For<IAuditLogRepository>();
 
-        public GovernedProcedureExecutionService Create(IDataSourceTransportGate? gate, string? definitionSource, string tableSource, string tableDomain = "sales")
+        public GovernedProcedureExecutionService Create(
+            IDataSourceTransportGate? gate, string? definitionSource, string tableSource, string tableDomain = "sales",
+            Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
         {
             var registry = Registry;
             var def = TestProcedureYaml.Definition(Header, "x", false, 60) with { DataSource = definitionSource };
@@ -98,7 +101,8 @@ public sealed class ProcedureTransportGateTests
                 Substitute.For<IColumnMaskingProvider>(),
                 rowScope: RowScope,
                 concurrencyGate: PermissiveGate(),
-                transportGate: gate);
+                transportGate: gate,
+                scopeGuard: scopeGuard);
         }
 
         public Task<GovernedProcedureResult> Run(GovernedProcedureExecutionService svc) =>
@@ -117,7 +121,7 @@ public sealed class ProcedureTransportGateTests
         return Autheris.Tests.Unit.TestDoubles.GrantAllReadConcurrencyGate.Instance;
     }
 
-    private static ClaimsPrincipal Caller() =>
+    internal static ClaimsPrincipal Caller() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), DefaultTenantCaller.Claim], "test")));
 
     [Theory]
@@ -142,6 +146,28 @@ public sealed class ProcedureTransportGateTests
 
         await rig.AssertDeniedBeforeDatabaseAsync(svc);
         gate.Calls.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DisabledProcedureConnection_ExecutionDenied()
+    {
+        // real gate and resolver: the procedure connection ("procedures") is not enabled, the table source is
+        var rig = new Rig();
+        using var resolver = new HierarchicalDataSourceOptionsResolver(
+            new Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(new DataSourceConfigurationOptions()),
+            Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.EnablingMonitor("src-ok"));
+        var ingress = new IngressTransportContext();
+        ingress.Set(DataSourceTransportFlags.Rest);
+        var gate = new DataSourceTransportGate(ingress, resolver, new NoopRecorder());
+        var svc = rig.Create(gate, null, "src-ok");
+
+        await rig.AssertDeniedBeforeDatabaseAsync(svc);
+    }
+
+    private sealed class NoopRecorder : ITransportDenialRecorder
+    {
+        public Task RecordDenialAsync(TransportDenial denial, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private static (RecordingGate Gate, GovernedProcedureExecutionService Svc) Build(Rig rig, string denied, string? defSource, string tableSource, string domain = "sales")

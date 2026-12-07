@@ -1,5 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Api.Errors;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,6 +11,7 @@ using Autheris.Api.Endpoints.Support;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Catalog.External;
+using Autheris.Application.Common;
 using Autheris.Application.Governance.SingleApproval;
 using Autheris.Application.Identity.Attributes;
 using Autheris.Domain.Audit;
@@ -42,14 +44,16 @@ public static class CallerAttributeAdminEndpoints
             .RequireAuthorization(GatewayPolicies.CallerAttributeRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("/{name}", (string name, HttpContext context, CallerAttributeAdministrationService service) => PutDefinitionAsync(name, context, service))
-            .RequireAuthorization(GatewayPolicies.CallerAttributeApprove);
+            .RequireAuthorization(GatewayPolicies.CallerAttributeApprove)
+            .WithIfMatch();
         group.MapDelete("/{name}", (string name, HttpContext context, CallerAttributeAdministrationService service) => DeleteDefinitionAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.CallerAttributeApprove);
         group.MapGet("/service-sets", (HttpContext context, CallerAttributeAdministrationService service) => ListServiceSetsAsync(context, service))
             .RequireAuthorization(GatewayPolicies.CallerAttributeRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapPut("/service-sets", (HttpContext context, CallerAttributeAdministrationService service) => PutServiceSetAsync(context, service))
-            .RequireAuthorization(GatewayPolicies.CallerAttributeApprove);
+            .RequireAuthorization(GatewayPolicies.CallerAttributeApprove)
+            .WithIfMatch();
         group.MapPost("/simulate", (HttpContext context, CallerAttributeSimulationService simulation) => SimulateAsync(context, simulation))
             .RequireAuthorization(GatewayPolicies.CallerAttributeSimulate)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CallerAttributeSimulationRead);
@@ -63,7 +67,7 @@ public static class CallerAttributeAdminEndpoints
         var security = EndpointSecurity.GetSecurityContext(context);
         if (!CanRead(security))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
@@ -92,27 +96,26 @@ public static class CallerAttributeAdminEndpoints
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
             var body = await ReadAsync<DefinitionBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
+            var tenant = EndpointSecurity.GetRequestTenant(context);
+
+            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
             {
-                return Forbidden();
+                return preconditionError!;
             }
 
-            var definition = body.ToModel(name, tenant.Value);
-            await service.SaveDefinitionAsync(definition, actor, context.RequestAborted).ConfigureAwait(false);
-            return Results.Ok(new { name, status = "Active", hash = definition.ComputeDefinitionHash() });
+            var definition = body.ToModel(name, tenant);
+            await service.SaveDefinitionAsync(definition, actor, expected, context.RequestAborted).ConfigureAwait(false);
+            var hash = definition.ComputeDefinitionHash();
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(hash);
+            return Results.Ok(new { name, status = "Active", hash });
         });
 
     internal static Task<IResult> DeleteDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
-            var tenant = ResolveTenant(security, context.Request.Query["tenant"]);
-            if (tenant == null)
-            {
-                return Forbidden();
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
-            await service.DeleteDefinitionAsync(tenant.Value, name, actor, context.RequestAborted).ConfigureAwait(false);
+            await service.DeleteDefinitionAsync(tenant, name, actor, context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(new { name, status = "Deleted" });
         });
 
@@ -123,7 +126,7 @@ public static class CallerAttributeAdminEndpoints
         var security = EndpointSecurity.GetSecurityContext(context);
         if (!CanRead(security))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
@@ -148,15 +151,18 @@ public static class CallerAttributeAdminEndpoints
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
             var body = await ReadAsync<ServiceSetBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
+            var tenant = EndpointSecurity.GetRequestTenant(context);
+
+            if (!IfMatchPrecondition.TryRead(context, required: false, out var expected, out var preconditionError))
             {
-                return Forbidden();
+                return preconditionError!;
             }
 
-            await service.SaveServiceSetAsync(tenant.Value, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, context.RequestAborted).ConfigureAwait(false);
-            var applied = new ServiceAttributeSet(Guid.Empty, tenant.Value, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
-            return Results.Ok(new { status = "Active", hash = applied.ComputeValuesHash() });
+            await service.SaveServiceSetAsync(tenant, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, context.RequestAborted).ConfigureAwait(false);
+            var applied = new ServiceAttributeSet(Guid.Empty, tenant, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
+            var setHash = applied.ComputeValuesHash();
+            context.Response.Headers.ETag = IfMatchPrecondition.ToETag(setHash);
+            return Results.Ok(new { status = "Active", hash = setHash });
         });
 
     // ---- simulation ------------------------------------------------------------------------------------------------------------------
@@ -166,17 +172,13 @@ public static class CallerAttributeAdminEndpoints
         var security = EndpointSecurity.GetSecurityContext(context);
         if (!security.HasAnyRole(GatewayRole.GovernanceAdmin, GatewayRole.FilterAdmin))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         try
         {
             var body = await ReadAsync<SimulationBody>(context).ConfigureAwait(false);
-            var tenant = ResolveTenant(security, body.Tenant);
-            if (tenant == null)
-            {
-                return Forbidden();
-            }
+            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             SubjectKeyKind? kind = null;
             if (!string.IsNullOrWhiteSpace(body.KeyKind))
@@ -190,7 +192,7 @@ public static class CallerAttributeAdminEndpoints
             }
 
             var items = await simulation.SimulateAsync(
-                new CallerAttributeSimulationRequest(tenant.Value, kind, body.KeyValue, body.Issuer, body.ApplicationId, body.Attributes ?? [], body.Reveal, body.Reason),
+                new CallerAttributeSimulationRequest(tenant, kind, body.KeyValue, body.Issuer, body.ApplicationId, body.Attributes ?? [], body.Reveal, body.Reason),
                 security.UserSid.Value,
                 security.TenantId,
                 security.HasRole(GatewayRole.CallerAttributeInspector),
@@ -248,12 +250,12 @@ public static class CallerAttributeAdminEndpoints
                 DetailsJson = JsonSerializer.Serialize(new { error = "Forbidden: missing required role" }),
                 OccurredAt = DateTimeOffset.UtcNow
             }, context.RequestAborted).ConfigureAwait(false);
-            return Forbidden();
+            return Forbidden(context);
         }
 
         if (string.IsNullOrWhiteSpace(security.UserSid.Value))
         {
-            return Forbidden();
+            return Forbidden(context);
         }
 
         // Every identifier form of the caller (subject key, app/client ids, UPN, mail, object id) and the caller's groups feed the self-widening check.
@@ -268,6 +270,10 @@ public static class CallerAttributeAdminEndpoints
         try
         {
             return await action(security, actor).ConfigureAwait(false);
+        }
+        catch (ResourcePreconditionFailedException)
+        {
+            return IfMatchPrecondition.Failed(context);
         }
         catch (CallerAttributeAdminException ex)
         {
@@ -338,25 +344,14 @@ public static class CallerAttributeAdminEndpoints
         }
     }
 
-    private static TenantId? ResolveTenant(SecurityPrincipalContext security, string? requested)
-    {
-        if (string.IsNullOrWhiteSpace(requested) || string.Equals(requested, security.TenantId.Value, StringComparison.Ordinal))
-        {
-            return security.TenantId;
-        }
-
-        return security.IsClusterAdmin ? new TenantId(requested) : (TenantId?)null;
-    }
-
     private static async Task<T> ReadAsync<T>(HttpContext context) =>
         await JsonSerializer.DeserializeAsync<T>(context.Request.Body, JsonOptions, context.RequestAborted).ConfigureAwait(false)
         ?? throw new ArgumentException("The request body is empty.");
 
-    private static IResult Forbidden() => Results.StatusCode(StatusCodes.Status403Forbidden);
+    private static IResult Forbidden(HttpContext context) => ApiProblems.Forbidden(httpContext: context);
 
     private sealed class DefinitionBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
 
         [JsonPropertyName("value_type")] public string? ValueType { get; set; }
 
@@ -406,7 +401,6 @@ public static class CallerAttributeAdminEndpoints
 
     private sealed class ServiceSetBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
 
         [JsonPropertyName("application_id")] public string? ApplicationId { get; set; }
 
@@ -418,7 +412,6 @@ public static class CallerAttributeAdminEndpoints
 
     private sealed class SimulationBody
     {
-        [JsonPropertyName("tenant")] public string? Tenant { get; set; }
 
         [JsonPropertyName("key_kind")] public string? KeyKind { get; set; }
 

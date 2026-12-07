@@ -76,12 +76,12 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             {
                 Enabled = true,
                 DefaultDataSourceName = DataSource,
-                AllowedDataSources = [DataSource],
                 DefaultMaxRows = 1000,
                 MaxAllowedRows = 10000
             },
             DataSources = new SqlDataSourceOptions
             {
+                Allowlist = [DataSource],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     [DataSource] = new DataSourceConnectionOptions

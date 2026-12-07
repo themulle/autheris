@@ -577,6 +577,15 @@ public static partial class GatewayMcpServer
         {
             throw;
         }
+        catch (Autheris.Domain.Exceptions.HitLStepUpRequiredException stepUp)
+        {
+            // A step-up challenge is an expected governance outcome, not a server fault: the caller gets its ticket to approve.
+            var logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(GatewayMcpServer));
+            logger?.LogInformation("MCP tool call requires step-up approval ({Code}).", McpErrorCodes.StepUpRequired);
+            await McpToolFailureRecorder.RecordDenyAsync(
+                services.GetService<Autheris.Application.Audit.IAuditWriter>(), services.GetService<TimeProvider>(), logger, session, toolName, McpErrorCodes.StepUpRequired, ct).ConfigureAwait(false);
+            return ToolError(McpToolError.FailStepUpRequired(stepUp.TicketId).ContentJson, canonicalName);
+        }
         catch (Exception ex) when (ex is not McpProtocolException)
         {
             // The one exit of every tool failure: no exception text or SDK message reaches the client.

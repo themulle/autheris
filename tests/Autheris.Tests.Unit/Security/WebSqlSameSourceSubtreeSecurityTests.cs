@@ -327,7 +327,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             registry,
             StubColumnMaskingProvider.Null,
             new InMemoryAuditLogRepository(),
-            Options.Create(new GatewayOptions()),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms"] } }),
             NullLogger<FederatedStagingService>.Instance);
 
         var budget = CreateBudget(maxRows: 100);
@@ -401,7 +401,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             registry,
             StubColumnMaskingProvider.Null,
             auditRepo,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms"] } }),
             NullLogger<FederatedStagingService>.Instance);
 
         await stagingService.StageAsync([subtreeRequest], CreateUser(), new TenantId(Tenant), CreateBudget());
@@ -556,7 +556,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
         var registry = new InMemoryConnectorRegistry();
         registry.RegisterConnector("pg", connector);
         var stagingService = new FederatedStagingService(registry, StubColumnMaskingProvider.Null, new InMemoryAuditLogRepository(),
-            Options.Create(new GatewayOptions()), NullLogger<FederatedStagingService>.Instance);
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms"] } }), NullLogger<FederatedStagingService>.Instance);
 
         await stagingService.StageAsync([subtreeRequest], CreateUser(), new TenantId(Tenant), CreateBudget(maxRows: 100));
 

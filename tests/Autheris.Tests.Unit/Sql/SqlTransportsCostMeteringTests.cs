@@ -6,7 +6,8 @@ using Xunit;
 
 /// <summary>
 /// SEC_51_12: WebSQL-style client SQL (WebSql, Trino, Mcp, Parquet) and fail-closed unknown/blank transports are metered
-/// by the statement gate; REST, Arrow, SqlEndpoints, AsyncJob and OLAP reads are priced by their own pipelines.
+/// by the statement gate; REST and SqlEndpoints planned reads are outside the bucket, and Arrow (client sql), AsyncJob and OLAP
+/// meter client SQL at their ingress (ClientSqlCostMeter), so the executor gate skips them.
 /// </summary>
 public sealed class SqlTransportsCostMeteringTests
 {

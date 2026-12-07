@@ -63,7 +63,7 @@ public sealed class EffectiveAccessService(
         ArgumentNullException.ThrowIfNull(query);
 
         var (outcome, report, subjectSid) = await GetEffectiveAccessCoreAsync(caller, query, ct).ConfigureAwait(false);
-        await AuditAsync(caller, query.ObjectPattern, subjectSid, outcome, report?.Objects.Count ?? 0, ct).ConfigureAwait(false);
+        await AuditAsync(caller, query.ObjectPattern, subjectSid, outcome, report?.Items.Count ?? 0, ct).ConfigureAwait(false);
         return new EffectiveAccessReportResult(outcome, outcome == EffectiveAccessOutcome.Ok ? report : null);
     }
 
@@ -273,7 +273,7 @@ public sealed class EffectiveAccessService(
         }
 
         var resolved = subject.GroupResolutionStatus == GroupResolutionStatus.Complete;
-        var report = new EffectiveAccessReport(subject.UserSid.Value, entries, nextCursor, hasMore, resolved);
+        var report = new EffectiveAccessReport(subject.UserSid.Value, entries, nextCursor, resolved);
         return (EffectiveAccessOutcome.Ok, report, subject.UserSid.Value);
     }
 

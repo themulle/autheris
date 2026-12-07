@@ -27,11 +27,16 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
 {
+    private static GatewayOptions Gw(WebSqlOptions webSql) => new()
+    {
+        WebSql = webSql,
+        DataSources = new SqlDataSourceOptions { Allowlist = ["sales", "restricted_ds"] }
+    };
+
     private static WebSqlOptions CreateWebSqlOptions() => new()
     {
         Enabled = true,
         DefaultDataSourceName = "sales",
-        AllowedDataSources = ["sales", "restricted_ds"],
         TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
         {
             ["tenant-a"] = ["sales"]
@@ -48,7 +53,7 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
     [Fact]
     public void SqlDataSourceResolver_UnknownAndTenantDisallowed_ReturnIdenticalNonOracleMessage()
     {
-        var resolver = new SqlDataSourceResolver(Options.Create(new GatewayOptions { WebSql = CreateWebSqlOptions() }));
+        var resolver = new SqlDataSourceResolver(Options.Create(Gw(CreateWebSqlOptions())));
         var tenantA = new TenantId("tenant-a");
 
         var unknownEx = Should.Throw<WebSqlPolicyException>(() => resolver.ResolveAllowedDataSource("unknown_ds", tenantA));
@@ -66,9 +71,9 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
         var webSql = CreateWebSqlOptions();
         var tenantA = new TenantId("tenant-a");
 
-        var emptyEx = Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(webSql, tenantA, " "));
-        var unknownEx = Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(webSql, tenantA, "unknown_ds"));
-        var tenantDeniedEx = Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(webSql, tenantA, "restricted_ds"));
+        var emptyEx = Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(Gw(webSql), tenantA, " "));
+        var unknownEx = Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(Gw(webSql), tenantA, "unknown_ds"));
+        var tenantDeniedEx = Should.Throw<WebSqlPolicyException>(() => DataSourceAllowlistGuard.EnsureAllowed(Gw(webSql), tenantA, "restricted_ds"));
 
         emptyEx.Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
         unknownEx.Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
@@ -88,11 +93,11 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
         var quota = new FeeTrackingQuota();
         var options = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["sales", "restricted_secret_source"] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = "sales",
-                AllowedDataSources = ["sales", "restricted_secret_source"],
                 TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["tenant-a"] = ["sales"]
@@ -136,12 +141,11 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
         {
             Enabled = baseOpts.Enabled,
             DefaultDataSourceName = baseOpts.DefaultDataSourceName,
-            AllowedDataSources = baseOpts.AllowedDataSources,
             TenantDataSourceAllowlist = baseOpts.TenantDataSourceAllowlist,
             TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted
         };
         var resolver = new SqlDataSourceResolver(
-            Options.Create(new GatewayOptions { WebSql = optIn }),
+            Options.Create(Gw(optIn)),
             logger);
 
         resolver.ResolveAllowedDataSource("sales", new TenantId("tenant-a")).ShouldBe("sales");
@@ -158,7 +162,7 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
     public void SqlDataSourceResolver_NonEmptyTenantAllowlist_DefaultDenyUnlisted_DeniesUnlistedAndEmptyTenant()
     {
         var resolver = new SqlDataSourceResolver(
-            Options.Create(new GatewayOptions { WebSql = CreateWebSqlOptions() }));
+            Options.Create(Gw(CreateWebSqlOptions())));
 
         resolver.ResolveAllowedDataSource("sales", new TenantId("tenant-a")).ShouldBe("sales");
 
@@ -175,14 +179,13 @@ public sealed class SqlDataSourceResolverOracleAndAuditSecurityTests
         {
             Enabled = true,
             DefaultDataSourceName = "sales",
-            AllowedDataSources = ["sales", "restricted_ds"],
             TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
             {
                 ["tenant-a"] = ["sales"],
                 ["*"] = ["restricted_ds"]
             }
         };
-        var resolver = new SqlDataSourceResolver(Options.Create(new GatewayOptions { WebSql = webSql }));
+        var resolver = new SqlDataSourceResolver(Options.Create(Gw(webSql)));
 
         // Unlisted tenant matches wildcard "*" -> only restricted_ds allowed, not sales
         resolver.ResolveAllowedDataSource("restricted_ds", new TenantId("tenant-unlisted")).ShouldBe("restricted_ds");

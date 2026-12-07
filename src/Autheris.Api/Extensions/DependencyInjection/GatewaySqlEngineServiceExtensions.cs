@@ -77,6 +77,8 @@ public static class GatewaySqlEngineServiceExtensions
         services.AddSingleton<IDataSourceExecutor, PluginHttpDataSourceExecutor>();
         services.AddSingleton<ISqlEngine, FastSqlEngine>();
         services.AddSingleton<ISqlSecurityValidator, DefaultSqlSecurityValidator>();
+        // One Stage-1 analysis per distinct client statement for the whole process (the rewriter is scoped; its cache is not).
+        services.AddSingleton<SqlStage1AnalysisCache>();
         // L-A1: one key resolution for the process (singleton), shared by the governed and the federated executors.
         services.AddSingleton<CompiledSqlAuditDigester>();
         services.AddSingleton<Autheris.Application.Sql.Paging.IWebSqlPageTokenCodec, Autheris.Application.Sql.Paging.WebSqlPageTokenCodec>();

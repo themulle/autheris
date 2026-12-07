@@ -102,7 +102,7 @@ public sealed class StartupWarmupReadinessTests
         var (status, body) = await ReadyAsync(probe);
 
         status.ShouldBe(HttpStatusCode.ServiceUnavailable);
-        body.GetProperty("status").GetString().ShouldBe("Warming");
+        body.GetProperty("status").GetString().ShouldBe("WARMING");
         Props(body).ShouldBe(["status", "timestamp"]);
     }
 
@@ -114,7 +114,7 @@ public sealed class StartupWarmupReadinessTests
         var (status, body) = await ReadyAsync(probe);
 
         status.ShouldBe(HttpStatusCode.OK);
-        body.GetProperty("status").GetString().ShouldBe("Ready");
+        body.GetProperty("status").GetString().ShouldBe("READY");
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class StartupWarmupReadinessTests
         var (status, body) = await ReadyAsync(probe);
 
         status.ShouldBe(HttpStatusCode.ServiceUnavailable);
-        body.GetProperty("status").GetString().ShouldBe("Unhealthy");
+        body.GetProperty("status").GetString().ShouldBe("UNHEALTHY");
     }
 
     [Trait("Category", "Security")]
@@ -156,7 +156,7 @@ public sealed class StartupWarmupReadinessTests
             var (status, body) = await ReadyAsync(probe);
 
             status.ShouldBe(HttpStatusCode.ServiceUnavailable);
-            body.GetProperty("status").GetString().ShouldBe("Unhealthy");
+            body.GetProperty("status").GetString().ShouldBe("UNHEALTHY");
         }
     }
 
@@ -215,10 +215,10 @@ public sealed class StartupWarmupReadinessTests
 
     [Trait("Category", "Security")]
     [Theory]
-    [InlineData(ExecutorGateState.Pending, WarmupPhase.Ready, "Warming")]
-    [InlineData(ExecutorGateState.Failed, WarmupPhase.Ready, "Unhealthy")]
-    [InlineData(ExecutorGateState.Ready, WarmupPhase.Warming, "Warming")]
-    [InlineData(ExecutorGateState.Ready, WarmupPhase.Pending, "Warming")]
+    [InlineData(ExecutorGateState.Pending, WarmupPhase.Ready, "WARMING")]
+    [InlineData(ExecutorGateState.Failed, WarmupPhase.Ready, "UNHEALTHY")]
+    [InlineData(ExecutorGateState.Ready, WarmupPhase.Warming, "WARMING")]
+    [InlineData(ExecutorGateState.Ready, WarmupPhase.Pending, "WARMING")]
     public async Task ReadyBody_Production_WarmingAndUnhealthy_OnlyStatusAndTimestamp(ExecutorGateState gate, WarmupPhase warmup, string expected)
     {
         // T-OPS150-12 / SEC-OPS150-09

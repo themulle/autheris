@@ -1,4 +1,5 @@
 using Autheris.Application.Governance.Ownership;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestSupport;
 namespace Autheris.Tests.Unit.GraphQL;
 
@@ -60,8 +61,8 @@ public class DbtHealthExecutionMiddlewareTests
     {
         // Arrange
         var circuitBreaker = Substitute.For<IDbtHealthCircuitBreaker>();
-        var tableRepo = Substitute.For<ITableMetadataRepository>();
-        var accessResolver = Substitute.For<ITableAccessResolver>();
+        var tableRepo = new InMemoryTableMetadataRepository();
+        var accessResolver = new StubTableAccessResolver();
 
         var tableId = new TableIdentifier("default", "default", "orders");
         circuitBreaker.GetTableHealthAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())

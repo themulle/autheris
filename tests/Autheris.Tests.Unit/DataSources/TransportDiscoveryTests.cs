@@ -47,7 +47,9 @@ public sealed class TransportDiscoveryTests
             options.Profiles[SecretSource] = new DataSourceProfileOptions { AllowedTransports = flags };
         }
 
-        return new HierarchicalDataSourceOptionsResolver(new DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(options));
+        return new HierarchicalDataSourceOptionsResolver(
+            new DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(options),
+            DataSourceTransportGateTests.EnablingMonitor(OpenSource, SecretSource, "anything"));
     }
 
     private static TableMetadata Row(string source, string name, string domain = "corp")
@@ -79,6 +81,37 @@ public sealed class TransportDiscoveryTests
     }
 
     [Fact]
+    public void DisabledSource_HiddenFromAllListings()
+    {
+        using var resolver = NewResolver(defaults: DataSourceTransportFlags.All);
+        var rows = new[] { Row("not_listed", "a"), Row(OpenSource, "b"), Row("not_listed", "c", domain: OpenSource) };
+
+        foreach (var transport in new[]
+        {
+            DataSourceTransportFlags.WebSql, DataSourceTransportFlags.GraphQL, DataSourceTransportFlags.Rest,
+            DataSourceTransportFlags.OData, DataSourceTransportFlags.Mcp, DataSourceTransportFlags.Trino
+        })
+        {
+            TransportDiscoveryFilter.IsVisible(resolver, transport, rows[0]).ShouldBeFalse();
+            TransportDiscoveryFilter.IsSourceVisible(resolver, transport, "not_listed").ShouldBeFalse();
+            TransportDiscoveryFilter.Apply(resolver, transport, rows).Select(t => t.Identifier.TableName).ShouldBe(["b"]);
+        }
+    }
+
+    [Fact]
+    public void DisabledSource_RemovedByHotReload_IsHiddenImmediately()
+    {
+        var gateway = new MutableMonitor<GatewayOptions>(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["a_src"] } });
+        using var resolver = new HierarchicalDataSourceOptionsResolver(
+            new DataSourceTransportGateTests.FixedMonitor<DataSourceConfigurationOptions>(new DataSourceConfigurationOptions()), gateway);
+        TransportDiscoveryFilter.IsSourceVisible(resolver, DataSourceTransportFlags.Rest, "a_src").ShouldBeTrue();
+
+        gateway.Set(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = [] } });
+
+        TransportDiscoveryFilter.IsSourceVisible(resolver, DataSourceTransportFlags.Rest, "a_src").ShouldBeFalse();
+    }
+
+    [Fact]
     public void Discovery_AdminCatalogUnfiltered()
     {
         using var resolver = NewResolver();
@@ -101,6 +134,7 @@ public sealed class TransportDiscoveryTests
     public void Filter_ResolverFailureHides()
     {
         var resolver = Substitute.For<IDataSourceOptionsResolver>();
+        resolver.IsEnabled(Arg.Any<string?>()).Returns(true);
         resolver.CanonicalName(Arg.Any<string?>()).Returns(_ => throw new InvalidOperationException("boom"));
         TransportDiscoveryFilter.IsVisible(resolver, DataSourceTransportFlags.OData, Row(OpenSource, "a")).ShouldBeFalse();
     }
@@ -227,5 +261,26 @@ public sealed class TransportDiscoveryTests
 
         (await generator.GenerateEntitySchemaJsonAsync(new TableIdentifier("corp", "sales", "hidden_t"))).ShouldBeNull();
         (await generator.GenerateEntitySchemaJsonAsync(new TableIdentifier("corp", "sales", "visible_t"))).ShouldNotBeNull();
+    }
+
+    private sealed class MutableMonitor<T>(T initial) : IOptionsMonitor<T>
+    {
+        private Action<T, string?>? _listener;
+
+        public T CurrentValue { get; private set; } = initial;
+
+        public T Get(string? name) => CurrentValue;
+
+        public IDisposable? OnChange(Action<T, string?> listener)
+        {
+            _listener = listener;
+            return null;
+        }
+
+        public void Set(T value)
+        {
+            CurrentValue = value;
+            _listener?.Invoke(value, null);
+        }
     }
 }

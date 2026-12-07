@@ -38,6 +38,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
     private readonly IDistributedClusterStateProvider? _clusterState;
     private readonly IOptionsMonitor<AsyncJobOptions>? _jobOptionsMonitor;
     private readonly Autheris.Application.Mcp.Interfaces.IReadPathSwitches? _switches;
+    private readonly Autheris.Application.Common.Quota.IQueryCostQuota? _costQuota;
 
     public AsyncQueryJobBackgroundWorker(
         IAsyncQueryJobManager jobManager,
@@ -50,8 +51,10 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         IDistributedClusterStateProvider? clusterState = null,
         IClusterStateTopology? topology = null,
         IOptionsMonitor<AsyncJobOptions>? jobOptionsMonitor = null,
-        Autheris.Application.Mcp.Interfaces.IReadPathSwitches? switches = null)
+        Autheris.Application.Mcp.Interfaces.IReadPathSwitches? switches = null,
+        Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null)
     {
+        _costQuota = costQuota;
         _options = options;
         _jobOptions = jobOptions;
         _clusterState = topology?.IsClusterWide == true ? clusterState : null;
@@ -164,6 +167,8 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
     /// <summary>A job still queued at shutdown is cancelled: the in-memory queue does not survive the process.</summary>
     private async Task DiscardQueuedAsync(AsyncJobExecutionItem item)
     {
+        // Nothing ran: the cost reserved at submit is returned.
+        await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, item.Admission, _logger).ConfigureAwait(false);
         var cancelled = item.Job with
         {
             State = AsyncJobState.Cancelled,
@@ -204,8 +209,42 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         }
     }
 
+    /// <summary>What the job's source work cost, for the settlement of the reservation taken at submit.</summary>
+    private sealed class JobCostOutcome
+    {
+        public bool Ran { get; set; }
+        public bool Failed { get; set; } = true;
+        public long Rows { get; set; }
+        public long StartTimestamp { get; set; }
+    }
+
     private async Task ProcessJobItemAsync(
         AsyncJobExecutionItem item,
+        CancellationToken stoppingToken)
+    {
+        var cost = new JobCostOutcome();
+        try
+        {
+            await ProcessJobItemCoreAsync(item, cost, stoppingToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Settled exactly once: the actual cost when the statement ran (failure fee on failure or cancel), a refund when it never started.
+            if (cost.Ran)
+            {
+                await Autheris.Application.Sql.Cost.ClientSqlCostMeter.SettleAsync(
+                    _costQuota, item.Admission, cost.Rows, Stopwatch.GetElapsedTime(cost.StartTimestamp), cost.Failed, _options?.Value, _logger).ConfigureAwait(false);
+            }
+            else
+            {
+                await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, item.Admission, _logger).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ProcessJobItemCoreAsync(
+        AsyncJobExecutionItem item,
+        JobCostOutcome cost,
         CancellationToken stoppingToken)
     {
         if (!IsAsyncJobsEnabled())
@@ -294,6 +333,11 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             {
                 scope.ServiceProvider.GetService<Autheris.Application.DataSources.IIngressTransportContext>()?.Set(item.Ingress);
             }
+            if (!string.IsNullOrWhiteSpace(item.Request.StepUpTicketId))
+            {
+                scope.ServiceProvider.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>()?.SetSuppliedTicketId(item.Request.StepUpTicketId);
+            }
+
             var sqlExec = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
             IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>? tableSnapshots = null;
             if ((_jobManager as AsyncQueryJobManager ?? _queue as AsyncQueryJobManager) is { } jobManager &&
@@ -318,11 +362,15 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                 RowLimit: AsyncJobLimits.ResolveRowLimit(item.Request, options),
                 Transport: SqlTransports.AsyncJob);
 
+            cost.StartTimestamp = Stopwatch.GetTimestamp();
+            cost.Ran = true;
             var result = await sqlExec.ExecuteQueryBufferedAsync(
                 queryRequest,
                 item.User,
                 tenantId,
                 linkedCts.Token).ConfigureAwait(false);
+            cost.Rows = result.RowCount;
+            cost.Failed = false;
 
             // Persist output to scratch directory (Pre-Storage DDM & RLS applied by GovernedSqlExecutionService)
             var tenantDir = Path.Combine(_queue.ScratchDirectory, item.Job.TenantId);
@@ -350,6 +398,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                 ResultFilePath = filePath,
                 RowsProduced = result.RowCount,
                 BytesProduced = fileInfo.Length,
+                Truncated = result.Truncated,
                 SubmittedTableSnapshots = tableSnapshots ?? runningJob.SubmittedTableSnapshots
             };
             if (!await _queue.TryTransitionAsync(completed, writeCt).ConfigureAwait(false))
@@ -378,18 +427,31 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         }
         catch (Exception ex)
         {
-            usageStatusCode = 500;
             DeletePartialResult(writtenPath);
-            // WP-X0a: the persisted message is the fixed message of the stable code, never Exception.Message (driver text, values).
-            var sanitized = Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.FixedMessageOrDefault(ex, "The job could not be executed. Contact support with the trace id.");
+            // The persisted message is the fixed message of the stable code, never Exception.Message (driver text, values); the code and,
+            // for a step-up challenge, its ticket are kept for the owner's status read.
+            var isMapped = Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped);
+            var stepUp = isMapped && string.Equals(mapped.Code, Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code, StringComparison.Ordinal)
+                ? Autheris.Application.Sql.Errors.SqlFailureClassifier.FindStepUp(ex)
+                : null;
+            usageStatusCode = stepUp is null ? 500 : 403;
             var failed = runningJob with
             {
                 State = AsyncJobState.Failed,
                 CompletedAt = DateTimeOffset.UtcNow,
-                ErrorMessage = sanitized
+                ErrorMessage = isMapped ? mapped.Title : "The job could not be executed. Contact support with the trace id.",
+                ErrorCode = isMapped ? mapped.Code : null,
+                StepUpTicketId = stepUp?.TicketId
             };
             await _queue.TryTransitionAsync(failed, writeCt).ConfigureAwait(false);
-            _logger.LogError(ex, "Failed to execute async query job {JobId}", item.Job.JobId);
+            if (stepUp is null)
+            {
+                _logger.LogError(ex, "Failed to execute async query job {JobId}", item.Job.JobId);
+            }
+            else
+            {
+                _logger.LogInformation("Async query job {JobId} requires step-up approval.", item.Job.JobId);
+            }
         }
         finally
         {

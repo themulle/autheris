@@ -75,7 +75,7 @@ public sealed class CatalogTenantIsolationTests
         (ITableMetadataRepository Metadata, IConsentRepository Consents) repos,
         GatewayOptions? options = null)
         => new Query().GetCatalogAsync(
-            domain: null, first: null, after: null, search: null, tag: null,
+            domain: null, first: null, offset: null, search: null, tag: null,
             repos.Metadata, repos.Consents, approvalRepository: null, dataOwnershipRepository: null,
             accessor, Options.Create(options ?? new GatewayOptions()),
             CatalogVisibilityTestFactory.Create(repos.Metadata, repos.Consents, options ?? new GatewayOptions()));

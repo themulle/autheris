@@ -18,10 +18,9 @@ public static partial class ConsentWorkflowAdminEndpoints
         Guid grantId,
         HttpContext context,
         IGrantRecordExportService exportService,
-        [FromQuery(Name = "tenantId")] string? tenantId = null,
         CancellationToken ct = default)
     {
-        if (!TryAuthorizeGrantRecordCaller(context, tenantId, out var targetTenant, out var errorResult))
+        if (!TryAuthorizeGrantRecordCaller(context, out var targetTenant, out var errorResult))
         {
             return errorResult!;
         }
@@ -32,31 +31,8 @@ public static partial class ConsentWorkflowAdminEndpoints
             : Results.Ok(bundle);
     }
 
-    internal static async Task<IResult> VerifyGrantRecordsAsync(
-        GrantRecordVerifyRequest? body,
-        HttpContext context,
-        IGrantRecordExportService exportService,
-        CancellationToken ct = default)
-    {
-        if (!TryAuthorizeGrantRecordCaller(context, body?.TenantId, out var targetTenant, out var errorResult))
-        {
-            return errorResult!;
-        }
-
-        if (body is null)
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Verification request body is required.", context);
-        }
-
-        var result = await exportService.VerifyAsync(targetTenant, body, ct).ConfigureAwait(false);
-        return result is null
-            ? ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, "Grant record was not found.", context)
-            : Results.Ok(result);
-    }
-
     private static bool TryAuthorizeGrantRecordCaller(
         HttpContext context,
-        string? requestedTenantId,
         out TenantId targetTenant,
         out IResult? errorResult)
     {
@@ -78,30 +54,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return false;
         }
 
-        var callerTenant = EndpointSecurity.GetRequestTenant(context);
-        if (string.IsNullOrWhiteSpace(requestedTenantId))
-        {
-            targetTenant = callerTenant;
-            errorResult = null;
-            return true;
-        }
-
-        if (!TenantId.TryParse(requestedTenantId.Trim(), out var parsedTenant))
-        {
-            errorResult = ApiProblems.BadRequest(ApiErrorCodes.InvalidTenantId, "Invalid tenantId.", context);
-            return false;
-        }
-
-        if (parsedTenant != callerTenant && !EndpointSecurity.IsCanonicalClusterAdmin(context.User))
-        {
-            errorResult = ApiProblems.Forbidden(
-                ApiErrorCodes.CrossTenantAccessForbidden,
-                "Cross-tenant grant record access requires ClusterAdmin.",
-                context);
-            return false;
-        }
-
-        targetTenant = parsedTenant;
+        targetTenant = EndpointSecurity.GetRequestTenant(context);
         errorResult = null;
         return true;
     }

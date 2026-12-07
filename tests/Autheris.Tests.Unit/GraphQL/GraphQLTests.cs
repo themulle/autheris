@@ -171,7 +171,7 @@ public class GraphQLTests
         ], "TestAuth"));
         var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = principal } };
 
-        var payload = await new Query().GetTableAsync("finance", "orders", "dbo", first: 2, after: 0, exec, accessor);
+        var payload = await new Query().GetTableAsync("finance", "orders", "dbo", first: 2, offset: 0, exec, accessor);
 
         payload.JsonRows.Count.ShouldBe(2);
         payload.TotalCount.ShouldBe(42);

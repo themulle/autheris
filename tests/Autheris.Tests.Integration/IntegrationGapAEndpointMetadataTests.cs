@@ -67,8 +67,7 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     [Theory]
     [InlineData("GET", "/health/live")]
     [InlineData("GET", "/health/ready")]
-    [InlineData("GET", "/odata/v4/$swagger")]
-    [InlineData("GET", "/docs")]
+    [InlineData("GET", "/ui/swagger")]
     [InlineData("POST", "/api/webhooks/openmetadata")]
     [InlineData("POST", "/api/webhooks/dbt-cloud")]
     public void GAP01_PreviouslyAnonymousRoutes_AllowAnonymous(string method, string rawPattern)
@@ -155,7 +154,7 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     {
         var client = _factory.CreateClient();
 
-        foreach (var path in new[] { "/health/live", "/health/ready", "/", "/odata/v4/$swagger", "/docs" })
+        foreach (var path in new[] { "/health/live", "/health/ready", "/", "/ui/swagger" })
         {
             var response = await client.GetAsync(path);
             response.StatusCode.ShouldNotBe(HttpStatusCode.Unauthorized, $"GET {path}");
@@ -174,7 +173,6 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
 
     [Theory]
     [InlineData("/modules/dbt/sync", 100 * Mb)]
-    [InlineData("/modules/dbt/validate-contract", 100 * Mb)]
     [InlineData("/modules/dbt/run-results", 50 * Mb)]
     [InlineData("/api/webhooks/dbt-cloud", 2 * Mb)]
     [InlineData("/modules/events/v1/cdc/events", 10 * Mb)]

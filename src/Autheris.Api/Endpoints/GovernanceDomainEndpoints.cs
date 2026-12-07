@@ -36,6 +36,7 @@ public static class GovernanceDomainEndpoints
 
         app.MapPost(DomainsRoute, CreateDomainAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
+            .WithIdempotencyKey()
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
@@ -101,7 +102,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         var result = await service.ListDomainsAsync(sec, sec.TenantId, limit, offset, ct).ConfigureAwait(false);
@@ -117,7 +118,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         var result = await service.GetDomainAsync(sec, sec.TenantId, id, ct).ConfigureAwait(false);
@@ -145,7 +146,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         if (request is null)
@@ -182,7 +183,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         if (!AccessPolicyEndpoints.TryParseIfMatchVersion(http, allowZero: false, out var expectedVersion, out var ifMatchErr))
@@ -225,7 +226,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         if (!AccessPolicyEndpoints.TryParseIfMatchVersion(http, allowZero: false, out var expectedVersion, out var ifMatchErr))
@@ -247,7 +248,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         int? expectedVersion = null;
@@ -279,7 +280,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         var result = await service.AssignTablesAsync(sec, sec.TenantId, id, request?.TableIds, request?.Datasets, ct).ConfigureAwait(false);
@@ -296,7 +297,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         if (request is null)
@@ -309,9 +310,14 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", err ?? "Protection payload is required.", http);
         }
 
-        var decodedDataset = Uri.UnescapeDataString(datasetId);
+        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
+        }
+
+        var canonicalDataset = DatasetId.Format(parsedDataset);
         var result = await service.SetTableProtectionAsync(
-            sec, sec.TenantId, decodedDataset, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
+            sec, sec.TenantId, canonicalDataset, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
 
         return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
     }
@@ -327,7 +333,7 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
         if (request is null)
@@ -340,10 +346,15 @@ public static class GovernanceDomainEndpoints
             return ApiProblems.Unprocessable("INVALID_PROTECTION_CLASS", err ?? "Protection payload is required.", http);
         }
 
-        var decodedDataset = Uri.UnescapeDataString(datasetId);
+        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
+        }
+
+        var canonicalDataset = DatasetId.Format(parsedDataset);
         var decodedColumn = Uri.UnescapeDataString(column);
         var result = await service.SetColumnProtectionAsync(
-            sec, sec.TenantId, decodedDataset, decodedColumn, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
+            sec, sec.TenantId, canonicalDataset, decodedColumn, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
 
         return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
     }
@@ -358,11 +369,16 @@ public static class GovernanceDomainEndpoints
         var sec = http.GetSecurityContext();
         if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
         {
-            return Results.Unauthorized();
+            return ApiProblems.Unauthorized(httpContext: http);
         }
 
-        var decodedDataset = Uri.UnescapeDataString(datasetId);
-        var result = await service.PurgeImportSamplesAsync(sec, sec.TenantId, decodedDataset, artifactStore, ct).ConfigureAwait(false);
+        if (!DatasetId.TryParse(datasetId, out var parsedDataset))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", http);
+        }
+
+        var canonicalDataset = DatasetId.Format(parsedDataset);
+        var result = await service.PurgeImportSamplesAsync(sec, sec.TenantId, canonicalDataset, artifactStore, ct).ConfigureAwait(false);
         return ToResult(result, http, _ => Results.NoContent());
     }
 

@@ -37,21 +37,21 @@ public sealed class UsageVolumeSecurityTests
 
         var invCtx = harness.CreateHttpContext();
         var (invStatus, invBody) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(invCtx, harness.Service, "users", UsageGroupBy.User, false, "2026-11-10", "2026-11-01", null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(invCtx, harness.Service, "users", UsageGroupBy.User, false, "2026-11-10", "2026-11-01", null, null, null, CancellationToken.None),
             invCtx);
         invStatus.ShouldBe(StatusCodes.Status400BadRequest);
         invBody.ShouldContain(ApiErrorCodes.UsageReportInvalidRange);
 
         var overCtx = harness.CreateHttpContext();
         var (overStatus, overBody) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(overCtx, harness.Service, "users", UsageGroupBy.User, false, "2026-10-01", "2026-11-15", null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(overCtx, harness.Service, "users", UsageGroupBy.User, false, "2026-10-01", "2026-11-15", null, null, null, CancellationToken.None),
             overCtx);
         overStatus.ShouldBe(StatusCodes.Status400BadRequest);
         overBody.ShouldContain(ApiErrorCodes.UsageReportInvalidRange);
     }
 
     [Fact]
-    public async Task Limit_is_clamped_to_max_report_rows_and_sets_truncated()
+    public async Task Limit_is_clamped_to_max_report_rows_and_issues_a_continuation()
     {
         var harness = new VolumeHarness(maxReportRows: 2);
         harness.Repo.UsersRows.Add(RowForUser("u1", "pg-main", 1));
@@ -60,14 +60,14 @@ public sealed class UsageVolumeSecurityTests
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, 100, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, 100, null, null, CancellationToken.None),
             ctx);
         status.ShouldBe(StatusCodes.Status200OK);
 
         using var doc = JsonDocument.Parse(body);
-        doc.RootElement.GetProperty("rows").GetArrayLength().ShouldBe(2);
-        doc.RootElement.GetProperty("truncated").GetBoolean().ShouldBeTrue();
-        doc.RootElement.GetProperty("nextCursor").GetString().ShouldBe("u2");
+        doc.RootElement.GetProperty("items").GetArrayLength().ShouldBe(2);
+        doc.RootElement.TryGetProperty("truncated", out _).ShouldBeFalse();
+        doc.RootElement.GetProperty("nextCursor").GetString().ShouldStartWith("l1.");
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class UsageVolumeSecurityTests
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "groups", UsageGroupBy.Group, true, null, null, null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "groups", UsageGroupBy.Group, true, null, null, null, null, null, CancellationToken.None),
             ctx);
         status.ShouldBe(StatusCodes.Status200OK);
 
@@ -93,7 +93,7 @@ public sealed class UsageVolumeSecurityTests
         (doc.RootElement.GetProperty("multiCountedNote").GetString() ?? string.Empty).ShouldContain("multi-counted");
         doc.RootElement.GetProperty("tenantTotal").GetProperty("queries").GetInt64().ShouldBe(3);
         doc.RootElement.GetProperty("tenantTotal").GetProperty("cost")[0].GetProperty("costUnits").GetDecimal().ShouldBe(6m);
-        doc.RootElement.GetProperty("rows")[0].GetProperty("queries").GetInt64().ShouldBe(5);
+        doc.RootElement.GetProperty("items")[0].GetProperty("queries").GetInt64().ShouldBe(5);
     }
 
     [Fact]
@@ -107,12 +107,12 @@ public sealed class UsageVolumeSecurityTests
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None),
             ctx);
         status.ShouldBe(StatusCodes.Status200OK);
 
         using var doc = JsonDocument.Parse(body);
-        var row = doc.RootElement.GetProperty("rows")[0];
+        var row = doc.RootElement.GetProperty("items")[0];
         row.TryGetProperty("sourceCost", out _).ShouldBeFalse();
         row.TryGetProperty("sourceCostUnit", out _).ShouldBeFalse();
         row.GetProperty("cost").GetArrayLength().ShouldBe(2);
@@ -128,12 +128,12 @@ public sealed class UsageVolumeSecurityTests
 
         var ctx = harness.CreateHttpContext();
         var (status, body) = await ExecuteAsync(
-            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, null, CancellationToken.None),
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, CancellationToken.None),
             ctx);
         status.ShouldBe(StatusCodes.Status200OK);
 
         using var doc = JsonDocument.Parse(body);
-        var row = doc.RootElement.GetProperty("rows")[0];
+        var row = doc.RootElement.GetProperty("items")[0];
         row.GetProperty("tariffMissing").GetBoolean().ShouldBeFalse();
         row.GetProperty("cost").GetArrayLength().ShouldBe(0);
     }
@@ -155,7 +155,18 @@ public sealed class UsageVolumeSecurityTests
     {
         public BreakdownUsageRepo Repo { get; } = new();
         public UsageReportService Service { get; }
-        private readonly ServiceProvider _sp = new ServiceCollection().AddLogging().BuildServiceProvider();
+        private readonly ServiceProvider _sp = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(new Autheris.Application.Common.Paging.ListCursorCodec(
+                Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions
+                {
+                    RestApi = new Autheris.Domain.Options.RestApiOptions
+                    {
+                        BulkStream = new Autheris.Domain.Options.BulkStreamOptions { SigningKey = "usage-volume-cursor-test-key-0123456789" },
+                    },
+                }),
+                new Autheris.Tests.Common.TestHostEnvironment("Production")))
+            .BuildServiceProvider();
 
         public VolumeHarness(int maxRangeDays = 30, int maxReportRows = 500)
         {

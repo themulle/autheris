@@ -21,12 +21,10 @@ public static class SubjectLifecycleEndpoints
 
     public static IEndpointRouteBuilder MapSubjectLifecycleEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/tenants/{tenantId}/lifecycle")
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-            .RequireTenantRouteMatch();
+        var group = app.MapGroup("/api/v1/lifecycle")
+            .RequireAuthorization(GatewayPolicies.GovernanceAdmin);
 
         group.MapPost("/deprovision", async (
-            string tenantId,
             DeprovisionRequest request,
             HttpContext httpContext,
             IIdentityDeprovisioningService deprovisioningService,
@@ -39,35 +37,35 @@ public static class SubjectLifecycleEndpoints
 
             var initiatorSid = httpContext.User.GetUserSid() ?? new Sid("ADMIN");
             await deprovisioningService.DeprovisionAsync(
-                new TenantId(tenantId),
+                EndpointSecurity.GetRequestTenant(httpContext),
                 request.RealmId,
                 request.UserKey,
                 request.Reason ?? "Administrative deprovisioning",
                 initiatorSid,
                 ct).ConfigureAwait(false);
 
-            return Results.Ok(new { message = $"User {request.UserKey} successfully locked and deprovisioned in realm {request.RealmId}." });
+            return Results.NoContent();
         }).WithAudit(AuditLevel.Full, AuditEventTypes.TokenRevoked);
 
         group.MapGet("/locks/{realmId}/{userKey}", async (
-            string tenantId,
             string realmId,
             string userKey,
+            HttpContext httpContext,
             IIdentityStoreRepository identityStore,
             CancellationToken ct) =>
         {
-            var isLocked = await identityStore.IsSubjectLockedAsync(new TenantId(tenantId), realmId, userKey, ct).ConfigureAwait(false);
+            var isLocked = await identityStore.IsSubjectLockedAsync(EndpointSecurity.GetRequestTenant(httpContext), realmId, userKey, ct).ConfigureAwait(false);
             return Results.Ok(new { userKey, realmId, isLocked });
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         group.MapDelete("/locks/{realmId}/{userKey}", async (
-            string tenantId,
             string realmId,
             string userKey,
+            HttpContext httpContext,
             IIdentityStoreRepository identityStore,
             CancellationToken ct) =>
         {
-            await identityStore.RemoveLockAsync(new TenantId(tenantId), realmId, userKey, ct).ConfigureAwait(false);
+            await identityStore.RemoveLockAsync(EndpointSecurity.GetRequestTenant(httpContext), realmId, userKey, ct).ConfigureAwait(false);
             return Results.NoContent();
         }).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 

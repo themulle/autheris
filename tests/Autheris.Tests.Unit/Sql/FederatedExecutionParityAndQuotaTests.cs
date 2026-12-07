@@ -99,11 +99,11 @@ public sealed class FederatedExecutionParityAndQuotaTests
 
         var gatewayOptions = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["other_default", "crm", "logistics"] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = "other_default",
-                AllowedDataSources = ["other_default", "crm", "logistics"],
                 CrossSource = new CrossSourceOptions
                 {
                     Enabled = true,
@@ -128,7 +128,7 @@ public sealed class FederatedExecutionParityAndQuotaTests
             options,
             NullLogger<FederatedStagingService>.Instance);
         var duckDb = new DuckDbOlapEngine(gatewayOptions.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance);
-        var router = new CrossSourceQueryRouter(tables, gatewayOptions.WebSql.CrossSource, gatewayOptions.WebSql);
+        var router = new CrossSourceQueryRouter(tables, gatewayOptions.WebSql.CrossSource, gatewayOptions);
         var planner = new CrossSourcePlanner(FastSqlEngine.Default);
 
         var federated = new FederatedDuckDbExecutionService(
@@ -261,11 +261,11 @@ public sealed class FederatedExecutionParityAndQuotaTests
 
         var options = Options.Create(new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["logistics"] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = "logistics",
-                AllowedDataSources = ["logistics"],
                 CrossSource = new CrossSourceOptions { Enabled = true }
             }
         });

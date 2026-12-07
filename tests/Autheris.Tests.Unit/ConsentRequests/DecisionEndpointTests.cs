@@ -123,33 +123,6 @@ public sealed class DecisionEndpointTests
     }
 
     [Fact]
-    public async Task Inbox_of_an_application_identity_is_empty()
-    {
-        var (ctx, _) = Caller("app:client-1", app: true);
-
-        var (status, body) = await ExecuteAsync(ctx, await ConsentApiEndpoints.GetInboxAsync(ctx, Inbox(out _)));
-
-        status.ShouldBe(StatusCodes.Status200OK);
-        var json = JsonSerializer.Deserialize<JsonElement>(body);
-        json.GetProperty("items").GetArrayLength().ShouldBe(0);
-        json.GetProperty("nextCursor").ValueKind.ShouldBe(JsonValueKind.Null);
-    }
-
-    [Theory]
-    [InlineData("not-a-cursor")]
-    [InlineData("%%%")]
-    [InlineData("bm9waXBl")]
-    public async Task Inbox_rejects_a_malformed_cursor_with_400(string cursor)
-    {
-        var (ctx, _) = Caller("user:owner", groups: [OwnerGroup]);
-
-        var (status, body) = await ExecuteAsync(ctx, await ConsentApiEndpoints.GetInboxAsync(ctx, Inbox(out _), cursor: cursor));
-
-        status.ShouldBe(StatusCodes.Status400BadRequest);
-        body.ShouldContain("INVALID_CURSOR");
-    }
-
-    [Fact]
     public async Task Container_overview_hides_containers_from_applications_and_unknown_kinds_with_404()
     {
         var (appCtx, _) = Caller("app:client-1", app: true);
@@ -435,5 +408,43 @@ public sealed class DecisionEndpointTests
                 null,
                 new Dictionary<string, ColumnProtection>(),
                 CatalogVisibilityMode.Open));
+    }
+
+    [Fact]
+    public void OldRoutes_AreNotRegistered()
+    {
+        // SEC-1621-9: the approve/reject pairs are unregistered, not redirected.
+        var builder = new InventoryRouteBuilder(new ServiceCollection().AddRouting().AddLogging().AddAuthorization().BuildServiceProvider());
+        builder.MapHitLEndpoints();
+        builder.MapGovernanceClassificationEndpoints();
+
+        var patterns = builder.DataSources.SelectMany(ds => ds.Endpoints)
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Select(e => e.RoutePattern.RawText)
+            .ToList();
+
+        patterns.ShouldContain("/api/governance/hitl/tickets/{ticketId}/decision");
+        patterns.ShouldContain("/api/governance/classification/proposals/{proposalId:guid}/decision");
+        patterns.ShouldNotContain("/api/governance/hitl/approve");
+        patterns.ShouldNotContain("/api/governance/hitl/reject");
+        patterns.ShouldNotContain("/api/governance/hitl/tickets/{ticketId}/approve");
+        patterns.ShouldNotContain("/api/governance/classification/transition");
+        patterns.ShouldNotContain("/api/governance/classification/proposals/{proposalId:guid}/approve");
+        patterns.ShouldNotContain("/api/governance/classification/proposals/{proposalId:guid}/reject");
+    }
+
+    private sealed class InventoryRouteBuilder(IServiceProvider inner) : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder, IServiceProvider, Microsoft.Extensions.DependencyInjection.IServiceProviderIsService
+    {
+        public IServiceProvider ServiceProvider => this;
+
+        public ICollection<Microsoft.AspNetCore.Routing.EndpointDataSource> DataSources { get; } = [];
+
+        public Microsoft.AspNetCore.Builder.IApplicationBuilder CreateApplicationBuilder() => new Microsoft.AspNetCore.Builder.ApplicationBuilder(this);
+
+        public object? GetService(Type serviceType) => serviceType == typeof(Microsoft.Extensions.DependencyInjection.IServiceProviderIsService) ? this : inner.GetService(serviceType);
+
+        public bool IsService(Type serviceType) => serviceType.IsInterface || inner.GetService(serviceType) != null;
+
+        public bool IsKeyedService(Type serviceType, object? serviceKey) => false;
     }
 }

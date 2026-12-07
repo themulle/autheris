@@ -359,7 +359,8 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             Store.ConsentWorkflowConfig,
             new EmptyCatalogChangeStore(),
             options,
-            procedureRegistry: registry);
+            procedureRegistry: registry,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var callerPrincipal = MakeCallerPrincipal(CallerSid);
         var detail = await reader.GetObjectAsync(callerPrincipal, Store.TenantA, productObjectId.ToString());
@@ -516,7 +517,8 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             options,
             protectionProvider: protectionProvider,
             containerVisibility: containerVisibility,
-            procedureRegistry: registry);
+            procedureRegistry: registry,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var ungrantedPrincipal = MakeCallerPrincipal(new Sid("S-1-5-21-7777"));
         var detail = await reader.GetObjectAsync(ungrantedPrincipal, Store.TenantA, productObjectId.ToString());

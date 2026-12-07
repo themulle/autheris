@@ -72,7 +72,7 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
         jsonRes.StatusCode.ShouldBe(HttpStatusCode.OK);
         jsonRes.Headers.CacheControl?.NoStore.ShouldBeTrue();
         using var doc = await JsonDocument.ParseAsync(await jsonRes.Content.ReadAsStreamAsync());
-        doc.RootElement.TryGetProperty("rows", out _).ShouldBeTrue();
+        doc.RootElement.TryGetProperty("items", out _).ShouldBeTrue();
 
         var csvRes = await admin.GetAsync("/api/v1/usage/groups?format=csv");
         csvRes.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -88,5 +88,31 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
         var res = await admin.GetAsync("/api/v1/usage/sources?from=2026-11-10&to=2026-11-01");
         res.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync()).ShouldContain(ApiErrorCodes.UsageReportInvalidRange);
+    }
+
+    [Fact]
+    public async Task ClusterAdminHeader_IsRequiredOnAdminReports()
+    {
+        var clusterAdmin = CreateClient("ClusterAdmin");
+
+        // without the tenant header a ClusterAdmin must name the tenant on a report that acts on exactly one tenant
+        (await clusterAdmin.GetAsync("/api/v1/usage/users")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // the legacy query parameter is not a selector
+        (await clusterAdmin.GetAsync("/api/v1/usage/users?tenant=tenant-default")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/usage/users");
+        request.Headers.Add("X-Tenant-ID", "tenant-default");
+        (await clusterAdmin.SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task ClusterAdminHeader_ForeignHeaderOfTenantAdmin_Is403()
+    {
+        var admin = CreateClient("TenantAdmin");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/usage/users");
+        request.Headers.Add("X-Tenant-ID", "tenant-other");
+
+        (await admin.SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 }

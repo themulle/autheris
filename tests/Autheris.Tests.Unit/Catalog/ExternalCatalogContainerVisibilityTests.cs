@@ -59,7 +59,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
             {
                 var feed = await harness.GetChangesAsync(caller, since: since);
                 feed.StatusCode.ShouldBe(StatusCodes.Status200OK);
-                var items = feed.ReadJson().GetProperty("changes").EnumerateArray().ToList();
+                var items = feed.ReadJson().GetProperty("items").EnumerateArray().ToList();
                 items.Select(c => c.GetProperty("objectId").GetString())
                     .ShouldNotContain(hiddenTable.Identifier.ToString());
                 items.Where(c => c.GetProperty("kind").GetString() == "removed")
@@ -69,7 +69,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
 
         var adminFeed = await harness.GetChangesAsync(appAdmin, since: 0);
         adminFeed.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        var adminItems = adminFeed.ReadJson().GetProperty("changes").EnumerateArray().ToList();
+        var adminItems = adminFeed.ReadJson().GetProperty("items").EnumerateArray().ToList();
         var ids = adminItems.Select(c => c.GetProperty("objectId").GetString()).ToList();
         ids.ShouldContain(publicTable.Identifier.ToString());
         ids.ShouldContain(hiddenTable.Identifier.ToString());
@@ -99,7 +99,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
 
         var feed = await harness.GetChangesAsync(appAdmin, since: 0);
         feed.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        var ids = feed.ReadJson().GetProperty("changes").EnumerateArray()
+        var ids = feed.ReadJson().GetProperty("items").EnumerateArray()
             .Select(c => c.GetProperty("objectId").GetString())
             .ToList();
         ids.ShouldContain(tenantATable.Identifier.ToString());
@@ -175,7 +175,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
 
         var spFeed = await h.Reader.GetChangesAsync(grantedSp, h.Tenant, sinceSeq: 0, limit: 50);
         spFeed.IsSuccess.ShouldBeTrue();
-        var spIds = spFeed.Value!.Changes.Select(c => c.ObjectId).ToList();
+        var spIds = spFeed.Value!.Items.Select(c => c.ObjectId).ToList();
         spIds.ShouldContain(openTable.Identifier.ToString());
         spIds.ShouldContain(grantedTable.Identifier.ToString());
         spIds.ShouldNotContain(closedTable.Identifier.ToString());
@@ -183,7 +183,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
 
         var personFeed = await h.Reader.GetChangesAsync(person, h.Tenant, sinceSeq: 0, limit: 50);
         personFeed.IsSuccess.ShouldBeTrue();
-        var personIds = personFeed.Value!.Changes.Select(c => c.ObjectId).ToList();
+        var personIds = personFeed.Value!.Items.Select(c => c.ObjectId).ToList();
         personIds.ShouldContain(openTable.Identifier.ToString());
         personIds.ShouldNotContain(grantedTable.Identifier.ToString());
         personIds.ShouldNotContain(closedTable.Identifier.ToString());
@@ -213,7 +213,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
         facets.Value!.TotalCount.ShouldBe(0);
         var changes = await h.Reader.GetChangesAsync(sp, h.Tenant, sinceSeq: 0, limit: 50);
         changes.IsSuccess.ShouldBeTrue();
-        changes.Value!.Changes.ShouldBeEmpty();
+        changes.Value!.Items.ShouldBeEmpty();
     }
 
     private static ClaimsPrincipal BuildBoundAppPrincipal(string tenantId, string clientId, string sid, params string[] roles)
@@ -308,7 +308,8 @@ public sealed class ExternalCatalogContainerVisibilityTests
                 gatewayOptions,
                 timeProvider: Time,
                 protectionProvider: ProtectionProvider,
-                containerVisibility: VisibilityProvider);
+                containerVisibility: VisibilityProvider,
+                environment: new Autheris.Tests.Common.TestHostEnvironment());
         }
 
         public (TableMetadata Open, TableMetadata Closed, TableMetadata Granted, TableMetadata Unassigned) SeedStandardTables()

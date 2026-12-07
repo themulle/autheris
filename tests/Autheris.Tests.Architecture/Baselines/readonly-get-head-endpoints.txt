@@ -6,15 +6,12 @@
 /api/admin/trusted-documents/{appId}|GET|no side effect: reads app-scoped trusted document allowlist
 /api/auth/login|GET|no side effect: returns authenticated principal claims snapshot
 /api/auth/session|GET|no side effect: returns effective request session identity
-/api/catalog/datasets/{id}/catalog-settings|GET|no side effect: reads dataset catalog settings
 /api/dev/info|GET|no side effect: reads Development diagnostic configuration summary
 /api/dev/personas|GET|no side effect: lists Development login personas without signing in
 /api/governance/classification/config-hash|GET|no side effect: reads classification config hash
-/api/governance/classification/proposals/pending|GET|no side effect: lists pending classification proposals
 /api/governance/classification/proposals/{proposalId:guid}|GET|no side effect: reads single classification proposal
 /api/governance/eu-ai-act/article-10-certificate|GET|no side effect: generates read-only Article 10 compliance export
 /api/governance/gdpr/export-pdf|GET|no side effect: generates read-only GDPR compliance PDF export
-/api/governance/hitl/pending|GET|no side effect: lists pending human-in-the-loop reviews
 /api/governance/plans/{planId}|GET|no side effect: reads governance execution plan status
 /api/governance/principals|GET|no side effect: lists governance principals
 /api/governance/sunsetting/rules|GET|no side effect: lists dataset sunsetting rules
@@ -29,7 +26,7 @@
 /api/v1/admin/datasources/{name}/required-write-privileges|GET|no side effect: computes least-privilege GRANT report without mutations
 /api/v1/admin/provisioning/databricks/{dataSource}|GET|no side effect: reads provisioning ledger and feedback counts
 /api/v1/analytics/metrics|GET|no side effect: reads gateway analytics metrics
-/api/v1/authz/objects/{objectName}/grants|GET|no side effect: reads effective object grants
+/api/v1/authz/objects/{datasetId}/grants|GET|no side effect: reads effective object grants
 /api/v1/authz/subjects/{subject}/effective-access|GET|no side effect: reads subject effective access report
 /api/v1/catalog/changes|GET|no side effect: reads incremental catalog change feed
 /api/v1/catalog/datasets/{*datasetId}|GET|no side effect: reads catalog dataset metadata
@@ -40,13 +37,13 @@
 /api/v1/catalog/datasets/{id}/samples|GET|no side effect: reads uploaded non-sensitive discovery sample rows
 /api/v1/catalog/datasets|GET|no side effect: lists catalog datasets
 /api/v1/catalog/datasources|GET|no side effect: lists catalog datasources
-/api/v1/catalog/domains|GET|no side effect: lists catalog domains
 /api/v1/catalog/graphql-schema-status|GET|no side effect: reads the GraphQL schema freshness state
 /api/v1/catalog/objects|GET|no side effect: lists external catalog objects with visibility filtering
 /api/v1/catalog/objects/facets|GET|no side effect: counts caller-visible catalog objects per domain and schema
 /api/v1/catalog/objects/{id}|GET|no side effect: reads external catalog object metadata by id or identifier
 /api/v1/catalog/objects/{id}/relations|GET|no side effect: lists caller-visible table relations of a catalog object
 /api/v1/catalog/search|GET|no side effect: searches catalog metadata
+/api/v1/me/inbox|GET|no side effect: lists the pending items the caller may decide
 /api/v1/me/limits|GET|no side effect: reads the effective query limits of the calling token
 /modules/events/v1/cdc/streams|GET|no side effect: lists CDC streams
 /modules/events/v1/cdc/subscriptions|GET|no side effect: lists CDC webhook subscriptions
@@ -54,7 +51,6 @@
 /api/v1/consent/grant-records/keys|GET|no side effect: returns ECDSA P-256 public verification keys as JWKS
 /api/v1/consent/grant-records/proof|GET|no side effect: evaluates cryptographic grant proof chain state
 /api/v1/consent/grant-records/{seq:long}|GET|no side effect: reads signed grant record by sequence number
-/api/v1/consent/inbox|GET|no side effect: lists the pending requests the caller may decide
 /api/v1/consent/grants/{id:guid}|GET|no side effect: reads consent grant by id
 /api/v1/consent/grants|GET|no side effect: lists tenant consent grants
 /api/v1/consent/requests/{id:guid}|GET|no side effect: reads consent request by id with ETag
@@ -87,7 +83,6 @@
 /api/v1/governance/grants|GET|no side effect: lists governance grants
 /api/v1/governance/consents/proposals/{id:guid}|GET|no side effect: reads one manifest proposal of the caller tenant (an elapsed proposal is shown as expired, never written)
 /api/v1/governance/policy|GET|no side effect: reads deployment-clamped tenant access policy settings
-/api/v1/governance/virtual-filters/sync/status|GET|no side effect: reads virtual filter sync status
 /api/v1/governance/virtual-filters|GET|no side effect: lists virtual filters
 /api/v1/jobs/{jobId}/result|GET|no side effect: streams completed async query job result
 /api/v1/jobs/{jobId}/status|GET|no side effect: reads async query job status
@@ -110,26 +105,24 @@
 /api/v1/sql/materializations/{handle}|GET|no side effect: reads WebSQL materialization expiry and row count status without data
 /api/v1/sql/openapi.json|GET|no side effect: serves WebSQL OpenAPI spec
 /api/v1/sql/statements/{statementId}|GET|no side effect: reads WebSQL statement status and results
-/api/v1/tenants/{tenantId}/governance/rights/{realmId}/|GET|no side effect: lists functional rights in realm
-/api/v1/tenants/{tenantId}/lifecycle/locks/{realmId}/{userKey}|GET|no side effect: reads subject lifecycle lock status
+/api/v1/governance/rights/{realmId}/|GET|no side effect: lists functional rights in realm
+/api/v1/lifecycle/locks/{realmId}/{userKey}|GET|no side effect: reads subject lifecycle lock status
 /api/v1/usage/applications|GET|no side effect: reports tenant usage grouped by application or client id
 /api/v1/usage/grants/{grantId}|GET|no side effect: reports usage attributed to a single consent grant
 /api/v1/usage/groups|GET|no side effect: reports tenant usage grouped by group SID or billing group
 /api/v1/usage/me|GET|no side effect: reports authenticated caller's own usage
 /api/v1/usage/sources|GET|no side effect: reports tenant usage grouped by data source
-/api/v1/usage/tables/{tableId}|GET|no side effect: reports usage for a governed table
+/api/v1/usage/tables/{datasetId}|GET|no side effect: reports usage for a governed table
 /api/v1/usage/tariffs/{dataSource}/versions|GET|no side effect: lists tariff version history for a data source
 /api/v1/usage/tariffs|GET|no side effect: lists active tariffs effective at a UTC date
 /api/v1/usage/tenant|GET|no side effect: reports overall tenant usage summary and dimensional breakdown
 /api/v1/usage/users|GET|no side effect: reports tenant usage grouped by user
-/docs|GET|no side effect: serves API documentation page
 /graphql/{**slug}|ANY|no side effect: GraphQL HTTP GET only executes queries (mutations rejected)
 /health/live|GET|no side effect: liveness probe
 /health/ready|GET|no side effect: readiness probe
 /metrics|ANY|no side effect: Prometheus metrics scrape endpoint
 /modules/dbt/exposures|GET|no side effect: lists dbt exposures metadata
 /modules/dbt/health|GET|no side effect: reads dbt extension health status
-/modules/dbt/metrics|GET|no side effect: lists dbt metrics metadata
 /modules/dbt/proposals|GET|no side effect: lists dbt governance proposals
 /modules/lakehouse/iceberg/v1/{prefix}/namespaces/{namespace}/tables/{table}|GET|no side effect: reads Iceberg table metadata
 /modules/lakehouse/iceberg/v1/{prefix}/namespaces/{namespace}/tables|GET|no side effect: lists Iceberg namespace tables
@@ -138,10 +131,8 @@
 /odata/$metadata|GET|no side effect: serves OData v4 EDMX metadata document
 /odata/v4/$batch|GET|no side effect: rejects OData v4 $batch requests with 405 Method Not Allowed
 /odata/v4/$metadata|GET|no side effect: serves OData v4 EDMX metadata document
-/odata/v4/$openapi/index|GET|no side effect: serves OData OpenAPI index
 /odata/v4/$openapi/schemas/{domain}/{schema}/{tableName}|GET|no side effect: serves OData table OpenAPI schema
 /odata/v4/$openapi|GET|no side effect: serves OData OpenAPI spec
-/odata/v4/$swagger|GET|no side effect: serves OData Swagger spec
 /odata/v4/{domain}/openapi.json|GET|no side effect: serves domain OData OpenAPI JSON
 /odata/v4/{domain}/openapi.yaml|GET|no side effect: serves domain OData OpenAPI YAML
 /odata/v4/{domain}/{schema}/{tableName}/$count|GET|no side effect: counts governed rows via OData v4
@@ -159,7 +150,6 @@
 /scim/v2/{realmId}/ServiceProviderConfig|GET|no side effect: serves SCIM ServiceProviderConfig metadata
 /scim/v2/{realmId}/Users/{id}|GET|no side effect: reads SCIM user resource
 /scim/v2/{realmId}/Users/|GET|no side effect: lists SCIM user resources
-/swagger|GET|no side effect: serves Swagger redirect/page
 /ui/bcp/{**slug}|ANY|no side effect: serves embedded Banana Cake Pop static UI assets
 /ui/swagger/assets/{file}|GET|no side effect: serves Swagger UI static assets
 /ui/swagger|GET|no side effect: serves Swagger UI page

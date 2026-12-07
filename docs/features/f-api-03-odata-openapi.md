@@ -23,15 +23,20 @@ Modern frontend web applications demand GraphQL, whereas enterprise BI tools (su
 - Dynamic generation of OData v4 CSDL XML metadata (`$metadata`) reflecting live governance schemas.
   - Entity `<Key>`: the row identity of the columns visible to the caller (declared primary key, else the smallest declared unique index, else a column `Meta` marker key, else `(client_id, ts)`), always complete; without one, all visible properties form a composite key. No `id` key is guessed, and a key that touches a hidden column is never emitted, not even partially (see [F-GOV-21](f-gov-21-declared-table-keys-and-read-ordering.md#51-row-identity-for-catalog-consumers)).
   - Character entity escaping (`&#10;`, `&#13;`, `&#9;`) for multi-line and tabbed descriptions to guarantee compatibility with strict XML parsers such as Microsoft Excel's OData connector.
+  - EntityType/EntitySet names: `{domain}_{schema}_{table}`. Because the parts may contain `_`, two tables can share that name (`sales_eu.public.orders` and `sales.eu_public.orders`); each table of such a collision gets a stable suffix `_{8 hex digits}` derived from its full identifier (case-insensitive, independent of catalog order). Collisions are detected within the caller's authorized table set only, so a table the caller cannot see never changes a visible name. The service document uses the same names, and the flat route `/odata/v4/{entitySetName}` resolves exactly these names (case-insensitive) through the caller's cached authorized set; any other name answers the fixed `403 ACCESS_DENIED` (`404` in Development).
 - Full support for standard OData query options:
   - `$select`: Projects requested columns while strictly enforcing column masking rules.
   - `$filter`: SQL-level pushdown supporting equality, inequality, comparison, logical conjunctions, substring/string functions, and collection operators.
   - `$orderby`: Multi-column sorting (`?$orderby=orderDate desc, totalAmount asc`).
-  - `$top` and `$skip`: Server-side pagination bounded by `MaxPageSize` (default 1000) and `MaxSkip` (100,000).
+  - `$top` and `$skip`: Server-side pagination. Without `$top` a page holds `Gateway:RowLimits:OData:DefaultMaxRows` rows (default 100); `$top` is bounded by `Gateway:RowLimits:OData:MaxAllowedRows` (default 1000, a value of 0 or less keeps 1000) and by the scope's `MaxResultRows`; `$skip` by `MaxSkip` (100,000). When such a cap lowers the requested `$top` and more rows exist, the response carries `X-Autheris-Truncated: true` (the payload stays standard OData; `@odata.nextLink` continues the read).
   - Default ordering and `$orderby` tiebreaker follow [F-GOV-21](f-gov-21-declared-table-keys-and-read-ordering.md#52-default-read-ordering). Without any orderable column readable in clear text, `$skip > 0` (or a first page with more rows) is answered with `400 InvalidQueryOption` instead of an unstable page.
   - `@odata.nextLink` is emitted whenever more rows exist, for keyed and unkeyed tables; its path segments are URI-escaped and it carries only the client's own query options.
   - `$count`: Total matching row count projection (`?$count=true` returning `@odata.count`, or `/table/$count` scalar endpoint).
   - `$format`: Content negotiation supporting JSON and Apache Parquet.
+- Unsupported system query options: `$expand`, `$apply`, `$skiptoken`, `$search`, `$compute`, `$deltatoken`, `$levels`, `$index`, `$schemaversion` and `$id` are answered with `501 NotImplemented` (`The query option '<name>' is not supported by this service.`); they are never ignored, because a client would otherwise treat an unexpanded, ungrouped or differently paged result as the answer to its request. Any other unknown `$` option is `400 InvalidQueryOption`. In practice:
+  - **`$expand`**: related entities are not inlined. Read the related entity set with its own request (`$filter` on the foreign key), or use the GraphQL API, which follows declared relations.
+  - **`$apply`**: there is no server-side grouping or aggregation over OData. Use the governed aggregation of the analytics API or GraphQL `aggregate` fields, which keep the minimum group size checks.
+  - **`$skiptoken`**: server-driven paging uses `$skip`; `@odata.nextLink` carries `$skip`/`$top` (bounded by `MaxSkip`). For deep or change-stable paging use the REST data API keyset cursor (`after`, [F-DATA-06](f-data-06-governed-rest-data-api.md)) or the bulk keyset stream.
 - Strict protocol compatibility: Emits mandatory `OData-Version: 4.0` response header ensuring out-of-the-box compatibility with Microsoft Excel, PowerQuery, and Power BI desktop.
 - Zero-Trust Governance: Inherits data-owner consent, column-level masking (HMAC/redaction), and relation-scoped Virtual Filters ([`F-GOV-09`](f-gov-09-virtual-filters.md)).
 - Dynamic OpenAPI 3.1 specification projection (`/odata/v4/$openapi`) advertising all evaluated query options (`$select`, `$top`, `$skip`, `$filter`, `$orderby`, `$count`, `$format`) with detailed operator descriptions and parameter constraints.
@@ -74,9 +79,11 @@ curl -X GET "http://localhost:8080/odata/v4/\$metadata" \
     "OData": {
       "Enabled": true,
       "RoutePrefix": "/odata/v4",
-      "MaxPageSize": 1000,
       "EnableOpenApiSpec": true,
       "ExposeMetadataEndpoint": true
+    },
+    "RowLimits": {
+      "OData": { "DefaultMaxRows": 100, "MaxAllowedRows": 1000 }
     }
   }
 }

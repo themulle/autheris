@@ -101,6 +101,87 @@ public static class KeysetCursorContextFactory
     }
 
     /// <summary>
+    /// Builds the REST data API (<c>GET /api/v1/data/...</c>) keyset cursor context: tenant, caller, table, key, directions and the request
+    /// shape (filter text and projection). The request hash carries its own surface tag, so a GraphQL or bulk-stream cursor never verifies here.
+    /// </summary>
+    /// <param name="tenantId">The request tenant id value.</param>
+    /// <param name="metadata">The table being read.</param>
+    /// <param name="keyColumns">The resolved seek key columns.</param>
+    /// <param name="callerSid">The caller SID the cursor is issued to.</param>
+    /// <param name="filterText">The client filter expression exactly as sent (compared after trimming).</param>
+    /// <param name="select">The requested projection (order-insensitive, case-insensitive).</param>
+    /// <param name="keyDirections">The declared directions of <paramref name="keyColumns"/> (empty or null = all ascending).</param>
+    public static KeysetCursorContext ForDataApi(
+        string? tenantId,
+        TableMetadata metadata,
+        IReadOnlyList<string> keyColumns,
+        string? callerSid,
+        string? filterText,
+        IReadOnlyList<string>? select,
+        IReadOnlyList<KeyColumnDirection>? keyDirections = null)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(keyColumns);
+
+        var table = metadata.Identifier;
+        return new KeysetCursorContext(
+            TenantId: tenantId ?? string.Empty,
+            DataSource: table.Domain ?? string.Empty,
+            TableName: table.TableName ?? string.Empty,
+            Direction: DirectionSignature(keyDirections),
+            Columns: keyColumns,
+            Caller: callerSid ?? string.Empty,
+            Schema: table.Schema ?? string.Empty,
+            RequestHash: ComputeDataApiRequestHash(filterText, select));
+    }
+
+    /// <summary>SHA-256 over the surface tag, the trimmed filter text and the (order-insensitive, case-insensitive) projection.</summary>
+    internal static string ComputeDataApiRequestHash(string? filterText, IReadOnlyList<string>? select)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("surface", "rest-data");
+            var filter = filterText?.Trim();
+            if (string.IsNullOrEmpty(filter))
+            {
+                writer.WriteNull("filter");
+            }
+            else
+            {
+                writer.WriteString("filter", filter);
+            }
+
+            writer.WritePropertyName("select");
+            WriteSelect(writer, select);
+            writer.WriteEndObject();
+        }
+
+        return Convert.ToHexString(SHA256.HashData(buffer.WrittenSpan));
+    }
+
+    private static void WriteSelect(Utf8JsonWriter writer, IReadOnlyList<string>? select)
+    {
+        if (select is not { Count: > 0 })
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        writer.WriteStartArray();
+        foreach (var column in select
+            .Select(c => (c ?? string.Empty).Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(c => c, StringComparer.Ordinal))
+        {
+            writer.WriteStringValue(column);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    /// <summary>
     /// SHA-256 over a canonical JSON rendering of the filter AST and the (order-insensitive, case-insensitive) projection.
     /// Filter values are re-emitted through <see cref="JsonElement.WriteTo"/>, so insignificant whitespace does not change the digest.
     /// </summary>

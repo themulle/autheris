@@ -175,7 +175,8 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
             new FakeDiscoveryOwnershipRepository(),
             new NoopWorkflowConfigRepo(),
             new NoopCatalogChangeStore(),
-            gwOpts);
+            gwOpts,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         return (mcpWithDiscovery, mcpFallback, catalogDiscovery, externalReader);
     }

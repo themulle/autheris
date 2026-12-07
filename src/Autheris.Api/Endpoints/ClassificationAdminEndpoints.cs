@@ -44,14 +44,14 @@ public static partial class ClassificationAdminEndpoints
     public static IEndpointRouteBuilder MapClassificationAdminEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(ClassificationRoute, async (
-            string code, string? scope, string? tenant, HttpContext http, [FromServices] IClassificationAdminService service, CancellationToken ct) =>
+            string code, string? scope, HttpContext http, [FromServices] IClassificationAdminService service, CancellationToken ct) =>
         {
             if (!TryParseScope(scope, out var parsedScope))
             {
                 return InvalidScope(http);
             }
 
-            var result = await service.GetClassificationAsync(BuildCaller(http), code, parsedScope, tenant, ct).ConfigureAwait(false);
+            var result = await service.GetClassificationAsync(BuildCaller(http), code, parsedScope, ct).ConfigureAwait(false);
             return ToResult(result, http, ToResponse);
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
@@ -60,7 +60,7 @@ public static partial class ClassificationAdminEndpoints
         .WithTags("Governance");
 
         app.MapPut(ClassificationRoute, async (
-            string code, ClassificationDefinitionRequest? body, string? scope, string? tenant, HttpContext http,
+            string code, ClassificationDefinitionRequest? body, string? scope, HttpContext http,
             [FromServices] IClassificationAdminService service, [FromServices] IGovernanceCapabilities capabilities, CancellationToken ct) =>
         {
             if (DenyUnlessGovernance(http, capabilities) is { } denied)
@@ -78,7 +78,7 @@ public static partial class ClassificationAdminEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The classification definition is not valid.", http);
             }
 
-            var result = await service.UpsertClassificationAsync(BuildCaller(http), code, input, parsedScope, tenant, ct).ConfigureAwait(false);
+            var result = await service.UpsertClassificationAsync(BuildCaller(http), code, input, parsedScope, ct).ConfigureAwait(false);
             return ToResult(result, http, ToResponse);
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
@@ -87,14 +87,14 @@ public static partial class ClassificationAdminEndpoints
         .WithTags("Governance");
 
         app.MapGet(ClassificationRoute + "/mask-rule", async (
-            string code, string? scope, string? tenant, HttpContext http, [FromServices] IClassificationAdminService service, CancellationToken ct) =>
+            string code, string? scope, HttpContext http, [FromServices] IClassificationAdminService service, CancellationToken ct) =>
         {
             if (!TryParseScope(scope, out var parsedScope))
             {
                 return InvalidScope(http);
             }
 
-            var result = await service.GetMaskRuleAsync(BuildCaller(http), code, parsedScope, tenant, ct).ConfigureAwait(false);
+            var result = await service.GetMaskRuleAsync(BuildCaller(http), code, parsedScope, ct).ConfigureAwait(false);
             return ToResult(result, http, ToResponse);
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
@@ -103,7 +103,7 @@ public static partial class ClassificationAdminEndpoints
         .WithTags("Governance");
 
         app.MapPut(ClassificationRoute + "/mask-rule", async (
-            string code, MaskRuleRequest? body, string? scope, string? tenant, HttpContext http,
+            string code, MaskRuleRequest? body, string? scope, HttpContext http,
             [FromServices] IClassificationAdminService service, [FromServices] IGovernanceCapabilities capabilities, CancellationToken ct) =>
         {
             if (DenyUnlessGovernance(http, capabilities) is { } denied)
@@ -121,7 +121,7 @@ public static partial class ClassificationAdminEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The mask rule is not valid.", http);
             }
 
-            var result = await service.UpsertMaskRuleAsync(BuildCaller(http), code, input, parsedScope, tenant, ct).ConfigureAwait(false);
+            var result = await service.UpsertMaskRuleAsync(BuildCaller(http), code, input, parsedScope, ct).ConfigureAwait(false);
             return ToResult(result, http, ToResponse);
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)

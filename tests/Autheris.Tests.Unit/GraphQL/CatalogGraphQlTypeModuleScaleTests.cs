@@ -370,7 +370,7 @@ public sealed class CatalogGraphQlTypeModuleScaleTests
     public async Task TransportVisibilityChange_ForcesFullRebuild()
     {
         var monitor = new ReloadableDataSourceMonitor(ConfigWithTransport("pg_sec", DataSourceTransportFlags.GraphQL));
-        using var transportResolver = new HierarchicalDataSourceOptionsResolver(monitor);
+        using var transportResolver = new HierarchicalDataSourceOptionsResolver(monitor, Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.EnablingMonitor("pg_sec"));
 
         var meta = new FakeMetadataRepository([MakeTable("orders", sourceName: "pg_sec")]);
         var rel = new FakeRelationRepository();

@@ -182,9 +182,9 @@ public sealed class ReadinessProbeTests
     }
 
     [Theory]
-    [InlineData(McpSchemaDiscoveryPhase.Pending, 503, "Warming")]
-    [InlineData(McpSchemaDiscoveryPhase.Failed, 503, "Unhealthy")]
-    [InlineData(McpSchemaDiscoveryPhase.Ready, 200, "Ready")]
+    [InlineData(McpSchemaDiscoveryPhase.Pending, 503, "WARMING")]
+    [InlineData(McpSchemaDiscoveryPhase.Failed, 503, "UNHEALTHY")]
+    [InlineData(McpSchemaDiscoveryPhase.Ready, 200, "READY")]
     public async Task Ready_IsGatedOnMcpSchemaDiscovery(McpSchemaDiscoveryPhase phase, int expectedStatus, string expectedState)
     {
         // Issue #1109: the executor gate and the warm-up are ready, but the MCP tools are not discovered yet.
@@ -213,7 +213,7 @@ public sealed class ReadinessProbeTests
 
         statusCode.ShouldBe((int)HttpStatusCode.ServiceUnavailable);
         using var doc = JsonDocument.Parse(body);
-        doc.RootElement.GetProperty("status").GetString().ShouldBe("Warming");
+        doc.RootElement.GetProperty("status").GetString().ShouldBe("WARMING");
         doc.RootElement.GetProperty("executorGate").GetString().ShouldBe("Pending");
         doc.RootElement.GetProperty("mcpSchemaDiscovery").GetString().ShouldBe("Ready");
     }

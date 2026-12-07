@@ -32,6 +32,8 @@ public class M2mIdentityIntegrationTests : IClassFixture<M2mIdentityIntegrationT
             builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
             builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("M2mIdentityIntegrationTests"));
             builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "500");
+            // the seeded finance domain is its logical source and must be enabled (issue #1640)
+            builder.UseSetting("Gateway:DataSources:Allowlist:0", "finance");
             builder.UseSyntheticSqlData();
         }
     }

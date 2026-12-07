@@ -53,6 +53,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
 {
     private readonly ITableMetadataRepository _tableRepository;
     private readonly CrossSourceOptions _crossSourceOptions;
+    private readonly GatewayOptions _gatewayOptions;
     private readonly WebSqlOptions _webSqlOptions;
 
     public CrossSourceQueryRouter(
@@ -61,18 +62,19 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
         : this(
             tableRepository,
             (options ?? throw new ArgumentNullException(nameof(options))).Value.WebSql.CrossSource,
-            options.Value.WebSql)
+            options.Value)
     {
     }
 
     public CrossSourceQueryRouter(
         ITableMetadataRepository tableRepository,
         CrossSourceOptions crossSourceOptions,
-        WebSqlOptions webSqlOptions)
+        GatewayOptions gatewayOptions)
     {
         _tableRepository = tableRepository ?? throw new ArgumentNullException(nameof(tableRepository));
         _crossSourceOptions = crossSourceOptions ?? throw new ArgumentNullException(nameof(crossSourceOptions));
-        _webSqlOptions = webSqlOptions ?? throw new ArgumentNullException(nameof(webSqlOptions));
+        _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
+        _webSqlOptions = _gatewayOptions.WebSql ?? throw new ArgumentNullException(nameof(gatewayOptions));
     }
 
     public Task<QueryRoutingDecision> RouteAsync(
@@ -127,7 +129,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
             // SR-H-06: same data-source allowlists as the single-catalog path, for every referenced catalog,
             // before any metadata lookup or data read.
             // a denied source answers exactly like an unknown table (no existence oracle between unknown source and unknown table).
-            if (!DataSourceAllowlistGuard.IsAllowed(_webSqlOptions, tenantId, domain))
+            if (!DataSourceAllowlistGuard.IsAllowed(_gatewayOptions, tenantId, domain))
             {
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
             }
@@ -175,7 +177,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
             }
 
-            if (!DataSourceAllowlistGuard.IsAllowed(_webSqlOptions, tenantId, effectiveSource))
+            if (!DataSourceAllowlistGuard.IsAllowed(_gatewayOptions, tenantId, DataSourceAllowlistGuard.LogicalDataSource(meta)))
             {
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{target.FullName}'.");
             }

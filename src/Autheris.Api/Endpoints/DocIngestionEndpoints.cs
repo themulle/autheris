@@ -15,6 +15,7 @@ using Autheris.Application.Docs.Interfaces;
 using Autheris.Application.Docs.Services;
 using Autheris.Application.Events;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Events;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -135,7 +136,7 @@ public static class DocIngestionEndpoints
             IGatewayEventBus? eventBus,
             CancellationToken ct) =>
         {
-            if (!Enum.TryParse<DocCategory>(category, true, out var parsedCategory))
+            if (!EnumWireFormat.TryParse<DocCategory>(category, out var parsedCategory))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The document category is invalid.", httpContext);
             }
@@ -230,7 +231,7 @@ public static class DocIngestionEndpoints
             IUniversalDocStore docStore,
             CancellationToken ct) =>
         {
-            if (!Enum.TryParse<DocCategory>(category, true, out var parsedCategory))
+            if (!EnumWireFormat.TryParse<DocCategory>(category, out var parsedCategory))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The document category is invalid.", httpContext);
             }
@@ -264,13 +265,13 @@ public static class DocIngestionEndpoints
                 return DocEndpointAccess.Forbidden("Purging tenant documentation requires a canonical ClusterAdmin role.");
             }
 
-            if (!DocumentRules.IsValidTenantId(tenantId))
+            if (!Autheris.Domain.Common.TenantId.TryParse(tenantId, out var purgeTenant))
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The tenant identifier is invalid.", httpContext);
             }
 
-            var deletedCount = await docStore.PurgeTenantAsync(tenantId, ct).ConfigureAwait(false);
-            return Results.Ok(new { tenantId, deletedCount });
+            var deletedCount = await docStore.PurgeTenantAsync(purgeTenant.Value, ct).ConfigureAwait(false);
+            return Results.Ok(new { tenantId = purgeTenant.Value, deletedCount });
         }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocTenantPurged);
 
         // 5. List all registered applications visible to caller scope
@@ -318,8 +319,13 @@ public static class DocIngestionEndpoints
             }
 
             DocCategory? parsedCategory = null;
-            if (!string.IsNullOrWhiteSpace(category) && Enum.TryParse<DocCategory>(category, true, out var c))
+            if (!string.IsNullOrWhiteSpace(category))
             {
+                if (!EnumWireFormat.TryParse<DocCategory>(category, out var c))
+                {
+                    return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The document category is invalid.", httpContext);
+                }
+
                 parsedCategory = c;
             }
 
@@ -381,7 +387,7 @@ public static class DocIngestionEndpoints
             }
 
             var count = await docStore.RefreshIndexAsync(ct).ConfigureAwait(false);
-            return Results.Ok(new { message = $"Synchronized {count} document sections into search index.", indexedSections = count });
+            return Results.Ok(new { indexedSections = count });
         }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
 
         return app;

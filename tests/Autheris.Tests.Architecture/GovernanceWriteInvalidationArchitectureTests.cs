@@ -125,6 +125,9 @@ public sealed class GovernanceWriteInvalidationArchitectureTests
         "Autheris.Infrastructure.Cache.EpochValidationService",
         // Cache-side L1 floor eviction when ConsentCacheService clears cached entries (not a governance write).
         "Autheris.Infrastructure.Cache.ConsentCacheService",
+        // Event consumer, not a write path: reacts to governance change events already published by the writer node and records them
+        // in the node-local table invalidation log so replicas drop result cache, materializations and access views (#1553).
+        "Autheris.Application.Governance.Caching.TableInvalidationLogGovernanceInvalidator",
         // Identity SCIM/deprovisioning events are identity-scoped (not consent/policy/classification table writes).
         "Autheris.Application.Identity.Services.IdentityDeprovisioningService",
         "Autheris.Application.Identity.Services.ScimService",

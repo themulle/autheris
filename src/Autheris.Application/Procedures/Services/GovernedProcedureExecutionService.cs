@@ -62,6 +62,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint? _accessDecisionPoint;
     private readonly Autheris.Application.Usage.IUsageRecorder? _usageRecorder;
     private readonly Autheris.Application.State.IDistributedClusterStateProvider? _clusterState;
+    private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
 
     public GovernedProcedureExecutionService(
         IProcedureRegistry registry,
@@ -90,8 +91,10 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         Autheris.Application.Products.IDataProductRepository? productRepository = null,
         Autheris.Application.State.IDistributedClusterStateProvider? clusterState = null,
         Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
     {
+        _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _clusterState = clusterState;
         _products = productRepository;
@@ -130,7 +133,11 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         _usageRecorder = usageRecorder;
     }
 
-    public async Task<GovernedProcedureResult> ExecuteAsync(
+    /// <summary>
+    /// Runs the call under the caller's per-scope limits (concurrency, duration, result rows) on every ingress (REST, WebSQL
+    /// <c>CALL</c>, MCP, GraphQL). A call nested in an outer lease (MCP tool, GraphQL operation) shares that lease and its slot.
+    /// </summary>
+    public Task<GovernedProcedureResult> ExecuteAsync(
         string name,
         IReadOnlyDictionary<string, object?>? rawInputs,
         ClaimsPrincipal user,
@@ -138,6 +145,22 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
+        return _scopeGuard.RunAsync(
+            user,
+            apiKey: null,
+            Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.ResolveClientIp(_clientIpResolver),
+            (lease, scopedCt) => ExecuteScopedAsync(name, rawInputs, user, tenantId, lease, scopedCt),
+            ct);
+    }
+
+    private async Task<GovernedProcedureResult> ExecuteScopedAsync(
+        string name,
+        IReadOnlyDictionary<string, object?>? rawInputs,
+        ClaimsPrincipal user,
+        TenantId tenantId,
+        Autheris.Application.Common.Quota.ScopeExecutionLease lease,
+        CancellationToken ct)
+    {
         string traceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
 
         // 1. Registry lookup. An unknown name is audited through the same writer as every denial (one awaited write, no early
@@ -231,7 +254,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             // 6a. Row budget, decided before the invoke from the visibility decisions: a scoped call scans up
             // to MaxScanRows raw rows (the limit is applied after the row scope), an unscoped call reads the limit itself.
             var procedureOptions = _options.Value.SqlEndpoints.Procedures;
-            int effectiveLimit = requestedLimit ?? procedureOptions.MaxRows;
+            int effectiveLimit = lease.ClampRows(requestedLimit ?? procedureOptions.MaxRows);
             bool scoped = IsRowScoped(definition, decisions, out var resultDecision);
             int rowBudget = scoped ? procedureOptions.EffectiveMaxScanRows : effectiveLimit;
 

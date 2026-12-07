@@ -98,8 +98,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
     private readonly TypedPolicySources? _typedPolicies;
     private readonly Autheris.Application.Sql.TimeZones.ITimeZoneConversionState? _timeZoneState;   // null = conversion unavailable (fail closed)
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _accessDecisionPoint;
-    private const int MaxStage1CachedStatementChars = 8_192;
-    private readonly Autheris.Application.State.Caching.BoundedCache<string, SqlQueryMetadata> _stage1Analyses = new(4_096);
+    private readonly SqlStage1AnalysisCache _stage1Analyses;
 
     public IReadOnlyList<SqlRewriteStageOrder> StageOrder =>
     [
@@ -132,9 +131,13 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         IOptions<AnalyticsOptions>? analyticsOptions = null,
         IProtectionSnapshotProvider? protectionProvider = null,
         Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
-        IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
+        IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        SqlStage1AnalysisCache? analysisCache = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
+        // The host injects the process-wide singleton; a rewriter built without it (tests) keeps a small cache of its own.
+        _stage1Analyses = analysisCache ?? new SqlStage1AnalysisCache(capacity: 64);
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
         _protectionProvider = protectionProvider;
         _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
@@ -164,7 +167,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         _consentCache = consentCache;
         _mandatoryFilters = mandatoryFilters; _contractManager = contractManager;
         _accessProfileRepository = accessProfileRepository; _memoryCache = memoryCache;
-        _dataSourceResolver = dataSourceResolver ?? new SqlDataSourceResolver(_options, logger);
+        _dataSourceResolver = dataSourceResolver ?? new SqlDataSourceResolver(_options, logger, liveEnablement);
     }
 
     internal Autheris.Application.Policy.Pdp.IAccessDecisionPoint AccessDecisionPoint => _accessDecisionPoint;
@@ -219,6 +222,62 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
     internal async Task<CompiledSql> CompileAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
         (await RewriteCoreAsync(rawSql, user, tenantId, dataSourceName: null, dmlContext: null, ct, transport: SqlTransports.WebSql).ConfigureAwait(false)).Compiled;
 
+    /// <summary>
+    /// The analysis behind Stage 1: the length and reserved-identifier guards, then the analysis of the statement with
+    /// <see cref="ClientSqlTokenPolicy.Analysis"/> from the process-wide analysis cache. Engine errors propagate unchanged.
+    /// </summary>
+    private async Task<SqlQueryMetadata> AnalyzeClientStatementAsync(string rawSql, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(rawSql))
+        {
+            throw new ArgumentException("SQL query cannot be empty or whitespace.", nameof(rawSql));
+        }
+
+        var webSqlOptions = _options.Value.WebSql;
+        if (rawSql.Length > webSqlOptions.MaxQueryLength)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(rawSql),
+                $"SQL query length ({rawSql.Length}) exceeds the maximum allowed limit of {webSqlOptions.MaxQueryLength} characters.");
+        }
+
+        ThrowIfReservedGatewayIdentifier(rawSql);
+
+        // the analysis is a pure function of the text, the token options and the engine, so a successful result is shared between
+        // requests (see SqlStage1AnalysisCache for the key). Only the policy checks of the caller run every time.
+        return await _stage1Analyses.AnalyzeAsync(_sqlEngine, rawSql, AnalysisTokenOptions, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Stage 1 analysis with its exception mapping. A caller that needs the statement type before the rewrite (paging) therefore accepts and
+    /// rejects exactly the statements Stage 1 does, with the same errors, and the rewrite that follows reuses the cached analysis instead of
+    /// parsing again. A parser rejection never leaves as a bare cancellation.
+    /// </summary>
+    internal async Task<SqlQueryMetadata> AnalyzeStage1Async(string rawSql, CancellationToken ct)
+    {
+        try
+        {
+            return await AnalyzeClientStatementAsync(rawSql, ct).ConfigureAwait(false);
+        }
+        catch (WebSqlPolicyException)
+        {
+            throw;
+        }
+        catch (SecurityException secEx)
+        {
+            _logger?.Warning(secEx, "WebSQL statement rejected by SQL analyzer.");
+            throw new WebSqlPolicyException("The SQL statement uses a construct that is not permitted by the WebSQL security policy.", secEx);
+        }
+        catch (OperationCanceledException timeoutEx) when (!ct.IsCancellationRequested && timeoutEx.InnerException is TimeoutException)
+        {
+            throw new WebSqlPolicyException("The SQL statement exceeded the parser time budget.", timeoutEx);
+        }
+        catch (OperationCanceledException parseEx) when (!ct.IsCancellationRequested)
+        {
+            throw new ArgumentException("The SQL statement could not be parsed.", nameof(rawSql), parseEx);
+        }
+    }
+
     internal async Task<GovernedRewrite> RewriteCoreAsync(
         string rawSql,
         ClaimsPrincipal user,
@@ -255,55 +314,11 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             throw new WebSqlPolicyException("WebSQL execution is disabled by gateway configuration.", GovernedSqlErrorCodes.EndpointDisabled);
         }
 
-        if (rawSql.Length > webSqlOptions.MaxQueryLength)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(rawSql),
-                $"SQL query length ({rawSql.Length}) exceeds the maximum allowed limit of {webSqlOptions.MaxQueryLength} characters.");
-        }
-
-        ThrowIfReservedGatewayIdentifier(rawSql);
-
-        // -------------------------------------------------------------
         // Stage 1: Analyse & Statement-Policy (SEC C-01, SEC C-01/H-14)
-        // -------------------------------------------------------------
-        SqlQueryMetadata metadata;
-        try
+        SqlQueryMetadata metadata = await AnalyzeStage1Async(rawSql, ct).ConfigureAwait(false);
+        if (dmlContext != null)
         {
-            // 12 (Stage 1): the analysis is a pure function of the statement text, so a successful result is shared between
-            // requests. Only the policy checks below depend on the caller and they run every time. The key is a SHA-256 of the text
-            // (a collision would hand one statement's analysis to another); failures and cancellations are never cached.
-            bool cacheable = rawSql.Length <= MaxStage1CachedStatementChars;
-            if (cacheable)
-            {
-                var analysisKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(rawSql)));
-                if (!_stage1Analyses.TryGet(analysisKey, out metadata!))
-                {
-                    metadata = await _sqlEngine.AnalyzeAsync(rawSql.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
-                    _stage1Analyses.Set(analysisKey, metadata);
-                }
-            }
-            else
-            {
-                metadata = await _sqlEngine.AnalyzeAsync(rawSql.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
-            }
-        }
-        catch (WebSqlPolicyException)
-        {
-            throw;
-        }
-        catch (SecurityException secEx)
-        {
-            _logger?.Warning(secEx, "WebSQL statement rejected by SQL analyzer.");
-            throw new WebSqlPolicyException("The SQL statement uses a construct that is not permitted by the WebSQL security policy.", secEx);
-        }
-        catch (OperationCanceledException timeoutEx) when (!ct.IsCancellationRequested && timeoutEx.InnerException is TimeoutException)
-        {
-            throw new WebSqlPolicyException("The SQL statement exceeded the parser time budget.", timeoutEx);
-        }
-        catch (OperationCanceledException parseEx) when (!ct.IsCancellationRequested)
-        {
-            throw new ArgumentException("The SQL statement could not be parsed.", nameof(rawSql), parseEx);
+            dmlContext.Analysis = metadata;
         }
 
         // answered from the analysis alone, before any table lookup, so the response never depends on whether a
@@ -471,7 +486,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         if (connectionKey.Length == 0)
         {
             _logger?.LogWarning("WebSQL rejected data source {DataSource}: its mapping does not resolve to a configured connection.", effectiveDataSourceName);
-            throw new WebSqlPolicyException("The requested data source is not enabled for WebSQL.");
+            throw new WebSqlPolicyException(Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage);
         }
 
         // -------------------------------------------------------------

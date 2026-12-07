@@ -233,7 +233,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var gwOpts = new GatewayOptions
         {
             Tenancy = TenancyShape.Multi.Options(),
-            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "salesdb", AllowedDataSources = ["salesdb"] },
+            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "salesdb" },
             Mcp = new McpOptions { Enabled = true },
             DataSources = new SqlDataSourceOptions
             {
@@ -521,7 +521,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var gwOpts = new GatewayOptions
         {
             Tenancy = TenancyShape.Multi.Options(),
-            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "analytics", AllowedDataSources = ["analytics"], ResultCacheMaxMegabytes = 16 },
+            WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "analytics", ResultCacheMaxMegabytes = 16 },
             Mcp = new McpOptions { Enabled = true },
             DataSources = new SqlDataSourceOptions
             {

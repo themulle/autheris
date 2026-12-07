@@ -49,7 +49,7 @@ public sealed partial class Query
     public async Task<IReadOnlyList<ConsentRequestDto>> MyAccessRequestsAsync(
         string? status = null,
         int? first = null,
-        int? after = null,
+        int? offset = null,
         [Service] IConsentApprovalRepository approvalRepository = default!,
         [Service] IHttpContextAccessor httpContextAccessor = default!,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
@@ -66,7 +66,7 @@ public sealed partial class Query
         }
 
         var tenantId = RequireCallerTenant(principal, "No valid tenant in the authentication token.");
-        var (effectiveFirst, effectiveAfter) = ResolveBoundedPaging(first, after, gatewayOptions?.Value?.GraphQL);
+        var (effectiveFirst, effectiveOffset) = ResolveBoundedPaging(first, offset, gatewayOptions?.Value?.GraphQL);
         var userSid = principal.GetUserSid();
         if (userSid == null || effectiveFirst == 0)
         {
@@ -75,7 +75,7 @@ public sealed partial class Query
 
         var requests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid.Value, tenantId, status, ct).ConfigureAwait(false);
         return requests
-            .Skip(effectiveAfter)
+            .Skip(effectiveOffset)
             .Take(effectiveFirst)
             .Select(r => new ConsentRequestDto
             {
@@ -97,7 +97,7 @@ public sealed partial class Query
     [GraphQLName("pendingApprovalsForMe")]
     public async Task<IReadOnlyList<ConsentRequestDto>> PendingApprovalsForMeAsync(
         int? first = null,
-        int? after = null,
+        int? offset = null,
         [Service] IConsentApprovalRepository approvalRepository = default!,
         [Service] IHttpContextAccessor httpContextAccessor = default!,
         [Service] Autheris.Application.Policy.Pdp.IGrantEffectPreview? effectPreview = null,
@@ -115,7 +115,7 @@ public sealed partial class Query
         }
 
         var tenantId = RequireCallerTenant(principal, "No valid tenant in the authentication token.");
-        var (effectiveFirst, effectiveAfter) = ResolveBoundedPaging(first, after, gatewayOptions?.Value?.GraphQL);
+        var (effectiveFirst, effectiveOffset) = ResolveBoundedPaging(first, offset, gatewayOptions?.Value?.GraphQL);
         var userSid = principal.GetUserSid();
         if (userSid == null || effectiveFirst == 0)
         {
@@ -123,7 +123,7 @@ public sealed partial class Query
         }
 
         var requests = await approvalRepository.GetPendingRequestsForApproverAsync(userSid.Value, tenantId, ct).ConfigureAwait(false);
-        var paged = requests.Skip(effectiveAfter).Take(effectiveFirst).ToList();
+        var paged = requests.Skip(effectiveOffset).Take(effectiveFirst).ToList();
         var previews = await Autheris.Application.ConsentRequests.ProfileAssignments.ApprovalEffectPreviewHelper
             .TryBuildBatchAsync(effectPreview, paged, userSid.Value, ct)
             .ConfigureAwait(false);
@@ -156,7 +156,7 @@ public sealed partial class Query
     public async Task<IReadOnlyList<ConsentDto>> MyActiveConsentsAsync(
         string? table = null,
         int? first = null,
-        int? after = null,
+        int? offset = null,
         [Service] IConsentRepository consentRepository = default!,
         [Service] IHttpContextAccessor httpContextAccessor = default!,
         [Service] IOptions<GovernanceTextOptions>? textOptions = null,
@@ -174,7 +174,7 @@ public sealed partial class Query
         }
 
         var tenantId = RequireCallerTenant(principal, "No valid tenant in the authentication token.");
-        var (effectiveFirst, effectiveAfter) = ResolveBoundedPaging(first, after, gatewayOptions?.Value?.GraphQL);
+        var (effectiveFirst, effectiveOffset) = ResolveBoundedPaging(first, offset, gatewayOptions?.Value?.GraphQL);
         var userSid = principal.GetUserSid();
         if (userSid == null || effectiveFirst == 0)
         {
@@ -204,7 +204,7 @@ public sealed partial class Query
         var descriptionMax = (textOptions?.Value ?? new GovernanceTextOptions()).ConsentDescriptionMaxLength;
         var pagedConsents = consents
             .Where(c => c.IsActive(now) && c.TenantId == tenantId)
-            .Skip(effectiveAfter)
+            .Skip(effectiveOffset)
             .Take(effectiveFirst)
             .ToList();
         await Autheris.Application.Governance.ConsentDescriptionLoader.LoadAsync(consentRepository, pagedConsents, ct).ConfigureAwait(false);
@@ -224,18 +224,18 @@ public sealed partial class Query
             .ToList();
     }
 
-    private static (int First, int After) ResolveBoundedPaging(int? first, int? after, GraphQLOptions? gqlOptions) =>
-        ResolveBoundedPageArgs(first, after, ConsentPageQuery.DefaultPageSize, ConsentPageQuery.MaxPageSize, gqlOptions);
+    private static (int First, int Offset) ResolveBoundedPaging(int? first, int? offset, GraphQLOptions? gqlOptions) =>
+        ResolveBoundedPageArgs(first, offset, ConsentPageQuery.DefaultPageSize, ConsentPageQuery.MaxPageSize, gqlOptions);
 
-    private static (int First, int After) ResolveBoundedPageArgs(int? first, int? after, int defaultSize, int hardMaxSize, GraphQLOptions? gqlOptions)
+    private static (int First, int Offset) ResolveBoundedPageArgs(int? first, int? offset, int defaultSize, int hardMaxSize, GraphQLOptions? gqlOptions)
     {
         int maxOffset = gqlOptions?.MaxAllowedOffset >= 0 ? gqlOptions.MaxAllowedOffset : 10_000;
-        int offset = after ?? 0;
-        if (offset < 0 || offset > maxOffset)
+        int effectiveOffset = offset ?? 0;
+        if (effectiveOffset < 0 || effectiveOffset > maxOffset)
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("BAD_REQUEST")
-                .SetMessage($"Argument 'after' must be between 0 and {maxOffset}.")
+                .SetMessage($"Argument 'offset' must be between 0 and {maxOffset}.")
                 .Build());
         }
 
@@ -253,7 +253,7 @@ public sealed partial class Query
         int limit = first.HasValue
             ? Math.Min(first.Value, maxPageSize)
             : Math.Min(defaultSize, maxPageSize);
-        return (limit, offset);
+        return (limit, effectiveOffset);
     }
 
     public async Task<ConsentRevocationImpactReport> CalculateConsentRevocationImpactAsync(

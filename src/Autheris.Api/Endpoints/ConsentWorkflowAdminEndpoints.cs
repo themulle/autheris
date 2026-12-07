@@ -46,17 +46,13 @@ public static partial class ConsentWorkflowAdminEndpoints
         group.MapPut("/external-systems/{id:guid}", UpsertExternalSystemAsync);
         group.MapGet("/external-systems/{id:guid}", GetExternalSystemAsync)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapPost("/external-systems/{id:guid}:disable", DisableExternalSystemAsync);
+        group.MapPost("/external-systems/{id:guid}/disable", DisableExternalSystemAsync);
 
-        group.MapPost("/requests:reroute", RerouteRequestsAsync);
+        group.MapPost("/requests/reroute", RerouteRequestsAsync);
 
         app.MapGet("/api/v1/admin/consent/grant-records/{grantId:guid}/export", ExportGrantRecordAsync)
             .RequireAuthorization(GatewayPolicies.AuditRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditExport);
-
-        app.MapPost("/api/v1/admin/consent/grant-records:verify", VerifyGrantRecordsAsync)
-            .RequireAuthorization(GatewayPolicies.AuditRead)
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
 
         return app;
     }

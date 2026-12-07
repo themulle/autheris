@@ -38,7 +38,7 @@ public static partial class CatalogApiEndpoints
     {
         httpContext.Request.ApplyMaxRequestBodySize(1024 * 1024);
 
-        if (!TableIdentifier.TryParse(id.Replace('/', '.'), out var tableId))
+        if (!DatasetId.TryParse(id, out var tableId))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
         }
@@ -74,10 +74,17 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.CatalogReservedSourceName, "The dataset references a reserved system schema, catalog or dictionary view name.", httpContext);
         }
 
+        // Same answer for "not allowed for this tenant" and "not configured": no existence oracle.
+        const string dataSourceNotConfiguredMessage = "The specified dataSource is not configured.";
+        if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value, EndpointSecurity.GetRequestTenant(httpContext), tableId.Domain))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, dataSourceNotConfiguredMessage, httpContext);
+        }
+
         var connectionOptions = SqlDataSourceResolver.ResolveConnectionOptions(gatewayOptions.Value, tableId.Domain);
         if (connectionOptions == null)
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The specified dataSource is not configured.", httpContext);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, dataSourceNotConfiguredMessage, httpContext);
         }
 
         if (!DataSourceProvider.TryResolveDialect(connectionOptions.Provider, out var dialect))
@@ -291,7 +298,7 @@ public static partial class CatalogApiEndpoints
             domain = tableId.Domain,
             schema = tableId.Schema,
             table = tableId.TableName,
-            status = "saved"
+            status = ApiStatusValues.Saved
         });
     }
 }
@@ -333,20 +340,16 @@ public sealed record SetDatasetKeysDto(
     System.Collections.Generic.IReadOnlyList<string?>? PrimaryKeyDirections = null);
 
 
-/// <summary>Issue #111 (C-4): replace the admin-source tags of a dataset.</summary>
-public sealed record SetDatasetTagsDto(System.Collections.Generic.IReadOnlyList<string>? Tags);
-
-/// <summary>Issue #111 (C-4): add and remove admin-source tags.</summary>
-public sealed record ChangeDatasetTagsDto(System.Collections.Generic.IReadOnlyList<string>? Add, System.Collections.Generic.IReadOnlyList<string>? Remove);
-
-/// <summary>Discovery visibility settings of a dataset.</summary>
-public sealed record SetDatasetDiscoveryDto(
-    [property: System.Text.Json.Serialization.JsonPropertyName("hidden")] bool? Hidden = null,
-    [property: System.Text.Json.Serialization.JsonPropertyName("hiddenColumns")] System.Collections.Generic.IReadOnlyList<string>? HiddenColumns = null,
-    [property: System.Text.Json.Serialization.JsonPropertyName("samplesDisabled")] bool? SamplesDisabled = null);
-
-/// <summary>Issue #448: the requested privacy settings (minimum group size and non-personal flag).</summary>
-public sealed record SetDatasetPrivacyDto(string? MinGroupSize = null, bool? NonPersonal = null);
+/// <summary>Partial update of the catalog settings of a dataset; an absent or null member is unchanged, removal is an explicit value.</summary>
+public sealed record PatchDatasetCatalogSettingsDto(
+    System.Collections.Generic.IReadOnlyList<string>? Tags = null,
+    System.Collections.Generic.IReadOnlyList<string>? AddTags = null,
+    System.Collections.Generic.IReadOnlyList<string>? RemoveTags = null,
+    string? MinGroupSize = null,
+    bool? NonPersonal = null,
+    bool? Hidden = null,
+    System.Collections.Generic.IReadOnlyList<string>? HiddenColumns = null,
+    bool? SamplesDisabled = null);
 
 public sealed record DatasetTagDto(string Tag, string Source);
 

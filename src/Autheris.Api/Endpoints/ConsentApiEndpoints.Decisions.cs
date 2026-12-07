@@ -25,15 +25,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 
-/// <summary>Decider read side (inbox, container grant overview) and catalog grant revocation.</summary>
+/// <summary>Decider read side (container grant overview) and catalog grant revocation.</summary>
 public static partial class ConsentApiEndpoints
 {
     private static void MapDecisionEndpoints(IEndpointRouteBuilder app, RouteGroupBuilder group)
     {
-        group.MapGet("/inbox", GetInboxAsync)
-            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
         group.MapPost("/catalog-grants/{id:guid}/revoke", RevokeCatalogGrantAsync)
             .RequireAuthorization(GatewayPolicies.GrantRevoke)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
@@ -42,41 +38,6 @@ public static partial class ConsentApiEndpoints
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         MapDeputyEndpoints(app);
-    }
-
-    internal static async Task<IResult> GetInboxAsync(
-        HttpContext context,
-        [FromServices] PermissionInboxService inbox,
-        IRateLimiterService? rateLimiter = null,
-        IOptions<GovernanceOptions>? governanceOptions = null,
-        string? cursor = null,
-        int limit = 50,
-        CancellationToken ct = default)
-    {
-        if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
-        {
-            return limited;
-        }
-
-        if (cursor is not null && !ConsentRequestCursor.TryDecode(cursor, out _, out _))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is malformed.", context);
-        }
-
-        var (tenantId, userSid, _, isServicePrincipal, _, _) = ResolveCaller(context);
-        if (isServicePrincipal || !userSid.HasValue)
-        {
-            // Decisions are made by people; an application identity has no inbox.
-            return Results.Ok(new { items = Array.Empty<object>(), nextCursor = (string?)null });
-        }
-
-        var caller = context.GetSecurityContext() ?? SecurityPrincipalContext.FromPrincipal(context.User);
-        var page = await inbox.GetInboxAsync(caller, tenantId, cursor, limit, ct).ConfigureAwait(false);
-        return Results.Ok(new
-        {
-            items = page.Items.Select(static i => new { request = ToRequestDto(i.Request), capacity = i.Capacity.ToString() }).ToArray(),
-            nextCursor = page.NextCursor
-        });
     }
 
     internal static async Task<IResult> GetContainerGrantsAsync(
@@ -167,7 +128,7 @@ public static partial class ConsentApiEndpoints
             return notFound;
         }
 
-        if (!TryExtractIdempotencyKey(context, out var idempotencyKey, out var keyError))
+        if (!IdempotentResponses.TryExtractKey(context, out var idempotencyKey, out var keyError))
         {
             return keyError!;
         }
@@ -178,9 +139,9 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A revocation reason between 3 and 1000 characters is required.", context);
         }
 
-        var bodyHash = ComputeBodyHash(new { reason });
+        var bodyHash = IdempotentResponses.ComputeBodyHash(new { reason });
         var scopedKey = BuildScopedIdempotencyKey("revoke-catalog-grant", tenantId, userSid.Value.Value, id, idempotencyKey);
-        var (hit, replayResult) = await TryReplayIdempotentAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
+        var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
         {
             return replayResult!;
@@ -245,8 +206,8 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.Conflict(ApiErrorCodes.GrantAlreadyEnded, $"Catalog grant '{id}' has already expired or been revoked.", context);
         }
 
-        var responsePayload = new { grantId = id, status = "REVOKED", revokedAt = now };
-        await StoreIdempotentResponseAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
+        var responsePayload = new { grantId = id, status = ApiStatusValues.Revoked, revokedAt = now };
+        await IdempotentResponses.StoreAsync(idempotencyStore, scopedKey, bodyHash, StatusCodes.Status200OK, responsePayload, null, ct).ConfigureAwait(false);
         return Results.Ok(responsePayload);
     }
 
@@ -255,12 +216,11 @@ public static partial class ConsentApiEndpoints
         id = grant.Id,
         containerKind = grant.ContainerKind.ToSqlString(),
         containerId = grant.ContainerId,
-        granteeType = grant.GranteeType.ToString(),
-        grantee = grant.GranteeSid.Value,
+        granteeRef = new GranteeRefDto(grant.GranteeType.ToWire(), grant.GranteeSid.Value),
         validFrom = grant.ValidFrom,
         validTo = grant.ValidTo,
         grantedBy = grant.GrantedBySid.Value,
-        capacity = grant.ApproverCapacity.ToString(),
+        capacity = grant.ApproverCapacity.ToSqlString(),
         isRevoked = grant.IsRevoked,
         revokedAt = grant.RevokedAt
     };

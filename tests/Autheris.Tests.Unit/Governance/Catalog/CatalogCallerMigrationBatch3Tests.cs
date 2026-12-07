@@ -92,13 +92,15 @@ public sealed class CatalogCallerMigrationBatch3Tests
         httpContext.Request.Scheme = "http";
         httpContext.Request.Host = new HostString("localhost", 8080);
         httpContext.Request.Path = "/odata/v4/tenant-a_dbo_invoices";
+        var pagedReadsBeforeFlatRoute = repo.QueryCalls.Count;
         var endpointResult = await ODataEndpoints.HandleFlatEntitySetRequestAsync(
             "tenant-a_dbo_invoices",
             odataHandler,
-            repo,
             httpContext);
         endpointResult.ShouldBeOfType<JsonHttpResult<object>>();
         repo.GetAllCalls.ShouldBe(0);
+        // The flat route resolves through the authorized set cached by $metadata: no further catalog page read.
+        repo.QueryCalls.Count.ShouldBe(pagedReadsBeforeFlatRoute);
     }
 
     [Fact]
@@ -129,7 +131,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             caller,
             new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.orders"));
         exactResult.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        exactResult.Report!.Objects.Count.ShouldBe(1);
+        exactResult.Report!.Items.Count.ShouldBe(1);
         repo.GetAllCalls.ShouldBe(0);
         repo.QueryCalls.ShouldContain(q => q.DataSource == "pg" && q.Schema == "sales" && q.NamePrefix == "orders");
 
@@ -137,7 +139,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             caller,
             new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.*"));
         patternResult.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
-        patternResult.Report!.Objects.Count.ShouldBe(1);
+        patternResult.Report!.Items.Count.ShouldBe(1);
 
         var preview = new GrantEffectPreviewService(repo, consents, audit);
         var previewResult = await preview.PreviewAsync(
@@ -187,7 +189,8 @@ public sealed class CatalogCallerMigrationBatch3Tests
             owners,
             new InMemoryExternalWorkflowRepository(),
             changeStore,
-            gatewayOptions);
+            gatewayOptions,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
         var appUser = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, AliceSid.Value),

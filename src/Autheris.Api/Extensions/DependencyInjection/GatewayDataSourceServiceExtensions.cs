@@ -33,6 +33,13 @@ public static class GatewayDataSourceServiceExtensions
         services.AddSingleton<IValidateOptions<DataSourceConfigurationOptions>>(
             new Autheris.Api.Configuration.Validation.DataSourceTransportRawValueValidator(section));
 
+        // The enablement inputs (allowlist and default source name) are bound on their own with a change token, so a reload reaches the
+        // live enablement snapshot without re-running the validators of the whole gateway options on the file-watcher thread.
+        services.AddOptions<DataSourceEnablementSettings>()
+            .Configure(settings => DataSourceEnablementSettings.Bind(configuration, settings));
+        services.AddSingleton<IOptionsChangeTokenSource<DataSourceEnablementSettings>>(
+            new ConfigurationChangeTokenSource<DataSourceEnablementSettings>(configuration));
+
         services.TryAddSingleton<IDataSourceOptionsResolver, HierarchicalDataSourceOptionsResolver>();
 
         // Issue #447: ingress stamping and the fail-closed transport gate (enforcement call sites arrive with ).

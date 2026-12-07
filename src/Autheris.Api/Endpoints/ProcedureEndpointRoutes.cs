@@ -29,7 +29,7 @@ using Microsoft.Extensions.Logging;
 public static class ProcedureEndpointRoutes
 {
     private const int MaxBodyBytes = 256 * 1024;
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
     public static IEndpointRouteBuilder MapProcedureEndpoints(this IEndpointRouteBuilder app, GatewayOptions? gatewayOptions = null)
     {
@@ -369,6 +369,15 @@ public static class ProcedureEndpointRoutes
         catch (GatewayThrottledException ex)
         {
             await ApiProblems.WriteTooManyRequests(http, ApiErrorCodes.TooManyRequests, "Too many concurrent requests. Retry later.", ex.RetryAfterSeconds, ct).ConfigureAwait(false);
+        }
+        catch (ScopeConcurrencyExceededException ex)
+        {
+            await ApiProblems.WriteTooManyRequests(http, ApiErrorCodes.ScopeConcurrencyExceeded, "Too many concurrent queries are active for this client scope. Retry later.", ex.RetryAfterSeconds, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The scope's MaxQueryDurationSeconds cancelled the call.
+            await ApiProblems.WriteAsync(http, StatusCodes.Status504GatewayTimeout, ApiErrorCodes.GatewayTimeout, "The query exceeded the execution time limit.", ct).ConfigureAwait(false);
         }
         catch (ArgumentException ex)
         {

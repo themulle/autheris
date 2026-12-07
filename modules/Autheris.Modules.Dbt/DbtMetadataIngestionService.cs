@@ -409,6 +409,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             physicalTableCounts,
             _gatewayOptions?.Value);
 
+        // Dry run only: report contract-breaking changes of the caller's own (tenant-filtered) models against the active catalog.
+        var contractValidation = dryRun
+            ? await DbtContractComparer.CompareAsync(models, _metadataRepository, ct).ConfigureAwait(false)
+            : null;
+
         if (!dryRun && caller.RebindOrphaned)
         {
             await RecordRebindOrphanedRequestedAuditAsync(caller, ct).ConfigureAwait(false);
@@ -1035,7 +1040,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             ReboundTruncated = creation.ReboundTotal > creation.Rebound.Count,
             DeprecationWarnings = deprecationCollector.Warnings,
             DeprecationWarningsCount = deprecationCollector.TotalCount,
-            DeprecationWarningsTruncated = deprecationCollector.IsTruncated
+            DeprecationWarningsTruncated = deprecationCollector.IsTruncated,
+            ContractValidation = contractValidation
         };
     }
 
@@ -1686,7 +1692,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             {
                 try
                 {
-                    await _virtualFilterAdmin.SaveFilterAsync(filter, caller.Actor, ct).ConfigureAwait(false);
+                    await _virtualFilterAdmin.SaveFilterAsync(filter, caller.Actor, ct: ct).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

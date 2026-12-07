@@ -97,7 +97,7 @@ public sealed class FederatedRequiredFilterTypedExceptionTests
             Substitute.For<IAutherisConnectorRegistry>(),
             Substitute.For<IColumnMaskingProvider>(),
             new InMemoryAuditLogRepository(),
-            Options.Create(new GatewayOptions { WebSql = new WebSqlOptions() }),
+            Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "logistics"] } }),
             NullLogger<FederatedStagingService>.Instance);
         var meta = Orders(group);
         var request = new StagingTableRequest(

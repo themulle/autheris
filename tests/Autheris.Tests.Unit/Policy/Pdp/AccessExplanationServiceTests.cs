@@ -77,7 +77,7 @@ public sealed class AccessExplanationServiceTests
 
     private static ExplainRequest Req(string sid) => new(new ExplainSubjectRef(sid, null), "default.dbo.orders", AccessOperation.Read);
 
-    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Web = Autheris.Api.Serialization.ApiJson.Apply(new(JsonSerializerDefaults.Web));
 
     [Fact]
     public async Task Foreign_object_returns_uniform_404_and_no_predicate_values()
@@ -131,6 +131,38 @@ public sealed class AccessExplanationServiceTests
 
         result.Outcome.ShouldBe(ExplainOutcome.NotFound);
         result.Explanation.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task HiddenUnknownAndOtherTenantDataset_IdenticalNotFound()
+    {
+        // SEC-1625-22: hidden by policy, unknown and other-tenant datasets give the same outcome and no payload on explain and grants.
+        var caller = Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin");
+
+        var hidden = Create(Meta("tenant-a"), visible: false);
+        var hiddenExplain = await hidden.ExplainAsync(caller, Req("S-1-ADMIN"));
+        var hiddenGrants = await hidden.ListGrantsAsync(caller, "default.dbo.orders");
+
+        var unknown = Create(null);
+        var unknownExplain = await unknown.ExplainAsync(caller, Req("S-1-ADMIN"));
+        var unknownGrants = await unknown.ListGrantsAsync(caller, "default.dbo.orders");
+
+        var foreign = Create(Meta("tenant-b"));
+        var foreignExplain = await foreign.ExplainAsync(caller, Req("S-1-ADMIN"));
+        var foreignGrants = await foreign.ListGrantsAsync(caller, "default.dbo.orders");
+
+        foreach (var explain in new[] { hiddenExplain, unknownExplain, foreignExplain })
+        {
+            explain.Outcome.ShouldBe(ExplainOutcome.NotFound);
+            explain.Explanation.ShouldBeNull();
+        }
+
+        foreach (var grants in new[] { hiddenGrants, unknownGrants, foreignGrants })
+        {
+            grants.Outcome.ShouldBe(ExplainOutcome.NotFound);
+            grants.Grants.ShouldBeNull();
+        }
     }
 
     [Fact]

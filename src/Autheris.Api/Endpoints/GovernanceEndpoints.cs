@@ -30,7 +30,7 @@ public static partial class GovernanceEndpoints
         // Declarative Access Profiles & Subject Cleartext Exceptions (R-52 & R-50)
         // =========================================================================
 
-        app.MapPost("/api/v1/consents/bulk", CreateBulkConsentAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
+        app.MapPost("/api/v1/consents/bulk", CreateBulkConsentAsync).RequireAuthorization(GatewayPolicies.ProfileAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved).WithIdempotencyKey();
         app.MapGet("/api/v1/profiles", GetProfilesAsync).RequireAuthorization(GatewayPolicies.ProfileRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         app.MapGet("/api/v1/profiles/{id}", GetProfileByIdAsync).RequireAuthorization(GatewayPolicies.ProfileRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         app.MapPost("/api/v1/profiles/{id}/assignments/approve", ApproveProfileAssignmentAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
@@ -40,16 +40,11 @@ public static partial class GovernanceEndpoints
         app.MapPost("/api/v1/governance/consents/apply", ApplyOrProposeConsentManifestAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
 
-        app.MapPost("/api/governance/consents/apply", ApplyOrProposeConsentManifestAsync)
-            .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApplied);
-
         // Amendment 6: manifest proposals are reviewed by IT administration or Data Governance and decided by one Data Governance member.
         app.MapGet("/api/v1/governance/consents/proposals/{id:guid}", GetManifestProposalAsync)
             .RequireAuthorization(GatewayPolicies.AdminOnly).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        app.MapPost("/api/v1/governance/consents/proposals/{id:guid}/confirm", ConfirmManifestProposalAsync)
+        app.MapPost("/api/v1/governance/consents/proposals/{id:guid}/decision", DecideManifestProposalAsync)
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ManifestProposalConfirmed);
-        app.MapPost("/api/v1/governance/consents/proposals/{id:guid}/reject", RejectManifestProposalAsync)
-            .RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ManifestProposalRejected);
 
         return app;
     }

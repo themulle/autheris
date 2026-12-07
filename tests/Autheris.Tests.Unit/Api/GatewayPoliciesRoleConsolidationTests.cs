@@ -276,7 +276,6 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         profileRepo.GetAllProfilesAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<AccessProfile>());
         var applySvc = Substitute.For<IDeclarativeConsentApplyService>();
         var sunsetSvc = Substitute.For<ISchemaSunsettingService>();
-        var grantSvc = Substitute.For<IGrantRecordExportService>();
         var tableRepo = Substitute.For<ITableMetadataRepository>();
         var consentRepo = Substitute.For<IConsentRepository>();
         var gdprSvc = Substitute.For<IGdprDisclosureReportService>();
@@ -329,7 +328,7 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(govCtx, null)).ShouldBeTrue();
         StatusCodeOf(await GovernanceEndpoints.ExportGdprPdfAsync(null, null, null, "S-1-5-21-OTHER", null, gdprSvc, pdfExporter, govCtx, CancellationToken.None)).ShouldBe(StatusCodes.Status200OK);
         capturedIsGovAdmin.ShouldBeTrue();
-        StatusCodeOf(await ConsentWorkflowAdminEndpoints.VerifyGrantRecordsAsync(null, govCtx, grantSvc, CancellationToken.None)).ShouldBe(StatusCodes.Status400BadRequest);
+        (await authz.AuthorizeAsync(scopedGovAdmin, govCtx, GatewayPolicies.GrantRecordVerify)).Succeeded.ShouldBeTrue();
         StatusCodeOf(await AdminWritePrivilegesEndpoints.GetAsync("", govCtx, Options.Create(new GatewayOptions()), tableRepo, consentRepo)).ShouldBe(StatusCodes.Status400BadRequest);
         ClassificationAdminEndpoints.BuildCaller(govCtx).IsGovernanceAdmin.ShouldBeTrue();
         DocEndpointAccess.BuildCaller(govCtx, "tenant-a", "S-1-5-21-TEST-USER").IsGovernanceAdmin.ShouldBeTrue();
@@ -344,7 +343,6 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         StatusCodeOf(await GovernanceEndpoints.ApplyConsentManifestAsync(wrongGovCtx, applySvc, CancellationToken.None)).ShouldBe(StatusCodes.Status403Forbidden);
         StatusCodeOf(await GovernanceEndpoints.ApproveProfileAssignmentAsync("p1", null!, wrongGovCtx, profileRepo, CancellationToken.None)).ShouldBe(StatusCodes.Status403Forbidden);
         StatusCodeOf(await AdminWritePrivilegesEndpoints.GetAsync("", wrongGovCtx, Options.Create(new GatewayOptions()), tableRepo, consentRepo)).ShouldBe(StatusCodes.Status403Forbidden);
-        StatusCodeOf(await ConsentWorkflowAdminEndpoints.VerifyGrantRecordsAsync(null, wrongGovCtx, grantSvc, CancellationToken.None)).ShouldBe(StatusCodes.Status403Forbidden);
         ClassificationAdminEndpoints.BuildCaller(wrongGovCtx).IsGovernanceAdmin.ShouldBeFalse();
         DocEndpointAccess.BuildCaller(wrongGovCtx, "tenant-b", "S-1-5-21-TEST-USER").IsGovernanceAdmin.ShouldBeFalse();
 
@@ -373,10 +371,9 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         (await authz.AuthorizeAsync(scopedAuditor, auditorCtx, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
         StatusCodeOf(await GovernanceEndpoints.GetProfilesAsync(auditorCtx, profileRepo, CancellationToken.None)).ShouldBe(StatusCodes.Status200OK);
         (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(auditorCtx, null)).ShouldBeTrue();
-        StatusCodeOf(await ConsentWorkflowAdminEndpoints.VerifyGrantRecordsAsync(null, auditorCtx, grantSvc, CancellationToken.None)).ShouldBe(StatusCodes.Status400BadRequest);
+        (await authz.AuthorizeAsync(scopedAuditor, auditorCtx, GatewayPolicies.GrantRecordVerify)).Succeeded.ShouldBeTrue();
 
         var wrongAuditorCtx = HandlerContext(Principal(scheme: "Bearer", roles: "tenant-a:SecurityAuditor"), "tenant-b");
-        StatusCodeOf(await ConsentWorkflowAdminEndpoints.VerifyGrantRecordsAsync(null, wrongAuditorCtx, grantSvc, CancellationToken.None)).ShouldBe(StatusCodes.Status403Forbidden);
     }
 
     [Fact]
@@ -513,5 +510,35 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         public ICollection<EndpointDataSource> DataSources { get; } = [];
 
         public IApplicationBuilder CreateApplicationBuilder() => new ApplicationBuilder(ServiceProvider);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task GrantRecordVerify_Is_Union_Of_GrantVerify_And_AuditRead_Only()
+    {
+        // SEC-1622-10
+        await using var sp = BuildAuthorizationProvider();
+        var authz = sp.GetRequiredService<IAuthorizationService>();
+
+        var auditor = Principal(scheme: "Bearer", tenantId: "tenant-a", roles: "tenant-a:SecurityAuditor");
+        var govAdmin = Principal(scheme: "Bearer", tenantId: "tenant-a", roles: "tenant-a:GovernanceAdmin");
+        var consumer = Principal(scheme: "Bearer", tenantId: "tenant-a", roles: "tenant-a:Consumer");
+        var anonymous = new ClaimsPrincipal(new ClaimsIdentity());
+
+        foreach (var allowed in new[] { auditor, govAdmin })
+        {
+            var ctx = HttpContextWithPrincipal(allowed, "tenant-a");
+            (await authz.AuthorizeAsync(allowed, ctx, GatewayPolicies.AuditRead)).Succeeded.ShouldBeTrue();
+            (await authz.AuthorizeAsync(allowed, ctx, GatewayPolicies.GrantRecordVerify)).Succeeded.ShouldBeTrue();
+        }
+
+        // Everything GrantVerify admits is admitted, and nothing beyond the union.
+        var consumerCtx = HttpContextWithPrincipal(consumer, "tenant-a");
+        var grantVerify = (await authz.AuthorizeAsync(consumer, consumerCtx, GatewayPolicies.GrantVerify)).Succeeded;
+        var auditRead = (await authz.AuthorizeAsync(consumer, consumerCtx, GatewayPolicies.AuditRead)).Succeeded;
+        (await authz.AuthorizeAsync(consumer, consumerCtx, GatewayPolicies.GrantRecordVerify)).Succeeded.ShouldBe(grantVerify || auditRead);
+        (await authz.AuthorizeAsync(consumer, consumerCtx, GatewayPolicies.GrantRecordVerify)).Succeeded.ShouldBeFalse();
+
+        (await authz.AuthorizeAsync(anonymous, HttpContextWithPrincipal(anonymous, "tenant-a"), GatewayPolicies.GrantRecordVerify)).Succeeded.ShouldBeFalse();
     }
 }

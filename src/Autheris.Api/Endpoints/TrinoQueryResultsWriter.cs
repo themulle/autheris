@@ -181,19 +181,12 @@ public static class TrinoQueryResultsWriter
         {
             var failure = status.Failure;
             var kind = failure?.Kind ?? (status.State == "CANCELED" ? SqlFailureKind.Canceled : SqlFailureKind.Internal);
-            var (errorType, errorCode, errorName) = kind switch
-            {
-                SqlFailureKind.InvalidQuery => ("USER_ERROR", 1, "SYNTAX_ERROR"),
-                SqlFailureKind.PolicyDenied => ("USER_ERROR", 4, "PERMISSION_DENIED"),
-                SqlFailureKind.TransportDenied => ("USER_ERROR", 4, TransportNotAllowedException.Code),
-                SqlFailureKind.NotSupported => ("USER_ERROR", 13, "NOT_SUPPORTED"),
-                SqlFailureKind.Canceled => ("USER_ERROR", 3, "USER_CANCELED"),
-                SqlFailureKind.Timeout => ("INSUFFICIENT_RESOURCES", 131074, "EXCEEDED_TIME_LIMIT"),
-                SqlFailureKind.Throttled => ("INSUFFICIENT_RESOURCES", 131073, "QUERY_QUEUE_FULL"),
-                _ => ("INTERNAL_ERROR", 65536, "GENERIC_INTERNAL_ERROR")
-            };
+            var (errorType, errorCode, categoryName) = Category(kind);
 
             string message = failure?.FixedMessage ?? (kind == SqlFailureKind.Canceled ? SqlFailureClassifier.GenericCanceledMessage : SqlFailureClassifier.GenericServerErrorMessage);
+            var errorName = GovernedErrorName(failure, kind, categoryName);
+            var ticketId = string.Equals(errorName, HitLStepUpRequiredException.Code, StringComparison.Ordinal) ? failure?.TicketId : null;
+            message = ClientMessage(message, failure, ticketId);
 
             var trinoError = new Dictionary<string, object?>
             {
@@ -202,6 +195,10 @@ public static class TrinoQueryResultsWriter
                 ["errorName"] = errorName,
                 ["errorType"] = errorType
             };
+            if (ticketId is not null)
+            {
+                trinoError["ticketId"] = ticketId;
+            }
 
             var location = ResolveErrorLocation(status, failure, exception);
             if (location is not null)
@@ -232,6 +229,74 @@ public static class TrinoQueryResultsWriter
         }
 
         await httpContext.Response.WriteAsJsonAsync(responseObj, /* Status200OK */ ct);
+    }
+
+    /// <summary>The Trino error type, code and standard name of a failure kind.</summary>
+    internal static (string Type, int Code, string Name) Category(SqlFailureKind kind) => kind switch
+    {
+        SqlFailureKind.InvalidQuery => ("USER_ERROR", 1, "SYNTAX_ERROR"),
+        SqlFailureKind.PolicyDenied => ("USER_ERROR", 4, "PERMISSION_DENIED"),
+        SqlFailureKind.TransportDenied => ("USER_ERROR", 4, TransportNotAllowedException.Code),
+        SqlFailureKind.NotSupported => ("USER_ERROR", 13, "NOT_SUPPORTED"),
+        SqlFailureKind.Canceled => ("USER_ERROR", 3, "USER_CANCELED"),
+        SqlFailureKind.Timeout => ("INSUFFICIENT_RESOURCES", 131074, "EXCEEDED_TIME_LIMIT"),
+        SqlFailureKind.Throttled => ("INSUFFICIENT_RESOURCES", 131073, "QUERY_QUEUE_FULL"),
+        _ => ("INTERNAL_ERROR", 65536, "GENERIC_INTERNAL_ERROR")
+    };
+
+    /// <summary>
+    /// The <c>errorName</c> of a failed statement: the stable governed code of the failure (for example <c>REQUIRED_FILTER_COLUMN_MISSING</c>,
+    /// <c>QUERY_COST_QUOTA_EXCEEDED</c>, <c>STEP_UP_REQUIRED</c>), so a Trino client sees the same code as <c>POST /api/v1/sql</c>. Generic
+    /// fallback codes (generic access denial, syntax error, timeout, throttling) keep the Trino standard name of their category, and an internal or canceled failure never names a provider code.
+    /// <c>errorType</c> and <c>errorCode</c> stay the Trino category of the kind.
+    /// </summary>
+    internal static string GovernedErrorName(SqlFailure? failure, SqlFailureKind kind) => GovernedErrorName(failure, kind, Category(kind).Name);
+
+    private static string GovernedErrorName(SqlFailure? failure, SqlFailureKind kind, string categoryName)
+    {
+        var code = failure?.Code;
+        if (kind is SqlFailureKind.Internal or SqlFailureKind.Canceled || code is null || IsGenericCode(code) || !IsStableCode(code))
+        {
+            return categoryName;
+        }
+
+        return code;
+    }
+
+    /// <summary>The fixed message, followed by the server hint of the code and, for a step-up challenge, the ticket and the retry header.</summary>
+    private static string ClientMessage(string fixedMessage, SqlFailure? failure, string? ticketId)
+    {
+        if (ticketId is not null)
+        {
+            return $"{fixedMessage} Ticket: {ticketId}. After approval, retry with the {Autheris.Application.Security.HitLStepUpTicketContext.TicketHeaderName} header.";
+        }
+
+        return failure?.Hint is { Length: > 0 } hint ? $"{fixedMessage} Hint: {hint}" : fixedMessage;
+    }
+
+    private static bool IsGenericCode(string code) => code is
+        "ACCESS_DENIED" or "BAD_REQUEST" or "TOO_MANY_REQUESTS" or "NOT_IMPLEMENTED" or "INTERNAL_ERROR" or
+        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied or
+        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyViolation or
+        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.SyntaxError or
+        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.Timeout;
+
+    private static bool IsStableCode(string code)
+    {
+        if (code.Length is < 2 or > 64 || code[0] is < 'A' or > 'Z')
+        {
+            return false;
+        }
+
+        foreach (var c in code)
+        {
+            if (c is not ((>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     internal static (int LineNumber, int ColumnNumber)? ResolveErrorLocation(
