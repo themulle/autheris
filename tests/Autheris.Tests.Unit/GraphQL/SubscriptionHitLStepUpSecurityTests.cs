@@ -67,11 +67,11 @@ public sealed class SubscriptionHitLStepUpSecurityTests
         public required DefaultHttpContext HttpContext { get; init; }
     }
 
-    private static Harness Build()
+    private static Harness Build(bool stepUpEnabled = true)
     {
         var fx = new HitLHttpTestFixture();
         var ticketContext = new HitLStepUpTicketContext();
-        var gateway = Options.Create(new GatewayOptions { HitLStepUp = new HitLStepUpOptions { Enabled = true }, GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10 } });
+        var gateway = Options.Create(new GatewayOptions { HitLStepUp = new HitLStepUpOptions { Enabled = stepUpEnabled }, GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10 } });
         var governor = new CdcSubscriptionGovernor(gateway, NullLogger<CdcSubscriptionGovernor>.Instance);
         var resolver = new StubTableAccessResolver((principal, table) =>
         {
@@ -141,15 +141,18 @@ public sealed class SubscriptionHitLStepUpSecurityTests
     }
 
     [Fact]
-    public async Task Subscription_UnrestrictedToken_Unaffected()
+    public async Task Subscription_UnrestrictedToken_StepUpTable_RequiresStepUp()
     {
+        // Step-up applies to every caller (#1720): a token without a restricted scope gets the same challenge and no event.
         var h = Build();
         using var cts = new CancellationTokenSource();
 
         await using var stream = Subscribe(h, h.Fixture.HumanCarol, HitLHttpTestFixture.SecretTable, cts.Token);
+        var ex = await Should.ThrowAsync<GraphQLException>(async () => await stream.MoveNextAsync());
 
-        (await stream.MoveNextAsync()).ShouldBeTrue();
-        h.Fixture.PendingChallengeCount.ShouldBe(0);
+        ex.Errors[0].Code.ShouldBe(HitLStepUpRequiredException.Code);
+        ex.Errors[0].Extensions!["ticketId"]!.ToString().ShouldNotBeNullOrWhiteSpace();
+        h.Fixture.PendingChallengeCount.ShouldBe(1);
     }
 
     private static IAsyncEnumerator<StreamCdcEvent> SubscribeAll(Harness h, ClaimsPrincipal user, CancellationToken ct = default) =>
@@ -178,9 +181,23 @@ public sealed class SubscriptionHitLStepUpSecurityTests
     }
 
     [Fact]
-    public async Task Subscription_CdcAll_UnrestrictedAdmin_Unaffected()
+    public async Task Subscription_CdcAll_UnrestrictedAdmin_RejectedWhileStepUpEnabled()
     {
+        // Per-event approval is impossible on the all-tables stream, and step-up applies to every caller (#1720): refused fail-closed.
         var h = Build();
+
+        await using var stream = SubscribeAll(h, WithRole(h.Fixture.HumanCarol, "GovernanceAdmin"));
+        var ex = await Should.ThrowAsync<GraphQLException>(async () => await stream.MoveNextAsync());
+
+        ex.Errors[0].Code.ShouldBe("FORBIDDEN");
+        (ex.Errors[0].Extensions?.ContainsKey("ticketId") ?? false).ShouldBeFalse();
+        h.Fixture.PendingChallengeCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Subscription_CdcAll_Admin_AllowedWhenStepUpDisabled()
+    {
+        var h = Build(stepUpEnabled: false);
         using var cts = new CancellationTokenSource();
 
         await using var stream = SubscribeAll(h, WithRole(h.Fixture.HumanCarol, "GovernanceAdmin"), cts.Token);

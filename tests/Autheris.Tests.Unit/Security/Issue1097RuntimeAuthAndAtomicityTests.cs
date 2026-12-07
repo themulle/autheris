@@ -291,7 +291,9 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var options = Options.Create(new GatewayOptions
         {
             Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
-            GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10, SubscriptionRevalidationSeconds = 60 }
+            GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10, SubscriptionRevalidationSeconds = 60 },
+            // cdc_all is refused for every caller while step-up is on (#1720); this test covers revalidation only.
+            HitLStepUp = new HitLStepUpOptions { Enabled = false }
         });
 
         var orders = new TableIdentifier("default", "public", "orders");

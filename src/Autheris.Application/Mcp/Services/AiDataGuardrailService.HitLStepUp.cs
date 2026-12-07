@@ -117,8 +117,8 @@ public sealed partial class AiDataGuardrailService
     /// <summary>
     /// A tool call is bound to the tool and its canonical arguments and consumes the ticket here. A <c>submit_query_job</c> is bound to
     /// the statement exactly as its job will run it (SQL surface, raw SQL, the session principal), so the challenge raised here is the
-    /// one the worker accepts. Its ticket is consumed here only when the worker will not enforce step-up for this caller (no
-    /// restricted scope); otherwise the worker consumes it, and nothing here vouches for the job.
+    /// one the worker accepts. The worker enforces step-up for every caller, so the ticket is only validated here and the worker consumes
+    /// it; nothing here vouches for the job.
     /// </summary>
     private HitLStepUpRequest StepUpRequestFor(
         McpToolDefinition tool,
@@ -139,9 +139,8 @@ public sealed partial class AiDataGuardrailService
                 Tables: targets,
                 SuppliedTicketId: suppliedTicketId,
                 CanonicalPayload: sql,
-                RequireRestrictedScope: false,
                 ThrowOnDeny: false,
-                ConsumeWhenRestrictedScopeHeld: false);
+                ConsumeTickets: false);
         }
 
         return new HitLStepUpRequest(
@@ -152,7 +151,6 @@ public sealed partial class AiDataGuardrailService
             Tables: targets,
             SuppliedTicketId: suppliedTicketId,
             CanonicalPayload: CanonicalizeJsonForDigest(strippedArgsJson),
-            RequireRestrictedScope: false,
             ThrowOnDeny: false);
     }
 

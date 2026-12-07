@@ -64,9 +64,10 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
         statusReplay.ShouldBe(StatusCodes.Status403Forbidden);
         bodyReplay.GetProperty("code").GetString().ShouldBe("ACCESS_DENIED");
 
-        // 4. Unrestricted token -> 200 OK
-        var (statusHuman, _) = await fx.InvokeRestProcedureAsync(fx.HumanCarol, "hr_get_salaries");
-        statusHuman.ShouldBe(StatusCodes.Status200OK);
+        // 4. A token without a restricted scope is challenged too (#1720)
+        var (statusHuman, bodyHuman) = await fx.InvokeRestProcedureAsync(fx.HumanCarol, "hr_get_salaries");
+        statusHuman.ShouldBe(StatusCodes.Status403Forbidden);
+        bodyHuman.GetProperty("code").GetString().ShouldBe("STEP_UP_REQUIRED");
 
         // 5. Unauthorized procedure -> indistinguishable 404 (no oracle)
         var (statusDenied, _) = await fx.InvokeRestProcedureAsync(fx.AgentAlice, "hr_get_ungranted");
