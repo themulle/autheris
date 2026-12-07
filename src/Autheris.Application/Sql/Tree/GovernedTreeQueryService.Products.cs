@@ -25,7 +25,7 @@ public sealed partial class GovernedTreeQueryService
     private readonly IGovernedSqlExecutionService? _governedSql;
     private readonly IGovernedTableReadPlanner? _readPlanner;
 
-    private static bool IsProductTree(IReadOnlyDictionary<TableIdentifier, ResolvedTableAccess> resolved)
+    private static bool IsProductTree(Dictionary<TableIdentifier, ResolvedTableAccess> resolved)
     {
         foreach (var access in resolved.Values)
         {
@@ -58,7 +58,7 @@ public sealed partial class GovernedTreeQueryService
         {
             throw UnorderedProductPaging();
         }
-        catch (Exception ex) when (ex is UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
         {
             throw new GatewayForbiddenException("Access denied.");
         }
@@ -192,13 +192,21 @@ public sealed partial class GovernedTreeQueryService
         TableFilterClause? filter = null;
         if (node.Where is not null)
         {
-            filter = TreeFilterClauseBuilder.Build(node.Where, name =>
+            try
             {
-                var column = metadata.GetColumn(name?.Trim() ?? string.Empty);
-                return column is null
-                    ? null
-                    : new ColumnRef(column.ColumnName, ColumnValueKinds.FromDataType(column.DataType), ColumnValueKinds.IsDateOnly(column.DataType));
-            });
+                filter = TreeFilterClauseBuilder.Build(node.Where, name =>
+                {
+                    var column = metadata.GetColumn(name?.Trim() ?? string.Empty);
+                    return column is null || decision.GetEffectiveColumnAccess(column.ColumnName, metadata) == ColumnAccessLevel.Deny
+                        ? null
+                        : new ColumnRef(column.ColumnName, ColumnValueKinds.FromDataType(column.DataType), ColumnValueKinds.IsDateOnly(column.DataType));
+                });
+            }
+            catch (AggregationColumnUnavailableException)
+            {
+                // Absent and denied filter columns answer alike.
+                throw UnavailableColumn();
+            }
         }
 
         return new TableReadIntent(metadata.Identifier, columns, filter, orderBy, limit, offset, SqlTransports.Rest);

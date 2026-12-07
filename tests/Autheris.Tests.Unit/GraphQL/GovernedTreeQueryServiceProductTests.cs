@@ -156,7 +156,8 @@ public sealed class GovernedTreeQueryServiceProductTests
         bool withPlanner = true,
         DefaultOrderingKind ordering = DefaultOrderingKind.PrimaryKey,
         ITableReadConcurrencyGate? gate = null,
-        Func<GovernedSqlQueryRequest, GovernedSqlResult>? sqlResult = null)
+        Func<GovernedSqlQueryRequest, GovernedSqlResult>? sqlResult = null,
+        IGovernedTableReadPlanner? realPlanner = null)
     {
         var access = new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
@@ -188,7 +189,7 @@ public sealed class GovernedTreeQueryServiceProductTests
             resolver, factory, audit, StubColumnMaskingProvider.Null, Options.Create(options), gate,
             hitlStepUpEnforcer: enforcer,
             governedSqlExecution: withSql ? sql : null,
-            readPlanner: withPlanner ? planner : null);
+            readPlanner: withPlanner ? realPlanner ?? planner : null);
         return new Fixture { Service = service, Resolver = resolver, Audit = audit, Factory = factory, Sql = sql, Planner = planner, Enforcer = enforcer };
     }
 
@@ -401,7 +402,7 @@ public sealed class GovernedTreeQueryServiceProductTests
     {
         var f = Create();
 
-        await Should.ThrowAsync<Exception>(() => f.ExecuteAsync(null, ProductRoot()));
+        await Should.ThrowAsync<TenantUnresolvedException>(() => f.ExecuteAsync(null, ProductRoot()));
 
         f.Sql.Requests.ShouldBeEmpty();
         f.Factory.Opened.ShouldBe(0);
@@ -460,7 +461,7 @@ public sealed class GovernedTreeQueryServiceProductTests
         await Should.ThrowAsync<GatewayInvalidQueryException>(() => f.ExecuteAsync(Caller(), order));
 
         var filter = new TreeQueryNode(Orders, ["id"]) { Where = new TreeComparison("name\" = 1 OR \"x", TreeFilterOperator.Eq, "v") };
-        await Should.ThrowAsync<AggregationColumnUnavailableException>(() => f.ExecuteAsync(Caller(), filter));
+        await Should.ThrowAsync<GatewayInvalidQueryException>(() => f.ExecuteAsync(Caller(), filter));
 
         f.Planner.Calls.ShouldBe(0);
         f.Sql.Requests.ShouldBeEmpty();
@@ -468,5 +469,47 @@ public sealed class GovernedTreeQueryServiceProductTests
         // The statement text is the planner's text and nothing else.
         using var ok = await f.ExecuteAsync(Caller(), ProductRoot());
         f.Requests.Single().Sql.ShouldBe("SELECT planned");
+    }
+
+    private static Action<Dictionary<TableIdentifier, ResolvedTableAccess>> NameColumn(ColumnAccessLevel level) =>
+        a => a[Orders] = a[Orders] with
+        {
+            Decision = TableAccessDecision.Allowed(
+                Orders,
+                new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["id"] = ColumnAccessLevel.Clear,
+                    ["name"] = level
+                })
+        };
+
+    private static TreeQueryNode FilteredOn(string column) =>
+        new(Orders, ["id"]) { Where = new TreeComparison(column, TreeFilterOperator.Eq, "v"), OrderBy = [new TreeOrder("id")] };
+
+    [Fact]
+    public async Task Denied_and_unknown_filter_columns_answer_identically()
+    {
+        var f = Create(NameColumn(ColumnAccessLevel.Deny));
+
+        var denied = await Should.ThrowAsync<GatewayInvalidQueryException>(() => f.ExecuteAsync(Caller(), FilteredOn("name")));
+        var unknown = await Should.ThrowAsync<GatewayInvalidQueryException>(() => f.ExecuteAsync(Caller(), FilteredOn("nope")));
+
+        denied.Message.ShouldBe(unknown.Message);
+        denied.ErrorCode.ShouldBe(unknown.ErrorCode);
+        f.Planner.Calls.ShouldBe(0);
+        f.Sql.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Masked_filter_column_is_rejected_by_the_real_planner_like_an_unknown_one()
+    {
+        var f = Create(NameColumn(ColumnAccessLevel.Mask), realPlanner: new GovernedTableReadPlanner());
+
+        var masked = await Should.ThrowAsync<GatewayInvalidQueryException>(() => f.ExecuteAsync(Caller(), FilteredOn("name")));
+        var unknown = await Should.ThrowAsync<GatewayInvalidQueryException>(() => f.ExecuteAsync(Caller(), FilteredOn("nope")));
+
+        masked.Message.ShouldBe(unknown.Message);
+        masked.ErrorCode.ShouldBe(unknown.ErrorCode);
+        f.Sql.Requests.ShouldBeEmpty();
     }
 }
