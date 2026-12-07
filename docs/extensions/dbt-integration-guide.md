@@ -92,10 +92,10 @@ Every column classification row (codes and column protection) carries a source: 
 
 - A column with any `ADMIN`, `OWNER` or `PROPOSAL` row (a classification code or a column protection override) is skipped as a whole: dbt neither adds, changes nor removes anything on it, not even its own earlier `INGESTION` rows.
 - dbt removes only rows it wrote itself (`INGESTION`). A column override the manifest no longer declares is cleared only when dbt wrote it.
-- Rows that existed before the provenance column was introduced are treated as `ADMIN`. Pre-existing column protection rows are therefore skipped by dbt until a steward removes them.
+- Rows that existed before the provenance column was introduced are treated as `ADMIN`, with one exception: protection rows whose last writer was exactly `system:dbt-sync` or `system:openmetadata-sync` are stamped `INGESTION`, so a sync keeps updating the rows it created. Every other pre-existing protection row is skipped by dbt until a steward removes it.
 - dbt cannot lower a column that is stored as Secret; a column override can never be looser than the table class.
 - Every skipped column adds a warning that names the table and the column (never a classification value), increments `skippedByPrecedenceCount` in the sync result, and is written to the sync audit entry as `skipped_by_precedence_count`. A dry run reports the same count.
-- Table-level protection (`classification` on the model) is not part of this precedence: dbt can still overwrite a steward's table class, except that it never leaves Secret.
+- Table-level protection (`classification` on the model) follows the same precedence. A dbt table write is skipped and counted (warning that names the table only, `skippedByPrecedenceCount`, dry run included) when an `ADMIN`, `OWNER` or `PROPOSAL` table row exists, and dbt never leaves Secret. dbt writes the table class as `INGESTION` and keeps the stored mask category. While writing it clears only its own redundant column rows (`INGESTION`); a redundant column row of a higher-ranked source is kept, because it does not change the effective class. A rejected table write (for example an invalid stored mask) writes nothing, adds a warning with the error code only and does not stop the sync.
 
 ---
 

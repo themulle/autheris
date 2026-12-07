@@ -39,7 +39,7 @@ public sealed class ColumnClassificationWritePathTests
             .GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
             .Select(static m => m.Name).Intersect(forbidden).ShouldBeEmpty("GovernanceDomainService must not write a column directly");
 
-        typeof(IColumnClassificationStore).GetMethods().Select(static m => m.Name).ShouldBe(["ApplyAsync"]);
+        typeof(IColumnClassificationStore).GetMethods().Select(static m => m.Name).Order(StringComparer.Ordinal).ShouldBe(["ApplyAsync", "ApplyTableProtectionAsync"]);
     }
 
     [Fact]

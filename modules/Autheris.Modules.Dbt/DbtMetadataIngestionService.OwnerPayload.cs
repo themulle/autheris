@@ -57,7 +57,8 @@ public sealed partial class DbtMetadataIngestionService
         ISemanticCatalogService? semanticCatalog = null,
         IGovernanceDomainRepository? governanceDomainRepository = null,
         Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator? governanceCacheInvalidator = null,
-        Autheris.Application.Governance.Classification.IColumnClassificationService? columnClassification = null)
+        Autheris.Application.Governance.Classification.IColumnClassificationService? columnClassification = null,
+        Autheris.Application.Governance.Domains.GovernanceDomainService? governanceDomainService = null)
         : this(proposalRepository, metadataRepository, lineageGraphStore, epochRepository, gatewayOptions, sqlEndpointLoader, relationRepository,
             virtualFilterAdmin, tagImport, artifactStore, testTargetMap, auditWriter, logger)
     {
@@ -69,6 +70,7 @@ public sealed partial class DbtMetadataIngestionService
         _governanceDomainRepository = governanceDomainRepository;
         _governanceCacheInvalidator = governanceCacheInvalidator;
         _columnClassification = columnClassification;
+        _governanceDomainService = governanceDomainService;
         _discoveryOptions = discoveryOptions;
         _notifications = notificationDispatcher;
         _semanticCatalog = semanticCatalog;

@@ -864,10 +864,13 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         List<SkippedClassificationColumn> skipped,
         CancellationToken ct)
     {
-        var tableOutcome = await _governanceDomainService!.SetTableProtectionAsync(callerCtx, tenant, datasetId, baselineClass, requestedMaskCategory: null, ct).ConfigureAwait(false);
+        var tableOutcome = await _governanceDomainService!.SetTableProtectionAsync(
+            ColumnClassificationCaller.ApprovedProposal(callerCtx), tenant, datasetId, baselineClass, requestedMaskCategory: null, ct: ct).ConfigureAwait(false);
         if (tableOutcome.Status == DomainServiceStatus.NotFound) return null;
         if (tableOutcome.Status != DomainServiceStatus.Ok)
             return Fail(proposal, request, tableOutcome.ErrorCode ?? "PROTECTION_WRITE_FAILED", tableOutcome.ErrorMessage ?? "Failed to write table protection.");
+        if (tableOutcome.Value is { Outcome: ColumnWriteOutcome.SkippedByPrecedence })
+            skipped.Add(new SkippedClassificationColumn(SkippedClassificationColumn.TableMarker, SkippedClassificationColumn.PrecedenceReason));
 
         TableMetadata? tableMeta = _tableMetadataRepository is null
             ? null

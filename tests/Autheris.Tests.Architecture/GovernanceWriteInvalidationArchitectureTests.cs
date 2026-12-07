@@ -97,6 +97,7 @@ public sealed class GovernanceWriteInvalidationArchitectureTests
         "Autheris.Infrastructure.Persistence.GovernanceDomainStore::EnsureUnassignedAsync",
         "Autheris.Infrastructure.Persistence.GovernanceDomainStore::AssignTablesAsync",
         "Autheris.Infrastructure.Persistence.GovernanceDomainStore::SetTableProtectionAsync",
+        "Autheris.Infrastructure.Persistence.GovernanceDomainStore::ApplyTableProtectionAsync",
         "Autheris.Infrastructure.Persistence.GovernanceDomainStore::BumpEpochAsync",
         "Autheris.Infrastructure.Persistence.AccessPolicySettingsStore::UpsertAsync",
         "Autheris.Infrastructure.Persistence.AccessPolicySettingsStore::DeleteIfVersionAsync",

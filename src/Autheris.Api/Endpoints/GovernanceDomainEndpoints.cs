@@ -310,7 +310,9 @@ public static class GovernanceDomainEndpoints
 
         var canonicalDataset = DatasetId.Format(parsedDataset);
         var result = await service.SetTableProtectionAsync(
-            sec, sec.TenantId, canonicalDataset, parsedClass, request.MaskCategory, ct).ConfigureAwait(false);
+            Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(
+                sec, Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),
+            sec.TenantId, canonicalDataset, parsedClass, request.MaskCategory, ct: ct).ConfigureAwait(false);
 
         return ToResult(result, http, o => Results.Ok(ToProtectionDto(o)));
     }

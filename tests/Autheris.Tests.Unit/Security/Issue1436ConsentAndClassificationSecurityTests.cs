@@ -1,3 +1,4 @@
+using Autheris.Tests.Unit.TestSupport;
 namespace Autheris.Tests.Unit.Security;
 
 using System;
@@ -313,10 +314,10 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var domainRepo = new InMemoryClassProtectionDomainRepo();
         var auditWriter = new InMemoryAuditWriter();
         var cap = new GovernanceCapabilities(domainRepository: domainRepo);
-        var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), auditWriter, cap, timeProvider: new FakeTimeProvider(Now));
+        var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), auditWriter, cap, timeProvider: new FakeTimeProvider(Now), columnStore: new LegacyRepositoryTableStore(domainRepo));
 
         var govAdmin1 = AdminContext("user:gov1", TenantA, "GovernanceAdmin");
-        var setRes = await domainSvc.SetTableProtectionAsync(govAdmin1, TenantA, OrdersId.ToString(), ProtectionClass.Secret, null);
+        var setRes = await domainSvc.SetTableProtectionAsync(TableCallers.Manual(govAdmin1), TenantA, OrdersId.ToString(), ProtectionClass.Secret, null);
         setRes.Status.ShouldBe(DomainServiceStatus.Ok);
 
         var totp = new DeterministicTotpService();
@@ -415,10 +416,10 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var tables = new InMemoryTableMetadataRepository(table);
         var domainRepo = new InMemoryClassProtectionDomainRepo();
         var cap = new GovernanceCapabilities(domainRepository: domainRepo);
-        var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), new InMemoryAuditWriter(), cap, timeProvider: new FakeTimeProvider(Now));
+        var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), new InMemoryAuditWriter(), cap, timeProvider: new FakeTimeProvider(Now), columnStore: new LegacyRepositoryTableStore(domainRepo));
 
         var govAdmin1 = AdminContext("user:gov1", TenantA, "GovernanceAdmin");
-        await domainSvc.SetTableProtectionAsync(govAdmin1, TenantA, OrdersId.ToString(), ProtectionClass.Confidential, null);
+        await domainSvc.SetTableProtectionAsync(TableCallers.Manual(govAdmin1), TenantA, OrdersId.ToString(), ProtectionClass.Confidential, null);
         await domainRepo.SetProtectionAsync(TenantA, table.Table.Id, "ssn", new ObjectProtection(ProtectionClass.Secret, "PII_SSN"), new Sid("user:gov1"));
 
         var proposalStore = new InMemoryClassificationProposalStore();

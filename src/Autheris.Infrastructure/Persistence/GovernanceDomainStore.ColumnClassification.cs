@@ -77,8 +77,15 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
         await action().ConfigureAwait(false);
     }
 
-    private async Task<ColumnApply> ApplyColumnWriteAsync(
-        DbConnection conn, DbTransaction tx, ValidatedColumnWrite v, IColumnCatalogVersionWriter catalogWriter, DateTimeOffset now, CancellationToken ct)
+    private Task<ColumnApply> ApplyColumnWriteAsync(
+        DbConnection conn, DbTransaction tx, ValidatedColumnWrite v, IColumnCatalogVersionWriter catalogWriter, DateTimeOffset now, CancellationToken ct) =>
+        WithBoundedLockWaitAsync(conn, tx, () => ApplyLockedColumnWriteAsync(conn, tx, v, catalogWriter, now, ct), ct);
+
+    /// <summary>
+    /// Bounds the lock wait of the locked section (a timeout or deadlock propagates, it is never turned into a skip) and, on SQL Server where
+    /// the setting is session scoped, hands the pooled connection (or the ambient transaction) back with its previous lock timeout.
+    /// </summary>
+    private async Task<T> WithBoundedLockWaitAsync<T>(DbConnection conn, DbTransaction tx, Func<Task<T>> locked, CancellationToken ct)
     {
         long? previousTimeout = null;
         if (IsSqlServer)
@@ -99,7 +106,7 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
 
         try
         {
-            return await ApplyLockedColumnWriteAsync(conn, tx, v, catalogWriter, now, ct).ConfigureAwait(false);
+            return await locked().ConfigureAwait(false);
         }
         finally
         {

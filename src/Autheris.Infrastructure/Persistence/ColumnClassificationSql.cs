@@ -82,6 +82,47 @@ internal static class ColumnClassificationSql
     internal static readonly string DeleteProtectionSql =
         "DELETE FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = @col AND " + RankOf("OBJECT_PROTECTION") + " <= @rank AND NOT (" + Blocker + ") AND (@ownOnly = 0 OR source = @source)";
 
+    // Table protection (the table row has column_name = ''). Column rows never block a table write, so none of these statements carries
+    // the blocker predicate; the rank guard and the own-source keep sit on the conflicting or matched row itself.
+    internal const string LockTablePgSql = "SELECT id FROM TABLES WHERE id = @tableId FOR UPDATE";
+    internal const string LockTableSsSql = "SELECT id FROM TABLES WITH (UPDLOCK, HOLDLOCK, ROWLOCK) WHERE id = @tableId";
+
+    internal const string ReadColumnOverridesSql =
+        "SELECT column_name, protection_class FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name <> '' AND protection_class IS NOT NULL ORDER BY column_name";
+
+    internal static readonly string UpsertTableProtectionPgSql =
+        "INSERT INTO OBJECT_PROTECTION (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) "
+        + "VALUES (@tenantId, @tableId, '', @protectionClass, @maskCategory, @source, @by, @at) "
+        + "ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE SET protection_class = EXCLUDED.protection_class, mask_category = EXCLUDED.mask_category, source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at "
+        + "WHERE " + RankOf("OBJECT_PROTECTION") + " <= @rank AND " + OwnSourceKeep("OBJECT_PROTECTION");
+
+    internal static readonly string UpsertTableProtectionSsSql =
+        "MERGE OBJECT_PROTECTION WITH (HOLDLOCK) AS t "
+        + "USING (SELECT @tenantId AS tenant_id, @tableId AS table_id, '' AS column_name) AS s "
+        + "ON t.tenant_id = s.tenant_id AND t.table_id = s.table_id AND t.column_name = s.column_name "
+        + "WHEN MATCHED AND " + RankOf("t") + " <= @rank AND " + OwnSourceKeep("t") + " THEN UPDATE SET protection_class = @protectionClass, mask_category = @maskCategory, source = @source, updated_by = @by, updated_at = @at "
+        + "WHEN NOT MATCHED THEN INSERT (tenant_id, table_id, column_name, protection_class, mask_category, source, updated_by, updated_at) VALUES (@tenantId, @tableId, '', @protectionClass, @maskCategory, @source, @by, @at);";
+
+    /// <summary>Removes the table row (back to the container default) when the writer outranks or equals its source.</summary>
+    internal static readonly string DeleteTableProtectionSql =
+        "DELETE FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = '' AND " + RankOf("OBJECT_PROTECTION") + " <= @rank AND " + OwnSourceKeep("OBJECT_PROTECTION");
+
+    /// <summary>Protection class order of the class column of <paramref name="alias"/> (unknown values rank as CONFIDENTIAL, like the parser).</summary>
+    internal static string ClassRankOf(string alias) =>
+        "CASE UPPER(" + alias + ".protection_class) WHEN 'PUBLIC' THEN 0 WHEN 'INTERNAL' THEN 1 WHEN 'CONFIDENTIAL' THEN 2 WHEN 'SECRET' THEN 3 ELSE 2 END";
+
+    /// <summary>
+    /// Guard of the redundant column cleanup: only a row the writer outranks (and, for an automated writer, only rows of its own source),
+    /// and only while the override is still redundant (class not above the declared table class). Evaluated by the statement itself.
+    /// </summary>
+    internal static readonly string TableCleanupGuard =
+        " AND " + RankOf("OBJECT_PROTECTION") + " <= @rank AND (@ownOnly = 0 OR source = @source)"
+        + " AND protection_class IS NOT NULL AND " + ClassRankOf("OBJECT_PROTECTION") + " <= @declared";
+
+    internal static readonly string ClearRedundantColumnClassSql = GovernanceDomainStore.ClearColumnClassSql + TableCleanupGuard;
+
+    internal static readonly string DeleteRedundantColumnProtectionSql = GovernanceDomainStore.DeleteEmptyColumnProtectionSql + TableCleanupGuard;
+
     /// <summary>Every statement that writes a row (the dry-run and precedence tests assert the shared rank expression and the blocker on each).</summary>
     internal static IReadOnlyList<string> AllWriteStatements(bool sqlServer) =>
     [
@@ -90,5 +131,14 @@ internal static class ColumnClassificationSql
         DeleteCodesNotInPrefix + DeleteCodesGuardSuffix,
         sqlServer ? UpsertProtectionSsSql : UpsertProtectionPgSql,
         DeleteProtectionSql
+    ];
+
+    /// <summary>Every statement of the table protection write: none carries the column blocker; each carries the rank guard.</summary>
+    internal static IReadOnlyList<string> AllTableWriteStatements(bool sqlServer) =>
+    [
+        sqlServer ? UpsertTableProtectionSsSql : UpsertTableProtectionPgSql,
+        DeleteTableProtectionSql,
+        ClearRedundantColumnClassSql,
+        DeleteRedundantColumnProtectionSql
     ];
 }

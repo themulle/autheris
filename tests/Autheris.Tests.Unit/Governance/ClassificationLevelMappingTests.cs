@@ -167,9 +167,9 @@ public sealed class ClassificationLevelMappingTests
             .Returns(new ConsentPage([], null));
         var audit = new InMemoryAuditWriter();
         var caps = new GovernanceCapabilities(domainRepository: domains);
-        var domainService = new GovernanceDomainService(domains, tables, consents, audit, caps, timeProvider: new FakeTimeProvider(T0));
-
         var columnStore = new RecordingColumnStore();
+        var domainService = new GovernanceDomainService(domains, tables, consents, audit, caps, timeProvider: new FakeTimeProvider(T0), columnStore: columnStore);
+
         var columnService = new ColumnClassificationService(
             domainService, tables, new TestInMemoryClassificationStore(TenantA.Value), columnStore, caps, new FakeTimeProvider(T0));
         var options = new GatewayOptions { Classification = new ClassificationOptions() };
@@ -209,7 +209,7 @@ public sealed class ClassificationLevelMappingTests
                 Caller: PrincipalFor(ItSid, "TenantAdmin")));
         byIt.Success.ShouldBeFalse();
         byIt.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
-        await domains.DidNotReceiveWithAnyArgs().SetTableProtectionAsync(default, default, default!, default!, default, default);
+        columnStore.TableWrites.ShouldBeEmpty();
 
         // Governance reviewer is authorized and approval persists object protection + mask category.
         var byDg = await sm.TransitionAsync(
@@ -224,16 +224,74 @@ public sealed class ClassificationLevelMappingTests
                 TenantId: TenantA,
                 Caller: PrincipalFor(ReviewerSid, "GovernanceAdmin")));
         byDg.Success.ShouldBeTrue(byDg.Message);
-        await domains.Received(1).SetTableProtectionAsync(
-            TenantA,
-            tableId,
-            Arg.Is<ObjectProtection>(p => p.Class == ProtectionClass.Internal && p.MaskCategory == null),
-            Arg.Any<IReadOnlyList<string>>(),
-            ReviewerSid,
-            Arg.Any<CancellationToken>());
+        var tableWrite = columnStore.TableWrites.ShouldHaveSingleItem();
+        tableWrite.Protection.ShouldBe(new ObjectProtection(ProtectionClass.Internal, null));
+        tableWrite.Source.ShouldBe(ClassificationSource.Proposal);
+        tableWrite.Actor.ShouldBe(ReviewerSid.Value);
         var columnWrite = columnStore.Writes.ShouldHaveSingleItem();
         columnWrite.Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, ClassificationScopes.PiiCode));
         columnWrite.Source.ShouldBe(ClassificationSource.Proposal);
         columnWrite.Actor.ShouldBe(ReviewerSid.Value);
+    }
+
+    [Fact]
+    public async Task ApprovedProposal_ManualTableRow_SkippedAndReported()
+    {
+        var domainId = Guid.NewGuid();
+        var tableId = Guid.NewGuid();
+        var table = new TableIdentifier("crm", "public", "customers");
+        var meta = new TableMetadata
+        {
+            Identifier = table,
+            OwnerTenantId = TenantA.Value,
+            Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
+            Columns = [new TableColumn { TableId = tableId, ColumnName = "notes", DataType = "varchar" }]
+        };
+        var domains = Substitute.For<IGovernanceDomainRepository>();
+        domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, TenantA, "CRM", null, null, OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
+        domains.GetContainerForTableAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+            .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, IsValid: true));
+        domains.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+            .Returns((new ObjectProtection(ProtectionClass.Confidential, null, "ADMIN"), new Dictionary<string, ObjectProtection>()));
+        var tables = new InMemoryTableMetadataRepository(meta);
+        var consents = Autheris.Tests.Unit.Security.NullFake.Create<IConsentRepository>();
+        var caps = new GovernanceCapabilities(domainRepository: domains);
+        var columnStore = new RecordingColumnStore
+        {
+            RespondTable = _ => new TableProtectionWriteResult(ColumnWriteOutcome.SkippedByPrecedence, new ObjectProtection(ProtectionClass.Confidential, null, "ADMIN"), "ADMIN", [], [])
+        };
+        var domainService = new GovernanceDomainService(domains, tables, consents, new InMemoryAuditWriter(), caps, timeProvider: new FakeTimeProvider(T0), columnStore: columnStore);
+        var columnService = new ColumnClassificationService(
+            domainService, tables, new TestInMemoryClassificationStore(TenantA.Value), columnStore, caps, new FakeTimeProvider(T0));
+        var sm = new ClassificationWorkflowStateMachine(
+            new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Classification = new ClassificationOptions() }),
+            NullLogger<ClassificationWorkflowStateMachine>.Instance,
+            governanceDomainService: domainService,
+            capabilities: caps,
+            domainRepository: domains,
+            tableMetadataRepository: tables,
+            columnClassification: columnService);
+        var proposal = new TableClassificationProposal(
+            Guid.NewGuid(),
+            table,
+            ProposerSid.Value,
+            "PENDING_OWNER_REVIEW",
+            [new("notes", "varchar", "L2_INTERNAL", 2, null, "NONE", 1.0, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Internal, ProposedMaskCategory: null)],
+            T0,
+            ProposedBySid: ProposerSid.Value,
+            TenantId: TenantA);
+
+        var result = await sm.TransitionAsync(
+            proposal,
+            new TableClassificationApprovalRequest(
+                proposal.ProposalId, table, ReviewerSid, "DATA_GOVERNANCE_REVIEWER", "APPROVE", [], TenantId: TenantA,
+                Caller: PrincipalFor(ReviewerSid, "GovernanceAdmin")));
+
+        result.Success.ShouldBeTrue(result.Message);
+        var skipped = result.SkippedColumns.ShouldHaveSingleItem();
+        skipped.ShouldBe(new SkippedClassificationColumn("*", SkippedClassificationColumn.PrecedenceReason));
+        var write = columnStore.TableWrites.ShouldHaveSingleItem();
+        write.Source.ShouldBe(ClassificationSource.Proposal);
     }
 }

@@ -96,7 +96,8 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<TimeProvider>(),
                 sp.GetService<Autheris.Application.Products.IDataProductRepository>(),
                 sp.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
-                sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>()));
+                sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>(),
+                sp.GetService<Autheris.Application.Governance.Classification.IColumnClassificationStore>()));
     }
 
     private static void AddGovernanceProtectionCaching(IServiceCollection services)

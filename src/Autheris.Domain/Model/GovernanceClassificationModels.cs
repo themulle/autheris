@@ -167,6 +167,9 @@ public sealed record SkippedClassificationColumn(string Column, string Reason)
 {
     /// <summary>A manual (administrator or owner) classification of the column outranks the proposal.</summary>
     public const string PrecedenceReason = "PRECEDENCE";
+
+    /// <summary>The marker reported in place of a column name when the table protection row itself was skipped.</summary>
+    public const string TableMarker = "*";
 }
 
 /// <summary>

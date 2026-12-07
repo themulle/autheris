@@ -23,6 +23,7 @@ public sealed partial class DbtMetadataIngestionService
     private readonly IClassificationRepository? _classificationRepository;
     private readonly IColumnClassificationService? _columnClassification;
     private readonly IGovernanceDomainRepository? _governanceDomainRepository;
+    private readonly Autheris.Application.Governance.Domains.GovernanceDomainService? _governanceDomainService;
     private readonly Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator? _governanceCacheInvalidator;
 
     /// <summary>A column protection change planned by the protection pass; it is applied together with the column's codes in one service call.</summary>
@@ -36,6 +37,8 @@ public sealed partial class DbtMetadataIngestionService
         public int SkippedByPrecedence { get; set; }
 
         public bool ServiceMissingReported { get; set; }
+
+        public bool TableServiceMissingReported { get; set; }
     }
 
     private TenantId ResolveIngestionTenant(TableMetadata metadata, TenantId fallbackTenant) =>
@@ -147,7 +150,6 @@ public sealed partial class DbtMetadataIngestionService
             return;
         }
 
-        var actor = new Sid(IngestionActor);
         HashSet<string>? mutatedTenants = null;
 
         foreach (var (metadata, model) in items)
@@ -189,16 +191,10 @@ public sealed partial class DbtMetadataIngestionService
                     _logger.LogWarning("{Warning}", warning);
                     warnings.Add(warning);
                 }
-                else if (storedTable?.Class != targetTableClass && !dryRun)
+                else if (storedTable?.Class != targetTableClass)
                 {
-                    await _governanceDomainRepository.SetTableProtectionAsync(
-                        tenant,
-                        metadata.Table.Id,
-                        new ObjectProtection(targetTableClass, storedTable?.MaskCategory),
-                        clearColumns: null,
-                        actor,
-                        ct).ConfigureAwait(false);
-                    tableMutated = true;
+                    tableMutated = await WriteTableProtectionAsync(
+                        metadata, tenant, targetTableClass, storedTable?.MaskCategory, warnings, dryRun, run, ct).ConfigureAwait(false);
                 }
             }
 
@@ -365,6 +361,72 @@ public sealed partial class DbtMetadataIngestionService
                 run.SkippedByPrecedence++;
             }
         }
+    }
+
+    /// <summary>
+    /// Writes the table protection class through the governance service as the ingestion writer, so the source precedence applies: a table
+    /// row owned by a manual or proposal writer is kept and counted. Every non-Ok result writes nothing and is reported by its code only.
+    /// Returns true when the table row was changed (never for a dry run).
+    /// </summary>
+    private async Task<bool> WriteTableProtectionAsync(
+        TableMetadata metadata,
+        TenantId tenant,
+        ProtectionClass targetClass,
+        string? storedMaskCategory,
+        List<string> warnings,
+        bool dryRun,
+        ColumnSyncRun run,
+        CancellationToken ct)
+    {
+        if (_governanceDomainService is null)
+        {
+            if (!run.TableServiceMissingReported)
+            {
+                run.TableServiceMissingReported = true;
+                warnings.Add("dbt table protection was not synced: the governance domain service is not available.");
+            }
+
+            return false;
+        }
+
+        string? failure = null;
+        try
+        {
+            var result = await _governanceDomainService.SetTableProtectionAsync(
+                ColumnClassificationCaller.Ingestion(IngestionActor, tenant),
+                tenant,
+                metadata.Identifier.ToString(),
+                targetClass,
+                storedMaskCategory,
+                dryRun,
+                ct).ConfigureAwait(false);
+            if (result.Status == Autheris.Application.Governance.Domains.DomainServiceStatus.Ok && result.Value is { } written)
+            {
+                if (written.Outcome == ColumnWriteOutcome.SkippedByPrecedence)
+                {
+                    // The text names the table only; no class, mask or actor reaches the warning.
+                    var warning = $"dbt table '{metadata.Identifier}': table protection kept; a higher-ranked source owns it (skipped by precedence).";
+                    _logger.LogWarning("{Warning}", warning);
+                    warnings.Add(warning);
+                    run.SkippedByPrecedence++;
+                    return false;
+                }
+
+                return written.Outcome == ColumnWriteOutcome.Applied && !dryRun;
+            }
+
+            failure = result.ErrorCode ?? result.Status.ToString();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            failure = "PROTECTION_WRITE_FAILED";
+            _logger.LogWarning(ex, "dbt table '{Table}': table protection write failed.", metadata.Identifier);
+        }
+
+        var rejected = $"dbt table '{metadata.Identifier}': table protection not written ({failure}).";
+        _logger.LogWarning("{Warning}", rejected);
+        warnings.Add(rejected);
+        return false;
     }
 
     /// <summary>True (and reported once per run) when a column change is planned but no column classification service is registered.</summary>

@@ -1,3 +1,4 @@
+using Autheris.Tests.Unit.TestSupport;
 using System.Security.Claims;
 using System.Text.Json;
 using Autheris.Application.Audit;
@@ -61,7 +62,7 @@ public sealed class ProtectionAuditTests
             .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, domainDefault, CatalogVisibilityMode.OnRequest, IsValid: true));
 
         var caps = new GovernanceCapabilities(domainRepository: domains);
-        var service = new GovernanceDomainService(domains, tables, consents, audit, caps, timeProvider: new FakeTimeProvider(T0));
+        var service = new GovernanceDomainService(domains, tables, consents, audit, caps, timeProvider: new FakeTimeProvider(T0), columnStore: new Autheris.Tests.Unit.Governance.Classification.RecordingColumnStore());
         return (service, domains, consents, audit, tables);
     }
 
@@ -76,7 +77,7 @@ public sealed class ProtectionAuditTests
         domains.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
             .Returns((null, new Dictionary<string, ObjectProtection>()));
 
-        var res = await service.SetTableProtectionAsync(GovCaller(), TenantA, tableRef.ToString(), ProtectionClass.Public, null);
+        var res = await service.SetTableProtectionAsync(TableCallers.Manual(GovCaller()), TenantA, tableRef.ToString(), ProtectionClass.Public, null);
 
         res.Status.ShouldBe(DomainServiceStatus.Ok);
         res.Value!.LooserThanContainer.ShouldBeTrue();

@@ -302,6 +302,218 @@ public sealed class ColumnClassificationStoreSqlTests
         h.Conn.Commands.Count(c => c.CommandText.StartsWith("INSERT INTO COLUMN_CLASSIFICATIONS", StringComparison.Ordinal)).ShouldBe(2);
     }
 
+    [Fact]
+    public async Task TableUpsert_Pg_HasRankGuardAndOwnSourceKeep()
+    {
+        var h = TableHarness("PostgreSql", nonQuery: 1);
+
+        var result = await h.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Ingestion, ProtectionClass.Internal, ownOnly: true));
+
+        result.Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        var upsert = h.Conn.Commands.Single(c => c.CommandText.StartsWith("INSERT INTO OBJECT_PROTECTION", StringComparison.Ordinal));
+        upsert.CommandText.ShouldContain("ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE", Case.Sensitive);
+        upsert.CommandText.ShouldContain("source = EXCLUDED.source", Case.Sensitive);
+        upsert.CommandText.ShouldEndWith("WHERE " + ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank AND " + ColumnClassificationSql.OwnSourceKeep("OBJECT_PROTECTION"), Case.Sensitive);
+        upsert.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 1));
+        upsert.Parameters.ShouldContain(p => p.Name == "@source" && Equals(p.Value, "INGESTION"));
+        upsert.Parameters.ShouldContain(p => p.Name == "@ownOnly" && Equals(p.Value, 1));
+    }
+
+    [Fact]
+    public async Task TableUpsert_Ss_MatchedClauseGuarded()
+    {
+        var h = TableHarness("SqlServer", nonQuery: 1);
+
+        await h.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Proposal, ProtectionClass.Internal));
+
+        var merge = h.Conn.Commands.Single(c => c.CommandText.StartsWith("MERGE OBJECT_PROTECTION", StringComparison.Ordinal));
+        merge.CommandText.ShouldContain("WHEN MATCHED AND " + ColumnClassificationSql.RankOf("t") + " <= @rank AND " + ColumnClassificationSql.OwnSourceKeep("t") + " THEN UPDATE", Case.Sensitive);
+        merge.CommandText.ShouldContain("source = @source", Case.Sensitive);
+        merge.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 2));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public void TableUpsert_HasNoColumnBlocker(string dialect)
+    {
+        foreach (var statement in ColumnClassificationSql.AllTableWriteStatements(dialect == "SqlServer"))
+        {
+            statement.ShouldNotContain("EXISTS", Case.Sensitive);
+            statement.ShouldNotContain("COLUMN_CLASSIFICATIONS", Case.Sensitive);
+            statement.ShouldNotContain("bc.", Case.Sensitive);
+            statement.ShouldNotContain("bp.", Case.Sensitive);
+            statement.ShouldContain("WHEN 'INGESTION' THEN 1 WHEN 'PROPOSAL' THEN 2 ELSE 3 END", Case.Sensitive);
+            statement.ShouldNotContain("'ADMIN'");
+            statement.ShouldNotContain("'OWNER'");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task TableLock_Pg_ForUpdate_Ss_UpdlockHoldlock(string dialect)
+    {
+        var h = TableHarness(dialect, nonQuery: 1);
+
+        await h.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, ProtectionClass.Internal));
+
+        var lockIndex = h.Conn.Commands.FindIndex(c => c.CommandText.Contains("FROM TABLES", StringComparison.Ordinal));
+        var firstWrite = h.Conn.Commands.FindIndex(c => c.CommandText.StartsWith("INSERT INTO", StringComparison.Ordinal) || c.CommandText.StartsWith("MERGE ", StringComparison.Ordinal));
+        lockIndex.ShouldBeGreaterThanOrEqualTo(0);
+        lockIndex.ShouldBeLessThan(firstWrite, "the table row is locked before any write");
+        var lockCommand = h.Conn.Commands[lockIndex];
+        lockCommand.TransactionSet.ShouldBeTrue();
+        if (dialect == "SqlServer")
+        {
+            lockCommand.CommandText.ShouldContain("WITH (UPDLOCK, HOLDLOCK, ROWLOCK)", Case.Sensitive);
+            h.Conn.Commands.ShouldContain(c => c.CommandText == ColumnClassificationSql.SetLockTimeoutSsSql);
+            var restore = h.Conn.Commands.FindLastIndex(c => c.CommandText.StartsWith("SET LOCK_TIMEOUT ", StringComparison.Ordinal) && c.CommandText != ColumnClassificationSql.SetLockTimeoutSsSql);
+            restore.ShouldBeGreaterThan(h.Conn.Commands.FindLastIndex(c => c.CommandText.StartsWith("MERGE ", StringComparison.Ordinal)));
+        }
+        else
+        {
+            lockCommand.CommandText.ShouldEndWith("FOR UPDATE", Case.Sensitive);
+            h.Conn.Commands.ShouldContain(c => c.CommandText == ColumnClassificationSql.SetLockTimeoutPgSql);
+        }
+
+        h.Conn.Commands.Take(lockIndex).Any(c => c.CommandText.StartsWith("SET ", StringComparison.Ordinal)).ShouldBeTrue("the lock wait is bounded before the lock is taken");
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task RedundantClear_GuardedByRankAndOwnSource(string dialect)
+    {
+        var h = TableHarness(dialect, nonQuery: 1, overrides: [["email", "INTERNAL"]]);
+
+        var result = await h.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Ingestion, ProtectionClass.Confidential, ownOnly: true));
+
+        result.ClearedColumns.ShouldBe(["email"]);
+        var clear = h.Conn.Commands.Single(c => c.CommandText.StartsWith("UPDATE OBJECT_PROTECTION SET protection_class = NULL", StringComparison.Ordinal));
+        clear.CommandText.ShouldEndWith(ColumnClassificationSql.TableCleanupGuard, Case.Sensitive);
+        clear.CommandText.ShouldContain(ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank", Case.Sensitive);
+        clear.CommandText.ShouldContain("(@ownOnly = 0 OR source = @source)", Case.Sensitive);
+        clear.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 1));
+        clear.Parameters.ShouldContain(p => p.Name == "@ownOnly" && Equals(p.Value, 1));
+        clear.Parameters.ShouldContain(p => p.Name == "@source" && Equals(p.Value, "INGESTION"));
+        clear.Parameters.ShouldContain(p => p.Name == "@declared" && Equals(p.Value, (int)ProtectionClass.Confidential));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task RedundantDelete_GuardedByRankAndOwnSource(string dialect)
+    {
+        var h = TableHarness(dialect, nonQuery: 1, overrides: [["email", "INTERNAL"]]);
+
+        await h.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Proposal, ProtectionClass.Confidential));
+
+        var delete = h.Conn.Commands.Single(c => c.CommandText.StartsWith("DELETE FROM OBJECT_PROTECTION", StringComparison.Ordinal) && c.CommandText.Contains("mask_category IS NULL", StringComparison.Ordinal));
+        delete.CommandText.ShouldEndWith(ColumnClassificationSql.TableCleanupGuard, Case.Sensitive);
+        delete.CommandText.ShouldContain("(@ownOnly = 0 OR source = @source)", Case.Sensitive);
+        delete.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 2));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task TableWrite_CleanupCandidates_AreReadAfterTheLock_AndOnlyWhenApplied(string dialect)
+    {
+        var applied = TableHarness(dialect, nonQuery: 1, overrides: [["email", "INTERNAL"], ["ssn", "SECRET"]]);
+
+        var result = await applied.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, ProtectionClass.Confidential));
+
+        result.ClearedColumns.ShouldBe(["email"], "a column override above the declared table class is not redundant");
+        var lockIndex = applied.Conn.Commands.FindIndex(c => c.CommandText.Contains("FROM TABLES", StringComparison.Ordinal));
+        var candidates = applied.Conn.Commands.FindIndex(c => c.CommandText == ColumnClassificationSql.ReadColumnOverridesSql);
+        candidates.ShouldBeGreaterThan(lockIndex);
+
+        var skipped = TableHarness(dialect, nonQuery: 0, overrides: [["email", "INTERNAL"]]);
+        var skippedResult = await skipped.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Ingestion, ProtectionClass.Confidential, ownOnly: true));
+
+        skippedResult.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
+        skippedResult.ClearedColumns.ShouldBeEmpty();
+        skipped.Conn.Commands.ShouldNotContain(c => c.CommandText == ColumnClassificationSql.ReadColumnOverridesSql, "no cleanup after a skipped upsert");
+        skipped.Conn.Commands.ShouldNotContain(c => c.CommandText.Contains("GOVERNANCE_EPOCHS", StringComparison.Ordinal));
+        skipped.Notifier.Events.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task TableWrite_Applied_BumpsEpochAndNotifies_DryRunDoesNot(string dialect)
+    {
+        var real = TableHarness(dialect, nonQuery: 1);
+        (await real.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, ProtectionClass.Internal))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        real.Conn.Commands.ShouldContain(c => c.CommandText.Contains("GOVERNANCE_EPOCHS", StringComparison.Ordinal));
+        real.Notifier.Events.Count.ShouldBe(1);
+        real.Notifier.Events[0].TableId.ShouldBe(Guid.Parse(TableId));
+
+        var dry = TableHarness(dialect, nonQuery: 1);
+        (await dry.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, ProtectionClass.Internal, dryRun: true))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        dry.Conn.Commands.ShouldNotContain(c => c.CommandText.Contains("GOVERNANCE_EPOCHS", StringComparison.Ordinal));
+        dry.Notifier.Events.ShouldBeEmpty();
+
+        var ambient = TableHarness(dialect, nonQuery: 1);
+        await ambient.Store.ExecuteInTransactionAsync(async ct =>
+            await Should.ThrowAsync<InvalidOperationException>(() => ambient.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, ProtectionClass.Internal, dryRun: true), ct)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task TableWrite_MissingTable_ReturnsNotFoundWithoutWrites(string dialect)
+    {
+        var h = TableHarness(dialect, nonQuery: 1, tableExists: false);
+
+        var result = await h.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, ProtectionClass.Internal));
+
+        result.Outcome.ShouldBe(ColumnWriteOutcome.ColumnNotFound);
+        h.Conn.Commands.ShouldNotContain(c => c.CommandText.StartsWith("INSERT INTO", StringComparison.Ordinal) || c.CommandText.StartsWith("MERGE ", StringComparison.Ordinal) || c.CommandText.StartsWith("DELETE", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task TableWrite_ClearingTheRow_UsesTheGuardedDelete_AndSameStateIsNoChange(string dialect)
+    {
+        var clear = TableHarness(dialect, nonQuery: 1, before: ["INTERNAL", null, "ADMIN"]);
+        (await clear.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, null))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        var delete = clear.Conn.Commands.Single(c => c.CommandText.StartsWith("DELETE FROM OBJECT_PROTECTION", StringComparison.Ordinal) && c.CommandText.Contains("column_name = ''", StringComparison.Ordinal));
+        delete.CommandText.ShouldContain(ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank", Case.Sensitive);
+
+        var same = TableHarness(dialect, nonQuery: 1, before: ["INTERNAL", null, "ADMIN"]);
+        (await same.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, ProtectionClass.Internal))).Outcome.ShouldBe(ColumnWriteOutcome.NoChange);
+
+        var sourceOnly = TableHarness(dialect, nonQuery: 1, before: ["INTERNAL", null, "ADMIN"]);
+        (await sourceOnly.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Owner, ProtectionClass.Internal))).Outcome.ShouldBe(ColumnWriteOutcome.Applied, "a source-only change is a change");
+    }
+
+    [Theory]
+    [InlineData("manual")]
+    [InlineData("")]
+    public async Task TableWrite_UnknownSource_IsRejectedBeforeAnyStatement(string source)
+    {
+        var h = TableHarness("PostgreSql", nonQuery: 1);
+
+        await Should.ThrowAsync<ArgumentException>(() => h.Store.ApplyTableProtectionAsync(TableWrite(source, ProtectionClass.Internal)));
+
+        h.Conn.Commands.ShouldBeEmpty();
+    }
+
+    private static TableProtectionWrite TableWrite(string source, ProtectionClass? declared, bool ownOnly = false, bool dryRun = false) =>
+        new(TenantA, Guid.Parse(TableId), new ObjectProtection(declared), declared ?? ProtectionClass.Confidential, source, "system:test", ownOnly, dryRun, FixedNow);
+
+    /// <summary>Reader queue of one table write: the locked table row, the Before row, then the cleanup candidates (class column of each override).</summary>
+    private static (GovernanceDomainStore Store, RecordingDbConnection Conn, RecordingNotifier Notifier) TableHarness(
+        string dialect, int nonQuery, string[][]? overrides = null, bool tableExists = true, string?[]? before = null)
+    {
+        var conn = DialectKit.Of(dialect).NewConnection();
+        conn.ScalarResult = 1;
+        conn.NonQueryResult = nonQuery;
+        conn.EnqueueReader(tableExists ? Table(["id"], new[] { TableId }) : Table(["id"]));
+        conn.EnqueueReader(before is null
+            ? Table(["protection_class", "mask_category", "source"])
+            : Table(["protection_class", "mask_category", "source"], before.Select(static b => b!).ToArray()));
+        conn.EnqueueReader(Table(["column_name", "protection_class"], (overrides ?? []).ToArray()));
+        var notifier = new RecordingNotifier();
+        var store = new GovernanceDomainStore(Dialect(dialect, conn), new FakeTimeProvider(FixedNow), notifier, columnCatalogWriter: new RecordingCatalogWriter());
+        return (store, conn, notifier);
+    }
+
     private static int Count(string text, string needle)
     {
         var count = 0;

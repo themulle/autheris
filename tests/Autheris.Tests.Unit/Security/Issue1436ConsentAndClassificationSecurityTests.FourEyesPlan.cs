@@ -1,3 +1,4 @@
+using Autheris.Tests.Unit.TestSupport;
 namespace Autheris.Tests.Unit.Security;
 
 using System;
@@ -98,9 +99,9 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         var tables = new InMemoryTableMetadataRepository(table);
         var domainRepo = new InMemoryClassProtectionDomainRepo();
         var cap = new GovernanceCapabilities(domainRepository: domainRepo);
-        var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), new InMemoryAuditWriter(), cap, timeProvider: new FakeTimeProvider(Now));
+        var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), new InMemoryAuditWriter(), cap, timeProvider: new FakeTimeProvider(Now), columnStore: new LegacyRepositoryTableStore(domainRepo));
 
-        var setRes = await domainSvc.SetTableProtectionAsync(AdminContext("user:gov1", TenantA, "GovernanceAdmin"), TenantA, OrdersId.ToString(), ProtectionClass.Secret, null);
+        var setRes = await domainSvc.SetTableProtectionAsync(TableCallers.Manual(AdminContext("user:gov1", TenantA, "GovernanceAdmin")), TenantA, OrdersId.ToString(), ProtectionClass.Secret, null);
         setRes.Status.ShouldBe(DomainServiceStatus.Ok);
 
         var secrets = new InMemoryTotpSecretStore();

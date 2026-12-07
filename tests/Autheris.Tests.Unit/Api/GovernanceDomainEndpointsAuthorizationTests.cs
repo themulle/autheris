@@ -1,3 +1,4 @@
+using Autheris.Tests.Unit.TestSupport;
 using System.Security.Claims;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
@@ -85,7 +86,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             new FakeTimeProvider(T0));
 
         var caps = new GovernanceCapabilities(domainRepository: domains);
-        var service = new GovernanceDomainService(domains, tables, consents, audit, caps, policyProvider, timeProvider: new FakeTimeProvider(T0));
+        var service = new GovernanceDomainService(domains, tables, consents, audit, caps, policyProvider, timeProvider: new FakeTimeProvider(T0), columnStore: new LegacyRepositoryTableStore(domains));
         return (service, domains, tables);
     }
 

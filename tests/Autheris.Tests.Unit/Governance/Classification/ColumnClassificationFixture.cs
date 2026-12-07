@@ -28,6 +28,17 @@ internal sealed class RecordingColumnStore : IColumnClassificationStore
         return Task.FromResult(Respond(write));
     }
 
+    public List<TableProtectionWrite> TableWrites { get; } = [];
+
+    public Func<TableProtectionWrite, TableProtectionWriteResult> RespondTable { get; set; } =
+        static _ => new TableProtectionWriteResult(ColumnWriteOutcome.Applied, null, null, [], []);
+
+    public Task<TableProtectionWriteResult> ApplyTableProtectionAsync(TableProtectionWrite write, CancellationToken ct = default)
+    {
+        TableWrites.Add(write);
+        return Task.FromResult(RespondTable(write));
+    }
+
     public static ColumnClassificationWriteResult DefaultApplied(ColumnClassificationWrite write) =>
         new(
             ColumnWriteOutcome.Applied,
@@ -35,6 +46,34 @@ internal sealed class RecordingColumnStore : IColumnClassificationStore
             new ColumnClassificationState(
                 [.. write.AddCodes.Concat(write.SetCodes ?? []).Select(c => (write.Scope, c, write.Source))],
                 write.Protection is { Class: not null } or { MaskCategory: not null } ? new ObjectProtection(write.Protection!.Class, write.Protection.MaskCategory, write.Source) : null));
+}
+
+/// <summary>Records every cache flush the service requests.</summary>
+internal sealed class RecordingWriteInvalidator : Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator
+{
+    public List<string> Calls { get; } = [];
+
+    public Task InvalidateTablesAsync(
+        TenantId? tenant, IEnumerable<TableIdentifier> tables, Autheris.Application.Catalog.CatalogVersion? catalogVersion = null,
+        Action<string>? metadataInvalidator = null, CancellationToken ct = default)
+    {
+        Calls.Add(nameof(InvalidateTablesAsync));
+        return Task.CompletedTask;
+    }
+
+    public Task InvalidateWideAsync(
+        TenantId? tenant, Autheris.Application.Catalog.CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null,
+        DateTimeOffset? occurredAtUtc = null, bool invalidateAccessProfiles = false, CancellationToken ct = default)
+    {
+        Calls.Add(nameof(InvalidateWideAsync));
+        return Task.CompletedTask;
+    }
+
+    public Task PublishCatalogChangedAsync(Autheris.Application.Catalog.CatalogVersion version, CancellationToken ct = default)
+    {
+        Calls.Add(nameof(PublishCatalogChangedAsync));
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>A tenant-a table with one column, an owner group, and a real service over fakes.</summary>
@@ -54,6 +93,7 @@ internal sealed class ColumnClassificationFixture
     {
         var domainId = Guid.NewGuid();
         var tableId = Guid.NewGuid();
+        TableId = tableId;
         Audit = audit;
         Domains = Substitute.For<IGovernanceDomainRepository, IAtomicGovernanceDomainRepository>();
         ((IAtomicGovernanceDomainRepository)Domains)
@@ -87,14 +127,20 @@ internal sealed class ColumnClassificationFixture
         var capabilities = new GovernanceCapabilities(domainRepository: Domains);
         Time = time;
         Capabilities = capabilities;
+        Invalidator = new RecordingWriteInvalidator();
         Domain = new GovernanceDomainService(
-            Domains, Tables, Substitute.For<IConsentRepository>(), audit, capabilities, timeProvider: time);
+            Domains, Tables, Substitute.For<IConsentRepository>(), audit, capabilities, timeProvider: time, writeInvalidator: Invalidator, columnStore: Store);
         Service = new ColumnClassificationService(Domain, Tables, Classifications, Store, capabilities, time);
     }
 
     public IAuditWriter Audit { get; }
 
+    public Guid TableId { get; }
+
     public GovernanceDomainService Domain { get; }
+
+    /// <summary>The cache invalidator the service flushes through (a recording substitute).</summary>
+    public RecordingWriteInvalidator Invalidator { get; }
 
     public IGovernanceCapabilities Capabilities { get; }
 

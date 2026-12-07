@@ -377,6 +377,22 @@ public sealed partial class GovernanceDomainStoreSqlTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
+    public async Task UpsertProtection_WritesSourceExplicitly(string dialectName)
+    {
+        var (store, conn) = CreateStore(dialectName);
+        var sql = dialectName == "SqlServer" ? GovernanceDomainStore.UpsertProtectionSsSql : GovernanceDomainStore.UpsertProtectionPgSql;
+
+        await store.SetTableProtectionAsync(TenantA, Guid.NewGuid(), new ObjectProtection(ProtectionClass.Internal), null, Actor);
+
+        sql.ShouldContain("source, updated_by", Case.Sensitive);
+        sql.ShouldContain("@source, @updatedBy", Case.Sensitive);
+        sql.ShouldContain("source = ", Case.Sensitive);
+        var upsert = conn.Commands.First(c => c.CommandText == sql);
+        upsert.Parameters.ShouldContain(p => p.Name == "@source" && Equals(p.Value, "ADMIN"), "the legacy writer is manual and never relies on the column default");
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
     public async Task SetProtectionAsync_NormalizesOutOfRangeEnumToConfidential_AndDeletesWhenCleared(string dialectName)
     {
         var (store, conn) = CreateStore(dialectName);

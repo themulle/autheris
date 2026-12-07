@@ -631,7 +631,8 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: withGovernanceRepository ? domainRepo : null,
             governanceCacheInvalidator: cacheInvalidator,
-            columnClassification: columnService);
+            columnClassification: columnService,
+            governanceDomainService: Autheris.Tests.Unit.TestSupport.TableProtectionServices.For(domainRepo, metaRepo, new AdjustableClassificationTimeProvider(FixedNow)));
 
         return (svc, domainRepo, classRepo, tableId, cacheInvalidator, logger, metaRepo);
     }
@@ -696,7 +697,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
         public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, Guid.Empty), null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true));
     }
 
     private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator
