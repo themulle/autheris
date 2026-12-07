@@ -6,13 +6,15 @@ using Microsoft.AspNetCore.Mvc;
 namespace Autheris.Api.Middleware;
 
 /// <summary>
-/// The one problem body of a gateway failure (status, fixed title, governed code, optional retry and limit kind, trace id), used by the global
+/// The one problem body of a gateway failure (status, fixed title, governed code, optional retry, limit kind and cost figures, trace id), used by the global
 /// <see cref="GatewayExceptionHandler"/> and by <see cref="GatewayDenialStatusMapper"/> so both answer the same denial with the same shape (NL-T-30).
 /// The code is checked against the governed set (status default otherwise); nothing but fixed texts reaches the body.
 /// </summary>
 internal static class GatewayProblemWriter
 {
-    internal static ProblemDetails Create(int status, string title, string? code, int? retryAfterSeconds, string? limit, string traceId, string? hint = null, string? ticketId = null)
+    internal static ProblemDetails Create(
+        int status, string title, string? code, int? retryAfterSeconds, string? limit, string traceId, string? hint = null, string? ticketId = null,
+        int? estimatedCost = null, int? maxAllowedCost = null)
     {
         var problem = new ProblemDetails
         {
@@ -45,12 +47,20 @@ internal static class GatewayProblemWriter
             problem.Extensions["ticketId"] = ticketId;
         }
 
+        // A cost rejection: the caller's own statement estimate and the configured ceiling (numbers only), as WebSQL answers them.
+        if (estimatedCost.HasValue && maxAllowedCost.HasValue)
+        {
+            problem.Extensions["estimatedCost"] = estimatedCost.Value;
+            problem.Extensions["maxAllowedCost"] = maxAllowedCost.Value;
+        }
+
         problem.Extensions["traceId"] = traceId;
         return problem;
     }
 
     internal static Task WriteAsync(
-        HttpContext httpContext, int status, string title, string? code, int? retryAfterSeconds, string? limit, string traceId, CancellationToken ct, string? hint = null, string? ticketId = null)
+        HttpContext httpContext, int status, string title, string? code, int? retryAfterSeconds, string? limit, string traceId, CancellationToken ct, string? hint = null, string? ticketId = null,
+        int? estimatedCost = null, int? maxAllowedCost = null)
     {
         httpContext.Response.StatusCode = status;
         if (retryAfterSeconds.HasValue)
@@ -59,7 +69,7 @@ internal static class GatewayProblemWriter
         }
 
         return httpContext.Response.WriteAsJsonAsync(
-            Create(status, title, code, retryAfterSeconds, limit, traceId, hint, ticketId),
+            Create(status, title, code, retryAfterSeconds, limit, traceId, hint, ticketId, estimatedCost, maxAllowedCost),
             (System.Text.Json.JsonSerializerOptions?)null,
             "application/problem+json",
             ct);
