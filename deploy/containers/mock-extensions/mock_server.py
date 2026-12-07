@@ -194,23 +194,21 @@ exposures:
             })
             return
 
-        # 3. dbt: Contract Validation Gate
-        if path == "/modules/dbt/validate-contract":
-            self.send_json(200, {
-                "isCompatible": True,
-                "violations": [],
-                "breakingChangesCount": 0,
-                "message": "All dbt model contracts are compatible with GqlGateway schema."
-            })
-            return
-
-        # 4. dbt: Sync Manifest Endpoint
+        # 3. dbt: Sync Manifest Endpoint (?dryRun=true plans and carries the contract validation gate)
         if path == "/modules/dbt/sync":
-            self.send_json(200, {
+            body = {
                 "modelsIngested": 2,
                 "proposalsCreated": 1,
                 "status": "success"
-            })
+            }
+            if urllib.parse.parse_qs(parsed.query).get("dryRun") == ["true"]:
+                body["contractValidation"] = {
+                    "isCompatible": True,
+                    "validatedModelsCount": 0,
+                    "breakingChanges": [],
+                    "warnings": []
+                }
+            self.send_json(200, body)
             return
 
         # 5. dbt: Proposal Approval

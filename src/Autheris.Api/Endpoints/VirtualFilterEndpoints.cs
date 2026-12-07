@@ -53,10 +53,8 @@ public static partial class VirtualFilterEndpoints
         group.MapDelete("/access-profiles/{name}", (string name, HttpContext context, VirtualFilterAdministrationService service) => DeleteProfileAsync(name, context, service))
             .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
-        group.MapPost("/virtual-filters/sync/plan", (HttpContext context, VirtualFilterAdministrationService service) => PlanSyncAsync(context, service))
-            .RequireAuthorization(GatewayPolicies.VirtualFilterSyncPlan);
         group.MapPost("/virtual-filters/sync/apply", (HttpContext context, VirtualFilterAdministrationService service) => ApplySyncAsync(context, service))
-            .RequireAuthorization(GatewayPolicies.VirtualFilterSyncApply);
+            .RequireAuthorization(GatewayPolicies.VirtualFilterSyncPlan);
         group.MapGet("/config-sync/status", (HttpContext context, VirtualFilterAdministrationService service, IOptions<GatewayOptions>? options) =>
             ConfigSyncStatusAsync(context, service, options))
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)

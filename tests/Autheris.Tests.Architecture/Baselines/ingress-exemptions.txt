@@ -107,7 +107,6 @@ route /api/v1/governance/queries/analyze | governance, consent, ReBAC, FinOps or
 route /api/v1/governance/virtual-filters | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/{name} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/sync/apply | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
-route /api/v1/governance/virtual-filters/sync/plan | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/governance/virtual-filters/sync/webhook | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/products/sync/webhook/{tenant} | governance, signed Git push webhook; anonymous, signature-authenticated, no C1..C5 choke point
 route /api/v1/profiles | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point

@@ -173,7 +173,6 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
 
     [Theory]
     [InlineData("/modules/dbt/sync", 100 * Mb)]
-    [InlineData("/modules/dbt/validate-contract", 100 * Mb)]
     [InlineData("/modules/dbt/run-results", 50 * Mb)]
     [InlineData("/api/webhooks/dbt-cloud", 2 * Mb)]
     [InlineData("/modules/events/v1/cdc/events", 10 * Mb)]

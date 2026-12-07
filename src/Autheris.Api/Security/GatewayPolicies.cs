@@ -54,7 +54,6 @@ public static class GatewayPolicies
     public const string VirtualFilterApprove = "VirtualFilterApprove";
     public const string FilterAdmin = "FilterAdmin";
     public const string VirtualFilterSyncPlan = "VirtualFilterSyncPlan";
-    public const string VirtualFilterSyncApply = "VirtualFilterSyncApply";
     public const string EffectiveFilterInspect = "EffectiveFilterInspect";
     public const string ProductAccess = "ProductAccess";
     public const string ProductSync = "ProductSync";
@@ -94,7 +93,6 @@ public static class GatewayPolicies
     public static readonly string[] VirtualFilterApproveRoles = ["GovernanceAdmin"];
     public static readonly string[] FilterAdminRoles = ["FilterAdmin"];
     public static readonly string[] VirtualFilterSyncPlanRoles = ["FilterSync", "FilterAdmin"];
-    public static readonly string[] VirtualFilterSyncApplyRoles = ["FilterSync"];
     public static readonly string[] EffectiveFilterInspectRoles = ["FilterAdmin", "GovernanceAdmin", "SecurityAuditor"];
     public static readonly string[] ProductSyncRoles = ["DataProductSync"];
     public static readonly string[] DeputySyncRoles = ["DeputySync", "GovernanceAdmin"];
@@ -394,8 +392,6 @@ public static class GatewayPolicies
             [GatewayRole.FilterAdmin]);
         AddSecurityRolePolicy(options, VirtualFilterSyncPlan,
             [GatewayRole.FilterSync, GatewayRole.FilterAdmin]);
-        AddSecurityRolePolicy(options, VirtualFilterSyncApply,
-            [GatewayRole.FilterSync]);
         AddSecurityRolePolicy(options, EffectiveFilterInspect,
             [GatewayRole.FilterAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
 
@@ -475,7 +471,6 @@ public static class GatewayPolicies
             VirtualFilterApprove => VirtualFilterApproveRoles,
             FilterAdmin => FilterAdminRoles,
             VirtualFilterSyncPlan => VirtualFilterSyncPlanRoles,
-            VirtualFilterSyncApply => VirtualFilterSyncApplyRoles,
             EffectiveFilterInspect => EffectiveFilterInspectRoles,
             ProductSync => ProductSyncRoles,
             DeputySync => DeputySyncRoles,

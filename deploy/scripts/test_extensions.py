@@ -177,13 +177,13 @@ def test_dbt():
 
     # 2. dbt Contract Validation Gate
     status, _, body = http_req(
-        f"{MOCK_URL}/modules/dbt/validate-contract",
+        f"{MOCK_URL}/modules/dbt/sync?dryRun=true",
         method="POST",
         data=manifest,
         expect_status=200
     )
     val_res = json.loads(body)
-    log(f"dbt Contract Validation: IsCompatible={val_res.get('isCompatible', True)}")
+    log(f"dbt Contract Validation: IsCompatible={val_res.get('contractValidation', {}).get('isCompatible', True)}")
 
     # 3. dbt Manifest Lineage & Proposal Ingestion
     status, _, body = http_req(

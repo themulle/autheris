@@ -2,46 +2,25 @@ namespace Autheris.Modules.Dbt;
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Microsoft.Extensions.Logging;
 
-public sealed class DbtContractValidator(
-    ITableMetadataRepository metadataRepository,
-    ILogger<DbtContractValidator> logger) : IDbtContractValidator
+/// <summary>
+/// Compares the contract-enforced models of a manifest with the active catalog metadata of the caller's tenant repository.
+/// Only table and column names and types of the caller's own manifest and tenant metadata appear in the result.
+/// </summary>
+internal static class DbtContractComparer
 {
-    private readonly ITableMetadataRepository _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
-    private readonly ILogger<DbtContractValidator> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-
-    public async Task<DbtContractValidationResult> ValidateContractsStreamAsync(Stream manifestStream, CancellationToken ct = default)
+    internal static async Task<DbtContractValidationResult> CompareAsync(
+        IReadOnlyList<DbtModelDefinition> models,
+        ITableMetadataRepository metadataRepository,
+        CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(manifestStream);
-
-        IReadOnlyList<DbtModelDefinition> models;
-        try
-        {
-            models = await DbtArtifactStreamingParser.ParseManifestStreamAsync(manifestStream, ct).ConfigureAwait(false);
-        }
-        catch (OutOfMemoryException ex)
-        {
-            _logger.LogError(ex, "Insufficient memory while parsing dbt manifest stream for contract validation.");
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to parse dbt manifest stream for contract validation.");
-            return new DbtContractValidationResult(false, 0, [], [$"Manifest parse failure: {ex.Message}"]);
-        }
+        ArgumentNullException.ThrowIfNull(models);
+        ArgumentNullException.ThrowIfNull(metadataRepository);
 
         var breakingChanges = new List<DbtContractBreakingChange>();
         var warnings = new List<string>();
@@ -53,7 +32,7 @@ public sealed class DbtContractValidator(
             validatedCount++;
 
             var tableId = model.ToTableIdentifier();
-            var existingTable = await _metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+            var existingTable = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
             if (existingTable == null || !existingTable.Table.IsActive)
             {
                 warnings.Add($"Table '{tableId}' not found in active metadata repository. Considered as new model contract.");
@@ -97,16 +76,11 @@ public sealed class DbtContractValidator(
             }
         }
 
-        var isCompatible = breakingChanges.Count == 0;
-        _logger.LogInformation("Completed dbt contract validation: {Validated} models, {Breaking} breaking changes, IsCompatible={IsCompatible}.",
-            validatedCount, breakingChanges.Count, isCompatible);
-
         return new DbtContractValidationResult(
-            IsCompatible: isCompatible,
+            IsCompatible: breakingChanges.Count == 0,
             ValidatedModelsCount: validatedCount,
             BreakingChanges: breakingChanges,
-            Warnings: warnings
-        );
+            Warnings: warnings);
     }
 
     private static bool AreTypesCompatible(string existingType, string proposedType)
