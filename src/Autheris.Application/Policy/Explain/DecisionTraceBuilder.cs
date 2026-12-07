@@ -5,8 +5,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Quota;
+using Autheris.Application.Policy.WriteGrants;
+using Autheris.Application.Security;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Domain.Options;
+using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Runs one contributor per mechanism in enforcement order and applies the audience rules once. A contributor failure,
@@ -20,6 +26,19 @@ public sealed class DecisionTraceBuilder : IDecisionTraceBuilder
     private static readonly DecisionTraceMechanism[] Ordered = Enum.GetValues<DecisionTraceMechanism>().Order().ToArray();
 
     private readonly IDecisionTraceContributor[] _contributors;
+
+    /// <summary>Production constructor: one contributor per mechanism over the services enforcement uses (null means enforcement is skipped as well).</summary>
+    public DecisionTraceBuilder(
+        IOptions<GatewayOptions>? gatewayOptions = null,
+        IOptions<AnalyticsOptions>? analyticsOptions = null,
+        IProtectionSnapshotProvider? protectionProvider = null,
+        IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        IQueryCostQuota? costQuota = null,
+        IWriteBudgetStore? writeBudgetStore = null)
+        : this(DecisionTraceContributors.Create(
+            gatewayOptions, analyticsOptions, protectionProvider, hitlStepUpEnforcer, costQuota, writeBudgetStore))
+    {
+    }
 
     internal DecisionTraceBuilder(IEnumerable<IDecisionTraceContributor> contributors)
     {

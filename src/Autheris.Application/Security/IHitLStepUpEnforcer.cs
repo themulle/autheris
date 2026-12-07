@@ -56,3 +56,17 @@ public interface IHitLStepUpEnforcer
         HitLStepUpRequest request,
         CancellationToken ct = default);
 }
+
+/// <summary>
+/// Read-only twin of <see cref="IHitLStepUpEnforcer.EnforceAsync"/> for explaining access: whether step-up would be evaluated
+/// for a table. It never creates, validates or consumes a ticket and never writes audit.
+/// </summary>
+public interface IHitLStepUpApplicability
+{
+    ValueTask<bool> AppliesAsync(
+        HitLStepUpTableTarget target,
+        ClaimsPrincipal? principal,
+        bool requireRestrictedScope,
+        string? tenantId,
+        CancellationToken ct = default);
+}

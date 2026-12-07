@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Governance.Services;
 using Autheris.Application.Policy.Explain;
 using Autheris.Application.Policy.Explain.Contributors;
+using Autheris.Application.Security;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Shouldly;
@@ -66,5 +67,32 @@ public sealed class DecisionTraceEnforcementUnchangedTests
 
         // A virtual filter alone is never reported as a row filter; the trace reports it under its own mechanism.
         RowFilterDisclosure.Describe(plain with { MandatoryRowPredicateSql = "x = 1", CombinedRowFilterSql = "x = 1" }).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, "none")]
+    [InlineData(true, "restricted")]
+    [InlineData(true, "plain")]
+    [InlineData(false, "none")]
+    [InlineData(false, "restricted")]
+    [InlineData(false, "plain")]
+    public async Task HitLEnforceAsync_Matches_Applicability_ForRestrictedScopeMatrix(bool requireRestrictedScope, string caller)
+    {
+        System.Security.Claims.ClaimsPrincipal? principal = caller switch
+        {
+            "restricted" => StepUpFixture.Principal("Agent.Read"),
+            "plain" => StepUpFixture.Principal("Apps.Read"),
+            _ => null
+        };
+        var target = StepUpFixture.Target(StepUpFixture.Sensitive());
+        var applicable = new StepUpFixture();
+        var enforcing = new StepUpFixture();
+
+        var applies = await applicable.Enforcer.AppliesAsync(target, principal, requireRestrictedScope, "tenant-a", CancellationToken.None);
+        var outcome = await enforcing.Enforcer.EnforceAsync(
+            new HitLStepUpRequest("http:sql", principal, "tenant-a", "sid-1", [target], RequireRestrictedScope: requireRestrictedScope, ThrowOnDeny: false),
+            CancellationToken.None);
+
+        applies.ShouldBe(!outcome.Allowed);
     }
 }

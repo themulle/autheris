@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -24,7 +25,7 @@ namespace Autheris.Application.Security;
 /// <summary>
 /// Unified implementation of Human-in-the-Loop step-up evaluation and ticket binding across MCP and HTTP read paths (#1458).
 /// </summary>
-public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
+public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplicability
 {
     /// <summary>The surface a governed SQL statement is bound to, whatever channel submitted it.</summary>
     public const string SqlSurface = "http:sql";
@@ -142,6 +143,28 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
         return false;
     }
 
+    /// <summary>False when the caller is cleared by the restricted-scope gate; a missing principal never clears.</summary>
+    private bool PassesRestrictedScopeGate(ClaimsPrincipal? principal, bool requireRestrictedScope) =>
+        !(requireRestrictedScope && principal is not null &&
+          _restrictedScopePolicy.HeldBy(TokenAccessScope.GetScopeSet(principal.Claims)).Count == 0);
+
+    public async ValueTask<bool> AppliesAsync(
+        HitLStepUpTableTarget target,
+        ClaimsPrincipal? principal,
+        bool requireRestrictedScope,
+        string? tenantId,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (!_options.Value.HitLStepUp.Enabled || !PassesRestrictedScopeGate(principal, requireRestrictedScope))
+        {
+            return false;
+        }
+
+        var resolved = !string.IsNullOrWhiteSpace(tenantId) ? tenantId.Trim() : ResolveSafeTenantId(principal);
+        return await IsTableStepUpRestrictedAsync(target.Table, target.Decision, target.Metadata, resolved, ct).ConfigureAwait(false);
+    }
+
     public async ValueTask<HitLStepUpOutcome> EnforceAsync(HitLStepUpRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -153,13 +176,9 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer
 
         // A missing principal is never a bypass: without claims the restricted-scope check cannot clear the caller,
         // so enforcement continues and restricted tables still require an approved ticket.
-        if (request.RequireRestrictedScope && request.Principal is not null)
+        if (!PassesRestrictedScopeGate(request.Principal, request.RequireRestrictedScope))
         {
-            var callerScopes = TokenAccessScope.GetScopeSet(request.Principal.Claims);
-            if (_restrictedScopePolicy.HeldBy(callerScopes).Count == 0)
-            {
-                return HitLStepUpOutcome.Allow;
-            }
+            return HitLStepUpOutcome.Allow;
         }
 
         var deferConsumption = !request.ConsumeWhenRestrictedScopeHeld && request.Principal is not null &&

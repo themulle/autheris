@@ -10,7 +10,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
-public sealed class QueryCostQuota : IQueryCostQuota
+public sealed class QueryCostQuota : IQueryCostQuota, IQueryCostQuotaInspector
 {
     private readonly IClientTierResolver _tierResolver;
     private readonly IRateLimiterService _rateLimiter;
@@ -24,6 +24,16 @@ public sealed class QueryCostQuota : IQueryCostQuota
         _tierResolver = tierResolver ?? throw new ArgumentNullException(nameof(tierResolver));
         _rateLimiter = rateLimiter ?? throw new ArgumentNullException(nameof(rateLimiter));
         _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
+    }
+
+    // Metered unless rate limiting is disabled by configuration; AdmitAsync and the inspector share this one rule.
+    private bool IsMeteredByConfiguration => _gatewayOptions.Value?.IsRateLimitingDisabled != true;
+
+    public async Task<bool> IsMeteredAsync(ClaimsPrincipal? principal, CancellationToken ct)
+    {
+        // Tier resolution failures propagate exactly as they do for admission; nothing is reserved here.
+        await _tierResolver.ResolveAsync(principal, null, null, ct).ConfigureAwait(false);
+        return IsMeteredByConfiguration;
     }
 
     public async Task<QueryCostAdmission> AdmitAsync(QueryCostRequest request, CancellationToken ct)
@@ -58,7 +68,7 @@ public sealed class QueryCostQuota : IQueryCostQuota
         }
 
         // Unmetered only when rate limiting is disabled by configuration (ceiling still applies)
-        if (_gatewayOptions.Value?.IsRateLimitingDisabled == true)
+        if (!IsMeteredByConfiguration)
         {
             return new QueryCostAdmission(
                 QueryCostOutcome.Unmetered,

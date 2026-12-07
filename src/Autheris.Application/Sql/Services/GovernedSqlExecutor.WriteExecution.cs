@@ -47,11 +47,7 @@ public sealed partial class GovernedSqlExecutor
         CancellationToken ct)
     {
         var webSql = _options.Value.WebSql;
-        var limit = new WriteBudgetLimit(
-            webSql.WriteStatementsPerMinute,
-            webSql.WriteRowsPerHour,
-            rewrite.WriteMaxRowsPerStatement,
-            webSql.MaxAffectedRows);
+        var limit = WriteBudgetLimit.FromOptions(webSql, rewrite.WriteMaxRowsPerStatement);
 
         if (_writeBudgetStore is null)
         {

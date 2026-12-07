@@ -623,11 +623,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
     {
         if (_writeBudgetStore is null) return;
         var webSql = _options.Value.WebSql;
-        var limit = new WriteBudgetLimit(
-            webSql.WriteStatementsPerMinute,
-            webSql.WriteRowsPerHour,
-            policyMaxRows,
-            webSql.MaxAffectedRows);
+        var limit = WriteBudgetLimit.FromOptions(webSql, policyMaxRows);
 
         var acq = await _writeBudgetStore.TryAcquireStatementAsync(tenantId, subjectSid, limit, ct).ConfigureAwait(false);
         if (!acq.Allowed)
