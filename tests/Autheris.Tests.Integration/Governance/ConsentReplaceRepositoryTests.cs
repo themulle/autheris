@@ -11,6 +11,7 @@ namespace Autheris.Tests.Integration.Governance;
 
 /// <summary>WP-SC-02 (repository part, SEC-SC-03): role-grantee lookup and the atomic revoke-and-create with a single epoch bump (PostgreSQL).</summary>
 [Trait("Category", "Security")]
+[Collection(SerialIntegrationCollection.Name)]
 public sealed class ConsentReplaceRepositoryTests : IDisposable
 {
     private static readonly TenantId TenantA = new("tenant-a");

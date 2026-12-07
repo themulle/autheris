@@ -16,6 +16,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 
 /// <summary>WP-0 (PLAN-GOV-113) status guard of approve and reject on SQL Server (UPDLOCK/HOLDLOCK read plus guarded UPDATE).</summary>
+[Collection("Parallel.SqlServerConsentDecisionStatusGuardContractTests")]
 public sealed class SqlServerConsentDecisionStatusGuardContractTests : ConsentDecisionStatusGuardContractBase
 {
     private SqlServerTestDatabase? _db;

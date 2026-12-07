@@ -2,10 +2,10 @@ namespace Autheris.Tests.Unit.Security;
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Autheris.Tests.Common;
 using Autheris.GraphQL.Catalog;
 using Autheris.GraphQL.Interceptors;
 using HotChocolate;
@@ -21,6 +21,9 @@ using Xunit;
 public sealed class GraphQlDiamondFragmentSecurityTests
 {
     private const int DiamondLevels = 40;
+
+    // Linear work bound: 4 selection kinds per allowed spread expansion (+1 for the root). Exponential expansion (2^15 and up) cannot stay under it.
+    private const long WorkBound = 4L * (QueryCostAnalyzerRule.MaxSpreadExpansions + 1);
 
     private static string BuildDiamondDocument(int levels, string targetType, string leafSelection, string rootBody = "...F0")
     {
@@ -66,40 +69,42 @@ public sealed class GraphQlDiamondFragmentSecurityTests
         }
 
         var executor = await builder.BuildRequestExecutorAsync();
-        // Warm up HotChocolate's document validation pipeline once so per-test timing measures fragment handling, not JIT initialization.
+        // Warm up HotChocolate's document validation pipeline once so the work meter baseline excludes initialization.
         await executor.ExecuteAsync("{ __typename }");
         return executor;
     }
 
     [Fact]
-    public void DiamondFragmentBomb_40Levels_CountMaxRootFields_FailsFastUnder100Ms()
+    public void DiamondFragmentBomb_40Levels_CountMaxRootFields_FailsFastWithBoundedWork()
     {
         var doc = Utf8GraphQLParser.Parse(BuildDiamondDocument(DiamondLevels, "Query", "__typename"));
 
-        var sw = Stopwatch.StartNew();
-        int counted = QueryCostAnalyzerRule.CountMaxRootFields(doc, stopAfter: 10);
-        sw.Stop();
+        var meter = new QueryCostAnalyzerRule.SelectionMeter();
+        int counted = QueryCostAnalyzerRule.CountMaxRootFields(doc, stopAfter: 10, out _, meter);
+        var visits = meter.Visits;
 
         counted.ShouldBeGreaterThan(10);
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        visits.ShouldBeGreaterThan(0);
+        visits.ShouldBeLessThanOrEqualTo(WorkBound);
     }
 
     [Fact]
-    public async Task DiamondFragmentBomb_40Levels_CountAggregateRootFields_FailsFastUnder100Ms()
+    public async Task DiamondFragmentBomb_40Levels_CountAggregateRootFields_FailsFastWithBoundedWork()
     {
         var executor = await CreateExecutorAsync(new QueryCostAnalyzerRule());
         var doc = Utf8GraphQLParser.Parse(BuildDiamondDocument(DiamondLevels, "Query", "__typename"));
 
-        var sw = Stopwatch.StartNew();
-        int counted = QueryCostAnalyzerRule.CountAggregateRootFields(doc, executor.Schema, stopAfter: 5);
-        sw.Stop();
+        var meter = new QueryCostAnalyzerRule.SelectionMeter();
+        int counted = QueryCostAnalyzerRule.CountAggregateRootFields(doc, executor.Schema, stopAfter: 5, out _, meter);
+        var visits = meter.Visits;
 
         counted.ShouldBeGreaterThan(5);
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        visits.ShouldBeGreaterThan(0);
+        visits.ShouldBeLessThanOrEqualTo(WorkBound);
     }
 
     [Fact]
-    public async Task DiamondFragmentBomb_40Levels_FlatGroups_ComputeCostDetails_FailsFastUnder100Ms()
+    public async Task DiamondFragmentBomb_40Levels_FlatGroups_ComputeCostDetails_FailsFastWithBoundedWork()
     {
         var rule = new QueryCostAnalyzerRule(maxAllowedCost: 500, maxRootFields: 1_000, maxAggregateFieldsPerOperation: 100);
         var executor = await CreateExecutorAsync(rule);
@@ -109,25 +114,27 @@ public sealed class GraphQlDiamondFragmentSecurityTests
             "region",
             rootBody: "sales_groups { ...F0 }"));
 
-        var sw = Stopwatch.StartNew();
-        var (totalCost, _) = rule.ComputeCostDetails(doc, executor.Schema);
-        sw.Stop();
+        var meter = new QueryCostAnalyzerRule.SelectionMeter();
+        var (totalCost, _) = rule.ComputeCostDetails(doc, executor.Schema, variableValues: null, meter);
+        var visits = meter.Visits;
 
         totalCost.ShouldBeGreaterThan(500);
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        visits.ShouldBeGreaterThan(0);
+        visits.ShouldBeLessThanOrEqualTo(WorkBound);
     }
 
     [Fact]
-    public async Task DiamondFragmentBomb_40Levels_ExecutorValidation_RejectsFastUnder100Ms()
+    public async Task DiamondFragmentBomb_40Levels_ExecutorValidation_RejectsWithBoundedWork()
     {
-        var executor = await CreateExecutorAsync(new QueryCostAnalyzerRule(maxAllowedCost: 500, maxRootFields: 10));
+        var rule = new QueryCostAnalyzerRule(maxAllowedCost: 500, maxRootFields: 10);
+        var executor = await CreateExecutorAsync(rule);
         var query = BuildDiamondDocument(DiamondLevels, "Query", "__typename");
 
-        var sw = Stopwatch.StartNew();
-        var result = await executor.ExecuteAsync(query);
-        sw.Stop();
+        var before = rule.ValidationSelectionVisits;
+        var result = await executor.ExecuteAsync(query).WaitAsync(WaitHelper.HangGuard); // hang guard only; the work bound below is the assertion
+        var visits = rule.ValidationSelectionVisits - before;
 
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        visits.ShouldBeLessThanOrEqualTo(WorkBound);
         var errors = result.ExpectOperationResult().Errors;
         errors.ShouldNotBeNull();
         var errorSummary = string.Join(" | ", errors.Select(e => $"{e.Code}:{e.Message}"));
@@ -135,17 +142,19 @@ public sealed class GraphQlDiamondFragmentSecurityTests
     }
 
     [Fact]
-    public async Task DiamondFragmentBomb_15Levels_ExecutorValidation_RootCounter_ReturnsQueryTooComplexUnder100Ms()
+    public async Task DiamondFragmentBomb_15Levels_ExecutorValidation_RootCounter_ReturnsQueryTooComplexWithBoundedWork()
     {
         // 2^15 = 32,768 < HotChocolate's 100,000 selection cap (HC0139), so QueryCostAnalyzerRule itself enforces the spread budget.
-        var executor = await CreateExecutorAsync(new QueryCostAnalyzerRule(maxAllowedCost: 500, maxRootFields: 10));
+        var rule = new QueryCostAnalyzerRule(maxAllowedCost: 500, maxRootFields: 10);
+        var executor = await CreateExecutorAsync(rule);
         var query = BuildDiamondDocument(15, "Query", "__typename");
 
-        var sw = Stopwatch.StartNew();
-        var result = await executor.ExecuteAsync(query);
-        sw.Stop();
+        var before = rule.ValidationSelectionVisits;
+        var result = await executor.ExecuteAsync(query).WaitAsync(WaitHelper.HangGuard); // hang guard only; the work bound below is the assertion
+        var visits = rule.ValidationSelectionVisits - before;
 
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        visits.ShouldBeLessThanOrEqualTo(WorkBound);
+        visits.ShouldBeGreaterThan(0);
         var errors = result.ExpectOperationResult().Errors;
         errors.ShouldNotBeNull();
         var errorSummary = string.Join(" | ", errors.Select(e => $"{e.Code}:{e.Message}"));
@@ -153,19 +162,21 @@ public sealed class GraphQlDiamondFragmentSecurityTests
     }
 
     [Fact]
-    public async Task DiamondFragmentBomb_15Levels_ExecutorValidation_AggregateCounter_ReturnsQueryTooComplexUnder100Ms()
+    public async Task DiamondFragmentBomb_15Levels_ExecutorValidation_AggregateCounter_ReturnsQueryTooComplexWithBoundedWork()
     {
-        var executor = await CreateExecutorAsync(new QueryCostAnalyzerRule(
+        var rule = new QueryCostAnalyzerRule(
             maxAllowedCost: 100_000,
             maxRootFields: 1_000,
-            maxAggregateFieldsPerOperation: 5));
+            maxAggregateFieldsPerOperation: 5);
+        var executor = await CreateExecutorAsync(rule);
         var query = BuildDiamondDocument(15, "Query", "__typename");
 
-        var sw = Stopwatch.StartNew();
-        var result = await executor.ExecuteAsync(query);
-        sw.Stop();
+        var before = rule.ValidationSelectionVisits;
+        var result = await executor.ExecuteAsync(query).WaitAsync(WaitHelper.HangGuard); // hang guard only; the work bound below is the assertion
+        var visits = rule.ValidationSelectionVisits - before;
 
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        visits.ShouldBeLessThanOrEqualTo(WorkBound);
+        visits.ShouldBeGreaterThan(0);
         var errors = result.ExpectOperationResult().Errors;
         errors.ShouldNotBeNull();
         var errorSummary = string.Join(" | ", errors.Select(e => $"{e.Code}:{e.Message}"));
@@ -173,23 +184,25 @@ public sealed class GraphQlDiamondFragmentSecurityTests
     }
 
     [Fact]
-    public async Task DiamondFragmentBomb_15Levels_FlatGroups_FailsFastUnder100Ms()
+    public async Task DiamondFragmentBomb_15Levels_FlatGroups_FailsFastWithBoundedWork()
     {
-        var executor = await CreateExecutorAsync(new QueryCostAnalyzerRule(
+        var rule = new QueryCostAnalyzerRule(
             maxAllowedCost: 100_000,
             maxRootFields: 1_000,
-            maxAggregateFieldsPerOperation: 100));
+            maxAggregateFieldsPerOperation: 100);
+        var executor = await CreateExecutorAsync(rule);
         var query = BuildDiamondDocument(
             15,
             "sales_group_row",
             "region",
             rootBody: "sales_groups { ...F0 }");
 
-        var sw = Stopwatch.StartNew();
-        var result = await executor.ExecuteAsync(query);
-        sw.Stop();
+        var before = rule.ValidationSelectionVisits;
+        var result = await executor.ExecuteAsync(query).WaitAsync(WaitHelper.HangGuard); // hang guard only; the work bound below is the assertion
+        var visits = rule.ValidationSelectionVisits - before;
 
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        visits.ShouldBeLessThanOrEqualTo(WorkBound);
+        visits.ShouldBeGreaterThan(0);
         var errors = result.ExpectOperationResult().Errors;
         errors.ShouldNotBeNull();
         var errorSummary = string.Join(" | ", errors.Select(e => $"{e.Code}:{e.Message}"));

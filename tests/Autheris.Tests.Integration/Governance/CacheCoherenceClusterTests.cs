@@ -141,7 +141,7 @@ public sealed class PostgreSqlCacheCoherenceClusterTests(GovernancePostgresFixtu
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "cache_coherence_cluster");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerCacheCoherenceClusterTests(GovernanceSqlServerFixture fixture) : CacheCoherenceClusterTests
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

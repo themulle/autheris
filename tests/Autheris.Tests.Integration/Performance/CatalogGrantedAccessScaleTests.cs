@@ -30,6 +30,7 @@ using Xunit.Abstractions;
 /// the PostgreSQL commands of each request (Npgsql activities) on a PostgreSQL governance database; the default scale runs in CI,
 /// <c>AUTHERIS_GRANTED_SCALE_TABLES</c> raises it (3,000 reproduces the reported deployment).
 /// </summary>
+[Collection(SerialIntegrationCollection.Name)]
 public sealed class CatalogGrantedAccessScaleTests : IClassFixture<CatalogGrantedAccessScaleTests.HostFixture>
 {
     private const string Tenant = "tenant-scale";

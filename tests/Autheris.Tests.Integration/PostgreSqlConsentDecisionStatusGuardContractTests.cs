@@ -16,6 +16,7 @@ using Npgsql;
 using NSubstitute;
 
 /// <summary>WP-0 (PLAN-GOV-113) status guard of approve and reject on PostgreSQL (row lock plus guarded UPDATE).</summary>
+[Collection("Parallel.PostgreSqlConsentDecisionStatusGuardContractTests")]
 public sealed class PostgreSqlConsentDecisionStatusGuardContractTests : ConsentDecisionStatusGuardContractBase
 {
     private PostgreSqlTestDatabase? _db;

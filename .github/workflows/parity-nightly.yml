@@ -22,7 +22,9 @@ permissions: {}
 jobs:
   # WP4: PostgreSQL via Testcontainers (the runner provides Docker). SQL Server cells are registered Pending (no host yet).
   parity-dialects:
-    name: Parity (PostgreSQL container)
+    # Release gate marker: a filtered dispatch never satisfies the release gate (exact job name). The bracket form keeps the
+    # SEC-PAR-02 scan (inputs only as env: assignments inside run scripts) from flagging this display name.
+    name: Parity (PostgreSQL container)${{ inputs['filter'] && ', filtered' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

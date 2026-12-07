@@ -271,7 +271,7 @@ public sealed class PostgreSqlFunctionalRightContractTests(GovernancePostgresFix
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "functional_right_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerFunctionalRightContractTests(GovernanceSqlServerFixture fixture) : FunctionalRightContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

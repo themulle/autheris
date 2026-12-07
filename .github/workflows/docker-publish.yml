@@ -43,6 +43,7 @@ jobs:
       image_digest: ${{ steps.push.outputs.digest }}
     permissions:
       contents: read
+      actions: read
       packages: write
       id-token: write
       attestations: write
@@ -53,6 +54,27 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # The gate script looks up green runs of the exact commit (main CI for every event, nightlies for release tags) instead of
+      # re-running the suites; it only reads run state and never starts or re-runs a workflow.
+      - name: Main CI gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          python3 -I .github/scripts/release-gate.py main-ci --sha "$TARGET_SHA"
+
+      - name: Nightly gate
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          python3 -I .github/scripts/release-gate.py nightly --sha "$TARGET_SHA"
 
       - name: Setup .NET 11
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -67,13 +89,6 @@ jobs:
           dotnet list Autheris.sln package --vulnerable --include-transitive --format json --output-version 1 > vulnerable.json
           jq -e '[.projects[].frameworks[]? | (.topLevelPackages // []) + (.transitivePackages // []) | .[]] | length == 0' vulnerable.json \
             || { echo "::error::Vulnerable NuGet packages detected"; jq . vulnerable.json; exit 1; }
-
-      # CR-ADG-11: with CI=true the Spark proxy tests fail without the pinned image (AstCompilerDatabricksSparkExecutionTests.Image).
-      - name: Pull pinned Spark proxy image
-        run: docker pull apache/spark:4.0.0-python3@sha256:9e2f63442ba1a672ea70d780d56da28f42ce515d0be18840569a3054cc6d2314
-
-      - name: Run Test Suite
-        run: dotnet test Autheris.sln -c Release --no-restore -p:AutherisIncludeTestAuth=true --filter "Category!=Spark&Category!=NightlyGate&Category!=Metamorphic&Category!=Fuzz&Category!=Mutant&Category!=Parity&FullyQualifiedName!~Autheris.Tests.Integration." --verbosity normal
 
       - name: Derive version
         env:
@@ -100,7 +115,7 @@ jobs:
           AUTHERIS_RELEASE_API_ASSEMBLY: ${{ github.workspace }}/dist/publish/Autheris.Api.dll
         run: |
           dotnet test tests/Autheris.Tests.Architecture/Autheris.Tests.Architecture.csproj \
-            -c Release --no-build \
+            -c Release --no-restore \
             --filter "FullyQualifiedName~ReleaseBuildExcludesTestAuthTests"
 
       - name: Set up Docker Buildx

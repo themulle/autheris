@@ -163,7 +163,7 @@ public sealed class PostgreSqlAccessProfileItemsStoreIntegrationTests(Governance
     protected override Task<GovernanceTestStore> CreateStoreAsync() => GovernanceTestStore.CreatePostgreSqlAsync(fixture, "access_profile_items");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerAccessProfileItemsStoreIntegrationTests(GovernanceSqlServerFixture fixture) : AccessProfileItemsStoreIntegrationTests
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() => GovernanceTestStore.CreateSqlServerAsync(fixture, "access_profile_items");

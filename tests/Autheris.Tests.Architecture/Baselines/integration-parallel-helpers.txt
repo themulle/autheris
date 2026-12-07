@@ -1,0 +1,11 @@
+# Issue #1695: reviewed static helpers that parallel-lane classes may reference although they contain a token that is
+# forbidden in parallel lanes (host, process-global or ambient-static tokens). One line per type: helper-ok:<TypeName>
+# or ambient-aware:<FullyQualifiedClassName> (class that deliberately touches production ambient statics in a parallel
+# lane; only valid after Phase 3 proved no host test relies on the fallback).
+# Entries are appended only after a reviewer confirmed the helper carries no ambient state.
+helper-ok:SharedDatabaseServers
+helper-ok:PostgreSqlTestDatabase
+helper-ok:SqlServerTestDatabase
+helper-ok:GovernanceSqlServerDatabaseName
+helper-ok:GovernancePostgresFixture
+ambient-aware:Autheris.Tests.Integration.Governance.Contract.SqlServerUsageContractTests
