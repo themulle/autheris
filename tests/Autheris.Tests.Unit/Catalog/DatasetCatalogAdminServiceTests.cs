@@ -62,7 +62,7 @@ public sealed class DatasetCatalogAdminServiceTests
                 _state = before with { Tags = tags };
                 return new DatasetCatalogChange(Orders, before, _state);
             });
-        _tables.SetDatasetDiscoveryAsync(Orders, Arg.Any<bool?>(), Arg.Any<bool?>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
+        _tables.SetDatasetDiscoveryAsync(Orders, Arg.Any<bool?>(), Arg.Any<bool?>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
                 var before = _state;
@@ -505,6 +505,24 @@ public sealed class DatasetCatalogAdminServiceTests
         await _audit.Received(1).RecordRequiredAsync(Arg.Is<AuditLogEntry>(e =>
             e.EventType == AuditEventTypes.CatalogVisibilityChanged && e.Decision == "ALLOW" &&
             e.DetailsJson.Contains("\"loosened\":[\"discoveryHidden\",\"samplesDisabled\",\"hiddenColumns\"]")), CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Owner_discovery_write_is_tighten_only_and_admin_write_is_not()
+    {
+        // The owner's check runs on a read before the write transaction; the repository re-applies it against the locked state.
+        OwnerIs("S-1-5-21-owner");
+        _state = new DatasetCatalogSettings([], HiddenColumns: ["col1"]);
+        var tighten = new DatasetCatalogEdit(null, null, null, HiddenColumns: ["col1", "col2"]);
+
+        (await Create().ApplyAsync(Owner(), "sales.dbo.orders", tighten, "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        await _tables.Received(1).SetDatasetDiscoveryAsync(Orders, null, null, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), true, Arg.Any<CancellationToken>());
+
+        _tables.ClearReceivedCalls();
+        var loosen = new DatasetCatalogEdit(null, null, null, HiddenColumns: ["col2"]);
+        (await Create().ApplyAsync(Admin(), "sales.dbo.orders", loosen, "admin", default)).Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
+        await _tables.Received(1).SetDatasetDiscoveryAsync(Orders, null, null, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<Sid>(), false, Arg.Any<CancellationToken>());
     }
 
     [Theory]

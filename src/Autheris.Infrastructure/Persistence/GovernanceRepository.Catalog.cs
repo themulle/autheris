@@ -445,9 +445,10 @@ public partial class GovernanceRepository
 
     /// <summary>Issue #111: one transaction (locked before read, write, after read); no epoch (tags are not policy inputs); the local metadata entry is dropped after the commit.</summary>
     public Task<DatasetCatalogChange?> SetDatasetDiscoveryAsync(
-        TableIdentifier table, bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, CancellationToken ct = default) =>
+        TableIdentifier table, bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, bool tightenOnly = false,
+        CancellationToken ct = default) =>
         WriteCatalogSettingsAsync(table, (conn, tx) =>
-            DatasetCatalogStore.SetDiscoveryFlagsAsync(conn, tx, KeyDialect, table, discoveryHidden, samplesDisabled, hiddenColumns, actor, ct), ct);
+            DatasetCatalogStore.SetDiscoveryFlagsAsync(conn, tx, KeyDialect, table, discoveryHidden, samplesDisabled, hiddenColumns, actor, ct, tightenOnly), ct);
 
     public Task<DiscoveryArtifacts?> GetDiscoveryArtifactsAsync(Guid tableId, CancellationToken ct = default) =>
         WithConnAsync(c => DiscoveryArtifactStore.GetAsync(c, null, KeyDialect, tableId, ct), ct);

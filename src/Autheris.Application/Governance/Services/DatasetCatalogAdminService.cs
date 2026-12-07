@@ -271,7 +271,10 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
 
             if (discoverySpecified)
             {
-                discoveryChange = await _tables.SetDatasetDiscoveryAsync(table, requestedDiscoveryHidden, requestedSamplesDisabled, requestedHiddenColumns, actorSid, ct).ConfigureAwait(false);
+                // A non-administrator's write is applied tighten-only against the locked before-state, so a protection an administrator adds
+                // between the check above and this transaction cannot be lifted by the owner's replacement list or explicit false flags.
+                discoveryChange = await _tables.SetDatasetDiscoveryAsync(
+                    table, requestedDiscoveryHidden, requestedSamplesDisabled, requestedHiddenColumns, actorSid, tightenOnly: !actor.IsAdmin, ct).ConfigureAwait(false);
                 if (discoveryChange is null)
                 {
                     return new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
