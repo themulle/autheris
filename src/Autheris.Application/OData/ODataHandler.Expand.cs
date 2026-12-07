@@ -91,7 +91,8 @@ public sealed partial class ODataHandler
 
     /// <summary>
     /// Resolves the requested navigation properties of <paramref name="parent"/>. A name that is not a usable declared relation and a relation
-    /// whose target the caller cannot see answer alike. An unknown parent table resolves nothing (the page read then answers as for any read).
+    /// whose target the caller cannot see answer alike. An unknown parent table resolves nothing (the page read then answers as for any read);
+    /// a parent outside the caller's authorized table set answers like a denied read.
     /// </summary>
     private async Task<(IReadOnlyList<ODataExpansion>? Expansions, ODataQueryResult? Error)> ResolveExpansionsAsync(
         ClaimsPrincipal? principal, TableMetadata? parent, IReadOnlyList<string> names, CancellationToken ct)
@@ -104,6 +105,14 @@ public sealed partial class ODataHandler
         if (parent is null)
         {
             return ([], null);
+        }
+
+        // The relations of a table the caller cannot see are never consulted: the answer is the one of a denied read, so a navigation
+        // name cannot tell an existing hidden table (or its relation names) from an unknown one.
+        var (authorized, _, _) = await GetAuthorizedTablesCoreAsync(principal, ct).ConfigureAwait(false);
+        if (!authorized.Any(t => t.Identifier.Equals(parent.Identifier)))
+        {
+            return (null, Error(403, "ACCESS_DENIED", GenericDenied));
         }
 
         var relations = await relationRepository.GetRelationsForTableAsync(parent.Identifier, ct).ConfigureAwait(false);
@@ -123,7 +132,6 @@ public sealed partial class ODataHandler
             list.Add(relation);
         }
 
-        var (authorized, _, _) = await GetAuthorizedTablesCoreAsync(principal, ct).ConfigureAwait(false);
         var expansions = new List<ODataExpansion>(names.Count);
         foreach (var name in names)
         {
@@ -425,7 +433,8 @@ public sealed partial class ODataHandler
         return new TableFilterClause(predicate, parameters, columns.ToArray())
         {
             TrinoSqlFactory = _ => predicate,
-            ConstrainedColumns = columns.ToArray()
+            // Server-built join values never satisfy a required filter of the target (same rule as the keyset seek and the federated key set).
+            ConstrainedColumns = Array.Empty<string>()
         };
     }
 }

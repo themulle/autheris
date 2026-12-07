@@ -217,4 +217,33 @@ public sealed class ODataExpandTests
 
         NextLink(result).ShouldNotBeNull().ShouldContain("$expand=orders");
     }
+
+    [Fact]
+    public async Task Hidden_parent_answers_like_a_denied_read_for_known_and_unknown_navigation_names()
+    {
+        static TableAccessDecision DenyCustomers(TableMetadata meta) =>
+            meta.Identifier == Customers ? TableAccessDecision.Denied(meta.Identifier, "denied") : Clear(meta.Identifier);
+        var deniedRead = ODataExtensionTestSupport.Execution((table, _) => new TableQueryPage([], TableAccessDecision.Denied(table, "denied"), null));
+        var plain = await Handler(deniedRead, [CustomersTable(), OrdersTable(), SecretsTable()], relations: Relations, policy: DenyCustomers)
+            .ExecuteEntitySetQueryAsync(Caller(), Root, Customers, top: 5, skip: null, select: null, includeCount: false, headers: null,
+                orderBy: null, filter: null);
+
+        var known = await ExpandAsync(Execution(), "orders", DenyCustomers);
+        var unknown = await ExpandAsync(Execution(), "no_such_relation", DenyCustomers);
+
+        known.StatusCode.ShouldBe(403);
+        JsonSerializer.Serialize(known.Payload).ShouldBe(JsonSerializer.Serialize(plain.Payload));
+        JsonSerializer.Serialize(unknown.Payload).ShouldBe(JsonSerializer.Serialize(plain.Payload));
+    }
+
+    [Fact]
+    public async Task Join_value_predicate_does_not_satisfy_a_required_filter_of_the_target()
+    {
+        var execution = Execution();
+
+        await ExpandAsync(execution, "orders");
+
+        var filter = execution.PageCalls.Single(c => c.Table == Orders).Request.Filter.ShouldNotBeNull();
+        filter.ConstrainedColumns.ShouldNotBeNull().ShouldBeEmpty();
+    }
 }

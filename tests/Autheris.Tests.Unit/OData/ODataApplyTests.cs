@@ -188,4 +188,21 @@ public sealed class ODataApplyTests
         result.StatusCode.ShouldBe(400);
         ErrorMessage(result).ShouldNotContain("region");
     }
+
+    [Fact]
+    public async Task Top_zero_still_runs_the_governed_aggregation_and_its_refusals()
+    {
+        var refused = new RecordingAggregationService(_ => throw new MaskedAggregationException("amount"));
+        var allowed = new RecordingAggregationService(_ => Groups(true, Group("EU", 10)));
+
+        var refusedResult = await ApplyAsync(refused, "groupby((region),aggregate(amount with sum as Total))", top: 0);
+        var allowedResult = await ApplyAsync(allowed, "groupby((region),aggregate(amount with sum as Total))", top: 0);
+
+        refusedResult.StatusCode.ShouldBe(403);
+        refused.Queries.ShouldHaveSingleItem();
+        allowedResult.StatusCode.ShouldBe(200);
+        allowed.Queries.ShouldHaveSingleItem().Limit.ShouldBe(1);
+        Value(allowedResult).ShouldBeEmpty();
+        allowedResult.GroupsSuppressed.ShouldBeFalse();
+    }
 }

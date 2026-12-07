@@ -75,12 +75,10 @@ public sealed partial class ODataHandler
             }
         }
 
+        // $top=0 still runs the governed aggregation (one group at most, discarded): the access decision, the column rules and the
+        // privacy policy answer it exactly as any other request, so it is never a way to learn about a table without a decision.
         var limit = top.HasValue ? Math.Clamp(top.Value, 0, ResolveMaxTop(RowLimits)) : ResolveDefaultTop(RowLimits);
-        if (limit == 0)
-        {
-            var entitySet = await EntitySetNameForAsync(principal, table, ct).ConfigureAwait(false);
-            return new ODataQueryResult(true, 200, FormatApplyResponse(serviceRootUrl, entitySet, plan, []));
-        }
+        var queryLimit = Math.Max(limit, 1);
 
         if (principal is null)
         {
@@ -105,7 +103,7 @@ public sealed partial class ODataHandler
                     Aggregates: plan.Aggregates,
                     Where: where,
                     OrderBy: orderBy,
-                    Limit: Math.Clamp(lease.ClampRows(limit), 1, limit),
+                    Limit: Math.Clamp(lease.ClampRows(queryLimit), 1, queryLimit),
                     Transport: Autheris.Application.Sql.Interfaces.SqlTransports.Rest);
                 return await aggregation.ExecuteAggregationAsync(principal, query, scopedCt).ConfigureAwait(false);
             }, ct).ConfigureAwait(false);
@@ -125,10 +123,10 @@ public sealed partial class ODataHandler
         return new ODataQueryResult(
             Success: true,
             StatusCode: 200,
-            Payload: FormatApplyResponse(serviceRootUrl, entitySetName, plan, result.Groups),
-            Truncated: result.Truncated)
+            Payload: FormatApplyResponse(serviceRootUrl, entitySetName, plan, limit == 0 ? [] : result.Groups),
+            Truncated: limit > 0 && result.Truncated)
         {
-            GroupsSuppressed = result.Suppressed || result.MergedIntoOther
+            GroupsSuppressed = limit > 0 && (result.Suppressed || result.MergedIntoOther)
         };
     }
 
