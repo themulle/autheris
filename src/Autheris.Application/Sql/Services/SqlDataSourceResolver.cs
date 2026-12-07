@@ -2,6 +2,7 @@ namespace Autheris.Application.Sql.Services;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autheris.Application.Sql;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
@@ -33,7 +34,7 @@ public sealed class SqlDataSourceResolver
         string? denial = EvaluateAllowed(requested, tenantId, out string resolved);
         if (denial != null)
         {
-            throw new WebSqlPolicyException(denial);
+            throw new WebSqlPolicyException(denial) { AuditDenyCode = DmlDenyCodes.DataSourceNotAllowed };
         }
 
         return resolved;
@@ -138,6 +139,53 @@ public sealed class SqlDataSourceResolver
         return null;
     }
 
+    /// <summary>
+    /// Derives a <c>WebSql:DataSourceMappings</c> entry from <c>Dbt:DatabaseMappings</c> for a dbt database that WebSQL cannot reach
+    /// otherwise: the dbt sync registers the tables under the dbt database name, so WebSQL needs the same name-to-connection hop. An
+    /// entry is derived only when the database is a WebSQL data source the operator already allows (<c>DefaultDataSourceName</c> or
+    /// <c>AllowedDataSources</c>), has no explicit WebSQL mapping (an explicit entry always wins), is not itself a connection, and the
+    /// dbt target is an existing connection that is not a mapping key (one hop). The derived entry never widens an allowlist.
+    /// Returns the derived (database, connection) pairs; idempotent.
+    /// </summary>
+    public static IReadOnlyList<(string Database, string Connection)> ApplyDbtDataSourceMappings(GatewayOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.WebSql?.DataSourceMappings is not { } mappings ||
+            options.Dbt?.DatabaseMappings is not { Count: > 0 } dbtMappings ||
+            options.DataSources?.Connections is not { Count: > 0 } connections)
+        {
+            return [];
+        }
+
+        var derived = new List<(string Database, string Connection)>();
+        foreach (var (database, dbtTarget) in dbtMappings.OrderBy(m => m.Key, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(database) || string.IsNullOrWhiteSpace(dbtTarget) ||
+                TryGetMapping(options.WebSql, database, out _) ||
+                !IsAllowedWebSqlName(options.WebSql, database) ||
+                ResolveConnectionKey(options, database) is not null ||
+                TryGetMapping(options.WebSql, dbtTarget, out _))
+            {
+                continue;
+            }
+
+            string? connectionKey = connections.Keys.FirstOrDefault(k => string.Equals(k, dbtTarget.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (connectionKey is null)
+            {
+                continue;
+            }
+
+            mappings[database] = connectionKey;
+            derived.Add((database, connectionKey));
+        }
+
+        return derived;
+    }
+
+    private static bool IsAllowedWebSqlName(WebSqlOptions webSql, string name) =>
+        string.Equals(webSql.DefaultDataSourceName, name, StringComparison.OrdinalIgnoreCase) ||
+        (webSql.AllowedDataSources?.Contains(name, StringComparer.OrdinalIgnoreCase) ?? false);
+
     /// <summary>Whether <c>WebSql:DataSourceMappings</c> has an entry for <paramref name="name"/>; the entry's raw target (possibly blank) is returned unvalidated.</summary>
     public static bool TryGetMapping(WebSqlOptions? webSqlOptions, string? name, out string target)
     {
@@ -203,8 +251,12 @@ public sealed class SqlDataSourceResolver
                string.Equals(tableOrAlias, target.FullName, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static WebSqlTableDeniedException TableDenied(TableAccessTarget target) =>
-        new($"Access to table '{target.FullName}' is denied or the table is not registered in the governance catalog.");
+    public static WebSqlTableDeniedException TableDenied(TableAccessTarget target, string? auditDenyCode = null, string? auditPolicyReason = null) =>
+        new($"Access to table '{target.FullName}' is denied or the table is not registered in the governance catalog.")
+        {
+            AuditDenyCode = auditDenyCode,
+            AuditPolicyReason = auditPolicyReason
+        };
 
     public static bool MatchesPostgreSqlCatalogName(TableAccessTarget target, TableIdentifier catalogTable)
     {

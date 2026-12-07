@@ -524,6 +524,11 @@ public static partial class WebSqlEndpoints
             }
             catch (Exception ex)
             {
+                if (idempotencyLease != null)
+                {
+                    await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, tenantId, dataSource, logger);
+                }
+
                 await WriteWebSqlErrorAsync(httpContext, ex, logger, ct);
                 return;
             }
@@ -587,6 +592,7 @@ public static partial class WebSqlEndpoints
         // statement is governed therefore never start the response, so the 4xx/5xx status and the curated body can still be sent.
         Utf8JsonWriter? writer = null;
         MemoryStream? idempotencyBuffer = idempotencyLease != null ? new MemoryStream() : null;
+        bool governedExecutionCompleted = false;
         try
         {
             // The count runs first, as its own governed statement over the same fixed statement and filter (never the page window).
@@ -668,6 +674,7 @@ public static partial class WebSqlEndpoints
                     truncated = reader is IRowLimitProbe { HasMoreRows: true };
                 },
                 ct);
+            governedExecutionCompleted = true;
 
             if (writer == null)
             {
@@ -728,6 +735,12 @@ public static partial class WebSqlEndpoints
         }
         catch (Exception ex)
         {
+            // a DML statement (only DML holds an idempotency lease) that failed without its own DML audit record gets one here
+            if (idempotencyLease != null && !governedExecutionCompleted)
+            {
+                await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, tenantId, dataSource, logger);
+            }
+
             await WriteWebSqlErrorAsync(httpContext, ex, logger, ct);
         }
         finally
