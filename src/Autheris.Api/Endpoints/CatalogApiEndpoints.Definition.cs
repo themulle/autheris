@@ -340,20 +340,16 @@ public sealed record SetDatasetKeysDto(
     System.Collections.Generic.IReadOnlyList<string?>? PrimaryKeyDirections = null);
 
 
-/// <summary>Issue #111 (C-4): replace the admin-source tags of a dataset.</summary>
-public sealed record SetDatasetTagsDto(System.Collections.Generic.IReadOnlyList<string>? Tags);
-
-/// <summary>Issue #111 (C-4): add and remove admin-source tags.</summary>
-public sealed record ChangeDatasetTagsDto(System.Collections.Generic.IReadOnlyList<string>? Add, System.Collections.Generic.IReadOnlyList<string>? Remove);
-
-/// <summary>Discovery visibility settings of a dataset.</summary>
-public sealed record SetDatasetDiscoveryDto(
-    [property: System.Text.Json.Serialization.JsonPropertyName("hidden")] bool? Hidden = null,
-    [property: System.Text.Json.Serialization.JsonPropertyName("hiddenColumns")] System.Collections.Generic.IReadOnlyList<string>? HiddenColumns = null,
-    [property: System.Text.Json.Serialization.JsonPropertyName("samplesDisabled")] bool? SamplesDisabled = null);
-
-/// <summary>Issue #448: the requested privacy settings (minimum group size and non-personal flag).</summary>
-public sealed record SetDatasetPrivacyDto(string? MinGroupSize = null, bool? NonPersonal = null);
+/// <summary>Partial update of the catalog settings of a dataset; an absent or null member is unchanged, removal is an explicit value.</summary>
+public sealed record PatchDatasetCatalogSettingsDto(
+    System.Collections.Generic.IReadOnlyList<string>? Tags = null,
+    System.Collections.Generic.IReadOnlyList<string>? AddTags = null,
+    System.Collections.Generic.IReadOnlyList<string>? RemoveTags = null,
+    string? MinGroupSize = null,
+    bool? NonPersonal = null,
+    bool? Hidden = null,
+    System.Collections.Generic.IReadOnlyList<string>? HiddenColumns = null,
+    bool? SamplesDisabled = null);
 
 public sealed record DatasetTagDto(string Tag, string Source);
 

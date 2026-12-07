@@ -1,5 +1,6 @@
 namespace Autheris.Api.Endpoints;
 
+using Autheris.Api.Endpoints.Approvals;
 using Autheris.Api.Errors;
 using System;
 using System.Collections.Generic;
@@ -88,77 +89,6 @@ public static class GovernanceClassificationEndpoints
             return Results.Ok(proposal);
         }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationProposed);
 
-        // 2. Submit Approval / Review Transition (1-Stage or 2-Stage SoD)
-        app.MapPost("/api/governance/classification/transition", async (
-            TableClassificationTransitionPayload payload,
-            HttpContext httpContext,
-            IClassificationProposalStore store,
-            IClassificationWorkflowStateMachine stateMachine,
-            IGovernanceCapabilities? capabilities = null,
-            IGovernanceDomainRepository? domainRepository = null,
-            ITableMetadataRepository? tableMetadataRepository = null,
-            CancellationToken ct = default) =>
-        {
-            // The proposal is always loaded server-side; a client-supplied copy is a forgery attempt.
-            if (payload.Proposal != null || payload.Request == null)
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The proposal must not be supplied; it is loaded by ID server-side.", httpContext);
-            }
-
-            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
-            var proposal = await store.GetProposalByIdAsync(payload.Request.ProposalId, transitionTenant, ct).ConfigureAwait(false);
-            if (proposal == null)
-            {
-                return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
-            }
-
-            var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, domainRepository, tableMetadataRepository, ct).ConfigureAwait(false);
-            if (identity.Error != null)
-            {
-                return identity.Error;
-            }
-
-            // Reviewer identity and role come from the authenticated principal only; mismatching client values are rejected.
-            if (!string.IsNullOrWhiteSpace(payload.Request.ReviewerSid.Value) &&
-                !string.Equals(payload.Request.ReviewerSid.Value, identity.Sid.Value, StringComparison.OrdinalIgnoreCase))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "ReviewerSid must not be supplied or must match the authenticated principal.", httpContext);
-            }
-
-            if (!string.IsNullOrWhiteSpace(payload.Request.ReviewerRole) &&
-                !string.Equals(payload.Request.ReviewerRole, identity.Role, StringComparison.OrdinalIgnoreCase))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "ReviewerRole must not be supplied or must match the role derived from the authenticated principal.", httpContext);
-            }
-
-            var request = payload.Request with
-            {
-                ProposalId = proposal.ProposalId,
-                TableIdentifier = proposal.TableIdentifier,
-                ReviewerSid = identity.Sid,
-                ReviewerRole = identity.Role!,
-                TenantId = transitionTenant,
-                Caller = httpContext.User
-            };
-
-            var result = await stateMachine.TransitionAsync(proposal, request, ct).ConfigureAwait(false);
-            return result.Success ? Results.Ok(result) : Results.BadRequest(result);
-        }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
-
-        // 3. List Pending Proposals for Review Inbox (Filtered by tenant, role, or owner)
-        app.MapGet("/api/governance/classification/proposals/pending", async (
-            string? role,
-            string? owner,
-            HttpContext httpContext,
-            IClassificationProposalStore store,
-            CancellationToken ct) =>
-        {
-            var tenant = EndpointSecurity.GetRequestTenant(httpContext);
-            Sid? ownerSid = !string.IsNullOrWhiteSpace(owner) ? (Sid?)new Sid(owner) : null;
-            var proposals = await store.GetPendingProposalsAsync(tenant, role, ownerSid, ct).ConfigureAwait(false);
-            return Results.Ok(proposals);
-        }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Summarized, AuditEventTypes.ClassificationProposed);
-
         // 4. Get Proposal Details by Proposal ID
         app.MapGet("/api/governance/classification/proposals/{proposalId:guid}", async (
             Guid proposalId,
@@ -185,103 +115,9 @@ public static class GovernanceClassificationEndpoints
             return Results.Ok(proposal);
         }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Summarized, AuditEventTypes.ClassificationProposed);
 
-        // 5. Submit Human Approval (single decision by a Data Governance member or the data owner)
-        app.MapPost("/api/governance/classification/proposals/{proposalId:guid}/approve", async (
-            Guid proposalId,
-            ClassificationApprovalPayload payload,
-            HttpContext httpContext,
-            IClassificationProposalStore store,
-            IClassificationWorkflowStateMachine stateMachine,
-            IGovernanceCapabilities? capabilities = null,
-            IGovernanceDomainRepository? domainRepository = null,
-            ITableMetadataRepository? tableMetadataRepository = null,
-            CancellationToken ct = default) =>
-        {
-            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
-            var proposal = await store.GetProposalByIdAsync(proposalId, transitionTenant, ct).ConfigureAwait(false);
-            if (proposal == null)
-            {
-                return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
-            }
-
-            var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, domainRepository, tableMetadataRepository, ct).ConfigureAwait(false);
-            if (identity.Error != null)
-            {
-                return identity.Error;
-            }
-
-            if (!ClientIdentityMatches(payload.ReviewerSid, payload.ReviewerRole, identity))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "ReviewerSid/ReviewerRole are derived from the authenticated principal and must not be supplied.", httpContext);
-            }
-
-            var reviewerSid = identity.Sid;
-            var reviewerRole = identity.Role!;
-
-            var request = new TableClassificationApprovalRequest(
-                proposal.ProposalId,
-                proposal.TableIdentifier,
-                reviewerSid,
-                reviewerRole,
-                "APPROVE",
-                payload.ColumnDecisions ?? Array.Empty<ColumnClassificationDecision>(),
-                OverallComment: payload.OverallComment,
-                Justification: payload.Justification,
-                StepUpAuthToken: payload.StepUpAuthToken,
-                TenantId: transitionTenant,
-                Caller: httpContext.User);
-
-            var result = await stateMachine.TransitionAsync(proposal, request, ct).ConfigureAwait(false);
-            return result.Success ? Results.Ok(result) : Results.BadRequest(result);
-        }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
-
-        // 6. Submit Rejection
-        app.MapPost("/api/governance/classification/proposals/{proposalId:guid}/reject", async (
-            Guid proposalId,
-            ClassificationRejectionPayload payload,
-            HttpContext httpContext,
-            IClassificationProposalStore store,
-            IClassificationWorkflowStateMachine stateMachine,
-            IGovernanceCapabilities? capabilities = null,
-            IGovernanceDomainRepository? domainRepository = null,
-            ITableMetadataRepository? tableMetadataRepository = null,
-            CancellationToken ct = default) =>
-        {
-            var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
-            var proposal = await store.GetProposalByIdAsync(proposalId, transitionTenant, ct).ConfigureAwait(false);
-            if (proposal == null)
-            {
-                return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
-            }
-
-            var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, domainRepository, tableMetadataRepository, ct).ConfigureAwait(false);
-            if (identity.Error != null)
-            {
-                return identity.Error;
-            }
-
-            if (!ClientIdentityMatches(payload.ReviewerSid, payload.ReviewerRole, identity))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "ReviewerSid/ReviewerRole are derived from the authenticated principal and must not be supplied.", httpContext);
-            }
-
-            var reviewerSid = identity.Sid;
-            var reviewerRole = identity.Role!;
-
-            var request = new TableClassificationApprovalRequest(
-                proposal.ProposalId,
-                proposal.TableIdentifier,
-                reviewerSid,
-                reviewerRole,
-                "REJECT",
-                Array.Empty<ColumnClassificationDecision>(),
-                OverallComment: payload.Reason,
-                TenantId: transitionTenant,
-                Caller: httpContext.User);
-
-            var result = await stateMachine.TransitionAsync(proposal, request, ct).ConfigureAwait(false);
-            return result.Success ? Results.Ok(result) : Results.BadRequest(result);
-        }).RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
+        // 5. Decide a proposal: one decision by a Data Governance member or the data owner, APPROVE or REJECT.
+        app.MapPost("/api/governance/classification/proposals/{proposalId:guid}/decision", DecideProposalAsync)
+            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller).WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationTransitioned);
 
         // 7. Inspect Current Active Governance WORM Configuration Hash
         app.MapGet("/api/governance/classification/config-hash", (
@@ -295,6 +131,94 @@ public static class GovernanceClassificationEndpoints
         }).RequireAuthorization().WithAudit(AuditLevel.Summarized, AuditEventTypes.GovernanceConfigHashRead);
 
         return app;
+    }
+
+    private const int MaxFreeTextLength = 4000;
+    private const int MaxStepUpTokenLength = 4096;
+
+    /// <summary>
+    /// Decides one proposal. The proposal lookup (404) and the reviewer gate (403) run before the body is read; the action is parsed
+    /// only afterwards and both outcomes share the same gate.
+    /// </summary>
+    internal static async Task<IResult> DecideProposalAsync(
+        Guid proposalId,
+        HttpContext httpContext,
+        IClassificationProposalStore store,
+        IClassificationWorkflowStateMachine stateMachine,
+        IGovernanceCapabilities? capabilities = null,
+        IGovernanceDomainRepository? domainRepository = null,
+        ITableMetadataRepository? tableMetadataRepository = null,
+        CancellationToken ct = default)
+    {
+        var transitionTenant = EndpointSecurity.GetRequestTenant(httpContext);
+        var proposal = await store.GetProposalByIdAsync(proposalId, transitionTenant, ct).ConfigureAwait(false);
+        if (proposal == null)
+        {
+            return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
+        }
+
+        var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, domainRepository, tableMetadataRepository, ct).ConfigureAwait(false);
+        if (identity.Error != null)
+        {
+            return identity.Error;
+        }
+
+        var (payload, bodyError) = await ApprovalDecisionRequest.ReadAsync<ClassificationDecisionPayload>(httpContext, ct).ConfigureAwait(false);
+        if (payload == null)
+        {
+            return bodyError!;
+        }
+
+        if (!ApprovalDecisionRequest.TryReadAction(httpContext, payload.Action, out var action, out var actionError))
+        {
+            return actionError!;
+        }
+
+        if (!ClientIdentityMatches(payload.ReviewerSid, payload.ReviewerRole, identity))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "ReviewerSid/ReviewerRole are derived from the authenticated principal and must not be supplied.", httpContext);
+        }
+
+        if (!ApprovalDecisionRequest.TryNormalizeText(payload.Reason, MaxFreeTextLength, out var reason) ||
+            !ApprovalDecisionRequest.TryNormalizeText(payload.OverallComment, MaxFreeTextLength, out var comment) ||
+            !ApprovalDecisionRequest.TryNormalizeText(payload.Justification, MaxFreeTextLength, out var justification) ||
+            (payload.StepUpAuthToken is { Length: > MaxStepUpTokenLength }))
+        {
+            return ApprovalDecisionRequest.BadRequest(httpContext);
+        }
+
+        // The former rejection body required a reason; a REJECT keeps that contract through reason or overallComment.
+        if (action == ApprovalAction.Reject && string.IsNullOrWhiteSpace(string.IsNullOrWhiteSpace(reason) ? comment : reason))
+        {
+            return ApprovalDecisionRequest.BadRequest(httpContext);
+        }
+
+        var request = action == ApprovalAction.Reject
+            ? new TableClassificationApprovalRequest(
+                proposal.ProposalId,
+                proposal.TableIdentifier,
+                identity.Sid,
+                identity.Role!,
+                ApprovalActions.RejectWire,
+                Array.Empty<ColumnClassificationDecision>(),
+                OverallComment: string.IsNullOrWhiteSpace(reason) ? comment : reason,
+                TenantId: transitionTenant,
+                Caller: httpContext.User)
+            : new TableClassificationApprovalRequest(
+                proposal.ProposalId,
+                proposal.TableIdentifier,
+                identity.Sid,
+                identity.Role!,
+                ApprovalActions.ApproveWire,
+                payload.ColumnDecisions ?? Array.Empty<ColumnClassificationDecision>(),
+                OverallComment: comment,
+                Justification: justification,
+                StepUpAuthToken: payload.StepUpAuthToken,
+                TenantId: transitionTenant,
+                Caller: httpContext.User);
+
+        var result = await stateMachine.TransitionAsync(proposal, request, ct).ConfigureAwait(false);
+        return result.Success ? Results.Ok(result) : Results.BadRequest(result);
     }
 
     private static bool ClientIdentityMatches(string? clientSid, string? clientRole, ReviewerIdentity identity) =>
@@ -380,22 +304,15 @@ public static class GovernanceClassificationEndpoints
 }
 
 /// <summary>
-/// Transition request. <c>Proposal</c> must be null (the proposal is loaded server-side); reviewer identity fields in
-/// <c>Request</c> are derived from the authenticated principal and rejected with 400 when they disagree.
+/// Body of a proposal decision: <c>action</c> is <c>APPROVE</c> or <c>REJECT</c>. Reviewer identity members are derived from the
+/// authenticated principal and refused with 400 when they disagree.
 /// </summary>
-public sealed record TableClassificationTransitionPayload(
-    TableClassificationProposal? Proposal,
-    TableClassificationApprovalRequest Request);
-
-public sealed record ClassificationApprovalPayload(
-    IReadOnlyList<ColumnClassificationDecision>? ColumnDecisions,
-    string? ReviewerRole = null,
-    string? ReviewerSid = null,
+public sealed record ClassificationDecisionPayload(
+    string? Action,
+    IReadOnlyList<ColumnClassificationDecision>? ColumnDecisions = null,
+    string? Reason = null,
     string? OverallComment = null,
     string? Justification = null,
-    string? StepUpAuthToken = null);
-
-public sealed record ClassificationRejectionPayload(
-    string Reason,
-    string? ReviewerRole = null,
-    string? ReviewerSid = null);
+    string? StepUpAuthToken = null,
+    string? ReviewerSid = null,
+    string? ReviewerRole = null);

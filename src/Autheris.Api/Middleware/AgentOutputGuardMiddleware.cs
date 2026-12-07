@@ -296,6 +296,7 @@ public sealed class AgentOutputGuardMiddleware
                (path.StartsWithSegments("/api/v1/catalog", StringComparison.OrdinalIgnoreCase) &&
                 !IsCatalogSamplePath(path)) ||
                path.StartsWithSegments("/api/v1/me/limits", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/me/inbox", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/usage", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/profiles", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/products", StringComparison.OrdinalIgnoreCase) ||

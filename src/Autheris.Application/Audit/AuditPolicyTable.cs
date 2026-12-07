@@ -67,6 +67,7 @@ public static class AuditPolicyTable
         [AuditEventTypes.CatalogVisibilityChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.CatalogTagsChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.CatalogMinGroupSizeChanged] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.CatalogSettingsChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.CatalogProbeSuppressed] = AuditFailurePolicy.BestEffort,
         [AuditEventTypes.SourceMetadataReadBlocked] = AuditFailurePolicy.BestEffort,
         [AuditEventTypes.ServiceStarted] = AuditFailurePolicy.BestEffort,

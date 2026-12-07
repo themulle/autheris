@@ -25,15 +25,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 
-/// <summary>Decider read side (inbox, container grant overview) and catalog grant revocation.</summary>
+/// <summary>Decider read side (container grant overview) and catalog grant revocation.</summary>
 public static partial class ConsentApiEndpoints
 {
     private static void MapDecisionEndpoints(IEndpointRouteBuilder app, RouteGroupBuilder group)
     {
-        group.MapGet("/inbox", GetInboxAsync)
-            .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-
         group.MapPost("/catalog-grants/{id:guid}/revoke", RevokeCatalogGrantAsync)
             .RequireAuthorization(GatewayPolicies.GrantRevoke)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRevoked);
@@ -42,41 +38,6 @@ public static partial class ConsentApiEndpoints
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         MapDeputyEndpoints(app);
-    }
-
-    internal static async Task<IResult> GetInboxAsync(
-        HttpContext context,
-        [FromServices] PermissionInboxService inbox,
-        IRateLimiterService? rateLimiter = null,
-        IOptions<GovernanceOptions>? governanceOptions = null,
-        string? cursor = null,
-        int limit = 50,
-        CancellationToken ct = default)
-    {
-        if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
-        {
-            return limited;
-        }
-
-        if (cursor is not null && !ConsentRequestCursor.TryDecode(cursor, out _, out _))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.InvalidCursor, "The cursor is malformed.", context);
-        }
-
-        var (tenantId, userSid, _, isServicePrincipal, _, _) = ResolveCaller(context);
-        if (isServicePrincipal || !userSid.HasValue)
-        {
-            // Decisions are made by people; an application identity has no inbox.
-            return Results.Ok(new { items = Array.Empty<object>(), nextCursor = (string?)null });
-        }
-
-        var caller = context.GetSecurityContext() ?? SecurityPrincipalContext.FromPrincipal(context.User);
-        var page = await inbox.GetInboxAsync(caller, tenantId, cursor, limit, ct).ConfigureAwait(false);
-        return Results.Ok(new
-        {
-            items = page.Items.Select(static i => new { request = ToRequestDto(i.Request), capacity = i.Capacity.ToSqlString() }).ToArray(),
-            nextCursor = page.NextCursor
-        });
     }
 
     internal static async Task<IResult> GetContainerGrantsAsync(

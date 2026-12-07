@@ -78,7 +78,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
     public string RegisteredClientId { get; }
     public IServiceProvider Services => _services;
 
-    public static ConsentApiTestHarness Create(int decisionsPerMinute = 60, int readsPerMinute = 600)
+    public static ConsentApiTestHarness Create(int decisionsPerMinute = 60, int readsPerMinute = 600, int? proofPerMinute = null)
     {
         var clock = new FakeTimeProvider(FixedNow);
         var signer = EcdsaGrantRecordSigner.CreateEphemeral("test-grant-key-1");
@@ -101,7 +101,8 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
                 RateLimits = new ExternalApiRateLimitSettings
                 {
                     DecisionsAndRevokesPerMinute = decisionsPerMinute,
-                    ReadsPerMinute = readsPerMinute
+                    ReadsPerMinute = readsPerMinute,
+                    ProofPerMinute = proofPerMinute ?? new ExternalApiRateLimitSettings().ProofPerMinute
                 }
             }
         }));
@@ -245,7 +246,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
         }
 
         var body = new ConsentDecisionBody(
-            Decision: decision,
+            Action: decision,
             Reason: reason,
             ApproverSid: approverSid,
             ExpectedVersion: expectedVersion,
@@ -495,7 +496,7 @@ internal sealed class ConsentApiTestHarness : IAsyncDisposable
 
     public async Task<ExecutedEndpointResponse> VerifyGrantRecordsRangeAsync(ClaimsPrincipal caller, GrantRecordVerifyRequest body)
     {
-        if (!(await AuthorizeAsync(caller, GatewayPolicies.GrantVerify)).Succeeded)
+        if (!(await AuthorizeAsync(caller, GatewayPolicies.GrantRecordVerify)).Succeeded)
         {
             return ForbiddenResponse();
         }

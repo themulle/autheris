@@ -212,7 +212,7 @@ exposures:
             return
 
         # 5. dbt: Proposal Approval
-        if path.startswith("/modules/dbt/proposals/") and path.endswith("/approve"):
+        if path.startswith("/modules/dbt/proposals/") and path.endswith("/decision"):
             prop_id = path.split("/")[-2]
             self.send_json(200, {
                 "id": prop_id,

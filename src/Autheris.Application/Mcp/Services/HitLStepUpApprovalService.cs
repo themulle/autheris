@@ -557,7 +557,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         var (acquired, distLock) = await AcquireDistributedLockAsync(approvalId, ct).ConfigureAwait(false);
         if (!acquired)
         {
-            return new HitLApprovalResult(false, entry.Ticket, "Ticket is currently being decided on another cluster node. Please retry.");
+            return new HitLApprovalResult(false, entry.Ticket, "Ticket is currently being decided on another cluster node. Please retry.", HitLDecisionOutcome.Contended);
         }
 
         try
@@ -570,7 +570,8 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
                     return new HitLApprovalResult(
                         false,
                         entry.Ticket,
-                        $"Ticket is already in status '{entry.Ticket.Status}'. Cannot reject."
+                        $"Ticket is already in status '{entry.Ticket.Status}'. Cannot reject.",
+                        HitLDecisionOutcome.AlreadyDecided
                     );
                 }
 
@@ -583,7 +584,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
                 entry.Ticket = rejected with { Signature = ComputeTicketSignature(_hmacKey, rejected) };
                 entry.CompletedAt = _timeProvider.GetUtcNow();
 
-                rejectedResult = new HitLApprovalResult(false, entry.Ticket, entry.Ticket.RejectionReason);
+                rejectedResult = new HitLApprovalResult(false, entry.Ticket, entry.Ticket.RejectionReason, HitLDecisionOutcome.Applied);
                 entry.Tcs.TrySetResult(rejectedResult);
             }
 
@@ -751,7 +752,8 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         return new HitLApprovalResult(
             false,
             new HitLApprovalTicket(approvalId, "Unknown", "Unknown", "Unknown", TableIdentifier.Parse("public.unknown"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HitLApprovalStatus.Rejected),
-            "Approval ticket not found."
+            "Approval ticket not found.",
+            HitLDecisionOutcome.NotFound
         );
     }
 

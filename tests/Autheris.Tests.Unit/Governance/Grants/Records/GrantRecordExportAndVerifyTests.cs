@@ -251,7 +251,7 @@ public sealed class GrantRecordExportAndVerifyTests
         bundle.ChainVerified.ShouldBeTrue();
 
         var verifyCtx = CreateHttpContext(TenantA, role);
-        var verifyResult = await ConsentWorkflowAdminEndpoints.VerifyGrantRecordsAsync(
+        var verifyResult = await ConsentApiEndpoints.VerifyGrantRecordsRangeAsync(
             new GrantRecordVerifyRequest(GrantId: consentId, Records: bundle.Records),
             verifyCtx,
             service);
@@ -276,10 +276,11 @@ public sealed class GrantRecordExportAndVerifyTests
         await (await ConsentWorkflowAdminEndpoints.ExportGrantRecordAsync(tenantAGrantId, lowPrivCtx, service)).ExecuteAsync(lowPrivCtx);
         lowPrivCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
-        var lowPrivVerifyCtx = CreateHttpContext(TenantA, "DataConsumer");
-        await (await ConsentWorkflowAdminEndpoints.VerifyGrantRecordsAsync(
-            new GrantRecordVerifyRequest(GrantId: tenantAGrantId), lowPrivVerifyCtx, service)).ExecuteAsync(lowPrivVerifyCtx);
-        lowPrivVerifyCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        // Verification is gated by the route policy; the handler itself applies the tenant rule to every caller.
+        var foreignVerifyCtx = CreateHttpContext(TenantA, "SecurityAuditor");
+        await (await ConsentApiEndpoints.VerifyGrantRecordsRangeAsync(
+            new GrantRecordVerifyRequest(GrantId: tenantAGrantId, TenantId: TenantB.Value), foreignVerifyCtx, service)).ExecuteAsync(foreignVerifyCtx);
+        foreignVerifyCtx.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         // Non-ClusterAdmin requesting explicit cross-tenant tenantId -> 403 CROSS_TENANT_ACCESS_FORBIDDEN
         var crossTenantCtx = CreateHttpContext(TenantA, "TenantAdmin");

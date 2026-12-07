@@ -182,6 +182,8 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     {
         var endpoints = MapAndGetEndpoints(b => b.MapGovernanceEndpoints());
         endpoints.Count.ShouldBe(17);
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consents/proposals/{id:guid}/confirm");
+        endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consents/proposals/{id:guid}/reject");
         AssertAllProtectedRoutesHaveNamedPolicy(endpoints);
 
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish);
@@ -193,8 +195,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         // Amendment 6: Data Governance applies, IT administration submits proposals (the handler decides); one Data Governance member decides.
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/apply", GatewayPolicies.AdminOnly);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/consents/proposals/{id:guid}", GatewayPolicies.AdminOnly);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/proposals/{id:guid}/confirm", GatewayPolicies.GovernanceAdmin);
-        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/proposals/{id:guid}/reject", GatewayPolicies.GovernanceAdmin);
+        AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/consents/proposals/{id:guid}/decision", GatewayPolicies.GovernanceAdmin);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/audit", GatewayPolicies.AuthenticatedCaller);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/grants", GatewayPolicies.AuditRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/governance/sunsetting/rules", GatewayPolicies.SunsettingRead);

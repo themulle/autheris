@@ -54,10 +54,6 @@ public static partial class ConsentWorkflowAdminEndpoints
             .RequireAuthorization(GatewayPolicies.AuditRead)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditExport);
 
-        app.MapPost("/api/v1/admin/consent/grant-records/verify", VerifyGrantRecordsAsync)
-            .RequireAuthorization(GatewayPolicies.AuditRead)
-            .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
-
         return app;
     }
 

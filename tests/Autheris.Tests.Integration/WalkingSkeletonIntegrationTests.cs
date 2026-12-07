@@ -235,7 +235,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
         var apprResponse = await approverClient.PostAsJsonAsync(
             $"/api/v1/consent/requests/{requestId}/decision",
-            new { decision = "approve", expectedVersion = 1 });
+            new { action = "APPROVE", expectedVersion = 1 });
         apprResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var apprBody = await apprResponse.Content.ReadAsStringAsync();
         apprBody.ShouldContain("APPROVED");

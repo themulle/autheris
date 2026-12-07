@@ -179,7 +179,7 @@ public sealed class ConsentReviewerRoleTests
         caps.IsGovernance(reviewer, new TenantId(TenantA)).ShouldBeFalse();
 
         // Non-owner ConsentReviewer cannot decide Bob's request or revoke Bob's grant.
-        var decideResp = await harness.DecideAsync(reviewer, bobReq.Id, "approve", "idem-rev-1", ifMatch: "\"r1\"", expectedVersion: 1);
+        var decideResp = await harness.DecideAsync(reviewer, bobReq.Id, "APPROVE", "idem-rev-1", ifMatch: "\"r1\"", expectedVersion: 1);
         decideResp.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         var revokeResp = await harness.RevokeGrantAsync(reviewer, bobGrant.Id, "Unauthorized cleanup", "idem-rev-2");

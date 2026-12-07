@@ -138,7 +138,7 @@ public sealed class ObserverEndpointSecurityTests
         await using var __ = harness;
         var observer = Observer(ExternalApiPermissions.ConsentRead, ExternalApiPermissions.ConsentObserve, ExternalApiPermissions.ConsentDecide);
 
-        var decision = await harness.DecideAsync(observer, routed.Id, "approve", "idem-observer-1", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
+        var decision = await harness.DecideAsync(observer, routed.Id, "APPROVE", "idem-observer-1", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
         decision.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         decision.Body.ShouldContain(ConsentDecisionErrorCodes.ObserverNotPermitted);
         harness.Denials.Denials.ShouldContain(d => d.Reason == ConsentDecisionDenialReasons.Observer);
@@ -152,7 +152,7 @@ public sealed class ObserverEndpointSecurityTests
         harness.RegisterExternalSystem("tenant-a", ObserverClient, enabled: true, ExternalWorkflowSystemRole.Observer);
         var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-observer-revoke");
         var decideClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
-        var decided = await harness.DecideAsync(decideClient, req.Id, "approve", "idem-observer-grant", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
+        var decided = await harness.DecideAsync(decideClient, req.Id, "APPROVE", "idem-observer-grant", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
         decided.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var grantId = decided.ReadJson().GetProperty("activatedGrant").GetProperty("id").GetGuid();
 

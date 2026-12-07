@@ -186,7 +186,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         var proposalId = firstProposal.GetProperty("id").GetString();
 
         // 3. R-EXT-1: approving a proposal for a table that is not in the catalog has no effect -> 409, still pending
-        var conflictResponse = await client.PostAsync($"/modules/dbt/proposals/{proposalId}/approve", null);
+        var conflictResponse = await client.PostAsJsonAsync($"/modules/dbt/proposals/{proposalId}/decision", new { action = "APPROVE" });
         conflictResponse.StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         // 4. Register the table, then the approval applies the masking rule
@@ -210,7 +210,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
             });
         }
 
-        var approveResponse = await client.PostAsync($"/modules/dbt/proposals/{proposalId}/approve", null);
+        var approveResponse = await client.PostAsJsonAsync($"/modules/dbt/proposals/{proposalId}/decision", new { action = "APPROVE" });
         approveResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var approveBody = await approveResponse.Content.ReadAsStringAsync();
         approveBody.ShouldContain("\"status\":1"); // DbtProposalStatus.Approved

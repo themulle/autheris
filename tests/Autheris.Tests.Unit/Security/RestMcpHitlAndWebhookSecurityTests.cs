@@ -142,19 +142,6 @@ public class RestMcpHitlAndWebhookSecurityTests
     }
 
     [Fact]
-    public void C05_PendingListing_WithoutQueryTenant_UsesOwnTenant_AndForeignTenantRequiresClusterAdmin()
-    {
-        var steward = CreateContext("tenant-a", ["DataSteward"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STEWARD"));
-
-        HitLEndpoints.ResolveListingTenant(steward, null).ShouldBe("tenant-a");
-        HitLEndpoints.ResolveListingTenant(steward, "tenant-a").ShouldBe("tenant-a");
-        HitLEndpoints.ResolveListingTenant(steward, "tenant-b").ShouldBeNull();
-
-        var clusterAdmin = CreateContext("tenant-a", ["ClusterAdmin"], new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ROOT"));
-        HitLEndpoints.ResolveListingTenant(clusterAdmin, "tenant-b").ShouldBe("tenant-b");
-    }
-
-    [Fact]
     public void C05_ApproverRole_IsRequired()
     {
         EndpointSecurity.IsApprover(CreateContext("tenant-a", ["Developer"]).User).ShouldBeFalse();

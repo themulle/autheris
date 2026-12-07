@@ -156,7 +156,7 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             idempotencyKey: "write-rules-decide-" + Guid.NewGuid().ToString("N"));
         var decideResponse = await approverClient.PostAsJsonAsync(
             $"/api/v1/consent/requests/{requestId:D}/decision",
-            new { decision = "Approve", expectedVersion });
+            new { action = "APPROVE", expectedVersion });
 
         var decideBody = await decideResponse.Content.ReadAsStringAsync();
         decideResponse.StatusCode.ShouldBe(HttpStatusCode.OK, decideBody);

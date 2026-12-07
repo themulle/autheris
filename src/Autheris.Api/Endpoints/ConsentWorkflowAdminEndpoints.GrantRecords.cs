@@ -32,28 +32,6 @@ public static partial class ConsentWorkflowAdminEndpoints
             : Results.Ok(bundle);
     }
 
-    internal static async Task<IResult> VerifyGrantRecordsAsync(
-        GrantRecordVerifyRequest? body,
-        HttpContext context,
-        IGrantRecordExportService exportService,
-        CancellationToken ct = default)
-    {
-        if (!TryAuthorizeGrantRecordCaller(context, body?.TenantId, out var targetTenant, out var errorResult))
-        {
-            return errorResult!;
-        }
-
-        if (body is null)
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Verification request body is required.", context);
-        }
-
-        var result = await exportService.VerifyAsync(targetTenant, body, ct).ConfigureAwait(false);
-        return result is null
-            ? ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, "Grant record was not found.", context)
-            : Results.Ok(result);
-    }
-
     private static bool TryAuthorizeGrantRecordCaller(
         HttpContext context,
         string? requestedTenantId,
@@ -78,7 +56,21 @@ public static partial class ConsentWorkflowAdminEndpoints
             return false;
         }
 
-        var callerTenant = EndpointSecurity.GetRequestTenant(context);
+        return TryResolveGrantRecordTenant(context, EndpointSecurity.GetRequestTenant(context), requestedTenantId, out targetTenant, out errorResult);
+    }
+
+    /// <summary>
+    /// Tenant rule shared by the grant record routes: no tenant or the caller's own tenant resolves to the caller's tenant, an invalid value is
+    /// a 400, a foreign tenant needs the canonical ClusterAdmin. The refusal text is fixed and carries no tenant value.
+    /// </summary>
+    internal static bool TryResolveGrantRecordTenant(
+        HttpContext context,
+        TenantId callerTenant,
+        string? requestedTenantId,
+        out TenantId targetTenant,
+        out IResult? errorResult)
+    {
+        targetTenant = default;
         if (string.IsNullOrWhiteSpace(requestedTenantId))
         {
             targetTenant = callerTenant;

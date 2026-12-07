@@ -254,34 +254,10 @@ public static partial class CatalogApiEndpoints
         .RequireAuthorization()
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        group.MapPut("/datasets/{id}/tags", PutDatasetTagsHandler)
+        group.MapPatch("/datasets/{id}/catalog-settings", PatchDatasetCatalogSettingsHandler)
+        .WithRequestBodyLimit(PatchBodyLimitBytes)
         .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogTagsChanged);
-
-        group.MapPost("/datasets/{id}/tags", PostDatasetTagsHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogTagsChanged);
-
-        group.MapPut("/datasets/{id}/discovery", PutDatasetDiscoveryHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogVisibilityChanged);
-
-        group.MapPut("/datasets/{id}/privacy", PutDatasetPrivacyHandler)
-        .RequireAuthorization()
-        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogMinGroupSizeChanged);
-    }
-
-    internal static async Task<IResult> PutDatasetPrivacyHandler(
-        string id,
-        SetDatasetPrivacyDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request is null || (request.MinGroupSize is null && !request.NonPersonal.HasValue)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null, request.MinGroupSize, request.NonPersonal);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
+        .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogSettingsChanged);
     }
 
     internal static async Task<IResult> GetDatasetCatalogSettingsHandler(
@@ -291,46 +267,7 @@ public static partial class CatalogApiEndpoints
         CancellationToken ct)
         => MapCatalogResult(await service.GetAsync(httpContext.User, id, ct).ConfigureAwait(false));
 
-    internal static async Task<IResult> PutDatasetTagsHandler(
-        string id,
-        SetDatasetTagsDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request?.Tags is null
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(request.Tags, null, null);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
-    }
-
-    internal static async Task<IResult> PostDatasetTagsHandler(
-        string id,
-        ChangeDatasetTagsDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request is null || (request.Add is null && request.Remove is null)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, request.Add, request.Remove);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
-    }
-
-    internal static async Task<IResult> PutDatasetDiscoveryHandler(
-        string id,
-        SetDatasetDiscoveryDto? request,
-        [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Governance.Interfaces.IDatasetCatalogAdminService service,
-        HttpContext httpContext,
-        CancellationToken ct)
-    {
-        var edit = request is null || (!request.Hidden.HasValue && request.HiddenColumns is null && !request.SamplesDisabled.HasValue)
-            ? new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null) { Malformed = true }
-            : new Autheris.Application.Governance.Interfaces.DatasetCatalogEdit(null, null, null, null, null, request.Hidden, request.HiddenColumns, request.SamplesDisabled);
-        return MapCatalogResult(await service.ApplyAsync(httpContext.User, id, edit, "admin", ct).ConfigureAwait(false));
-    }
-
-    /// <summary>One mapping for all four routes; NotFound has one fixed body so unknown, inactive and non-manageable datasets cannot be told apart.</summary>
+    /// <summary>One mapping for GET and PATCH catalog-settings; NotFound has one fixed body so unknown, inactive and non-manageable datasets cannot be told apart.</summary>
     private static IResult MapCatalogResult(Autheris.Application.Governance.Interfaces.DatasetCatalogResult result)
     {
         switch (result.Outcome)

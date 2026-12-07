@@ -110,9 +110,9 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
                     });
                 }
 
-                using var hideResponse = await admin.PutAsJsonAsync(
-                    $"/api/v1/catalog/datasets/{hiddenId}/discovery",
-                    new { hidden = true });
+                using var hideResponse = await admin.PatchAsync(
+                    $"/api/v1/catalog/datasets/{hiddenId}/catalog-settings",
+                    System.Net.Http.Json.JsonContent.Create(new { hidden = true }));
                 hideResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
                 var hiddenMeta = await repo.GetTableMetadataAsync(hiddenId);

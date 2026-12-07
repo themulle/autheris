@@ -29,6 +29,93 @@ internal static partial class DbtEndpoints
 {
     private static readonly GatewayRoleEvaluator RoleEvaluator = new GatewayRoleEvaluator();
 
+    private static readonly JsonSerializerOptions DecisionJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+
+    private const long MaxDecisionBodyBytes = 16 * 1024;
+
+    /// <summary>Body of a proposal decision: <c>action</c> is <c>APPROVE</c> or <c>REJECT</c>; the service records no reason, so none is accepted.</summary>
+    internal sealed record DbtProposalDecisionRequest(string? Action);
+
+    /// <summary>
+    /// Decides a proposal. dbt proposals carry no tenant and change global masking metadata, so only the canonical ClusterAdmin may decide
+    /// (APPROVE and REJECT share the gate); the body is read and the action parsed only afterwards.
+    /// </summary>
+    internal static async Task<IResult> HandleProposalDecisionAsync(
+        [FromServices] IModuleRequestContext requestContext,
+        Guid id,
+        [FromServices] IDbtMetadataIngestionService dbtService,
+        HttpContext context)
+    {
+        if (!requestContext.IsGlobalGovernanceAdmin(context.User))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        // EP-13: the decision is attributed to the canonical caller identity (SID), never to a display name or a placeholder.
+        var user = requestContext.GetCallerIdentity(context);
+        if (string.IsNullOrWhiteSpace(user))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        const string invalidDecision = "The decision request is invalid; the action must be APPROVE or REJECT.";
+        var (json, readError) = await requestContext.TryReadBodyAsync(context.Request, MaxDecisionBodyBytes, "The decision body exceeds the maximum allowed size (16 KB).", context.RequestAborted);
+        if (json == null)
+        {
+            return readError!;
+        }
+
+        DbtProposalDecisionRequest? body = null;
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                body = JsonSerializer.Deserialize<DbtProposalDecisionRequest>(json, DecisionJsonOptions);
+            }
+            catch (JsonException)
+            {
+                body = null;
+            }
+        }
+
+        var isApprove = string.Equals(body?.Action, "APPROVE", StringComparison.Ordinal);
+        var isReject = string.Equals(body?.Action, "REJECT", StringComparison.Ordinal);
+        if (!isApprove && !isReject)
+        {
+            return requestContext.BadRequest("BAD_REQUEST", invalidDecision, context);
+        }
+
+        try
+        {
+            if (isApprove)
+            {
+                return Results.Ok(await dbtService.ApproveProposalAsync(id, user, context.RequestAborted));
+            }
+
+            var rejected = await dbtService.RejectProposalAsync(id, user, context.RequestAborted);
+            context.Features.Get<AuditContext>()?.Allow(AuditEventTypes.ConsentDenied);
+            return Results.Ok(rejected);
+        }
+        catch (KeyNotFoundException)
+        {
+            return requestContext.NotFound("The proposal was not found.", context);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // R-EXT-1: not pending, not applicable (RLS) or blocked by the ratchet; the status is unchanged.
+            LogFailure(context, ex, "DBT_PROPOSAL_CONFLICT");
+            return requestContext.Problem(
+                StatusCodes.Status409Conflict,
+                "DBT_PROPOSAL_CONFLICT",
+                isApprove ? "The proposal cannot be approved in its current state." : "The proposal cannot be rejected in its current state.",
+                context);
+        }
+    }
+
     public static void MapEndpoints(IModuleEndpointRegistrar endpoints, long maxManifestBytes = DbtModuleOptions.DefaultMaxManifestBytes)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
@@ -85,78 +172,8 @@ internal static partial class DbtEndpoints
             return Results.Ok(proposals);
         }).WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
-        app.MapPost("/proposals/{id:guid}/approve", async (
-            [FromServices] IModuleRequestContext requestContext,
-            Guid id,
-            [FromServices] IDbtMetadataIngestionService dbtService,
-            HttpContext context) =>
-        {
-            // SEC M-11: dbt proposals carry no tenant and change global masking metadata ->
-            // canonical ClusterAdmin only (OD-9) may decide.
-            if (!requestContext.IsGlobalGovernanceAdmin(context.User))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            // EP-13: the decision is attributed to the canonical caller identity (SID), never to a display name or a placeholder.
-            var user = requestContext.GetCallerIdentity(context);
-            if (string.IsNullOrWhiteSpace(user))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            try
-            {
-                var approved = await dbtService.ApproveProposalAsync(id, user, context.RequestAborted);
-                return Results.Ok(approved);
-            }
-            catch (KeyNotFoundException)
-            {
-                return requestContext.NotFound("The proposal was not found.", context);
-            }
-            catch (InvalidOperationException ex)
-            {
-                // R-EXT-1: not pending, not applicable (RLS) or blocked by the ratchet; the status is unchanged.
-                LogFailure(context, ex, "DBT_PROPOSAL_CONFLICT");
-                return requestContext.Problem(StatusCodes.Status409Conflict, "DBT_PROPOSAL_CONFLICT", "The proposal cannot be approved in its current state.", context);
-            }
-        }).WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
-
-        app.MapPost("/proposals/{id:guid}/reject", async (
-            [FromServices] IModuleRequestContext requestContext,
-            Guid id,
-            [FromServices] IDbtMetadataIngestionService dbtService,
-            HttpContext context) =>
-        {
-            // SEC M-11: dbt proposals carry no tenant and change global masking metadata ->
-            // canonical ClusterAdmin only (OD-9) may decide.
-            if (!requestContext.IsGlobalGovernanceAdmin(context.User))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            // EP-13: the decision is attributed to the canonical caller identity (SID), never to a display name or a placeholder.
-            var user = requestContext.GetCallerIdentity(context);
-            if (string.IsNullOrWhiteSpace(user))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            try
-            {
-                var rejected = await dbtService.RejectProposalAsync(id, user, context.RequestAborted);
-                return Results.Ok(rejected);
-            }
-            catch (KeyNotFoundException)
-            {
-                return requestContext.NotFound("The proposal was not found.", context);
-            }
-            catch (InvalidOperationException ex)
-            {
-                LogFailure(context, ex, "DBT_PROPOSAL_CONFLICT");
-                return requestContext.Problem(StatusCodes.Status409Conflict, "DBT_PROPOSAL_CONFLICT", "The proposal cannot be rejected in its current state.", context);
-            }
-        }).WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentDenied);
+        app.MapPost("/proposals/{id:guid}/decision", HandleProposalDecisionAsync)
+          .WithModuleAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved);
 
         // dbt Health & Circuit Breaker Endpoints (F-DBT-1)
         app.MapPost("/run-results", async (

@@ -131,7 +131,7 @@ public sealed class ConsentOnlyTokenTests
 
         foreach (var (method, path) in new[]
         {
-            ("GET", "/api/v1/consent/inbox"),
+            ("GET", "/api/v1/me/inbox"),
             ("POST", "/api/v1/consent/requests/00000000-0000-0000-0000-000000000001/decision")
         })
         {
@@ -148,7 +148,7 @@ public sealed class ConsentOnlyTokenTests
     }
 
     [Theory]
-    [InlineData("GET", "/api/v1/consent/inbox")]
+    [InlineData("GET", "/api/v1/me/inbox")]
     [InlineData("POST", "/api/v1/consent/requests/00000000-0000-0000-0000-000000000001/decision")]
     [InlineData("GET", "/api/v1/consent/grants")]
     [InlineData("GET", "/api/v1/catalog/search")]
