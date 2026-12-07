@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Api.Errors;
 using Autheris.Api.Security;
 using Autheris.Application.Governance.Rights;
 using Autheris.Application.Governance.SingleApproval;

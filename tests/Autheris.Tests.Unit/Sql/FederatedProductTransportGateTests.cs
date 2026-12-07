@@ -71,11 +71,11 @@ public sealed class FederatedProductTransportGateTests
 
         var gatewayOptions = new GatewayOptions
         {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["other_default", "crm", "logistics"] },
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
                 DefaultDataSourceName = "other_default",
-                AllowedDataSources = ["other_default", "crm", "logistics"],
                 CrossSource = new CrossSourceOptions { Enabled = crossSourceEnabled, AllowedTransports = ["WebSql", "Trino"], TimeoutSeconds = crossSourceTimeoutSeconds > 0 ? crossSourceTimeoutSeconds : new CrossSourceOptions().TimeoutSeconds }
             },
             DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxMemory = "128MB", MaxTempDirectorySize = "0B" }
@@ -86,7 +86,7 @@ public sealed class FederatedProductTransportGateTests
         var pdp = new Pdp(denyProducts);
         var staging = new CapturingStaging();
         var duckDb = new DuckDbOlapEngine(gatewayOptions.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance);
-        var router = new CrossSourceQueryRouter(tables, gatewayOptions.WebSql.CrossSource, gatewayOptions.WebSql);
+        var router = new CrossSourceQueryRouter(tables, gatewayOptions.WebSql.CrossSource, gatewayOptions);
         var federated = new FederatedDuckDbExecutionService(
             options, auditRepo, router, new CrossSourcePlanner(FastSqlEngine.Default), staging, duckDb,
             sqlEngine: FastSqlEngine.Default,

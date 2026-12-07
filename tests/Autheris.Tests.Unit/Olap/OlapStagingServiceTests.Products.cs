@@ -94,9 +94,9 @@ public sealed partial class OlapStagingServiceTests
             Cost = withCostQuota ? new SpyCost() : null;
             var options = GatewayOptions = Options.Create(new GatewayOptions
             {
+                DataSources = new SqlDataSourceOptions { Allowlist = ["sales", ProductSource.Name] },
                 WebSql = new WebSqlOptions
                 {
-                    AllowedDataSources = ["sales", ProductSource.Name],
                     CrossSource = new CrossSourceOptions { Enabled = crossSourceEnabled, MaxTableCount = crossSourceMaxTables, AllowedTransports = ["WebSql", "Trino"] }
                 },
                 DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxStagedRowsPerTable = maxStagedRowsPerTable }

@@ -953,7 +953,7 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
 | `WebSql:AllowDml` | `bool` | `false` | Allows write operations (`INSERT`, `UPDATE`, `DELETE`) based on explicitly approved write rules (`WriteRules`) in consents/access profiles. Startup fails unless `DataSources:RequireTenantColumn=true`, `WebSql:MaxAffectedRows` is greater than 0, and a cluster-wide idempotency store (`Caching:Redis:Enabled = true`) is configured. DML on `/api/v1/sql` requires the `Idempotency-Key` header. |
 | `WebSql:MaxAffectedRows` | `long` | `1000` | Maximum permitted row count for DML; exceeding it triggers an automatic rollback. |
 | `WebSql:RejectUnfilteredDml` | `bool` | `true` | Prevents unfiltered `UPDATE`/`DELETE` statements (`WHERE 1=1`, `WHERE true`). |
-| `WebSql:DataSourceMappings` | `Dictionary<string, string>` | `{}` | Logical data source name (catalog `source_name`) to `DataSources:Connections` key, one hop. A dbt database listed in `DefaultDataSourceName`/`AllowedDataSources` without an entry here takes the connection of its `Dbt:DatabaseMappings` entry (see below). |
+| `WebSql:DataSourceMappings` | `Dictionary<string, string>` | `{}` | Logical data source name (catalog `source_name`) to `DataSources:Connections` key, one hop. A dbt database enabled as `WebSql:DefaultDataSourceName` or in `DataSources:Allowlist` without an entry here takes the connection of its `Dbt:DatabaseMappings` entry (see below). |
 
 ```json
 "WebSql": {
@@ -991,11 +991,11 @@ A consent with write rules follows the request and approval workflow. Separation
 
 #### dbt databases and `WebSql:DataSourceMappings`
 
-The dbt sync registers tables under the dbt `database` as `source_name` and resolves the connection through `Dbt:DatabaseMappings`. WebSQL resolves the same name through `WebSql:DataSourceMappings`. When a dbt database is a WebSQL data source the operator already allows (`DefaultDataSourceName` or `AllowedDataSources`) and has no explicit WebSQL entry, the gateway derives `WebSql:DataSourceMappings:<database>` from the dbt mapping at startup and logs one Information line per derived entry (names only). An explicit WebSQL entry always wins. The derivation never adds a data source to an allowlist, never applies to a database that is itself a connection key, and skips a dbt target that is not an existing connection or is itself a mapping key (the startup warning then remains).
+The dbt sync registers tables under the dbt `database` as `source_name` and resolves the connection through `Dbt:DatabaseMappings`. WebSQL resolves the same name through `WebSql:DataSourceMappings`. When a dbt database is a data source the operator already enables (`WebSql:DefaultDataSourceName` or `DataSources:Allowlist`) and has no explicit WebSQL entry, the gateway derives `WebSql:DataSourceMappings:<database>` from the dbt mapping at startup and logs one Information line per derived entry (names only). An explicit WebSQL entry always wins. The derivation never adds a data source to the allowlist, never applies to a database that is itself a connection key, and skips a dbt target that is not an existing connection or is itself a mapping key (the startup warning then remains).
 
 ```json
 "Dbt": { "DatabaseMappings": { "lwe_dap_dev": "kostentransparenz_dbx" } },
-"WebSql": { "AllowedDataSources": ["lwe_dap_dev"] }
+"DataSources": { "Allowlist": ["lwe_dap_dev"] }
 ```
 
 #### Row Limits per Transport (`RowLimits`)

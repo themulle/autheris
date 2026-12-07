@@ -160,7 +160,7 @@ A statement over a limit is rejected with `SqlLimitExceededException`; it is nev
 `DataSources:Connections:<name>:RequireDefaultSchema` (default `true`) applies to PostgreSQL and Oracle sources:
 
 - With `true` and no `DefaultSchema` the gateway refuses to start (the connection factory would refuse the source at request time).
-- A WebSQL-reachable PostgreSQL or Oracle source (default data source, `AllowedDataSources`, `DataSourceMappings`, `TenantDataSourceAllowlist`) always needs `DefaultSchema`, regardless of the flag.
+- A WebSQL-reachable PostgreSQL or Oracle source (default data source, `DataSources:Allowlist`, `DataSourceMappings`, `TenantDataSourceAllowlist`) always needs `DefaultSchema`, regardless of the flag.
 - `false` is only for a source that no WebSQL path reaches. SQL Server ignores both settings.
 
 ### 4.2 Other session settings
