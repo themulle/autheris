@@ -132,7 +132,7 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     [Fact]
     public async Task TwoRowFiltersOnSameColumn_ReApplied_AreUnchanged()
     {
-        var policy = Policy(SingleRules, [Filter("region", "NEQ", "[\"US\"]"), Filter("region", "NEQ", "[\"CN\"]")]);
+        var policy = Policy(SingleRules, [Filter("region", "NEQ", "\"US\""), Filter("region", "NEQ", "\"CN\"")]);
 
         var (h, second) = await ApplyTwiceAsync(policy, policy);
 
@@ -142,8 +142,8 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     [Fact]
     public async Task TwoRowFiltersOnSameColumn_ReApplied_AreUnchanged_InAnyOrder()
     {
-        var first = Policy(SingleRules, [Filter("region", "NEQ", "[\"US\"]"), Filter("region", "NEQ", "[\"CN\"]")]);
-        var reordered = Policy(SingleRules, [Filter("region", "NEQ", "[\"CN\"]"), Filter("region", "NEQ", "[\"US\"]")]);
+        var first = Policy(SingleRules, [Filter("region", "NEQ", "\"US\""), Filter("region", "NEQ", "\"CN\"")]);
+        var reordered = Policy(SingleRules, [Filter("region", "NEQ", "\"CN\""), Filter("region", "NEQ", "\"US\"")]);
 
         var (h, second) = await ApplyTwiceAsync(first, reordered);
 
@@ -200,13 +200,13 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     public static TheoryData<string, IReadOnlyList<DeclarativeRowFilter>, IReadOnlyList<DeclarativeRowFilter>> RowFilterChanges => new()
     {
         // The old first-match lookup compared both desired filters with the first stored one.
-        { "second filter on the same column changed", [Filter("region", "NEQ", "[\"US\"]"), Filter("region", "NEQ", "[\"CN\"]")], [Filter("region", "NEQ", "[\"US\"]"), Filter("region", "NEQ", "[\"US\"]")] },
-        { "filter value changed", [Filter("region", "NEQ", "[\"US\"]"), Filter("region", "NEQ", "[\"CN\"]")], [Filter("region", "NEQ", "[\"US\"]"), Filter("region", "NEQ", "[\"RU\"]")] },
-        { "value type changed", [Filter("region", "EQ", "[\"1\"]")], [Filter("region", "EQ", "[\"1\"]", valueType: "int")] },
-        { "operator changed", [Filter("region", "EQ", "[\"EU\"]")], [Filter("region", "NEQ", "[\"EU\"]")] },
-        { "value source changed", [Filter("region", "EQ", "[]")], [new DeclarativeRowFilter("region", "EQ", "string", "[]", "USER_ATTRIBUTE", "region")] },
+        { "second filter on the same column changed", [Filter("region", "NEQ", "\"US\""), Filter("region", "NEQ", "\"CN\"")], [Filter("region", "NEQ", "\"US\""), Filter("region", "NEQ", "\"US\"")] },
+        { "filter value changed", [Filter("region", "NEQ", "\"US\""), Filter("region", "NEQ", "\"CN\"")], [Filter("region", "NEQ", "\"US\""), Filter("region", "NEQ", "\"RU\"")] },
+        { "value type changed", [Filter("region", "EQ", "\"1\"")], [Filter("region", "EQ", "\"1\"", valueType: "int")] },
+        { "operator changed", [Filter("region", "EQ", "\"EU\"")], [Filter("region", "NEQ", "\"EU\"")] },
+        { "value source changed", [Filter("region", "EQ", "\"EU\"")], [new DeclarativeRowFilter("region", "EQ", "string", "[]", "USER_ATTRIBUTE", "region")] },
         { "user attribute changed", [new DeclarativeRowFilter("region", "EQ", "string", "[]", "USER_ATTRIBUTE", "department")], [new DeclarativeRowFilter("region", "EQ", "string", "[]", "USER_ATTRIBUTE", "region")] },
-        { "filter removed", [Filter("region", "EQ", "[\"EU\"]"), Filter("id", "GT", "[\"0\"]", valueType: "int")], [Filter("region", "EQ", "[\"EU\"]")] },
+        { "filter removed", [Filter("region", "EQ", "\"EU\""), Filter("id", "GT", "\"0\"", valueType: "int")], [Filter("region", "EQ", "\"EU\"")] },
     };
 
     [Theory]
@@ -304,11 +304,11 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
         var h = new Harness();
         await h.Repo.CreateConsentAsync(Stored(
             [StoredRule("email", ColumnAccessLevel.Mask, "Agent.Read"), StoredRule("email", ColumnAccessLevel.Clear), StoredRule("id", ColumnAccessLevel.Clear)],
-            [StoredFilter("region", "NEQ", "[\"CN\"]"), StoredFilter("region", "NEQ", "[\"US\"]")]));
+            [StoredFilter("region", "NEQ", "\"CN\""), StoredFilter("region", "NEQ", "\"US\"")]));
 
         var result = await h.ApplyAsync(Policy(
             [Rule("id", "Clear"), Rule("email", "Clear"), Rule("email", "Mask", " Agent.Read", "Agent.Read")],
-            [Filter("region", "NEQ", "[\"US\"]"), new DeclarativeRowFilter("region", "NEQ", "string", "[\"CN\"]", ValueSource: null)]));
+            [Filter("region", "NEQ", "\"US\""), new DeclarativeRowFilter("region", "NEQ", "string", "\"CN\"", ValueSource: null)]));
 
         result.Unchanged.ShouldBe(1);
         result.Applied.ShouldBe(0);
@@ -322,9 +322,9 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     public async Task StoredFilterInAnotherFilterGroup_IsApplied()
     {
         var h = new Harness();
-        await h.Repo.CreateConsentAsync(Stored(StoredSingleRules(), [StoredFilter("region", "EQ", "[\"EU\"]", filterGroup: 1)]));
+        await h.Repo.CreateConsentAsync(Stored(StoredSingleRules(), [StoredFilter("region", "EQ", "\"EU\"", filterGroup: 1)]));
 
-        var result = await h.ApplyAsync(Policy(SingleRules, [Filter("region", "EQ", "[\"EU\"]")]));
+        var result = await h.ApplyAsync(Policy(SingleRules, [Filter("region", "EQ", "\"EU\"")]));
 
         result.Unchanged.ShouldBe(0);
         result.Applied.ShouldBe(1);

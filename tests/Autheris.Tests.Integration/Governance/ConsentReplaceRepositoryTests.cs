@@ -118,7 +118,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         var policy = new DeclarativeConsentPolicy(
             _table.Domain, _table.Schema, _table.TableName, "Group", grantee.Value, "Allow",
             ColumnRules: [new DeclarativeColumnRule("id", "Clear"), new DeclarativeColumnRule("id", "Mask", ["Agent.Read"])],
-            RowFilters: [new DeclarativeRowFilter("id", "GT", "int", "[0]"), new DeclarativeRowFilter("id", "LT", "int", "[1000]")],
+            RowFilters: [new DeclarativeRowFilter("id", "GT", "int", "0"), new DeclarativeRowFilter("id", "LT", "int", "1000")],
             Description: "integration test grant", ValidUntil: DateTimeOffset.UtcNow.AddDays(30));
 
         var first = await svc.ApplyManifestAsync(caller, new DeclarativeConsentManifest("1", [policy]));

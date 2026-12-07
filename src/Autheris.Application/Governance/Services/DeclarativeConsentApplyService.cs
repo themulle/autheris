@@ -303,6 +303,15 @@ public sealed partial class DeclarativeConsentApplyService(
                     throw new DeclarativeManifestValidationException(i, DeclarativeManifestViolation.ScopeEntry);
                 }
             }
+
+            // A row filter that the decision path cannot render would turn every query on the table into an error, so it is refused here.
+            foreach (var filter in policies[i].RowFilters ?? [])
+            {
+                if (!IsValidRowFilter(filter))
+                {
+                    throw new DeclarativeManifestValidationException(i, DeclarativeManifestViolation.RowFilter);
+                }
+            }
         }
 
         var revokeIds = new List<Guid>();
