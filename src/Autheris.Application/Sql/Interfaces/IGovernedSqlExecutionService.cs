@@ -38,6 +38,7 @@ public static class SqlTransports
     /// is metered by the statement cost gate of the executor. Rest (planned, bounded table reads) and SqlEndpoints (operator-declared
     /// statements) carry no client SQL and stay outside the cost bucket by policy. ArrowExport (client <c>sql</c>), AsyncJob and Olap meter client SQL at their ingress with
     /// <see cref="Autheris.Application.Sql.Cost.ClientSqlCostMeter"/>, so the executor does not charge them a second time.
+    /// ProductLoad stays metered here; only the definer entry point <c>IProductDefinerExecutor.ExecuteAsync(ProductDefiner, ...)</c> bypasses the gate, by definer identity, never by transport string.
     /// </summary>
     public static bool IsCostMetered(string? transport) =>
         string.IsNullOrWhiteSpace(transport)
