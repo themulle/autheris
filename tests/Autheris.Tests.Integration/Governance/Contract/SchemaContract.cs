@@ -297,8 +297,7 @@ public sealed class PostgreSqlSchemaContractTests(GovernancePostgresFixture fixt
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "schema_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
-public sealed class SqlServerSchemaContractTests(GovernanceSqlServerFixture fixture) : SchemaContract
+public sealed class SqlServerSchemaContractTests(GovernanceSqlServerFixture fixture) : SchemaContract, IClassFixture<GovernanceSqlServerFixture>
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>
         GovernanceTestStore.CreateSqlServerAsync(fixture, "schema_contract");

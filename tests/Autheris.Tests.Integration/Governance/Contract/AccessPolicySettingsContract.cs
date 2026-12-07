@@ -146,7 +146,7 @@ public sealed class PostgreSqlAccessPolicySettingsContractTests(GovernancePostgr
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "access_policy_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerAccessPolicySettingsContractTests(GovernanceSqlServerFixture fixture) : AccessPolicySettingsContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

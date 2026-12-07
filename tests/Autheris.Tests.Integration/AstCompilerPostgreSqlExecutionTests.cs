@@ -100,6 +100,7 @@ public sealed class AstCompilerPostgreSqlFixture : IAsyncLifetime
 /// Executes the governed compiler's PostgreSQL output on a real PostgreSQL: RLS visibility, byte-exact tenant comparison
 /// (citext and a non-deterministic ICU collation), search_path independence, masks (pgcrypto HMAC) and hostile values.
 /// </summary>
+[Collection(SerialIntegrationCollection.Name)]
 public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompilerPostgreSqlFixture>
 {
     private static readonly TableIdentity Orders = new("public", "orders");

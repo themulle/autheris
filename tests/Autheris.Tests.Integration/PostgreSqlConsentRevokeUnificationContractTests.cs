@@ -13,6 +13,7 @@ using NSubstitute;
 using Xunit;
 
 /// <summary>DEF-02/03/04 on PostgreSql: see <see cref="ConsentRevokeUnificationContractTestsBase"/>.</summary>
+[Collection("Parallel.PostgreSqlConsentRevokeUnificationContractTests")]
 public sealed class PostgreSqlConsentRevokeUnificationContractTests : ConsentRevokeUnificationContractTestsBase
 {
     private PostgreSqlTestDatabase? _db;

@@ -20,6 +20,7 @@ using Xunit.Abstractions;
 /// on SQL Server with >= 1,000,000 child rows and 140 parents. Excluded from default runs.
 /// </summary>
 [Trait("Category", "Benchmark")]
+[Collection(SerialIntegrationCollection.Name)]
 public sealed class Issue443LatestPerParentBenchmarkTests
 {
     private static readonly TableIdentifier Devices = new("bench", "dbo", "devices");

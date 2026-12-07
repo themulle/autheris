@@ -26,6 +26,7 @@ using Shouldly;
 using Xunit;
 
 [Trait("Category", "Security")]
+[Collection(SerialIntegrationCollection.Name)]
 public sealed partial class GovernanceRepositoryBatchUpsertTests
 {
     private readonly string _dbName;

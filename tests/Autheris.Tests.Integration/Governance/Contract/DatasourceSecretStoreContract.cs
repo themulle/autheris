@@ -204,7 +204,7 @@ public sealed class PostgreSqlDatasourceSecretStoreContractTests(GovernancePostg
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "datasource_secret_store_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer3Collection.Name)]
 public sealed class SqlServerDatasourceSecretStoreContractTests(GovernanceSqlServerFixture fixture) : DatasourceSecretStoreContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

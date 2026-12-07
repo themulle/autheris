@@ -455,7 +455,7 @@ public sealed class PostgreSqlCatalogContractTests(GovernancePostgresFixture fix
         GovernanceTestStore.CreatePostgreSqlAsync(fixture, "catalog_contract");
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
+[Collection(GovernanceSqlServer2Collection.Name)]
 public sealed class SqlServerCatalogContractTests(GovernanceSqlServerFixture fixture) : CatalogContract
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>

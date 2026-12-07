@@ -624,8 +624,7 @@ public sealed class PostgreSqlTableRelationContractTests(GovernancePostgresFixtu
     protected override string RemoveKeyInsertFailureSql => "DROP TRIGGER IF EXISTS trg_fail_key_insert ON TABLE_RELATION_KEYS; DROP FUNCTION IF EXISTS trg_fail_key_insert_fn()";
 }
 
-[Collection(GovernanceSqlServerCollection.Name)]
-public sealed class SqlServerTableRelationContractTests(GovernanceSqlServerFixture fixture) : TableRelationContract
+public sealed class SqlServerTableRelationContractTests(GovernanceSqlServerFixture fixture) : TableRelationContract, IClassFixture<GovernanceSqlServerFixture>
 {
     protected override Task<GovernanceTestStore> CreateStoreAsync() =>
         GovernanceTestStore.CreateSqlServerAsync(fixture, "table_relation_contract");
