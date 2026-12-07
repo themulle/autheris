@@ -40,6 +40,7 @@ public sealed partial class GovernedSqlExecutor
         return connOptions.ForWriteExecution(connOptions.WriteConnectionString);
     }
 
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.WriteBudget)]
     private async Task<long> PrepareDmlExecutionLimitsAsync(
         TenantId tenantId,
         ClaimsPrincipal user,

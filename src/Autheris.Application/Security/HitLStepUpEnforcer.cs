@@ -240,6 +240,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         }
     }
 
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.HitLStepUp)]
     private async ValueTask<HitLStepUpOutcome> EnforceRestrictedTablesAsync(
         IHitLStepUpApprovalService approvalService,
         HitLStepUpRequest request,

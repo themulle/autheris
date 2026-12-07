@@ -21,6 +21,7 @@ internal static class TenantColumnScope
     }
 
     /// <summary>The fail-closed tenant-column lookup (throws for a required but missing tenant column of a non-exempt table).</summary>
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.TenantColumn)]
     internal static string? Require(TableMetadata table, SqlDataSourceOptions? options) =>
         TableMetadata.RequireTenantColumnOrThrow(table, options?.RequireTenantColumn == true, options?.TenantColumnExemptTables);
 

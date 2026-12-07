@@ -16,6 +16,7 @@ using TrinoSqlEngine.Governance;
 
 public sealed partial class GovernedSqlRewriter
 {
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.MinimumGroupSize)]
     private async Task<(string Sql, MetricViewGuardResult Guard)> EnforceMetricViewGuardAsync(
         string rawSql,
         IReadOnlyDictionary<TableIdentity, TableMetadata> decidedTableMetadata,
