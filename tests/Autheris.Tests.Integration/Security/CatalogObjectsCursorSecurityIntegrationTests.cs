@@ -189,14 +189,14 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
     {
         await SeedAsync();
         var alice = Client("S-ALICE", TenantA);
-        var page1 = await alice.GetAsync("/api/v1/catalog/objects?pageSize=4");
+        var page1 = await alice.GetAsync("/api/v1/catalog/objects?limit=4");
         page1.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc1 = JsonDocument.Parse(await page1.Content.ReadAsStringAsync());
         var cursor = doc1.RootElement.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNullOrWhiteSpace();
 
         var bob = Client("S-BOB", TenantA);
-        var replay = await bob.GetAsync($"/api/v1/catalog/objects?pageSize=4&cursor={Uri.EscapeDataString(cursor!)}");
+        var replay = await bob.GetAsync($"/api/v1/catalog/objects?limit=4&cursor={Uri.EscapeDataString(cursor!)}");
         replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await replay.Content.ReadAsStringAsync();
         body.ShouldContain("INVALID_CURSOR");
@@ -208,14 +208,14 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
     {
         await SeedAsync();
         var aliceTenantA = Client("S-ALICE", TenantA);
-        var page1 = await aliceTenantA.GetAsync("/api/v1/catalog/objects?pageSize=4");
+        var page1 = await aliceTenantA.GetAsync("/api/v1/catalog/objects?limit=4");
         page1.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc1 = JsonDocument.Parse(await page1.Content.ReadAsStringAsync());
         var cursor = doc1.RootElement.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNullOrWhiteSpace();
 
         var aliceTenantB = Client("S-ALICE", TenantB);
-        var replay = await aliceTenantB.GetAsync($"/api/v1/catalog/objects?pageSize=4&cursor={Uri.EscapeDataString(cursor!)}");
+        var replay = await aliceTenantB.GetAsync($"/api/v1/catalog/objects?limit=4&cursor={Uri.EscapeDataString(cursor!)}");
         replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await replay.Content.ReadAsStringAsync();
         body.ShouldContain("INVALID_CURSOR");
@@ -235,8 +235,8 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
             do
             {
                 var url = cursor is null
-                    ? $"/api/v1/catalog/objects?domain=dom_cursor&pageSize=4{accessQuery}"
-                    : $"/api/v1/catalog/objects?domain=dom_cursor&pageSize=4{accessQuery}&cursor={Uri.EscapeDataString(cursor)}";
+                    ? $"/api/v1/catalog/objects?domain=dom_cursor&limit=4{accessQuery}"
+                    : $"/api/v1/catalog/objects?domain=dom_cursor&limit=4{accessQuery}&cursor={Uri.EscapeDataString(cursor)}";
                 var response = await alice.GetAsync(url);
                 response.StatusCode.ShouldBe(HttpStatusCode.OK);
                 var raw = await response.Content.ReadAsStringAsync();
@@ -293,7 +293,7 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
         }
 
         using var admin = Client("S-CURSOR-ADMIN", TenantA, roles: "GovernanceAdmin");
-        var response = await admin.GetAsync("/api/v1/catalog/objects?domain=dom_cursor&pageSize=20");
+        var response = await admin.GetAsync("/api/v1/catalog/objects?domain=dom_cursor&limit=20");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         doc.RootElement.GetProperty("totalCount").GetInt32().ShouldBe(14);

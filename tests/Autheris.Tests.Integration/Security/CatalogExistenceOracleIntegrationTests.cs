@@ -86,7 +86,7 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
         await SeedAsync();
         var client = Client();
 
-        var objectsResp = await client.GetAsync("/api/v1/catalog/objects?pageSize=100");
+        var objectsResp = await client.GetAsync("/api/v1/catalog/objects?limit=100");
         objectsResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         var objectsBody = await objectsResp.Content.ReadAsStringAsync();
         objectsBody.ShouldContain("in_open");
@@ -178,7 +178,7 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
         (await client.GetAsync($"/api/v1/catalog/objects/{InOpen}")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await client.GetAsync($"/api/v1/catalog/objects/{InGranted}")).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var objectsBody = await (await client.GetAsync("/api/v1/catalog/objects?pageSize=100")).Content.ReadAsStringAsync();
+        var objectsBody = await (await client.GetAsync("/api/v1/catalog/objects?limit=100")).Content.ReadAsStringAsync();
         objectsBody.ShouldContain("in_open");
         objectsBody.ShouldContain("in_granted");
         objectsBody.ShouldNotContain("in_closed");

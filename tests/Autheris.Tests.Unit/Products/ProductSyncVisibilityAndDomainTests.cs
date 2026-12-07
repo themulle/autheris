@@ -486,7 +486,8 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
         var reader = new ExternalCatalogReader(
             _tables, discovery, new FakeDiscoveryConsentRepository(), ownership, new NoopWorkflowConfigRepo(), new NoopCatalogChangeStore(),
-            _gatewayOptions, protectionProvider: protectionProvider, containerVisibility: containerVisibility, procedureRegistry: _registry);
+            _gatewayOptions, protectionProvider: protectionProvider, containerVisibility: containerVisibility, procedureRegistry: _registry,
+            environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var userPrincipal = MakeUserPrincipal(RegularUser);
 

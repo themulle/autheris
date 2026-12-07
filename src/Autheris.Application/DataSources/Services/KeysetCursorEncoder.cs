@@ -9,6 +9,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.Security;
 using Autheris.Domain.Model;
@@ -48,30 +49,7 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
         _clock = clock ?? TimeProvider.System;
         _logger = logger;
 
-        var rawKey = gatewayOptions.Value?.RestApi?.BulkStream?.SigningKey;
-        if (environment?.IsDevelopment() == true)
-        {
-            if (string.IsNullOrWhiteSpace(rawKey))
-            {
-                _signingKeyBytes = RandomNumberGenerator.GetBytes(SecretKeyRequirements.MinimumKeyBytes);
-                _logger?.LogWarning(
-                    "Gateway:RestApi:BulkStream:SigningKey is not configured; using an instance-local ephemeral key in Development. " +
-                    "Keyset cursors are only valid for this instance until restart.");
-            }
-            else
-            {
-                _signingKeyBytes = Encoding.UTF8.GetBytes(rawKey.Trim());
-            }
-        }
-        else
-        {
-            if (!SecretKeyRequirements.TryValidateCursorSigningKey(rawKey, out var validatedKey, out var errorMessage))
-            {
-                throw new InvalidOperationException(errorMessage);
-            }
-
-            _signingKeyBytes = validatedKey;
-        }
+        _signingKeyBytes = CursorSigningKeyResolver.Resolve(gatewayOptions.Value, environment, _logger);
 
         _keyId = DeriveKeyId(_signingKeyBytes);
         _keyIdBytes = Encoding.UTF8.GetBytes(_keyId);

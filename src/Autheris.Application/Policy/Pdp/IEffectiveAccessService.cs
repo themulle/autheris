@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -77,10 +78,9 @@ public sealed record EffectiveAccessObjectEntry(
 /// <summary>Paged effective-access report for one subject within a tenant.</summary>
 public sealed record EffectiveAccessReport(
     string SubjectSid,
-    IReadOnlyList<EffectiveAccessObjectEntry> Objects,
+    IReadOnlyList<EffectiveAccessObjectEntry> Items,
     string? NextCursor,
-    bool Truncated,
-    bool SubjectResolved = true);
+    bool SubjectResolved = true) : Page<EffectiveAccessObjectEntry>(Items, NextCursor);
 
 /// <summary>Service response pairing HTTP-mappable outcome with the redacted report payload.</summary>
 public sealed record EffectiveAccessReportResult(

@@ -127,7 +127,7 @@ public sealed class ExternalCatalogCursorSecurityTests
             Tag: "finance",
             ProtectionClass: "CONFIDENTIAL",
             Pii: true,
-            ChangedSince: 5,
+            SinceSeq: 5,
             AccessStatus: "granted",
             Q: "orders");
 
@@ -145,7 +145,7 @@ public sealed class ExternalCatalogCursorSecurityTests
             ("tag", baseQuery with { Tag = "pii" }),
             ("protectionClass", baseQuery with { ProtectionClass = "INTERNAL" }),
             ("pii", baseQuery with { Pii = false }),
-            ("changedSince", baseQuery with { ChangedSince = 6 })
+            ("sinceSeq", baseQuery with { SinceSeq = 6 })
         };
 
         foreach (var (name, mutated) in mutations)
@@ -252,9 +252,29 @@ public sealed class ExternalCatalogCursorSecurityTests
     }
 
     [Fact]
-    public async Task Cursor_WithoutPersistentKey_DoesNotCarryCount()
+    public void No_Key_Fails_Startup_Not_Unsigned()
     {
-        await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: null);
+        // SEC-1620-2
+        var noKey = new GatewayOptions { RestApi = new RestApiOptions() };
+
+        Should.Throw<InvalidOperationException>(() => ExternalCatalogCursor.ResolvePersistentKey(noKey));
+        Should.Throw<InvalidOperationException>(() =>
+            ExternalCatalogCursor.ResolvePersistentKey(noKey, environment: new Autheris.Tests.Common.TestHostEnvironment("Production")));
+        Should.Throw<InvalidOperationException>(() =>
+            ExternalCatalogCursor.ResolvePersistentKey(
+                new GatewayOptions { RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = "short" } } },
+                environment: new Autheris.Tests.Common.TestHostEnvironment("Production")));
+
+        // Development without a configured key still signs, with an ephemeral key.
+        ExternalCatalogCursor.ResolvePersistentKey(noKey, environment: new Autheris.Tests.Common.TestHostEnvironment("Development"))
+            .Length.ShouldBe(32);
+    }
+
+    [Fact]
+    public async Task Unsigned_Cursor_Rejected()
+    {
+        // SEC-1620-2
+        await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: PersistentSigningKey);
         for (var i = 0; i < 4; i++)
         {
             harness.AddTable("pg", $"t_{i:00}");
@@ -263,31 +283,46 @@ public sealed class ExternalCatalogCursorSecurityTests
         var user = User();
         var p1 = await harness.ListObjectsAsync(user, pageSize: 2);
         p1.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        var p1Json = p1.ReadJson();
-        var cursor = p1Json.GetProperty("nextCursor").GetString()!;
+        var cursor = p1.ReadJson().GetProperty("nextCursor").GetString()!;
         cursor.ShouldNotBeNull();
 
-        PageCursor.TryDecode(cursor, ExternalCatalogCursor.MaxCursorLength, out var raw).ShouldBeTrue();
-        var parts = raw.Split('|');
-        parts.Length.ShouldBe(5);
-        parts[0].ShouldBe("v2");
-        parts[2].ShouldBeEmpty();
-        parts[4].ShouldBeEmpty();
-
-        // Injecting a count into an unkeyed cursor is rejected as 400 INVALID_CURSOR.
-        var injectedCount = ReplaceSegment(cursor, 2, "999");
-        (await harness.ListObjectsAsync(user, pageSize: 2, cursor: injectedCount)).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-
-        // Using the valid count-less cursor on page 2 (fresh request scope) recomputes totalCount on the server.
-        await using var harness2 = ExternalCatalogTestHarness.Create(cursorSigningKey: null);
-        for (var i = 0; i < 5; i++)
+        // A cursor with an empty MAC (the shape of the former unkeyed cursor) is rejected for every count variant.
+        foreach (var unsigned in new[] { ReplaceSegment(ReplaceSegment(cursor, 4, string.Empty), 2, string.Empty), ReplaceSegment(cursor, 4, string.Empty) })
         {
-            harness2.AddTable("pg", $"t_{i:00}");
+            var resp = await harness.ListObjectsAsync(user, pageSize: 2, cursor: unsigned);
+            resp.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+            resp.Body.ShouldContain("INVALID_CURSOR");
         }
 
-        var p2 = await harness2.ListObjectsAsync(user, pageSize: 2, cursor: cursor);
-        p2.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        p2.ReadJson().GetProperty("totalCount").GetInt32().ShouldBe(5);
+        // A v1-style cursor (other version, no MAC) is rejected as well.
+        PageCursor.TryDecode(cursor, ExternalCatalogCursor.MaxCursorLength, out var raw).ShouldBeTrue();
+        var v1 = PageCursor.Encode("v1" + raw[2..]);
+        (await harness.ListObjectsAsync(user, pageSize: 2, cursor: v1)).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+    }
+
+    [Fact]
+    public async Task TotalCount_Not_Taken_From_Unsigned_Cursor()
+    {
+        // SEC-1620-9
+        await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: PersistentSigningKey);
+        for (var i = 0; i < 5; i++)
+        {
+            harness.AddTable("pg", $"t_{i:00}");
+        }
+
+        var user = User();
+        var cursor = (await harness.ListObjectsAsync(user, pageSize: 2)).ReadJson().GetProperty("nextCursor").GetString()!;
+
+        // An injected count with the MAC removed must not be accepted (and so never reaches totalCount).
+        var injected = ReplaceSegment(ReplaceSegment(cursor, 2, "999"), 4, string.Empty);
+        var resp = await harness.ListObjectsAsync(user, pageSize: 2, cursor: injected);
+        resp.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        resp.Body.ShouldNotContain("999");
+
+        // The genuine, signed cursor reports the real count.
+        var genuine = await harness.ListObjectsAsync(user, pageSize: 2, cursor: cursor);
+        genuine.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        genuine.ReadJson().GetProperty("totalCount").GetInt32().ShouldBe(5);
     }
 
     [Theory]

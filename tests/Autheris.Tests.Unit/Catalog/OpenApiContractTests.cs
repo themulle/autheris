@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Catalog.External;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Governance.Grants.Records;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -108,6 +109,54 @@ public sealed class OpenApiContractTests
 
             Assert.Equal(dtoProperties, docProperties);
         }
+    }
+
+    /// <summary>Path prefixes whose list routes already use the common paging binder; later work packages extend this list.</summary>
+    private static readonly string[] BinderPathPrefixes = ["/api/v1/catalog/"];
+
+    [Fact]
+    public void Documented_Paging_Parameters_Match_Binder()
+    {
+        using var doc = LoadEmbeddedSpec();
+        var retired = Autheris.Api.Endpoints.Paging.PageRequestBinder.LegacyNames
+            .Concat(["since", "changedSince", "updatedSince"])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var expectedMax = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["/api/v1/catalog/objects"] = PagingLimits.Standard.Max,
+            ["/api/v1/catalog/objects/{id}/relations"] = PagingLimits.Standard.Max,
+            ["/api/v1/catalog/changes"] = PagingLimits.Feed.Max,
+        };
+
+        var checkedOperations = 0;
+        foreach (var path in doc.RootElement.GetProperty("paths").EnumerateObject()
+                     .Where(p => BinderPathPrefixes.Any(prefix => p.Name.StartsWith(prefix, StringComparison.Ordinal))))
+        {
+            foreach (var operation in path.Value.EnumerateObject())
+            {
+                if (!operation.Value.TryGetProperty("parameters", out var parameters))
+                {
+                    continue;
+                }
+
+                checkedOperations++;
+                var queryNames = parameters.EnumerateArray()
+                    .Where(p => p.GetProperty("in").GetString() == "query")
+                    .Select(p => p.GetProperty("name").GetString()!)
+                    .ToList();
+
+                queryNames.Where(retired.Contains).Should().BeEmpty($"{operation.Name} {path.Name} must not document a retired paging name");
+
+                if (expectedMax.TryGetValue(path.Name, out var max))
+                {
+                    var limit = parameters.EnumerateArray().Single(p => p.GetProperty("name").GetString() == "limit");
+                    limit.GetProperty("schema").GetProperty("maximum").GetInt32().Should().Be(max, path.Name);
+                    limit.GetProperty("schema").GetProperty("minimum").GetInt32().Should().Be(1, path.Name);
+                }
+            }
+        }
+
+        checkedOperations.Should().BeGreaterThan(0);
     }
 
     [Fact]

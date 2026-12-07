@@ -2,8 +2,10 @@ namespace Autheris.Api.Endpoints;
 
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Extensions;
 using Autheris.Api.Middleware;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Options.DataSources;
@@ -25,18 +27,34 @@ public static class EffectiveAccessEndpoints
         return app;
     }
 
+    private const string RouteId = "authz.effective-access";
+
     internal static async Task<IResult> GetEffectiveAccessAsync(
         string subject,
         [FromQuery(Name = "object")] string? objectPattern,
-        [FromQuery] string? cursor,
-        [FromQuery] int? pageSize,
         HttpContext context,
         IEffectiveAccessService service,
         CancellationToken ct)
     {
-        var query = new EffectiveAccessReportQuery(subject, objectPattern, cursor, pageSize);
+        if (!context.TryCreateBinding(RouteId, out var binding, out var bindingError))
+        {
+            return bindingError!;
+        }
+
+        if (!PageRequestBinder.TryBind(context.Request, PagingLimits.Standard, out var page, out var pageError))
+        {
+            return pageError!;
+        }
+
+        if (!context.TryUnwrapCursor(page.Cursor, binding, out var position, out var cursorError))
+        {
+            return cursorError!;
+        }
+
+        var query = new EffectiveAccessReportQuery(subject, objectPattern, position, page.Limit);
         var result = await service.GetEffectiveAccessAsync(context.GetSecurityContext(), query, ct).ConfigureAwait(false);
-        return ToResult(result.Outcome, result.Report, context);
+        var report = result.Report is { } r ? r with { NextCursor = context.WrapNextCursor(r.NextCursor, binding) } : null;
+        return ToResult(result.Outcome, report, context);
     }
 
     internal static IResult ToResult(EffectiveAccessOutcome outcome, object? payload, HttpContext context) =>

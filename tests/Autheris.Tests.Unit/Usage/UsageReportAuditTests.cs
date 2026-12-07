@@ -35,7 +35,7 @@ public sealed class UsageReportAuditTests
         var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(
-            ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, null, CancellationToken.None);
+            ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None);
         var (status, _) = await ExecuteAsync(res, ctx);
 
         status.ShouldBe(StatusCodes.Status200OK);
@@ -53,12 +53,12 @@ public sealed class UsageReportAuditTests
         var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleSimpleAdminReportAsync(
-            ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, null, CancellationToken.None);
+            ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None);
         var (status, body) = await ExecuteAsync(res, ctx);
 
         status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         body.ShouldContain(ApiErrorCodes.UsageAuditUnavailable);
-        body.ShouldNotContain("\"rows\"");
+        body.ShouldNotContain("\"items\"");
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class UsageReportAuditTests
         var ctx = harness.CreateHttpContext("Consumer", "tenant-a", AdminSid.Value);
 
         var res = await UsageEndpoints.HandleMeReportAsync(
-            ctx, harness.Service, null, null, null, null, null, null, null, CancellationToken.None);
+            ctx, harness.Service, null, null, null, null, null, CancellationToken.None);
         var (status, _) = await ExecuteAsync(res, ctx);
 
         status.ShouldBe(StatusCodes.Status200OK);

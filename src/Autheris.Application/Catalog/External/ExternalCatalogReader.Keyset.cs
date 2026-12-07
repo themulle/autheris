@@ -33,7 +33,7 @@ public sealed partial class ExternalCatalogReader
         var (inScope, protectionsByTable) = await FilterAppScopeAndContainersAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
 
         IReadOnlyDictionary<string, CatalogObjectVersionRow>? versions = null;
-        if (query.ChangedSince.HasValue)
+        if (query.SinceSeq.HasValue)
         {
             versions = await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
         }
@@ -190,7 +190,7 @@ public sealed partial class ExternalCatalogReader
     {
         IReadOnlyDictionary<string, CatalogObjectVersionRow>? versions = null;
         Func<TableMetadata, bool>? metadataPredicate = null;
-        if (query.ChangedSince is { } minSeq)
+        if (query.SinceSeq is { } minSeq)
         {
             versions = await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
             metadataPredicate = t => (versions.TryGetValue(t.Identifier.ToString(), out var v) ? v.Seq : 0L) > minSeq;
@@ -342,7 +342,7 @@ public sealed partial class ExternalCatalogReader
         var s = string.IsNullOrWhiteSpace(query.Schema) ? null : query.Schema.Trim();
         var tag = string.IsNullOrWhiteSpace(query.Tag) ? null : query.Tag.Trim();
         var classFilter = string.IsNullOrWhiteSpace(query.ProtectionClass) ? null : query.ProtectionClass.Trim();
-        var minSeq = query.ChangedSince;
+        var minSeq = query.SinceSeq;
 
         var matched = new List<TableMetadata>(inScope.Count);
         foreach (var table in inScope)

@@ -86,7 +86,7 @@ public sealed record ExternalCatalogListQuery(
     string? Tag = null,
     string? ProtectionClass = null,
     bool? Pii = null,
-    long? ChangedSince = null,
+    long? SinceSeq = null,
     string? Cursor = null,
     int PageSize = 50,
     string? AccessStatus = null,
@@ -212,8 +212,9 @@ public sealed record ExternalCatalogChangeDto(
     DateTimeOffset ChangedAt);
 
 public sealed record ExternalCatalogChangesResponseDto(
-    IReadOnlyList<ExternalCatalogChangeDto> Changes,
-    long NextSince);
+    IReadOnlyList<ExternalCatalogChangeDto> Items,
+    long NextSinceSeq,
+    string? NextCursor = null);
 
 public sealed record ExternalCatalogError(
     int StatusCode,

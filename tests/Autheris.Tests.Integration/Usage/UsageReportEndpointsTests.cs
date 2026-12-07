@@ -72,7 +72,7 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
         jsonRes.StatusCode.ShouldBe(HttpStatusCode.OK);
         jsonRes.Headers.CacheControl?.NoStore.ShouldBeTrue();
         using var doc = await JsonDocument.ParseAsync(await jsonRes.Content.ReadAsStreamAsync());
-        doc.RootElement.TryGetProperty("rows", out _).ShouldBeTrue();
+        doc.RootElement.TryGetProperty("items", out _).ShouldBeTrue();
 
         var csvRes = await admin.GetAsync("/api/v1/usage/groups?format=csv");
         csvRes.StatusCode.ShouldBe(HttpStatusCode.OK);

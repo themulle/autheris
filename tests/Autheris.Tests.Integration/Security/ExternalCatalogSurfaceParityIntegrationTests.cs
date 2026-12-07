@@ -239,7 +239,7 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
         var surfaces = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
 
         // REST listings.
-        using (var doc = await GetJsonAsync(client, "/api/v1/catalog/objects?pageSize=100"))
+        using (var doc = await GetJsonAsync(client, "/api/v1/catalog/objects?limit=100"))
         {
             surfaces["rest:objects"] = Names(doc.RootElement.GetProperty("items").EnumerateArray().Select(static e => e.GetProperty("objectId").GetString()!));
         }

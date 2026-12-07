@@ -6,10 +6,12 @@ using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Usage;
 using Autheris.Domain.Audit;
@@ -27,7 +29,7 @@ using Microsoft.Extensions.Options;
 
 public static partial class UsageEndpoints
 {
-    private const int DefaultReportLimit = 100;
+    private static readonly PagingLimits ReportLimits = PagingLimits.Standard;
 
     private static void MapReportEndpoints(IEndpointRouteBuilder app)
     {
@@ -39,11 +41,9 @@ public static partial class UsageEndpoints
                 string? to = null,
                 string? by = null,
                 string? tenant = null,
-                int? limit = null,
-                string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleMeReportAsync(httpContext, reportService, from, to, by, tenant, limit, cursor, format, ct)),
+                HandleMeReportAsync(httpContext, reportService, from, to, by, tenant, format, ct)),
             GatewayPolicies.AuthenticatedCaller,
             AuditLevel.Summarized,
             AuditEventTypes.CatalogRead);
@@ -55,11 +55,9 @@ public static partial class UsageEndpoints
                 string? from = null,
                 string? to = null,
                 string? tenant = null,
-                int? limit = null,
-                string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleSimpleAdminReportAsync(httpContext, reportService, "users", UsageGroupBy.User, false, from, to, tenant, limit, cursor, format, ct)),
+                HandleSimpleAdminReportAsync(httpContext, reportService, "users", UsageGroupBy.User, false, from, to, tenant, format, ct)),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -72,8 +70,6 @@ public static partial class UsageEndpoints
                 string? to = null,
                 string? by = null,
                 string? tenant = null,
-                int? limit = null,
-                string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
             {
@@ -82,7 +78,7 @@ public static partial class UsageEndpoints
                     return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Parameter 'by' must be 'group' or 'billing_group'.", httpContext));
                 }
 
-                return HandleSimpleAdminReportAsync(httpContext, reportService, "groups", groupBy, true, from, to, tenant, limit, cursor, format, ct);
+                return HandleSimpleAdminReportAsync(httpContext, reportService, "groups", groupBy, true, from, to, tenant, format, ct);
             }),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
@@ -96,8 +92,6 @@ public static partial class UsageEndpoints
                 string? to = null,
                 string? by = null,
                 string? tenant = null,
-                int? limit = null,
-                string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
             {
@@ -106,7 +100,7 @@ public static partial class UsageEndpoints
                     return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Invalid 'by' grouping for tenant usage report.", httpContext));
                 }
 
-                return HandleSimpleAdminReportAsync(httpContext, reportService, "tenant", groupBy, true, from, to, tenant, limit, cursor, format, ct);
+                return HandleSimpleAdminReportAsync(httpContext, reportService, "tenant", groupBy, true, from, to, tenant, format, ct);
             }),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
@@ -122,11 +116,9 @@ public static partial class UsageEndpoints
                 string? to = null,
                 string? by = null,
                 string? tenant = null,
-                int? limit = null,
-                string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleTableReportAsync(tableId, httpContext, reportService, options, from, to, by, tenant, limit, cursor, format, ct)),
+                HandleTableReportAsync(tableId, httpContext, reportService, options, from, to, by, tenant, format, ct)),
             GatewayPolicies.AuthenticatedCaller,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -138,11 +130,9 @@ public static partial class UsageEndpoints
                 string? from = null,
                 string? to = null,
                 string? tenant = null,
-                int? limit = null,
-                string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleSimpleAdminReportAsync(httpContext, reportService, "sources", UsageGroupBy.DataSource, false, from, to, tenant, limit, cursor, format, ct)),
+                HandleSimpleAdminReportAsync(httpContext, reportService, "sources", UsageGroupBy.DataSource, false, from, to, tenant, format, ct)),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -155,8 +145,6 @@ public static partial class UsageEndpoints
                 string? to = null,
                 string? by = null,
                 string? tenant = null,
-                int? limit = null,
-                string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
             {
@@ -165,7 +153,7 @@ public static partial class UsageEndpoints
                     return Task.FromResult(ApiProblems.BadRequest(ApiErrorCodes.InvalidQuery, "Parameter 'by' must be 'application' or 'client'.", httpContext));
                 }
 
-                return HandleSimpleAdminReportAsync(httpContext, reportService, "applications", groupBy, false, from, to, tenant, limit, cursor, format, ct);
+                return HandleSimpleAdminReportAsync(httpContext, reportService, "applications", groupBy, false, from, to, tenant, format, ct);
             }),
             GatewayPolicies.UsageAdmin,
             AuditLevel.Delegated,
@@ -179,11 +167,9 @@ public static partial class UsageEndpoints
                 string? from = null,
                 string? to = null,
                 string? tenant = null,
-                int? limit = null,
-                string? cursor = null,
                 string? format = null,
                 CancellationToken ct = default) =>
-                HandleGrantReportAsync(grantId, httpContext, reportService, from, to, tenant, limit, cursor, format, ct)),
+                HandleGrantReportAsync(grantId, httpContext, reportService, from, to, tenant, format, ct)),
             GatewayPolicies.AuthenticatedCaller,
             AuditLevel.Delegated,
             AuditEventTypes.UsageReportRead);
@@ -219,8 +205,6 @@ public static partial class UsageEndpoints
         string? to,
         string? by,
         string? tenant,
-        int? limit,
-        string? cursor,
         string? format,
         CancellationToken ct)
     {
@@ -246,9 +230,8 @@ public static partial class UsageEndpoints
             "me",
             from,
             to,
-            limit,
             format,
-            (fromUtc, toUtc, effLimit, queryFilters) =>
+            (fromUtc, toUtc, page, queryFilters) =>
             {
                 string userKey = reportService.ComputeUserKey(secContext.UserSid);
                 var filter = new UsageReportFilter(
@@ -262,8 +245,8 @@ public static partial class UsageEndpoints
                     Transport: queryFilters.Transport,
                     Application: queryFilters.Application,
                     ClientId: queryFilters.ClientId,
-                    Limit: effLimit,
-                    Cursor: cursor,
+                    Limit: page.Limit,
+                    Cursor: page.Cursor,
                     IncludeTenantTotal: false);
                 return Task.FromResult<(UsageReportFilter, UsageReportAuditContext?)>((filter, null));
             },
@@ -279,8 +262,6 @@ public static partial class UsageEndpoints
         string? from,
         string? to,
         string? tenant,
-        int? limit,
-        string? cursor,
         string? format,
         CancellationToken ct)
     {
@@ -301,9 +282,8 @@ public static partial class UsageEndpoints
             reportSlug,
             from,
             to,
-            limit,
             format,
-            (fromUtc, toUtc, effLimit, queryFilters) =>
+            (fromUtc, toUtc, page, queryFilters) =>
             {
                 string? userKeyFilter = queryFilters.UserSid is null
                     ? null
@@ -323,8 +303,8 @@ public static partial class UsageEndpoints
                     Transport: queryFilters.Transport,
                     Application: queryFilters.Application,
                     ClientId: queryFilters.ClientId,
-                    Limit: effLimit,
-                    Cursor: cursor,
+                    Limit: page.Limit,
+                    Cursor: page.Cursor,
                     IncludeTenantTotal: includeTenantTotal);
                 var audit = new UsageReportAuditContext(caller, reportSlug, null, httpContext.TraceIdentifier);
                 return Task.FromResult<(UsageReportFilter, UsageReportAuditContext?)>((filter, audit));
@@ -341,8 +321,6 @@ public static partial class UsageEndpoints
         string? to,
         string? by,
         string? tenant,
-        int? limit,
-        string? cursor,
         string? format,
         CancellationToken ct)
     {
@@ -394,9 +372,8 @@ public static partial class UsageEndpoints
             "table",
             from,
             to,
-            limit,
             format,
-            (fromUtc, toUtc, effLimit, queryFilters) =>
+            (fromUtc, toUtc, page, queryFilters) =>
             {
                 var filter = new UsageReportFilter(
                     Tenant: targetTenant,
@@ -408,8 +385,8 @@ public static partial class UsageEndpoints
                     Transport: queryFilters.Transport,
                     Application: queryFilters.Application,
                     ClientId: queryFilters.ClientId,
-                    Limit: effLimit,
-                    Cursor: cursor,
+                    Limit: page.Limit,
+                    Cursor: page.Cursor,
                     IncludeTenantTotal: false);
                 var audit = new UsageReportAuditContext(secContext.UserSid.Value, "table", trimmedTable, httpContext.TraceIdentifier);
                 return Task.FromResult<(UsageReportFilter, UsageReportAuditContext?)>((filter, audit));
@@ -424,8 +401,6 @@ public static partial class UsageEndpoints
         string? from,
         string? to,
         string? tenant,
-        int? limit,
-        string? cursor,
         string? format,
         CancellationToken ct)
     {
@@ -460,9 +435,8 @@ public static partial class UsageEndpoints
             "grant",
             from,
             to,
-            limit,
             format,
-            (fromUtc, toUtc, effLimit, queryFilters) =>
+            (fromUtc, toUtc, page, queryFilters) =>
             {
                 var filter = new UsageReportFilter(
                     Tenant: targetTenant,
@@ -472,8 +446,8 @@ public static partial class UsageEndpoints
                     DataSource: queryFilters.DataSource,
                     TableId: queryFilters.TableId,
                     GrantId: trimmedGrantId,
-                    Limit: effLimit,
-                    Cursor: cursor,
+                    Limit: page.Limit,
+                    Cursor: page.Cursor,
                     IncludeTenantTotal: false);
                 var audit = new UsageReportAuditContext(secContext.UserSid.Value, "grant", trimmedGrantId, httpContext.TraceIdentifier);
                 return Task.FromResult<(UsageReportFilter, UsageReportAuditContext?)>((filter, audit));
@@ -574,9 +548,8 @@ public static partial class UsageEndpoints
         string reportSlug,
         string? from,
         string? to,
-        int? limit,
         string? format,
-        Func<DateOnly, DateOnly, int, OptionalQueryFilters, Task<(UsageReportFilter Filter, UsageReportAuditContext? Audit)>> buildFilter,
+        Func<DateOnly, DateOnly, PageRequest, OptionalQueryFilters, Task<(UsageReportFilter Filter, UsageReportAuditContext? Audit)>> buildFilter,
         CancellationToken ct)
     {
         if (!TryResolveOutputFormat(httpContext, format, out bool isCsv, out var fmtErr))
@@ -589,11 +562,29 @@ public static partial class UsageEndpoints
             return filterErr!;
         }
 
+        if (!httpContext.TryCreateBinding("usage:" + reportSlug, out var binding, out var bindingErr))
+        {
+            return bindingErr!;
+        }
+
+        if (!PageRequestBinder.TryBind(httpContext.Request, ReportLimits, out var pageRequest, out var pageErr))
+        {
+            return pageErr!;
+        }
+
+        if (!httpContext.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorErr))
+        {
+            return cursorErr!;
+        }
+
+        pageRequest = pageRequest with { Cursor = position };
+
         try
         {
             var (fromUtc, toUtc) = reportService.ResolveAndValidateDateRange(from, to);
-            var (filter, audit) = await buildFilter(fromUtc, toUtc, limit ?? DefaultReportLimit, queryFilters).ConfigureAwait(false);
+            var (filter, audit) = await buildFilter(fromUtc, toUtc, pageRequest, queryFilters).ConfigureAwait(false);
             var report = await reportService.GetReportAsync(filter, audit, ct).ConfigureAwait(false);
+            report = report with { NextCursor = httpContext.WrapNextCursor(report.NextCursor, binding) };
 
             httpContext.Response.Headers.CacheControl = "no-store";
             if (isCsv)

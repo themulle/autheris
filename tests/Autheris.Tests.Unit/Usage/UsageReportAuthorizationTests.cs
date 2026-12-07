@@ -13,6 +13,7 @@ using Autheris.Api.Endpoints;
 using Autheris.Api.Security;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Usage;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -71,18 +72,95 @@ public sealed class UsageReportAuthorizationTests
         harness.Repo.Tariffs.Add(MakeTariff("tenant-a", "pg-main"));
 
         var ctx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value);
-        var res = await UsageEndpoints.HandleMeReportAsync(ctx, harness.Service, null, null, null, null, null, null, null, CancellationToken.None);
+        var res = await UsageEndpoints.HandleMeReportAsync(ctx, harness.Service, null, null, null, null, null, CancellationToken.None);
         var (status, body) = await ExecuteAsync(res, ctx);
 
         status.ShouldBe(StatusCodes.Status200OK);
         using var doc = JsonDocument.Parse(body);
-        var rows = doc.RootElement.GetProperty("rows");
+        var rows = doc.RootElement.GetProperty("items");
         rows.GetArrayLength().ShouldBe(1);
         rows[0].GetProperty("queries").GetInt64().ShouldBe(3);
 
         var foreignCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value);
-        var foreignRes = await UsageEndpoints.HandleMeReportAsync(foreignCtx, harness.Service, null, null, null, "tenant-b", null, null, null, CancellationToken.None);
+        var foreignRes = await UsageEndpoints.HandleMeReportAsync(foreignCtx, harness.Service, null, null, null, "tenant-b", null, CancellationToken.None);
         (await ExecuteAsync(foreignRes, foreignCtx)).Status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Fact]
+    public async Task Cursor_Replay_Other_Caller_Or_Route_Returns_400_InvalidCursor()
+    {
+        // SEC-1620-1, SEC-1620-8
+        var harness = new ReportHarness();
+        harness.Repo.Rows.Add(MakeRow(Today, "pg-main", userKey: AliceSid.Value, allowCount: 1, queries: 1));
+        harness.Repo.NextCursorToReturn = "store-position-1";
+
+        // Page 1 as Alice on /usage/users hands out a signed cursor that is not the store position.
+        var first = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: [("limit", "1")]);
+        var (firstStatus, firstBody) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
+            first, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None), first);
+        firstStatus.ShouldBe(StatusCodes.Status200OK);
+        harness.Repo.LastLimitSeen.ShouldBe(1);
+        using var firstDoc = JsonDocument.Parse(firstBody);
+        var cursor = firstDoc.RootElement.GetProperty("nextCursor").GetString()!;
+        cursor.ShouldStartWith("l1.");
+        cursor.ShouldNotContain("store-position-1");
+        firstDoc.RootElement.TryGetProperty("truncated", out _).ShouldBeFalse();
+
+        async Task<(int Status, string Body)> ReplayAsync(string role, string tenant, string sid, string route, params (string, string)[] extra)
+        {
+            var query = new List<(string, string)> { ("cursor", cursor) };
+            query.AddRange(extra);
+            var ctx = harness.CreateHttpContext(role, tenant, sid, query: [.. query]);
+            var result = route == "users"
+                ? await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None)
+                : await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "sources", UsageGroupBy.DataSource, false, null, null, null, null, CancellationToken.None);
+            return await ExecuteAsync(result, ctx);
+        }
+
+        // The same caller, route and filters resume at the store position.
+        harness.Repo.NextCursorToReturn = null;
+        (await ReplayAsync("TenantAdmin", "tenant-a", AliceSid.Value, "users")).Status.ShouldBe(StatusCodes.Status200OK);
+        harness.Repo.LastCursorSeen.ShouldBe("store-position-1");
+
+        // Other caller, other route, other filter and other tenant are all one uniform 400.
+        var replays = new[]
+        {
+            await ReplayAsync("TenantAdmin", "tenant-a", BobSid.Value, "users"),
+            await ReplayAsync("TenantAdmin", "tenant-a", AliceSid.Value, "sources"),
+            await ReplayAsync("TenantAdmin", "tenant-a", AliceSid.Value, "users", ("dataSource", "pg-other")),
+            await ReplayAsync("TenantAdmin", "tenant-b", AliceSid.Value, "users"),
+        };
+        foreach (var (status, body) in replays)
+        {
+            status.ShouldBe(StatusCodes.Status400BadRequest);
+            body.ShouldContain("INVALID_CURSOR");
+            body.ShouldNotContain(cursor);
+            body.ShouldNotContain("store-position-1");
+        }
+
+        replays.Select(static r => JsonDocument.Parse(r.Body).RootElement.GetProperty("detail").GetString()).Distinct().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Legacy_And_Out_Of_Range_Paging_Parameters_Return_400_InvalidQuery()
+    {
+        var harness = new ReportHarness();
+        foreach (var query in new (string, string)[][]
+        {
+            [("limit", "0")], [("limit", "201")], [("limit", "abc")], [("pageSize", "5")], [("offset", "5")],
+        })
+        {
+            var ctx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: query);
+            var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
+                ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None), ctx);
+            status.ShouldBe(StatusCodes.Status400BadRequest);
+            body.ShouldContain("INVALID_QUERY");
+        }
+
+        var okCtx = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value, query: [("limit", "200")]);
+        (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(
+            okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None), okCtx)).Status.ShouldBe(StatusCodes.Status200OK);
+        harness.Repo.LastLimitSeen.ShouldBe(200);
     }
 
     [Fact]
@@ -106,7 +184,7 @@ public sealed class UsageReportAuthorizationTests
         var harness = new ReportHarness();
 
         var c1 = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(c1, harness.Service, "users", UsageGroupBy.User, false, null, null, "tenant-b", null, null, null, CancellationToken.None), c1))
+        (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(c1, harness.Service, "users", UsageGroupBy.User, false, null, null, "tenant-b", null, CancellationToken.None), c1))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
 
         var c2 = harness.CreateHttpContext("TenantAdmin", "tenant-a", AliceSid.Value);
@@ -114,7 +192,7 @@ public sealed class UsageReportAuthorizationTests
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
 
         var c3 = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.public.orders", c3, harness.Service, harness.Options, null, null, null, "tenant-b", null, null, null, CancellationToken.None), c3))
+        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.public.orders", c3, harness.Service, harness.Options, null, null, null, "tenant-b", null, CancellationToken.None), c3))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
@@ -125,7 +203,7 @@ public sealed class UsageReportAuthorizationTests
         harness.Repo.Rows.Add(MakeRow(Today, "pg-main", tenant: "tenant-b", userKey: BobSid.Value, allowCount: 4, queries: 4));
 
         var missingUsersCtx = harness.CreateHttpContext("ClusterAdmin", "platform", AliceSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(missingUsersCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, null, null, CancellationToken.None), missingUsersCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(missingUsersCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, null, null, CancellationToken.None), missingUsersCtx))
             .Status.ShouldBe(StatusCodes.Status400BadRequest);
 
         var missingEraseCtx = harness.CreateHttpContext("ClusterAdmin", "platform", AliceSid.Value);
@@ -133,10 +211,10 @@ public sealed class UsageReportAuthorizationTests
             .Status.ShouldBe(StatusCodes.Status400BadRequest);
 
         var okCtx = harness.CreateHttpContext("ClusterAdmin", "platform", AliceSid.Value);
-        var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, "tenant-b", null, null, null, CancellationToken.None), okCtx);
+        var (status, body) = await ExecuteAsync(await UsageEndpoints.HandleSimpleAdminReportAsync(okCtx, harness.Service, "users", UsageGroupBy.User, false, null, null, "tenant-b", null, CancellationToken.None), okCtx);
         status.ShouldBe(StatusCodes.Status200OK);
         using var doc = JsonDocument.Parse(body);
-        doc.RootElement.GetProperty("rows")[0].GetProperty("queries").GetInt64().ShouldBe(4);
+        doc.RootElement.GetProperty("items")[0].GetProperty("queries").GetInt64().ShouldBe(4);
     }
 
     [Fact]
@@ -148,11 +226,11 @@ public sealed class UsageReportAuthorizationTests
         harness.Repo.Rows.Add(MakeRow(Today, "pg-main", tableId: "default.sales.orders", allowCount: 5, queries: 5));
 
         var okCtx = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", okCtx, harness.Service, harness.Options, null, null, null, null, null, null, null, CancellationToken.None), okCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", okCtx, harness.Service, harness.Options, null, null, null, null, null, CancellationToken.None), okCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
 
         var deniedCtx = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.hr.salaries", deniedCtx, harness.Service, harness.Options, null, null, null, null, null, null, null, CancellationToken.None), deniedCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.hr.salaries", deniedCtx, harness.Service, harness.Options, null, null, null, null, null, CancellationToken.None), deniedCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
@@ -163,13 +241,13 @@ public sealed class UsageReportAuthorizationTests
         var harnessDenied = new ReportHarness(dataOwnersSeeUsers: false);
         harnessDenied.Ownership.Owned[(ownedTable, OwnerSid)] = true;
         var deniedCtx = harnessDenied.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", deniedCtx, harnessDenied.Service, harnessDenied.Options, null, null, "user", null, null, null, null, CancellationToken.None), deniedCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", deniedCtx, harnessDenied.Service, harnessDenied.Options, null, null, "user", null, null, CancellationToken.None), deniedCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
 
         var harnessAllowed = new ReportHarness(dataOwnersSeeUsers: true);
         harnessAllowed.Ownership.Owned[(ownedTable, OwnerSid)] = true;
         var okCtx = harnessAllowed.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", okCtx, harnessAllowed.Service, harnessAllowed.Options, null, null, "user", null, null, null, null, CancellationToken.None), okCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleTableReportAsync("default.sales.orders", okCtx, harnessAllowed.Service, harnessAllowed.Options, null, null, "user", null, null, CancellationToken.None), okCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
     }
 
@@ -189,19 +267,19 @@ public sealed class UsageReportAuthorizationTests
         harness.Repo.GrantRows.Add(MakeGrantRow(Today, "pg-main", groupGrantId.ToString(), queries: 4));
 
         var userCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value, [GroupSid.Value]);
-        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(userGrantId.ToString(), userCtx, harness.Service, null, null, null, null, null, null, CancellationToken.None), userCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(userGrantId.ToString(), userCtx, harness.Service, null, null, null, null, CancellationToken.None), userCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
 
         var grpCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value, [GroupSid.Value]);
-        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(groupGrantId.ToString(), grpCtx, harness.Service, null, null, null, null, null, null, CancellationToken.None), grpCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(groupGrantId.ToString(), grpCtx, harness.Service, null, null, null, null, CancellationToken.None), grpCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
 
         var otherCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value, [GroupSid.Value]);
-        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(otherGrantId.ToString(), otherCtx, harness.Service, null, null, null, null, null, null, CancellationToken.None), otherCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(otherGrantId.ToString(), otherCtx, harness.Service, null, null, null, null, CancellationToken.None), otherCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
 
         var missingCtx = harness.CreateHttpContext("Consumer", "tenant-a", AliceSid.Value, [GroupSid.Value]);
-        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(Guid.NewGuid().ToString(), missingCtx, harness.Service, null, null, null, null, null, null, CancellationToken.None), missingCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(Guid.NewGuid().ToString(), missingCtx, harness.Service, null, null, null, null, CancellationToken.None), missingCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
@@ -218,11 +296,11 @@ public sealed class UsageReportAuthorizationTests
         harness.Consents.Items[foreignTableGrantId] = MakeConsent(foreignTableGrantId, "tenant-a", "default.hr.salaries", GranteeType.User, BobSid);
 
         var ownedCtx = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(ownedGrantId.ToString(), ownedCtx, harness.Service, null, null, null, null, null, null, CancellationToken.None), ownedCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(ownedGrantId.ToString(), ownedCtx, harness.Service, null, null, null, null, CancellationToken.None), ownedCtx))
             .Status.ShouldBe(StatusCodes.Status200OK);
 
         var foreignCtx = harness.CreateHttpContext("Consumer", "tenant-a", OwnerSid.Value);
-        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(foreignTableGrantId.ToString(), foreignCtx, harness.Service, null, null, null, null, null, null, CancellationToken.None), foreignCtx))
+        (await ExecuteAsync(await UsageEndpoints.HandleGrantReportAsync(foreignTableGrantId.ToString(), foreignCtx, harness.Service, null, null, null, null, CancellationToken.None), foreignCtx))
             .Status.ShouldBe(StatusCodes.Status403Forbidden);
     }
 
@@ -307,18 +385,31 @@ public sealed class UsageReportAuthorizationTests
             Service = new UsageReportService(Repo, new UsageGroupNameResolver(Options, timeProvider: time), new NoOpAuditWriter(), Options, time);
             _sp = new ServiceCollection()
                 .AddLogging()
+                .AddSingleton<IListCursorCodec>(new ListCursorCodec(
+                    Microsoft.Extensions.Options.Options.Create(new GatewayOptions
+                    {
+                        RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = "usage-report-cursor-test-key-0123456789" } },
+                    }),
+                    new Autheris.Tests.Common.TestHostEnvironment("Production"),
+                    time))
                 .AddSingleton<IContainerOwnership>(Ownership)
                 .AddSingleton<IConsentRepository>(Consents)
                 .BuildServiceProvider();
         }
 
-        public DefaultHttpContext CreateHttpContext(string role, string tenantId, string sid, IReadOnlyList<string>? groupSids = null)
+        public DefaultHttpContext CreateHttpContext(string role, string tenantId, string sid, IReadOnlyList<string>? groupSids = null, params (string Name, string Value)[] query)
         {
             var ctx = new DefaultHttpContext
             {
                 User = BuildPrincipal(role, tenantId, sid, groupSids),
                 RequestServices = _sp
             };
+            if (query.Length > 0)
+            {
+                ctx.Request.Query = new QueryCollection(query.ToDictionary(
+                    static q => q.Name,
+                    static q => new Microsoft.Extensions.Primitives.StringValues(q.Value)));
+            }
             ctx.Response.Body = new MemoryStream();
             return ctx;
         }
@@ -343,6 +434,9 @@ public sealed class UsageReportAuthorizationTests
         public List<UsageReportRow> Rows { get; } = [];
         public List<UsageReportRow> GrantRows { get; } = [];
         public List<UsageTariffVersion> Tariffs { get; } = [];
+        public string? NextCursorToReturn { get; set; }
+        public string? LastCursorSeen { get; private set; }
+        public int? LastLimitSeen { get; private set; }
 
         public Task AccumulateAsync(UsageGenerationSnapshot snapshot, CancellationToken ct = default) => Task.CompletedTask;
         public Task<int> PurgeAsync(DateOnly cutoffExclusive, int batchSize = 10_000, CancellationToken ct = default) => Task.FromResult(0);
@@ -362,6 +456,8 @@ public sealed class UsageReportAuthorizationTests
 
         public Task<UsageReportPage> QueryAsync(UsageReportQuery query, CancellationToken ct = default)
         {
+            LastCursorSeen = query.Cursor;
+            LastLimitSeen = query.Limit;
             var source = query.GroupBy == UsageGroupBy.Grant ? GrantRows : Rows;
             var filtered = new List<UsageReportRow>();
             foreach (var r in source)
@@ -378,7 +474,7 @@ public sealed class UsageReportAuthorizationTests
                     r.AllowCount, r.DenyAccess, r.DenyRateLimit, r.DenyCost, r.DenyQuota, r.DenyOther, r.Errors));
             }
 
-            return Task.FromResult(new UsageReportPage(filtered, null));
+            return Task.FromResult(new UsageReportPage(filtered, NextCursorToReturn));
         }
     }
 

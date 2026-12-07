@@ -32,7 +32,7 @@ public sealed class UsageCsvSecurityTests
             MultiCounted: false,
             MultiCountedNote: null,
             TenantTotal: null,
-            Rows:
+            Items:
             [
                 new UsageReportRowDto(
                     Key: "=HYPERLINK(\"http://evil\",\"click\")",
@@ -68,8 +68,7 @@ public sealed class UsageCsvSecurityTests
                     Cost: [],
                     TariffMissing: false)
             ],
-            NextCursor: null,
-            Truncated: false);
+            NextCursor: null);
 
         string csv = UsageCsvWriter.Write(report);
         string[] lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
