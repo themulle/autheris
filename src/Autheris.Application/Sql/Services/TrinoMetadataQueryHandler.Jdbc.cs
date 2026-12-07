@@ -20,8 +20,11 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 
-/// <summary>The sources of a metadata listing: the caller's discovery visible set and the single decision point.</summary>
-public sealed record TrinoMetadataVisibility(IDiscoveryService Discovery, IAccessDecisionPoint DecisionPoint);
+/// <summary>
+/// The sources of a metadata listing: the caller's discovery visible set, the single decision point and the host's
+/// individual grant limits (read-time clamp of the consents that hide Deny columns).
+/// </summary>
+public sealed record TrinoMetadataVisibility(IDiscoveryService Discovery, IAccessDecisionPoint DecisionPoint, IIndividualGrantLimits GrantLimits);
 
 public static partial class TrinoMetadataQueryHandler
 {

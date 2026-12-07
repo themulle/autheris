@@ -301,7 +301,7 @@ public sealed partial class CostAndQuotaMiddleware
 
         var maxCost = EffectiveGatewayMaxCost(gatewayOptions);
         var services = httpContext?.RequestServices ?? context.RequestServices;
-        var tableMetadataLookup = CatalogGraphQlTypeModule.CurrentLookup;
+        var tableMetadataLookup = ResolveTableMetadataLookup(services);
         var visibleColumnsLookup = await ResolveVisibleColumnsLookupAsync(
                 services,
                 Autheris.GraphQL.Security.GraphQlCallerPrincipal.ResolveOrNull(context, httpContext),
@@ -448,7 +448,7 @@ public sealed partial class CostAndQuotaMiddleware
         int maxResponseRows = gatewayOptions?.GraphQL?.MaxResponseRows ?? 1000;
         int maxExecutionDepth = QueryCostAnalyzerRule.ResolveMaxExecutionDepth(gatewayOptions?.GraphQL);
         var relationRegistry = services?.GetService<Autheris.GraphQL.Catalog.ICatalogRelationRegistry>();
-        var tableMetadataLookup = CatalogGraphQlTypeModule.CurrentLookup;
+        var tableMetadataLookup = ResolveTableMetadataLookup(services);
         var visibleColumnsLookup = await ResolveVisibleColumnsLookupAsync(
                 services,
                 principal,

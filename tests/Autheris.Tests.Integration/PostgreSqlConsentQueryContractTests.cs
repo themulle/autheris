@@ -36,7 +36,7 @@ public sealed class PostgreSqlConsentQueryContractTests : ConsentQueryContractTe
                 Provider = "PostgreSql", ConnectionString = _db.ConnectionString, SeedDemoData = false
             }
         });
-        _repo = GovernanceStoreFactory.CreatePostgreSql(Substitute.For<IEpochValidationService>(), options, env);
+        _repo = GovernanceStoreFactory.CreatePostgreSql(Substitute.For<IEpochValidationService>(), options, env, individualGrantLimits: GrantLimits);
         return _repo;
     }
 

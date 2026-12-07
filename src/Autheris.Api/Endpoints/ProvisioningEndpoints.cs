@@ -90,7 +90,7 @@ public static class ProvisioningEndpoints
     /// absent (their field stays null); grants of another tenant than the provisioning tenant are unsupported.
     /// </summary>
     internal static async Task<IReadOnlyDictionary<Guid, GrantProvisioningDto>> LookupAsync(
-        IReadOnlyCollection<Consent> grants, GatewayOptions options, IUcProvisioningStore? store, CancellationToken ct)
+        IReadOnlyCollection<Consent> grants, GatewayOptions options, IUcProvisioningStore? store, IIndividualGrantLimits grantLimits, CancellationToken ct)
     {
         var result = new Dictionary<Guid, GrantProvisioningDto>();
         if (store is null || grants.Count == 0)
@@ -120,7 +120,7 @@ public static class ProvisioningEndpoints
                         ? new GrantProvisioningDto(target, UcGrantState.Unsupported.ToStored(), UcReasonCodes.TenantNotProvisioned, null)
                         : rows.TryGetValue(grant.Id, out var row)
                             ? new GrantProvisioningDto(target, row.State.ToStored(), row.ReasonCode, row.VerifiedAt)
-                            : new GrantProvisioningDto(target, (grant.IsActive(now) ? UcGrantState.Pending : UcGrantState.Revoked).ToStored(), null, null);
+                            : new GrantProvisioningDto(target, (grant.IsActive(now, grantLimits) ? UcGrantState.Pending : UcGrantState.Revoked).ToStored(), null, null);
             }
         }
 

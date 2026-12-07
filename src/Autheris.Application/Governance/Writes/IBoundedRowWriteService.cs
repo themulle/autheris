@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
 
 public enum BoundedRowWriteOperation
@@ -37,7 +38,9 @@ public sealed class BoundedRowWriteException : Exception
 /// Typed single-table row write service (insert, upsert, updateByPk, deleteByPk) for web applications over governed datasets
 /// (including Databricks Delta, PostgreSQL, and SQL Server). Enforces <see cref="Autheris.Domain.Model.TableWritePolicy"/>,
 /// reuses the table's existing SELECT row-level security predicates, enforces dedicated write connections, server-stamped columns,
-/// idempotency keys, write budgets, and fail-closed audit logging.
+/// idempotency keys, write budgets, and fail-closed audit logging. GraphQL row mutations and the REST row routes share this one
+/// decision path; <c>transport</c> (only <see cref="AccessTransport.GraphQl"/> or <see cref="AccessTransport.Rest"/>) is passed to the
+/// access decision point and recorded in the audit, every other transport is refused.
 /// </summary>
 public interface IBoundedRowWriteService
 {
@@ -47,6 +50,7 @@ public interface IBoundedRowWriteService
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> row,
         string idempotencyKey,
+        AccessTransport transport = AccessTransport.GraphQl,
         CancellationToken ct = default);
 
     Task<BoundedRowWriteResult> UpsertRowAsync(
@@ -55,6 +59,7 @@ public interface IBoundedRowWriteService
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> row,
         string idempotencyKey,
+        AccessTransport transport = AccessTransport.GraphQl,
         CancellationToken ct = default);
 
     Task<BoundedRowWriteResult> UpdateRowByPkAsync(
@@ -64,6 +69,7 @@ public interface IBoundedRowWriteService
         IReadOnlyDictionary<string, object?> key,
         IReadOnlyDictionary<string, object?> patch,
         string idempotencyKey,
+        AccessTransport transport = AccessTransport.GraphQl,
         CancellationToken ct = default);
 
     Task<BoundedRowWriteResult> DeleteRowByPkAsync(
@@ -72,5 +78,6 @@ public interface IBoundedRowWriteService
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> key,
         string idempotencyKey,
+        AccessTransport transport = AccessTransport.GraphQl,
         CancellationToken ct = default);
 }

@@ -256,7 +256,7 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
         var sids = subjects.ToHashSet();
         var next = Active
             .Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data &&
-                        c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo > c.ValidFrom &&
+                        c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom &&
                         c.GranteeSid is { } g && sids.Contains(g))
             .Select(static c => (DateTimeOffset?)c.ValidFrom)
             .OrderBy(static d => d)
@@ -267,7 +267,7 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
     // As the SQL repository: active consents of the subjects, plus not-yet-valid Deny consents (fail closed).
     private static bool IsSubjectConsent(Consent c, HashSet<Sid> sids, TenantId? tenantId, DateTimeOffset at) =>
         c.GranteeSid is { } g && sids.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) &&
-        (c.IsActive(at) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
+        (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
     public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default)
     {
         Active.Add(consent);

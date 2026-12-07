@@ -391,6 +391,37 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Production_ForeignTenantProcedure_RunsThePlaceholderVisibilityInShield()
+    {
+        // #1705: a registry miss in the shield costs what an invisible procedure costs (placeholder visibility stage).
+        var tenantBProc = PayrollProcedure() with { Name = "tenant_b_secret", TenantId = "T2" };
+        var execService = new StubProcedureExecutionService((_, _, _) => true);
+        var executor = await BuildExecutorAsync(
+            "Production",
+            user: Caller("alice", visibleProcedure: true, tenantId: "T1"),
+            maxRootFields: 2,
+            configureRegistry: registry =>
+            {
+                registry.Register(tenantBProc);
+                registry.TryMarkActive(tenantBProc, new ProcedureValidationResult(
+                    IsValid: true,
+                    Errors: [],
+                    ResultColumns: tenantBProc.DeclaredOutputs,
+                    ReferencedTables: tenantBProc.ReferencedTables,
+                    ParameterSqlTypes: tenantBProc.Parameters.ToDictionary(p => p.Name, p => p.SqlType, StringComparer.OrdinalIgnoreCase)));
+            },
+            customProcService: execService);
+
+        const string costQuery = "{ a: sales_dbo_customers(first: 1) { id } b: sales_dbo_customers(first: 1) { id } p: procedure_tenant_b_secret(year: 2026) { rowCount } }";
+        var (costJson, _) = await ExecuteAsync(executor, costQuery);
+
+        costJson.ShouldBe(ValidationBody);
+        execService.ObservedVisibilityChecks.ShouldBeEmpty();
+        execService.UnknownEvaluations.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Production_SameNameProceduresInTwoTenants_ResolveToCallersOwnProcedure()
     {
         var procT1 = PayrollProcedure() with
@@ -473,6 +504,14 @@ public sealed class GraphQlGroupsAndProcedureShieldTests
         Func<RegisteredProcedure, ClaimsPrincipal, TenantId, bool>? isVisibleOverride = null) : IProcedureExecutionService
     {
         public List<(string Name, string? DefinitionTenantId, string Summary, string? CallerTenantId)> ObservedVisibilityChecks { get; } = [];
+
+        public int UnknownEvaluations { get; private set; }
+
+        public Task EvaluateUnknownAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        {
+            UnknownEvaluations++;
+            return Task.CompletedTask;
+        }
 
         public Task<GovernedProcedureResult> ExecuteAsync(
             string name,

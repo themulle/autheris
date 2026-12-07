@@ -521,7 +521,6 @@ public sealed partial class CatalogGraphQlTypeModule
         _lastFullCheckTimestamp = _timeProvider.GetTimestamp();
         _transportSeen = seen;
         _currentSchemaModel = schemaModel;
-        CurrentLookup = GetTableMetadataForField;
         if (catVer.HasValue)
         {
             Volatile.Write(ref _builtStructureVersion, catVer.Value.StructureVersion);

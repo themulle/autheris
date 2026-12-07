@@ -294,7 +294,7 @@ public sealed partial class GovernanceRepositoryBatchUpsertTests
         await repo.UpsertTableMetadataBatchAsync([tUnchanged, tUpdated], CancellationToken.None);
 
         // Governance-set discovery flag (hidden) must never be overwritten by later ingestion batch upserts.
-        await repo.SetDatasetDiscoveryAsync(tUpdated.Identifier, true, null, null, new Sid("S-1-5-21-admin"), CancellationToken.None);
+        await repo.SetDatasetDiscoveryAsync(tUpdated.Identifier, true, null, null, new Sid("S-1-5-21-admin"), ct: CancellationToken.None);
 
         var epochUnchangedBefore = await repo.GetTableEpochAsync(tUnchanged.Identifier, CancellationToken.None);
         var epochUpdatedBefore = await repo.GetTableEpochAsync(tUpdated.Identifier, CancellationToken.None);

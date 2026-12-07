@@ -220,12 +220,10 @@ public sealed class ODataEndpointsTests
             Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
 
     [Theory]
-    [InlineData("?$expand=client")]
     [InlineData("?$search=crane")]
-    [InlineData("?$apply=aggregate(ts with max as m)")]
     [InlineData("?$compute=a add b as c")]
-    [InlineData("?$skiptoken=abc")]
     [InlineData("?$deltatoken=abc")]
+    [InlineData("?$levels=2")]
     public async Task HandleEntitySetRequestAsync_UnsupportedSystemQueryOption_Returns501(string queryString)
     {
         var handler = CreateMockHandler(new ODataQueryResult(true, 200, new object()));

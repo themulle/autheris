@@ -43,7 +43,7 @@ public sealed partial class DiscoveryService
             var searchText = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
             var orderByRelevance = query.OrderByRelevance && searchText is not null;
 
-            var candidates = await LoadPreFilteredTablesAsync(
+            var preSearch = await LoadPreSearchTablesAsync(
                 caller,
                 sid,
                 scopeKey,
@@ -52,44 +52,39 @@ public sealed partial class DiscoveryService
                 query.Kind,
                 query.Tag,
                 query.ProtectionClass,
-                searchText,
-                query.Mode,
-                query.Language,
-                orderByRelevance,
                 query.Access,
                 query.MetadataPredicate,
                 ct).ConfigureAwait(false);
 
             var first = Math.Clamp(query.First <= 0 ? 50 : query.First, 1, MaxPageSize);
+            var hasPostFilter = query.ProjectedPredicate is not null;
+            List<TableMetadata> candidates;
             int startIndex;
             if (orderByRelevance)
             {
-                startIndex = 0;
-                if (!string.IsNullOrEmpty(query.AfterKey))
+                var ranking = await RankBySearchRelevanceAsync(
+                    caller, sid, scopeKey, preSearch, searchText!, TrimOrNull(query.Domain), query.Mode, query.Language, ct).ConfigureAwait(false);
+                // A projected filter (owner, pii) walks every match, so it needs the whole order.
+                (candidates, startIndex) = await ResolveRelevanceStartAsync(
+                    ranking, query.AfterKey, hasPostFilter ? int.MaxValue : first, ct).ConfigureAwait(false);
+                if (!hasPostFilter)
                 {
-                    var afterSpan = query.AfterKey.AsSpan();
-                    var foundIdx = -1;
-                    for (var i = 0; i < candidates.Count; i++)
-                    {
-                        if (EqualsTableKey(candidates[i].Identifier, afterSpan))
-                        {
-                            foundIdx = i;
-                            break;
-                        }
-                    }
-
-                    startIndex = foundIdx >= 0 ? foundIdx + 1 : candidates.Count;
+                    return await CompleteRelevancePageAsync(query, caller, sid, scopeKey, searchText, ranking, candidates, startIndex, first, ct)
+                        .ConfigureAwait(false);
                 }
             }
             else
             {
+                candidates = searchText is null
+                    ? preSearch
+                    : await FilterAndRankBySearchAsync(
+                        caller, sid, scopeKey, preSearch, searchText, TrimOrNull(query.Domain), query.Mode, query.Language, orderByRelevance: false, ct)
+                        .ConfigureAwait(false);
                 candidates.Sort(static (a, b) => CompareTableKeys(a.Identifier, b.Identifier));
                 startIndex = string.IsNullOrEmpty(query.AfterKey)
                     ? 0
                     : FindFirstIndexAfter(candidates, query.AfterKey);
             }
-
-            var hasPostFilter = query.ProjectedPredicate is not null;
 
             List<DiscoveryKeysetItem> pageItems;
             int? totalCount;
@@ -273,12 +268,39 @@ public sealed partial class DiscoveryService
         Func<TableMetadata, bool>? metadataPredicate,
         CancellationToken ct)
     {
+        var matched = await LoadPreSearchTablesAsync(
+            caller, sid, scopeKey, domain, schema, kind, tag, protectionClass, access, metadataPredicate, ct).ConfigureAwait(false);
+        var trimmedSearch = TrimOrNull(search);
+        if (trimmedSearch is not null)
+        {
+            matched = await FilterAndRankBySearchAsync(
+                caller, sid, scopeKey, matched, trimmedSearch, TrimOrNull(domain), mode, language, orderByRelevance, ct).ConfigureAwait(false);
+        }
+
+        return matched;
+    }
+
+    private static string? TrimOrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>The caller-visible tables after every filter except the search text.</summary>
+    private async Task<List<TableMetadata>> LoadPreSearchTablesAsync(
+        CatalogCaller caller,
+        Sid sid,
+        ScopeMemoKey scopeKey,
+        string? domain,
+        string? schema,
+        DiscoveryObjectKind? kind,
+        string? tag,
+        string? protectionClass,
+        DiscoveryAccessState? access,
+        Func<TableMetadata, bool>? metadataPredicate,
+        CancellationToken ct)
+    {
         var trimmedDomain = string.IsNullOrWhiteSpace(domain) ? null : domain.Trim();
         var trimmedSchema = string.IsNullOrWhiteSpace(schema) ? null : schema.Trim();
         var scoped = await LoadScopedCatalogAsync(caller, sid, scopeKey, trimmedDomain, trimmedSchema, ct).ConfigureAwait(false);
         var trimmedTag = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
         var trimmedClass = string.IsNullOrWhiteSpace(protectionClass) ? null : protectionClass.Trim();
-        var trimmedSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
 
         IReadOnlyDictionary<TableIdentifier, EffectiveProtection>? batchProtections = null;
         if (trimmedClass is not null && _protectionProvider is not null && scoped.VisibleTables.Count > 0)
@@ -345,13 +367,91 @@ public sealed partial class DiscoveryService
             matched = matched.FindAll(t => view.StateOf(t.Identifier) == wantedAccess);
         }
 
-        if (trimmedSearch is not null)
+        return matched;
+    }
+
+    /// <summary>
+    /// The resolved prefix of a relevance order and the index after <paramref name="afterKey"/> in it. The prefix reaches at least
+    /// <paramref name="first"/> tables past that index, or is the whole order. An unknown key starts past the end, as before.
+    /// </summary>
+    private static async Task<(List<TableMetadata> Prefix, int StartIndex)> ResolveRelevanceStartAsync(
+        RelevanceRanking ranking,
+        string? afterKey,
+        int first,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(afterKey))
         {
-            matched = await FilterAndRankBySearchAsync(
-                caller, sid, scopeKey, matched, trimmedSearch, trimmedDomain, mode, language, orderByRelevance, ct).ConfigureAwait(false);
+            return (await ranking.GetPrefixAsync(first, ct).ConfigureAwait(false), 0);
         }
 
-        return matched;
+        if (!ranking.Contains(afterKey.AsSpan()))
+        {
+            return ([], ranking.Count);
+        }
+
+        var length = 0;
+        while (true)
+        {
+            length = length > int.MaxValue - first ? int.MaxValue : length + first;
+            var prefix = await ranking.GetPrefixAsync(length, ct).ConfigureAwait(false);
+            for (var i = 0; i < prefix.Count; i++)
+            {
+                if (EqualsTableKey(prefix[i].Identifier, afterKey.AsSpan()))
+                {
+                    var startIndex = i + 1;
+                    return startIndex + first <= prefix.Count || prefix.Count == ranking.Count
+                        ? (prefix, startIndex)
+                        : (await ranking.GetPrefixAsync(startIndex + first, ct).ConfigureAwait(false), startIndex);
+                }
+            }
+
+            if (prefix.Count == ranking.Count)
+            {
+                return (prefix, ranking.Count);
+            }
+
+            length = Math.Max(length, prefix.Count);
+        }
+    }
+
+    /// <summary>One relevance page without a projected filter: the count is the ranking's, only the page tables are projected for it.</summary>
+    private async Task<DiscoveryKeysetPage> CompleteRelevancePageAsync(
+        DiscoveryKeysetQuery query,
+        CatalogCaller caller,
+        Sid sid,
+        ScopeMemoKey scopeKey,
+        string? searchText,
+        RelevanceRanking ranking,
+        List<TableMetadata> prefix,
+        int startIndex,
+        int first,
+        CancellationToken ct)
+    {
+        var takeCount = Math.Min(first, Math.Max(0, Math.Min(prefix.Count, ranking.Count) - startIndex));
+        var hasMore = startIndex + takeCount < ranking.Count;
+        var pageItems = new List<DiscoveryKeysetItem>(takeCount);
+        if (takeCount > 0)
+        {
+            var slice = prefix.GetRange(startIndex, takeCount);
+            var projected = await ResolveObjectsBatchAsync(caller, sid, scopeKey, slice, query.Language, ct).ConfigureAwait(false);
+            for (var i = 0; i < projected.Count; i++)
+            {
+                pageItems.Add(new DiscoveryKeysetItem(projected[i], slice[i], TryGetMemoizedProtection(caller.Tenant, slice[i].Identifier)));
+            }
+        }
+
+        if (query.Access is { } listedAccess && ContradictsCachedView(scopeKey, listedAccess, pageItems.Select(static i => i.Object)))
+        {
+            return await ListKeysetCoreAsync(query, caller, sid, ct).ConfigureAwait(false);
+        }
+
+        var nextKey = hasMore && pageItems.Count > 0
+            ? pageItems[^1].Table.Identifier.ToString()
+            : null;
+
+        await WriteKeysetDiscoveryAuditAsync(caller.Tenant, sid, query, pageItems, searchText, ct).ConfigureAwait(false);
+        return new DiscoveryKeysetPage(pageItems, query.CountTotal ? ranking.Count : null, nextKey);
     }
 
     private async Task<(List<DiscoveryKeysetItem> PageItems, bool HasMore, int TotalCount)> FillAndCountWithPostFilterAsync(

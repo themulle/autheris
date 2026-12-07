@@ -36,7 +36,7 @@ public sealed class ProvisioningEndpointsTests
         var pattern = new Consent { ObjectPattern = Source + ".sales.*", DataSource = Source, TenantId = Tenant };
         _store.Feedback[(Tenant, provisioned.Id)] = new UcGrantFeedback(Tenant, provisioned.Id, Source, UcGrantState.Provisioned, null, Now, Now);
 
-        var result = await ProvisioningEndpoints.LookupAsync([provisioned, pending, otherSource, otherTenant, pattern], Options(), _store, CancellationToken.None);
+        var result = await ProvisioningEndpoints.LookupAsync([provisioned, pending, otherSource, otherTenant, pattern], Options(), _store, IndividualGrantLimits.Unbounded, CancellationToken.None);
 
         result[provisioned.Id].ShouldBe(new GrantProvisioningDto("databricks:dbx", "PROVISIONED", null, Now));
         result[pending.Id].State.ShouldBe("PENDING");

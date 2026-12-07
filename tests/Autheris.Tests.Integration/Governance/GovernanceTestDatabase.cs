@@ -69,14 +69,15 @@ internal static class GovernanceTestDatabase
         Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
         Autheris.Application.Audit.IAuditChainAnchorStore? auditAnchorStore = null,
         Microsoft.Extensions.Logging.ILogger<PostgreSqlGovernanceRepository>? logger = null,
-        Autheris.Application.Common.Interfaces.IEventBus? eventBus = null)
+        Autheris.Application.Common.Interfaces.IEventBus? eventBus = null,
+        Autheris.Domain.Model.IIndividualGrantLimits? individualGrantLimits = null)
     {
         var gateway = options ?? Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions());
         connectionString = Create("repo_" + Guid.NewGuid().ToString("N")[..12]);
         // The options are init-only; the helper owns the freshly built options of a test, so reflection keeps the call sites unchanged.
         typeof(Autheris.Domain.Options.GovernanceDbOptions).GetProperty("Provider")!.SetValue(gateway.Value.GovernanceDb, "PostgreSql");
         typeof(Autheris.Domain.Options.GovernanceDbOptions).GetProperty("ConnectionString")!.SetValue(gateway.Value.GovernanceDb, connectionString);
-        var repository = GovernanceStoreFactory.CreatePostgreSql(epochValidationService, gateway, environment, auditAnchorStore, logger, eventBus);
+        var repository = GovernanceStoreFactory.CreatePostgreSql(epochValidationService, gateway, environment, auditAnchorStore, logger, eventBus, individualGrantLimits);
         Clones.Add(repository, connectionString);
         return repository;
     }
@@ -103,8 +104,9 @@ internal static class GovernanceTestDatabase
         Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
         Autheris.Application.Audit.IAuditChainAnchorStore? auditAnchorStore = null,
         Microsoft.Extensions.Logging.ILogger<PostgreSqlGovernanceRepository>? logger = null,
-        Autheris.Application.Common.Interfaces.IEventBus? eventBus = null) =>
-        CreateRepository(epochValidationService, out _, options, environment, auditAnchorStore, logger, eventBus);
+        Autheris.Application.Common.Interfaces.IEventBus? eventBus = null,
+        Autheris.Domain.Model.IIndividualGrantLimits? individualGrantLimits = null) =>
+        CreateRepository(epochValidationService, out _, options, environment, auditAnchorStore, logger, eventBus, individualGrantLimits);
 
     /// <summary>
     /// Runs raw SQL against a cloned database. With <paramref name="bypassAppendOnlyTriggers"/> the session skips triggers

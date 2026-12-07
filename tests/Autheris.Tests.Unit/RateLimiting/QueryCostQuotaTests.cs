@@ -40,13 +40,11 @@ public sealed class QueryCostQuotaTests : IDisposable
     public QueryCostQuotaTests()
     {
         QuotaTestQuery.Executed = false;
-        CatalogRelationRegistry.Clear();
     }
 
     public void Dispose()
     {
         QuotaTestQuery.Executed = false;
-        CatalogRelationRegistry.Clear();
     }
 
     private static IRequestExecutor CreateExecutor(

@@ -20,8 +20,10 @@ namespace Autheris.Infrastructure.Persistence;
 /// </summary>
 public sealed class PermissionRequestStore(
     IGovernanceSqlDialect dialect,
-    TimeProvider? timeProvider = null) : IConsentExtrasWriter
+    TimeProvider? timeProvider = null,
+    IIndividualGrantLimits? grantLimits = null) : IConsentExtrasWriter
 {
+    private readonly IIndividualGrantLimits _grantLimits = grantLimits ?? IndividualGrantLimits.Unbounded;
     private const int SubjectBatchSize = 100;
 
     private static readonly string LockRequestPgSql =
@@ -190,7 +192,7 @@ public sealed class PermissionRequestStore(
             ConsentSqlCore.ReadSubjectConsentRows(reader, table, utcAt, subjectSet, seen, results);
         }
 
-        results.RemoveAll(c => c.GrantKind != PermissionGrantKind.Unmask || !c.IsActive(utcAt));
+        results.RemoveAll(c => c.GrantKind != PermissionGrantKind.Unmask || !c.IsActive(utcAt, _grantLimits));
         return results;
     }
 

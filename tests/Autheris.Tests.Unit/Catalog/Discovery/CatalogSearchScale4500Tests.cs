@@ -387,7 +387,7 @@ public sealed class CatalogSearchScale4500Tests
         }
     }
 
-    private sealed class FakeTableRepo(List<TableMetadata> tables) : ITableMetadataRepository
+    internal sealed class FakeTableRepo(List<TableMetadata> tables) : ITableMetadataRepository
     {
         private readonly List<TableMetadata> _sorted = tables
             .OrderBy(t => t.Identifier.Domain, StringComparer.OrdinalIgnoreCase)
@@ -428,7 +428,7 @@ public sealed class CatalogSearchScale4500Tests
             throw new NotSupportedException();
     }
 
-    private sealed class FakeEpochService : IEpochValidationService
+    internal sealed class FakeEpochService : IEpochValidationService
     {
         private readonly PolicyInvalidationLog _log = new(64);
         public long? InvalidationGeneration => _log.Generation;
@@ -441,13 +441,13 @@ public sealed class CatalogSearchScale4500Tests
             Task.FromResult<IReadOnlyDictionary<TableIdentifier, long>>(tables.Distinct().ToDictionary(static t => t, static _ => 1L));
     }
 
-    private sealed class FakeCatalogVersionProvider(CatalogVersion version) : ICatalogVersionProvider
+    internal sealed class FakeCatalogVersionProvider(CatalogVersion version) : ICatalogVersionProvider
     {
         public ValueTask<CatalogVersion> GetCatalogVersionAsync(CancellationToken ct = default) => ValueTask.FromResult(version);
         public Task<string> GetVersionAsync(CancellationToken ct = default) => Task.FromResult(version.Formatted);
     }
 
-    private sealed class NoopEmbeddingGenerator : ILocalEmbeddingGenerator
+    internal sealed class NoopEmbeddingGenerator : ILocalEmbeddingGenerator
     {
         public int EmbeddingDimensions => 0;
         public string ModelIdentifier => "none";

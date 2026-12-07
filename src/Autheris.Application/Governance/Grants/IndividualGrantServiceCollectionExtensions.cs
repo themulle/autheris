@@ -10,9 +10,9 @@ using Microsoft.Extensions.Options;
 public static class IndividualGrantServiceCollectionExtensions
 {
     /// <summary>
-    /// registers<see cref="IGrantPolicy"/> and <see cref="IIndividualGrantLimits"/>;
+    /// Registers <see cref="IGrantPolicy"/> and <see cref="IIndividualGrantLimits"/>;
     /// the host binds <see cref="IndividualGrantOptions"/> (optional operator limits; no compiled-in ceilings).
-    /// The read-time clamp limits of <see cref="IndividualGrantLimits"/> follow the same options.
+    /// The read-time clamp of every grant read in this host uses the same <see cref="IIndividualGrantLimits"/> singleton.
     /// </summary>
     public static IServiceCollection AddIndividualGrantPolicy(this IServiceCollection services)
     {
@@ -21,11 +21,6 @@ public static class IndividualGrantServiceCollectionExtensions
         services.AddOptions<IndividualGrantOptions>()
             .ValidateOnStart();
         services.TryAddSingleton<IIndividualGrantLimits, IndividualGrantLimitsService>();
-        services.PostConfigure<IndividualGrantOptions>(o =>
-        {
-            var service = new IndividualGrantLimitsService(o);
-            IndividualGrantLimits.Current = service;
-        });
 
         services.TryAddSingleton<IGrantPolicy>(sp => new GrantPolicy(
             sp.GetRequiredService<IOptions<IndividualGrantOptions>>(),

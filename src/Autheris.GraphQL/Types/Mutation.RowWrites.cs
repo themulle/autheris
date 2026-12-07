@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Writes;
+using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -66,7 +67,7 @@ public sealed partial class Mutation
             httpContextAccessor,
             resolverContext,
             (principal, tenantId, table, token) =>
-                rowWriteService.InsertRowAsync(principal, tenantId, table, ToFieldMap(row), idempotencyKey, token),
+                rowWriteService.InsertRowAsync(principal, tenantId, table, ToFieldMap(row), idempotencyKey, AccessTransport.GraphQl, token),
             ct);
 
     public Task<RowWritePayload> UpsertDatasetRowAsync(
@@ -82,7 +83,7 @@ public sealed partial class Mutation
             httpContextAccessor,
             resolverContext,
             (principal, tenantId, table, token) =>
-                rowWriteService.UpsertRowAsync(principal, tenantId, table, ToFieldMap(row), idempotencyKey, token),
+                rowWriteService.UpsertRowAsync(principal, tenantId, table, ToFieldMap(row), idempotencyKey, AccessTransport.GraphQl, token),
             ct);
 
     public Task<RowWritePayload> UpdateDatasetRowByPkAsync(
@@ -99,7 +100,7 @@ public sealed partial class Mutation
             httpContextAccessor,
             resolverContext,
             (principal, tenantId, table, token) =>
-                rowWriteService.UpdateRowByPkAsync(principal, tenantId, table, ToFieldMap(key), ToFieldMap(patch), idempotencyKey, token),
+                rowWriteService.UpdateRowByPkAsync(principal, tenantId, table, ToFieldMap(key), ToFieldMap(patch), idempotencyKey, AccessTransport.GraphQl, token),
             ct);
 
     public Task<RowWritePayload> DeleteDatasetRowByPkAsync(
@@ -115,7 +116,7 @@ public sealed partial class Mutation
             httpContextAccessor,
             resolverContext,
             (principal, tenantId, table, token) =>
-                rowWriteService.DeleteRowByPkAsync(principal, tenantId, table, ToFieldMap(key), idempotencyKey, token),
+                rowWriteService.DeleteRowByPkAsync(principal, tenantId, table, ToFieldMap(key), idempotencyKey, AccessTransport.GraphQl, token),
             ct);
 
     public async Task<TableWritePolicyPayload> SetTableWritePolicyAsync(

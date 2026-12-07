@@ -20,16 +20,16 @@ internal static class ConsentDescriptionSelector
         _ => 2
     };
 
-    internal static IEnumerable<Consent> Order(IEnumerable<Consent> applicableConsents) =>
+    internal static IEnumerable<Consent> Order(IEnumerable<Consent> applicableConsents, IIndividualGrantLimits limits) =>
         applicableConsents
             .OrderBy(static c => GranteeSpecificity(c.GranteeType))
-            .ThenBy(static c => c.EffectiveValidTo)
+            .ThenBy(c => c.EffectiveValidTo(limits))
             .ThenBy(static c => c.Id);
 
     /// <summary>The first description that passes the output check, in selection order; <c>null</c> when none does (fail closed).</summary>
-    internal static string? SelectOne(IEnumerable<Consent> applicableConsents, int maxLength)
+    internal static string? SelectOne(IEnumerable<Consent> applicableConsents, int maxLength, IIndividualGrantLimits limits)
     {
-        foreach (var consent in Order(applicableConsents))
+        foreach (var consent in Order(applicableConsents, limits))
         {
             var text = ConsentDescriptionText.ForOutput(consent.Description, maxLength);
             if (text is not null)

@@ -7,12 +7,10 @@ namespace Autheris.Tests.Unit.AccessProfiles;
 
 /// <summary>WP-SC-03 / SEC-SC-04 / SEC-SC-20: the matrix of the assignment rules (write validation, read-time effectiveness, precedence).</summary>
 [Trait("Category", "Security")]
-[Collection("IndividualGrantLimits")]
-public sealed class AccessProfileAssignmentRulesTests : IDisposable
+public sealed class AccessProfileAssignmentRulesTests
 {
-    public AccessProfileAssignmentRulesTests() => IndividualGrantLimits.Reset();
-
-    public void Dispose() => IndividualGrantLimits.Reset();
+    // The host-owned limits under test; every test starts unlimited and sets its own (no process-global state, #1703).
+    private IIndividualGrantLimits _limits = IndividualGrantLimits.Unbounded;
 
     private static readonly DateTimeOffset Now = new(2026, 10, 16, 12, 0, 0, TimeSpan.Zero);
     private static readonly TenantId Tenant = new("tenant-a");
@@ -36,29 +34,29 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
     {
         foreach (var mode in Enum.GetValues<MaskingPolicyMode>())
         {
-            Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(mode), User(days: null), Now), AccessProfileAssignmentRules.RequiresExpiry);
+            Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(mode), User(days: null), Now, _limits), AccessProfileAssignmentRules.RequiresExpiry);
         }
     }
 
     [Fact]
     public void Assignment_WithExpiryInThePast_IsRejected() =>
-        Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Default), User(days: -1), Now), AccessProfileAssignmentRules.ExpiryInThePast);
+        Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Default), User(days: -1), Now, _limits), AccessProfileAssignmentRules.ExpiryInThePast);
 
     [Fact]
     public void IndividualGrant_WithoutConfiguredLimit_IsNotCappedByACompiledInCeiling()
     {
         foreach (var mode in Enum.GetValues<MaskingPolicyMode>())
         {
-            AccessProfileAssignmentRules.ValidateForAssignment(Profile(mode), User(days: 3 * 365), Now);
+            AccessProfileAssignmentRules.ValidateForAssignment(Profile(mode), User(days: 3 * 365), Now, _limits);
         }
     }
 
     [Fact]
     public void RegularIndividualGrant_IsLimitedToTheConfiguredLimit()
     {
-        IndividualGrantLimits.Configure(TimeSpan.FromDays(180), null, null);
-        AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Strict), User(days: 180), Now);
-        Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Strict), User(days: 181), Now), AccessProfileAssignmentRules.TooLong);
+        _limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), null);
+        AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Strict), User(days: 180), Now, _limits);
+        Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Strict), User(days: 181), Now, _limits), AccessProfileAssignmentRules.TooLong);
     }
 
     [Theory]
@@ -71,15 +69,15 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
     [InlineData("req", "app", null)]
     [InlineData("req", "app", " ")]
     public void IndividualUnmasked_WithoutFourEyes_IsRejected(string? created, string? approved, string? why) =>
-        Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Unmasked), User(created: created, approved: approved, why: why), Now),
+        Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Unmasked), User(created: created, approved: approved, why: why), Now, _limits),
             AccessProfileAssignmentRules.ApprovalRequired);
 
     [Fact]
     public void IndividualUnmasked_IsLimitedToTheConfiguredLimit()
     {
-        IndividualGrantLimits.Configure(null, TimeSpan.FromDays(30), null);
-        AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Unmasked), User(days: 30), Now);
-        Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Unmasked), User(days: 31), Now), AccessProfileAssignmentRules.TooLong);
+        _limits = IndividualGrantLimits.Create(null, TimeSpan.FromDays(30));
+        AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Unmasked), User(days: 30), Now, _limits);
+        Rejected(() => AccessProfileAssignmentRules.ValidateForAssignment(Profile(MaskingPolicyMode.Unmasked), User(days: 31), Now, _limits), AccessProfileAssignmentRules.TooLong);
     }
 
     [Fact]
@@ -87,13 +85,13 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
     {
         var profile = Profile(MaskingPolicyMode.Unmasked);
         var pending = new AccessProfileAssignment { Subject = "AUT-Unmask", SubjectType = AccessProfileSubjectType.Group, AssignedAt = Now, CreatedBy = "adm1" };
-        AccessProfileAssignmentRules.ValidateForAssignment(profile, pending, Now);
+        AccessProfileAssignmentRules.ValidateForAssignment(profile, pending, Now, _limits);
 
-        AccessProfileAssignmentRules.IsEffective(profile, pending, Now).ShouldBeFalse();
-        AccessProfileAssignmentRules.IsEffective(profile, pending with { ApprovedBy = "adm1" }, Now).ShouldBeFalse();
-        AccessProfileAssignmentRules.IsEffective(profile, pending with { ApprovedBy = null, CreatedBy = null }, Now).ShouldBeFalse();
-        AccessProfileAssignmentRules.IsEffective(profile, pending with { ApprovedBy = "adm2", ApprovedAt = Now }, Now).ShouldBeTrue();
-        AccessProfileAssignmentRules.IsEffective(profile, pending with { SubjectType = AccessProfileSubjectType.Role, ApprovedBy = "adm2", ApprovedAt = Now }, Now).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(profile, pending, Now, _limits).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, pending with { ApprovedBy = "adm1" }, Now, _limits).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, pending with { ApprovedBy = null, CreatedBy = null }, Now, _limits).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, pending with { ApprovedBy = "adm2", ApprovedAt = Now }, Now, _limits).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(profile, pending with { SubjectType = AccessProfileSubjectType.Role, ApprovedBy = "adm2", ApprovedAt = Now }, Now, _limits).ShouldBeTrue();
     }
 
     [Fact]
@@ -101,8 +99,8 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
     {
         var mapping = new AccessProfileAssignment { Subject = "G", SubjectType = AccessProfileSubjectType.Group, AssignedAt = Now };
 
-        AccessProfileAssignmentRules.IsEffective(Profile(MaskingPolicyMode.Strict), mapping, Now).ShouldBeTrue();
-        AccessProfileAssignmentRules.IsEffective(Profile(MaskingPolicyMode.Default), mapping, Now).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(Profile(MaskingPolicyMode.Strict), mapping, Now, _limits).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(Profile(MaskingPolicyMode.Default), mapping, Now, _limits).ShouldBeTrue();
     }
 
     [Fact]
@@ -110,33 +108,33 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
     {
         var profile = Profile(MaskingPolicyMode.Unmasked);
 
-        AccessProfileAssignmentRules.IsEffective(profile, User(), Now.AddDays(1)).ShouldBeTrue();
-        AccessProfileAssignmentRules.IsEffective(profile, User(), Now.AddDays(10)).ShouldBeFalse();
-        AccessProfileAssignmentRules.IsEffective(profile, User(approved: null), Now.AddDays(1)).ShouldBeFalse();
-        AccessProfileAssignmentRules.IsEffective(profile, User(days: null), Now.AddDays(1)).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, User(), Now.AddDays(1), _limits).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(profile, User(), Now.AddDays(10), _limits).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, User(approved: null), Now.AddDays(1), _limits).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, User(days: null), Now.AddDays(1), _limits).ShouldBeFalse();
     }
 
     [Fact]
     public void LegacyIndividualAssignmentWithoutExpiry_IsClampedAndInactiveAfterTheClamp()
     {
-        IndividualGrantLimits.Configure(TimeSpan.FromDays(180), null, null);
+        _limits = IndividualGrantLimits.Create(TimeSpan.FromDays(180), null);
         var regular = Profile(MaskingPolicyMode.Default);
         var legacy = User(days: null, created: null, approved: null, why: null);
 
-        AccessProfileAssignmentRules.EffectiveExpiry(regular, legacy).ShouldBe(Now.AddDays(180));
-        AccessProfileAssignmentRules.IsEffective(regular, legacy, Now.AddDays(179)).ShouldBeTrue();
-        AccessProfileAssignmentRules.IsEffective(regular, legacy, Now.AddDays(181)).ShouldBeFalse();
+        AccessProfileAssignmentRules.EffectiveExpiry(regular, legacy, _limits).ShouldBe(Now.AddDays(180));
+        AccessProfileAssignmentRules.IsEffective(regular, legacy, Now.AddDays(179), _limits).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(regular, legacy, Now.AddDays(181), _limits).ShouldBeFalse();
     }
 
     [Fact]
     public void LegacyIndividualAssignmentOverTheLimit_IsClampedToTheMaximum()
     {
-        IndividualGrantLimits.Configure(null, TimeSpan.FromDays(30), null);
+        _limits = IndividualGrantLimits.Create(null, TimeSpan.FromDays(30));
         var unmasked = Profile(MaskingPolicyMode.Unmasked);
         var longGrant = User(days: 300);
 
-        AccessProfileAssignmentRules.EffectiveExpiry(unmasked, longGrant).ShouldBe(Now.AddDays(30));
-        AccessProfileAssignmentRules.IsEffective(unmasked, longGrant, Now.AddDays(31)).ShouldBeFalse();
+        AccessProfileAssignmentRules.EffectiveExpiry(unmasked, longGrant, _limits).ShouldBe(Now.AddDays(30));
+        AccessProfileAssignmentRules.IsEffective(unmasked, longGrant, Now.AddDays(31), _limits).ShouldBeFalse();
     }
 
     [Fact]
@@ -144,7 +142,7 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
     {
         var profile = new AccessProfile { ProfileId = "p", Name = "p", TenantId = Tenant, ValidTo = Now.AddDays(1), MaskingMode = MaskingPolicyMode.Default };
 
-        AccessProfileAssignmentRules.IsEffective(profile, User(), Now.AddDays(2)).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, User(), Now.AddDays(2), _limits).ShouldBeFalse();
     }
 
     [Fact]
@@ -184,18 +182,18 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
     [Fact]
     public void ProfileClamp_AppliesToLegacyProfilesOnly_AssignmentBackedProfilesAreBoundedPerAssignment()
     {
-        IndividualGrantLimits.Configure(null, TimeSpan.FromDays(30), null);
+        _limits = IndividualGrantLimits.Create(null, TimeSpan.FromDays(30));
         var legacy = Profile(MaskingPolicyMode.Unmasked);
-        legacy.IsActive(Now).ShouldBeFalse(); // created 400 days ago, no assignments: clamped to 30 days
+        legacy.IsActive(Now, _limits).ShouldBeFalse(); // created 400 days ago, no assignments: clamped to 30 days
 
         var backed = Profile(MaskingPolicyMode.Unmasked);
         backed.Assignments.Add(new AccessProfileAssignment
         {
             Subject = "analysts", SubjectType = AccessProfileSubjectType.Group, AssignedAt = Now.AddDays(-1), CreatedBy = "req", ApprovedBy = "app", ApprovedAt = Now.AddDays(-1)
         });
-        backed.IsActive(Now).ShouldBeTrue();
-        AccessProfileAssignmentRules.IsEffective(backed, backed.Assignments[0], Now).ShouldBeTrue();
-        AccessProfileAssignmentRules.IsEffective(backed, backed.Assignments[0] with { ApprovedBy = null }, Now).ShouldBeFalse();
+        backed.IsActive(Now, _limits).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(backed, backed.Assignments[0], Now, _limits).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(backed, backed.Assignments[0] with { ApprovedBy = null }, Now, _limits).ShouldBeFalse();
     }
 
     [Fact]
@@ -207,10 +205,10 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
             Subject = "AUT-Unmask", SubjectType = AccessProfileSubjectType.Group, AssignedAt = Now.AddDays(-100), CreatedBy = "adm1", ApprovedBy = "adm2", ApprovedAt = Now.AddDays(-89)
         };
 
-        AccessProfileAssignmentRules.IsEffective(profile, mapping, Now).ShouldBeTrue();
-        AccessProfileAssignmentRules.IsEffective(profile, mapping with { ApprovedAt = Now.AddDays(-91) }, Now).ShouldBeFalse();
-        AccessProfileAssignmentRules.IsEffective(profile, mapping with { ApprovedAt = null }, Now).ShouldBeFalse();
-        AccessProfileAssignmentRules.EffectiveUntil(profile, mapping).ShouldBe(Now.AddDays(1));
+        AccessProfileAssignmentRules.IsEffective(profile, mapping, Now, _limits).ShouldBeTrue();
+        AccessProfileAssignmentRules.IsEffective(profile, mapping with { ApprovedAt = Now.AddDays(-91) }, Now, _limits).ShouldBeFalse();
+        AccessProfileAssignmentRules.IsEffective(profile, mapping with { ApprovedAt = null }, Now, _limits).ShouldBeFalse();
+        AccessProfileAssignmentRules.EffectiveUntil(profile, mapping, _limits).ShouldBe(Now.AddDays(1));
     }
 
     [Fact]
@@ -220,7 +218,7 @@ public sealed class AccessProfileAssignmentRulesTests : IDisposable
         profile.Assignments.Add(new AccessProfileAssignment { Subject = "u1", AssignedAt = Now, ExpiresAt = Now.AddDays(1) });
         profile.Assignments.Add(new AccessProfileAssignment { Subject = "u2", AssignedAt = Now, ExpiresAt = Now.AddDays(10) });
 
-        profile.IsActive(Now.AddDays(5)).ShouldBeTrue();
-        profile.IsActive(Now.AddDays(11)).ShouldBeFalse();
+        profile.IsActive(Now.AddDays(5), _limits).ShouldBeTrue();
+        profile.IsActive(Now.AddDays(11), _limits).ShouldBeFalse();
     }
 }

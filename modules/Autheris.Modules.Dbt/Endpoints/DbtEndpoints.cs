@@ -348,7 +348,9 @@ internal static partial class DbtEndpoints
         HttpContext context,
         DbtSyncResult? result,
         bool dryRun,
-        bool rebindOrphaned = false)
+        bool rebindOrphaned = false,
+        bool updateDisplayNames = false,
+        bool deactivateOrphaned = false)
     {
         if (context.Features.Get<AuditContext>() is not { } auditContext)
         {
@@ -374,6 +376,11 @@ internal static partial class DbtEndpoints
             ? rebound.Take(MaxAuditedCreatedTables).Select(static r => r.Table).ToArray()
             : rebound.Select(static r => r.Table).ToArray();
         auditContext.AdditionalDetails["rebound_truncated"] = result?.ReboundTruncated ?? false;
+        auditContext.AdditionalDetails["update_display_names"] = updateDisplayNames;
+        auditContext.AdditionalDetails["renamed_count"] = result?.RenamedCount ?? 0;
+        auditContext.AdditionalDetails["orphaned_count"] = result?.OrphanedCount ?? 0;
+        auditContext.AdditionalDetails["deactivate_orphaned"] = deactivateOrphaned;
+        auditContext.AdditionalDetails["deactivated_count"] = result?.DeactivatedCount ?? 0;
         auditContext.AdditionalDetails["warnings_count"] = warnings.Count;
         auditContext.AdditionalDetails["warnings"] = warnings.Count > MaxAuditedWarnings
             ? warnings.Take(MaxAuditedWarnings).Select(SanitizeAuditWarning).ToArray()
@@ -545,6 +552,15 @@ internal static partial class DbtEndpoints
             }
         }
 
+        if (!TryParseStrictFlag(context, "updateDisplayNames", out var updateDisplayNames) ||
+            !TryParseStrictFlag(context, "deactivateOrphaned", out var deactivateOrphaned))
+        {
+            return requestContext.BadRequest(
+                "INVALID_QUERY",
+                "Query parameters 'updateDisplayNames' and 'deactivateOrphaned' must be 'true' or 'false'.",
+                context);
+        }
+
         if (rebindOrphaned && !isCanonicalClusterAdmin)
         {
             if (context.Features.Get<AuditContext>() is { } deniedAudit)
@@ -597,7 +613,9 @@ internal static partial class DbtEndpoints
             isCanonicalClusterAdmin,
             requestContext.IsGlobalGovernanceAdmin(context.User),
             RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin),
-            RebindOrphaned: rebindOrphaned);
+            RebindOrphaned: rebindOrphaned,
+            UpdateDisplayNames: updateDisplayNames,
+            DeactivateOrphaned: deactivateOrphaned);
 
         DbtSyncResult? syncResult = null;
         try
@@ -658,8 +676,23 @@ internal static partial class DbtEndpoints
         }
         finally
         {
-            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned);
+            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned, updateDisplayNames, deactivateOrphaned);
         }
+    }
+
+    /// <summary>
+    /// An opt-in flag of the sync: absent is false; a present value must be exactly one 'true' or 'false' (case-insensitive). An empty,
+    /// repeated or other value is invalid, so a typo never silently runs the sync without (or with) the requested change.
+    /// </summary>
+    private static bool TryParseStrictFlag(HttpContext context, string name, out bool value)
+    {
+        value = false;
+        if (!context.Request.Query.TryGetValue(name, out var raw))
+        {
+            return true;
+        }
+
+        return raw.Count == 1 && bool.TryParse(raw[0], out value);
     }
 
     internal static async Task<IResult> HandleImportSemanticManifestAsync(

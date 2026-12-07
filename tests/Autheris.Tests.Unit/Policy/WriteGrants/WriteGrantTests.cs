@@ -506,7 +506,7 @@ public sealed class WriteGrantTests
 
             var set = subjects.ToHashSet();
             IReadOnlyList<Consent> hits = consents
-                .Where(c => c.TableIdentifier.Equals(table) && (tenantId == null || c.TenantId == tenantId.Value) && c.IsActive(atTime) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value))
+                .Where(c => c.TableIdentifier.Equals(table) && (tenantId == null || c.TenantId == tenantId.Value) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value))
                 .ToList();
             return Task.FromResult(hits);
         }

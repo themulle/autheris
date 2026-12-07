@@ -337,19 +337,19 @@ public class DomainAndModelEdgeCasesTests
         };
 
         // Exactly at ValidFrom -> Active
-        consent.IsActive(from).ShouldBeTrue();
+        consent.IsActive(from, IndividualGrantLimits.Unbounded).ShouldBeTrue();
 
         // 1 tick before ValidFrom -> Inactive
-        consent.IsActive(from.AddTicks(-1)).ShouldBeFalse();
+        consent.IsActive(from.AddTicks(-1), IndividualGrantLimits.Unbounded).ShouldBeFalse();
 
         // 1 tick before ValidTo -> Active
-        consent.IsActive(to.AddTicks(-1)).ShouldBeTrue();
+        consent.IsActive(to.AddTicks(-1), IndividualGrantLimits.Unbounded).ShouldBeTrue();
 
         // Exactly at ValidTo -> Inactive (exclusive upper bound)
-        consent.IsActive(to).ShouldBeFalse();
+        consent.IsActive(to, IndividualGrantLimits.Unbounded).ShouldBeFalse();
 
         // After ValidTo -> Inactive
-        consent.IsActive(to.AddMinutes(1)).ShouldBeFalse();
+        consent.IsActive(to.AddMinutes(1), IndividualGrantLimits.Unbounded).ShouldBeFalse();
 
         // If revoked, always inactive even within valid window
         var revokedConsent = new Consent
@@ -359,7 +359,7 @@ public class DomainAndModelEdgeCasesTests
             ValidTo = to,
             IsRevoked = true
         };
-        revokedConsent.IsActive(from.AddHours(1)).ShouldBeFalse();
+        revokedConsent.IsActive(from.AddHours(1), IndividualGrantLimits.Unbounded).ShouldBeFalse();
     }
 
     #endregion

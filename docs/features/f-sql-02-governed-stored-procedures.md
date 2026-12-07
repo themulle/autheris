@@ -261,6 +261,12 @@ To enforce row-level security and cross-channel policy parity on procedure outpu
    ```
 6. Result rows whose keys do not appear in the authoritative filtered set are stripped from the response. Any applied virtual filters are logged to the cryptographic WORM audit trail.
 
+### 7. Uniform Not-Found Answer and Cost (No Existence Oracle)
+
+An unknown name, another tenant's procedure, a refused write procedure, a non-Active procedure and an existing procedure the caller holds no grant on all answer the same `404` (REST, WebSQL `CALL`, MCP, GraphQL). They also cost the same: a name the caller may not learn about runs the visibility stage against an internal placeholder that is never visible and never executable. The placeholder reads catalog metadata for a reserved identifier and evaluates the access decision point (consents, grants, policies) on a fixed descriptor, exactly like a table without a grant, so response time does not reveal whether a procedure exists. The placeholder writes no audit row of its own; the denial is audited as before.
+
+Residual differences: data-product procedures evaluate product visibility instead of table consent, a procedure with several governed tables can evaluate more tables than the single-table placeholder, and the MCP AI guardrail resolves the tables of an existing procedure in memory.
+
 ---
 
 ## 🛠️ Offline CI/CD Generator Tool (`IProcedureYamlGenerator`)

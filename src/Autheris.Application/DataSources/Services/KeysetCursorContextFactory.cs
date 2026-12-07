@@ -135,14 +135,53 @@ public static class KeysetCursorContextFactory
             RequestHash: ComputeDataApiRequestHash(filterText, select));
     }
 
+    /// <summary>
+    /// Builds the OData <c>$skiptoken</c> context: tenant, caller, entity set (domain, schema, table), key, directions and the request shape
+    /// (<c>$filter</c> text and <c>$select</c>). The request hash carries the surface tag <c>odata</c>, so a REST, GraphQL or bulk-stream cursor
+    /// never verifies as a skip token and the other way round.
+    /// </summary>
+    /// <param name="tenantId">The request tenant id value.</param>
+    /// <param name="metadata">The table being read.</param>
+    /// <param name="keyColumns">The resolved seek key columns.</param>
+    /// <param name="callerSid">The caller SID the token is issued to.</param>
+    /// <param name="filterText">The <c>$filter</c> expression exactly as sent (compared after trimming).</param>
+    /// <param name="select">The requested <c>$select</c> projection (order-insensitive, case-insensitive).</param>
+    /// <param name="keyDirections">The declared directions of <paramref name="keyColumns"/> (empty or null = all ascending).</param>
+    public static KeysetCursorContext ForOData(
+        string? tenantId,
+        TableMetadata metadata,
+        IReadOnlyList<string> keyColumns,
+        string? callerSid,
+        string? filterText,
+        IReadOnlyList<string>? select,
+        IReadOnlyList<KeyColumnDirection>? keyDirections = null)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(keyColumns);
+
+        var table = metadata.Identifier;
+        return new KeysetCursorContext(
+            TenantId: tenantId ?? string.Empty,
+            DataSource: table.Domain ?? string.Empty,
+            TableName: table.TableName ?? string.Empty,
+            Direction: DirectionSignature(keyDirections),
+            Columns: keyColumns,
+            Caller: callerSid ?? string.Empty,
+            Schema: table.Schema ?? string.Empty,
+            RequestHash: ComputeSurfaceRequestHash("odata", filterText, select));
+    }
+
     /// <summary>SHA-256 over the surface tag, the trimmed filter text and the (order-insensitive, case-insensitive) projection.</summary>
-    internal static string ComputeDataApiRequestHash(string? filterText, IReadOnlyList<string>? select)
+    internal static string ComputeDataApiRequestHash(string? filterText, IReadOnlyList<string>? select) =>
+        ComputeSurfaceRequestHash("rest-data", filterText, select);
+
+    private static string ComputeSurfaceRequestHash(string surface, string? filterText, IReadOnlyList<string>? select)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteString("surface", "rest-data");
+            writer.WriteString("surface", surface);
             var filter = filterText?.Trim();
             if (string.IsNullOrEmpty(filter))
             {

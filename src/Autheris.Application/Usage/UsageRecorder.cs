@@ -10,7 +10,6 @@ public sealed class UsageRecorder : IUsageRecorder
     public UsageRecorder(IUsageAggregator aggregator)
     {
         _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
-        UsageRequestScope.DefaultAggregator ??= aggregator;
     }
 
     public void Record(in UsageFact fact, TenantId tenant, Sid actor)

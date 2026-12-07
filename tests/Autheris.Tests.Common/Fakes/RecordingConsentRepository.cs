@@ -11,6 +11,9 @@ namespace Autheris.Tests.Common.Fakes;
 /// </summary>
 public sealed class RecordingConsentRepository : IConsentRepository
 {
+    /// <summary>The individual grant limits the read-time clamp of this fake applies (none by default).</summary>
+    public IIndividualGrantLimits GrantLimits { get; init; } = IndividualGrantLimits.Unbounded;
+
     private readonly object _gate = new();
     private readonly List<Consent> _consents = [];
     private readonly List<Consent> _created = [];
@@ -55,9 +58,9 @@ public sealed class RecordingConsentRepository : IConsentRepository
         lock (_gate) { return _consents.Where(c => !_revokedIds.Contains(c.Id)).ToList(); }
     }
 
-    private static bool IsSubjectConsent(Consent c, HashSet<Sid> sids, TenantId? tenantId, DateTimeOffset at) =>
+    private bool IsSubjectConsent(Consent c, HashSet<Sid> sids, TenantId? tenantId, DateTimeOffset at) =>
         c.GranteeSid is { } g && sids.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) &&
-        (c.IsActive(at) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
+        (c.IsActive(at, GrantLimits) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
 
     public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
     {
@@ -99,7 +102,7 @@ public sealed class RecordingConsentRepository : IConsentRepository
     {
         lock (_gate) { _requestedConsentRequestIds.Add(consentRequestId); }
         return Task.FromResult<IReadOnlyList<Consent>>(ActiveSnapshot()
-            .Where(c => c.ConsentRequestId == consentRequestId && c.IsActive(atTime))
+            .Where(c => c.ConsentRequestId == consentRequestId && c.IsActive(atTime, GrantLimits))
             .ToList());
     }
 
