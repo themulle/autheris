@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Api.Errors;
 using Autheris.Api.Security;
 using Autheris.Application.Governance.Rights;
 using Autheris.Application.Governance.SingleApproval;
@@ -121,7 +122,7 @@ public static class FunctionalRightEndpoints
         return new SingleApprovalWriter(subject, identifiers, groupsAndRoles);
     }
 
-    private static async Task<IResult> RefusedAsProblemAsync(HttpContext httpContext, Func<Task<IResult>> action)
+    internal static async Task<IResult> RefusedAsProblemAsync(HttpContext httpContext, Func<Task<IResult>> action)
     {
         try
         {
@@ -129,12 +130,18 @@ public static class FunctionalRightEndpoints
         }
         catch (SingleApprovalRefusedException ex)
         {
-            int status = ex.Code == "AuditFailed" ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status403Forbidden;
-            return SafeErrorResults.Problem(status, "FUNCTIONAL_RIGHT_" + ex.Code.ToUpperInvariant(), "The functional-right change was refused.", httpContext);
+            // Fixed codes per refusal reason; an unknown reason answers the plain access denial instead of a code built at run time.
+            var (status, code) = ex.Code switch
+            {
+                "AuditFailed" => (StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.FunctionalRightAuditFailed),
+                "SelfWidening" => (StatusCodes.Status403Forbidden, ApiErrorCodes.FunctionalRightSelfWidening),
+                _ => (StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied)
+            };
+            return SafeErrorResults.Problem(status, code, "The functional-right change was refused.", httpContext);
         }
         catch (SecurityException)
         {
-            return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, "FUNCTIONAL_RIGHT_NOT_CONFERRABLE", "The functional-right change was refused.", httpContext);
+            return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, ApiErrorCodes.FunctionalRightNotConferrable, "The functional-right change was refused.", httpContext);
         }
     }
 }

@@ -13,6 +13,7 @@ using Autheris.Application.Streaming.Interfaces;
 using Autheris.Application.Streaming.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.GraphQL.Security;
 using HotChocolate;
 using HotChocolate.Types;
 using Microsoft.AspNetCore.Authentication;
@@ -40,8 +41,8 @@ public sealed class Subscription
         {
             throw new GraphQLException(
                 ErrorBuilder.New()
-                    .SetMessage("Unauthorized: Realtime table subscriptions require an authenticated identity.")
-                    .SetCode("AUTH_NOT_AUTHENTICATED")
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.NotAuthenticated))
+                    .SetCode(GraphQlGateErrorCodes.NotAuthenticated)
                     .Build());
         }
 
@@ -51,8 +52,8 @@ public sealed class Subscription
         {
             throw new GraphQLException(
                 ErrorBuilder.New()
-                    .SetMessage("Forbidden: Tenant mismatch.")
-                    .SetCode("AUTH_TENANT_MISMATCH")
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.TenantMismatch))
+                    .SetCode(GraphQlGateErrorCodes.TenantMismatch)
                     .Build());
         }
 
@@ -73,8 +74,8 @@ public sealed class Subscription
         {
             throw new GraphQLException(
                 ErrorBuilder.New()
-                    .SetMessage("Unauthorized: Group resolution expired or degraded.")
-                    .SetCode("AUTH_GROUPS_DEGRADED")
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.GroupsDegraded))
+                    .SetCode(GraphQlGateErrorCodes.GroupsDegraded)
                     .Build());
         }
 
@@ -91,8 +92,8 @@ public sealed class Subscription
         {
             throw new GraphQLException(
                 ErrorBuilder.New()
-                    .SetMessage("Unauthorized: Authentication token expired.")
-                    .SetCode("AUTH_TOKEN_EXPIRED")
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.TokenExpired))
+                    .SetCode(GraphQlGateErrorCodes.TokenExpired)
                     .Build());
         }
 
@@ -109,8 +110,8 @@ public sealed class Subscription
                 // SR-L-10: fail closed when the revocation status cannot be determined.
                 throw new GraphQLException(
                     ErrorBuilder.New()
-                        .SetMessage("Service unavailable: token revocation status could not be determined.")
-                        .SetCode("TOKEN_REVOCATION_UNAVAILABLE")
+                        .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.TokenRevocationUnavailable))
+                        .SetCode(GraphQlGateErrorCodes.TokenRevocationUnavailable)
                         .Build());
             }
         }
@@ -119,8 +120,8 @@ public sealed class Subscription
         {
             throw new GraphQLException(
                 ErrorBuilder.New()
-                    .SetMessage("Unauthorized: Authentication token revoked.")
-                    .SetCode("AUTH_TOKEN_REVOKED")
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.TokenRevoked))
+                    .SetCode(GraphQlGateErrorCodes.TokenRevoked)
                     .Build());
         }
 
@@ -241,8 +242,8 @@ public sealed class Subscription
                 // The subscriber fell behind the stream (full buffer): end explicitly instead of silently losing events.
                 throw new GraphQLException(
                     ErrorBuilder.New()
-                        .SetMessage("The subscription fell behind the change stream; resubscribe.")
-                        .SetCode(CdcResyncRequiredException.Code)
+                        .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.CdcResyncRequired))
+                        .SetCode(GraphQlGateErrorCodes.CdcResyncRequired)
                         .SetExtension("lastDeliveredOffset", ex.LastDeliveredOffset)
                         .Build());
             }

@@ -209,7 +209,8 @@ public sealed class DbtSyntheticSamplesProvenanceTests
             new GatewayRoleEvaluator(),
             gatewayOpts,
             discOpts,
-            accessPolicySettings: new StubPolicyProvider(serveImportSamples: true, quarantineSuspectedPii: true));
+            accessPolicySettings: new StubPolicyProvider(serveImportSamples: true, quarantineSuspectedPii: true),
+            rowRestrictionProbe: new UnrestrictedRowRestrictionProbe());
 
         var caller = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
         [
@@ -230,11 +231,19 @@ public sealed class DbtSyntheticSamplesProvenanceTests
             new GatewayRoleEvaluator(),
             gatewayOpts,
             discOpts,
-            accessPolicySettings: new StubPolicyProvider(serveImportSamples: true, quarantineSuspectedPii: false));
+            accessPolicySettings: new StubPolicyProvider(serveImportSamples: true, quarantineSuspectedPii: false),
+            rowRestrictionProbe: new UnrestrictedRowRestrictionProbe());
 
         var allowed = await unsuppressedSvc.GetSamplesAsync(caller, table.Identifier.ToString());
         allowed.Payload!.Available.ShouldBeTrue();
         allowed.Payload.Samples.Count.ShouldBe(1);
+    }
+
+    /// <summary>The table has no row restriction, so the import preview stays available.</summary>
+    private sealed class UnrestrictedRowRestrictionProbe : ITableRowRestrictionProbe
+    {
+        public ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+            => ValueTask.FromResult(false);
     }
 
     private sealed class RecordingArtifactStore : IDiscoveryArtifactStore

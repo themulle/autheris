@@ -106,6 +106,30 @@ public sealed class ArrowExportProblemTests
     }
 
     [Fact]
+    public async Task WrappedQuotaExhaustion_SetsRetryAfter()
+    {
+        // #1650: a wrapped quota exhaustion carries the retry delay like a top-level one, and nothing of the wrapper.
+        var ctx = Ctx("?table=finance.invoices");
+        var p = await RunAsync(ctx, Throwing(new InvalidOperationException("leak-me", new TrinoSqlEngine.Ast.Emit.SqlQuotaExhaustedException(23))));
+
+        p.StatusCode.ShouldBe(429);
+        Code(p).ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RateLimitExceeded);
+        ctx.Response.Headers.RetryAfter.ToString().ShouldBe("23");
+        p.ProblemDetails.Extensions["retryAfterSeconds"].ShouldBe(23);
+        (p.ProblemDetails.Detail ?? string.Empty).ShouldNotContain("leak-me");
+    }
+
+    [Fact]
+    public async Task WrappedCostRejection_CarriesFigures()
+    {
+        var p = await RunAsync(Ctx("?table=finance.invoices"), Throwing(new InvalidOperationException("leak-me", new TrinoSqlEngine.Ast.Emit.SqlCostExceededException(120, 100))));
+
+        p.StatusCode.ShouldBe(400);
+        p.ProblemDetails.Extensions["estimatedCost"].ShouldBe(120);
+        p.ProblemDetails.Extensions["maxAllowedCost"].ShouldBe(100);
+    }
+
+    [Fact]
     public async Task NoSqlService_HasServiceUnavailableCode_SEC_PG_15()
     {
         var p = await RunAsync(Ctx("?table=finance.invoices"), null);
