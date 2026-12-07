@@ -174,3 +174,17 @@ gq_redact() {
       print
     }' "$secrets" -
 }
+
+# gq_describe_failure <status> <bodyFile> <secretsFile>: one diagnostic block for a non-2xx answer. A problem+json body is reduced to its
+# fixed members (title, type, status, code/errorCode, traceId, detail); anything else is shown as text. Always redacted and cut to 2 KB.
+gq_describe_failure() {
+  local status="$1" body="$2" secrets="$3" text
+  if [ -s "$body" ] && jq -e 'type == "object"' "$body" >/dev/null 2>&1; then
+    text="$(jq -c '{title, type, status, code, errorCode, traceId, detail}' "$body" 2>/dev/null | sed 's/,"[a-zA-Z]*":null//g; s/"[a-zA-Z]*":null,//g')"
+  elif [ -s "$body" ]; then
+    text="$(head -c 2048 "$body" | tr -d '\000')"
+  else
+    text="(empty body)"
+  fi
+  printf 'HTTP %s: %s\n' "$status" "$(printf '%s' "$text" | head -c 2048)" | gq_redact "$secrets"
+}

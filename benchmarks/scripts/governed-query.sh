@@ -157,6 +157,14 @@ fail() {
   exit 1
 }
 
+# http_fail <message> <status> <bodyFile>: print the redacted status and problem body of the failed answer, then fail.
+http_fail() {
+  echo "Error: $1" >&2
+  gq_describe_failure "$2" "$3" "$SECRETS_FILE" >&2
+  dump_logs
+  exit 1
+}
+
 # ---------------------------------------------------------------- publish and image (same build as footprint.sh)
 if [ ! -f "$ROOT/dist/publish/Autheris.Api.dll" ]; then
   echo "Publishing Autheris.Api (Release, no test auth)..."
@@ -295,6 +303,8 @@ RUN_ENV=(
   -e Gateway__DataSources__Connections__bench__ConnectionString
   -e Gateway__DataSources__Connections__bench__PasswordKeyVaultRef=GQ_BENCH_PASSWORD
   -e GQ_BENCH_PASSWORD
+  # Extra application logging so a failed run shows its cause; every registered secret is redacted before logs are printed.
+  -e Logging__LogLevel__Autheris=Debug
   -e Gateway__WebSql__Enabled=true
   -e Gateway__WebSql__AllowedDataSources__0=bench
   -e Gateway__RateLimiting__PreAuthIpRateLimit__PermitLimit=100000
@@ -381,7 +391,7 @@ VALID_UNTIL="$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)"
 MANIFEST_OUT="$WORK_DIR/manifest-response.json"
 CODE="$(curl -sS -o "$MANIFEST_OUT" -w '%{http_code}' -K "$ADMIN_RC" -X POST -H 'Content-Type: application/json' \
   -d "$(gq_manifest "$GROUP_SID" "$VALID_UNTIL")" "$BASE/api/v1/governance/consents/apply?mode=apply" || true)"
-[ "$CODE" = "200" ] || fail "consent manifest apply answered HTTP $CODE"
+[ "$CODE" = "200" ] || http_fail "consent manifest apply answered HTTP $CODE" "$CODE" "$MANIFEST_OUT"
 jq -e '.applied >= 1' "$MANIFEST_OUT" >/dev/null || fail "consent manifest apply did not create a consent"
 
 # ---------------------------------------------------------------- governance proof (validation A and B)
@@ -404,10 +414,10 @@ while :; do
     200) break ;;
     403|404)
       # Only these two codes mean the catalog/consent snapshot is still loading.
-      [ "$(date +%s)" -lt "$DEADLINE" ] || fail "validation A still answered HTTP $CODE after 120 s"
+      [ "$(date +%s)" -lt "$DEADLINE" ] || http_fail "validation A still answered HTTP $CODE after 120 s" "$CODE" "$A_OUT"
       sleep 2 ;;
-    401) fail "validation A answered HTTP 401: the ForwardAuth peer is not inside the trusted network or the shared secret is rejected" ;;
-    *) fail "validation A answered HTTP $CODE" ;;
+    401) http_fail "validation A answered HTTP 401: the ForwardAuth peer is not inside the trusted network or the shared secret is rejected" "$CODE" "$A_OUT" ;;
+    *) http_fail "validation A answered HTTP $CODE" "$CODE" "$A_OUT" ;;
   esac
 done
 gq_validate_facts "$A_OUT" "$GQ_TABLE_ID" || fail "validation A failed"
@@ -415,7 +425,7 @@ gq_validate_facts "$A_OUT" "$GQ_TABLE_ID" || fail "validation A failed"
 echo "Validation B (measured request)..."
 B_OUT="$WORK_DIR/response-b.json"
 CODE="$(post_sql "$BODY_B" "$B_OUT")"
-[ "$CODE" = "200" ] || fail "validation B answered HTTP $CODE"
+[ "$CODE" = "200" ] || http_fail "validation B answered HTTP $CODE" "$CODE" "$B_OUT"
 gq_validate_response "$B_OUT" || fail "validation B failed: the measured query is not governed"
 EXPECTED_SIZE="$(wc -c < "$B_OUT" | tr -d ' ')"
 
@@ -436,19 +446,27 @@ run_curl_batch() { # run_curl_batch <count> <outFile>: one curl process, sequent
 echo "Warm-up ($WARMUP requests, discarded)..."
 run_curl_batch "$WARMUP" "$WORK_DIR/warmup.txt" || fail "warm-up curl run failed"
 BAD_WARMUP="$(awk -v s="$EXPECTED_SIZE" '$1 != 200 || $2 != s' "$WORK_DIR/warmup.txt" | wc -l | tr -d ' ')"
-[ "$BAD_WARMUP" = "0" ] || fail "$BAD_WARMUP warm-up requests were not HTTP 200 with the validated response size"
+if [ "$BAD_WARMUP" != "0" ]; then
+  PROBE_OUT="$WORK_DIR/response-probe.json"
+  PROBE_CODE="$(post_sql "$BODY_B" "$PROBE_OUT")"
+  http_fail "$BAD_WARMUP warm-up requests were not HTTP 200 with the validated response size (first bad: $(awk -v s="$EXPECTED_SIZE" '$1 != 200 || $2 != s { print "http=" $1 " size=" $2; exit }' "$WORK_DIR/warmup.txt"); probe request follows)" "$PROBE_CODE" "$PROBE_OUT"
+fi
 
 echo "Measuring ($REQUESTS requests)..."
 run_curl_batch "$REQUESTS" "$WORK_DIR/measured.txt" || fail "measured curl run failed"
 LINES="$(wc -l < "$WORK_DIR/measured.txt" | tr -d ' ')"
 [ "$LINES" = "$REQUESTS" ] || fail "expected $REQUESTS measured transfers, got $LINES"
 BAD_LINES="$(awk -v s="$EXPECTED_SIZE" '$1 != 200 || $2 != s' "$WORK_DIR/measured.txt" | wc -l | tr -d ' ')"
-[ "$BAD_LINES" = "0" ] || fail "$BAD_LINES measured requests were not HTTP 200 with the validated response size"
+if [ "$BAD_LINES" != "0" ]; then
+  PROBE_OUT="$WORK_DIR/response-probe.json"
+  PROBE_CODE="$(post_sql "$BODY_B" "$PROBE_OUT")"
+  http_fail "$BAD_LINES measured requests were not HTTP 200 with the validated response size (first bad: $(awk -v s="$EXPECTED_SIZE" '$1 != 200 || $2 != s { print "http=" $1 " size=" $2; exit }' "$WORK_DIR/measured.txt"); probe request follows)" "$PROBE_CODE" "$PROBE_OUT"
+fi
 
 echo "Validation B again (after the loop)..."
 AFTER_OUT="$WORK_DIR/response-after.json"
 CODE="$(post_sql "$BODY_B" "$AFTER_OUT")"
-[ "$CODE" = "200" ] || fail "validation after the loop answered HTTP $CODE"
+[ "$CODE" = "200" ] || http_fail "validation after the loop answered HTTP $CODE" "$CODE" "$AFTER_OUT"
 gq_validate_response "$AFTER_OUT" || fail "validation after the loop failed"
 
 # ---------------------------------------------------------------- result

@@ -152,6 +152,19 @@ case "$REDACTED" in *"$SECRET_A"*|*"$SECRET_B"*) fail "redactor leaked a secret"
 [[ "$REDACTED" == *clean* && "$REDACTED" == *"[REDACTED]"* ]] || fail "redactor output unexpected"
 ok "redactor replaces literal secrets"
 
+# diagnostics: a failed answer prints status and fixed problem members, redacted and bounded
+printf '{"title":"Internal Server Error","type":"about:blank","status":500,"code":"INTERNAL_ERROR","traceId":"t-1","detail":"boom %s","extra":"hidden","errorCode":null}' "$SECRET_A" > "$TMP_DIR/problem.json"
+DESC="$(gq_describe_failure 500 "$TMP_DIR/problem.json" "$TMP_DIR/secrets.txt")"
+[[ "$DESC" == "HTTP 500: "* && "$DESC" == *INTERNAL_ERROR* && "$DESC" == *t-1* ]] || fail "failure description misses status, code or trace id"
+case "$DESC" in *"$SECRET_A"*|*hidden*|*errorCode*) fail "failure description leaked a secret, an extra member or a null member" ;; esac
+head -c 5000 /dev/zero | tr '\0' 'x' > "$TMP_DIR/big.txt"
+[ "$(gq_describe_failure 502 "$TMP_DIR/big.txt" "$TMP_DIR/secrets.txt" | wc -c)" -le 2100 ] || fail "failure description is not bounded"
+: > "$TMP_DIR/empty-body.txt"
+[[ "$(gq_describe_failure 500 "$TMP_DIR/empty-body.txt" "$TMP_DIR/secrets.txt")" == *"(empty body)"* ]] || fail "empty body not described"
+grep -qF -- '-e Logging__LogLevel__Autheris=Debug' "$MAIN_SCRIPT" || fail "application debug logging missing"
+grep -qF 'http_fail "validation A answered HTTP $CODE"' "$MAIN_SCRIPT" || fail "validation A does not print the failure body"
+ok "failure diagnostics are redacted and bounded"
+
 # requests_below_1000_refused_without_engine_call (engine would exit 1 anyway, so also prove the message and ordering)
 set +e
 OUT="$(CONTAINER_ENGINE=/bin/false bash "$MAIN_SCRIPT" --allow-dirty --requests 999 2>&1)"
