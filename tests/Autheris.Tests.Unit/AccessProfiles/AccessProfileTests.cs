@@ -993,7 +993,7 @@ public sealed class AccessProfileTests
         var (status, body) = await ExecuteResultAsync(result, context);
 
         status.ShouldBe(StatusCodes.Status200OK);
-        body.ShouldContain("successfully revoked");
+        body.ShouldContain("\"revoked\":true");
 
         // Verify deleted from repo
         var fetched = await repo.GetProfileAsync(TenantLiebherr, "prof-to-revoke");
