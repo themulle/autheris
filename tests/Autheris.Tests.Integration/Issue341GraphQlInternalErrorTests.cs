@@ -42,11 +42,11 @@ public sealed class Issue341GraphQlInternalErrorTests : IClassFixture<Issue341Gr
 
     public static TheoryData<string> EmptyArgumentQueries => new()
     {
-        "{ table(domain: \"\", name: \"\", schema: \"\", first: 0, after: 0) { jsonRows } }",
+        "{ table(domain: \"\", name: \"\", schema: \"\", first: 0, offset: 0) { jsonRows } }",
         "{ table(domain: \"a.b\", name: \"t\", schema: \"dbo\") { jsonRows } }",
         "{ tableConsumers(domain: \"a.b\", schema: \"dbo\", tableName: \"t\") { __typename } }",
         "{ myAccess(table: \"\") { consentDescriptionOrigin } }",
-        "{ myActiveConsents(table: \"\", first: 0, after: 0) { __typename } }",
+        "{ myActiveConsents(table: \"\", first: 0, offset: 0) { __typename } }",
         "{ tableConsumers(domain: \"\", schema: \"\", tableName: \"\") { __typename } }",
         "{ gdprDataDisclosureReport(domain: \"\", schema: \"\", tableName: \"\", subjectSid: \"\") { __typename } }",
         "{ exportGdprDataDisclosureReportPdfBase64(domain: \"\", schema: \"\", tableName: \"\", subjectSid: \"\") }",
