@@ -155,6 +155,7 @@ gq_write_result() {
       request: {channel: "rest-websql", method: "POST", path: "/api/v1/sql", auth: "forward-auth", resultCache: "bypass"},
       sampling: {warmup: $warmup, requests: $requests, percentileMethod: "nearest-rank", client: "curl, sequential, keep-alive"},
       metrics: {governedQueryWarmP50Milliseconds: $p50, governedQueryWarmP99Milliseconds: $p99},
+      values: {governedQueryWarmP50Milliseconds: $p50, governedQueryWarmP99Milliseconds: $p99},
       stats: {minMs: $min, p90Ms: $p90, p95Ms: $p95, maxMs: $max, meanMs: $mean},
       governance: {rowFilterApplied: true, rowsVisible: $visibleRows, rowsHidden: ($sourceRows - $visibleRows), maskedColumns: 1, validatedBefore: true, validatedAfter: true}
     }' > "$out"
@@ -211,7 +212,3 @@ gq_log_excerpt() {
   tail -n 200 "$log" | cut -c1-4000
 }
 
-# gq_max_active_tables <logFile>: the highest N of "Catalog search index updated successfully. N active tables." (0 when absent).
-gq_max_active_tables() {
-  grep -o 'updated successfully\. [0-9]* active tables' "$1" 2>/dev/null | grep -o '[0-9]*' | sort -n | tail -n 1 | awk '{ print ($1 == "" ? 0 : $1) }' || echo 0
-}

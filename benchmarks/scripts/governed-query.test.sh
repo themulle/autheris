@@ -108,7 +108,7 @@ SECRET_B="PW-B/with+special=chars"
 awk 'BEGIN { for (i = 1; i <= 1000; i++) printf "%.3f\n", 5 + (i % 50) / 10 }' > "$TMP_DIR/samples.txt"
 gq_write_result "$TMP_DIR/result.json" 2026-12-07 abc1234 "runner-1" "ubuntu24" "20260101.1" 5000 200 1000 "$TMP_DIR/samples.txt"
 jq -e '.source == "governed-query" and .fixture.catalogTables == 5000 and .sampling.requests == 1000
-  and (.metrics.governedQueryWarmP50Milliseconds | type) == "number" and (.metrics.governedQueryWarmP99Milliseconds | type) == "number"' "$TMP_DIR/result.json" >/dev/null || fail "result shape"
+  and (.metrics.governedQueryWarmP50Milliseconds | type) == "number" and (.metrics.governedQueryWarmP99Milliseconds | type) == "number" and .values == .metrics' "$TMP_DIR/result.json" >/dev/null || fail "result shape"
 ok "result shape"
 
 # The written result passes the gate against fixture budgets
@@ -161,11 +161,9 @@ head -c 5000 /dev/zero | tr '\0' 'x' > "$TMP_DIR/big.txt"
 [ "$(gq_describe_failure 502 "$TMP_DIR/big.txt" "$TMP_DIR/secrets.txt" | wc -c)" -le 2100 ] || fail "failure description is not bounded"
 : > "$TMP_DIR/empty-body.txt"
 [[ "$(gq_describe_failure 500 "$TMP_DIR/empty-body.txt" "$TMP_DIR/secrets.txt")" == *"(empty body)"* ]] || fail "empty body not described"
-# Only the WebSQL failure category may log at Debug (SafeLog writes the full exception there); a broad Debug level floods the log.
-[ "$(grep -c -- 'Logging__LogLevel' "$MAIN_SCRIPT")" -eq 1 ] || fail "exactly one Logging__LogLevel override expected"
-grep -qF -- '-e Logging__LogLevel__Autheris.Api.WebSql=Debug' "$MAIN_SCRIPT" || fail "WebSQL failure category must log the full exception at Debug"
+# The measured instance runs at the shipped log levels, so the latency budget never includes Debug logging.
+if grep -qF -- 'Logging__LogLevel' "$MAIN_SCRIPT"; then fail "the measured instance must not override log levels"; fi
 grep -qF -- 'dump_logs_for_trace' "$MAIN_SCRIPT" || fail "trace id log excerpt missing"
-grep -qF -- 'active tables' "$MAIN_SCRIPT" || fail "catalog settle wait missing"
 # log excerpt: JSON severity filtering, trace id lines, bounded output
 {
   printf '{"timestamp":"t","severity_text":"INFO","body":"hello","trace_id":"aaa"}\n'
@@ -173,15 +171,9 @@ grep -qF -- 'active tables' "$MAIN_SCRIPT" || fail "catalog settle wait missing"
   printf '{"timestamp":"t","severity_text":"Warning","body":"warn","trace_id":"bbb"}\n'
   printf '{"timestamp":"t","severity_text":"Critical","body":"crit line"}\n'
   printf 'fail: Autheris.Foo[0] plain text error line\n'
-  printf '{"timestamp":"t","severity_text":"INFO","body":"Catalog search index updated successfully. 4200 active tables."}\n'
-  printf '{"timestamp":"t","severity_text":"INFO","body":"Catalog search index updated successfully. 5000 active tables."}\n'
-  printf '{"timestamp":"t","severity_text":"INFO","body":"Catalog search index updated successfully. 123 active tables."}\n'
 } > "$TMP_DIR/app.log"
 EXCERPT="$(gq_log_excerpt "$TMP_DIR/app.log" tr-123)"
 [[ "$EXCERPT" == *"WebSQL Execution Failed"* && "$EXCERPT" == *"crit line"* && "$EXCERPT" == *"plain text error line"* ]] || fail "log excerpt misses error lines"
-[ "$(gq_max_active_tables "$TMP_DIR/app.log")" = "5000" ] || fail "active table count not extracted"
-printf 'nothing here\n' > "$TMP_DIR/app-none.log"
-[ "$(gq_max_active_tables "$TMP_DIR/app-none.log")" = "0" ] || fail "missing count must be 0"
 seq 1 5000 | sed 's/^/{"severity_text":"INFO","body":"line /;s/$/"}/' > "$TMP_DIR/app-big.log"
 [ "$(gq_log_excerpt "$TMP_DIR/app-big.log" "" | wc -l)" -le 260 ] || fail "log excerpt is not bounded"
 grep -qF 'http_fail "validation A answered HTTP $CODE"' "$MAIN_SCRIPT" || fail "validation A does not print the failure body"
