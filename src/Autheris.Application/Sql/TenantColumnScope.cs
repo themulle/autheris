@@ -12,11 +12,19 @@ using Autheris.Domain.Options;
 internal static class TenantColumnScope
 {
     /// <summary>True for a table whose source is an SQL source with an executable dialect (the only kind the rewriter scopes by tenant column).</summary>
-    internal static bool IsExecutableSqlTable(TableMetadata table)
+    internal static bool IsExecutableSqlTable(TableMetadata table) => IsExecutableSqlTable(table, out _);
+
+    /// <summary>
+    /// Same rule as <see cref="IsExecutableSqlTable(TableMetadata)"/>, and hands back the dialect parsed from the table's source type so the caller
+    /// does not parse it a second time. <paramref name="dialect"/> is the parsed dialect whenever the source type parses, whatever the
+    /// data source type, and <c>default</c> (which is never executable) otherwise.
+    /// </summary>
+    internal static bool IsExecutableSqlTable(TableMetadata table, out DatabaseDialect dialect)
     {
         ArgumentNullException.ThrowIfNull(table);
-        return table.Table.DataSourceType == DataSourceType.Sql &&
-               DatabaseDialectExtensions.TryParseDialect(table.Table.SourceType, out var dialect) &&
+        var parsed = DatabaseDialectExtensions.TryParseDialect(table.Table.SourceType, out dialect);
+        return parsed &&
+               table.Table.DataSourceType == DataSourceType.Sql &&
                SqlDialectMapper.IsExecutable(dialect);
     }
 
