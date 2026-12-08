@@ -75,4 +75,19 @@ public sealed class TenantColumnScopeTests
         TenantColumnScope.Require(table, new SqlDataSourceOptions()).ShouldBe("tenant_id");
         TenantColumnScope.Resolve(table, new SqlDataSourceOptions()).ShouldBeNull();
     }
+
+    [Theory]
+    [InlineData(DataSourceType.Sql, "PostgreSQL", true, DatabaseDialect.PostgreSql)]
+    [InlineData(DataSourceType.HttpDeclarative, "PostgreSQL", false, DatabaseDialect.PostgreSql)]
+    [InlineData(DataSourceType.Sql, "Unknown", false, default(DatabaseDialect))]
+    public void IsExecutableSqlTable_OutDialect_AgreesWithTheOverloadAndTheParsedDialect(
+        DataSourceType kind, string source, bool expected, DatabaseDialect expectedDialect)
+    {
+        var table = Meta(kind, source, tenantColumn: true);
+
+        TenantColumnScope.IsExecutableSqlTable(table, out var dialect).ShouldBe(expected);
+
+        dialect.ShouldBe(expectedDialect);
+        TenantColumnScope.IsExecutableSqlTable(table).ShouldBe(expected);
+    }
 }

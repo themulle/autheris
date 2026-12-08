@@ -206,12 +206,6 @@ public static partial class GatewayServiceCollectionExtensions
         basicSessionCookieName = gatewayOptions.Authentication.BasicAuth.Session.CookieName;
         if (isBasicSessionAllowed)
         {
-            var dataProtection = services.AddDataProtection().SetApplicationName("Autheris.Gateway");
-            if (!string.IsNullOrWhiteSpace(gatewayOptions.Authentication.BasicAuth.Session.KeyDirectory))
-            {
-                dataProtection.PersistKeysToFileSystem(new System.IO.DirectoryInfo(gatewayOptions.Authentication.BasicAuth.Session.KeyDirectory));
-            }
-
             services.AddSingleton<BasicAuthSessionCookieEvents>();
             authBuilder.AddCookie(BasicAuthSession.SchemeName, cookie =>
                 BasicAuthSession.ConfigureCookie(cookie, gatewayOptions.Authentication.BasicAuth.Session));

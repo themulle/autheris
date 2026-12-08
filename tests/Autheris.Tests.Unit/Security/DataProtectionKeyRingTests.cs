@@ -1,0 +1,100 @@
+namespace Autheris.Tests.Unit.Security;
+
+using System;
+using System.ComponentModel.DataAnnotations;
+using System.IO;
+using Autheris.Api.Security;
+using Autheris.Domain.Options;
+using Autheris.Domain.Options.Security;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using Xunit;
+
+/// <summary>#1735: one Data Protection registration, one key ring location shared by all replicas.</summary>
+public sealed class DataProtectionKeyRingTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "autheris-dp-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+            // best effort cleanup of the temp key directories
+        }
+    }
+
+    private static GatewayOptions Options(string? gatewayDir, string? basicAuthDir = null) =>
+        new()
+        {
+            DataProtection = new DataProtectionKeyRingOptions { KeyDirectory = gatewayDir },
+            Authentication = new AuthenticationOptions
+            {
+                BasicAuth = new BasicAuthOptions { Session = new BasicAuthSessionOptions { KeyDirectory = basicAuthDir } },
+            },
+        };
+
+    private static ServiceProvider Host(GatewayOptions options)
+    {
+        var services = new ServiceCollection();
+        services.AddAutherisDataProtection(options);
+        return services.BuildServiceProvider();
+    }
+
+    private static DataProtectionProductCursorProtector Cursor(ServiceProvider provider) =>
+        new(provider.GetRequiredService<IDataProtectionProvider>());
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void CursorSealedByOneHost_IsAcceptedByASecondHostSharingTheKeyDirectory()
+    {
+        var dir = Path.Combine(_root, "shared");
+        using var first = Host(Options(dir));
+        using var second = Host(Options(dir));
+
+        var sealedCursor = Cursor(first).Protect("payload-1");
+
+        Cursor(second).TryUnprotect(sealedCursor, out var payload).ShouldBeTrue();
+        payload.ShouldBe("payload-1");
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void CursorSealedByOneHost_IsRejectedByAHostWithAnotherKeyDirectory()
+    {
+        using var first = Host(Options(Path.Combine(_root, "a")));
+        using var second = Host(Options(Path.Combine(_root, "b")));
+
+        var sealedCursor = Cursor(first).Protect("payload-1");
+
+        Cursor(second).TryUnprotect(sealedCursor, out _).ShouldBeFalse();
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void LegacyBasicAuthKeyDirectory_StillSharesTheKeyRing()
+    {
+        var dir = Path.Combine(_root, "legacy");
+        using var first = Host(Options(null, dir));
+        using var second = Host(Options(dir));
+
+        Cursor(second).TryUnprotect(Cursor(first).Protect("p"), out _).ShouldBeTrue();
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public void ConflictingDirectories_FailClosed_AndEqualOnesAreAccepted()
+    {
+        var ex = Should.Throw<ValidationException>(() => DataProtectionKeyRing.ResolveKeyDirectory(Options("/keys/a", "/keys/b")));
+        ex.Message.ShouldContain("Gateway:DataProtection:KeyDirectory");
+        Should.Throw<ValidationException>(() => Host(Options("/keys/a", "/keys/b")));
+
+        DataProtectionKeyRing.ResolveKeyDirectory(Options("/keys/a", "/keys/a/")).ShouldBe("/keys/a");
+        DataProtectionKeyRing.ResolveKeyDirectory(Options(null, null)).ShouldBeNull();
+        DataProtectionKeyRing.ResolveKeyDirectory(Options("  ", "/keys/b")).ShouldBe("/keys/b");
+    }
+}

@@ -10,7 +10,8 @@ using Autheris.Domain.Model;
 /// <summary>
 /// Reports whether a human approval step applies. It asks the same applicability rule enforcement uses, which is the same on every
 /// channel (no token scope exempts a caller), and never touches a ticket. A registered enforcer without the applicability rule fails the
-/// trace (fail closed).
+/// trace (fail closed). The rule needs no caller scope, so explaining another subject (whose principal is not available) reports exactly
+/// what enforcement would do for that subject and never overstates.
 /// </summary>
 [TracesMechanism(DecisionTraceMechanism.HitLStepUp)]
 public sealed class HitLStepUpTraceContributor(IHitLStepUpEnforcer? enforcer = null) : IDecisionTraceContributor

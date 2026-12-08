@@ -627,8 +627,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
 
             var colList = tableMeta.Columns.Select(c => c.ColumnName).ToList();
-            bool hasTableDialect = DatabaseDialectExtensions.TryParseDialect(tableMeta.Table.SourceType, out var tableDialect);
-            bool executableSqlTable = TenantColumnScope.IsExecutableSqlTable(tableMeta);
+            bool executableSqlTable = TenantColumnScope.IsExecutableSqlTable(tableMeta, out var tableDialect);
 
             TableAccessDecision decision = null!;
             if (!isDmlTarget)
@@ -721,7 +720,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 throw new WebSqlPolicyException($"WebSQL pushdown does not support table '{target.FullName}' with data source type '{tableMeta.Table.DataSourceType}'.") { AuditDenyCode = DmlDenyCodes.UnsupportedSource };
             }
 
-            if (!hasTableDialect || !SqlDialectMapper.IsExecutable(tableDialect))
+            if (!SqlDialectMapper.IsExecutable(tableDialect))
             {
                 _logger?.LogWarning("WebSQL rejected table {Table}: SQL dialect {Dialect} is not supported by WebSQL.", target.FullName, tableMeta.Table.SourceType);
                 throw new WebSqlPolicyException(SqlDialectMapper.UnsupportedDialectMessage) { AuditDenyCode = DmlDenyCodes.UnsupportedSource };

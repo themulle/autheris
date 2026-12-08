@@ -255,8 +255,8 @@ public sealed class BasicAuthSessionOptions
     [Range(5, 10080)] public int AbsoluteExpirationMinutes { get; init; } = 1440;
 
     /// <summary>
-    /// Directory for the ASP.NET Data Protection key ring. Required with multiple replicas (shared volume);
-    /// otherwise the framework default (user profile) is used so cookies survive restarts.
+    /// Legacy location of the ASP.NET Data Protection key ring; prefer Gateway:DataProtection:KeyDirectory. Required with multiple replicas
+    /// (shared volume). When both keys are set they must name the same directory.
     /// </summary>
     public string? KeyDirectory { get; init; }
 }
