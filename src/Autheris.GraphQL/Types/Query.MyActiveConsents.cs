@@ -53,7 +53,7 @@ public sealed partial class Query
         TableIdentifier? tableId = null;
         if (table is not null)
         {
-            if (!TableIdentifier.TryParse(table, out var parsed))
+            if (!DatasetId.TryParse(table, out var parsed))
             {
                 throw InvalidTableArgument();
             }

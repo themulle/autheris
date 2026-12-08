@@ -39,7 +39,7 @@ public sealed partial class Query
                 .Build());
         }
 
-        if (!TableIdentifier.TryParse(table, out var tableId))
+        if (!DatasetId.TryParse(table, out var tableId))
         {
             throw InvalidTableArgument();
         }
@@ -115,6 +115,12 @@ public sealed partial class Query
                 .SetCode("UNAUTHORIZED")
                 .SetMessage("Authentication is required to view pending approvals.")
                 .Build());
+        }
+
+        // Decisions are made by people: an application identity has no inbox (same as the REST inbox).
+        if (Autheris.Application.Catalog.External.AppOnlyPrincipal.Is(principal))
+        {
+            return new ConsentRequestsPage([], null);
         }
 
         var (caller, callerId) = BuildGrantListCaller(principal, httpContextAccessor, resolverContext);

@@ -146,7 +146,7 @@ public sealed partial class PermissionInboxServiceTests
 
                 RequestPageQueries++;
                 var query = (ConsentRequestPageQuery)args![0]!;
-                IEnumerable<ConsentRequest> rows = ordered;
+                IEnumerable<ConsentRequest> rows = ordered.Where(r => r.TenantId == query.TenantId);
                 if (ConsentRequestCursor.TryDecode(query.Cursor, out var at, out var afterId))
                 {
                     rows = rows.Where(r =>
