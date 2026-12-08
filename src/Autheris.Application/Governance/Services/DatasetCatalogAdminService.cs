@@ -101,6 +101,12 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
         try
         {
             var snapshot = await _tables.GetDatasetSettingsAsync(gate.Table, gate.IncludeInactive, ct).ConfigureAwait(false);
+            if (snapshot is not null)
+            {
+                // The protection row of the caller's tenant is part of the entity tag (never another tenant's).
+                snapshot = snapshot with { Protection = await _tables.GetTableProtectionAsync(gate.Caller!.Value.Tenant, gate.Table, ct).ConfigureAwait(false) };
+            }
+
             return snapshot is null
                 ? new DatasetCatalogResult(DatasetCatalogOutcome.NotFound)
                 : new DatasetCatalogResult(DatasetCatalogOutcome.Unchanged, gate.Table, snapshot.Catalog, Snapshot: snapshot, ETag: DatasetSettingsETag.Compute(snapshot))
@@ -300,6 +306,7 @@ public sealed class DatasetCatalogAdminService : IDatasetCatalogAdminService
             requestedHiddenColumns)
         {
             // Derived from the caller, never from a client flag.
+            Tenant = actor.Tenant,
             IncludeInactive = gate.IncludeInactive,
             AllowUnhide = actor.IsAdmin,
             DryRun = dryRun,

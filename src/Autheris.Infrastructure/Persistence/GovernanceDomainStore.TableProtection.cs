@@ -47,13 +47,14 @@ public sealed partial class GovernanceDomainStore
 
     /// <summary>
     /// The stored table protection row (class, mask, source) for the entity tag of the dataset settings; read on the caller's connection and
-    /// transaction. For a table shared by several tenants the row of the first tenant by identifier is returned.
+    /// transaction. Only the row of <paramref name="tenant"/> is read; another tenant's row never shows.
     /// </summary>
-    internal static async Task<ObjectProtection?> ReadTableProtectionRowAsync(DbConnection conn, DbTransaction? tx, Guid tableId, CancellationToken ct)
+    internal static async Task<ObjectProtection?> ReadTableProtectionRowAsync(DbConnection conn, DbTransaction? tx, TenantId tenant, Guid tableId, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = ColumnClassificationSql.ReadTableProtectionAnyTenantSql;
+        cmd.CommandText = ColumnClassificationSql.ReadTableProtectionSnapshotSql;
+        cmd.AddBound("@tenantId", tenant.Value);
         cmd.AddBound("@tableId", tableId.ToString("D"));
         cmd.AddBound("@col", string.Empty);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);

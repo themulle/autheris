@@ -830,7 +830,7 @@ public sealed partial class GovernanceDomainStore(
         internal const string LockColumnSsSql = "SELECT table_id, column_name FROM TABLE_COLUMNS WITH (UPDLOCK, HOLDLOCK, ROWLOCK) WHERE id = @colId";
 
         internal const string ReadCodesSql = "SELECT scope, code, source FROM COLUMN_CLASSIFICATIONS WHERE table_column_id = @colId AND scope = @scope ORDER BY code";
-        internal const string ReadTableProtectionAnyTenantSql = "SELECT protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE table_id = @tableId AND column_name = @col ORDER BY tenant_id";
+        internal const string ReadTableProtectionSnapshotSql = "SELECT protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = @col";
 
         internal const string ReadProtectionSql = "SELECT protection_class, mask_category, source FROM OBJECT_PROTECTION WHERE tenant_id = @tenantId AND table_id = @tableId AND column_name = @col";
 

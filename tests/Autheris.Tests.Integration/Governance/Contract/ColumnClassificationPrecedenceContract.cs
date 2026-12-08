@@ -426,20 +426,31 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         }
     }
 
+    private async Task<string> SettingsETagAsync(TableIdentifier id, TenantId tenant)
+    {
+        var snapshot = (await Store.TableMetadata.GetDatasetSettingsAsync(id, false))!;
+        return Autheris.Application.Governance.Services.DatasetSettingsETag.Compute(
+            snapshot with { Protection = await Store.TableMetadata.GetTableProtectionAsync(tenant, id) });
+    }
+
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public async Task DatasetSettings_EntityTag_CoversTheTableProtectionRow()
     {
         if (!Store.IsAvailable) return;
         var (tableId, _) = await SeedTableAsync("email");
-        var id = (await Store.TableMetadata.GetTableMetadataAsync(
-            (await Store.TableMetadata.GetAllTablesAsync()).Single(t => t.Table.Id == tableId).Identifier))!.Identifier;
-        var before = Autheris.Application.Governance.Services.DatasetSettingsETag.Compute((await Store.TableMetadata.GetDatasetSettingsAsync(id, false))!);
+        var id = (await Store.TableMetadata.GetAllTablesAsync()).Single(t => t.Table.Id == tableId).Identifier;
+        var a0 = await SettingsETagAsync(id, Store.TenantA);
+        var b0 = await SettingsETagAsync(id, Store.TenantB);
 
         (await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Internal))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        var a1 = await SettingsETagAsync(id, Store.TenantA);
+        a1.ShouldNotBe(a0, "a protection-only change must refuse a stale If-Match");
+        (await SettingsETagAsync(id, Store.TenantB)).ShouldBe(b0, "tenant A's protection never changes tenant B's tag");
 
-        var after = Autheris.Application.Governance.Services.DatasetSettingsETag.Compute((await Store.TableMetadata.GetDatasetSettingsAsync(id, false))!);
-        after.ShouldNotBe(before, "a protection-only change must refuse a stale If-Match");
+        (await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Secret) with { Tenant = Store.TenantB })).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        (await SettingsETagAsync(id, Store.TenantA)).ShouldBe(a1, "tenant B's protection never changes tenant A's tag");
+        (await SettingsETagAsync(id, Store.TenantB)).ShouldNotBe(b0);
     }
 
     [RequiresContainerRuntimeFact]

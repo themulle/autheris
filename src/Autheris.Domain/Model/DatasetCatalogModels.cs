@@ -74,8 +74,8 @@ public sealed record DatasetSettingsSnapshot(
     public TableMetadata? Target { get; init; }
 
     /// <summary>
-    /// The stored table protection row (class, mask and writer source; null when none is stored). Part of the entity tag, so a protection-only
-    /// change alters it. For a table shared by several tenants the row of the first tenant by identifier is read.
+    /// The stored table protection row of the request tenant only (class, mask and writer source; null when that tenant has none). Part of the
+    /// entity tag, so a protection-only change alters it and another tenant's row never does.
     /// </summary>
     public ObjectProtection? Protection { get; init; }
 }
@@ -107,6 +107,9 @@ public sealed record DatasetSettingsWrite(
     bool? SamplesDisabled = null,
     IReadOnlyList<string>? HiddenColumns = null)
 {
+    /// <summary>The tenant whose table protection row is part of the entity tag compared and returned; null leaves protection out of the tag.</summary>
+    public TenantId? Tenant { get; init; }
+
     /// <summary>Resolve an inactive table too (derived from the caller, never from a client flag).</summary>
     public bool IncludeInactive { get; init; }
 

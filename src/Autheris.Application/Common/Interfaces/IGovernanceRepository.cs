@@ -230,6 +230,13 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
         => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
 
     /// <summary>
+    /// The stored table protection row of <paramref name="tenant"/> only (class, mask, writer source); null when that tenant has none. It is the
+    /// protection part of the dataset settings entity tag, so another tenant's row never influences it. Stores without protection return null.
+    /// </summary>
+    Task<ObjectProtection?> GetTableProtectionAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        => Task.FromResult<ObjectProtection?>(null);
+
+    /// <summary>
     /// Applies any combination of state, keys, required filters and catalog settings in ONE transaction: the table row is locked, the entity tag
     /// precondition is compared against the locked state, all writes run in a fixed order, the catalog version and the table epoch are bumped once and
     /// the transaction commits. A dry run runs the same statements and always rolls back. Any exception rolls back everything and propagates
