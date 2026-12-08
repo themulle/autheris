@@ -118,13 +118,81 @@ Measures the active run time of CI: how long the jobs of a `ci.yml` run actually
 
 ---
 
+### 4.4 Fix-of-Fix Ratio (`benchmarks/scripts/fix-of-fix.sh`)
+Measures, per release, the share of merged pull requests that remediate a defect introduced by a recent change (issue #1589). The metric is informational: it has no budget and no CI gate, and it runs locally only.
+
+#### Definitions
+* **Release unit**: published GitHub releases (drafts and pre-releases excluded), ordered by publication date. Release *k* covers `tag[k-1]..tag[k]` on the first-parent history, so a tag without a release is folded into the next release.
+* **Merged PR**: a first-parent commit whose subject ends with `(#<pr>)`. Other `#<n>` references in the subject are the PR's issues. Commits without a trailing `(#<pr>)` are counted as `unattributed_commits` and are not part of the denominator.
+* **Fix PR**: subject matches `fix(...)!:`, `revert(...)!:` or `Revert "..."`.
+* **Fix-of-fix PR**, first matching rule wins:
+  * **Rule A (`explicit`)**: the PR, or one of its issues, carries the label `regression`, and the PR body, an issue body or the commit body contains a line `Regression-of: #N` or the text `regression from #N`. Any PR type qualifies. No window check applies.
+  * **Rule B (`heuristic`)**: a fix PR not matched by rule A changes lines (old side of `git diff -U0 -M`) that `git blame -w --first-parent` attributes to a PR merged inside the lookback window. The window is the current release up to the fix plus the `--lookback N` previous releases (default 2). Lines from before the window, pure additions, and files under the excluded paths (`tests/`, `docs/`, `benchmarks/`, `.github/`, `*.md`, `*packages.lock.json`, `*baseline*.txt`; override with `--exclude`) are ignored. A hit on a PR that shares an issue with the fix PR (staged delivery of one issue) is not counted and is tallied in `excluded_same_issue`.
+* **Ratios**: `ratio = fix_of_fix.total / merged_prs` and `ratio_of_fixes = fix_of_fix.total / fix_prs`, four decimals, `0` when the denominator is `0`.
+
+Rule B is a heuristic: it can overcount (a fix touching lines that merely sit next to an unrelated recent change) and undercount (a regression fixed in a different file). It is therefore reported separately (`explicit` and `heuristic` counts, `confidence` per pair) and must not be summed into claims without that caveat. Rule A depends on the convention in `.github/PULL_REQUEST_TEMPLATE.md` (label `regression` plus `Regression-of: #N`), so it only has data for work merged after the convention was introduced.
+
+#### How to Run
+```bash
+git fetch --tags origin
+bash benchmarks/scripts/fix-of-fix.sh --last 2 --lookback 2
+bash benchmarks/scripts/fix-of-fix.sh --tags "v2.4.0 v2.5.0 v2.6.1" --last 2 --offline
+```
+* Needs `git`, `jq` and, unless `--offline` is given, an authenticated `gh`. The script is read-only against GitHub and makes exactly three calls (`gh release list`, `gh pr list --label regression`, `gh issue list --label regression`). Any `gh` failure, invalid JSON or truncated listing exits with code `2` and writes no file.
+* `--offline` requires `--tags` (ordered oldest to newest) and cannot satisfy the label condition of rule A, so only rule B contributes.
+* Options: `--last K` (1..20), `--lookback N` (1..10), `--tags`, `--exclude PATTERN` (repeatable; trailing `/` is a directory prefix, otherwise a shell glob), `--repo-dir`, `--out-dir`.
+* Release tags taken from `gh` that are not semver (`vX.Y.Z[-suffix]`, for example `nightly`) are skipped; an invalid entry in `--tags` is an error. A failing `git` command is an error (exit `2`), never a silent "no match".
+* Per fix, at most 200 files and 5000 hunks are blamed; beyond that the PR is listed in `truncated_fixes` instead of being dropped silently. The environment variables `FOF_MAX_BLAME_FILES` and `FOF_MAX_HUNKS` may lower these caps (used by the self-test), never raise them.
+* The label is created manually by a maintainer (`gh label create regression`); the script never writes to GitHub. `Regression-of: #N` is data only: do not put secrets in PR or issue bodies. The script reads only the numbers and never stores body text.
+* `FOF_GH_FIXTURE=<json>` replaces the `gh` calls for the self-test (`benchmarks/scripts/fix-of-fix.test.sh`). Such output is named `...-fixture.json`, marked `explicit_source: "fixture"` and refused in CI unless `--out-dir` is given. Committed results must have `explicit_source: "gh"`.
+
+#### Output
+`benchmarks/results/fix-of-fix-<yyyy-mm-dd>-<sha7>.json`, with `values` keyed by release tag:
+```json
+{
+  "metric": "fix-of-fix",
+  "date": "YYYY-MM-DD",
+  "sha": "7-char-sha",
+  "host": { "os": "string", "arch": "string", "cpus": 0 },
+  "parameters": {
+    "lookback_releases": 2,
+    "release_tags": ["v2.4.0", "v2.5.0", "v2.6.1"],
+    "explicit_source": "gh | fixture | commit-body",
+    "excludes": ["tests/"]
+  },
+  "values": {
+    "v2.6.1": {
+      "range": "v2.5.0..v2.6.1",
+      "window_start": "v2.4.0",
+      "window_truncated": false,
+      "merged_prs": 0,
+      "fix_prs": 0,
+      "unattributed_commits": 0,
+      "excluded_same_issue": 0,
+      "fix_of_fix": { "total": 0, "explicit": 0, "heuristic": 0 },
+      "ratio": 0.0,
+      "ratio_of_fixes": 0.0,
+      "truncated_fixes": [],
+      "pairs": [
+        { "fix_pr": 0, "fix_sha": "7-char-sha", "rule": "heuristic", "confidence": "heuristic",
+          "truncated": false, "introducing": [ { "pr": 0, "lines": 0 } ] }
+      ]
+    }
+  },
+  "method": "bash benchmarks/scripts/fix-of-fix.sh --last 2 --lookback 2"
+}
+```
+For `explicit` pairs, `introducing` holds `{ "ref": N }` (the linked PR or issue number) and has no `lines`.
+
+---
+
 ## 5. Result File JSON Schema
 
 All measurement outputs conform to the following schema:
 
 ```json
 {
-  "metric": "repo-metrics | footprint | ci-duration",
+  "metric": "repo-metrics | footprint | ci-duration | fix-of-fix",
   "date": "YYYY-MM-DD",
   "sha": "7-char-sha",
   "host": {
@@ -140,6 +208,8 @@ All measurement outputs conform to the following schema:
   "method": "Command line and arguments used"
 }
 ```
+
+For `fix-of-fix`, `host` carries only `os`, `arch` and `cpus`, and `values` is keyed by release tag (see section 4.4).
 
 ---
 
