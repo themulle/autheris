@@ -1,5 +1,6 @@
 namespace Autheris.Application.Policy.WriteGrants;
 
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Common;
@@ -17,6 +18,17 @@ public sealed record WriteBudgetLimit(
     long? GrantMaxRowsPerStatement,
     long ConfiguredMaxAffectedRows)
 {
+    /// <summary>The one place the configured write limits and the optional grant cap become a <see cref="WriteBudgetLimit"/>.</summary>
+    public static WriteBudgetLimit FromOptions(Autheris.Domain.Options.WebSqlOptions webSql, long? grantMaxRowsPerStatement)
+    {
+        ArgumentNullException.ThrowIfNull(webSql);
+        return new WriteBudgetLimit(
+            webSql.WriteStatementsPerMinute,
+            webSql.WriteRowsPerHour,
+            grantMaxRowsPerStatement,
+            webSql.MaxAffectedRows);
+    }
+
     /// <summary>
     /// Computes the effective per-statement row cap by threading <see cref="GrantMaxRowsPerStatement"/> into <see cref="ConfiguredMaxAffectedRows"/>.
     /// </summary>

@@ -32,6 +32,9 @@ public static class McpErrorCodes
     /// <summary>The dataset is unknown, invisible, inactive or cannot be classified (one answer for all causes).</summary>
     public const string DatasetNotFound = "DATASET_NOT_FOUND";
 
+    /// <summary>The effective-access explanation could not include its complete decision trace (no partial answer is given).</summary>
+    public const string ExplainTraceUnavailable = "EXPLAIN_TRACE_UNAVAILABLE";
+
     /// <summary>The input guardrail refused the request.</summary>
     public const string RequestBlocked = "REQUEST_BLOCKED";
 
@@ -159,6 +162,7 @@ public static class McpErrorCodes
     {
         ToolNotAvailable => "The tool is not available.",
         DatasetNotFound => "Dataset not found or not visible.",
+        ExplainTraceUnavailable => "The access explanation is temporarily unavailable.",
         RequestBlocked => "The request was blocked by the input guardrail.",
         InternalError => "An internal error occurred.",
         TokenBudgetExceeded => "The result exceeds the per-call token budget.",

@@ -112,7 +112,7 @@ public sealed class Issue143ConsumersTests
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
         consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
-        return new EffectiveAccessExplanationService(tableRepo, consentRepo, new ConsentResolutionService());
+        return new EffectiveAccessExplanationService(tableRepo, consentRepo, new ConsentResolutionService(), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
     }
 
     [Fact]

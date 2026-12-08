@@ -58,7 +58,7 @@ public sealed class DmlWriteDecisionArchitectureTests
     public void SEC_36_ORDER_01_Write_decision_is_the_last_dml_check_in_the_rewriter()
     {
         var text = Source("src/Autheris.Application/Sql/Services/GovernedSqlRewriter.cs");
-        var tenantColumn = text.IndexOf("RequireTenantColumnOrThrow(", StringComparison.Ordinal);
+        var tenantColumn = text.IndexOf("TenantColumnScope.Require(", StringComparison.Ordinal);
         var dependency = text.IndexOf("dependencyScan.IsReadAsync(", StringComparison.Ordinal);
         var write = text.IndexOf("AuthorizeDmlTargetAsync(", StringComparison.Ordinal);
 

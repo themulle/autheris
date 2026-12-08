@@ -19,6 +19,7 @@ public sealed partial class TableAccessPolicy
     /// active UNMASK grant (user or current groups) covers it. An unmask grant never widens access: it only changes the form of a
     /// column the caller may already read, so denied columns stay denied and denied tables stay denied.
     /// </summary>
+    [Explain.TracesMechanism(DecisionTraceMechanism.ColumnMasking)]
     private Task<TableAccessDecision> ApplyProtectionMasksAsync(
         TableAccessDecision decision,
         TableAccessQuery query,

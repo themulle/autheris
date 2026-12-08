@@ -103,39 +103,41 @@ public sealed class ProductDiscoveryService(
     IDataProductRepository products,
     IProductReadAccess access,
     IProductRefreshTimes refreshTimes,
+    IProductCursorProtector cursors,
     TimeProvider? timeProvider = null,
     ProductUsageTracker? usage = null)
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
+    /// <summary>
+    /// One page of the products the caller may see. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// position rather than the last visible item. A page may therefore hold fewer than <paramref name="limit"/> items, or none, while
+    /// the cursor is set; the listing is complete once the cursor is null.
+    /// </summary>
+    /// <exception cref="Autheris.Domain.Model.InvalidCursorException"><paramref name="afterCursor"/> is not a cursor issued to this caller.</exception>
     public async Task<ProductDiscoveryPage> ListAsync(
-        SecurityPrincipalContext security, ProductCaller caller, string? afterKey, int limit, CancellationToken ct = default)
+        SecurityPrincipalContext security, ProductCaller caller, string? afterCursor, int limit, CancellationToken ct = default)
     {
-        var size = Math.Clamp(limit, 1, 200);
-        var page = await products.ListProductsAsync(caller.Tenant, afterKey, size, ct).ConfigureAwait(false);
-        var items = new List<ProductDiscoveryItem>(page.Count);
-        foreach (var product in page)
+        var page = await ProductListScan.ScanAsync(products, cursors, caller, afterCursor, limit, async (product, token) =>
         {
             var privileged = IsPrivileged(caller, product);
             if (product.Tenant != caller.Tenant || (!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
             {
-                continue;
+                return null;
             }
 
-            var view = await access.ViewAsync(security, product, ct).ConfigureAwait(false);
+            var view = await access.ViewAsync(security, product, token).ConfigureAwait(false);
             if (!view.Granted && !privileged)
             {
-                continue;
+                return null;
             }
 
-            items.Add(new ProductDiscoveryItem(
+            return new ProductDiscoveryItem(
                 product.Schema, product.Name, product.Kind.ToString(), product.Status.ToString(), product.Load.Mode.ToString(), product.Description,
                 product.OwnerGroupSid?.Value, refreshTimes.LoadedAt(product),
-                [.. product.Columns.Select(c => new ProductDiscoveryColumn(c.Name, c.DataType, c.Class.ToString(), StateOf(view, c.Name)))]));
-        }
-
-        // the cursor follows the unfiltered page, so a page of hidden products does not end the listing
-        return new ProductDiscoveryPage(items, page.Count < size ? null : $"{page[^1].Schema}/{page[^1].Name}");
+                [.. product.Columns.Select(c => new ProductDiscoveryColumn(c.Name, c.DataType, c.Class.ToString(), StateOf(view, c.Name)))]);
+        }, ct).ConfigureAwait(false);
+        return new ProductDiscoveryPage(page.Items, page.NextAfter);
     }
 
     /// <summary>The usage counters of a product the caller may see (same visibility and not-found answer as explain).</summary>

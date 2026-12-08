@@ -59,7 +59,7 @@ public sealed class EffectiveAccessConsentDescriptionTests
         repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromResult<IReadOnlyList<Consent>>(store.ToList()));
         IOptions<GovernanceTextOptions>? text = maxLength is { } m ? Options.Create(new GovernanceTextOptions { ConsentDescriptionMaxLength = m }) : null;
-        return (new EffectiveAccessExplanationService(tables, repo, new ConsentResolutionService(), textOptions: text), tables, repo, store);
+        return (new EffectiveAccessExplanationService(tables, repo, new ConsentResolutionService(), textOptions: text, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), tables, repo, store);
     }
 
     private static Task<EffectiveTableAccessDto> Explain(IEnumerable<Consent> consents, ClaimsPrincipal caller, int? maxLength = null) =>

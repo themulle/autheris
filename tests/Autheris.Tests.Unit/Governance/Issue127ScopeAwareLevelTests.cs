@@ -186,7 +186,7 @@ public sealed class Issue127ScopeAwareLevelTests
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
         consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
-        var service = new EffectiveAccessExplanationService(tableRepo, consentRepo, new ConsentResolutionService());
+        var service = new EffectiveAccessExplanationService(tableRepo, consentRepo, new ConsentResolutionService(), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         var masked = await service.ExplainMyAccessAsync(Principal("scope", ScopeA), Orders);
         masked.MaskedColumns.ShouldContain("grade");

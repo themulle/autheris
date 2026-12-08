@@ -203,7 +203,8 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
         var service = new EffectiveAccessExplanationService(
             tableRepo,
             consentRepo,
-            resolutionService);
+            resolutionService,
+            traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(
             [DefaultTenantCaller.Claim, 
@@ -222,6 +223,12 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
         explanation.MaskedColumns.ShouldContain("email");
         explanation.DeniedColumns.ShouldContain("ssn");
         explanation.AllowedColumns.ShouldContain("id");
+
+        // The decision trace names the row filter as a fixed text only (never the predicate) and masks as a mechanism.
+        explanation.DecisionTrace.Select(e => e.Mechanism).ShouldContain(Autheris.Domain.Model.DecisionTraceMechanism.RowFilter);
+        explanation.DecisionTrace.Select(e => e.Mechanism).ShouldContain(Autheris.Domain.Model.DecisionTraceMechanism.ColumnMasking);
+        explanation.DecisionTrace.ShouldAllBe(e => !e.Summary.Contains("country") && !e.Summary.Contains('='));
+        explanation.DecisionTrace.ShouldAllBe(e => e.SourceId == null);
     }
 
     [Fact]

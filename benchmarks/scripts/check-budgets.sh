@@ -1,14 +1,39 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# WP-SIMPL-35: Footprint & CI Duration Budget Comparator
-# Compares measured footprint and CI duration JSON result files against
+# Footprint, CI Duration & Governed-Query Budget Comparator
+# Compares measured footprint, CI duration and governed-query JSON result files against
 # benchmarks/budgets.json. Fails closed when any metric is missing or exceeds
-# its allowed budget threshold.
+# its allowed budget threshold. --source <name> (repeatable) gates only the
+# metrics whose budgets.json "source" is in the given set.
 # ==============================================================================
 set -euo pipefail
 
+usage() {
+  echo "Usage: $0 [--source <name>]... <budgets.json> <result.json>..." >&2
+}
+
+SOURCES=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --source)
+      if [ "$#" -lt 2 ] || [ -z "$2" ] || [[ "$2" == --* ]]; then
+        echo "Error: --source requires a value." >&2
+        usage
+        exit 1
+      fi
+      SOURCES+=("$2")
+      shift 2
+      ;;
+    --source=*)
+      echo "Error: use '--source <name>' (separate value)." >&2
+      exit 1
+      ;;
+    *) break ;;
+  esac
+done
+
 if [ "$#" -lt 2 ]; then
-  echo "Usage: $0 <budgets.json> <result.json>..." >&2
+  usage
   exit 1
 fi
 
@@ -27,12 +52,13 @@ for rf in "$@"; do
   fi
 done
 
-MERGED_JSON="$(jq -s '
+# A malformed or unreadable result file must fail closed with exit 1 (jq alone would exit 2 or abort silently).
+if ! MERGED_JSON="$(jq -s '
   reduce .[] as $item ({};
     . * (
       if ($item | type) == "object" then
         (
-          ($item | del(.metrics, .values, .host, .metric, .date, .sha, .method))
+          ($item | del(.metrics, .values, .host, .metric, .date, .sha, .method, .source))
           + ($item.metrics // {})
           + ($item.values // {})
           + (
@@ -59,10 +85,35 @@ MERGED_JSON="$(jq -s '
       else {} end
     )
   )
-' "$@")"
+' "$@")"; then
+  echo "Error: a result file is not valid JSON." >&2
+  exit 1
+fi
 
 GLOBAL_TOLERANCE="$(jq -r '.tolerancePercent // 0' "$BUDGETS_FILE")"
-METRIC_KEYS="$(jq -r '.metrics | keys[]' "$BUDGETS_FILE")"
+
+if [ "${#SOURCES[@]}" -eq 0 ]; then
+  METRIC_KEYS="$(jq -r '.metrics | keys[]' "$BUDGETS_FILE")"
+else
+  SOURCES_JSON="$(printf '%s\n' "${SOURCES[@]}" | jq -R . | jq -s .)"
+  # A metric without a source would be skipped by every --source run: refuse instead of skipping silently.
+  if ! jq -e '[.metrics[] | select((.source // "") == "")] | length == 0' "$BUDGETS_FILE" >/dev/null; then
+    echo "Error: a metric in $BUDGETS_FILE has no source; --source cannot gate it." >&2
+    exit 1
+  fi
+  METRIC_KEYS="$(jq -r --argjson src "$SOURCES_JSON" '.metrics | to_entries[] | select(.value.source as $s | $src | index($s) != null) | .key' "$BUDGETS_FILE")"
+  if [ -z "$METRIC_KEYS" ]; then
+    echo "Error: --source selected no metric in $BUDGETS_FILE." >&2
+    exit 1
+  fi
+  # Every named source must select at least one metric; an unknown name is a typo that would silently skip a gate.
+  for src in "${SOURCES[@]}"; do
+    if ! jq -e --arg s "$src" '[.metrics[] | select(.source == $s)] | length > 0' "$BUDGETS_FILE" >/dev/null; then
+      echo "Error: --source '$src' matches no metric in $BUDGETS_FILE." >&2
+      exit 1
+    fi
+  done
+fi
 
 SUMMARY_LINES=(
   "### Footprint & CI Budget Summary"
@@ -83,6 +134,14 @@ for key in $METRIC_KEYS; do
   if [ "$HAS_VALUE" != "true" ]; then
     echo "FAIL: required metric '$key' is missing from result files." >&2
     SUMMARY_LINES+=("| \`$key\` | MISSING | ${BUDGET} ${UNIT} | - | FAIL (missing) |")
+    FAILED=1
+    continue
+  fi
+
+  IS_NUMBER="$(echo "$MERGED_JSON" | jq -r --arg k "$key" '(.[$k] | type) == "number"')"
+  if [ "$IS_NUMBER" != "true" ]; then
+    echo "FAIL: metric '$key' is not numeric in the result files." >&2
+    SUMMARY_LINES+=("| \`$key\` | NOT NUMERIC | ${BUDGET} ${UNIT} | - | FAIL (non-numeric) |")
     FAILED=1
     continue
   fi

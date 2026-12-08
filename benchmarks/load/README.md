@@ -38,7 +38,9 @@ benchmarks/load/
     hasura-metadata/            Hasura table and relationship tracking
     graphql-bench/config.yaml   graphql-bench query configuration
     k6/load_test.js             k6 test script
-  docker/                       docker-compose.yml, docker-compose.gateway.yml and the Dockerfiles
+    k6/audit_lock.js            k6 script of the audit-chain lock load test (round-robin over replicas)
+    audit-lock/                 SQL probes: lock_sampler.sql, slow_tx_holder.sql, audit_metrics.sql, lock_sample_aggregate.sql, chain_check.sql
+  docker/                       docker-compose.yml, docker-compose.gateway.yml, docker-compose.audit-lock.yml and the Dockerfiles
   hcloud/                       cloud-init.yaml, provision_hetzner_servers.sh, provision_3tier_cluster.sh
   scripts/
     01_hetzner_setup.sh         Host provisioning (Docker, k6, .NET, Node.js) and kernel tuning
@@ -46,10 +48,15 @@ benchmarks/load/
     03_start_gateways.sh        Builds and starts the gateways, sets Hasura metadata, warms up
     04_run_benchmarks.sh        Runs the k6 matrix over all gateways
     05_analyze_results.py       Produces Markdown and CSV reports
-    lib_secrets.sh              Per-run random credentials
+    lib_secrets.sh              Per-run random credentials (database, Hasura, audit HMAC key)
+    install_k6.sh               Installs the pinned k6 release after a sha256 check
+    audit_lock_result.sh        Assembles the per-run result JSON of the audit-chain lock load test
+    audit_lock_verdict.sh       Bottleneck verdict over the k=1 and k=K results (exit 0, 3 or 2)
+    audit_lock_*.test.sh, run_audit_lock.test.sh, audit_lock_static_check.sh   Shell self-tests and static checks of that harness
     cold-start.sh, measure-r2r-impact.sh, run_autheris_ramp10k.sh   Additional measurement scripts
   results/                      JSON results and reports
   run_single_host.sh, run_multi_host.sh, run_multi_host.ps1
+  run_audit_lock.sh             Audit-chain lock load test for 1..3 replicas (see benchmarks/protocol/README.md, section 4.5)
 ```
 
 ---
