@@ -300,6 +300,18 @@ public sealed class QueryConsentAndCatalogPagingTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task First_Negative_Rejected() // SEC-1620-14
+    {
+        var accessor = AccessorFor(AuthenticatedUser());
+        var query = new Query();
+        var approvalRepo = new CountingApprovalRepository([], []);
+
+        var ex = await CaptureAsync(() => query.MyAccessRequestsAsync(first: -1, approvalRepository: approvalRepo, cursorCodec: ConsentRequestPagesGraphQlTests.Codec, httpContextAccessor: accessor));
+        ex.Errors[0].Message.ShouldBe("Argument 'first' must not be negative.");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Sdl_HasNoIntAfterArgument() // SEC-1620-14
     {
         var services = new ServiceCollection();
