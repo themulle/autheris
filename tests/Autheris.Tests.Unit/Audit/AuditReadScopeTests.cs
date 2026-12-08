@@ -12,6 +12,7 @@ using Autheris.Domain.Security;
 using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -116,6 +117,33 @@ public sealed class AuditReadScopeTests
 
         tables.IdLookups.ShouldBe(0);
         domains.TableListCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CanReadAsync_checks_only_the_owner_scope_without_reading_audit_rows()
+    {
+        var repo = Substitute.For<IAuditLogRepository>();
+        var service = new AuditReadService(
+            repo,
+            new Tables("default.sales.orders", "default.hr.salaries"),
+            new Domains((OwnContainer.Id, true, ["default.sales.orders"]), (ForeignContainer.Id, true, ["default.hr.salaries"])),
+            new Capabilities(OwnContainer));
+
+        (await service.CanReadAsync(Request(tenantWide: true))).ShouldBeTrue();
+        (await service.CanReadAsync(Request(tenantWide: false))).ShouldBeTrue();
+        (await service.CanReadAsync(Request(tenantWide: false, table: "default.sales.orders"))).ShouldBeTrue();
+        (await service.CanReadAsync(Request(tenantWide: false, table: "default.hr.salaries"))).ShouldBeFalse();
+
+        await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task CanReadAsync_fails_closed_without_ownership_collaborators()
+    {
+        var service = new AuditReadService(Repo());
+
+        (await service.CanReadAsync(Request(tenantWide: false))).ShouldBeFalse();
+        (await service.CanReadAsync(Request(tenantWide: true))).ShouldBeTrue();
     }
 
     [Fact]

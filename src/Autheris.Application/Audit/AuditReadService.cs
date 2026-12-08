@@ -91,7 +91,7 @@ public sealed class AuditReadService(
         {
             var scope = await ResolveOwnedObjectsAsync(request.Caller, request.Tenant, ct).ConfigureAwait(false);
             var owned = scope.Objects;
-            if (owned.Count == 0 || (singleTable is not null && !owned.Contains(singleTable)))
+            if (!IsOwnerScopeAuthorized(owned, singleTable))
             {
                 return AuditReadResult.Refused(AuditReadOutcome.Forbidden);
             }
@@ -167,6 +167,26 @@ public sealed class AuditReadService(
             pageSize,
             scopeTruncated);
     }
+
+    /// <summary>
+    /// Runs only the authorization step of <see cref="ReadAsync"/>: tenant-wide callers pass, an owner-group member needs at least one owned
+    /// object and, when a single table is requested, ownership of that table. It reads no audit rows and ignores view, cursor and paging input.
+    /// </summary>
+    public async Task<bool> CanReadAsync(AuditReadRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.TenantWide)
+        {
+            return true;
+        }
+
+        var scope = await ResolveOwnedObjectsAsync(request.Caller, request.Tenant, ct).ConfigureAwait(false);
+        var singleTable = string.IsNullOrWhiteSpace(request.TargetTable) ? null : request.TargetTable;
+        return IsOwnerScopeAuthorized(scope.Objects, singleTable);
+    }
+
+    private static bool IsOwnerScopeAuthorized(HashSet<string> owned, string? singleTable)
+        => owned.Count != 0 && (singleTable is null || owned.Contains(singleTable));
 
     private sealed record OwnedScope(HashSet<string> Objects, bool Truncated);
 

@@ -4,6 +4,8 @@ using System.Security.Claims;
 using System.Text.Json;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Endpoints.Paging;
+using Autheris.Application.Audit;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -14,6 +16,7 @@ using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -142,6 +145,26 @@ public sealed class AuditPagingConventionTests
 
         // an unauthorized caller also gets the 403 for a malformed time filter
         (await AuditAsync(repo, Ctx("DataConsumer"), updatedAfter: "yesterday")).Status.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("limit", "abc")]
+    [InlineData("since", "5")]
+    public async Task Owner_Scope_Caller_Without_Owned_Objects_Gets_403_Before_400_And_No_Audit_Read(string name, string value)
+    {
+        var repo = Substitute.For<IAuditLogRepository>();
+        var domains = Substitute.For<IGovernanceDomainRepository>();
+        domains.ListAsync(Arg.Any<TenantId>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        var reader = new AuditReadService(repo, Substitute.For<ITableMetadataRepository>(), domains, Substitute.For<IGovernanceCapabilities>());
+        var ctx = Ctx("DataConsumer", "t1", (name, value));
+        ctx.RequestServices = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).AddSingleton(reader).BuildServiceProvider();
+
+        var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, repo, null, null, null, null);
+        var (status, _) = await RunAsync(ctx, result);
+
+        status.ShouldBe(StatusCodes.Status403Forbidden);
+        await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
     }
 
     [Theory]
