@@ -143,7 +143,7 @@ public partial class GovernanceRepository
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger?.LogWarning("A notification after a committed dataset settings change failed ({ExceptionType}); the change stands.", ex.GetType().Name);
+            LogCatalogNotice($"A notification after a committed dataset settings change failed ({ex.GetType().Name}); the change stands.");
         }
     }
 }

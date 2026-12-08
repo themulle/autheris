@@ -108,12 +108,12 @@ public sealed class ClassificationProvenanceMigration0002Tests
     public void Source_NeverDerivedFromUpdatedBy()
     {
         // The migration is the only place that reads updated_by to decide a source. No runtime statement may use updated_by as a predicate.
-        var statements = ColumnClassificationSql.AllWriteStatements(false)
-            .Concat(ColumnClassificationSql.AllWriteStatements(true))
-            .Concat(ColumnClassificationSql.AllTableWriteStatements(false))
-            .Concat(ColumnClassificationSql.AllTableWriteStatements(true))
+        var statements = GovernanceDomainStore.ColumnClassificationSql.AllWriteStatements(false)
+            .Concat(GovernanceDomainStore.ColumnClassificationSql.AllWriteStatements(true))
+            .Concat(GovernanceDomainStore.ColumnClassificationSql.AllTableWriteStatements(false))
+            .Concat(GovernanceDomainStore.ColumnClassificationSql.AllTableWriteStatements(true))
             .Concat(GovernanceDomainStore.AllSqlTemplates)
-            .Append(ColumnClassificationSql.Blocker);
+            .Append(GovernanceDomainStore.ColumnClassificationSql.Blocker);
         foreach (var statement in statements)
         {
             // Assignments (SET updated_by = @by / EXCLUDED.updated_by) are fine; a comparison is a predicate.

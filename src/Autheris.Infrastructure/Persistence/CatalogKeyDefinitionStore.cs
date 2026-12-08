@@ -658,6 +658,20 @@ internal static class CatalogKeyDefinitionStore
         cmd.Parameters.Add(parameter);
     }
 
+    /// <summary>A command over the caller's connection and transaction with the given fixed statement and its bound values.</summary>
+    internal static DbCommand StatementCommand(DbConnection conn, DbTransaction? tx, string sql, params (string Name, object Value)[] parameters)
+    {
+        var cmd = conn.CreateCommand();
+        Enlist(cmd, tx);
+        cmd.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            AddParameter(cmd, name, value);
+        }
+
+        return cmd;
+    }
+
     internal static async Task ExecAsync(DbConnection conn, DbTransaction tx, string sql, CancellationToken ct, params (string Name, object Value)[] parameters)
     {
         await using var cmd = conn.CreateCommand();

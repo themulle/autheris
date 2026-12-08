@@ -1,4 +1,3 @@
-#pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
 namespace Autheris.Tests.Unit.Governance.Grants;
 
 using System;
@@ -115,11 +114,7 @@ public sealed class GrantListServiceViewResolutionTests
             CreatedBy = new Sid("user:hr"),
             CreatedAt = DateTimeOffset.UnixEpoch
         };
-        var deputies = Substitute.For<IDeputyAuthority>();
-        deputies.GetActiveRelationsAsync(Arg.Any<SecurityPrincipalContext?>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<IReadOnlyList<DeputyRelation>>([relation]));
-        deputies.IsPrincipalOwnerMemberAsync(Arg.Any<TenantId>(), Arg.Any<DeputyRelation>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<bool>(true));
+        var deputies = new ActingDeputy(relation);
 
         (await ResolveAsync(new GrantListHarness(deputies), Caller(), filter)).View.ShouldBe(GrantListView.DomainOwner);
     }
@@ -158,4 +153,17 @@ public sealed class GrantListServiceViewResolutionTests
 
     [Fact]
     public void Default_view_is_the_narrowest() => default(GrantListView).ShouldBe(GrantListView.Self);
+}
+
+/// <summary>One active relation for every caller; the principal is an owner-group member and never a request subject.</summary>
+file sealed class ActingDeputy(DeputyRelation relation) : IDeputyAuthority
+{
+    public ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, TenantId tenant, CancellationToken ct = default) =>
+        ValueTask.FromResult<IReadOnlyList<DeputyRelation>>([relation]);
+
+    public ValueTask<bool> IsPrincipalOwnerMemberAsync(TenantId tenant, DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default) =>
+        ValueTask.FromResult(true);
+
+    public ValueTask<bool> IsPrincipalSubjectAsync(TenantId tenant, DeputyRelation relation, string? subjectRef, CancellationToken ct = default) =>
+        ValueTask.FromResult(false);
 }

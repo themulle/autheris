@@ -44,7 +44,7 @@ public sealed class ProductColumnClassificationPrecedenceTests
         write.Source.ShouldBe(ClassificationSource.Owner);
 
         // The delete statement itself filters on the writer's own source, so an ADMIN row of the same rank survives.
-        ColumnClassificationSql.DeleteCodeSql.ShouldContain("(@ownOnly = 0 OR source = @source)");
+        GovernanceDomainStore.ColumnClassificationSql.DeleteCodeSql.ShouldContain("(@ownOnly = 0 OR source = @source)");
     }
 
     [Fact]
@@ -65,8 +65,8 @@ public sealed class ProductColumnClassificationPrecedenceTests
 
         // An automated writer replaces only a lower-ranked row or its own row: an ADMIN row of equal rank keeps its source.
         write.OwnSourceRemovalsOnly.ShouldBeTrue();
-        ColumnClassificationSql.UpsertCodePgSql.ShouldContain(ColumnClassificationSql.OwnSourceKeep("COLUMN_CLASSIFICATIONS"));
-        ColumnClassificationSql.UpsertCodeSsSql.ShouldContain(ColumnClassificationSql.OwnSourceKeep("t"));
-        ColumnClassificationSql.OwnSourceKeep("t").ShouldBe("(@ownOnly = 0 OR " + ColumnClassificationSql.RankOf("t") + " < @rank OR t.source = @source)");
+        GovernanceDomainStore.ColumnClassificationSql.UpsertCodePgSql.ShouldContain(GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("COLUMN_CLASSIFICATIONS"));
+        GovernanceDomainStore.ColumnClassificationSql.UpsertCodeSsSql.ShouldContain(GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("t"));
+        GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("t").ShouldBe("(@ownOnly = 0 OR " + GovernanceDomainStore.ColumnClassificationSql.RankOf("t") + " < @rank OR t.source = @source)");
     }
 }

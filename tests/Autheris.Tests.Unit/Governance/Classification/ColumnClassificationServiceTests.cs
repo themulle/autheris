@@ -238,8 +238,7 @@ public sealed class ColumnClassificationServiceTests
     [Fact]
     public async Task AuditFailure_RollsBackWrite()
     {
-        var failing = Substitute.For<IAuditWriter>();
-        failing.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("audit down")));
+        var failing = new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(new InvalidOperationException("audit down"));
         var f = Create(audit: failing);
 
         await Should.ThrowAsync<InvalidOperationException>(() => Apply(f, GovernanceAdmin(), Add("PII")));

@@ -308,19 +308,21 @@ public sealed class DatasetSettingsApplySecurityTests
     [Fact]
     public async Task Apply_RequiredFilters_AuditFailClosed_RecordRequired()
     {
-        var audit = Substitute.For<IAuditWriter>();
+        var audit = new Autheris.Tests.Common.Fakes.InMemoryAuditWriter();
         var svc = _h.Service(audit: audit);
 
         var result = await svc.ApplyAsync(DefaultGovernance(), Id, Edit(filters: Filters("region")), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
-        await audit.Received(1).RecordRequiredAsync(Arg.Is<AuditLogEntry>(e => e.EventType == AuditEventTypes.CatalogRequiredFiltersChanged && e.Decision == "ALLOW"), Arg.Any<CancellationToken>());
-        await audit.DidNotReceiveWithAnyArgs().RecordBestEffortAsync(default!, default);
+        audit.Entries.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            e => e.EventType.ShouldBe(AuditEventTypes.CatalogRequiredFiltersChanged),
+            e => e.Decision.ShouldBe("ALLOW"));
         AuditPolicyTable.All.ShouldContainKey(AuditEventTypes.CatalogRequiredFiltersChanged);
         AuditPolicyTable.For(AuditEventTypes.CatalogRequiredFiltersChanged).ShouldBe(AuditFailurePolicy.FailClosed);
 
         // A failing audit store surfaces to the caller, never as success.
-        audit.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(_ => throw new AuditUnavailableException());
-        await Should.ThrowAsync<AuditUnavailableException>(() => svc.ApplyAsync(DefaultGovernance(), Id, Edit(filters: Filters("email")), "admin", default));
+        // The in-memory writer swallows best-effort writes when failing, so the throw proves the required (fail-closed) path.
+        var failing = _h.Service(audit: new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(new AuditUnavailableException()));
+        await Should.ThrowAsync<AuditUnavailableException>(() => failing.ApplyAsync(DefaultGovernance(), Id, Edit(filters: Filters("email")), "admin", default));
     }
 }

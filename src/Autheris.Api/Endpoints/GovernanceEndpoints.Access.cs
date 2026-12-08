@@ -670,7 +670,8 @@ public static partial class GovernanceEndpoints
         {
             // The decision is committed, but its follow-up failed (cache invalidation or audit chain anchor); the failure is audited below and the caller gets a 503 that does not claim the decision was lost.
             decided = ex.Decided;
-            invalidationFailure = ex.InnerException?.GetType().Name ?? nameof(AccessProfileInvalidationFailedException);
+            invalidationFailure = ProfileCacheInvalidationFailedReason;
+            LogDecisionFollowUpFailure(context, ex);
         }
         catch (AccessProfileAssignmentRejectedException ex) when (ex.Code == AccessProfileAssignmentRules.NotPending)
         {
@@ -696,7 +697,8 @@ public static partial class GovernanceEndpoints
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                invalidationFailure = ex.GetType().Name;
+                invalidationFailure = ProfileCacheInvalidationFailedReason;
+                LogDecisionFollowUpFailure(context, ex);
             }
         }
 
@@ -724,6 +726,17 @@ public static partial class GovernanceEndpoints
             decidedBy = callerSid,
             decidedAt = approve ? decided.ApprovedAt : decided.RejectedAt
         });
+    }
+
+    // Fixed reason code of the audit row; the exception type is logged only, never put into the audit details.
+    private const string ProfileCacheInvalidationFailedReason = "PROFILE_CACHE_INVALIDATION_FAILED";
+
+    private static void LogDecisionFollowUpFailure(HttpContext context, Exception failure)
+    {
+        if (context.RequestServices.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.ProfileAssignmentDecision") is { } logger)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, "The follow-up of a committed profile assignment decision failed ({ExceptionType})", failure.GetType().Name);
+        }
     }
 
     private static void DenyBestEffort(HttpContext context, string reason)

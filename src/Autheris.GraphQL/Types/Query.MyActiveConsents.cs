@@ -36,6 +36,7 @@ public sealed partial class Query
         [Service] IOptions<GovernanceTextOptions>? textOptions = null,
         IResolverContext? resolverContext = null,
         [Service] IOptions<GatewayOptions>? gatewayOptions = null,
+        [Service] TimeProvider? timeProvider = null,
         CancellationToken ct = default)
     {
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
@@ -111,7 +112,7 @@ public sealed partial class Query
         await Autheris.Application.Governance.ConsentDescriptionLoader.LoadAsync(consentRepository, page.Items, ct).ConfigureAwait(false);
 
         var descriptionMax = (textOptions?.Value ?? new GovernanceTextOptions()).ConsentDescriptionMaxLength;
-        var now = DateTimeOffset.UtcNow;
+        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var items = new List<ConsentDto>(page.Items.Count);
         foreach (var consent in page.Items)
         {

@@ -32,14 +32,14 @@ public sealed class ColumnClassificationStoreSqlTests
 
         result.Outcome.ShouldBe(ColumnWriteOutcome.Applied);
         var code = h.Conn.Commands.Single(c => c.CommandText.StartsWith("INSERT INTO COLUMN_CLASSIFICATIONS", StringComparison.Ordinal));
-        code.CommandText.ShouldContain("WHERE NOT (" + ColumnClassificationSql.Blocker + ")", Case.Sensitive);
+        code.CommandText.ShouldContain("WHERE NOT (" + GovernanceDomainStore.ColumnClassificationSql.Blocker + ")", Case.Sensitive);
         code.CommandText.ShouldContain("ON CONFLICT (scope, table_column_id, code) DO UPDATE", Case.Sensitive);
-        code.CommandText.ShouldEndWith("WHERE " + ColumnClassificationSql.RankOf("COLUMN_CLASSIFICATIONS") + " <= @rank AND " + ColumnClassificationSql.OwnSourceKeep("COLUMN_CLASSIFICATIONS"), Case.Sensitive);
+        code.CommandText.ShouldEndWith("WHERE " + GovernanceDomainStore.ColumnClassificationSql.RankOf("COLUMN_CLASSIFICATIONS") + " <= @rank AND " + GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("COLUMN_CLASSIFICATIONS"), Case.Sensitive);
         code.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 1));
         code.Parameters.ShouldContain(p => p.Name == "@source" && Equals(p.Value, "INGESTION"));
         var protection = h.Conn.Commands.Single(c => c.CommandText.StartsWith("INSERT INTO OBJECT_PROTECTION", StringComparison.Ordinal));
-        protection.CommandText.ShouldContain("WHERE NOT (" + ColumnClassificationSql.Blocker + ")", Case.Sensitive);
-        protection.CommandText.ShouldEndWith("WHERE " + ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank AND " + ColumnClassificationSql.OwnSourceKeep("OBJECT_PROTECTION"), Case.Sensitive);
+        protection.CommandText.ShouldContain("WHERE NOT (" + GovernanceDomainStore.ColumnClassificationSql.Blocker + ")", Case.Sensitive);
+        protection.CommandText.ShouldEndWith("WHERE " + GovernanceDomainStore.ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank AND " + GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("OBJECT_PROTECTION"), Case.Sensitive);
     }
 
     [Fact]
@@ -50,12 +50,12 @@ public sealed class ColumnClassificationStoreSqlTests
         await h.Store.ApplyAsync(Write(source: ClassificationSource.Proposal, add: ["PII"], protection: new ProtectionEdit(ProtectionClass.Confidential, null)));
 
         var code = h.Conn.Commands.Single(c => c.CommandText.StartsWith("MERGE COLUMN_CLASSIFICATIONS", StringComparison.Ordinal));
-        code.CommandText.ShouldContain("WHERE NOT (" + ColumnClassificationSql.Blocker + ")) AS s", Case.Sensitive);
-        code.CommandText.ShouldContain("WHEN MATCHED AND " + ColumnClassificationSql.RankOf("t") + " <= @rank AND " + ColumnClassificationSql.OwnSourceKeep("t") + " THEN UPDATE", Case.Sensitive);
+        code.CommandText.ShouldContain("WHERE NOT (" + GovernanceDomainStore.ColumnClassificationSql.Blocker + ")) AS s", Case.Sensitive);
+        code.CommandText.ShouldContain("WHEN MATCHED AND " + GovernanceDomainStore.ColumnClassificationSql.RankOf("t") + " <= @rank AND " + GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("t") + " THEN UPDATE", Case.Sensitive);
         code.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 2));
         var protection = h.Conn.Commands.Single(c => c.CommandText.StartsWith("MERGE OBJECT_PROTECTION", StringComparison.Ordinal));
-        protection.CommandText.ShouldContain("WHEN MATCHED AND " + ColumnClassificationSql.RankOf("t") + " <= @rank AND " + ColumnClassificationSql.OwnSourceKeep("t") + " THEN UPDATE", Case.Sensitive);
-        protection.CommandText.ShouldContain("WHERE NOT (" + ColumnClassificationSql.Blocker + ")) AS s", Case.Sensitive);
+        protection.CommandText.ShouldContain("WHEN MATCHED AND " + GovernanceDomainStore.ColumnClassificationSql.RankOf("t") + " <= @rank AND " + GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("t") + " THEN UPDATE", Case.Sensitive);
+        protection.CommandText.ShouldContain("WHERE NOT (" + GovernanceDomainStore.ColumnClassificationSql.Blocker + ")) AS s", Case.Sensitive);
     }
 
     [Theory]
@@ -68,8 +68,8 @@ public sealed class ColumnClassificationStoreSqlTests
 
         var delete = h.Conn.Commands.Single(c => c.CommandText.StartsWith("DELETE FROM COLUMN_CLASSIFICATIONS", StringComparison.Ordinal));
         delete.CommandText.ShouldContain("(@ownOnly = 0 OR source = @source)", Case.Sensitive);
-        delete.CommandText.ShouldContain("NOT (" + ColumnClassificationSql.Blocker + ")", Case.Sensitive);
-        delete.CommandText.ShouldContain(ColumnClassificationSql.RankOf("COLUMN_CLASSIFICATIONS") + " <= @rank", Case.Sensitive);
+        delete.CommandText.ShouldContain("NOT (" + GovernanceDomainStore.ColumnClassificationSql.Blocker + ")", Case.Sensitive);
+        delete.CommandText.ShouldContain(GovernanceDomainStore.ColumnClassificationSql.RankOf("COLUMN_CLASSIFICATIONS") + " <= @rank", Case.Sensitive);
         delete.Parameters.ShouldContain(p => p.Name == "@ownOnly" && Equals(p.Value, 1));
         delete.Parameters.ShouldContain(p => p.Name == "@source" && Equals(p.Value, "INGESTION"));
     }
@@ -103,12 +103,12 @@ public sealed class ColumnClassificationStoreSqlTests
         if (dialect == "SqlServer")
         {
             lockCommand.CommandText.ShouldContain("WITH (UPDLOCK, HOLDLOCK, ROWLOCK)", Case.Sensitive);
-            h.Conn.Commands.ShouldContain(c => c.CommandText == ColumnClassificationSql.SetLockTimeoutSsSql);
+            h.Conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.ColumnClassificationSql.SetLockTimeoutSsSql);
 
             // SET LOCK_TIMEOUT is session scoped: the previous value is read first and restored after the last write.
-            var read = h.Conn.Commands.FindIndex(c => c.CommandText == ColumnClassificationSql.ReadLockTimeoutSsSql);
-            var set = h.Conn.Commands.FindIndex(c => c.CommandText == ColumnClassificationSql.SetLockTimeoutSsSql);
-            var restore = h.Conn.Commands.FindLastIndex(c => c.CommandText.StartsWith("SET LOCK_TIMEOUT ", StringComparison.Ordinal) && c.CommandText != ColumnClassificationSql.SetLockTimeoutSsSql);
+            var read = h.Conn.Commands.FindIndex(c => c.CommandText == GovernanceDomainStore.ColumnClassificationSql.ReadLockTimeoutSsSql);
+            var set = h.Conn.Commands.FindIndex(c => c.CommandText == GovernanceDomainStore.ColumnClassificationSql.SetLockTimeoutSsSql);
+            var restore = h.Conn.Commands.FindLastIndex(c => c.CommandText.StartsWith("SET LOCK_TIMEOUT ", StringComparison.Ordinal) && c.CommandText != GovernanceDomainStore.ColumnClassificationSql.SetLockTimeoutSsSql);
             var lastWrite = h.Conn.Commands.FindLastIndex(c => c.CommandText.StartsWith("INSERT INTO", StringComparison.Ordinal) || c.CommandText.StartsWith("MERGE ", StringComparison.Ordinal));
             read.ShouldBeGreaterThanOrEqualTo(0);
             read.ShouldBeLessThan(set);
@@ -117,7 +117,7 @@ public sealed class ColumnClassificationStoreSqlTests
         else
         {
             lockCommand.CommandText.ShouldEndWith("FOR UPDATE", Case.Sensitive);
-            h.Conn.Commands.ShouldContain(c => c.CommandText == ColumnClassificationSql.SetLockTimeoutPgSql);
+            h.Conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.ColumnClassificationSql.SetLockTimeoutPgSql);
         }
 
         h.Conn.Commands.Take(lockIndex).Any(c => c.CommandText.StartsWith("SET ", StringComparison.Ordinal)).ShouldBeTrue("the lock wait is bounded before the lock is taken");
@@ -170,10 +170,10 @@ public sealed class ColumnClassificationStoreSqlTests
     public void EveryWriteStatement_ContainsSharedRankExpression(string dialect)
     {
         var sqlServer = dialect == "SqlServer";
-        foreach (var statement in ColumnClassificationSql.AllWriteStatements(sqlServer))
+        foreach (var statement in GovernanceDomainStore.ColumnClassificationSql.AllWriteStatements(sqlServer))
         {
             statement.ShouldContain("WHEN 'INGESTION' THEN 1 WHEN 'PROPOSAL' THEN 2 ELSE 3 END", Case.Sensitive);
-            statement.ShouldContain("NOT (" + ColumnClassificationSql.Blocker + ")", Case.Sensitive);
+            statement.ShouldContain("NOT (" + GovernanceDomainStore.ColumnClassificationSql.Blocker + ")", Case.Sensitive);
             // One expression only: every CASE of the statement is the shared rank expression.
             Count(statement, "CASE ").ShouldBe(Count(statement, "WHEN 'INGESTION' THEN 1 WHEN 'PROPOSAL' THEN 2 ELSE 3 END"));
             if (statement.StartsWith("INSERT INTO", StringComparison.Ordinal) || statement.StartsWith("MERGE ", StringComparison.Ordinal))
@@ -186,9 +186,9 @@ public sealed class ColumnClassificationStoreSqlTests
             statement.ShouldNotContain("'OWNER'");
         }
 
-        var probe = ColumnClassificationSql.BlockedProbeSql;
-        probe.ShouldContain(ColumnClassificationSql.RankOf("bc"), Case.Sensitive);
-        probe.ShouldContain(ColumnClassificationSql.RankOf("bp"), Case.Sensitive);
+        var probe = GovernanceDomainStore.ColumnClassificationSql.BlockedProbeSql;
+        probe.ShouldContain(GovernanceDomainStore.ColumnClassificationSql.RankOf("bc"), Case.Sensitive);
+        probe.ShouldContain(GovernanceDomainStore.ColumnClassificationSql.RankOf("bp"), Case.Sensitive);
     }
 
     [Theory]
@@ -204,7 +204,7 @@ public sealed class ColumnClassificationStoreSqlTests
         var writes = h.Conn.Commands.Where(c => c.Kind == "NonQuery" && (c.CommandText.StartsWith("INSERT INTO", StringComparison.Ordinal)
             || c.CommandText.StartsWith("MERGE ", StringComparison.Ordinal) || c.CommandText.StartsWith("DELETE FROM", StringComparison.Ordinal))).ToList();
         writes.Count.ShouldBe(3, "code upsert, code delete and protection upsert were issued, each carrying the blocker so they touch no row");
-        writes.ShouldAllBe(c => c.CommandText.Contains("NOT (" + ColumnClassificationSql.Blocker + ")", StringComparison.Ordinal));
+        writes.ShouldAllBe(c => c.CommandText.Contains("NOT (" + GovernanceDomainStore.ColumnClassificationSql.Blocker + ")", StringComparison.Ordinal));
         h.Conn.Commands.ShouldNotContain(c => c.CommandText.Contains("GOVERNANCE_EPOCHS", StringComparison.Ordinal));
         h.Writer.BumpCalls.ShouldBe(0);
         h.Writer.PublishCalls.ShouldBe(0);
@@ -298,7 +298,7 @@ public sealed class ColumnClassificationStoreSqlTests
 
         var delete = h.Conn.Commands.Single(c => c.CommandText.StartsWith("DELETE FROM COLUMN_CLASSIFICATIONS", StringComparison.Ordinal));
         delete.CommandText.ShouldContain("AND code NOT IN (@keep0,@keep1)", Case.Sensitive);
-        delete.CommandText.ShouldContain("NOT (" + ColumnClassificationSql.Blocker + ")", Case.Sensitive);
+        delete.CommandText.ShouldContain("NOT (" + GovernanceDomainStore.ColumnClassificationSql.Blocker + ")", Case.Sensitive);
         h.Conn.Commands.Count(c => c.CommandText.StartsWith("INSERT INTO COLUMN_CLASSIFICATIONS", StringComparison.Ordinal)).ShouldBe(2);
     }
 
@@ -313,7 +313,7 @@ public sealed class ColumnClassificationStoreSqlTests
         var upsert = h.Conn.Commands.Single(c => c.CommandText.StartsWith("INSERT INTO OBJECT_PROTECTION", StringComparison.Ordinal));
         upsert.CommandText.ShouldContain("ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE", Case.Sensitive);
         upsert.CommandText.ShouldContain("source = EXCLUDED.source", Case.Sensitive);
-        upsert.CommandText.ShouldEndWith("WHERE " + ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank AND " + ColumnClassificationSql.OwnSourceKeep("OBJECT_PROTECTION"), Case.Sensitive);
+        upsert.CommandText.ShouldEndWith("WHERE " + GovernanceDomainStore.ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank AND " + GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("OBJECT_PROTECTION"), Case.Sensitive);
         upsert.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 1));
         upsert.Parameters.ShouldContain(p => p.Name == "@source" && Equals(p.Value, "INGESTION"));
         upsert.Parameters.ShouldContain(p => p.Name == "@ownOnly" && Equals(p.Value, 1));
@@ -327,7 +327,7 @@ public sealed class ColumnClassificationStoreSqlTests
         await h.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Proposal, ProtectionClass.Internal));
 
         var merge = h.Conn.Commands.Single(c => c.CommandText.StartsWith("MERGE OBJECT_PROTECTION", StringComparison.Ordinal));
-        merge.CommandText.ShouldContain("WHEN MATCHED AND " + ColumnClassificationSql.RankOf("t") + " <= @rank AND " + ColumnClassificationSql.OwnSourceKeep("t") + " THEN UPDATE", Case.Sensitive);
+        merge.CommandText.ShouldContain("WHEN MATCHED AND " + GovernanceDomainStore.ColumnClassificationSql.RankOf("t") + " <= @rank AND " + GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("t") + " THEN UPDATE", Case.Sensitive);
         merge.CommandText.ShouldContain("source = @source", Case.Sensitive);
         merge.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 2));
     }
@@ -336,7 +336,7 @@ public sealed class ColumnClassificationStoreSqlTests
     [MemberData(nameof(Dialects))]
     public void TableUpsert_HasNoColumnBlocker(string dialect)
     {
-        foreach (var statement in ColumnClassificationSql.AllTableWriteStatements(dialect == "SqlServer"))
+        foreach (var statement in GovernanceDomainStore.ColumnClassificationSql.AllTableWriteStatements(dialect == "SqlServer"))
         {
             statement.ShouldNotContain("EXISTS", Case.Sensitive);
             statement.ShouldNotContain("COLUMN_CLASSIFICATIONS", Case.Sensitive);
@@ -365,14 +365,14 @@ public sealed class ColumnClassificationStoreSqlTests
         if (dialect == "SqlServer")
         {
             lockCommand.CommandText.ShouldContain("WITH (UPDLOCK, HOLDLOCK, ROWLOCK)", Case.Sensitive);
-            h.Conn.Commands.ShouldContain(c => c.CommandText == ColumnClassificationSql.SetLockTimeoutSsSql);
-            var restore = h.Conn.Commands.FindLastIndex(c => c.CommandText.StartsWith("SET LOCK_TIMEOUT ", StringComparison.Ordinal) && c.CommandText != ColumnClassificationSql.SetLockTimeoutSsSql);
+            h.Conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.ColumnClassificationSql.SetLockTimeoutSsSql);
+            var restore = h.Conn.Commands.FindLastIndex(c => c.CommandText.StartsWith("SET LOCK_TIMEOUT ", StringComparison.Ordinal) && c.CommandText != GovernanceDomainStore.ColumnClassificationSql.SetLockTimeoutSsSql);
             restore.ShouldBeGreaterThan(h.Conn.Commands.FindLastIndex(c => c.CommandText.StartsWith("MERGE ", StringComparison.Ordinal)));
         }
         else
         {
             lockCommand.CommandText.ShouldEndWith("FOR UPDATE", Case.Sensitive);
-            h.Conn.Commands.ShouldContain(c => c.CommandText == ColumnClassificationSql.SetLockTimeoutPgSql);
+            h.Conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.ColumnClassificationSql.SetLockTimeoutPgSql);
         }
 
         h.Conn.Commands.Take(lockIndex).Any(c => c.CommandText.StartsWith("SET ", StringComparison.Ordinal)).ShouldBeTrue("the lock wait is bounded before the lock is taken");
@@ -388,8 +388,8 @@ public sealed class ColumnClassificationStoreSqlTests
 
         result.ClearedColumns.ShouldBe(["email"]);
         var clear = h.Conn.Commands.Single(c => c.CommandText.StartsWith("UPDATE OBJECT_PROTECTION SET protection_class = NULL", StringComparison.Ordinal));
-        clear.CommandText.ShouldEndWith(ColumnClassificationSql.TableCleanupGuard, Case.Sensitive);
-        clear.CommandText.ShouldContain(ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank", Case.Sensitive);
+        clear.CommandText.ShouldEndWith(GovernanceDomainStore.ColumnClassificationSql.TableCleanupGuard, Case.Sensitive);
+        clear.CommandText.ShouldContain(GovernanceDomainStore.ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank", Case.Sensitive);
         clear.CommandText.ShouldContain("(@ownOnly = 0 OR source = @source)", Case.Sensitive);
         clear.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 1));
         clear.Parameters.ShouldContain(p => p.Name == "@ownOnly" && Equals(p.Value, 1));
@@ -406,7 +406,7 @@ public sealed class ColumnClassificationStoreSqlTests
         await h.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Proposal, ProtectionClass.Confidential));
 
         var delete = h.Conn.Commands.Single(c => c.CommandText.StartsWith("DELETE FROM OBJECT_PROTECTION", StringComparison.Ordinal) && c.CommandText.Contains("mask_category IS NULL", StringComparison.Ordinal));
-        delete.CommandText.ShouldEndWith(ColumnClassificationSql.TableCleanupGuard, Case.Sensitive);
+        delete.CommandText.ShouldEndWith(GovernanceDomainStore.ColumnClassificationSql.TableCleanupGuard, Case.Sensitive);
         delete.CommandText.ShouldContain("(@ownOnly = 0 OR source = @source)", Case.Sensitive);
         delete.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 2));
     }
@@ -421,7 +421,7 @@ public sealed class ColumnClassificationStoreSqlTests
 
         result.ClearedColumns.ShouldBe(["email"], "a column override above the declared table class is not redundant");
         var lockIndex = applied.Conn.Commands.FindIndex(c => c.CommandText.Contains("FROM TABLES", StringComparison.Ordinal));
-        var candidates = applied.Conn.Commands.FindIndex(c => c.CommandText == ColumnClassificationSql.ReadColumnOverridesSql);
+        var candidates = applied.Conn.Commands.FindIndex(c => c.CommandText == GovernanceDomainStore.ColumnClassificationSql.ReadColumnOverridesSql);
         candidates.ShouldBeGreaterThan(lockIndex);
 
         var skipped = TableHarness(dialect, nonQuery: 0, overrides: [["email", "INTERNAL"]]);
@@ -429,7 +429,7 @@ public sealed class ColumnClassificationStoreSqlTests
 
         skippedResult.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
         skippedResult.ClearedColumns.ShouldBeEmpty();
-        skipped.Conn.Commands.ShouldNotContain(c => c.CommandText == ColumnClassificationSql.ReadColumnOverridesSql, "no cleanup after a skipped upsert");
+        skipped.Conn.Commands.ShouldNotContain(c => c.CommandText == GovernanceDomainStore.ColumnClassificationSql.ReadColumnOverridesSql, "no cleanup after a skipped upsert");
         skipped.Conn.Commands.ShouldNotContain(c => c.CommandText.Contains("GOVERNANCE_EPOCHS", StringComparison.Ordinal));
         skipped.Notifier.Events.ShouldBeEmpty();
     }
@@ -473,7 +473,7 @@ public sealed class ColumnClassificationStoreSqlTests
         var clear = TableHarness(dialect, nonQuery: 1, before: ["INTERNAL", null, "ADMIN"]);
         (await clear.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, null))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
         var delete = clear.Conn.Commands.Single(c => c.CommandText.StartsWith("DELETE FROM OBJECT_PROTECTION", StringComparison.Ordinal) && c.CommandText.Contains("column_name = ''", StringComparison.Ordinal));
-        delete.CommandText.ShouldContain(ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank", Case.Sensitive);
+        delete.CommandText.ShouldContain(GovernanceDomainStore.ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank", Case.Sensitive);
 
         var same = TableHarness(dialect, nonQuery: 1, before: ["INTERNAL", null, "ADMIN"]);
         (await same.Store.ApplyTableProtectionAsync(TableWrite(ClassificationSource.Admin, ProtectionClass.Internal))).Outcome.ShouldBe(ColumnWriteOutcome.NoChange);

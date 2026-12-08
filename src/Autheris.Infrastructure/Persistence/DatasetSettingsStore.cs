@@ -23,14 +23,11 @@ internal static class DatasetSettingsStore
     internal static async Task<Guid?> FindIdAsync(
         DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, TableIdentifier table, bool locked, CancellationToken ct)
     {
-        await using var cmd = conn.CreateCommand();
-        CatalogKeyDefinitionStore.Enlist(cmd, tx);
-        cmd.CommandText = locked
+        var sql = locked
             ? dialect.TableLookupSql
             : $"SELECT id FROM {dialect.Prefix}TABLES WHERE LOWER(source_name) = LOWER(@domain) AND LOWER(schema_name) = LOWER(@schema) AND LOWER(table_name) = LOWER(@table)";
-        CatalogKeyDefinitionStore.AddParameter(cmd, "@domain", table.Domain);
-        CatalogKeyDefinitionStore.AddParameter(cmd, "@schema", table.Schema);
-        CatalogKeyDefinitionStore.AddParameter(cmd, "@table", table.TableName);
+        await using var cmd = CatalogKeyDefinitionStore.StatementCommand(conn, tx, sql,
+            ("@domain", table.Domain), ("@schema", table.Schema), ("@table", table.TableName));
         var id = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return id is not null && id is not DBNull && Guid.TryParse(Convert.ToString(id, CultureInfo.InvariantCulture), out var parsed) ? parsed : null;
     }
@@ -38,10 +35,9 @@ internal static class DatasetSettingsStore
     internal static async Task<TableRow?> ReadRowAsync(
         DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, Guid tableId, CancellationToken ct)
     {
-        await using var cmd = conn.CreateCommand();
-        CatalogKeyDefinitionStore.Enlist(cmd, tx);
-        cmd.CommandText = $"SELECT source_type, source_name, schema_name, table_name, is_active, doc_source, source_meta_json, required_filter_columns_json FROM {dialect.Prefix}TABLES WHERE id = @tid";
-        CatalogKeyDefinitionStore.AddParameter(cmd, "@tid", tableId.ToString());
+        await using var cmd = CatalogKeyDefinitionStore.StatementCommand(conn, tx,
+            $"SELECT source_type, source_name, schema_name, table_name, is_active, doc_source, source_meta_json, required_filter_columns_json FROM {dialect.Prefix}TABLES WHERE id = @tid",
+            ("@tid", tableId.ToString()));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
         {
@@ -115,11 +111,9 @@ internal static class DatasetSettingsStore
         DbConnection conn, DbTransaction tx, KeyDefinitionDialect dialect, Guid tableId, IEnumerable<string> requested, CancellationToken ct)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await using (var cmd = conn.CreateCommand())
+        await using (var cmd = CatalogKeyDefinitionStore.StatementCommand(conn, tx,
+            $"SELECT column_name FROM {dialect.Prefix}TABLE_COLUMNS WHERE table_id = @tid", ("@tid", tableId.ToString())))
         {
-            CatalogKeyDefinitionStore.Enlist(cmd, tx);
-            cmd.CommandText = $"SELECT column_name FROM {dialect.Prefix}TABLE_COLUMNS WHERE table_id = @tid";
-            CatalogKeyDefinitionStore.AddParameter(cmd, "@tid", tableId.ToString());
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
