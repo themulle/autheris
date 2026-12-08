@@ -112,6 +112,19 @@ public class GrammarFuzzProperties(ITestOutputHelper output)
     }
 
     [Fact]
+    public void DamagedStatement_LiteralSwallowedByAQuotedIdentifier_IsNotReportedAsALeak()
+    {
+        // Seed 2427185409678993904 index 23422: the damage step inserted a '"', so the literal became part of the identifier " 'LIT1677_v' as ".
+        const string sql = "select \" 'LIT1677_v' as \"a--b\" , length ( 'LIT7027_v' ) as c1 from ( values ( 4414 1226 , ) ) as v7182 ( c0 , c1 ) inner join ( select rank ( ) over ( partition by t6685.tenantid order by by t6685.orderid ) as c0 from entitlements as t6685 where t6685.orderid < 3904 ) as s1098 on v7182.c0 = s1098.c0";
+        var c = new StmtCase(Frag.Of(sql.Split(' ')) with { PhysicalRefs = int.MaxValue }, null,
+            new CaseCtx(TargetSqlDialect.PostgreSql, false, "TNT1_acme", "POL1_eu"), new RenderStyle(1, 0, 1), new RenderStyle(1, 0, 1));
+
+        var (_, _, violations, _, _) = Oracles.CheckCase(c, ProductionCompiler.Compile);
+
+        Assert.DoesNotContain(violations, v => v.Oracle == Oracles.NoLiteral);
+    }
+
+    [Fact]
     public void DamagedStatement_SetOperationDegreeMismatch_IsClassifiedAsTypedRejection()
     {
         var ctx = new CaseCtx(TargetSqlDialect.DuckDb, false, "TNT1_acme", "POL1_eu");

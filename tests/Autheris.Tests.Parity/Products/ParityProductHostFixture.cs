@@ -7,6 +7,7 @@ using Autheris.Tests.Common;
 using Autheris.Tests.Parity.Dialects;
 using Autheris.Tests.Parity.Infrastructure;
 using Autheris.Tests.Parity.Seed;
+using HotChocolate.Execution;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -32,6 +33,9 @@ public sealed record ParityProduct(string Schema, string Name, string TenantSche
     public string Table => Schema + ProductSource.Separator + Name;
 
     public string ObjectName => $"{ProductSource.Name}.{TenantSchema}.{Table}";
+
+    /// <summary>The root query field of the product in the GraphQL schema.</summary>
+    public string GraphQlField => $"{ProductSource.Name}_{TenantSchema}_{Table}";
 
     public TableIdentifier Identifier => new(ProductSource.Name, TenantSchema, Table);
 }
@@ -120,6 +124,72 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
         _factory = NewHost(connectionString);
         _ = _factory.Server;
         await SeedProductsAsync();
+        await AwaitGraphQlSchemaAsync();
+    }
+
+    /// <summary>
+    /// The GraphQL schema follows the catalog asynchronously (debounced change signal, then a rebuild that HotChocolate swaps in), so a query sent
+    /// right after seeding can still hit a schema that lacks a product field and fail validation. Raise the catalog change and wait until the
+    /// served schema holds the fields the GraphQL cells read. The wait is driven by executor-created events (no sleep, no per-request retry).
+    /// </summary>
+    private async Task AwaitGraphQlSchemaAsync()
+    {
+        var required = new[] { "p1", "p4", "p5", "p6", "p7" }
+            .Where(k => _products.ContainsKey(k) && !_failures.ContainsKey(k))
+            .Select(k => _products[k].GraphQlField)
+            .ToArray();
+        var events = Services.GetRequiredService<IRequestExecutorEvents>();
+        var created = new SemaphoreSlim(0);
+
+        // Subscribe before raising the change so no Created event is missed.
+        using var subscription = events.Subscribe(new CreatedObserver(created));
+        await Services.GetRequiredService<IEventBus>().PublishAsync<object>(Autheris.Application.Catalog.ICatalogVersionProvider.CatalogChangedEventChannel, 0);
+        var provider = Services.GetRequiredService<IRequestExecutorProvider>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        string[] missing = required;
+        while (true)
+        {
+            IRequestExecutor executor;
+            try
+            {
+                executor = await provider.GetExecutorAsync(null, cts.Token);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                throw new TimeoutException($"The GraphQL executor was not built within 90 s (missing product fields [{string.Join(", ", missing)}]).");
+            }
+
+            var fields = executor.Schema.QueryType.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            missing = required.Where(f => !fields.Contains(f)).ToArray();
+            if (missing.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                await created.WaitAsync(cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new TimeoutException($"The GraphQL schema did not contain the product fields [{string.Join(", ", missing)}] within 90 s.");
+            }
+        }
+    }
+
+    private sealed class CreatedObserver(SemaphoreSlim created) : IObserver<RequestExecutorEvent>
+    {
+        public void OnNext(RequestExecutorEvent value)
+        {
+            if (value.Type == RequestExecutorEventType.Created)
+            {
+                created.Release();
+            }
+        }
+
+        public void OnError(Exception error) { }
+
+        public void OnCompleted() { }
     }
 
     public async Task DisposeAsync()

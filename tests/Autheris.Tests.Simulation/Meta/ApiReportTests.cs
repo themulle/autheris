@@ -117,6 +117,28 @@ public sealed class ApiReportTests : IDisposable
     private static (int Status, string Body, (string, string)[]? Headers) Ok(int status = 200, string body = "{}") => (status, body, null);
 
     [Fact]
+    public void ApiReport_KeepsTheStatusOfUndocumentedStatusFindings()
+    {
+        static string Case(string name, string title, string detail) =>
+            $"<testcase name=\"{name}\"><failure type=\"failure\" message=\"x\">1. Test Case ID: x\n\n- {title}\n\n{detail}\n</failure></testcase>";
+
+        var junit = Path.Combine(_tmp, "st103.xml");
+        File.WriteAllText(junit, "<testsuites><testsuite>"
+            + Case("GET /a/one", "ST103 Undocumented status code", "Received: 400")
+            + Case("GET /a/two", "ST103 Undocumented status code", "Received: 500")
+            + Case("GET /a/three", "ST999 Odd limit 42", "Detail 77")
+            + "</testsuite></testsuites>");
+
+        var (exit, output) = Check([Fixture("clean.har")], junits: [junit]);
+        exit.ShouldBe(1, output);
+        var results = File.ReadAllText(Path.Combine(OutDir, "api-results.jsonl"));
+        results.ShouldContain("Received: 400");
+        results.ShouldContain("Received: 500");
+        results.ShouldNotContain("Received: #");
+        results.ShouldContain("ST999 Odd limit #");
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     // SEC-SIM-18, SEC-SIM-19
     public void ApiReport_SelfTestDetectsPlantedFaults()

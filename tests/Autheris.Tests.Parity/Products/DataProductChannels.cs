@@ -27,7 +27,7 @@ public sealed class DataProductChannels(IParityHost host)
         var list = string.Join(", ", columns);
         var sql = $"SELECT {list} FROM {product.ObjectName} ORDER BY id";
         var csv = string.Join(",", columns);
-        var field = $"{ProductSource.Name}_{product.TenantSchema}_{product.Table}";
+        var field = product.GraphQlField;
         switch (channel)
         {
             case "WebSql":

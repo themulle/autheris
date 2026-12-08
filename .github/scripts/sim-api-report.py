@@ -85,7 +85,13 @@ def read_bounded(path: pathlib.Path, what: str) -> bytes:
 
 
 def normalize(text: str) -> str:
+    # Keep the HTTP status of an undocumented-status finding (ST103 "Received: 400"): it is a bounded, non-sensitive value and the
+    # only way to tell which response the operation lacks. Every other number is still folded to "#".
+    kept = re.search(r"(?<=Received: )[1-5]\d\d\b", text)
+    status = kept.group(0) if kept else None
     text = re.sub(r"(?<![A-Za-z\d])\d+", "#", text)
+    if status is not None:
+        text = text.replace("Received: #", f"Received: {status}", 1)
     text = re.sub(r"\"[^\"]*\"|'[^']*'", "'?'", text)
     return text.strip()[:120]
 

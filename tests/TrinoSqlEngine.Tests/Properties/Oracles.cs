@@ -51,7 +51,8 @@ internal static class Oracles
     public const string Identity = "G3 format identity";
     public const string Limits = "INV-7 limit boundary";
 
-    private static readonly Regex Leak = new(@"(LIT|POL|TNT|OTH)\d+_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex LitLeak = new(@"(LIT|OTH)\d+_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NonLitLeak = new(@"(POL|TNT)\d+_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex LiteralValue = new(@"^(LIT|OTH)\d+_", RegexOptions.Compiled);
 
     /// <summary>Exception types that count as a typed rejection. Anything else is an unhandled failure.</summary>
@@ -241,7 +242,10 @@ internal static class Oracles
             }
         }
 
-        if (Leak.IsMatch(compiled.Sql))
+        // A user literal marker (LIT, OTH) can come from the input SQL: damaged input may turn a literal into part of a quoted identifier
+        // such as "a 'LIT1_v' as ", which is identifier text, so those markers are scanned in the masked text only. Policy and tenant
+        // markers never come from the input, so they are flagged anywhere, including inside a quoted identifier.
+        if (LitLeak.IsMatch(m) || NonLitLeak.IsMatch(compiled.Sql))
         {
             violations.Add(new Violation(NoLiteral, "a generated user, policy or tenant value appears in the SQL text"));
         }
