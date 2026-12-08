@@ -75,7 +75,7 @@ public sealed class ConsentPagingConventionTests
 
         var replays = new Dictionary<string, ExecutedEndpointResponse>
         {
-            ["other filter"] = await harness.ListGrantsAsync(alice, kind: "data", query: [("limit", "1"), ("cursor", cursor), ("kind", "data")]),
+            ["other filter"] = await harness.ListGrantsAsync(alice, ("limit", "1"), ("cursor", cursor), ("grantKind", "DATA")),
             ["other tenant"] = await harness.ListGrantsAsync(Person(AliceSid, TenantB), query: [("limit", "1"), ("cursor", cursor)]),
             ["other caller"] = await harness.ListGrantsAsync(Person(BobSid), query: [("limit", "1"), ("cursor", cursor)]),
             ["other route"] = await harness.ListRequestsAsync(alice, ("limit", "1"), ("cursor", cursor)),

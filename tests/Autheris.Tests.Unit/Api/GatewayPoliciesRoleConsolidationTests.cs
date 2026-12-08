@@ -325,7 +325,6 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         StatusCodeOf(await GovernanceEndpoints.DecideProfileAssignmentAsync(govCtx, "p1", Guid.NewGuid(), profileRepo, CancellationToken.None)).ShouldBe(StatusCodes.Status400BadRequest);
         StatusCodeOf(await GovernanceEndpoints.GetProfilesAsync(govCtx, profileRepo, CancellationToken.None)).ShouldBe(StatusCodes.Status200OK);
         StatusCodeOf(await GovernanceEndpoints.EvaluateSunsettingAsync(null, sunsetSvc, govCtx)).ShouldBe(StatusCodes.Status400BadRequest);
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(govCtx, null)).ShouldBeTrue();
         StatusCodeOf(await GovernanceEndpoints.ExportGdprPdfAsync(null, null, null, "S-1-5-21-OTHER", null, gdprSvc, pdfExporter, govCtx, CancellationToken.None)).ShouldBe(StatusCodes.Status200OK);
         capturedIsGovAdmin.ShouldBeTrue();
         (await authz.AuthorizeAsync(scopedGovAdmin, govCtx, GatewayPolicies.GrantRecordVerify)).Succeeded.ShouldBeTrue();
@@ -356,7 +355,6 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         (await authz.AuthorizeAsync(scopedTenantAdmin, tenantAdminCtx, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
         GatewayPolicies.HasAnyRequestRole(tenantAdminCtx, GatewayPolicies.UsageAdminRoles).ShouldBeTrue();
         StatusCodeOf(await GovernanceEndpoints.GetProfilesAsync(tenantAdminCtx, profileRepo, CancellationToken.None)).ShouldBe(StatusCodes.Status200OK);
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(tenantAdminCtx, null)).ShouldBeTrue();
         ConsentApiEndpoints.ResolveCaller(tenantAdminCtx).IsPrivReader.ShouldBeTrue();
 
         var wrongTenantAdminCtx = HandlerContext(Principal(scheme: "Bearer", roles: "tenant-a:TenantAdmin"), "tenant-b");
@@ -370,7 +368,6 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         (await authz.AuthorizeAsync(scopedAuditor, auditorCtx, GatewayPolicies.ProfileRead)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(scopedAuditor, auditorCtx, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
         StatusCodeOf(await GovernanceEndpoints.GetProfilesAsync(auditorCtx, profileRepo, CancellationToken.None)).ShouldBe(StatusCodes.Status200OK);
-        (await GovernanceEndpoints.IsAuthorizedForSimulationAsync(auditorCtx, null)).ShouldBeTrue();
         (await authz.AuthorizeAsync(scopedAuditor, auditorCtx, GatewayPolicies.GrantRecordVerify)).Succeeded.ShouldBeTrue();
 
         var wrongAuditorCtx = HandlerContext(Principal(scheme: "Bearer", roles: "tenant-a:SecurityAuditor"), "tenant-b");

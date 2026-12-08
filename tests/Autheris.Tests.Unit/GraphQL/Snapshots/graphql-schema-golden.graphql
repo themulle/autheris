@@ -53,12 +53,12 @@ type Query {
     @cost(weight: "10")
   pendingApprovalsForMe(first: Int, offset: Int): [ConsentRequestDto!]!
     @cost(weight: "10")
-  myActiveConsents(table: String, first: Int, offset: Int): [ConsentDto!]!
-    @cost(weight: "10")
   calculateConsentRevocationImpact(consentId: UUID!): ConsentRevocationImpactReport!
     @cost(weight: "10")
   containers(kind: String, limit: Int): [ContainerTile!]! @cost(weight: "10")
   container(kind: String!, id: UUID!): ContainerTile @cost(weight: "10")
+  myActiveConsents(table: String, first: Int, after: String): MyActiveConsentsPage!
+    @cost(weight: "10")
 }
 
 type Mutation {
@@ -163,6 +163,10 @@ type ConsentDto {
   validTo: DateTime!
   columns: [String!]!
   description: String
+  grantKind: String!
+  effectiveValidTo: DateTime!
+  isActive: Boolean!
+  targetColumns: [String!]
 }
 
 type ConsentRequestDto {
@@ -337,6 +341,12 @@ type GdprRecipientAccessRecord {
   totalQueries: Int!
   accessedColumns: [String!]!
   maskingRuleApplied: String
+}
+
+type MyActiveConsentsPage {
+  items: [ConsentDto!]!
+  nextCursor: String
+  groupsTruncated: Boolean!
 }
 
 type OpenMetadataSyncPayload {

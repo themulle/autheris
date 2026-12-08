@@ -34,7 +34,6 @@ using Microsoft.Extensions.Options;
 public static partial class ConsentApiEndpoints
 {
     internal const string RequestsRouteId = "consent.requests";
-    internal const string GrantsRouteId = "consent.grants";
     internal const string ContainerGrantsRouteId = "governance.containers.grants";
 
     private static void MapConsentRequestEndpoints(RouteGroupBuilder group)

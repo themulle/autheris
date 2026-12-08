@@ -80,6 +80,10 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
     [InlineData("PUT", "/api/v1/catalog/columns/3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f/classifications/PII")]
     [InlineData("DELETE", "/api/v1/catalog/columns/3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f/classifications/PII")]
     [InlineData("PUT", "/api/v1/governance/objects/crm.public.orders/columns/email/protection")]
+    [InlineData("GET", "/api/v1/governance/grants")]
+    [InlineData("GET", "/api/v1/authz/objects/default.dbo.orders/grants")]
+    [InlineData("GET", "/api/v1/consent/grants")]
+    [InlineData("GET", "/api/v1/consents/grants")]
     public async Task Removed_routes_return_404_for_admin_and_anonymous(string method, string route)
     {
         using var admin = CreateAdminClient();

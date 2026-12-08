@@ -83,6 +83,7 @@ public sealed class OpenApiContractTests
             typeof(ConsentRequestDto),
             typeof(ConsentEventDto),
             typeof(ConsentGrantDto),
+            typeof(Autheris.Api.Endpoints.Grants.GrantListItem),
             typeof(GrantProvisioningDto),
             typeof(CreateConsentRequestBody),
             typeof(CreateConsentRequestTarget),
@@ -114,7 +115,7 @@ public sealed class OpenApiContractTests
 
     /// <summary>Path prefixes whose list routes already use the common paging binder; later work packages extend this list.</summary>
     private static readonly string[] BinderPathPrefixes =
-        ["/api/v1/catalog/", "/api/v1/consents/", "/api/v1/governance/containers/"];
+        ["/api/v1/catalog/", "/api/v1/consents/", "/api/v1/governance/containers/", "/api/v1/grants"];
 
     [Fact]
     public void Documented_Paging_Parameters_Match_Binder()
@@ -129,9 +130,9 @@ public sealed class OpenApiContractTests
             ["/api/v1/catalog/objects/{id}/relations"] = PagingLimits.Standard.Max,
             ["/api/v1/catalog/changes"] = PagingLimits.Feed.Max,
             ["/api/v1/consents/requests"] = PagingLimits.Standard.Max,
-            ["/api/v1/consents/grants"] = PagingLimits.Standard.Max,
             ["/api/v1/consents/events"] = PagingLimits.Feed.Max,
             ["/api/v1/governance/containers/{kind}/{id}/grants"] = PagingLimits.Standard.Max,
+            ["/api/v1/grants"] = PagingLimits.Standard.Max,
         };
 
         var checkedOperations = 0;

@@ -72,7 +72,7 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         };
 
     [Fact]
-    public async Task ConsentGrantsEndpoint_ReturnsUnmaskGrantsWithGrantKindAndTargetColumns_AndFiltersByKind()
+    public async Task GrantListEndpoint_ReturnsUnmaskGrantsWithGrantKindAndTargetColumns_AndFiltersByKind()
     {
         await using var harness = ConsentApiTestHarness.Create();
         var dataGrant = NewGrant(PermissionGrantKind.Data);
@@ -96,22 +96,22 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         byId[unmaskGrant.Id].GetProperty("targetColumns").EnumerateArray().Select(x => x.GetString()).ToArray()
             .ShouldBe(["email", "phone"]);
 
-        // ?kind=unmask returns only the unmask grant
-        var unmaskOnly = await harness.ListGrantsAsync(admin, kind: "unmask");
+        // grantKind=UNMASK returns only the unmask grant
+        var unmaskOnly = await harness.ListGrantsAsync(admin, ("grantKind", "UNMASK"));
         unmaskOnly.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var unmaskItems = unmaskOnly.ReadJson().GetProperty("items");
         unmaskItems.GetArrayLength().ShouldBe(1);
         unmaskItems[0].GetProperty("id").GetGuid().ShouldBe(unmaskGrant.Id);
 
-        // ?kind=data returns only the data grant
-        var dataOnly = await harness.ListGrantsAsync(admin, kind: "data");
+        // grantKind=DATA returns only the data grant
+        var dataOnly = await harness.ListGrantsAsync(admin, ("grantKind", "DATA"));
         dataOnly.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var dataItems = dataOnly.ReadJson().GetProperty("items");
         dataItems.GetArrayLength().ShouldBe(1);
         dataItems[0].GetProperty("id").GetGuid().ShouldBe(dataGrant.Id);
 
         // Invalid kind is rejected with 400
-        var invalidKind = await harness.ListGrantsAsync(admin, kind: "bogus");
+        var invalidKind = await harness.ListGrantsAsync(admin, ("grantKind", "bogus"));
         invalidKind.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // Single grant read includes grantKind and targetColumns
@@ -121,134 +121,6 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         singleJson.GetProperty("grantKind").GetString().ShouldBe("UNMASK");
         singleJson.GetProperty("targetColumns").EnumerateArray().Select(x => x.GetString()).ToArray()
             .ShouldBe(["email", "phone"]);
-    }
-
-    [Fact]
-    public async Task GovernanceGrantsEndpoint_ReturnsUnmaskGrantsWithGrantKindAndTargetColumns_AndSupportsKindFilter()
-    {
-        var dataGrant = NewGrant(PermissionGrantKind.Data);
-        var unmaskGrant = NewGrant(PermissionGrantKind.Unmask, targetColumns: ["email"]);
-
-        var repo = Substitute.For<IConsentRepository>();
-        repo.GetConsentPageAsync(Arg.Any<ConsentPageQuery>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                var q = ci.Arg<ConsentPageQuery>();
-                var all = new[] { dataGrant, unmaskGrant };
-                var filtered = q.GrantKind is null ? all : all.Where(g => g.GrantKind == q.GrantKind).ToArray();
-                return Task.FromResult(new ConsentPage(filtered, null));
-            });
-
-        var clock = new FakeTimeProvider(FixedNow);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        await using var sp = services.BuildServiceProvider();
-
-        DefaultHttpContext BuildContext()
-        {
-            var ctx = new DefaultHttpContext
-            {
-                RequestServices = sp,
-                User = ConsentApiTestHarness.BuildUserPrincipal(TenantA.Value, "S-1-5-21-ADMIN", "GovernanceAdmin")
-            };
-            ctx.Response.Body = new MemoryStream();
-            return ctx;
-        }
-
-        // Unfiltered returns both Data and Unmask
-        var ctxAll = BuildContext();
-        var resAll = await GovernanceEndpoints.ListGrantsPageAsync(
-            ctxAll, repo, clock, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: null);
-        await resAll.ExecuteAsync(ctxAll);
-        ctxAll.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        ctxAll.Response.Body.Position = 0;
-        var jsonAll = JsonDocument.Parse(await new StreamReader(ctxAll.Response.Body).ReadToEndAsync()).RootElement;
-        var items = jsonAll.GetProperty("items").EnumerateArray().ToDictionary(e => e.GetProperty("id").GetGuid());
-        items.Count.ShouldBe(2);
-        items[dataGrant.Id].GetProperty("grantKind").GetString().ShouldBe("DATA");
-        items[unmaskGrant.Id].GetProperty("grantKind").GetString().ShouldBe("UNMASK");
-        items[unmaskGrant.Id].GetProperty("targetColumns").EnumerateArray().Select(x => x.GetString()).ToArray().ShouldBe(["email"]);
-
-        // Filtered ?kind=unmask returns only unmask grant
-        var ctxUnmask = BuildContext();
-        var resUnmask = await GovernanceEndpoints.ListGrantsPageAsync(
-            ctxUnmask, repo, clock, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: "unmask");
-        await resUnmask.ExecuteAsync(ctxUnmask);
-        ctxUnmask.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        ctxUnmask.Response.Body.Position = 0;
-        var jsonUnmask = JsonDocument.Parse(await new StreamReader(ctxUnmask.Response.Body).ReadToEndAsync()).RootElement;
-        jsonUnmask.GetProperty("items").GetArrayLength().ShouldBe(1);
-        jsonUnmask.GetProperty("items")[0].GetProperty("id").GetGuid().ShouldBe(unmaskGrant.Id);
-
-        // Invalid kind returns 400
-        var ctxInvalid = BuildContext();
-        var resInvalid = await GovernanceEndpoints.ListGrantsPageAsync(
-            ctxInvalid, repo, clock, table: null, granteeType: null, grantee: null, includeInactive: false, clamped: false, kind: "unknown");
-        await resInvalid.ExecuteAsync(ctxInvalid);
-        ctxInvalid.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-    }
-
-    [Fact]
-    public async Task AccessExplanationService_ListGrants_IncludesUnmaskGrantsWithUnmaskOperationAndTargetColumns()
-    {
-        var pdp = Substitute.For<IAccessDecisionPoint>();
-        var tables = Substitute.For<ITableMetadataRepository>();
-        var visibility = Substitute.For<ICatalogVisibilityService>();
-        var owners = Substitute.For<IContainerOwnership>();
-        var consents = Substitute.For<IConsentRepository>();
-        var resolver = Substitute.For<IExplainSubjectResolver>();
-        var audit = Substitute.For<IAuditWriter>();
-
-        var meta = new TableMetadata
-        {
-            Table = new Table { SourceName = "pg", SchemaName = "public", TableName = "orders", IsActive = true },
-            Identifier = OrdersTable,
-            OwnerTenantId = TenantA.Value
-        };
-        tables.GetTableMetadataAsync(OrdersTable, Arg.Any<CancellationToken>()).Returns(meta);
-        visibility.FindVisibleAsync(Arg.Any<CatalogCaller>(), OrdersTable, Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<CatalogVisibleRow?>(new CatalogVisibleRow(meta, CatalogOutputShape.Full)));
-
-        var dataGrant = NewGrant(PermissionGrantKind.Data);
-        var unmaskGrant = NewGrant(PermissionGrantKind.Unmask, targetColumns: ["email"]);
-        ConsentPageQuery? capturedQuery = null;
-        consents.GetConsentPageAsync(Arg.Any<ConsentPageQuery>(), Arg.Any<CancellationToken>())
-            .Returns(ci =>
-            {
-                capturedQuery = ci.Arg<ConsentPageQuery>();
-                return Task.FromResult(new ConsentPage([dataGrant, unmaskGrant], null));
-            });
-
-        var svc = new AccessExplanationService(pdp, tables, visibility, owners, consents, resolver, audit, new FakeTimeProvider(FixedNow));
-        var caller = new SecurityPrincipalContext
-        {
-            UserSid = new Sid("S-1-5-21-ADMIN"),
-            TenantId = TenantA,
-            GroupSids = new HashSet<Sid>(),
-            GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(["GovernanceAdmin"]),
-            AuthenticationScheme = "test"
-        };
-
-        var result = await svc.ListGrantsAsync(caller, "pg.public.orders");
-
-        result.Outcome.ShouldBe(ExplainOutcome.Ok);
-        capturedQuery.ShouldNotBeNull();
-        capturedQuery!.GrantKind.ShouldBeNull();
-
-        result.Grants.ShouldNotBeNull();
-        result.Grants!.Count.ShouldBe(2);
-
-        var dataView = result.Grants.Single(g => g.GrantId == dataGrant.Id);
-        dataView.GrantKind.ShouldBe("Data");
-        dataView.Operations.ShouldBe(["Read"]);
-        dataView.TargetColumns.ShouldBeNull();
-
-        var unmaskView = result.Grants.Single(g => g.GrantId == unmaskGrant.Id);
-        unmaskView.GrantKind.ShouldBe("Unmask");
-        unmaskView.Operations.ShouldBe(["Unmask"]);
-        unmaskView.TargetColumns.ShouldBe(["email"]);
     }
 
     [Fact]

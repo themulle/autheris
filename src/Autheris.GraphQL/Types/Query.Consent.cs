@@ -14,6 +14,7 @@ using Autheris.Domain.Security;
 using HotChocolate;
 using HotChocolate.Types;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Autheris.GraphQL.Types;
@@ -150,78 +151,6 @@ public sealed partial class Query
         }
 
         return dtos;
-    }
-
-    [GraphQLName("myActiveConsents")]
-    public async Task<IReadOnlyList<ConsentDto>> MyActiveConsentsAsync(
-        string? table = null,
-        int? first = null,
-        int? offset = null,
-        [Service] IConsentRepository consentRepository = default!,
-        [Service] IHttpContextAccessor httpContextAccessor = default!,
-        [Service] IOptions<GovernanceTextOptions>? textOptions = null,
-        HotChocolate.Resolvers.IResolverContext? resolverContext = null,
-        [Service] IOptions<GatewayOptions>? gatewayOptions = null,
-        CancellationToken ct = default)
-    {
-        var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
-        if (principal?.Identity?.IsAuthenticated != true)
-        {
-            throw new GraphQLException(ErrorBuilder.New()
-                .SetCode("UNAUTHORIZED")
-                .SetMessage("Authentication is required to view active consents.")
-                .Build());
-        }
-
-        var tenantId = RequireCallerTenant(principal, "No valid tenant in the authentication token.");
-        var (effectiveFirst, effectiveOffset) = ResolveBoundedPaging(first, offset, gatewayOptions?.Value?.GraphQL);
-        var userSid = principal.GetUserSid();
-        if (userSid == null || effectiveFirst == 0)
-        {
-            return Array.Empty<ConsentDto>();
-        }
-
-        var groupSids = principal.GetGroupSids();
-        var allSubjects = groupSids.Append(userSid.Value).ToList();
-        var roles = principal.GetUserRoles();
-        var now = DateTimeOffset.UtcNow;
-
-        IReadOnlyList<Consent> consents;
-        if (!string.IsNullOrWhiteSpace(table))
-        {
-            if (!TableIdentifier.TryParse(table, out var tableId))
-            {
-                throw InvalidTableArgument();
-            }
-
-            consents = await consentRepository.GetActiveConsentsForSubjectsAsync(allSubjects, tableId, now, tenantId, ct).ConfigureAwait(false);
-        }
-        else
-        {
-            consents = await consentRepository.GetAllActiveConsentsForSubjectsAsync(allSubjects, roles, now, tenantId, ct).ConfigureAwait(false);
-        }
-
-        var descriptionMax = (textOptions?.Value ?? new GovernanceTextOptions()).ConsentDescriptionMaxLength;
-        var pagedConsents = consents
-            .Where(c => c.IsActive(now) && c.TenantId == tenantId)
-            .Skip(effectiveOffset)
-            .Take(effectiveFirst)
-            .ToList();
-        await Autheris.Application.Governance.ConsentDescriptionLoader.LoadAsync(consentRepository, pagedConsents, ct).ConfigureAwait(false);
-        return pagedConsents
-            .Select(c => new ConsentDto
-            {
-                Id = c.Id,
-                TableIdentifier = c.TableIdentifier.ToString(),
-                Effect = c.Effect.ToString(),
-                GranteeType = c.GranteeType.ToString(),
-                GranteeSid = c.GranteeSid?.Value,
-                ValidFrom = c.ValidFrom,
-                ValidTo = c.ValidTo,
-                Columns = c.ColumnRules.Select(cr => cr.ColumnName).ToList(),
-                Description = ConsentDescriptionText.ForOutput(c.Description, descriptionMax)
-            })
-            .ToList();
     }
 
     private static (int First, int Offset) ResolveBoundedPaging(int? first, int? offset, GraphQLOptions? gqlOptions) =>

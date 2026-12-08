@@ -25,7 +25,6 @@
 /api/v1/admin/datasources/{name}/required-write-privileges|GET|no side effect: computes least-privilege GRANT report without mutations
 /api/v1/admin/provisioning/databricks/{dataSource}|GET|no side effect: reads provisioning ledger and feedback counts
 /api/v1/analytics/metrics|GET|no side effect: reads gateway analytics metrics
-/api/v1/authz/objects/{datasetId}/grants|GET|no side effect: reads effective object grants
 /api/v1/authz/subjects/{subject}/effective-access|GET|no side effect: reads subject effective access report
 /api/v1/catalog/changes|GET|no side effect: reads incremental catalog change feed
 /api/v1/catalog/datasets/{*datasetId}|GET|no side effect: reads catalog dataset metadata
@@ -42,6 +41,7 @@
 /api/v1/catalog/objects/{id}|GET|no side effect: reads external catalog object metadata by id or identifier
 /api/v1/catalog/objects/{id}/relations|GET|no side effect: lists caller-visible table relations of a catalog object
 /api/v1/catalog/search|GET|no side effect: searches catalog metadata
+/api/v1/grants|GET|no side effect: lists grants in the caller's projection
 /api/v1/me/inbox|GET|no side effect: lists the pending items the caller may decide
 /api/v1/me/limits|GET|no side effect: reads the effective query limits of the calling token
 /api/v1/cdc/streams|GET|no side effect: lists CDC streams
@@ -51,7 +51,6 @@
 /api/v1/consents/grant-records/proof|GET|no side effect: evaluates cryptographic grant proof chain state
 /api/v1/consents/grant-records/{seq:long}|GET|no side effect: reads signed grant record by sequence number
 /api/v1/consents/grants/{id:guid}|GET|no side effect: reads consent grant by id
-/api/v1/consents/grants|GET|no side effect: lists tenant consent grants
 /api/v1/consents/requests/{id:guid}|GET|no side effect: reads consent request by id with ETag
 /api/v1/consents/requests|GET|no side effect: lists tenant consent requests
 /api/v1/data/{datasetId}|GET|no side effect: executes governed read query on dataset
@@ -78,7 +77,6 @@
 /api/v1/governance/domains|GET|no side effect: lists tenant governance domains
 /api/v1/governance/domains/{id:guid}|GET|no side effect: reads single governance domain
 /api/v1/governance/effective-filters|GET|no side effect: reads effective row filters
-/api/v1/governance/grants|GET|no side effect: lists governance grants
 /api/v1/governance/consent-manifests/proposals/{id:guid}|GET|no side effect: reads one manifest proposal of the caller tenant (an elapsed proposal is shown as expired, never written)
 /api/v1/governance/policy|GET|no side effect: reads deployment-clamped tenant access policy settings
 /api/v1/governance/virtual-filters|GET|no side effect: lists virtual filters

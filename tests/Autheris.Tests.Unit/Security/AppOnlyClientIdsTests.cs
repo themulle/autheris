@@ -56,7 +56,7 @@ public sealed class AppOnlyClientIdsTests
     [Theory]
     [InlineData("GET", "/api/v1/consents/events", true)]
     [InlineData("GET", "/api/v1/consents/requests", true)]
-    [InlineData("GET", "/api/v1/consents/grants", true)]
+    [InlineData("GET", "/api/v1/grants", true)]
     [InlineData("POST", "/api/v1/sql", false)]
     [InlineData("POST", "/graphql", false)]
     [InlineData("POST", "/mcp", false)]

@@ -288,8 +288,8 @@ Required audit writes (administrative changes, security events, denials and allo
 
 Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-individual-grants.md)). Existing individual grants with no or an over-long expiry are clamped at read time, and grants older than the class maximum become inactive immediately after an upgrade.
 
-- **Before an upgrade or a change of `Gateway:Governance:IndividualGrants`:** list the affected grants with `GET /api/v1/governance/grants?clamped=true&includeInactive=true` (paged with `cursor`), and plan renewals with the data owners.
-- **After a user reports lost access:** check the grant in `GET /api/v1/governance/grants?grantee=<sid>&includeInactive=true` (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
+- **Before an upgrade or a change of `Gateway:Governance:IndividualGrants`:** list the affected grants with `GET /api/v1/grants?clamped=true&state=ALL` as an administrator or auditor (paged with `cursor` and `limit`), and plan renewals with the data owners.
+- **After a user reports lost access:** check the grant in `GET /api/v1/grants?granteeRef.id=<sid>&state=ALL` as an administrator or auditor (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
 - **`Unmasked` profiles:** an `Unmasked` assignment is effective only as an approved group/role mapping, a four-eyes individual grant (≤ 30 days) or a break-glass exception (≤ 72 hours, approved within 24 hours). Unapproved assignments are ignored, so masking stays on.
 
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)

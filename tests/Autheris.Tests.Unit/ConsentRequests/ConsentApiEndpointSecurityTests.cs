@@ -233,7 +233,7 @@ public sealed class ConsentApiEndpointSecurityTests
     {
         await using var harness = ConsentApiTestHarness.Create();
         var endpoints = harness.GetMappedRouteEndpoints();
-        endpoints.Count.ShouldBe(22);
+        endpoints.Count.ShouldBe(21);
 
         void AssertPolicy(string pattern, string method, string expectedPolicy)
         {
@@ -255,7 +255,6 @@ public sealed class ConsentApiEndpointSecurityTests
         AssertPolicy("/api/v1/governance/deputies/sources/{source}", "PUT", GatewayPolicies.DeputySync);
         AssertPolicy("/api/v1/governance/deputies/sources/{source}/relations/{externalId}", "PUT", GatewayPolicies.DeputySync);
         AssertPolicy("/api/v1/governance/deputies/sources/{source}/relations/{externalId}", "DELETE", GatewayPolicies.DeputySync);
-        AssertPolicy("/api/v1/consents/grants", "GET", GatewayPolicies.ConsentRead);
         AssertPolicy("/api/v1/consents/grants/{id:guid}", "GET", GatewayPolicies.ConsentRead);
         AssertPolicy("/api/v1/consents/grants/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);
         AssertPolicy("/api/v1/consents/catalog-grants/{id:guid}/revoke", "POST", GatewayPolicies.GrantRevoke);

@@ -30,7 +30,7 @@ public sealed class Issue1420StoresAndGrantsTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 3, 2, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task ConsentApi_ListGrants_IncludeGroups_SortsDeterministically_TruncatesAt256_AndSetsTruncatedFlag()
+    public async Task ConsentApi_ListGrants_Mine_SortsDeterministically_TruncatesAt256_AndSetsTruncatedFlag()
     {
         await using var harness = ConsentApiTestHarness.Create();
         var sids = Enumerable.Range(1, 300)
@@ -72,7 +72,7 @@ public sealed class Issue1420StoresAndGrantsTests
             roles: ["reader"],
             groupSids: sids);
 
-        var response = await harness.ListGrantsAsync(caller, includeGroups: true);
+        var response = await harness.ListGrantsAsync(caller, ("mine", "true"));
         response.StatusCode.ShouldBe(200);
         var json = response.ReadJson();
         json.GetProperty("groupsTruncated").GetBoolean().ShouldBeTrue();

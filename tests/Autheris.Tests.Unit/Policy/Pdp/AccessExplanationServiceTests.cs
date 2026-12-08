@@ -37,7 +37,6 @@ public sealed class AccessExplanationServiceTests
     private readonly ITableMetadataRepository _tables = Substitute.For<ITableMetadataRepository>();
     private readonly ICatalogVisibilityService _visibility = Substitute.For<ICatalogVisibilityService>();
     private readonly IContainerOwnership _owners = Substitute.For<IContainerOwnership>();
-    private readonly IConsentRepository _consents = Substitute.For<IConsentRepository>();
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
     private readonly IExplainSubjectResolver _resolver = Substitute.For<IExplainSubjectResolver>();
 
@@ -72,7 +71,7 @@ public sealed class AccessExplanationServiceTests
                 new EffectiveGroupsExplanation([], "Token", "Complete"),
                 [],
                 7)));
-        return new AccessExplanationService(_pdp, _tables, _visibility, _owners, _consents, _resolver, _audit);
+        return new AccessExplanationService(_pdp, _tables, _visibility, _owners, _resolver, _audit);
     }
 
     private static ExplainRequest Req(string sid) => new(new ExplainSubjectRef(sid, null), "default.dbo.orders", AccessOperation.Read);
@@ -137,31 +136,22 @@ public sealed class AccessExplanationServiceTests
     [Trait("Category", "Security")]
     public async Task HiddenUnknownAndOtherTenantDataset_IdenticalNotFound()
     {
-        // SEC-1625-22: hidden by policy, unknown and other-tenant datasets give the same outcome and no payload on explain and grants.
+        // SEC-1625-22: hidden by policy, unknown and other-tenant datasets give the same outcome and no payload on explain.
         var caller = Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin");
 
         var hidden = Create(Meta("tenant-a"), visible: false);
         var hiddenExplain = await hidden.ExplainAsync(caller, Req("S-1-ADMIN"));
-        var hiddenGrants = await hidden.ListGrantsAsync(caller, "default.dbo.orders");
 
         var unknown = Create(null);
         var unknownExplain = await unknown.ExplainAsync(caller, Req("S-1-ADMIN"));
-        var unknownGrants = await unknown.ListGrantsAsync(caller, "default.dbo.orders");
 
         var foreign = Create(Meta("tenant-b"));
         var foreignExplain = await foreign.ExplainAsync(caller, Req("S-1-ADMIN"));
-        var foreignGrants = await foreign.ListGrantsAsync(caller, "default.dbo.orders");
 
         foreach (var explain in new[] { hiddenExplain, unknownExplain, foreignExplain })
         {
             explain.Outcome.ShouldBe(ExplainOutcome.NotFound);
             explain.Explanation.ShouldBeNull();
-        }
-
-        foreach (var grants in new[] { hiddenGrants, unknownGrants, foreignGrants })
-        {
-            grants.Outcome.ShouldBe(ExplainOutcome.NotFound);
-            grants.Grants.ShouldBeNull();
         }
     }
 
@@ -215,31 +205,6 @@ public sealed class AccessExplanationServiceTests
     }
 
     [Fact]
-    public async Task Grants_List_OmitsPredicateValues()
-    {
-        var consent = new Consent
-        {
-            TableIdentifier = Orders,
-            GranteeSid = new Sid("S-1-OTHER"),
-            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-            ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }],
-            RowFilters = [new ConsentRowFilter { ColumnName = "region", ValueJson = "[\"SECRET-EU\"]" }]
-        };
-        _consents.GetConsentPageAsync(Arg.Any<ConsentPageQuery>(), Arg.Any<CancellationToken>()).Returns(new ConsentPage([consent], null));
-        var service = Create(Meta());
-
-        var denied = await service.ListGrantsAsync(Ctx("S-1-USER"), "default.dbo.orders");
-        var ok = await service.ListGrantsAsync(Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin"), "default.dbo.orders");
-
-        denied.Outcome.ShouldBe(ExplainOutcome.Forbidden);
-        ok.Outcome.ShouldBe(ExplainOutcome.Ok);
-        ok.Grants!.Single().RowFilterIds.ShouldBe([consent.RowFilters[0].Id]);
-        JsonSerializer.Serialize(ok.Grants).ShouldNotContain("SECRET-EU");
-        _audit.ReceivedCalls().Select(c => ((AuditLogEntry)c.GetArguments()[0]!).EventType).ShouldAllBe(t => t == AuditEventTypes.AuthzGrantsList);
-    }
-
-    [Fact]
     public void Request_binds_string_enums_and_missing_operation_is_null()
     {
         var ok = JsonSerializer.Deserialize<ExplainRequest>("{\"subject\":{\"sid\":\"S-1-A\"},\"object\":\"default.dbo.orders\",\"operation\":\"Update\",\"transport\":\"Mcp\"}", Web)!;
@@ -277,7 +242,7 @@ public sealed class AccessExplanationServiceTests
                 new EffectiveGroupsExplanation([], "Token", subject.GroupResolutionStatus.ToString()), [], 1));
         });
         var resolver = new DegradedExplainSubjectResolver();
-        service = new AccessExplanationService(_pdp, _tables, _visibility, _owners, _consents, resolver, _audit);
+        service = new AccessExplanationService(_pdp, _tables, _visibility, _owners, resolver, _audit);
 
         var foreign = await service.ExplainAsync(Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin"), Req("S-1-OTHER"));
         var self = await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
@@ -312,18 +277,6 @@ public sealed class AccessExplanationServiceTests
         await service.ExplainAsync(Ctx("S-1-USER"), Req("S-1-USER"));
 
         ((AuditLogEntry)_audit.ReceivedCalls().Single().GetArguments()[0]!).Decision.ShouldBe("DENY");
-    }
-
-    [Fact]
-    public async Task Grants_list_flags_truncation_when_page_cap_is_hit()
-    {
-        _consents.GetConsentPageAsync(Arg.Any<ConsentPageQuery>(), Arg.Any<CancellationToken>()).Returns(new ConsentPage([], Guid.NewGuid()));
-        var service = Create(Meta());
-
-        var result = await service.ListGrantsAsync(Ctx("S-1-ADMIN", clusterRoles: "GovernanceAdmin"), "default.dbo.orders");
-
-        result.Outcome.ShouldBe(ExplainOutcome.Ok);
-        result.Truncated.ShouldBeTrue();
     }
 
     [Fact]

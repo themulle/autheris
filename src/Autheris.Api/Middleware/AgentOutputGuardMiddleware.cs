@@ -303,6 +303,7 @@ public sealed class AgentOutputGuardMiddleware
                path.StartsWithSegments("/api/v1/usage", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/products", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/authz", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments("/api/v1/grants", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments("/api/v1/tenants", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments(ApiRoutes.Admin, StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments(ApiRoutes.Webhooks, StringComparison.OrdinalIgnoreCase) ||

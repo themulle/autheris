@@ -272,6 +272,30 @@ public sealed partial class PermissionInboxServiceTests
     }
 
     [Fact]
+    public async Task CanReadContainerGrants_matches_GetContainerGrants_visibility()
+    {
+        var (service, _) = Create([]);
+        var domain = new ContainerRef(ContainerKind.Domain, SalesDomain);
+        var callers = new[]
+        {
+            ContextFor("user:owner", groups: [SalesOwners]),
+            ContextFor("user:dg", "GovernanceAdmin"),
+            ContextFor("user:mallory"),
+            ContextFor("user:it", "TenantAdmin"),
+            ContextFor("user:owner", groups: [SalesOwners], groupStatus: GroupResolutionStatus.Degraded)
+        };
+
+        foreach (var caller in callers)
+        {
+            var overview = await service.GetContainerGrantsAsync(caller, TenantA, domain, null, 50, false);
+            (await service.CanReadContainerGrantsAsync(caller, TenantA, domain)).ShouldBe(overview is not null);
+        }
+
+        var product = new ContainerRef(ContainerKind.DataProduct, SalesDomain);
+        (await service.CanReadContainerGrantsAsync(callers[0], TenantA, product)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Owner_member_and_governance_see_the_container_grants_others_get_nothing()
     {
         var (service, queries) = Create([]);

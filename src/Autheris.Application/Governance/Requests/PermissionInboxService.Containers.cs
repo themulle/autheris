@@ -51,6 +51,57 @@ public sealed partial class PermissionInboxService
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
+        if (await FindReadableContainerAsync(caller, tenant, container, ct).ConfigureAwait(false) is not { } domain)
+        {
+            return null;
+        }
+
+        // The tables of the container are joined in the query, so a large container is paged, never truncated.
+        var page = await _consents.GetConsentPageAsync(
+            new ConsentPageQuery(
+                tenant,
+                IncludeInactive: includeInactive,
+                AfterId: afterId,
+                PageSize: Math.Clamp(pageSize, 1, MaxPageSize),
+                GrantKind: null,
+                DomainId: container.Id),
+            ct).ConfigureAwait(false);
+        var nextCursor = page.NextAfterId?.ToString("D");
+        if (afterId is not null)
+        {
+            return new ContainerGrantsPage(page.Items, nextCursor);
+        }
+
+        var (patternGrants, patternTruncated) = await ListPatternGrantsAsync(tenant, container.Id, includeInactive, ct).ConfigureAwait(false);
+        var (catalog, catalogTruncated) = await ListCatalogGrantsAsync(tenant, container, includeInactive, ct).ConfigureAwait(false);
+        var deputies = await ListEffectiveDeputiesAsync(tenant, domain.OwnerGroupSid, ct).ConfigureAwait(false);
+        return new ContainerGrantsPage(page.Items, nextCursor, patternGrants, patternTruncated, catalog, catalogTruncated, deputies);
+    }
+
+    /// <summary>
+    /// True when the caller may read the grants of the domain container: governance, an owner group member or a deputy currently acting for
+    /// one. Degraded resolution, a non-domain kind and an unknown domain return false (never an elevated answer).
+    /// </summary>
+    public async Task<bool> CanReadContainerGrantsAsync(
+        SecurityPrincipalContext caller,
+        TenantId tenant,
+        ContainerRef container,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return await FindReadableContainerAsync(caller, tenant, container, ct).ConfigureAwait(false) is not null;
+    }
+
+    /// <summary>True when the domain exists in the tenant. Callers that expose the answer must already have authorized the caller.</summary>
+    public async Task<bool> DomainExistsAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+        _domains is not null && await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false) is not null;
+
+    private async Task<GovernanceDomain?> FindReadableContainerAsync(
+        SecurityPrincipalContext caller,
+        TenantId tenant,
+        ContainerRef container,
+        CancellationToken ct)
+    {
         if (!caller.IsAuthenticated || caller.TenantClaimInvalid || string.IsNullOrWhiteSpace(tenant.Value) ||
             TenantId.IsReserved(tenant) || _domains is null || container.Kind != ContainerKind.Domain)
         {
@@ -76,26 +127,7 @@ public sealed partial class PermissionInboxService
             return null;
         }
 
-        // The tables of the container are joined in the query, so a large container is paged, never truncated.
-        var page = await _consents.GetConsentPageAsync(
-            new ConsentPageQuery(
-                tenant,
-                IncludeInactive: includeInactive,
-                AfterId: afterId,
-                PageSize: Math.Clamp(pageSize, 1, MaxPageSize),
-                GrantKind: null,
-                DomainId: container.Id),
-            ct).ConfigureAwait(false);
-        var nextCursor = page.NextAfterId?.ToString("D");
-        if (afterId is not null)
-        {
-            return new ContainerGrantsPage(page.Items, nextCursor);
-        }
-
-        var (patternGrants, patternTruncated) = await ListPatternGrantsAsync(tenant, container.Id, includeInactive, ct).ConfigureAwait(false);
-        var (catalog, catalogTruncated) = await ListCatalogGrantsAsync(tenant, container, includeInactive, ct).ConfigureAwait(false);
-        var deputies = await ListEffectiveDeputiesAsync(tenant, domain.OwnerGroupSid, ct).ConfigureAwait(false);
-        return new ContainerGrantsPage(page.Items, nextCursor, patternGrants, patternTruncated, catalog, catalogTruncated, deputies);
+        return domain;
     }
 
     /// <summary>Upper bound of active deputy relations of a tenant inspected for the effective deputies of one container.</summary>

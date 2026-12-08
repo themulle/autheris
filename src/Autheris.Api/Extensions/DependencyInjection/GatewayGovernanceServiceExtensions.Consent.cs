@@ -168,6 +168,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddScoped<Autheris.Application.Governance.Requests.IPermissionRequestEngine>(sp => sp.GetRequiredService<Autheris.Application.Governance.Requests.PermissionRequestEngine>());
         services.AddScoped<Autheris.Application.Governance.Requests.SelfGrantService>();
         services.AddSingleton<Autheris.Application.Governance.Requests.GrantRevokeAuthority>();
+        services.AddScoped<Autheris.Application.Governance.Grants.IGrantListService, Autheris.Application.Governance.Grants.GrantListService>();
         services.AddScoped<Autheris.Application.Governance.Requests.PermissionInboxService>(sp =>
             new Autheris.Application.Governance.Requests.PermissionInboxService(
                 sp.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>(),

@@ -13,11 +13,10 @@ using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>The common cursor, limit and envelope convention on the governance audit and governance grants lists.</summary>
+/// <summary>The common cursor, limit and envelope convention on the governance audit list. The grant list (GET /api/v1/grants) has its own convention tests in GrantListEndpointTests.</summary>
 public sealed class AuditPagingConventionTests
 {
     private static readonly ListCursorCodec Codec = new(
@@ -113,14 +112,17 @@ public sealed class AuditPagingConventionTests
     public async Task Grants_Cursor_Is_Not_Valid_On_The_Audit_Route()
     {
         var repo = await RepoAsync(5);
-        var auditCursor = NextCursor((await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2")))).Body)!;
 
-        var ctx = Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", auditCursor));
-        var grants = await GovernanceEndpoints.ListGrantsPageAsync(ctx, Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>(), null, null, null, null, null, null);
-        var (status, body) = await RunAsync(ctx, grants);
+        // a cursor signed for the same caller and tenant on the grant list (GET /api/v1/grants) carries that route in its binding
+        var grantsCtx = Ctx("GovernanceAdmin", "t1", ("limit", "2"));
+        grantsCtx.TryCreateBinding(GrantListEndpoints.RoutePrefix + Autheris.Application.Governance.Grants.GrantListView.Admin, out var binding, out _).ShouldBeTrue();
+        var grantsCursor = Codec.Encode(Guid.NewGuid().ToString("D"), binding);
+
+        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", grantsCursor)));
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldContain("INVALID_CURSOR");
+        body.ShouldNotContain(grantsCursor);
     }
 
     [Theory]
@@ -136,10 +138,6 @@ public sealed class AuditPagingConventionTests
         var auditCtx = Ctx("DataConsumer", "t1", (name, value));
         var audit = await AuditAsync(repo, auditCtx);
         audit.Status.ShouldBe(StatusCodes.Status403Forbidden);
-
-        var grantsCtx = Ctx("DataConsumer", "t1", (name, value));
-        var grants = await GovernanceEndpoints.ListGrantsPageAsync(grantsCtx, Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>(), null, null, null, null, null, null);
-        (await RunAsync(grantsCtx, grants)).Status.ShouldBe(StatusCodes.Status403Forbidden);
 
         // an unauthorized caller also gets the 403 for a malformed time filter
         (await AuditAsync(repo, Ctx("DataConsumer"), updatedAfter: "yesterday")).Status.ShouldBe(StatusCodes.Status403Forbidden);
@@ -217,15 +215,6 @@ public sealed class AuditPagingConventionTests
         audit.Status.ShouldBe(StatusCodes.Status400BadRequest);
         audit.Body.ShouldContain("INVALID_QUERY");
         audit.Body.ShouldNotContain("73917");
-
-        if (name != "since")
-        {
-            // the grants route never had a time filter; only the paging names are retired there
-            var ctx = Ctx("GovernanceAdmin", "t1", (name, "73917"));
-            var grants = await RunAsync(ctx, await GovernanceEndpoints.ListGrantsPageAsync(ctx, Substitute.For<Autheris.Application.Common.Interfaces.IConsentRepository>(), null, null, null, null, null, null));
-            grants.Status.ShouldBe(StatusCodes.Status400BadRequest);
-            grants.Body.ShouldNotContain("73917");
-        }
     }
 
     [Fact]

@@ -159,6 +159,7 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         new(ApiRoutes.Me2fa),
         new(ApiRoutes.Governance),
         new("/api/v1/authz"),
+        new("/api/v1/grants"),
         new("/api/v1/catalog"),
         new("/api/v1/identity"),
         new(ApiRoutes.Admin),

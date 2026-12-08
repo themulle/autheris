@@ -17,11 +17,22 @@ public static class ConsentPageReader
     /// <summary>Upper bound of repository pages scanned for a single request (a filter can skip many rows).</summary>
     public const int MaxScanPages = 20;
 
+    public static Task<ConsentPage> ReadAsync(
+        IConsentRepository repository,
+        ConsentPageQuery query,
+        bool clampedOnly,
+        DateTimeOffset now,
+        CancellationToken ct = default) =>
+        ReadAsync(repository, query, clampedOnly, now, inactiveOnly: false, ct);
+
+    /// <inheritdoc cref="ReadAsync(IConsentRepository, ConsentPageQuery, bool, DateTimeOffset, CancellationToken)"/>
+    /// <param name="inactiveOnly">Keep only grants that are not active at <paramref name="now"/> (the query must include inactive grants).</param>
     public static async Task<ConsentPage> ReadAsync(
         IConsentRepository repository,
         ConsentPageQuery query,
         bool clampedOnly,
         DateTimeOffset now,
+        bool inactiveOnly,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -38,7 +49,8 @@ public static class ConsentPageReader
             foreach (var consent in page.Items)
             {
                 lastScanned = consent.Id;
-                if (!query.IncludeInactive && !consent.IsActive(now))
+                var active = consent.IsActive(now);
+                if ((!query.IncludeInactive && !active) || (inactiveOnly && active))
                 {
                     continue;
                 }

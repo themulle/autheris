@@ -75,6 +75,7 @@ public sealed class ReadOnlyTokenMiddleware
 
         return IsSafeReadMethod(context.Request)
             && (path.Equals("/api/v1/governance/deputies", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/api/v1/grants", StringComparison.OrdinalIgnoreCase)
                 || path.Equals(ApiRoutes.MeInbox, StringComparison.OrdinalIgnoreCase)
                 || IsOwnerContainerGrantsPath(path));
     }

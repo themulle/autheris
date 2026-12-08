@@ -472,7 +472,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
         endpoints.AddRange(consentHarness.GetMappedRouteEndpoints());
 
         var routeBuilder = new CatalogTestEndpointRouteBuilder(_services);
-        routeBuilder.MapExternalCatalogApiEndpoints();
+        routeBuilder.MapExternalCatalogApiEndpoints().MapGrantListEndpoints();
         endpoints.AddRange(routeBuilder.DataSources
             .SelectMany(ds => ds.Endpoints)
             .OfType<RouteEndpoint>());
