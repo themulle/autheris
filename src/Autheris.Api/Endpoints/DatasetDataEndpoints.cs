@@ -95,9 +95,9 @@ public static class DatasetDataEndpoints
         string? filter = null,
         string? orderBy = null)
     {
-        if (!TableIdentifier.TryParse(datasetId, out var tableId))
+        if (!Autheris.Domain.Common.DatasetId.TryParse(datasetId, out var tableId))
         {
-            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.BadRequest, "Invalid dataset identifier format. Expected domain.schema.table or schema.table.", httpContext.RequestAborted).ConfigureAwait(false);
+            await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.BadRequest, "Invalid dataset identifier format. Expected domain.schema.table.", httpContext.RequestAborted).ConfigureAwait(false);
             return;
         }
 

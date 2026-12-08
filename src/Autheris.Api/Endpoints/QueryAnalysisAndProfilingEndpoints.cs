@@ -318,10 +318,13 @@ public static class QueryAnalysisAndProfilingEndpoints
     {
         // The client names the source in the dataset id: a disabled and an unknown source are denied alike by the transport gate,
         // before the catalog (which would hide the table and answer with the generic access denial).
-        if (Autheris.Application.Mcp.Services.McpDatasetCatalog.TryParseDatasetId(dataset, out var requested))
+        // A malformed address is a 400 before any gate or lookup, and the input is never echoed.
+        if (!Autheris.Domain.Common.DatasetId.TryParse(dataset, out var requested))
         {
-            await transportGate.EnsureCatalogSourceAsync(requested.Domain, ct).ConfigureAwait(false);
+            return SafeErrorResults.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);
         }
+
+        await transportGate.EnsureCatalogSourceAsync(requested.Domain, ct).ConfigureAwait(false);
 
         try
         {

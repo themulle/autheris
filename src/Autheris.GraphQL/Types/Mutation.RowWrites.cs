@@ -131,7 +131,7 @@ public sealed partial class Mutation
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
         var tenantId = ResolveRowWriteTenantId(httpContextAccessor, principal, resolverContext);
 
-        if (!TableIdentifier.TryParse(input.Dataset?.Trim(), out var table))
+        if (!Autheris.Domain.Common.DatasetId.TryParse(input.Dataset, out var table))
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("VALIDATION_ERROR")

@@ -12,14 +12,12 @@ using Microsoft.AspNetCore.Http;
 /// </summary>
 internal static class RequestCatalogNames
 {
-    /// <summary>The catalog identity a routed dataset name names; <paramref name="parsed"/> when the raw name is no short name.</summary>
-    public static TableIdentifier Resolve(HttpContext httpContext, string? raw, TableIdentifier parsed)
-    {
-        var tenant = RequestTenantOrNone(httpContext);
-        return CatalogObjectNames.TryParse(raw, tenant, allowBareModelName: false, out var id) && CatalogObjectNames.TryShortParts(id, out _, out _)
-            ? id
-            : parsed;
-    }
+    /// <summary>
+    /// The one strict parse of a routed dataset name (<see cref="CatalogObjectNames.TryParseStrict"/>): a <c>domain.schema.table</c> id that
+    /// passes <see cref="DatasetId.TryParse"/>, or a short <c>semantic.&lt;model&gt;</c> name, resolved for the request tenant. False otherwise.
+    /// </summary>
+    public static bool TryParseRoute(HttpContext httpContext, string? raw, out TableIdentifier id) =>
+        CatalogObjectNames.TryParseStrict(raw, RequestTenantOrNone(httpContext), allowBareModelName: false, out id);
 
     /// <summary>The catalog identity of a three-part route (<c>/{domain}/{schema}/{table}</c>) for the request tenant.</summary>
     public static TableIdentifier Expand(HttpContext httpContext, TableIdentifier id) =>

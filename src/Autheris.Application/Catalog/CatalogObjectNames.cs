@@ -71,6 +71,39 @@ public static class CatalogObjectNames
     }
 
     /// <summary>
+    /// The strict form of <see cref="TryParse"/> for every channel that takes a dataset address: a <c>domain.schema.table</c> id must pass
+    /// <see cref="DatasetId.TryParse"/> (no trimming, no slash form, no percent decoding) and is then expanded with <see cref="Expand"/>. The only
+    /// shorter forms are <c>semantic.&lt;model&gt;</c> and, with <paramref name="allowBareModelName"/>, a bare <c>&lt;model&gt;</c>, both unpadded and
+    /// only for a resolved tenant. A full form with a foreign tenant hash passes unchanged, so it stays an unknown object.
+    /// </summary>
+    public static bool TryParseStrict(string? text, TenantId tenant, bool allowBareModelName, out TableIdentifier id)
+    {
+        if (DatasetId.TryParse(text, out var parsed))
+        {
+            id = Expand(parsed, tenant);
+            return true;
+        }
+
+        id = default;
+        if (string.IsNullOrEmpty(text) || text.Length > DatasetId.MaxLength)
+        {
+            return false;
+        }
+
+        var span = text.AsSpan();
+        var dot = span.IndexOf('.');
+        if (dot < 0)
+        {
+            return allowBareModelName && IsModelName(span) && TrySemantic(span, tenant, out id);
+        }
+
+        var model = span[(dot + 1)..];
+        return span[..dot].Equals(SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase) &&
+               IsModelName(model) &&
+               TrySemantic(model, tenant, out id);
+    }
+
+    /// <summary>
     /// The client-visible name of a catalog identity: <c>products.&lt;schema&gt;.&lt;name&gt;</c> for a product object and <c>semantic.&lt;model&gt;</c>
     /// for a semantic model, otherwise <c>domain.schema.table</c>. A tenant hash is never part of the result.
     /// </summary>

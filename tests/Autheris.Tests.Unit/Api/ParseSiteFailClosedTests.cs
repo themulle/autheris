@@ -255,7 +255,7 @@ public sealed class ParseSiteFailClosedTests
     [Fact]
     public void UsageFilters_DatasetId_IsCanonicalized()
     {
-        var (ok, filters, _, _) = ReadUsageFilters("?datasetId=public.customers");
+        var (ok, filters, _, _) = ReadUsageFilters("?datasetId=default.public.customers");
 
         ok.ShouldBeTrue();
         filters.TableId.ShouldBe("default.public.customers");

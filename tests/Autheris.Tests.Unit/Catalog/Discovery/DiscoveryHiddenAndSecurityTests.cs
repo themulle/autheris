@@ -64,9 +64,9 @@ public sealed class DiscoveryHiddenAndSecurityTests
         static string? NoLang(HttpContext _) => null;
         RequestContext Ctx(HttpContext _, string? lang) => reqContext;
         var restHidden = await CatalogDiscoveryApiHelpers.GetDatasetDetailAsync(
-            "finance/dbo/payroll", catalogAppService, new DefaultHttpContext { User = callerPrincipal }, NoLang, Ctx, CancellationToken.None);
+            "finance.dbo.payroll", catalogAppService, new DefaultHttpContext { User = callerPrincipal }, NoLang, Ctx, CancellationToken.None);
         var restMissing = await CatalogDiscoveryApiHelpers.GetDatasetDetailAsync(
-            "finance/dbo/does_not_exist", catalogAppService, new DefaultHttpContext { User = callerPrincipal }, NoLang, Ctx, CancellationToken.None);
+            "finance.dbo.does_not_exist", catalogAppService, new DefaultHttpContext { User = callerPrincipal }, NoLang, Ctx, CancellationToken.None);
         var hiddenProblem = restHidden.ShouldBeOfType<ProblemHttpResult>();
         var missingProblem = restMissing.ShouldBeOfType<ProblemHttpResult>();
         hiddenProblem.StatusCode.ShouldBe(404);

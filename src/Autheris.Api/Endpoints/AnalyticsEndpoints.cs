@@ -91,7 +91,7 @@ public static class AnalyticsEndpoints
         IGovernedAggregationService aggregationService,
         CancellationToken ct)
     {
-        if (request == null || string.IsNullOrWhiteSpace(request.Dataset) || !TableIdentifier.TryParse(request.Dataset, out var tableId))
+        if (request == null || string.IsNullOrWhiteSpace(request.Dataset) || !Autheris.Domain.Common.DatasetId.TryParse(request.Dataset, out var tableId))
         {
             return SafeErrorResults.BadRequest("INVALID_DATASET", "A valid dataset identifier (domain.schema.table) is required.", httpContext);
         }
