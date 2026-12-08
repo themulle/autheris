@@ -16,24 +16,13 @@ using Xunit;
 
 namespace Autheris.Tests.Integration.Governance.Contract;
 
-/// <summary>Contract suite for the rank-aware column classification store (<c>IColumnClassificationStore</c>) on PostgreSQL and SQL Server.</summary>
-public abstract class ColumnClassificationPrecedenceContract : IAsyncLifetime
+/// <summary>
+/// Contract suite for the rank-aware column classification store (<c>IColumnClassificationStore</c>) and the catalog version writer it publishes through
+/// (<c>IColumnCatalogVersionWriter</c>) on PostgreSQL and SQL Server.
+/// </summary>
+public abstract class ColumnClassificationPrecedenceContract : GovernanceContractBase
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
-
-    protected GovernanceTestStore Store { get; private set; } = null!;
-
-    protected abstract Task<GovernanceTestStore> CreateStoreAsync();
-
-    public async Task InitializeAsync() => Store = await CreateStoreAsync().ConfigureAwait(false);
-
-    public async Task DisposeAsync()
-    {
-        if (Store is not null)
-        {
-            await Store.DisposeAsync().ConfigureAwait(false);
-        }
-    }
 
     private IColumnClassificationStore Columns => Store.Services.GetRequiredService<IColumnClassificationStore>();
 
@@ -97,6 +86,123 @@ public abstract class ColumnClassificationPrecedenceContract : IAsyncLifetime
             cmd.CommandText = sqlPg;
             await cmd.ExecuteNonQueryAsync();
         }
+    }
+
+    private ColumnClassificationWrite ForTenantB(ColumnClassificationWrite write) =>
+        write with { Tenant = Store.TenantB, Scope = Store.TenantB.Value };
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public override async Task Reads_never_return_other_tenant_rows()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, _, _) = await SeedColumnAsync();
+        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"]));
+        await Columns.ApplyAsync(ForTenantB(Write(col, ClassificationSource.Admin, add: ["FINANCIAL"])));
+
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"]);
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantB.Value)).Select(r => r.Code).ShouldBe(["FINANCIAL"]);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public override async Task Writes_cannot_modify_other_tenant_rows()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, tableId, _) = await SeedColumnAsync();
+        await Columns.ApplyAsync(ForTenantB(Write(col, ClassificationSource.Admin, add: ["PII"], protection: Prot(ProtectionClass.Confidential, "PII"))));
+
+        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, remove: ["PII"], protection: new ProtectionEdit(null, null)));
+
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantB.Value)).Select(r => r.Code).ShouldBe(["PII"]);
+        var (_, columns) = await Domains.GetProtectionAsync(Store.TenantB, tableId);
+        columns["email"].Class.ShouldBe(ProtectionClass.Confidential);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public override async Task Missing_or_unparseable_tenant_id_throws()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, _, _) = await SeedColumnAsync();
+
+        await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"], scope: "invalid tenant!")));
+        await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, protection: Prot(ProtectionClass.Internal), tenantless: true)));
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).ShouldBeEmpty();
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Upsert_is_idempotent()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, _, _) = await SeedColumnAsync();
+        var write = Write(col, ClassificationSource.Admin, add: ["PII"], protection: Prot(ProtectionClass.Confidential, "PII"));
+
+        (await Columns.ApplyAsync(write)).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        var second = await Columns.ApplyAsync(write);
+
+        second.Outcome.ShouldBeOneOf(ColumnWriteOutcome.Applied, ColumnWriteOutcome.NoChange);
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"]);
+        second.After.Protection!.Class.ShouldBe(ProtectionClass.Confidential);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Unique_violation_maps_to_conflict_exception()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, _, _) = await SeedColumnAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<ColumnClassificationWriteResult> Run()
+        {
+            await gate.Task.ConfigureAwait(false);
+            return await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"])).ConfigureAwait(false);
+        }
+
+        var first = Run();
+        var second = Run();
+        gate.SetResult();
+        await Task.WhenAll(first, second);
+
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"], "racing inserts of the same row never surface a raw unique violation");
+        await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"], remove: ["PII"])));
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Paging_is_stable_and_ordered()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, _, _) = await SeedColumnAsync();
+        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII", "FINANCIAL", "HEALTH"]));
+
+        var firstPass = (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ToArray();
+        var secondPass = (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ToArray();
+
+        firstPass.ShouldBe(secondPass);
+        firstPass.Order(StringComparer.Ordinal).ShouldBe(["FINANCIAL", "HEALTH", "PII"]);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Page_size_above_cap_is_clamped_or_rejected()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, _, _) = await SeedColumnAsync();
+        var tooMany = Enumerable.Range(0, 65).Select(i => "CAP_" + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+
+        await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: tooMany)));
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).ShouldBeEmpty("a rejected oversize write stores nothing");
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Soft_deleted_rows_are_invisible_to_reads()
+    {
+        if (!Store.IsAvailable) return;
+        var (col, tableId, _) = await SeedColumnAsync();
+        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"], protection: Prot(ProtectionClass.Confidential, "PII")));
+
+        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, remove: ["PII"], protection: new ProtectionEdit(null, null)));
+
+        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).ShouldBeEmpty();
+        (await Domains.GetProtectionAsync(Store.TenantA, tableId)).Columns.ShouldNotContainKey("email");
     }
 
     [RequiresContainerRuntimeFact]
