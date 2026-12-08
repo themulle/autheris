@@ -145,6 +145,7 @@ public sealed class VirtualFilterFederationPlanner : IVirtualFilterFederationPla
         return plan;
     }
 
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.FederatedVirtualFilter)]
     private VirtualFilterTablePlan DecideTier(
         SqlStatement? statement,
         IReadOnlyList<ResolvedSourceTable> tables,

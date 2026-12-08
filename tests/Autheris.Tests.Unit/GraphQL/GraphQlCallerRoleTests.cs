@@ -157,7 +157,8 @@ public sealed class GraphQlCallerRoleTests
         var service = new EffectiveAccessExplanationService(
             new StubTableRepo(metadata),
             new EmptyConsentRepo(),
-            new FixedDecisionResolution(decision));
+            new FixedDecisionResolution(decision),
+            traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         var matching = MakePrincipal(tenantId: "tenant-a", roles: ["tenant-a:GovernanceAdmin"]);
         var matchingDto = await service.ExplainMyAccessAsync(matching, table);

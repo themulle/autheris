@@ -435,10 +435,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         foreach (var tableId in sameSourceTables)
         {
             var access = resolved[tableId];
-            var tenantColumn = TableMetadata.RequireTenantColumnOrThrow(
-                access.Metadata,
-                _options.DataSources?.RequireTenantColumn == true,
-                _options.DataSources?.TenantColumnExemptTables);
+            var tenantColumn = TenantColumnScope.Require(access.Metadata, _options.DataSources);
             treeAccess[tableId] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn, tenantColumn == null ? null : access.Tenant.Value);
         }
 

@@ -68,7 +68,7 @@ public sealed class Issue117AccessExplanationDisclosureTests
         ownership.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns(owner);
 
-        return new Fixture(new EffectiveAccessExplanationService(tableRepo, consentRepo, resolution, ownership, Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } })), ownership, resolution);
+        return new Fixture(new EffectiveAccessExplanationService(tableRepo, consentRepo, resolution, ownership, Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), ownership, resolution);
     }
 
     private static TableAccessDecision DeniedDecision() => TableAccessDecision.Denied(Denied, "No active allow consent.");
@@ -131,7 +131,8 @@ public sealed class Issue117AccessExplanationDisclosureTests
         // The principal has no tenant claim: it belongs to the default tenant (the legacy tenant of the Mode=Single bridge).
         var service = new EffectiveAccessExplanationService(
             tableRepo, consentRepo, resolution, gatewayOptions: Microsoft.Extensions.Options.Options.Create(
-                new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }));
+                new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }),
+                traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
         var result = await service.ExplainMyAccessAsync(User(), Denied);
 
         result.Decision.ShouldBe("DENIED");

@@ -261,6 +261,7 @@ public sealed partial class TableAccessPolicy
         return decision with { DenialKind = kind };
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.GrantRowScope)]
     internal static async Task<TableAccessDecision> ApplyCompiledConsentRowScopesAsync(
         TableAccessDecision decision,
         TableAccessQuery query,
@@ -318,6 +319,7 @@ public sealed partial class TableAccessPolicy
         return false;
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.GrantRowScope)]
     internal static async Task<TableAccessDecision> ApplyAccessProfileRowScopesAsync(
         TableAccessDecision decision,
         TableAccessQuery query,
@@ -376,11 +378,21 @@ public sealed partial class TableAccessPolicy
 
         var policy = compiler.BuildRowPolicy(predicate, query.Metadata.Dialect);
         var updated = decision.WithAdditionalRowPolicy(policy);
+        updated = updated with
+        {
+            Reasons =
+            [
+                .. updated.Reasons,
+                .. profiles.Where(static p => p.RowScope.Count > 0).Select(static p => new DecisionReason(
+                    DecisionStep.Narrowing, Explain.TraceReasonCodes.AccessProfileRowScope, "AccessProfile", p.ProfileId))
+            ]
+        };
         return audit is { Count: > 0 }
             ? updated with { CallerAttributes = Merge(updated.CallerAttributes, audit) }
             : updated;
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.VirtualFilter)]
     internal static async Task<TableAccessDecision> ApplyCompiledHardRowPoliciesAsync(
         TableAccessDecision decision,
         TableAccessQuery query,

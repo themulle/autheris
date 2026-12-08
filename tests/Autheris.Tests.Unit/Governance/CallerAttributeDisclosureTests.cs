@@ -41,7 +41,8 @@ public sealed class CallerAttributeDisclosureTests
         var ownership = Substitute.For<IContainerOwnership>();
         ownership.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()).Returns(owner);
         return new EffectiveAccessExplanationService(tableRepo, consentRepo, resolution, ownership,
-            Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }));
+            Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }),
+            traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
     }
 
     private static TableAccessDecision WithAttribute(string text = "1 = 0") =>

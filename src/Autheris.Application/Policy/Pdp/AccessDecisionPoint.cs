@@ -796,7 +796,10 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             groups,
             decision.Grants,
             decision.PolicyEpoch,
-            request.Subject.GroupResolutionStatus == GroupResolutionStatus.Complete);
+            request.Subject.GroupResolutionStatus == GroupResolutionStatus.Complete)
+        {
+            SourceDecision = decision
+        };
     }
 
     private static string ResolveMaskType(string columnName, TableAccessDecision decision, TableMetadata metadata)

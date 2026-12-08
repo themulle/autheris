@@ -213,6 +213,15 @@ type DataCatalogSyncPayload {
   warnings: [String!]!
 }
 
+type DecisionTraceEntry {
+  order: Int!
+  mechanism: DecisionTraceMechanism!
+  effect: DecisionTraceEffect!
+  summary: String!
+  sourceId: String
+  columns: [String!]
+}
+
 type DiscoveryApplicationRef {
   appId: String!
   name: String
@@ -311,6 +320,7 @@ type EffectiveTableAccessDto {
   restrictedScope: Boolean!
   scopeClearRequiredColumns: [String!]
   consentDescriptions: [String!]!
+  decisionTrace: [DecisionTraceEntry!]!
   consentDescriptionOrigin: String!
 }
 
@@ -473,6 +483,31 @@ input SetTableWritePolicyInput {
 input TableQueryArgumentInput {
   name: String!
   value: String
+}
+
+enum DecisionTraceEffect {
+  RESTRICTS_ROWS
+  MASKS_COLUMNS
+  REQUIRES_FILTER
+  SUPPRESSES_SMALL_GROUPS
+  REQUIRES_APPROVAL
+  LIMITS_COST
+  LIMITS_WRITES
+}
+
+enum DecisionTraceMechanism {
+  ROW_FILTER
+  GRANT_ROW_SCOPE
+  COLUMN_MASKING
+  VIRTUAL_FILTER
+  AUTHORIZATION_HOOK
+  TENANT_COLUMN
+  HIT_L_STEP_UP
+  MINIMUM_GROUP_SIZE
+  REQUIRED_FILTER_COLUMNS
+  FEDERATED_VIRTUAL_FILTER
+  COST_QUOTA
+  WRITE_BUDGET
 }
 
 enum DiscoveryAccessState {

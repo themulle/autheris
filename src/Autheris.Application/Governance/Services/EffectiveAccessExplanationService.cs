@@ -2,6 +2,7 @@ namespace Autheris.Application.Governance.Services;
 
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Governance.Ownership;
+using Autheris.Application.Policy.Explain;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Tenancy;
 using System;
@@ -31,7 +32,9 @@ public sealed class EffectiveAccessExplanationService(
     TimeProvider? timeProvider = null,
     IAccessDecisionPoint? decisionPoint = null,
     ICatalogVisibilityService? catalogVisibility = null,
-    IIndividualGrantLimits? individualGrantLimits = null) : IEffectiveAccessExplanationService
+    IIndividualGrantLimits? individualGrantLimits = null,
+    IDecisionTraceBuilder? traceBuilder = null,
+    IDecisionTraceAudienceResolver? audienceResolver = null) : IEffectiveAccessExplanationService
 {
     private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
 
@@ -230,6 +233,8 @@ public sealed class EffectiveAccessExplanationService(
         var descriptions = describing.OfType<string>().Distinct(StringComparer.Ordinal).Take(MaxDescriptions).ToList();
         var description = descriptions.FirstOrDefault();
 
+        var decisionTrace = await BuildDecisionTraceAsync(principal, tenantId, metadata, decision, clock, ct).ConfigureAwait(false);
+
         return new EffectiveTableAccessDto(
             table.ToString(),
             "ALLOWED",
@@ -243,8 +248,42 @@ public sealed class EffectiveAccessExplanationService(
             scopeClearRequired
         )
         {
-            ConsentDescriptions = descriptions
+            ConsentDescriptions = descriptions,
+            DecisionTrace = decisionTrace
         };
+    }
+
+    /// <summary>
+    /// The audience-filtered trace of an allowed decision. A missing builder or any failure throws
+    /// <see cref="DecisionTraceUnavailableException"/>, so no partial explanation is ever returned.
+    /// </summary>
+    private async Task<IReadOnlyList<DecisionTraceEntry>> BuildDecisionTraceAsync(
+        ClaimsPrincipal principal,
+        TenantId tenantId,
+        TableMetadata metadata,
+        TableAccessDecision decision,
+        TimeProvider clock,
+        CancellationToken ct)
+    {
+        if (traceBuilder is null)
+        {
+            throw new DecisionTraceUnavailableException();
+        }
+
+        try
+        {
+            var caller = SecurityPrincipalContext.FromPrincipal(principal, tenantId, timeProvider: clock);
+            var audience = audienceResolver is null
+                ? DecisionTraceAudience.Self
+                : await audienceResolver.ResolveAsync(caller, metadata.Identifier, DecisionTraceAudiences.RestrictedScopeHeld(caller, decision), ct).ConfigureAwait(false);
+            return await traceBuilder.BuildAsync(
+                new DecisionTraceContext(caller, metadata, AccessOperation.Read, AccessTransport.Mcp, decision, audience),
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not DecisionTraceUnavailableException)
+        {
+            throw new DecisionTraceUnavailableException(null, ex);
+        }
     }
 
     /// <summary>

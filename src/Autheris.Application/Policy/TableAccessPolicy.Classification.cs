@@ -62,6 +62,7 @@ public sealed partial class TableAccessPolicy
         return await FilterApplicablePatternConsentsAsync(applicable, query.Metadata, query.Protection, now, query.ConsentPrefetch, ct).ConfigureAwait(false);
     }
 
+    [Explain.TracesMechanism(DecisionTraceMechanism.ColumnMasking)]
     private async Task<TableAccessDecision> ApplyClassificationAccessAsync(
         TableAccessDecision decision,
         TableAccessQuery query,

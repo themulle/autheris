@@ -47,6 +47,7 @@ public sealed partial class GovernedTableReadPlanner : IGovernedTableReadPlanner
 
     public string BuildFullTableSelect(TableIdentifier table) => $"SELECT * FROM {table.ToQualifiedName()}";
 
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.RequiredFilterColumns)]
     public PlannedTableRead Plan(TableReadIntent intent, TableMetadata metadata, TableAccessDecision decision)
     {
         ArgumentNullException.ThrowIfNull(intent);

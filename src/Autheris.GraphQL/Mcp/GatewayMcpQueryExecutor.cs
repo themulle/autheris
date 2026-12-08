@@ -489,6 +489,12 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             _logger.LogWarning(ex, "MCP tool '{ToolName}' was denied by governance policy.", tool.Name);
             return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.DatasetNotFound, McpErrorCodes.FixedMessage(McpErrorCodes.DatasetNotFound));
         }
+        catch (Autheris.Application.Policy.Explain.DecisionTraceUnavailableException ex)
+        {
+            // Only the mechanism and the exception type are logged; the answer never carries a partial explanation.
+            _logger.LogWarning("Decision trace unavailable for tool '{ToolName}' (mechanism {Mechanism}, {ExceptionType}).", tool.Name, ex.Mechanism, ex.GetType().Name);
+            return CreateErrorResult(sessionContext.TenantId, tool.Name, McpErrorCodes.ExplainTraceUnavailable, McpErrorCodes.FixedMessage(McpErrorCodes.ExplainTraceUnavailable));
+        }
         catch (ArgumentException ex)
         {
             // the argument message may quote a request value or an object name; it stays in the log.

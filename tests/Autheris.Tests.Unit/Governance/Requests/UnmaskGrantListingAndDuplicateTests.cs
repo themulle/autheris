@@ -219,7 +219,7 @@ public sealed class UnmaskGrantListingAndDuplicateTests
                 return Task.FromResult(new ConsentPage([dataGrant, unmaskGrant], null));
             });
 
-        var svc = new AccessExplanationService(pdp, tables, visibility, owners, consents, resolver, audit, new FakeTimeProvider(FixedNow));
+        var svc = new AccessExplanationService(pdp, tables, visibility, owners, consents, resolver, audit, new FakeTimeProvider(FixedNow), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
         var caller = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),

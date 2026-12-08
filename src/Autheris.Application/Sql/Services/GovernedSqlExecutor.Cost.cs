@@ -58,6 +58,7 @@ public sealed partial class GovernedSqlExecutor
         return rewrite.KeysetPage ? new SqlPagePricing(page.Size, 0) : null;
     }
 
+    [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.CostQuota)]
     private async Task<QueryCostAdmission?> AdmitCostAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,

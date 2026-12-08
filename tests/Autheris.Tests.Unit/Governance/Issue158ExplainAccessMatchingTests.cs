@@ -85,7 +85,7 @@ public sealed class Issue158ExplainAccessMatchingTests
             .ReturnsForAnyArgs(Task.FromResult(consents));
         repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult(consents));
-        return (new EffectiveAccessExplanationService(tables, repo, resolver ?? new ConsentResolutionService(individualGrantLimits: Limits), individualGrantLimits: Limits), tables, repo);
+        return (new EffectiveAccessExplanationService(tables, repo, resolver ?? new ConsentResolutionService(individualGrantLimits: Limits), individualGrantLimits: Limits, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), tables, repo);
     }
 
     private static Task<EffectiveTableAccessDto> Explain(IReadOnlyList<Consent> consents, ClaimsPrincipal caller) =>

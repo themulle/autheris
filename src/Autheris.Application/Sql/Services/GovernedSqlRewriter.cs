@@ -628,9 +628,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
             var colList = tableMeta.Columns.Select(c => c.ColumnName).ToList();
             bool hasTableDialect = DatabaseDialectExtensions.TryParseDialect(tableMeta.Table.SourceType, out var tableDialect);
-            bool executableSqlTable = tableMeta.Table.DataSourceType == DataSourceType.Sql &&
-                                      hasTableDialect &&
-                                      SqlDialectMapper.IsExecutable(tableDialect);
+            bool executableSqlTable = TenantColumnScope.IsExecutableSqlTable(tableMeta);
 
             TableAccessDecision decision = null!;
             if (!isDmlTarget)
@@ -673,10 +671,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
             string? tenantColumn = !executableSqlTable || dmlWithoutTenantColumn
                 ? null
-                : TableMetadata.RequireTenantColumnOrThrow(
-                    tableMeta,
-                    _options.Value.DataSources?.RequireTenantColumn == true,
-                    _options.Value.DataSources?.TenantColumnExemptTables);
+                : TenantColumnScope.Require(tableMeta, _options.Value.DataSources);
             if (tenantColumn != null)
             {
                 if (!SqlIdentifierGuard.IsValidIdentifier(tenantColumn))
