@@ -241,7 +241,10 @@ internal static class Oracles
             }
         }
 
-        if (Leak.IsMatch(compiled.Sql))
+        // Scan the masked text: a marker-shaped substring inside a correctly quoted identifier (damaged input can make a literal
+        // become part of an identifier such as "a 'LIT1_v' as ") is identifier text, not a leaked value; a real inlined value
+        // would show up as a literal (caught by the quote scan above) or outside a quoted identifier (caught here).
+        if (Leak.IsMatch(m))
         {
             violations.Add(new Violation(NoLiteral, "a generated user, policy or tenant value appears in the SQL text"));
         }
