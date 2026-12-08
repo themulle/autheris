@@ -219,7 +219,7 @@ public sealed class RouteCleanupSecurityTests
     public void ProductSettings_PutKeepsPolicyAndBodyLimit()
     {
         var endpoints = MapAll();
-        const string pattern = "/api/v1/products/{schema}/{name}/settings";
+        const string pattern = "/api/v1/products/{productId}/settings";
 
         var put = Require(endpoints, "PUT", pattern);
         Policies(put).ShouldContain(GatewayPolicies.ProductAccess);
@@ -228,7 +228,7 @@ public sealed class RouteCleanupSecurityTests
         audit.Level.ShouldBe(AuditLevel.Full);
         audit.EventType.ShouldBe(AuditEventTypes.ProductSettingsChanged);
 
-        var ownerGroup = Require(endpoints, "PUT", "/api/v1/products/{schema}/{name}/owner-group");
+        var ownerGroup = Require(endpoints, "PUT", "/api/v1/products/{productId}/owner-group");
         var limit = put.Metadata.GetOrderedMetadata<IRequestSizeLimitMetadata>().LastOrDefault()?.MaxRequestBodySize.ShouldNotBeNull();
         limit.ShouldBe(ownerGroup.Metadata.GetOrderedMetadata<IRequestSizeLimitMetadata>().LastOrDefault()?.MaxRequestBodySize);
 

@@ -21,10 +21,10 @@ public static partial class ProductEndpoints
         group.MapGet("discovery", (HttpContext context, ProductDiscoveryService service) => DiscoverAsync(context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapGet("{schema}/{name}/explain", (string schema, string name, HttpContext context, ProductDiscoveryService service) => ExplainProductAsync(schema, name, context, service))
+        group.MapGet("{productId}/explain", (string productId, HttpContext context, ProductDiscoveryService service) => ExplainProductAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
-        group.MapGet("{schema}/{name}/usage", (string schema, string name, HttpContext context, ProductDiscoveryService service) => UsageProductAsync(schema, name, context, service))
+        group.MapGet("{productId}/usage", (string productId, HttpContext context, ProductDiscoveryService service) => UsageProductAsync(productId, context, service))
             .RequireAuthorization(GatewayPolicies.ProductAccess)
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
     }
@@ -58,11 +58,11 @@ public static partial class ProductEndpoints
             return Results.Ok(new Page<ProductDiscoveryItem>(result.Items, context.WrapNextCursor(result.NextAfter, binding)));
         });
 
-    private static Task<IResult> ExplainProductAsync(string schema, string name, HttpContext context, ProductDiscoveryService service) =>
-        RunAsync(context, async caller =>
-            Results.Ok(await service.ExplainAsync(EndpointSecurity.GetSecurityContext(context), caller, schema, name, context.RequestAborted).ConfigureAwait(false)));
+    private static Task<IResult> ExplainProductAsync(string productId, HttpContext context, ProductDiscoveryService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
+            Results.Ok(await service.ExplainAsync(EndpointSecurity.GetSecurityContext(context), caller, schema, name, context.RequestAborted).ConfigureAwait(false))));
 
-    private static Task<IResult> UsageProductAsync(string schema, string name, HttpContext context, ProductDiscoveryService service) =>
-        RunAsync(context, async caller =>
-            Results.Ok(await service.UsageAsync(EndpointSecurity.GetSecurityContext(context), caller, schema, name, context.RequestAborted).ConfigureAwait(false)));
+    private static Task<IResult> UsageProductAsync(string productId, HttpContext context, ProductDiscoveryService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
+            Results.Ok(await service.UsageAsync(EndpointSecurity.GetSecurityContext(context), caller, schema, name, context.RequestAborted).ConfigureAwait(false))));
 }

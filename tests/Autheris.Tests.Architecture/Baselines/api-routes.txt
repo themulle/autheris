@@ -129,9 +129,9 @@ GET /api/v1/procedures/openapi.json
 GET /api/v1/procedures/{name}
 GET /api/v1/products/
 GET /api/v1/products/discovery
-GET /api/v1/products/{schema}/{name}
-GET /api/v1/products/{schema}/{name}/explain
-GET /api/v1/products/{schema}/{name}/usage
+GET /api/v1/products/{productId}
+GET /api/v1/products/{productId}/explain
+GET /api/v1/products/{productId}/usage
 GET /api/v1/queries/
 GET /api/v1/queries/openapi.json
 GET /api/v1/queries/{name}
@@ -251,8 +251,8 @@ POST /api/v1/olap/query
 POST /api/v1/procedures/{name}
 POST /api/v1/products/sync/apply
 POST /api/v1/products/sync/webhook/{tenant}
-POST /api/v1/products/{schema}/{name}/columns/{column}/classification
-POST /api/v1/products/{schema}/{name}/retire
+POST /api/v1/products/{productId}/columns/{column}/classification
+POST /api/v1/products/{productId}/retire
 POST /api/v1/queries/
 POST /api/v1/queries/{name}
 POST /api/v1/sql
@@ -290,8 +290,8 @@ PUT /api/v1/governance/filter-profiles/{name}
 PUT /api/v1/governance/objects/{datasetId}/protection
 PUT /api/v1/governance/policy
 PUT /api/v1/governance/virtual-filters/{name}
-PUT /api/v1/products/{schema}/{name}
-PUT /api/v1/products/{schema}/{name}/owner-group
-PUT /api/v1/products/{schema}/{name}/settings
+PUT /api/v1/products/{productId}
+PUT /api/v1/products/{productId}/owner-group
+PUT /api/v1/products/{productId}/settings
 PUT /scim/v2/{realmId}/Groups/{id}
 PUT /scim/v2/{realmId}/Users/{id}

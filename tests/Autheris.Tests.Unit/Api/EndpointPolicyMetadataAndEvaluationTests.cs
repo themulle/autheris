@@ -165,15 +165,15 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
 
         const string prefix = "/api/v1/products";
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{schema}}/{{name}}", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{schema}}/{{name}}", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{schema}}/{{name}}/owner-group", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{schema}}/{{name}}/retire", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{schema}}/{{name}}/settings", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{schema}}/{{name}}/columns/{{column}}/classification", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{productId}}", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{productId}}", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{productId}}/owner-group", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{productId}}/retire", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "PUT", $"{prefix}/{{productId}}/settings", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/{{productId}}/columns/{{column}}/classification", GatewayPolicies.ProductAccess);
         AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/discovery", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{schema}}/{{name}}/explain", GatewayPolicies.ProductAccess);
-        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{schema}}/{{name}}/usage", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{productId}}/explain", GatewayPolicies.ProductAccess);
+        AssertProtectedRoutePolicy(endpoints, "GET", $"{prefix}/{{productId}}/usage", GatewayPolicies.ProductAccess);
         AssertProtectedRoutePolicy(endpoints, "POST", $"{prefix}/sync/apply", GatewayPolicies.ProductSync);
         AssertAnonymousWebhook(endpoints, "POST", $"{prefix}/sync/webhook/{{tenant}}");
     }

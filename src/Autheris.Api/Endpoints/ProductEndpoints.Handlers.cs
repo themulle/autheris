@@ -43,11 +43,12 @@ public static partial class ProductEndpoints
             return Results.Ok(new Page<object>([.. result.Items.Select(View)], context.WrapNextCursor(result.NextKey, binding)));
         });
 
-    internal static Task<IResult> GetAsync(string schema, string name, HttpContext context, DataProductService service) =>
-        RunAsync(context, async caller => Results.Ok(View(await service.GetAsync(caller, schema, name, context.RequestAborted).ConfigureAwait(false))));
+    internal static Task<IResult> GetAsync(string productId, HttpContext context, DataProductService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
+            Results.Ok(View(await service.GetAsync(caller, schema, name, context.RequestAborted).ConfigureAwait(false)))));
 
-    internal static Task<IResult> PutAsync(string schema, string name, HttpContext context, DataProductService service) =>
-        RunAsync(context, async caller =>
+    internal static Task<IResult> PutAsync(string productId, HttpContext context, DataProductService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
         {
             var body = await ReadAsync<PutBody>(context).ConfigureAwait(false);
             ProtectionClass? defaultClass = null;
@@ -82,10 +83,10 @@ public static partial class ProductEndpoints
                     Visibility: visibility),
                 context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(View(saved));
-        });
+        }));
 
-    internal static Task<IResult> SetOwnerGroupAsync(string schema, string name, HttpContext context, DataProductService service) =>
-        RunAsync(context, async caller =>
+    internal static Task<IResult> SetOwnerGroupAsync(string productId, HttpContext context, DataProductService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
         {
             var body = await ReadAsync<OwnerGroupBody>(context).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(body.OwnerGroupSid))
@@ -94,22 +95,23 @@ public static partial class ProductEndpoints
             }
 
             return Results.Ok(View(await service.SetOwnerGroupAsync(caller, schema, name, new Sid(body.OwnerGroupSid.Trim()), context.RequestAborted).ConfigureAwait(false)));
-        });
+        }));
 
-    internal static Task<IResult> RetireAsync(string schema, string name, HttpContext context, DataProductService service) =>
-        RunAsync(context, async caller => Results.Ok(View(await service.RetireAsync(caller, schema, name, context.RequestAborted).ConfigureAwait(false))));
+    internal static Task<IResult> RetireAsync(string productId, HttpContext context, DataProductService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
+            Results.Ok(View(await service.RetireAsync(caller, schema, name, context.RequestAborted).ConfigureAwait(false)))));
 
-    internal static Task<IResult> SettingsAsync(string schema, string name, HttpContext context, DataProductService service) =>
-        RunAsync(context, async caller =>
+    internal static Task<IResult> SettingsAsync(string productId, HttpContext context, DataProductService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
         {
             var body = await ReadAsync<SettingsBody>(context).ConfigureAwait(false);
             return Results.Ok(View(await service.UpdateSettingsAsync(caller, schema, name, body.Description, body.Load?.ToModel(), context.RequestAborted).ConfigureAwait(false)));
-        });
+        }));
 
-    internal static Task<IResult> ClassifyAsync(string schema, string name, string column, HttpContext context, DataProductService service) =>
-        RunAsync(context, async caller =>
+    internal static Task<IResult> ClassifyAsync(string productId, string column, HttpContext context, DataProductService service) =>
+        WithProductAsync(productId, context, (schema, name) => RunAsync(context, async caller =>
         {
             var body = await ReadAsync<ClassifyBody>(context).ConfigureAwait(false);
             return Results.Ok(View(await service.ClassifyColumnAsync(caller, schema, name, column, body.Class, body.Reason, context.RequestAborted).ConfigureAwait(false)));
-        });
+        }));
 }
