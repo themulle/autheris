@@ -66,6 +66,7 @@ public sealed partial class AdvisoryRegressionTests
         services.AddSingleton<IGovernedAggregationService>(aggregation);
         services.AddSingleton<ISemanticMetricQueryService>(metrics);
         services.AddSingleton<IConsentApprovalRepository>(approvalRepo);
+        services.AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec);
         services.AddSingleton<IDataCatalogClient>(catalogClient);
         services.AddSingleton<IDataCatalogSyncService>(catalogSync);
         services.AddSingleton<IHttpContextAccessor>(accessor);
@@ -106,7 +107,7 @@ public sealed partial class AdvisoryRegressionTests
 
         // 3. Query.* resolver uses GlobalState ClaimsPrincipal SID rather than HTTP caller's SID.
         var reqRes = await executor.ExecuteAsync(OperationRequestBuilder.New()
-            .SetDocument("{ myAccessRequests { requesterSid } }")
+            .SetDocument("{ myAccessRequests { items { requesterSid } } }")
             .AddGlobalState(nameof(ClaimsPrincipal), mcpAppPrincipal)
             .Build());
         Autheris.Tests.Unit.GraphQL.TypedAggregateTestHost.Errors(reqRes).ShouldBeEmpty();
@@ -153,10 +154,10 @@ public sealed partial class AdvisoryRegressionTests
     {
         public List<(Sid RequesterSid, string? Status)> RequesterLookups { get; } = [];
 
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default)
+        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
         {
-            RequesterLookups.Add((requesterSid, status));
-            return Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
+            RequesterLookups.Add((new Sid(query.RequesterSid!), query.Status));
+            return Task.FromResult(new ConsentRequestPage([], null));
         }
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();

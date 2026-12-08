@@ -49,9 +49,9 @@ type Query {
     timeWindowDays: Int! = 365
   ): String! @cost(weight: "10")
   myAccess(table: String!): EffectiveTableAccessDto! @cost(weight: "10")
-  myAccessRequests(status: String, first: Int, offset: Int): [ConsentRequestDto!]!
+  myAccessRequests(status: String, first: Int, after: String): ConsentRequestsPage!
     @cost(weight: "10")
-  pendingApprovalsForMe(first: Int, offset: Int): [ConsentRequestDto!]!
+  pendingApprovalsForMe(first: Int, after: String): ConsentRequestsPage!
     @cost(weight: "10")
   calculateConsentRevocationImpact(consentId: UUID!): ConsentRevocationImpactReport!
     @cost(weight: "10")
@@ -188,6 +188,11 @@ type ConsentRequestPayload {
   status: String!
   message: String!
   description: String
+}
+
+type ConsentRequestsPage {
+  items: [ConsentRequestDto!]!
+  nextCursor: String
 }
 
 type ConsentRevocationImpactReport {

@@ -368,15 +368,16 @@ public sealed partial class AdvisoryRegressionTests
             }
         };
 
-        var mine = await query.MyAccessRequestsAsync(null, null, null, repo, tenantAAccessor, ct: CancellationToken.None);
-        mine.Count.ShouldBe(1);
-        mine[0].TableIdentifier.ShouldBe("db.s.t1");
+        var codec = Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec;
+        var mine = await query.MyAccessRequestsAsync(null, null, null, repo, codec, tenantAAccessor, ct: CancellationToken.None);
+        mine.Items.Count.ShouldBe(1);
+        mine.Items[0].TableIdentifier.ShouldBe("db.s.t1");
         repo.LastRequesterTenant.ShouldBe(TenantA);
 
-        var pending = await query.PendingApprovalsForMeAsync(null, null, repo, tenantAAccessor, null, ct: CancellationToken.None);
-        pending.Count.ShouldBe(1);
-        pending[0].TableIdentifier.ShouldBe("db.s.t1");
-        repo.LastApproverTenant.ShouldBe(TenantA);
+        // the inbox of a caller without any decider capacity stays empty and never reads another tenant
+        var inbox = new Autheris.Tests.Unit.Governance.Requests.PermissionInboxServiceTests.InboxFixture(repo.Requests).Service;
+        var pending = await query.PendingApprovalsForMeAsync(null, null, inbox, codec, tenantAAccessor, null, ct: CancellationToken.None);
+        pending.Items.ShouldBeEmpty();
 
         var noTenantAccessor = new HttpContextAccessor
         {
@@ -385,8 +386,8 @@ public sealed partial class AdvisoryRegressionTests
                 User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid.Value)], "Bearer"))
             }
         };
-        await Should.ThrowAsync<GraphQLException>(() => query.MyAccessRequestsAsync(null, null, null, repo, noTenantAccessor, ct: CancellationToken.None));
-        await Should.ThrowAsync<GraphQLException>(() => query.PendingApprovalsForMeAsync(null, null, repo, noTenantAccessor, null, ct: CancellationToken.None));
+        await Should.ThrowAsync<GraphQLException>(() => query.MyAccessRequestsAsync(null, null, null, repo, codec, noTenantAccessor, ct: CancellationToken.None));
+        await Should.ThrowAsync<GraphQLException>(() => query.PendingApprovalsForMeAsync(null, null, inbox, codec, noTenantAccessor, null, ct: CancellationToken.None));
 
         using var conn = DialectKit.PostgreSql.NewConnection();
         var governanceRepo = new GovernanceRepository(
@@ -591,6 +592,16 @@ public sealed partial class AdvisoryRegressionTests
         {
             LastApproverTenant = tenantId;
             return Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.TenantId == tenantId).ToList());
+        }
+
+        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+        {
+            LastRequesterTenant = query.TenantId;
+            var rows = Requests
+                .Where(r => r.TenantId == query.TenantId && (query.RequesterSid is null || r.RequesterSid.Value == query.RequesterSid))
+                .Take(query.Limit)
+                .ToList();
+            return Task.FromResult(new ConsentRequestPage(rows, null));
         }
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();

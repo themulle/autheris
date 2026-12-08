@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Common.Paging;
 using Autheris.Application.Governance.Paging;
 using Autheris.Application.Lineage;
 using Autheris.Domain.Common;
@@ -46,12 +47,18 @@ public sealed partial class Query
         return await explanationService.ExplainMyAccessAsync(principal, tableId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Route ids of the cursor bindings; never equal to a REST route id, so cursors do not cross channels.</summary>
+    private const string MyAccessRequestsRouteId = "graphql.myAccessRequests";
+
+    private const string PendingApprovalsRouteId = "graphql.pendingApprovalsForMe";
+
     [GraphQLName("myAccessRequests")]
-    public async Task<IReadOnlyList<ConsentRequestDto>> MyAccessRequestsAsync(
+    public async Task<ConsentRequestsPage> MyAccessRequestsAsync(
         string? status = null,
         int? first = null,
-        int? offset = null,
+        string? after = null,
         [Service] IConsentApprovalRepository approvalRepository = default!,
+        [Service] IListCursorCodec cursorCodec = default!,
         [Service] IHttpContextAccessor httpContextAccessor = default!,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
         [Service] IOptions<GatewayOptions>? gatewayOptions = null,
@@ -66,39 +73,35 @@ public sealed partial class Query
                 .Build());
         }
 
-        var tenantId = RequireCallerTenant(principal, "No valid tenant in the authentication token.");
-        var (effectiveFirst, effectiveOffset) = ResolveBoundedPaging(first, offset, gatewayOptions?.Value?.GraphQL);
-        var userSid = principal.GetUserSid();
-        if (userSid == null || effectiveFirst == 0)
+        var (caller, callerId) = BuildGrantListCaller(principal, httpContextAccessor, resolverContext);
+        var limit = ResolveFirst(first, gatewayOptions?.Value?.GraphQL);
+        var binding = new ListCursorBinding(
+            caller.Tenant.Value,
+            callerId,
+            MyAccessRequestsRouteId,
+            ListCursorBinding.ComputeFilterHash([new KeyValuePair<string, string?>("status", status)]));
+        var position = DecodePageCursor(cursorCodec, after, binding);
+        if (limit == 0)
         {
-            return Array.Empty<ConsentRequestDto>();
+            return new ConsentRequestsPage([], null);
         }
 
-        var requests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid.Value, tenantId, status, ct).ConfigureAwait(false);
-        return requests
-            .Skip(effectiveOffset)
-            .Take(effectiveFirst)
-            .Select(r => new ConsentRequestDto
-            {
-                Id = r.Id,
-                TableIdentifier = r.TableIdentifier.ToString(),
-                RequesterSid = r.RequesterSid.Value,
-                RequestedGranteeType = r.RequestedGranteeType.ToString(),
-                RequestedGranteeRef = r.RequestedGranteeRef,
-                BusinessJustification = r.BusinessJustification,
-                Status = r.Status,
-                RequestedAt = r.RequestedAt,
-                RequestedValidTo = r.RequestedValidTo,
-                ContextJson = r.ContextJson
-            })
-            .ToList();
+        // Store-side bounded page: the requester filter is the verified caller, never an argument.
+        var page = await approvalRepository.QueryTenantConsentRequestsAsync(
+            new ConsentRequestPageQuery(caller.Tenant, status, Cursor: position, Limit: limit, RequesterSid: callerId),
+            ct).ConfigureAwait(false);
+
+        return new ConsentRequestsPage(
+            page.Items.Select(r => ToConsentRequestDto(r, null)).ToList(),
+            page.NextCursor is { } next ? cursorCodec.Encode(next, binding) : null);
     }
 
     [GraphQLName("pendingApprovalsForMe")]
-    public async Task<IReadOnlyList<ConsentRequestDto>> PendingApprovalsForMeAsync(
+    public async Task<ConsentRequestsPage> PendingApprovalsForMeAsync(
         int? first = null,
-        int? offset = null,
-        [Service] IConsentApprovalRepository approvalRepository = default!,
+        string? after = null,
+        [Service] Autheris.Application.Governance.Requests.PermissionInboxService inbox = default!,
+        [Service] IListCursorCodec cursorCodec = default!,
         [Service] IHttpContextAccessor httpContextAccessor = default!,
         [Service] Autheris.Application.Policy.Pdp.IGrantEffectPreview? effectPreview = null,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
@@ -114,45 +117,70 @@ public sealed partial class Query
                 .Build());
         }
 
-        var tenantId = RequireCallerTenant(principal, "No valid tenant in the authentication token.");
-        var (effectiveFirst, effectiveOffset) = ResolveBoundedPaging(first, offset, gatewayOptions?.Value?.GraphQL);
-        var userSid = principal.GetUserSid();
-        if (userSid == null || effectiveFirst == 0)
+        var (caller, callerId) = BuildGrantListCaller(principal, httpContextAccessor, resolverContext);
+        var limit = ResolveFirst(first, gatewayOptions?.Value?.GraphQL);
+        var binding = new ListCursorBinding(caller.Tenant.Value, callerId, PendingApprovalsRouteId, ListCursorBinding.ComputeFilterHash([]));
+        var position = DecodePageCursor(cursorCodec, after, binding);
+        if (limit == 0)
         {
-            return Array.Empty<ConsentRequestDto>();
+            return new ConsentRequestsPage([], null);
         }
 
-        var requests = await approvalRepository.GetPendingRequestsForApproverAsync(userSid.Value, tenantId, ct).ConfigureAwait(false);
-        var paged = requests.Skip(effectiveOffset).Take(effectiveFirst).ToList();
+        // The same bounded, caller-scoped inbox read as GET /api/v1/me/inbox (its eligibility check is the authorization).
+        Autheris.Application.Governance.Requests.PermissionInboxPage inboxPage;
+        try
+        {
+            inboxPage = await inbox.GetInboxAsync(caller.Context, caller.Tenant, position, limit, ct).ConfigureAwait(false);
+        }
+        catch (ArgumentException)
+        {
+            throw InvalidCursor();
+        }
+
+        var requests = inboxPage.Items.Select(static i => i.Request).ToList();
         var previews = await Autheris.Application.ConsentRequests.ProfileAssignments.ApprovalEffectPreviewHelper
-            .TryBuildBatchAsync(effectPreview, paged, userSid.Value, ct)
+            .TryBuildBatchAsync(effectPreview, requests, caller.Context.UserSid, ct)
             .ConfigureAwait(false);
 
-        var dtos = new List<ConsentRequestDto>(paged.Count);
-        foreach (var r in paged)
+        var dtos = new List<ConsentRequestDto>(requests.Count);
+        foreach (var r in requests)
         {
             previews.TryGetValue(r.Id, out var preview);
-            dtos.Add(new ConsentRequestDto
-            {
-                Id = r.Id,
-                TableIdentifier = r.TableIdentifier.ToString(),
-                RequesterSid = r.RequesterSid.Value,
-                RequestedGranteeType = r.RequestedGranteeType.ToString(),
-                RequestedGranteeRef = r.RequestedGranteeRef,
-                BusinessJustification = r.BusinessJustification,
-                Status = r.Status,
-                RequestedAt = r.RequestedAt,
-                RequestedValidTo = r.RequestedValidTo,
-                ContextJson = r.ContextJson,
-                EffectPreview = preview
-            });
+            dtos.Add(ToConsentRequestDto(r, preview));
         }
 
-        return dtos;
+        return new ConsentRequestsPage(dtos, inboxPage.NextCursor is { } next ? cursorCodec.Encode(next, binding) : null);
     }
 
-    private static (int First, int Offset) ResolveBoundedPaging(int? first, int? offset, GraphQLOptions? gqlOptions) =>
-        ResolveBoundedPageArgs(first, offset, ConsentPageQuery.DefaultPageSize, ConsentPageQuery.MaxPageSize, gqlOptions);
+    private static string? DecodePageCursor(IListCursorCodec cursorCodec, string? after, ListCursorBinding binding)
+    {
+        if (after is null)
+        {
+            return null;
+        }
+
+        return cursorCodec.TryDecode(after, binding, out var position) ? position : throw InvalidCursor();
+    }
+
+    private static GraphQLException InvalidCursor() => new(ErrorBuilder.New()
+        .SetCode("INVALID_CURSOR")
+        .SetMessage("The cursor is invalid.")
+        .Build());
+
+    private static ConsentRequestDto ToConsentRequestDto(ConsentRequest r, ApprovalEffectPreviewDto? preview) => new()
+    {
+        Id = r.Id,
+        TableIdentifier = r.TableIdentifier.ToString(),
+        RequesterSid = r.RequesterSid.Value,
+        RequestedGranteeType = r.RequestedGranteeType.ToString(),
+        RequestedGranteeRef = r.RequestedGranteeRef,
+        BusinessJustification = r.BusinessJustification,
+        Status = r.Status,
+        RequestedAt = r.RequestedAt,
+        RequestedValidTo = r.RequestedValidTo,
+        ContextJson = r.ContextJson,
+        EffectPreview = preview
+    };
 
     private static (int First, int Offset) ResolveBoundedPageArgs(int? first, int? offset, int defaultSize, int hardMaxSize, GraphQLOptions? gqlOptions)
     {

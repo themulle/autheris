@@ -50,6 +50,7 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         var services = new ServiceCollection();
         services.AddSingleton<IGdprDisclosureReportService>(gdprService);
         services.AddSingleton<IConsentApprovalRepository>(approvalRepo);
+        services.AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec);
         services.AddSingleton<IHttpContextAccessor>(httpAccessor);
         services.AddSingleton(Options.Create(new GatewayOptions()));
 
@@ -147,7 +148,7 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
 
         var gqlResult = await mcpExecutor.ExecuteOperationAsync(
             queryGraphQlTool,
-            """{"query":"{ myAccessRequests { requesterSid } }"}""",
+            """{"query":"{ myAccessRequests { items { requesterSid } } }"}""",
             appSession);
         gqlResult.ShouldNotContain("\"isError\":true");
 
@@ -268,11 +269,11 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         public Sid? LastRequesterSid { get; private set; }
         public TenantId? LastTenantId { get; private set; }
 
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default)
+        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
         {
-            LastRequesterSid = requesterSid;
-            LastTenantId = tenantId;
-            return Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
+            LastRequesterSid = new Sid(query.RequesterSid!);
+            LastTenantId = query.TenantId;
+            return Task.FromResult(new ConsentRequestPage([], null));
         }
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
